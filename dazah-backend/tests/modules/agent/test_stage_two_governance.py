@@ -1,44 +1,26 @@
-from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
 from app.core.database import get_db
 from app.modules.agent import api
 from app.modules.agent.access_scope import AgentAccessScopeService
-from app.modules.agent.automation_runner import AgentAutomationRunner
-from app.modules.agent.automation_service import AgentAutomationService
 from app.modules.agent.catalog import ToolCatalogService
 from app.modules.agent.models import (
     AgentAutomation,
     AgentAutomationRun,
-    AgentConfirmation,
     AgentMessage,
     AgentRunEvent,
     AgentStepRun,
 )
-from app.modules.agent.schemas import (
-    AgentAutomationDraftCreate,
-    AgentToolExecuteRequest,
-)
 from app.modules.agent.service import AgentService
-from app.modules.agent.tool_registration import ensure_agent_tools_registered
-from app.modules.agent.tools import (
-    AgentToolSpec,
-    EmptyToolInput,
-    ToolContext,
-    tool_registry,
-)
 from app.platform.identity import deps
 from app.platform.identity.models import User, UserPageGrant
 from app.platform.identity.rbac import seed_menus
-from tests.modules.agent.delegation_helpers import delegated_subject
 
 
 @pytest.mark.asyncio
@@ -121,115 +103,6 @@ async def test_capabilities_http_tracks_permission_disabled_and_sync_failure(
         assert (await client.get("/agent/capabilities")).status_code == 403
 
 
-@pytest.mark.asyncio
-async def test_retry_resumes_same_run_without_replaying_completed_write(
-    db_session: AsyncSession,
-) -> None:
-    await seed_menus(db_session)
-    ensure_agent_tools_registered()
-    counts = {"write": 0, "read": 0}
-    write_name, read_name = (
-        f"agent.acceptance_write_{uuid4().hex}",
-        f"agent.acceptance_read_{uuid4().hex}",
-    )
-
-    async def write_handler(
-        context: ToolContext, data: EmptyToolInput
-    ) -> dict[str, int]:
-        counts["write"] += 1
-        return {"written": counts["write"]}
-
-    async def read_handler(
-        context: ToolContext, data: EmptyToolInput
-    ) -> dict[str, bool]:
-        counts["read"] += 1
-        if counts["read"] == 1:
-            raise RuntimeError("synthetic temporary read failure")
-        return {"ready": True}
-
-    tool_registry.register(
-        AgentToolSpec(
-            name=write_name,
-            summary="验收写入",
-            input_model=EmptyToolInput,
-            handler=write_handler,
-            write=True,
-        )
-    )
-    tool_registry.register(
-        AgentToolSpec(
-            name=read_name,
-            summary="验收读取",
-            input_model=EmptyToolInput,
-            handler=read_handler,
-        )
-    )
-    try:
-        user = User(name="重试验收", role="user", tenant_key="local")
-        db_session.add(user)
-        await db_session.flush()
-        service = AgentAutomationService()
-        draft = await service.create_draft(
-            db_session,
-            user=user,
-            request=AgentAutomationDraftCreate.model_validate(
-                {
-                    "definition": {
-                        "schema_version": "1.1",
-                        "name": "断点重试",
-                        "steps": [
-                            {
-                                "key": "write",
-                                "type": "tool",
-                                "operation": write_name,
-                                "next": "read",
-                            },
-                            {
-                                "key": "read",
-                                "type": "tool",
-                                "operation": read_name,
-                                "next": "done",
-                            },
-                            {"key": "done", "type": "end", "status": "succeeded"},
-                        ],
-                    },
-                    "triggers": [{"trigger_type": "manual"}],
-                }
-            ),
-        )
-        await service.confirm_automation(db_session, user=user, automation_id=draft.id)
-        runner = AgentAutomationRunner()
-        run = await runner.execute_manual(db_session, automation_id=draft.id)
-        assert run.status == "failed"
-        assert run.output_summary["steps"]["write"] == {"written": 1}
-        failed_step = await db_session.scalar(
-            select(AgentStepRun).where(
-                AgentStepRun.run_id == run.id, AgentStepRun.step_key == "read"
-            )
-        )
-        assert failed_step is not None
-        failed_step.operation = write_name
-        with pytest.raises(HTTPException) as unsafe:
-            await runner.retry_failed(db_session, run_id=run.id, user=user)
-        assert unsafe.value.status_code == 409
-        assert counts == {"write": 1, "read": 1}
-        failed_step.operation = read_name
-        user.status = "disabled"
-        with pytest.raises(HTTPException) as inactive:
-            await runner.retry_failed(db_session, run_id=run.id, user=user)
-        assert inactive.value.status_code == 403
-        user.status = "active"
-        retried = await runner.retry_failed(db_session, run_id=run.id, user=user)
-        assert retried.id == run.id and retried.status == "succeeded"
-        assert counts == {"write": 1, "read": 2}
-        assert retried.output_summary["steps"]["write"] == {"written": 1}
-        with pytest.raises(HTTPException) as exc:
-            await runner.retry_failed(db_session, run_id=run.id, user=user)
-        assert exc.value.status_code == 409
-        assert counts["write"] == 1
-    finally:
-        tool_registry._tools.pop(write_name)
-        tool_registry._tools.pop(read_name)
 
 
 @pytest.mark.asyncio
@@ -311,108 +184,3 @@ def test_old_grant_history_is_not_model_input() -> None:
         role="user", content="当前问题", message_metadata={"grant_version": 3}
     )
     assert AgentService._authorized_history([legacy, old, current], user) == [current]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("source", ["web", "feishu"])
-async def test_rejected_confirmation_cancellation_survives_request_transaction(
-    db_session: AsyncSession,
-    source: str,
-) -> None:
-    await seed_menus(db_session)
-    connection = await db_session.connection()
-    ensure_agent_tools_registered()
-    operation = f"procurement.acceptance_write_{uuid4().hex}"
-    handler = AsyncMock()
-    tool_registry.register(
-        AgentToolSpec(
-            name=operation,
-            summary="验收写入",
-            input_model=EmptyToolInput,
-            handler=handler,
-            module="procurement",
-            page_keys=("purchasing:supplier",),
-            write=True,
-        )
-    )
-    try:
-        async with AsyncSession(
-            bind=connection,
-            join_transaction_mode="create_savepoint",
-            expire_on_commit=False,
-        ) as db:
-            user = User(name="撤权确认验收", role="user", tenant_key="local")
-            db.add(user)
-            await db.flush()
-            await AgentAccessScopeService().synchronize(db, user_id=user.id)
-            settings = get_settings().model_copy(
-                update={"AGENT_TOOL_TOKEN": "synthetic-service-token"}
-            )
-            trusted_subject, headers = await delegated_subject(
-                db, settings, user, source
-            )
-            request = AgentToolExecuteRequest(
-                operation=operation,
-                subject=trusted_subject,
-            )
-            confirmation = AgentConfirmation(
-                user_id=user.id,
-                operation=operation,
-                summary="撤权前确认",
-                risk_level="medium",
-                status="pending",
-                request_payload=request.model_dump(mode="json"),
-                expires_at=datetime.now(UTC) + timedelta(minutes=5),
-            )
-            db.add(confirmation)
-            await db.commit()
-            app = FastAPI()
-            app.include_router(api.router, prefix="/agent")
-
-            async def transaction():
-                try:
-                    yield db
-                    await db.commit()
-                except Exception:
-                    await db.rollback()
-                    raise
-
-            app.dependency_overrides[get_db] = transaction
-            app.dependency_overrides[deps.get_current_user] = lambda: user
-            app.dependency_overrides[get_settings] = lambda: settings
-            async with AsyncClient(
-                transport=ASGITransport(app=app), base_url="http://test"
-            ) as client:
-                if source == "web":
-                    response = await client.post(
-                        f"/agent/confirmations/{confirmation.id}/execute"
-                    )
-                else:
-                    foreign = await client.post(
-                        f"/agent/confirmations/{confirmation.id}/resolve",
-                        json={
-                            "choice": "allow",
-                            "subject": {
-                                **request.subject.model_dump(mode="json"),
-                                "tenant_id": "foreign",
-                            },
-                        },
-                        headers=headers,
-                    )
-                    assert foreign.status_code == 401
-                    await db.refresh(confirmation)
-                    assert confirmation.status == "pending"
-                    response = await client.post(
-                        f"/agent/confirmations/{confirmation.id}/resolve",
-                        json={
-                            "choice": "allow",
-                            "subject": request.subject.model_dump(mode="json"),
-                        },
-                        headers=headers,
-                    )
-                assert response.status_code == 403
-            await db.refresh(confirmation)
-            assert confirmation.status == "cancelled"
-            handler.assert_not_awaited()
-    finally:
-        tool_registry._tools.pop(operation)

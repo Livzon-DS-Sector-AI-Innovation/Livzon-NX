@@ -233,7 +233,7 @@ async def test_original_datasets_readings_usage_quality_filters_and_exports(
                     "end_date": "2026-07-03",
                     "workshop": "不存在车间",
                 },
-                headers={"X-Dazah-Page-Key": "energy:data-quality"},
+                headers={"X-Dazah-Page-Key": "energy:settings"},
             )
             assert quality.status_code == 200, quality.text
             assert quality.json()["data"]["total_count"] == 0
@@ -244,7 +244,7 @@ async def test_original_datasets_readings_usage_quality_filters_and_exports(
                     "end_date": "2026-07-03",
                     "quality_status": "reading_rollback",
                 },
-                headers={"X-Dazah-Page-Key": "energy:data-quality"},
+                headers={"X-Dazah-Page-Key": "energy:settings"},
             )
             assert rollback.status_code == 200
             assert rollback.json()["data"]["total_count"] == 1

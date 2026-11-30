@@ -20,7 +20,7 @@ from app.modules.agent.tools import (
     ToolRegistry,
     tool_registry,
 )
-from app.platform.identity.agent_delegation import issue_agent_delegation
+from app.platform.identity.deps import require_current_user
 from app.platform.identity.models import User
 
 
@@ -75,8 +75,7 @@ def test_registered_inventory_keeps_business_and_personal_tools():
         "warehouse.list_products",
         "agent.create_automation",
         "agent.list_attachments",
-        "identity.deliver_feishu_message",
-    ):
+        ):
         assert tool_registry.get(operation) is not None
     assert all(spec.module is None or spec.page_keys for spec in tool_registry.list())
     assert tool_registry.get("energy.get_overview") is None
@@ -155,30 +154,20 @@ async def test_settings_execution_http_rejects_even_administrator(monkeypatch):
     )
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[require_current_user] = lambda: user
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
         response = await client.post(
-            "/api/v1/agent/tools/execute",
-            headers={
-                "Authorization": "Bearer exclusion-test-token",
-                "X-Dazah-Delegation": issue_agent_delegation(
-                    settings, user, source="web"
-                ),
-            },
+            "/api/v1/agent/control/tools/execute",
             json={
                 "operation": "identity.check_feishu_permissions",
                 "params": {},
-                "subject": {
-                    "user_id": "00000000-0000-0000-0000-000000000001",
-                    "tenant_id": "local",
-                    "source": "web",
-                },
             },
         )
     assert response.status_code == 400
     assert "registry" in response.json()["detail"]
-    db.get.assert_awaited_once_with(User, user.id)
+    db.get.assert_not_awaited()
     db.execute.assert_not_awaited()
 
 

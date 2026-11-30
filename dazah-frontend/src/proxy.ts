@@ -60,6 +60,12 @@ export async function proxy(request: NextRequest) {
     return new NextResponse(null, { status: 404, headers: { 'Cache-Control': 'no-store' } })
   }
 
+  if (pathname === '/api/v1/identity/auth/login' && request.method === 'GET') {
+    const target = new URL('/auth/login', request.url)
+    target.search = request.nextUrl.search
+    return NextResponse.rewrite(target, { request: { headers: requestHeaders } })
+  }
+
   if (
     request.nextUrl.pathname.startsWith('/api/v1/') ||
     request.nextUrl.pathname.startsWith('/uploads/')

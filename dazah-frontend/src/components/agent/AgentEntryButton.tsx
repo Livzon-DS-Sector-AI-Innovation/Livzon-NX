@@ -29,9 +29,10 @@ export function AgentEntryButton({
 }: AgentEntryButtonProps) {
   return (
     <Button
+      autoFocus={minimized}
       aria-label={loading ? "正在加载中枢助手" : minimized ? "展开中枢助手" : "打开中枢助手"}
       title={minimized ? "继续与 Livzon 助手对话" : "Livzon 智能助手"}
-      type="primary"
+      type="default"
       loading={loading}
       disabled={loading}
       onClick={onClick}

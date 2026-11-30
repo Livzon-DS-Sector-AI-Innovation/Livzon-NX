@@ -12,12 +12,10 @@ import pytest
 from pydantic import BaseModel
 
 from app.modules.agent.tools import tool_registry
-from app.modules.energy import agent_tools as energy_tools
 from app.modules.procurement import agent_tools as procurement_tools
 from app.modules.quality import agent_tools as quality_tools
 from app.modules.warehouse import agent_tools as warehouse_tools
 from app.modules.warehouse import ws_client as warehouse_ws_client
-from app.platform.identity import agent_tools as identity_tools
 
 SimpleNamespace: Any = _SimpleNamespace
 
@@ -116,16 +114,11 @@ def _context() -> SimpleNamespace:
     )
 
 
-def _specs(
-    prefix: str, excluded: set[str] | None = None, *, include_disabled: bool = False
-) -> list[Any]:
+def _specs(prefix: str, excluded: set[str] | None = None) -> list[Any]:
     excluded = excluded or set()
-    specs = tool_registry.list()
-    if include_disabled:
-        specs = [*specs, *(spec for spec, _ in tool_registry.excluded())]
     return [
         spec
-        for spec in specs
+        for spec in tool_registry.list()
         if spec.name.startswith(f"{prefix}.") and spec.name not in excluded
     ]
 
@@ -194,50 +187,12 @@ async def test_quality_agent_tool_adapters_forward_validated_inputs(
 
 
 @pytest.mark.anyio
-async def test_energy_agent_tool_adapters_cover_paging_and_sync_paths(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    double = _ServiceDouble(
-        tuple_sizes={
-            "list_sync_runs": 2,
-            "list_snapshot_rows": 3,
-        }
-    )
-    monkeypatch.setattr(energy_tools, "_service", lambda _context: double)
-
-    excluded = {
-        "energy.delete_source_sheets",
-        "energy.get_feishu_config",
-        "energy.get_overview",
-        "energy.list_snapshot_rows",
-        "energy.test_feishu_connectivity",
-        "energy.trigger_sync",
-    }
-    invoked: list[Any] = []
-    assert not _specs("energy")
-    for spec in _specs("energy", excluded, include_disabled=True):
-        tool_input = _build_input(spec.input_model)
-        if spec.name == "energy.update_feishu_source_root":
-            tool_input = spec.input_model.model_construct(
-                root_id=uuid.uuid4(),
-                name="更新后的入口",
-            )
-        result = await spec.handler(_context(), tool_input)
-        if spec.name == "energy.get_sheet_mapping":
-            assert result is None
-        else:
-            assert result is not None
-        invoked.append(spec.name)
-
-    assert len(invoked) >= 9
-    assert len(double.calls) >= len(invoked)
-
-
-@pytest.mark.anyio
 async def test_warehouse_agent_tool_adapters_cover_inventory_and_feishu_paths(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     double = _ServiceDouble()
+    find_raw_materials = AsyncMock(return_value=[])
+    monkeypatch.setattr(double, "find_raw_materials", find_raw_materials)
     monkeypatch.setattr(warehouse_tools, "_warehouse_service", lambda _context: double)
     ai_double = _ServiceDouble()
     monkeypatch.setattr(warehouse_tools, "WarehouseAIService", lambda _db: ai_double)
@@ -254,11 +209,19 @@ async def test_warehouse_agent_tool_adapters_cover_inventory_and_feishu_paths(
 
     invoked: list[Any] = []
     for spec in _specs("warehouse"):
-        result = await spec.handler(_context(), _build_input(spec.input_model))
+        if spec.write:
+            continue
+        data = _build_input(spec.input_model)
+        if spec.name == "warehouse.get_raw_material_stock":
+            data = spec.input_model.model_validate({"code": "MATERIAL-A01"})
+        elif spec.name == "warehouse.list_page_records":
+            data = spec.input_model.model_validate({"page_key": "raw-detail"})
+        result = await spec.handler(_context(), data)
         assert result is not None
         invoked.append(spec.name)
 
     assert set(invoked) == {
+        "warehouse.get_raw_material_stock",
         "warehouse.list_raw_materials",
         "warehouse.list_packaging_materials",
         "warehouse.list_products",
@@ -267,6 +230,7 @@ async def test_warehouse_agent_tool_adapters_cover_inventory_and_feishu_paths(
         "warehouse.get_trend_summary",
         "warehouse.get_hardware_cost_summary",
     }
+    find_raw_materials.assert_awaited_once_with("MATERIAL-A01", limit=21)
     assert len(double.calls) == 4
     assert {name for name, _, _ in ai_double.calls} == {
         "get_inventory_summary",
@@ -279,7 +243,19 @@ async def test_warehouse_agent_tool_adapters_cover_inventory_and_feishu_paths(
 async def test_procurement_read_agent_tool_adapters_cover_all_list_shapes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    source = SimpleNamespace(
+        id=uuid.uuid4(),
+        request_department="办公部门",
+        total_amount=100,
+        status=procurement_tools.PurchaseRequestStatus.rejected,
+        request_date=date(2026, 11, 30),
+        items=[],
+    )
+    office_review = AsyncMock(return_value=SimpleNamespace(
+        source=source, rejection="请核对数量", new_total=100, changes=[],
+    ))
     mocks = {
+        "review_office_revision": office_review,
         "list_invoice_recognition_records": AsyncMock(return_value=([], 0)),
         "list_suppliers": AsyncMock(return_value=([], 0, [])),
         "list_purchase_requests": AsyncMock(return_value=([], 0)),
@@ -293,166 +269,36 @@ async def test_procurement_read_agent_tool_adapters_cover_all_list_shapes(
         monkeypatch.setattr(procurement_tools, name, mock)
 
     excluded = {
-        "procurement.approve_purchase_request",
-        "procurement.create_purchase_request",
-        "procurement.generate_contract",
         "procurement.get_purchase_request",
         "procurement.get_contract_template",
-        "procurement.reject_purchase_request",
-        "procurement.submit_purchase_request",
-        "procurement.update_purchase_request",
+        "procurement.get_replenishment_basis",
     }
     invoked: list[Any] = []
     for spec in _specs("procurement", excluded):
+        if spec.write:
+            continue
         result = await spec.handler(_context(), _build_input(spec.input_model))
         assert result is not None
+        if spec.name == "procurement.list_approval_queue":
+            assert result == {
+                "data": [], "meta": {"page": 1, "page_size": 20, "total": 0},
+            }
+        if spec.name == "procurement.review_rejected_office_purchase":
+            assert result["display_arguments"]["驳回意见"] == "请核对数量"
+            assert result["confirmation_arguments"] is None
         invoked.append(spec.name)
 
-    assert len(invoked) >= 6
-    assert any(mock.await_count for mock in mocks.values())
-
-
-def test_identity_delivery_input_requires_local_users_and_idempotency() -> None:
-    user_id = uuid.uuid4()
-    delivery = identity_tools.FeishuDeliveryInput.model_validate(
-        {
-            "recipient_user_ids": [str(user_id)],
-            "title": "CAPA 提醒",
-            "markdown": "请完成整改",
-            "actions": [{"label": "查看详情", "url": "/quality/capa/1"}],
-            "idempotency_key": "capa-reminder-1",
-        }
-    )
-
-    assert delivery.recipient_user_ids == [user_id]
-    assert delivery.actions[0]["label"] == "查看详情"
-
-
-@pytest.mark.anyio
-async def test_identity_agent_tool_adapters_cover_tree_search_and_delivery(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    user_id = uuid.uuid4()
-    root_id = uuid.uuid4()
-    child_id = uuid.uuid4()
-    departments = [
-        SimpleNamespace(
-            id=root_id,
-            feishu_department_id="od_root",
-            parent_feishu_department_id=None,
-            name="生产部",
-            member_count=2,
-            leader_user_id=None,
-            order=1,
-        ),
-        SimpleNamespace(
-            id=child_id,
-            feishu_department_id="od_child",
-            parent_feishu_department_id="od_root",
-            name="一车间",
-            member_count=1,
-            leader_user_id=None,
-            order=1,
-        ),
-    ]
-
-    class _DepartmentRepo:
-        async def list_all(self: Any, _db: Any) -> list[Any]:
-            return departments
-
-    class _UserRepo:
-        async def list_all(
-            self: Any, *args: Any, **kwargs: Any
-        ) -> tuple[list[Any], int]:
-            return [], 0
-
-        async def get_by_id(self: Any, _db: Any, requested_user_id: uuid.UUID) -> Any:
-            assert requested_user_id == user_id
-            return SimpleNamespace(
-                id=user_id,
-                is_deleted=False,
-                status="active",
-                feishu_open_id="ou_001",
-            )
-
-    response: Any = SimpleNamespace(
-        raise_for_status=lambda: None,
-        json=lambda: {"id": "delivery-1", "status": "queued"},
-    )
-    post: Any = AsyncMock(return_value=response)
-
-    class _HttpClient:
-        def __init__(self: Any, *args: Any, **kwargs: Any) -> None:
-            pass
-
-        async def __aenter__(self: Any) -> Any:
-            return SimpleNamespace(post=post)
-
-        async def __aexit__(self: Any, *args: Any) -> None:
-            return None
-
-    monkeypatch.setattr(identity_tools, "DepartmentRepository", _DepartmentRepo)
-    monkeypatch.setattr(identity_tools, "UserRepository", _UserRepo)
-    monkeypatch.setattr(
-        identity_tools,
-        "diagnose_livzon_feishu_config",
-        AsyncMock(return_value=_EmptyResult()),
-    )
-    monkeypatch.setattr(
-        identity_tools,
-        "get_settings",
-        lambda: SimpleNamespace(
-            HERMES_INTERNAL_URL="http://hermes:8100",
-            HERMES_INTERNAL_TOKEN="test-token",
-        ),
-    )
-    monkeypatch.setattr(identity_tools.httpx, "AsyncClient", _HttpClient)  # type: ignore[attr-defined]
-
-    context = _context()
-    tree = await identity_tools.get_department_tree(context, _EmptyInput())
-    assert tree["departments"][0]["children"][0]["name"] == "一车间"
-
-    personnel = await identity_tools.search_personnel(
-        context,
-        identity_tools.PersonnelSearchInput(),
-    )
-    assert personnel["total"] == 0
-
-    diagnosis = await identity_tools.check_feishu_permissions(
-        context,
-        _EmptyInput(),
-    )
-    assert diagnosis == {}
-
-    delivery = identity_tools.FeishuDeliveryInput(
-        recipient_user_ids=[user_id],
-        title="卡片标题",
-        markdown="卡片正文",
-        idempotency_key="adapter-delivery",
-    )
-    assert await identity_tools.deliver_feishu_message(context, delivery) == {
-        "results": [
-            {
-                "recipient_user_id": str(user_id),
-                "status": "queued",
-                "delivery_id": "delivery-1",
-            }
-        ]
+    office_review.assert_awaited_once()
+    assert set(invoked) == {
+        "procurement.export_purchase_orders",
+        "procurement.list_approval_queue",
+        "procurement.list_contract_records",
+        "procurement.list_contract_templates",
+        "procurement.list_invoice_records",
+        "procurement.list_material_catalog",
+        "procurement.list_purchase_orders",
+        "procurement.list_purchase_requests",
+        "procurement.list_suppliers",
+        "procurement.review_rejected_office_purchase",
     }
-    request = post.await_args.kwargs["json"]
-    assert request["chat_id"] == "ou_001"
-    assert "card" in request
-    assert "content" not in request
-    assert request["metadata"]["recipient_user_id"] == str(user_id)
-
-    text_delivery = identity_tools.FeishuDeliveryInput(
-        recipient_user_ids=[user_id],
-        message_form="text",
-        title="文本标题",
-        markdown="纯文本正文",
-        idempotency_key="adapter-text-delivery",
-    )
-    await identity_tools.deliver_feishu_message(context, text_delivery)
-    text_request = post.await_args.kwargs["json"]
-    assert text_request["content"] == "纯文本正文"
-    assert "card" not in text_request
+    assert any(mock.await_count for mock in mocks.values())

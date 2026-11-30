@@ -2106,120 +2106,6 @@
         "title": "AgentAutomationAuditItem",
         "type": "object"
       },
-      "AgentBackendSource": {
-        "additionalProperties": false,
-        "properties": {
-          "chat_id": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Chat Id"
-          },
-          "chat_type": {
-            "anyOf": [
-              {
-                "maxLength": 32,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Chat Type"
-          },
-          "message_id": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Message Id"
-          },
-          "platform": {
-            "enum": [
-              "web",
-              "feishu"
-            ],
-            "title": "Platform",
-            "type": "string"
-          },
-          "reply_to": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reply To"
-          },
-          "sender_open_id": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sender Open Id"
-          },
-          "sender_union_id": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sender Union Id"
-          },
-          "sender_user_id": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sender User Id"
-          },
-          "thread_id": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Thread Id"
-          }
-        },
-        "required": [
-          "platform"
-        ],
-        "title": "AgentBackendSource",
-        "type": "object"
-      },
       "AgentCapabilityModuleOut": {
         "properties": {
           "available_count": {
@@ -2416,46 +2302,6 @@
         "title": "AgentCapabilityViewOut",
         "type": "object"
       },
-      "AgentChatRequest": {
-        "properties": {
-          "attachments": {
-            "items": {
-              "$ref": "#/components/schemas/AgentAttachmentIn"
-            },
-            "maxItems": 5,
-            "title": "Attachments",
-            "type": "array"
-          },
-          "context": {
-            "additionalProperties": true,
-            "title": "Context",
-            "type": "object"
-          },
-          "message": {
-            "maxLength": 8000,
-            "minLength": 1,
-            "title": "Message",
-            "type": "string"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          }
-        },
-        "required": [
-          "message"
-        ],
-        "title": "AgentChatRequest",
-        "type": "object"
-      },
       "AgentConfirmationOut": {
         "properties": {
           "executed_at": {
@@ -2535,27 +2381,6 @@
           "expires_at"
         ],
         "title": "AgentConfirmationOut",
-        "type": "object"
-      },
-      "AgentConfirmationResolveRequest": {
-        "properties": {
-          "choice": {
-            "enum": [
-              "allow",
-              "reject"
-            ],
-            "title": "Choice",
-            "type": "string"
-          },
-          "subject": {
-            "$ref": "#/components/schemas/AgentTrustedSubject"
-          }
-        },
-        "required": [
-          "subject",
-          "choice"
-        ],
-        "title": "AgentConfirmationResolveRequest",
         "type": "object"
       },
       "AgentCoveragePageOut": {
@@ -2638,48 +2463,6 @@
           "human_decision_required"
         ],
         "title": "AgentCoverageToolOut",
-        "type": "object"
-      },
-      "AgentMemoryPolicyEnvelope": {
-        "additionalProperties": false,
-        "properties": {
-          "effective_mode": {
-            "enum": [
-              "auto",
-              "explicit_only",
-              "disabled"
-            ],
-            "title": "Effective Mode",
-            "type": "string"
-          },
-          "last_cleared_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Cleared At"
-          },
-          "notice_required": {
-            "default": false,
-            "title": "Notice Required",
-            "type": "boolean"
-          },
-          "policy_version": {
-            "minimum": 1.0,
-            "title": "Policy Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "effective_mode",
-          "policy_version"
-        ],
-        "title": "AgentMemoryPolicyEnvelope",
         "type": "object"
       },
       "AgentMemoryTenantPolicyOut": {
@@ -3283,49 +3066,6 @@
         "title": "AgentSkillCreate",
         "type": "object"
       },
-      "AgentSkillResolveRequest": {
-        "properties": {
-          "available_tools": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Available Tools",
-            "type": "array"
-          },
-          "business_scope": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Business Scope",
-            "type": "array"
-          },
-          "enabled_toolsets": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Enabled Toolsets",
-            "type": "array"
-          },
-          "limit": {
-            "default": 3,
-            "maximum": 10.0,
-            "minimum": 1.0,
-            "title": "Limit",
-            "type": "integer"
-          },
-          "message": {
-            "maxLength": 8000,
-            "minLength": 1,
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "message"
-        ],
-        "title": "AgentSkillResolveRequest",
-        "type": "object"
-      },
       "AgentSkillUpdate": {
         "properties": {
           "content": {
@@ -3397,116 +3137,6 @@
           }
         },
         "title": "AgentSkillUpdate",
-        "type": "object"
-      },
-      "AgentToolCatalogEntry": {
-        "properties": {
-          "confirmation_required": {
-            "title": "Confirmation Required",
-            "type": "boolean"
-          },
-          "idempotent": {
-            "title": "Idempotent",
-            "type": "boolean"
-          },
-          "input_schema": {
-            "additionalProperties": true,
-            "title": "Input Schema",
-            "type": "object"
-          },
-          "module": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Module"
-          },
-          "operation": {
-            "title": "Operation",
-            "type": "string"
-          },
-          "output_hint": {
-            "default": "",
-            "title": "Output Hint",
-            "type": "string"
-          },
-          "output_schema": {
-            "additionalProperties": true,
-            "title": "Output Schema",
-            "type": "object"
-          },
-          "permission_key": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Permission Key"
-          },
-          "result_kind": {
-            "default": "records",
-            "enum": [
-              "records",
-              "statistics",
-              "knowledge_index",
-              "knowledge"
-            ],
-            "title": "Result Kind",
-            "type": "string"
-          },
-          "risk_level": {
-            "enum": [
-              "low",
-              "medium",
-              "high"
-            ],
-            "title": "Risk Level",
-            "type": "string"
-          },
-          "status": {
-            "enum": [
-              "active",
-              "disabled"
-            ],
-            "title": "Status",
-            "type": "string"
-          },
-          "summary": {
-            "title": "Summary",
-            "type": "string"
-          },
-          "timeout_seconds": {
-            "title": "Timeout Seconds",
-            "type": "integer"
-          },
-          "version": {
-            "title": "Version",
-            "type": "string"
-          },
-          "write": {
-            "title": "Write",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "operation",
-          "version",
-          "summary",
-          "status",
-          "risk_level",
-          "write",
-          "confirmation_required",
-          "timeout_seconds",
-          "idempotent"
-        ],
-        "title": "AgentToolCatalogEntry",
         "type": "object"
       },
       "AgentToolControlRequest": {
@@ -3583,189 +3213,6 @@
           "enabled"
         ],
         "title": "AgentToolEnabledUpdate",
-        "type": "object"
-      },
-      "AgentToolExecuteRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "body": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Body"
-          },
-          "execution_context": {
-            "additionalProperties": true,
-            "title": "Execution Context",
-            "type": "object"
-          },
-          "operation": {
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Operation",
-            "type": "string"
-          },
-          "params": {
-            "additionalProperties": true,
-            "title": "Params",
-            "type": "object"
-          },
-          "reason": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reason"
-          },
-          "session_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Session Id"
-          },
-          "subject": {
-            "$ref": "#/components/schemas/AgentTrustedSubject"
-          },
-          "trace_id": {
-            "format": "uuid",
-            "title": "Trace Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "operation",
-          "subject"
-        ],
-        "title": "AgentToolExecuteRequest",
-        "type": "object"
-      },
-      "AgentToolSearchRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "limit": {
-            "default": 12,
-            "maximum": 50.0,
-            "minimum": 1.0,
-            "title": "Limit",
-            "type": "integer"
-          },
-          "module": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Module"
-          },
-          "query": {
-            "default": "",
-            "maxLength": 500,
-            "title": "Query",
-            "type": "string"
-          },
-          "subject": {
-            "$ref": "#/components/schemas/AgentTrustedSubject"
-          },
-          "trace_id": {
-            "format": "uuid",
-            "title": "Trace Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "subject"
-        ],
-        "title": "AgentToolSearchRequest",
-        "type": "object"
-      },
-      "AgentTrustedSubject": {
-        "additionalProperties": false,
-        "properties": {
-          "delegation_token": {
-            "anyOf": [
-              {
-                "maxLength": 4096,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Delegation Token"
-          },
-          "display_name": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Display Name"
-          },
-          "external_binding_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "External Binding Id"
-          },
-          "source": {
-            "enum": [
-              "web",
-              "feishu",
-              "automation",
-              "internal"
-            ],
-            "title": "Source",
-            "type": "string"
-          },
-          "tenant_id": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Tenant Id",
-            "type": "string"
-          },
-          "user_id": {
-            "format": "uuid",
-            "title": "User Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "tenant_id",
-          "user_id",
-          "source"
-        ],
-        "title": "AgentTrustedSubject",
         "type": "object"
       },
       "AnnualTrainingPlanCreate": {
@@ -4449,40 +3896,6 @@
           "data"
         ],
         "title": "ApiResponseEnvelope[AdministrationFeishuSyncResult]",
-        "type": "object"
-      },
-      "ApiResponseEnvelope_AgentToolCatalogEntry_": {
-        "properties": {
-          "code": {
-            "default": 200,
-            "title": "Code",
-            "type": "integer"
-          },
-          "data": {
-            "$ref": "#/components/schemas/AgentToolCatalogEntry"
-          },
-          "message": {
-            "default": "success",
-            "title": "Message",
-            "type": "string"
-          },
-          "meta": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Meta"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "ApiResponseEnvelope[AgentToolCatalogEntry]",
         "type": "object"
       },
       "ApiResponseEnvelope_ApproverConfigListResponse_": {
@@ -11366,44 +10779,6 @@
           "data"
         ],
         "title": "ApiResponseEnvelope[list[AdministrationFeishuSourceRoot]]",
-        "type": "object"
-      },
-      "ApiResponseEnvelope_list_AgentToolCatalogEntry__": {
-        "properties": {
-          "code": {
-            "default": 200,
-            "title": "Code",
-            "type": "integer"
-          },
-          "data": {
-            "items": {
-              "$ref": "#/components/schemas/AgentToolCatalogEntry"
-            },
-            "title": "Data",
-            "type": "array"
-          },
-          "message": {
-            "default": "success",
-            "title": "Message",
-            "type": "string"
-          },
-          "meta": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Meta"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "ApiResponseEnvelope[list[AgentToolCatalogEntry]]",
         "type": "object"
       },
       "ApiResponseEnvelope_list_AttachmentReviewOut__": {
@@ -31049,6 +30424,57 @@
         "title": "CreateReturnRecallRequest",
         "type": "object"
       },
+      "CreateRun": {
+        "additionalProperties": false,
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/AgentAttachmentIn"
+            },
+            "maxItems": 5,
+            "title": "Attachments",
+            "type": "array"
+          },
+          "context": {
+            "additionalProperties": true,
+            "title": "Context",
+            "type": "object"
+          },
+          "message": {
+            "maxLength": 8000,
+            "minLength": 1,
+            "title": "Message",
+            "type": "string"
+          },
+          "replenishment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplenishmentIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "session_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Session Id"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "title": "CreateRun",
+        "type": "object"
+      },
       "CreateSafetyFacilityInspectionRequest": {
         "properties": {
           "abnormal_action": {
@@ -32643,6 +32069,44 @@
           "label"
         ],
         "title": "DataSourceItem",
+        "type": "object"
+      },
+      "DecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "enum": [
+              "retry",
+              "recheck",
+              "cancel",
+              "confirm"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "payload_hash": {
+            "anyOf": [
+              {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payload Hash"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "choice"
+        ],
+        "title": "DecisionIn",
         "type": "object"
       },
       "DeclarationProgressColumn": {
@@ -44127,6 +43591,40 @@
         "title": "EnergyApiResponse[DirectReadingResponse]",
         "type": "object"
       },
+      "EnergyApiResponse_EntryCardSettings_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/EntryCardSettings"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "EnergyApiResponse[EntryCardSettings]",
+        "type": "object"
+      },
       "EnergyApiResponse_ImportResponse_": {
         "properties": {
           "code": {
@@ -44628,6 +44126,166 @@
           "unit"
         ],
         "title": "EnergyMetricOption",
+        "type": "object"
+      },
+      "EntryCardPerson": {
+        "additionalProperties": false,
+        "properties": {
+          "department": {
+            "title": "Department",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "department"
+        ],
+        "title": "EntryCardPerson",
+        "type": "object"
+      },
+      "EntryCardSchedule": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset": {
+            "enum": [
+              "饮用水码",
+              "冰水码",
+              "蒸汽码",
+              "循环水码",
+              "空气码",
+              "电量"
+            ],
+            "title": "Dataset",
+            "type": "string"
+          },
+          "previous_day": {
+            "default": false,
+            "title": "Previous Day",
+            "type": "boolean"
+          },
+          "recipient_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Id"
+          },
+          "send_time": {
+            "anyOf": [
+              {
+                "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Send Time"
+          }
+        },
+        "required": [
+          "dataset"
+        ],
+        "title": "EntryCardSchedule",
+        "type": "object"
+      },
+      "EntryCardSend": {
+        "additionalProperties": false,
+        "properties": {
+          "dataset": {
+            "enum": [
+              "饮用水码",
+              "冰水码",
+              "蒸汽码",
+              "循环水码",
+              "空气码",
+              "电量"
+            ],
+            "title": "Dataset",
+            "type": "string"
+          },
+          "reading_date": {
+            "format": "date",
+            "title": "Reading Date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset",
+          "reading_date"
+        ],
+        "title": "EntryCardSend",
+        "type": "object"
+      },
+      "EntryCardSettings": {
+        "additionalProperties": false,
+        "properties": {
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/EntryCardPerson"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "schedules": {
+            "items": {
+              "$ref": "#/components/schemas/EntryCardSchedule"
+            },
+            "maxItems": 6,
+            "title": "Schedules",
+            "type": "array"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schedules",
+          "version",
+          "people"
+        ],
+        "title": "EntryCardSettings",
+        "type": "object"
+      },
+      "EntryCardSettingsWrite": {
+        "additionalProperties": false,
+        "properties": {
+          "schedules": {
+            "items": {
+              "$ref": "#/components/schemas/EntryCardSchedule"
+            },
+            "maxItems": 6,
+            "title": "Schedules",
+            "type": "array"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schedules",
+          "version"
+        ],
+        "title": "EntryCardSettingsWrite",
         "type": "object"
       },
       "EquipmentCategoryCreate": {
@@ -46115,6 +45773,146 @@
         "title": "ExecutionTrack",
         "type": "object"
       },
+      "ExperienceDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "choice": {
+            "enum": [
+              "approve",
+              "withdraw"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "choice"
+        ],
+        "title": "ExperienceDecision",
+        "type": "object"
+      },
+      "ExperienceOut": {
+        "properties": {
+          "can_approve": {
+            "title": "Can Approve",
+            "type": "boolean"
+          },
+          "can_withdraw": {
+            "title": "Can Withdraw",
+            "type": "boolean"
+          },
+          "owner_name": {
+            "title": "Owner Name",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "source_run_id": {
+            "format": "uuid",
+            "title": "Source Run Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "approved",
+              "withdrawn"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/ExperienceStep"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_run_id",
+          "owner_name",
+          "status",
+          "revision",
+          "updated_at",
+          "steps",
+          "can_approve",
+          "can_withdraw"
+        ],
+        "title": "ExperienceOut",
+        "type": "object"
+      },
+      "ExperiencePage": {
+        "properties": {
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExperienceOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "has_more"
+        ],
+        "title": "ExperiencePage",
+        "type": "object"
+      },
+      "ExperienceProposal": {
+        "additionalProperties": false,
+        "properties": {
+          "source_run_id": {
+            "format": "uuid",
+            "title": "Source Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_run_id"
+        ],
+        "title": "ExperienceProposal",
+        "type": "object"
+      },
+      "ExperienceStep": {
+        "properties": {
+          "label": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "operation": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Operation",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "label"
+        ],
+        "title": "ExperienceStep",
+        "type": "object"
+      },
       "ExportRequest": {
         "description": "导出请求",
         "properties": {
@@ -46509,76 +46307,6 @@
           "conflicting_binding_id"
         ],
         "title": "ExternalIdentityConflictOut",
-        "type": "object"
-      },
-      "ExternalIdentityResolveRequest": {
-        "properties": {
-          "app_fingerprint": {
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "App Fingerprint",
-            "type": "string"
-          },
-          "chat_id": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Chat Id"
-          },
-          "external_open_id": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "External Open Id"
-          },
-          "external_union_id": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "External Union Id"
-          },
-          "external_user_id": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "External User Id"
-          },
-          "tenant_id": {
-            "maxLength": 128,
-            "minLength": 1,
-            "title": "Tenant Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "tenant_id",
-          "app_fingerprint"
-        ],
-        "title": "ExternalIdentityResolveRequest",
         "type": "object"
       },
       "ExternalQualityFeishuSyncOut": {
@@ -49093,260 +48821,6 @@
         "title": "FeishuConfigUpsert",
         "type": "object"
       },
-      "FeishuConversationAttachment": {
-        "additionalProperties": false,
-        "properties": {
-          "content_type": {
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Content Type",
-            "type": "string"
-          },
-          "data_base64": {
-            "anyOf": [
-              {
-                "maxLength": 14680064,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Data Base64"
-          },
-          "filename": {
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "Filename",
-            "type": "string"
-          },
-          "kind": {
-            "enum": [
-              "image",
-              "audio",
-              "video",
-              "document"
-            ],
-            "title": "Kind",
-            "type": "string"
-          },
-          "size": {
-            "anyOf": [
-              {
-                "exclusiveMinimum": 0.0,
-                "maximum": 10485760.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Size"
-          }
-        },
-        "required": [
-          "filename",
-          "content_type",
-          "kind"
-        ],
-        "title": "FeishuConversationAttachment",
-        "type": "object"
-      },
-      "FeishuConversationCompleteRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "assistant_message": {
-            "maxLength": 100000,
-            "minLength": 1,
-            "title": "Assistant Message",
-            "type": "string"
-          },
-          "external_message_id": {
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "External Message Id",
-            "type": "string"
-          },
-          "memory_notice_delivered": {
-            "default": false,
-            "title": "Memory Notice Delivered",
-            "type": "boolean"
-          },
-          "run_id": {
-            "format": "uuid",
-            "title": "Run Id",
-            "type": "string"
-          },
-          "subject": {
-            "$ref": "#/components/schemas/AgentTrustedSubject"
-          },
-          "tool_trace": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "maxItems": 100,
-            "title": "Tool Trace",
-            "type": "array"
-          },
-          "trace_id": {
-            "format": "uuid",
-            "title": "Trace Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "subject",
-          "external_message_id",
-          "trace_id",
-          "run_id",
-          "assistant_message"
-        ],
-        "title": "FeishuConversationCompleteRequest",
-        "type": "object"
-      },
-      "FeishuConversationCompleteResponse": {
-        "properties": {
-          "duplicate": {
-            "default": false,
-            "title": "Duplicate",
-            "type": "boolean"
-          },
-          "message_id": {
-            "format": "uuid",
-            "title": "Message Id",
-            "type": "string"
-          },
-          "session_id": {
-            "format": "uuid",
-            "title": "Session Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "session_id",
-          "message_id"
-        ],
-        "title": "FeishuConversationCompleteResponse",
-        "type": "object"
-      },
-      "FeishuConversationPrepareRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "attachments": {
-            "items": {
-              "$ref": "#/components/schemas/FeishuConversationAttachment"
-            },
-            "maxItems": 5,
-            "title": "Attachments",
-            "type": "array"
-          },
-          "external_message_id": {
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "External Message Id",
-            "type": "string"
-          },
-          "message": {
-            "maxLength": 8000,
-            "minLength": 1,
-            "title": "Message",
-            "type": "string"
-          },
-          "peer_id": {
-            "maxLength": 512,
-            "minLength": 1,
-            "title": "Peer Id",
-            "type": "string"
-          },
-          "run_id": {
-            "format": "uuid",
-            "title": "Run Id",
-            "type": "string"
-          },
-          "source": {
-            "$ref": "#/components/schemas/AgentBackendSource"
-          },
-          "subject": {
-            "$ref": "#/components/schemas/AgentTrustedSubject"
-          },
-          "trace_id": {
-            "format": "uuid",
-            "title": "Trace Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "subject",
-          "peer_id",
-          "external_message_id",
-          "message",
-          "trace_id",
-          "run_id",
-          "source"
-        ],
-        "title": "FeishuConversationPrepareRequest",
-        "type": "object"
-      },
-      "FeishuConversationPrepareResponse": {
-        "properties": {
-          "attachment_catalog": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Attachment Catalog",
-            "type": "array"
-          },
-          "duplicate": {
-            "default": false,
-            "title": "Duplicate",
-            "type": "boolean"
-          },
-          "memory_policy": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AgentMemoryPolicyEnvelope"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "messages": {
-            "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            "title": "Messages",
-            "type": "array"
-          },
-          "response_text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Response Text"
-          },
-          "session_id": {
-            "format": "uuid",
-            "title": "Session Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "session_id"
-        ],
-        "title": "FeishuConversationPrepareResponse",
-        "type": "object"
-      },
       "FeishuDiagnosticApiResponse": {
         "properties": {
           "code": {
@@ -49458,178 +48932,6 @@
           "message"
         ],
         "title": "FeishuDiagnosticStep",
-        "type": "object"
-      },
-      "FeishuGatewayRestartApiResponse": {
-        "properties": {
-          "code": {
-            "default": 200,
-            "title": "Code",
-            "type": "integer"
-          },
-          "data": {
-            "$ref": "#/components/schemas/FeishuGatewayRestartResult"
-          },
-          "message": {
-            "default": "success",
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "FeishuGatewayRestartApiResponse",
-        "type": "object"
-      },
-      "FeishuGatewayRestartResult": {
-        "properties": {
-          "config_version": {
-            "minimum": 0.0,
-            "title": "Config Version",
-            "type": "integer"
-          },
-          "credential_version": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Credential Version"
-          },
-          "gateway_reconnects": {
-            "minimum": 1.0,
-            "title": "Gateway Reconnects",
-            "type": "integer"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "previous_reconnects": {
-            "minimum": 0.0,
-            "title": "Previous Reconnects",
-            "type": "integer"
-          },
-          "status": {
-            "const": "connected",
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "status",
-          "message",
-          "previous_reconnects",
-          "gateway_reconnects",
-          "config_version"
-        ],
-        "title": "FeishuGatewayRestartResult",
-        "type": "object"
-      },
-      "FeishuResourceTemplateCreate": {
-        "additionalProperties": false,
-        "properties": {
-          "base_token": {
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "Base Token",
-            "type": "string"
-          },
-          "field_schema": {
-            "items": {
-              "$ref": "#/components/schemas/InteractionFormField"
-            },
-            "maxItems": 100,
-            "title": "Field Schema",
-            "type": "array"
-          },
-          "name": {
-            "maxLength": 200,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "record_mode": {
-            "const": "append",
-            "default": "append",
-            "title": "Record Mode",
-            "type": "string"
-          },
-          "resource_type": {
-            "default": "bitable",
-            "enum": [
-              "bitable",
-              "sheet"
-            ],
-            "title": "Resource Type",
-            "type": "string"
-          },
-          "resource_url": {
-            "maxLength": 2000,
-            "minLength": 1,
-            "title": "Resource Url",
-            "type": "string"
-          },
-          "sheet_range": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "minLength": 2,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sheet Range"
-          },
-          "table_id": {
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "Table Id",
-            "type": "string"
-          },
-          "view_id": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "View Id"
-          },
-          "view_type": {
-            "default": "grid",
-            "enum": [
-              "grid",
-              "form"
-            ],
-            "title": "View Type",
-            "type": "string"
-          },
-          "writable_fields": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 100,
-            "title": "Writable Fields",
-            "type": "array"
-          }
-        },
-        "required": [
-          "name",
-          "resource_url",
-          "base_token",
-          "table_id"
-        ],
-        "title": "FeishuResourceTemplateCreate",
         "type": "object"
       },
       "FermentationCreate": {
@@ -53594,143 +52896,6 @@
         "title": "HeaderColorEnum",
         "type": "string"
       },
-      "HermesAuditEvent": {
-        "properties": {
-          "capability": {
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Capability",
-            "type": "string"
-          },
-          "confirmation": {
-            "anyOf": [
-              {
-                "maxLength": 32,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Confirmation"
-          },
-          "duration_ms": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Duration Ms"
-          },
-          "feishu_log_id": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Feishu Log Id"
-          },
-          "id": {
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Id",
-            "type": "string"
-          },
-          "impact_count": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Impact Count"
-          },
-          "resource_fingerprint": {
-            "anyOf": [
-              {
-                "maxLength": 512,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Resource Fingerprint"
-          },
-          "result": {
-            "anyOf": [
-              {
-                "maxLength": 32,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Result"
-          },
-          "risk": {
-            "maxLength": 32,
-            "minLength": 1,
-            "title": "Risk",
-            "type": "string"
-          },
-          "run_id": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run Id"
-          },
-          "trace_id": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Trace Id"
-          },
-          "user_id": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "User Id"
-          }
-        },
-        "required": [
-          "id",
-          "capability",
-          "risk"
-        ],
-        "title": "HermesAuditEvent",
-        "type": "object"
-      },
       "HistoricalDeviationAttachmentOut": {
         "properties": {
           "content_type": {
@@ -56106,210 +55271,42 @@
         "title": "InstrumentCertificateAnalyzeResult",
         "type": "object"
       },
-      "InteractionFormField": {
-        "additionalProperties": false,
+      "InteractionOut": {
         "properties": {
-          "key": {
-            "maxLength": 80,
-            "minLength": 1,
-            "pattern": "^[A-Za-z][A-Za-z0-9_-]*$",
-            "title": "Key",
-            "type": "string"
-          },
-          "label": {
-            "maxLength": 120,
-            "minLength": 1,
-            "title": "Label",
-            "type": "string"
-          },
-          "options": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 100,
-            "title": "Options",
-            "type": "array"
-          },
-          "required": {
-            "default": false,
-            "title": "Required",
-            "type": "boolean"
-          },
-          "type": {
-            "enum": [
-              "text",
-              "number",
-              "date",
-              "single_select",
-              "multi_select",
-              "boolean"
-            ],
-            "title": "Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "label",
-          "type"
-        ],
-        "title": "InteractionFormField",
-        "type": "object"
-      },
-      "InteractionRequestCreate": {
-        "additionalProperties": false,
-        "properties": {
-          "automation_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Automation Id"
-          },
           "expires_at": {
             "format": "date-time",
             "title": "Expires At",
             "type": "string"
           },
-          "form_schema": {
-            "items": {
-              "$ref": "#/components/schemas/InteractionFormField"
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/JsonValue"
             },
-            "maxItems": 50,
-            "title": "Form Schema",
-            "type": "array"
-          },
-          "idempotency_key": {
-            "maxLength": 240,
-            "minLength": 1,
-            "title": "Idempotency Key",
-            "type": "string"
-          },
-          "mode": {
-            "enum": [
-              "card_form",
-              "table_link"
-            ],
-            "title": "Mode",
-            "type": "string"
-          },
-          "prefill": {
-            "additionalProperties": true,
-            "title": "Prefill",
+            "title": "Payload",
             "type": "object"
           },
-          "recipient_user_id": {
-            "format": "uuid",
-            "title": "Recipient User Id",
-            "type": "string"
-          },
-          "run_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run Id"
-          },
-          "step_key": {
-            "anyOf": [
-              {
-                "maxLength": 80,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Step Key"
-          },
-          "summary": {
-            "anyOf": [
-              {
-                "maxLength": 2000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Summary"
-          },
-          "template_id": {
-            "format": "uuid",
-            "title": "Template Id",
-            "type": "string"
-          },
-          "title": {
-            "maxLength": 300,
-            "minLength": 1,
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "template_id",
-          "recipient_user_id",
-          "mode",
-          "title",
-          "expires_at",
-          "idempotency_key"
-        ],
-        "title": "InteractionRequestCreate",
-        "type": "object"
-      },
-      "InteractionSubmissionCreate": {
-        "additionalProperties": false,
-        "properties": {
-          "idempotency_key": {
-            "maxLength": 240,
-            "minLength": 1,
-            "title": "Idempotency Key",
-            "type": "string"
-          },
-          "request_version": {
-            "minimum": 1.0,
-            "title": "Request Version",
+          "revision": {
+            "title": "Revision",
             "type": "integer"
-          },
-          "values": {
-            "additionalProperties": true,
-            "maxProperties": 100,
-            "title": "Values",
-            "type": "object"
           }
         },
         "required": [
-          "request_version",
-          "idempotency_key"
+          "id",
+          "revision",
+          "kind",
+          "expires_at",
+          "payload"
         ],
-        "title": "InteractionSubmissionCreate",
-        "type": "object"
-      },
-      "InternalFeishuInteractionSubmission": {
-        "additionalProperties": false,
-        "properties": {
-          "subject": {
-            "$ref": "#/components/schemas/AgentTrustedSubject"
-          },
-          "submission": {
-            "$ref": "#/components/schemas/InteractionSubmissionCreate"
-          }
-        },
-        "required": [
-          "subject",
-          "submission"
-        ],
-        "title": "InternalFeishuInteractionSubmission",
+        "title": "InteractionOut",
         "type": "object"
       },
       "InvoiceLineItem": {
@@ -63942,6 +62939,17 @@
             "title": "Attempts",
             "type": "integer"
           },
+          "dataset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset"
+          },
           "error": {
             "anyOf": [
               {
@@ -63957,6 +62965,11 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "is_entry_card": {
+            "default": false,
+            "title": "Is Entry Card",
+            "type": "boolean"
           },
           "message_id": {
             "anyOf": [
@@ -63980,6 +62993,29 @@
               }
             ],
             "title": "Next Attempt At"
+          },
+          "reading_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reading Date"
+          },
+          "recipient_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Name"
           },
           "status": {
             "title": "Status",
@@ -80170,6 +79206,49 @@
         "title": "RepairSummarySettingsUpdate",
         "type": "object"
       },
+      "ReplenishmentIn": {
+        "additionalProperties": false,
+        "properties": {
+          "department": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Department",
+            "type": "string"
+          },
+          "material_code": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Material Code",
+            "type": "string"
+          },
+          "strategy": {
+            "const": "conservative",
+            "title": "Strategy",
+            "type": "string"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,10}|(?=[\\d.]{1,15}0*$)\\d{0,10}\\.\\d{0,4}0*$)",
+                "type": "string"
+              }
+            ],
+            "title": "Unit Price"
+          }
+        },
+        "required": [
+          "strategy",
+          "material_code",
+          "department",
+          "unit_price"
+        ],
+        "title": "ReplenishmentIn",
+        "type": "object"
+      },
       "ReportBasis": {
         "additionalProperties": false,
         "properties": {
@@ -80987,71 +80066,6 @@
           "app_token"
         ],
         "title": "ResolvedPageFeishuUrl",
-        "type": "object"
-      },
-      "ResourceChangeEvent": {
-        "properties": {
-          "capability": {
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Capability",
-            "type": "string"
-          },
-          "feishu_log_id": {
-            "anyOf": [
-              {
-                "maxLength": 128,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Feishu Log Id"
-          },
-          "id": {
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Id",
-            "type": "string"
-          },
-          "resource_fingerprint": {
-            "maxLength": 512,
-            "minLength": 1,
-            "title": "Resource Fingerprint",
-            "type": "string"
-          },
-          "run_id": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run Id"
-          },
-          "trace_id": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Trace Id"
-          }
-        },
-        "required": [
-          "id",
-          "resource_fingerprint",
-          "capability"
-        ],
-        "title": "ResourceChangeEvent",
         "type": "object"
       },
       "RespondComplaintRequest": {
@@ -82189,6 +81203,343 @@
           "metric_key"
         ],
         "title": "RuleTerm",
+        "type": "object"
+      },
+      "RunDetail": {
+        "properties": {
+          "claims": {
+            "title": "Claims",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "fault_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fault Code"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "interaction": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InteractionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lease_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lease Until"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "timeline": {
+            "items": {
+              "$ref": "#/components/schemas/RunHistoryEvent"
+            },
+            "title": "Timeline",
+            "type": "array"
+          },
+          "tool_calls": {
+            "title": "Tool Calls",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "status",
+          "version",
+          "sequence",
+          "created_at",
+          "updated_at",
+          "result",
+          "fault_code",
+          "claims",
+          "tool_calls",
+          "lease_until",
+          "timeline"
+        ],
+        "title": "RunDetail",
+        "type": "object"
+      },
+      "RunHistoryEvent": {
+        "properties": {
+          "fault_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fault Code"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "sequence",
+          "kind",
+          "occurred_at"
+        ],
+        "title": "RunHistoryEvent",
+        "type": "object"
+      },
+      "RunLimits": {
+        "properties": {
+          "claims_per_run": {
+            "title": "Claims Per Run",
+            "type": "integer"
+          },
+          "concurrent_runs": {
+            "title": "Concurrent Runs",
+            "type": "integer"
+          },
+          "execution_timeout_seconds": {
+            "title": "Execution Timeout Seconds",
+            "type": "integer"
+          },
+          "open_runs": {
+            "title": "Open Runs",
+            "type": "integer"
+          },
+          "tool_calls_per_run": {
+            "title": "Tool Calls Per Run",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "open_runs",
+          "concurrent_runs",
+          "claims_per_run",
+          "tool_calls_per_run",
+          "execution_timeout_seconds"
+        ],
+        "title": "RunLimits",
+        "type": "object"
+      },
+      "RunOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "fault_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fault Code"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "sequence": {
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "status",
+          "version",
+          "sequence",
+          "created_at",
+          "updated_at",
+          "result",
+          "fault_code"
+        ],
+        "title": "RunOut",
+        "type": "object"
+      },
+      "RunOverview": {
+        "properties": {
+          "limits": {
+            "$ref": "#/components/schemas/RunLimits"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/RunUsage"
+          }
+        },
+        "required": [
+          "usage",
+          "limits"
+        ],
+        "title": "RunOverview",
+        "type": "object"
+      },
+      "RunPage": {
+        "properties": {
+          "has_more": {
+            "default": false,
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RunOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RunPage",
+        "type": "object"
+      },
+      "RunUsage": {
+        "properties": {
+          "failed_last_day": {
+            "title": "Failed Last Day",
+            "type": "integer"
+          },
+          "open_runs": {
+            "title": "Open Runs",
+            "type": "integer"
+          },
+          "queued": {
+            "title": "Queued",
+            "type": "integer"
+          },
+          "recovery_due": {
+            "title": "Recovery Due",
+            "type": "integer"
+          },
+          "running": {
+            "title": "Running",
+            "type": "integer"
+          },
+          "waiting_approval": {
+            "title": "Waiting Approval",
+            "type": "integer"
+          },
+          "waiting_for_user": {
+            "title": "Waiting For User",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "open_runs",
+          "queued",
+          "running",
+          "recovery_due",
+          "waiting_for_user",
+          "waiting_approval",
+          "failed_last_day"
+        ],
+        "title": "RunUsage",
         "type": "object"
       },
       "SafetyAgreementImportResultResponse": {
@@ -109374,6 +108725,68 @@
         "title": "WorkshopUpdateRequest",
         "type": "object"
       },
+      "WritePilotGrantIn": {
+        "additionalProperties": false,
+        "properties": {
+          "department_id": {
+            "format": "uuid",
+            "title": "Department Id",
+            "type": "string"
+          },
+          "operation": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Operation",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "operation",
+          "department_id"
+        ],
+        "title": "WritePilotGrantIn",
+        "type": "object"
+      },
+      "WritePilotGrantOut": {
+        "additionalProperties": false,
+        "properties": {
+          "department_id": {
+            "format": "uuid",
+            "title": "Department Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "operation": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Operation",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "operation",
+          "department_id",
+          "id"
+        ],
+        "title": "WritePilotGrantOut",
+        "type": "object"
+      },
       "WrittenExamExportRequest": {
         "description": "笔试试卷导出请求",
         "properties": {
@@ -115060,120 +114473,6 @@
         ]
       }
     },
-    "/api/v1/agent/chat": {
-      "post": {
-        "operationId": "chat_api_v1_agent_chat_post",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AgentChatRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Chat",
-        "tags": [
-          "中枢 Agent"
-        ]
-      }
-    },
-    "/api/v1/agent/chat/stream": {
-      "post": {
-        "operationId": "chat_stream_api_v1_agent_chat_stream_post",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AgentChatRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Chat Stream",
-        "tags": [
-          "中枢 Agent"
-        ]
-      }
-    },
     "/api/v1/agent/confirmations/{confirmation_id}/cancel": {
       "post": {
         "operationId": "cancel_confirmation_api_v1_agent_confirmations__confirmation_id__cancel_post",
@@ -115283,89 +114582,6 @@
           }
         },
         "summary": "Execute Confirmation",
-        "tags": [
-          "中枢 Agent"
-        ]
-      }
-    },
-    "/api/v1/agent/confirmations/{confirmation_id}/resolve": {
-      "post": {
-        "operationId": "resolve_confirmation_from_gateway_api_v1_agent_confirmations__confirmation_id__resolve_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "confirmation_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Confirmation Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-dazah-delegation",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dazah-Delegation"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AgentConfirmationResolveRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Resolve Confirmation From Gateway",
         "tags": [
           "中枢 Agent"
         ]
@@ -116048,6 +115264,211 @@
         ]
       }
     },
+    "/api/v1/agent/experiences": {
+      "get": {
+        "operationId": "experience_list_api_v1_agent_experiences_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 10000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperiencePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Experience List",
+        "tags": [
+          "中枢 Agent"
+        ]
+      },
+      "post": {
+        "operationId": "experience_propose_api_v1_agent_experiences_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExperienceProposal"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "AGENT_EXPERIENCE_NOT_ELIGIBLE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Experience Propose",
+        "tags": [
+          "中枢 Agent"
+        ]
+      }
+    },
+    "/api/v1/agent/experiences/{run_id}/decision": {
+      "post": {
+        "operationId": "experience_decide_api_v1_agent_experiences__run_id__decision_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExperienceDecision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExperienceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "AGENT_EXPERIENCE_REVISION / AGENT_EXPERIENCE_NOT_ELIGIBLE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Experience Decide",
+        "tags": [
+          "中枢 Agent"
+        ]
+      }
+    },
     "/api/v1/agent/feishu-resource-templates": {
       "get": {
         "operationId": "list_feishu_resource_templates_api_v1_agent_feishu_resource_templates_get",
@@ -116090,118 +115511,6 @@
           }
         },
         "summary": "List Feishu Resource Templates",
-        "tags": [
-          "中枢 Agent"
-        ]
-      },
-      "post": {
-        "operationId": "create_feishu_resource_template_api_v1_agent_feishu_resource_templates_post",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FeishuResourceTemplateCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Feishu Resource Template",
-        "tags": [
-          "中枢 Agent"
-        ]
-      }
-    },
-    "/api/v1/agent/feishu-resource-templates/{template_id}/validate": {
-      "post": {
-        "operationId": "validate_feishu_resource_template_api_v1_agent_feishu_resource_templates__template_id__validate_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "template_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Template Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Validate Feishu Resource Template",
         "tags": [
           "中枢 Agent"
         ]
@@ -116272,61 +115581,6 @@
         "tags": [
           "中枢 Agent"
         ]
-      },
-      "post": {
-        "operationId": "create_interaction_request_api_v1_agent_interaction_requests_post",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/InteractionRequestCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Interaction Request",
-        "tags": [
-          "中枢 Agent"
-        ]
       }
     },
     "/api/v1/agent/interaction-requests/{request_id}": {
@@ -116381,362 +115635,6 @@
           }
         },
         "summary": "Get Interaction Request",
-        "tags": [
-          "中枢 Agent"
-        ]
-      }
-    },
-    "/api/v1/agent/interaction-requests/{request_id}/submissions": {
-      "post": {
-        "operationId": "submit_interaction_request_api_v1_agent_interaction_requests__request_id__submissions_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "request_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Request Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/InteractionSubmissionCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Submit Interaction Request",
-        "tags": [
-          "中枢 Agent"
-        ]
-      }
-    },
-    "/api/v1/agent/internal/feishu/conversations/prepare": {
-      "post": {
-        "operationId": "prepare_internal_feishu_conversation_api_v1_agent_internal_feishu_conversations_prepare_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FeishuConversationPrepareRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeishuConversationPrepareResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Prepare Internal Feishu Conversation",
-        "tags": [
-          "中枢 Agent"
-        ]
-      }
-    },
-    "/api/v1/agent/internal/feishu/conversations/{session_id}/complete": {
-      "post": {
-        "operationId": "complete_internal_feishu_conversation_api_v1_agent_internal_feishu_conversations__session_id__complete_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "session_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Session Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/FeishuConversationCompleteRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeishuConversationCompleteResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Complete Internal Feishu Conversation",
-        "tags": [
-          "中枢 Agent"
-        ]
-      }
-    },
-    "/api/v1/agent/internal/feishu/interaction-requests/{request_id}/submissions": {
-      "post": {
-        "operationId": "submit_internal_feishu_interaction_request_api_v1_agent_internal_feishu_interaction_requests__request_id__submissions_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "request_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Request Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/InternalFeishuInteractionSubmission"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Submit Internal Feishu Interaction Request",
-        "tags": [
-          "中枢 Agent"
-        ]
-      }
-    },
-    "/api/v1/agent/llm/chat/completions": {
-      "post": {
-        "operationId": "agent_llm_chat_completions_api_v1_agent_llm_chat_completions_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Agent Llm Chat Completions",
-        "tags": [
-          "中枢 Agent"
-        ]
-      }
-    },
-    "/api/v1/agent/llm/models": {
-      "get": {
-        "operationId": "agent_llm_models_api_v1_agent_llm_models_get",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Agent Llm Models",
         "tags": [
           "中枢 Agent"
         ]
@@ -117223,6 +116121,499 @@
         ]
       }
     },
+    "/api/v1/agent/runs": {
+      "get": {
+        "operationId": "list_runs_api_v1_agent_runs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 10000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 50,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "queued",
+                    "running",
+                    "recovering",
+                    "waiting_input",
+                    "waiting_confirmation",
+                    "waiting_approval",
+                    "completed",
+                    "failed",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Runs",
+        "tags": [
+          "中枢 Agent"
+        ]
+      },
+      "post": {
+        "operationId": "enqueue_api_v1_agent_runs_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_.:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRun"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Enqueue",
+        "tags": [
+          "中枢 Agent"
+        ]
+      }
+    },
+    "/api/v1/agent/runs/overview": {
+      "get": {
+        "operationId": "get_run_overview_api_v1_agent_runs_overview_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOverview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run Overview",
+        "tags": [
+          "中枢 Agent"
+        ]
+      }
+    },
+    "/api/v1/agent/runs/{run_id}": {
+      "get": {
+        "operationId": "get_run_api_v1_agent_runs__run_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run",
+        "tags": [
+          "中枢 Agent"
+        ]
+      }
+    },
+    "/api/v1/agent/runs/{run_id}/cancel": {
+      "post": {
+        "operationId": "cancel_run_api_v1_agent_runs__run_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Cancel Run",
+        "tags": [
+          "中枢 Agent"
+        ]
+      }
+    },
+    "/api/v1/agent/runs/{run_id}/events": {
+      "get": {
+        "operationId": "events_api_v1_agent_runs__run_id__events_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "last-event-id",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Last-Event-Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Events",
+        "tags": [
+          "中枢 Agent"
+        ]
+      }
+    },
+    "/api/v1/agent/runs/{run_id}/interactions/{interaction_id}/decisions": {
+      "post": {
+        "operationId": "decide_api_v1_agent_runs__run_id__interactions__interaction_id__decisions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "interaction_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Interaction Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_.:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Decide",
+        "tags": [
+          "中枢 Agent"
+        ]
+      }
+    },
     "/api/v1/agent/scheduled-triggers": {
       "get": {
         "operationId": "list_scheduled_triggers_api_v1_agent_scheduled_triggers_get",
@@ -117589,63 +116980,6 @@
         ]
       }
     },
-    "/api/v1/agent/skills/resolve": {
-      "post": {
-        "operationId": "resolve_skills_api_v1_agent_skills_resolve_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AgentSkillResolveRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Resolve Skills",
-        "tags": [
-          "中枢 Agent"
-        ]
-      }
-    },
     "/api/v1/agent/skills/{skill_id}": {
       "delete": {
         "operationId": "delete_skill_api_v1_agent_skills__skill_id__delete",
@@ -117937,257 +117271,6 @@
         ]
       }
     },
-    "/api/v1/agent/tools/execute": {
-      "post": {
-        "operationId": "execute_tool_api_v1_agent_tools_execute_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-dazah-delegation",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dazah-Delegation"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AgentToolExecuteRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Execute Tool",
-        "tags": [
-          "中枢 Agent"
-        ]
-      }
-    },
-    "/api/v1/agent/tools/search": {
-      "post": {
-        "operationId": "search_tools_api_v1_agent_tools_search_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-dazah-delegation",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dazah-Delegation"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AgentToolSearchRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_list_AgentToolCatalogEntry__"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Search Tools",
-        "tags": [
-          "中枢 Agent"
-        ]
-      }
-    },
-    "/api/v1/agent/tools/{operation}": {
-      "get": {
-        "operationId": "describe_tool_api_v1_agent_tools__operation__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "operation",
-            "required": true,
-            "schema": {
-              "title": "Operation",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "subject_user_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Subject User Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "subject_tenant_id",
-            "required": true,
-            "schema": {
-              "title": "Subject Tenant Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "trace_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Trace Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "x-dazah-delegation",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Dazah-Delegation"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_AgentToolCatalogEntry_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Describe Tool",
-        "tags": [
-          "中枢 Agent"
-        ]
-      }
-    },
     "/api/v1/agent/tools/{operation}/enabled": {
       "post": {
         "operationId": "set_tool_enabled_api_v1_agent_tools__operation__enabled_post",
@@ -118249,6 +117332,208 @@
           }
         },
         "summary": "Set Tool Enabled",
+        "tags": [
+          "中枢 Agent"
+        ]
+      }
+    },
+    "/api/v1/agent/write-pilot-grants": {
+      "get": {
+        "operationId": "list_write_pilot_grants_api_v1_agent_write_pilot_grants_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WritePilotGrantOut"
+                  },
+                  "title": "Response List Write Pilot Grants Api V1 Agent Write Pilot Grants Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查询 Agent 写入试点授权",
+        "tags": [
+          "中枢 Agent"
+        ]
+      },
+      "post": {
+        "operationId": "grant_write_pilot_api_v1_agent_write_pilot_grants_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WritePilotGrantIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WritePilotGrantOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "授予 Agent 部门写入试点权限",
+        "tags": [
+          "中枢 Agent"
+        ]
+      }
+    },
+    "/api/v1/agent/write-pilot-grants/{grant_id}": {
+      "delete": {
+        "operationId": "revoke_write_pilot_api_v1_agent_write_pilot_grants__grant_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "grant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Grant Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "撤销 Agent 部门写入试点权限",
         "tags": [
           "中枢 Agent"
         ]
@@ -120583,6 +119868,163 @@
           }
         },
         "summary": "Quality",
+        "tags": [
+          "能源管理"
+        ]
+      }
+    },
+    "/api/v1/energy/entry-card-sends": {
+      "post": {
+        "operationId": "send_entry_card_api_v1_energy_entry_card_sends_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntryCardSend"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnergyApiResponse_NotificationResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "ENERGY_ENTRY_CARD_BOT_DISABLED – 机器人未启用"
+          },
+          "422": {
+            "description": "输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID 或 ENERGY_ENTRY_CARD_DATE_IN_FUTURE"
+          }
+        },
+        "summary": "Send Entry Card",
+        "tags": [
+          "能源管理"
+        ]
+      }
+    },
+    "/api/v1/energy/entry-card-settings": {
+      "get": {
+        "operationId": "get_entry_cards_api_v1_energy_entry_card_settings_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnergyApiResponse_EntryCardSettings_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Entry Cards",
+        "tags": [
+          "能源管理"
+        ]
+      },
+      "put": {
+        "operationId": "put_entry_cards_api_v1_energy_entry_card_settings_put",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EntryCardSettingsWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnergyApiResponse_EntryCardSettings_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "ENERGY_ENTRY_CARD_SETTINGS_CHANGED – 计划版本已变更"
+          },
+          "422": {
+            "description": "输入不合法或 ENERGY_ENTRY_CARD_RECIPIENT_INVALID"
+          }
+        },
+        "summary": "Put Entry Cards",
         "tags": [
           "能源管理"
         ]
@@ -157755,228 +157197,6 @@
         ]
       }
     },
-    "/api/v1/identity/feishu-config/authorizations": {
-      "get": {
-        "operationId": "list_livzon_feishu_authorizations_api_v1_identity_feishu_config_authorizations_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "user_id",
-            "required": true,
-            "schema": {
-              "title": "User Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "查看 Hermes 飞书记忆授权",
-        "tags": [
-          "Livzon 助手飞书设置",
-          "Livzon 助手飞书设置"
-        ]
-      }
-    },
-    "/api/v1/identity/feishu-config/authorizations/{grant_id}": {
-      "delete": {
-        "operationId": "revoke_livzon_feishu_authorization_api_v1_identity_feishu_config_authorizations__grant_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "grant_id",
-            "required": true,
-            "schema": {
-              "title": "Grant Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "user_id",
-            "required": true,
-            "schema": {
-              "title": "User Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "撤销 Hermes 飞书记忆授权",
-        "tags": [
-          "Livzon 助手飞书设置",
-          "Livzon 助手飞书设置"
-        ]
-      }
-    },
-    "/api/v1/identity/feishu-config/gateway-status": {
-      "get": {
-        "operationId": "get_livzon_feishu_gateway_status_api_v1_identity_feishu_config_gateway_status_get",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "查询 Hermes Feishu Gateway 状态",
-        "tags": [
-          "Livzon 助手飞书设置",
-          "Livzon 助手飞书设置"
-        ]
-      }
-    },
-    "/api/v1/identity/feishu-config/gateway/restart": {
-      "post": {
-        "description": "重建飞书 Gateway 子进程连接，不重启 Hermes 服务或部署镜像。",
-        "operationId": "restart_livzon_feishu_gateway_api_v1_identity_feishu_config_gateway_restart_post",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeishuGatewayRestartApiResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "重启 Hermes Feishu Gateway",
-        "tags": [
-          "Livzon 助手飞书设置",
-          "Livzon 助手飞书设置"
-        ]
-      }
-    },
     "/api/v1/identity/feishu-config/test": {
       "post": {
         "description": "通过实际飞书 API 调用诊断 Livzon 助手通讯录权限。",
@@ -159219,193 +158439,6 @@
         "tags": [
           "用户信息",
           "用户信息"
-        ]
-      }
-    },
-    "/api/v1/internal/feishu/audit": {
-      "post": {
-        "operationId": "ingest_audit_event_api_v1_internal_feishu_audit_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/HermesAuditEvent"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Ingest Audit Event Api V1 Internal Feishu Audit Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Ingest Audit Event",
-        "tags": [
-          "Hermes 飞书内部接口"
-        ]
-      }
-    },
-    "/api/v1/internal/feishu/identity/resolve": {
-      "post": {
-        "operationId": "resolve_external_identity_api_v1_internal_feishu_identity_resolve_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ExternalIdentityResolveRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": true,
-                  "title": "Response Resolve External Identity Api V1 Internal Feishu Identity Resolve Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Resolve External Identity",
-        "tags": [
-          "Hermes 飞书内部接口"
-        ]
-      }
-    },
-    "/api/v1/internal/feishu/resource-changes": {
-      "post": {
-        "operationId": "ingest_resource_change_api_v1_internal_feishu_resource_changes_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ResourceChangeEvent"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "title": "Response Ingest Resource Change Api V1 Internal Feishu Resource Changes Post",
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Ingest Resource Change",
-        "tags": [
-          "Hermes 飞书内部接口"
         ]
       }
     },

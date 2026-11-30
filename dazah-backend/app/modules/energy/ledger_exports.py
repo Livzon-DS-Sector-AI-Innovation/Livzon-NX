@@ -27,6 +27,13 @@ STATUS_LABELS = {
     "out_of_range": "超出计量范围",
     "invalid_meter_event": "换表记录无效",
     "pending_review": "待核对",
+    "source_blank": "原表空白",
+    "source_date_conflict": "引用日期需核对",
+    "source_formula_error": "原表公式需核对",
+    "source_formula_cycle": "原表循环引用",
+    "source_missing_sheet": "原表缺少引用表",
+    "source_non_numeric": "原表非数值",
+    "negative_usage": "用量为负，需核对",
 }
 
 

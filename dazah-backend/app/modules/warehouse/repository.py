@@ -84,8 +84,10 @@ class WarehouseRepository:
             )
         )
 
-    async def list_raw_materials(self) -> list[RawMaterialInventory]:
-        result = await self.session.execute(
+    async def list_raw_materials(
+        self, *, code: str | None = None, limit: int | None = None
+    ) -> list[RawMaterialInventory]:
+        statement = (
             select(RawMaterialInventory)
             .where(RawMaterialInventory.is_deleted.is_(False))
             .order_by(
@@ -94,6 +96,11 @@ class WarehouseRepository:
                 asc(RawMaterialInventory.name),
             )
         )
+        if code is not None:
+            statement = statement.where(RawMaterialInventory.code == code)
+        if limit is not None:
+            statement = statement.limit(limit)
+        result = await self.session.execute(statement)
         return list(result.scalars().all())
 
     async def list_packaging_materials(self) -> list[PackagingMaterialInventory]:

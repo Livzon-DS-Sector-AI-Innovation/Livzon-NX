@@ -4,6 +4,7 @@ import asyncio
 import logging
 from typing import Any, cast
 
+from app.core.exceptions import ForbiddenException
 from app.core.llm import LLMOutputError, LLMProviderError, LLMRateLimitError, llm_client
 from app.modules.hr.recruitment_repository import RecruitmentBitableRepo
 
@@ -1003,7 +1004,9 @@ class OnboardingService:
     def __init__(self, app_token: str | None = None) -> None:
         self.repo = RecruitmentBitableRepo(app_token=app_token)
 
-    async def create_from_interview(self, candidate_id: str) -> dict[str, Any]:
+    async def create_from_interview(
+        self, candidate_id: str, *, dept_alias_set: set[str] | None = None
+    ) -> dict[str, Any]:
         """Create onboarding record from an interview-passed candidate."""
         from datetime import date as _date
 
@@ -1022,6 +1025,12 @@ class OnboardingService:
             raw = await self.repo.get_candidate(candidate_id)
             candidate = _untranslate(raw, CANDIDATE_FIELD_MAP)
 
+        department = candidate.get("department", "")
+        if dept_alias_set is not None and (
+            not isinstance(department, str) or department not in dept_alias_set
+        ):
+            raise ForbiddenException("无权为该候选人的部门创建入职记录")
+
         # 关联查出职位名称
         jid = candidate.get("job_id")
         if jid and not candidate.get("job_position"):
@@ -1033,7 +1042,7 @@ class OnboardingService:
             "name": candidate.get("name", ""),
             "onboard_date": _date.today().strftime("%Y-%m-%d"),
             "level": candidate.get("job_position", "") or candidate.get("job_id", ""),
-            "department": candidate.get("department", ""),
+            "department": department,
         }
         onboarding = await self.repo.create_onboarding(onboarding_data)
 

@@ -34,6 +34,7 @@ from app.core.deps import CurrentUser
 from app.core.exceptions import (
     AppException,
     DuplicateException,
+    ForbiddenException,
     NotFoundException,
     RecruitmentNotConfigured,
 )
@@ -67,6 +68,7 @@ from app.modules.hr.models import (
     HrDeptApprovalConfig,
     TrainingContentUsed,
     TrainingDocument,
+    TrainingLedger,
     TrainingSession,
 )
 from app.modules.hr.new_employee_training_api import (
@@ -220,6 +222,7 @@ from app.modules.hr.training_attachment_document_generator import (
     generate_training_attachment,
 )
 from app.modules.hr.training_evaluation_api import router as training_evaluation_router
+from app.platform.identity.data_scope import current_page_key
 from app.shared.module_api import create_module_router
 from app.shared.module_registry import MODULES_BY_CODE
 from app.shared.schemas import ApiResponseEnvelope, PageParams
@@ -272,8 +275,6 @@ async def _assert_employee_page_access(
     """
     _require_user(current_user)
     assert current_user is not None
-    from app.platform.identity.data_scope import current_page_key
-
     if current_page_key.get() == EMPLOYEE_PAGE_KEY:
         return  # Mounted dependency has already checked the exact page/API grant.
     from app.platform.identity.rbac import resolve_user_permissions
@@ -292,7 +293,6 @@ async def _assert_hr_write(db: AsyncSession, current_user: CurrentUser) -> None:
 
     _require_user(current_user)
     assert current_user is not None
-    from app.platform.identity.data_scope import current_page_key
     from app.platform.identity.public_api import has_current_page_permission
     from app.platform.identity.rbac import resolve_user_permissions
 
@@ -328,8 +328,6 @@ async def _resolve_visible_scope(
     from app.modules.hr.training_dept_resolver import resolve_visible_dept_alias_set
 
     _require_user(current_user)
-    from app.platform.identity.data_scope import current_page_key
-
     if current_page_key.get() == EMPLOYEE_PAGE_KEY:
         scope = await employee_page_scope(db)
         assert scope is not None
@@ -1797,12 +1795,19 @@ async def list_departments(
     page_params: PageParams = Depends(),
     service: DepartmentService = Depends(get_department_service),
     current_user: CurrentUser = None,
+    db: AsyncSession = Depends(get_db),
 ) -> Any:
     _require_user(current_user)
+    scope = (
+        await _resolve_visible_scope(db, current_user)
+        if current_page_key.get() == EMPLOYEE_PAGE_KEY
+        else None
+    )
     departments, total = await service.list_departments(
         keyword=keyword,
         page=page_params.page,
         page_size=page_params.page_size,
+        dept_alias_set=scope,
     )
     data = [
         DepartmentResponse.model_validate(d).model_dump(mode="json")
@@ -1835,9 +1840,15 @@ async def create_department(
 async def get_department_tree(
     service: DepartmentService = Depends(get_department_service),
     current_user: CurrentUser = None,
+    db: AsyncSession = Depends(get_db),
 ) -> Any:
     _require_user(current_user)
-    tree = await service.get_department_tree()
+    scope = (
+        await _resolve_visible_scope(db, current_user)
+        if current_page_key.get() == "hr:hr-settings:hr-settings-reminder"
+        else None
+    )
+    tree = await service.get_department_tree(dept_alias_set=scope)
     return success_response(data=tree)
 
 
@@ -2435,11 +2446,16 @@ async def list_dept_approval_config_names(
     current_user: CurrentUser = None,
 ) -> Any:
     _require_user(current_user)
-    result = await db.execute(
+    stmt = (
         select(HrDeptApprovalConfig.department_name)
         .where(HrDeptApprovalConfig.is_deleted.is_(False))
         .order_by(HrDeptApprovalConfig.department_name)
     )
+    if current_page_key.get() == "hr:hr-settings:hr-settings-reminder":
+        scope = await _resolve_visible_scope(db, current_user)
+        if scope is not None:
+            stmt = stmt.where(HrDeptApprovalConfig.department_name.in_(scope))
+    result = await db.execute(stmt)
     names = list(dict.fromkeys(r[0] for r in result.all() if r[0]))
     return success_response(data=names)
 
@@ -4480,15 +4496,32 @@ async def get_training_ledger(
     )
 
 
+async def _assert_training_ledger_department(
+    db: AsyncSession, current_user: CurrentUser, record: TrainingLedger
+) -> None:
+    scope = await _resolve_visible_scope(db, current_user)
+    department = record.ledger_department or record.teaching_dept
+    if scope is not None and department not in scope:
+        raise ForbiddenException("无权操作该部门的培训台账")
+
+
 @router.put("/training-ledgers/{record_id}", summary="更新培训台账记录")
 async def update_training_ledger(
     record_id: UUID,
     payload: TrainingLedgerUpdate,
     service: TrainingLedgerService = Depends(get_training_ledger_service),
     current_user: CurrentUser = None,
+    db: AsyncSession = Depends(get_db),
 ) -> Any:
     _require_user(current_user)
-    record = await service.update_record(record_id, payload)
+    if current_page_key.get() == "hr:training:sign-in-sheet":
+        if payload.model_dump(exclude_unset=True) != {"second_level_status": "done"}:
+            raise ForbiddenException("培训资料页仅可回写二级培训完成状态")
+        record = await service.get_record(record_id)
+        await _assert_training_ledger_department(db, current_user, record)
+        record = await service.mark_second_level_done(record)
+    else:
+        record = await service.update_record(record_id, payload)
     return success_response(
         data=TrainingLedgerResponse.model_validate(record).model_dump(mode="json"),
         message="培训台账记录更新成功",
@@ -5085,6 +5118,8 @@ async def create_second_level_session_from_ledger(
 
     ledger_service = TrainingLedgerService(db)
     record = await ledger_service.get_record(body.record_id)
+    if current_page_key.get() == "hr:training:training-ledger":
+        await _assert_training_ledger_department(db, current_user, record)
     if record.session_id is None:
         raise AppException(
             status_code=400,
@@ -5164,6 +5199,19 @@ async def create_second_level_session_from_ledger(
     )
 
 
+async def _assert_ledger_session_access(
+    db: AsyncSession, current_user: CurrentUser, session_id: UUID
+) -> None:
+    if current_page_key.get() != "hr:training:training-ledger":
+        return
+    scope = await _resolve_visible_scope(db, current_user)
+    records, _ = await TrainingLedgerService(db).list_records(
+        session_id=session_id, page_size=1, dept_alias_set=scope
+    )
+    if not records:
+        raise NotFoundException("培训会话不存在")
+
+
 @router.get("/training-sessions/{session_id}", summary="培训会话详情")
 async def get_training_session(
     session_id: UUID,
@@ -5171,6 +5219,7 @@ async def get_training_session(
     current_user: CurrentUser = None,
 ) -> Any:
     _require_user(current_user)
+    await _assert_ledger_session_access(db, current_user, session_id)
     sess = await db.get(TrainingSession, session_id)
     if sess is None or sess.is_deleted:
         raise NotFoundException("培训会话不存在")
@@ -5222,6 +5271,7 @@ async def list_session_documents(
     current_user: CurrentUser = None,
 ) -> Any:
     _require_user(current_user)
+    await _assert_ledger_session_access(db, current_user, session_id)
     rows = (
         (
             await db.execute(
@@ -6059,13 +6109,19 @@ async def create_onboarding_from_interview(
     payload: dict[str, Any],
     service: RecruitmentOnboardingService = Depends(get_recruitment_onboarding_service),
     current_user: CurrentUser = None,
+    db: AsyncSession = Depends(get_db),
 ) -> Any:
     """将从面试通过的候选人转入入职流程。"""
     _require_user(current_user)
     candidate_id = payload.get("candidate_id")
     if not candidate_id:
         raise AppException(status_code=400, message="缺少 candidate_id 参数")
-    result = await service.create_from_interview(candidate_id)
+    scope = (
+        await _resolve_visible_scope(db, current_user)
+        if current_page_key.get() == "hr:recruitment"
+        else None
+    )
+    result = await service.create_from_interview(candidate_id, dept_alias_set=scope)
     return success_response(data=result, message="入职记录创建成功", status_code=201)
 
 

@@ -47,7 +47,7 @@ def test_client_ip_is_sanitized_at_edge_and_trusted_only_from_proxy_networks() -
     for filename in ("compose.yml", "compose.dev.yml"):
         config = (ROOT / filename).read_text(encoding="utf-8")
         # Check the app environment, rather than an unrelated service.
-        app = config.split("\n  app:\n", 1)[1].split("\n  hermes-lite:", 1)[0]
+        app = config.split("\n  app:\n", 1)[1].split("\n  agent-worker:", 1)[0]
         assert (
             "FORWARDED_ALLOW_IPS: "
             "${FORWARDED_ALLOW_IPS:-127.0.0.1,::1,172.16.0.0/12}"
@@ -262,7 +262,7 @@ migrate_release "$target"
         assert operations == ("drain\n" if drift else "")
         assert revision.read_text() == ("drift" if drift else before)
     else:
-        assert "stop --timeout 120 hermes-lite app frontend" in operations
+        assert "stop --timeout 120 agent-worker app frontend" in operations
         assert f"migrate .venv/bin/alembic upgrade {head}" in operations
         assert revision.read_text() == head
         assert operations.index("upgrade") < operations.index("resume-work")

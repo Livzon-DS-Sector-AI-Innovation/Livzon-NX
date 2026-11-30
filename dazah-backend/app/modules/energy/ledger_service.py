@@ -110,17 +110,21 @@ class EnergyLedgerService:
         self.actor = actor
         self.repo = EnergyLedgerRepository(db)
         self._usage_reviews: list[UsageReview] | None = None
-        self._monthly_sources: dict[tuple[int, int], MonthlySource | None] = {}
+        self._monthly_sources: dict[tuple[int, int, bool], MonthlySource | None] = {}
         self._rule_aliases: dict[str, str] = {}
 
-    async def monthly_source(self, day: date) -> MonthlySource | None:
-        period = day.year, day.month
-        if period not in self._monthly_sources:
-            source = await load_monthly_source(self.db, *period, await self.meters())
+    async def monthly_source(
+        self, day: date, *, for_report: bool = False
+    ) -> MonthlySource | None:
+        key = day.year, day.month, for_report
+        if key not in self._monthly_sources:
+            source = await load_monthly_source(
+                self.db, day.year, day.month, await self.meters(), for_report=for_report
+            )
             if source is not None:
                 source.workbook.set_reviews(await self.usage_reviews())
-            self._monthly_sources[period] = source
-        return self._monthly_sources[period]
+            self._monthly_sources[key] = source
+        return self._monthly_sources[key]
 
     async def usage_reviews(self) -> list[UsageReview]:
         if self._usage_reviews is None:

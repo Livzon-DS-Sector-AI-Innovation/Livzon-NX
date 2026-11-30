@@ -167,6 +167,13 @@ class FeishuWsClient:
             self._stop.set()
         logger.info("[%s] 飞书 WebSocket 长连接已请求停止", self.name)
 
+    async def aclose(self) -> None:
+        """Stop the receive loop promptly and wait for connection cleanup."""
+        self.stop()
+        if self._task is not None:
+            self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
+
     async def _get_ws_url(self, app_id: str, app_secret: str) -> tuple[str | None, int]:
         """获取 WebSocket URL + service_id。"""
         async with httpx.AsyncClient(timeout=15) as client:

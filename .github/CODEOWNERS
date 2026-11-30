@@ -22,5 +22,5 @@ docker-compose*.yaml @ddlllooo
 /deploy/   @ddlllooo
 /docs/     @ddlllooo
 
-# Protect the entire Hermes-Lite subproject.
-/Hermes-Lite/  @ddlllooo
+# Protect the Agent runtime.
+/dazah-agent-runtime/  @ddlllooo

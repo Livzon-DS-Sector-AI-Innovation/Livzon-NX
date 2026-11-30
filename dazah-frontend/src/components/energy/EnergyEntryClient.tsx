@@ -85,7 +85,7 @@ export function EnergyEntryClient() {
     <div className={styles.filters}>
       <div className={styles.filterField}><label htmlFor="energy-entry-date">数据日期</label><EnergyDatePicker id="energy-entry-date" label="数据日期" disabled={busy} allowClear={false} value={date} onChange={value => changeSelection(() => setDate(value))} /></div>
       <div className={styles.filterField}><label htmlFor="energy-entry-dataset">原始数据表</label><Select id="energy-entry-dataset" aria-label="原始数据表" disabled={busy} value={dataset} onChange={value => changeSelection(() => setDataset(value))} options={SOURCES.map(value => ({ value, label: value }))} /></div>
-      <Typography.Text className={styles.entryDateHint} type="secondary">{dataset === '电量' ? '日期为电量归属日；只填写原始电量字段' : '日期为表码抄表日'}</Typography.Text>
+      <Typography.Text className={styles.entryDateHint} type="secondary">{dataset === '电量' ? '填写所选日期已计算的用电量' : '填写所选日期抄录的累计表码'}</Typography.Text>
     </div>
     {(error || readings.error) && <PlatformNotice type="error" title={error || readings.error?.message} description="输入已保留，请核对字段数值或数据版本后重试。" action={<Button onClick={() => void readings.refetch()}>重试</Button>} />}
     {!readings.isPending && !readings.error && !items.length && <PlatformNotice title="该原始表暂无当前权限内的字段" description="能源管理员可通过历史导入识别原表字段与公式，无需配置责任分组或生成清单。" />}

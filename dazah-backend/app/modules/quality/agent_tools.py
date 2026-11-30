@@ -5,10 +5,11 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any, Literal, ParamSpec, TypeVar, cast
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.modules.agent.tools import ToolContext
 from app.modules.agent.tools import agent_tool as _base_agent_tool
+from app.modules.quality.page_access import deviation_page_scope
 from app.modules.quality.schemas import (
     CpvBatchResponse,
     CpvBatchWideResponse,
@@ -80,6 +81,20 @@ from app.platform.identity.page_policy import (
 class PageInput(BaseModel):
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=20, ge=1, le=100)
+
+
+class DepartmentConfirmationInput(PageInput):
+    week_key: str | None = Field(default=None, max_length=32)
+
+
+class DeviationDraftInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    deviation_code: str | None = Field(default=None, max_length=64)
+    title: str = Field(min_length=1, max_length=255)
+    description: str = Field(min_length=1, max_length=2000)
+    department: str = Field(min_length=1, max_length=100)
+    affected_items: str = Field(min_length=1, max_length=500)
 
 
 class InspectionResourceListInput(PageInput):
@@ -603,6 +618,39 @@ async def create_deviation(
             _user_id(context),
             current_user=context.user,
         )
+    )
+
+
+@agent_tool(
+    name="quality.create_deviation_draft",
+    summary="登记质量偏差草稿",
+    input_model=DeviationDraftInput,
+    write=True, runtime_write="transaction", workflow_allowed=False,
+    method="POST", path="/quality/deviations",
+    page_keys=("quality:deviations:deviation-ledger",),
+)
+async def create_deviation_draft(
+    context: ToolContext, data: DeviationDraftInput,
+) -> dict[str, str]:
+    return await quality_deviation.create_deviation(
+        context.db, CreateDeviationRequest(**data.model_dump(), is_closed=False),
+        _user_id(context),
+        current_user=context.user, commit=False,
+    )
+
+
+@agent_tool(
+    name="quality.list_department_confirmations",
+    summary="查询授权部门的偏差周确认记录",
+    input_model=DepartmentConfirmationInput,
+    method="GET", path="/quality/deviations/department-confirmations",
+    page_keys=("quality:deviations:deviation-ledger",),
+)
+async def list_department_confirmations(
+    context: ToolContext, data: DepartmentConfirmationInput,
+) -> dict[str, Any]:
+    return await quality_deviation.get_department_confirmations(
+        context.db, **data.model_dump(), scope=await deviation_page_scope(context.db),
     )
 
 

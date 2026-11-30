@@ -94,7 +94,7 @@ def run_phase(
 
 
 def install_project(project: str) -> int:
-    directory = ROOT / {"backend": "dazah-backend", "hermes": "Hermes-Lite"}[project]
+    directory = ROOT / "dazah-backend"
     command = ["uv", "sync", "--frozen", "--extra", "dev"]
     if project == "backend":
         command += ["--group", "dev"]
@@ -179,7 +179,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="action", required=True)
     install_parser = subparsers.add_parser("install")
-    install_parser.add_argument("project", choices=("backend", "hermes"))
+    install_parser.add_argument("project", choices=("backend",))
     check = subparsers.add_parser("preflight")
     check.add_argument("kind", choices=("tools", "backend"))
     subparsers.add_parser("summarize")

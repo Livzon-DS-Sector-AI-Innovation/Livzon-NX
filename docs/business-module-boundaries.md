@@ -38,8 +38,7 @@ Provider 的当前清单以 `dazah-backend/app/shared/module_registry.py` 为准
   无业务归属的协议和客户端。业务飞书配置、映射、同步规则及同步状态留在所属模块。
 - `app/modules/agent/` 管 Agent 工具目录、权限、确认、执行和审计链路。
   业务工具由记录所有者模块声明，handler 调用该模块 Service。
-- `Hermes-Lite/` 管 Agent 运行与飞书 Gateway。Dazah 业务数据和动作只经
-  `dazah_tool` 进入后端工具网关；飞书原生资源走 `lark_cli`。
+- `dazah-agent-runtime/` 管 Agent 运行与图编排。Dazah 业务访问经统一工具网关，Worker 与后端复用镜像。
 - 前端路由可以组合多个所有者的只读数据；写操作仍调用该记录所有者的 API。
   身份、审计等共享能力调用其公开平台 API。
 

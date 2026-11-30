@@ -1,6 +1,5 @@
 import uuid
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
 
@@ -49,38 +48,6 @@ async def test_user_mode_pause_resume_and_restriction_source_persist(
     assert resumed is not None and "自动记忆" in resumed
 
 
-@pytest.mark.anyio
-async def test_clear_confirmation_is_one_time_and_hermes_receives_marker(
-    db_session: Any, monkeypatch: Any
-) -> None:
-    user = _user()
-    db_session.add(user)
-    await db_session.flush()
-    service = AgentMemoryPolicyService(Settings())
-    control: Any = AsyncMock(return_value={"cleared": True})
-    monkeypatch.setattr(service, "_hermes_control", control)
-
-    prompt = await service.handle_command(
-        db_session, user=user, message="/memory clear", private_channel=True
-    )
-    confirmed = await service.handle_command(
-        db_session,
-        user=user,
-        message="/memory clear confirm",
-        private_channel=True,
-    )
-    repeated = await service.handle_command(
-        db_session,
-        user=user,
-        message="/memory clear confirm",
-        private_channel=True,
-    )
-
-    assert prompt is not None and "5分钟" in prompt
-    assert confirmed is not None and "在线长期记忆已清空" in confirmed
-    assert repeated is not None and "不存在或已过期" in repeated
-    control.assert_awaited_once()
-    assert control.await_args.kwargs["cleared_at"] is not None
 
 
 @pytest.mark.anyio

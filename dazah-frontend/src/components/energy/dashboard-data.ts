@@ -1,20 +1,8 @@
 import type { EChartsOption } from 'echarts'
-import type { Report, WorkbookDataset, WorkbookReport } from '@/lib/api/energy-ledger'
+import type { Report, WorkbookReport } from '@/lib/api/energy-ledger'
 import { reviewDetails } from './energy-review'
 
-export const DASHBOARD_GROUPS = [
-  { key: 'plant', label: '日总量', description: '全厂汇总口径；不与分类用量或车间用量再次相加。' },
-  { key: 'usage', label: '分类用量', description: '五类能源用量来自原始表码差及固定计算关系，供日总量和车间台账引用。' },
-  { key: 'workshop', label: '车间台账', description: '九张车间表按能源和温度分别统计；各能源不直接相加或计算能源结构占比。' },
-  { key: 'source', label: '原始数据', description: '五类累计表码用于计算次日减当日的用量；电量同时包含原始字段及计算字段。表码不累计、不计算用量占比。' },
-] as const
-export type DashboardGroup = typeof DASHBOARD_GROUPS[number]['key']
 export const QUANTITY_LABELS: Record<string, string> = { volume: '体积', heat: '热量', mass: '质量', electricity: '电量', ratio: '占比' }
-export function datasetGroup(dataset: WorkbookDataset): DashboardGroup {
-  if (dataset.name === '日总量') return 'plant'
-  if (dataset.name.includes('车间')) return 'workshop'
-  return dataset.kind === 'usage' ? 'usage' : 'source'
-}
 
 export function workbookMetric(report: WorkbookReport, columnKey: string) {
   const column = report.columns.find(item => item.key === columnKey)
@@ -42,7 +30,7 @@ export function trendOption(name: string, unit: string, points: { date: string; 
     grid: { left: 65, right: 24, top: 45, bottom: 65 },
     xAxis: { type: 'category', data: points.map(point => point.date.slice(5)), name: '日期' },
     yAxis: { type: 'value', name: unit, scale: reading },
-    series: [{ name, type: 'line', connectNulls: false, showSymbol: true, data: points.map(point => point.value) }],
+    series: [{ name, type: 'line', connectNulls: false, showSymbol: true, areaStyle: { opacity: 0.12 }, data: points.map(point => point.value) }],
   }
 }
 export function shareOption(name: string, data: { name: string; value: number }[]): EChartsOption {
@@ -50,6 +38,26 @@ export function shareOption(name: string, data: { name: string; value: number }[
     aria: { enabled: true }, tooltip: { trigger: 'item', valueFormatter: value => String(value) },
     legend: { type: 'scroll', bottom: 0 },
     series: [{ name, type: 'pie', radius: ['38%', '62%'], center: ['50%', '43%'], label: { show: false }, emphasis: { label: { show: true, formatter: '{b}: {d}%' } }, data }],
+  }
+}
+
+export function coverageOption(
+  fields: { label: string; available: number }[],
+  days: number,
+  colors: [string, string],
+): EChartsOption {
+  return {
+    aria: { enabled: true },
+    color: colors,
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, valueFormatter: value => `${value} 天` },
+    legend: { bottom: 0, selectedMode: false },
+    grid: { left: 10, right: 18, top: 22, bottom: 43, containLabel: true },
+    xAxis: { type: 'value', max: days, minInterval: 1, axisLabel: { formatter: '{value} 天' } },
+    yAxis: { type: 'category', inverse: true, data: fields.map(field => field.label) },
+    series: [
+      { name: '有效天数', type: 'bar', stack: 'coverage', barMaxWidth: 12, data: fields.map(field => field.available) },
+      { name: '无有效值', type: 'bar', stack: 'coverage', barMaxWidth: 12, data: fields.map(field => days - field.available) },
+    ],
   }
 }
 

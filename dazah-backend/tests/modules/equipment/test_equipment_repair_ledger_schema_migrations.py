@@ -165,15 +165,14 @@ def test_repair_ledger_merge_revision_has_no_schema_change(monkeypatch):
     assert all(mock.call_count == 0 for mock in mocks.values())
 
 
-def test_migration_history_has_the_merge_as_its_single_head():
+def test_single_migration_head_preserves_repair_ledger_history():
     config = Config(str(_backend_root() / "alembic.ini"))
     config.set_main_option("script_location", str(_backend_root() / "alembic"))
     script = ScriptDirectory.from_config(config)
 
-    # 公告通知台账迁移（b6d8a2e4c9f1）挂在合并迁移之后成为唯一 head——
-    # 并行开发的新迁移落在 b098d78d072c 之上时的常规收口
-    assert script.get_heads() == ["c9d4e7f2a8b1"]
-    revisions = {revision.revision for revision in script.walk_revisions()}
+    head = script.get_current_head()
+    assert head is not None
+    revisions = {revision.revision for revision in script.walk_revisions(head=head)}
     assert {
         REPAIR_TABLES_REVISION,
         MERGE_WITH_MAIN,

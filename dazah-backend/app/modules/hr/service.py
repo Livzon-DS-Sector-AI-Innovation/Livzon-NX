@@ -1281,6 +1281,7 @@ class DepartmentService:
         leader_name: str | None = None,
         page: int = 1,
         page_size: int = 20,
+        dept_alias_set: set[str] | None = None,
     ) -> tuple[list[HrDepartment], int]:
         return await self.repo.list_departments(
             keyword=keyword,
@@ -1288,6 +1289,7 @@ class DepartmentService:
             leader_name=leader_name,
             page=page,
             page_size=page_size,
+            dept_alias_set=dept_alias_set,
         )
 
     @staticmethod
@@ -1328,9 +1330,13 @@ class DepartmentService:
 
         return roots
 
-    async def get_department_tree(self) -> list[dict[str, Any]]:
+    async def get_department_tree(
+        self, *, dept_alias_set: set[str] | None = None
+    ) -> list[dict[str, Any]]:
         """获取部门树形结构。"""
         departments = await self.repo.list_all_departments()
+        if dept_alias_set is not None:
+            departments = [dept for dept in departments if dept.name in dept_alias_set]
         roots = self._build_dept_tree(departments)
         if not roots:
             return []
@@ -4527,7 +4533,7 @@ class TrainingLedgerService:
                 data.second_level_status = "pending"
 
         record = TrainingLedger(**data.model_dump())
-        await self.repo.create(record)
+        records = [record]
 
         # ③ 按涉及部门拆分：为每个涉及部门创建一条完整副本
         # 核心规则：每条记录内容完全一致（授课部门/涉及部门/培训对象等
@@ -4555,9 +4561,28 @@ class TrainingLedgerService:
                     seen.add(canonical)
                     copy_data = data.model_dump()
                     copy_data["ledger_department"] = canonical
-                    copy_record = TrainingLedger(**copy_data)
-                    await self.repo.create(copy_record)
+                    records.append(TrainingLedger(**copy_data))
 
+        from app.core.exceptions import ForbiddenException
+        from app.platform.identity.data_scope import (
+            current_page_actor,
+            current_page_key,
+            resolve_user_department_scope,
+        )
+
+        if current_page_key.get() == "hr:training:sign-in-sheet":
+            actor = current_page_actor.get()
+            if actor is None:
+                raise ForbiddenException("无法确认培训资料页的操作权限")
+            scope = await resolve_user_department_scope(self.session, actor)
+            if any(
+                not scope.allows(row.ledger_department or row.teaching_dept)
+                for row in records
+            ):
+                raise ForbiddenException("无权为当前培训涉及的部门创建台账")
+
+        for row in records:
+            await self.repo.create(row)
         return record
 
     async def create_many(
@@ -4847,6 +4872,34 @@ class TrainingLedgerService:
         "score_summary",
         "assessment_result",
     }
+
+    async def mark_second_level_done(self, record: TrainingLedger) -> TrainingLedger:
+        if record.second_level_status == "done":
+            return record
+
+        department = record.ledger_department or record.teaching_dept
+        if record.session_id is None or not department:
+            raise AppException(status_code=409, message="原台账缺少关联培训或归属部门")
+
+        child_id = await self.session.scalar(
+            select(TrainingSession.id)
+            .join(TrainingLedger, TrainingLedger.session_id == TrainingSession.id)
+            .where(
+                TrainingSession.parent_session_id == record.session_id,
+                TrainingSession.is_deleted.is_(False),
+                TrainingLedger.is_deleted.is_(False),
+                func.coalesce(
+                    TrainingLedger.ledger_department, TrainingLedger.teaching_dept
+                ) == department,
+            )
+            .limit(1)
+        )
+        if child_id is None:
+            raise AppException(status_code=409, message="该部门的二级培训尚未入台账")
+
+        record.second_level_status = "done"
+        await self.repo.update(record)
+        return record
 
     async def update_record(
         self, record_id: UUID, data: TrainingLedgerUpdate

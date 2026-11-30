@@ -24,11 +24,7 @@ import {
   getAgentTrace,
   getExternalIdentityBindings,
   getExternalIdentityConflicts,
-  getFeishuAuthorizations,
-  getLivzonFeishuGatewayStatus,
   probeLLMConfig,
-  restartLivzonFeishuGateway,
-  revokeFeishuAuthorization,
   setAgentToolEnabled,
   saveAgentMemoryTenantPolicy,
   syncLivzonFeishuDirectory,
@@ -96,35 +92,6 @@ describe('settings Agent and Feishu actions', () => {
       api_key: 'bad-key',
       timeout_seconds: 30,
     })).resolves.toEqual({ ok: false, error: '模型认证失败' })
-  })
-
-  it('unwraps the Hermes gateway status envelope', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        new Response(
-          JSON.stringify({
-            data: {
-              configured: true,
-              credential_version: 4,
-              config_version: 7,
-              tenant_id: 'tenant-a',
-              gateway_enabled: true,
-              gateway: 'connected',
-              gateway_reconnects: 1,
-            },
-          }),
-          { status: 200 },
-        ),
-      ),
-    )
-
-    await expect(getLivzonFeishuGatewayStatus()).resolves.toEqual(
-      expect.objectContaining({
-        gateway: 'connected',
-        config_version: 7,
-      }),
-    )
   })
 
   it('encodes tool operations when changing catalog state', async () => {
@@ -258,33 +225,6 @@ describe('settings Agent and Feishu actions', () => {
     )
   })
 
-  it('restarts the Hermes gateway through the protected backend action', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          data: {
-            status: 'connected',
-            message: '已恢复',
-            previous_reconnects: 1,
-            gateway_reconnects: 2,
-            credential_version: 3,
-            config_version: 3,
-          },
-        }),
-        { status: 200 },
-      ),
-    )
-    vi.stubGlobal('fetch', fetchMock)
-
-    await expect(restartLivzonFeishuGateway()).resolves.toEqual(
-      expect.objectContaining({ status: 'connected', gateway_reconnects: 2 }),
-    )
-    expect(fetchMock).toHaveBeenCalledWith(
-      'http://backend.test/api/v1/identity/feishu-config/gateway/restart',
-      expect.objectContaining({ method: 'POST' }),
-    )
-  })
-
   it('covers identity synchronization and conflict endpoints', async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ data: [] }), { status: 200 }))
@@ -322,22 +262,6 @@ describe('settings Agent and Feishu actions', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       'http://backend.test/api/v1/agent/control/tools/page?page=3&page_size=10&keyword=%E5%81%8F%E5%B7%AE&module=quality&status_value=active&risk_level=high&write=false',
       expect.any(Object),
-    )
-  })
-
-  it('manages remembered Feishu authorizations', async () => {
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: { items: [{ id: 'grant-1' }] } }), { status: 200 }))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ data: { id: 'grant/1', status: 'revoked' } }), { status: 200 }))
-    vi.stubGlobal('fetch', fetchMock)
-
-    await expect(getFeishuAuthorizations('user/a')).resolves.toEqual([{ id: 'grant-1' }])
-    await expect(revokeFeishuAuthorization('grant/1', 'user/a')).resolves.toEqual(
-      { id: 'grant/1', status: 'revoked' },
-    )
-    expect(fetchMock).toHaveBeenLastCalledWith(
-      'http://backend.test/api/v1/identity/feishu-config/authorizations/grant%2F1?user_id=user%2Fa',
-      expect.objectContaining({ method: 'DELETE' }),
     )
   })
 

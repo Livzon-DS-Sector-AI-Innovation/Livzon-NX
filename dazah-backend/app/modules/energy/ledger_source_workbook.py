@@ -1,8 +1,4 @@
-"""Bounded evaluation of an imported source grid, preserving exact cell references.
-
-Source formulas are historical reporting evidence. They do not become editable
-meter points, change permission checks, or authorize writes to native readings.
-"""
+"""Evaluate bounded source formulas and preserve their cell-level evidence."""
 
 import ast
 import re
@@ -15,6 +11,7 @@ from openpyxl.formula.translate import Translator
 from openpyxl.utils.cell import column_index_from_string, get_column_letter
 from pydantic import JsonValue
 
+from app.modules.energy.ledger_calculations import Observation, counter_delta
 from app.modules.energy.ledger_fields import (
     build_field_mappings,
     definition_key,
@@ -29,6 +26,13 @@ from app.modules.energy.ledger_schemas import (
     RuleDefinition,
     UsageReview,
     WorkbookCell,
+)
+from app.modules.energy.ledger_source_policy import (
+    DAILY_USAGE_SHEET,
+    SOURCE_CATEGORIES,
+    USAGE_SHEETS,
+    WORKSHOP_SHEETS,
+    temperature,
 )
 
 REFERENCE = re.compile(
@@ -80,9 +84,12 @@ class SourceWorkbook:
         self.sheets = sheets
         self.period = period
         self._cache: dict[tuple[str, str], WorkbookCell] = {}
-        self._readings: dict[tuple[str, str], tuple[Decimal, int]] = {}
+        self._readings: dict[tuple[str, str], Observation] = {}
         self._values: dict[tuple[str, str], Decimal] = {}
         self._required_inputs: set[tuple[str, int]] = set()
+        self._report_dates: dict[str, dict[int, date]] = {}
+        self._optional_electricity: set[int] = set()
+        self._entry_scope: tuple[date | None, date | None] = (None, None)
         self._reviews: dict[tuple[str, str], list[dict[str, JsonValue]]] = {}
         self.field_mappings: list[dict[str, JsonValue]] = []
         self._field_bindings: dict[
@@ -161,6 +168,66 @@ class SourceWorkbook:
         workbook = cls(sheets, source_period(payload))
         workbook.field_mappings = build_field_mappings(payload)
         return workbook
+
+    def enable_report_calculation(self, payload: dict[str, JsonValue]) -> bool:
+        """Use the complete layout for workbook reporting."""
+        daily = self.resolve_sheet(DAILY_USAGE_SHEET)
+        if not set(
+            (*SOURCE_CATEGORIES, *USAGE_SHEETS, *WORKSHOP_SHEETS, daily)
+        ) <= self.sheets.keys() or not any(
+            field["source_sheet"] == daily and field["kind"] == "calculated"
+            for field in self.field_mappings
+        ):
+            return False
+        self._report_dates = {
+            name: {row: day for day, row in sheet.dates.items()}
+            for name, sheet in self.sheets.items()
+        }
+        start, end = payload.get("start_date"), payload.get("end_date")
+        self._entry_scope = (
+            date.fromisoformat(start) if isinstance(start, str) else None,
+            date.fromisoformat(end) if isinstance(end, str) else None,
+        )
+        electricity = self.sheets["电量"]
+        self._optional_electricity = {
+            column
+            for column in range(2, len(electricity.headers) + 1)
+            if any(
+                field["source_sheet"] == "电量"
+                and field["source_column"] == column
+                and field["kind"] == "reading"
+                for field in self.field_mappings
+            )
+            and not any(
+                column <= len(electricity.grid[row - 1])
+                and electricity.grid[row - 1][column - 1] not in (None, "")
+                for day, row in electricity.dates.items()
+                if self._in_report_month(day)
+            )
+        }
+        self._cache.clear()
+        self._values.clear()
+        return True
+
+    def _in_report_month(self, day: date) -> bool:
+        return (day.year, day.month) == self.period
+
+    def calculates_on(self, day: date) -> bool:
+        start, end = self._entry_scope
+        return bool(
+            self._report_dates
+            and self._in_report_month(day)
+            and (start is None or day >= start)
+            and (end is None or day <= end)
+        )
+
+    def report_cell(self, sheet: str, column: int, day: date) -> WorkbookCell | None:
+        if not self.calculates_on(day) or (sheet, column) in self._required_inputs:
+            return None
+        cell = self.cell_on(sheet, column, day)
+        if cell.status in {"pending_review", "reading_rollback", "negative_usage"}:
+            return cell.model_copy(update={"value": None})
+        return cell
 
     def business_cell(
         self, definition: MeterDefinition | RuleDefinition, day: date
@@ -246,7 +313,15 @@ class SourceWorkbook:
         )
 
     def set_reading(
-        self, sheet: str, column: int, day: date, value: Decimal, *, version: int
+        self,
+        sheet: str,
+        column: int,
+        day: date,
+        value: Decimal,
+        *,
+        version: int,
+        exception: dict[str, JsonValue] | None = None,
+        fill_only: bool = False,
     ) -> None:
         sheet = self.resolve_sheet(sheet)
         source = self.sheets.get(sheet)
@@ -278,13 +353,17 @@ class SourceWorkbook:
             else:
                 source.grid.append(row)
             source.dates[day] = last_row + 1
+            if sheet in self._report_dates:
+                self._report_dates[sheet][last_row + 1] = day
         address = f"{get_column_letter(column)}{source.dates[day]}"
         original = self._raw(sheet, address)
+        if fill_only and original not in (None, ""):
+            return
         if isinstance(original, str) and original.startswith("="):
             raise ValueError("原表公式列不能被人工读数覆盖")
         if not value.is_finite() or abs(value) >= Decimal("1e20"):
             raise ValueError("原始读数超出计量范围")
-        self._readings[sheet, address] = value, version
+        self._readings[sheet, address] = Observation(value, version, exception or {})
         self._cache.clear()
         self._values.clear()
 
@@ -355,32 +434,53 @@ class SourceWorkbook:
             "source_sheet": sheet,
             "source_cell": address,
         }
+        parts = ADDRESS.fullmatch(address)
+        column = column_index_from_string(parts[1]) if parts else 0
+        day = self._report_dates.get(sheet, {}).get(int(parts[2])) if parts else None
+        required = (sheet, column) in self._required_inputs
         try:
             raw = self._raw(sheet, address)
             if key in self._readings:
-                value, version = self._readings[key]
-                provenance.update(source_kind="reading", version=version)
+                reading = self._readings[key]
+                value = reading.value
+                provenance.update(source_kind="reading", version=reading.version)
+                if reading.exception:
+                    provenance["meter_event"] = reading.exception
             elif isinstance(raw, str) and raw.startswith("="):
                 provenance.update(source_kind="formula", formula=raw)
-                value, sources = self._formula(sheet, raw, stack + (key,))
+                sources: list[JsonValue] = []
                 provenance["sources"] = sources
-            elif raw is None or raw == "":
-                parts = ADDRESS.fullmatch(address)
-                if (
-                    parts
-                    and (sheet, column_index_from_string(parts[1]))
-                    in self._required_inputs
-                ):
+                value = self._formula(sheet, raw, stack + (key,), sources, day)
+            elif (
+                raw is None
+                or raw == ""
+                or (required and day is not None and self._in_report_month(day))
+            ):
+                if required:
                     raise SourceFormulaError("missing_reading")
-                return WorkbookCell(status="source_blank", provenance=provenance)
+                raise SourceFormulaError("source_blank")
             else:
                 value = self._number(raw)
+                if day is not None and not required:
+                    provenance["source_comparison"] = {
+                        "reported_value": str(value),
+                        "calculation_status": "unconfigured",
+                        "difference": None,
+                        "source": f"{sheet}!{address}",
+                    }
+                    provenance["reason"] = "原表手填用量需要核对读数和计算依据"
+                    raise SourceFormulaError("pending_review")
             if not value.is_finite() or abs(value) >= Decimal("1e20"):
                 raise SourceFormulaError("out_of_range")
             with localcontext() as context:
                 context.prec = 60
                 self._values[key] = value
                 display_value = value.quantize(Decimal(".00000001"))
+            if day is not None and value < 0 and sheet != "电量":
+                header = self.sheets[sheet].headers
+                label = header[column - 1] if 0 < column <= len(header) else ""
+                if not any(word in label for word in ("差值", "差额", "排空")):
+                    raise SourceFormulaError("negative_usage")
             reviews: list[JsonValue] = list(self._reviews.get(key, []))
             dependencies = provenance.get("sources", [])
             if isinstance(dependencies, list):
@@ -397,11 +497,6 @@ class SourceWorkbook:
                 provenance=provenance,
             )
         except SourceFormulaError as exc:
-            parts = ADDRESS.fullmatch(address)
-            required = bool(
-                parts
-                and (sheet, column_index_from_string(parts[1])) in self._required_inputs
-            )
             if required and exc.status == "source_non_numeric":
                 provenance["reason"] = "必需填报字段不是有效数字"
                 cell = WorkbookCell(status="pending_review", provenance=provenance)
@@ -413,12 +508,16 @@ class SourceWorkbook:
         return cell.model_copy(deep=True)
 
     def _formula(
-        self, sheet: str, formula: str, stack: tuple[tuple[str, str], ...]
-    ) -> tuple[Decimal, list[JsonValue]]:
+        self,
+        sheet: str,
+        formula: str,
+        stack: tuple[tuple[str, str], ...],
+        evidence: list[JsonValue],
+        day: date | None,
+    ) -> Decimal:
         if len(formula) > 2048:
             raise SourceFormulaError("source_formula_error")
         references: dict[str, tuple[str, str]] = {}
-        evidence: list[JsonValue] = []
         body = formula[1:]
 
         def replace(match: re.Match[str]) -> str:
@@ -482,13 +581,31 @@ class SourceWorkbook:
         if sum(1 for _ in ast.walk(tree)) > 2000:
             raise SourceFormulaError("source_formula_error")
 
-        def run(node: ast.AST, *, in_sum: bool = False) -> Decimal:
+        def counter_ref(node: ast.AST) -> tuple[str, str] | None:
+            if day is not None and isinstance(node, ast.Name):
+                reference = references.get(node.id)
+                if (
+                    reference
+                    and reference[0] in SOURCE_CATEGORIES
+                    and reference[0] != "电量"
+                ):
+                    return reference
+            return None
+
+        def run(
+            node: ast.AST, *, in_sum: bool = False, expected_day: date | None = None
+        ) -> Decimal:
             if isinstance(node, ast.Expression):
                 return run(node.body)
             if isinstance(node, ast.Constant) and type(node.value) in (int, float):
                 return self._number(str(node.value))
             if isinstance(node, ast.Name) and node.id in references:
                 source, address = references[node.id]
+                original = address
+                if day is not None:
+                    address = self._report_reference(
+                        sheet, stack[-1][1], source, address, day, expected_day
+                    )
                 cell = self.result(source, address, stack)
                 evidence.append(
                     {
@@ -497,10 +614,26 @@ class SourceWorkbook:
                         "value": str(cell.value) if cell.value is not None else None,
                         "status": cell.status,
                         "review": cell.provenance.get("review", []),
+                        **({"original_cell": original} if original != address else {}),
                     }
                 )
-                if cell.status == "source_blank" or (
-                    in_sum and cell.status == "source_non_numeric"
+                if day is not None and cell.status in {
+                    "source_blank",
+                    "missing_reading",
+                }:
+                    parts = ADDRESS.fullmatch(address)
+                    if (
+                        in_sum
+                        and sheet == source == "电量"
+                        and parts is not None
+                        and column_index_from_string(parts[1])
+                        in self._optional_electricity
+                    ):
+                        return Decimal(0)
+                    raise SourceFormulaError("missing_dependency")
+                if day is None and (
+                    cell.status == "source_blank"
+                    or (in_sum and cell.status == "source_non_numeric")
                 ):
                     return Decimal(0)
                 if cell.value is None:
@@ -514,6 +647,26 @@ class SourceWorkbook:
                 value = run(node.operand)
                 return -value if isinstance(node.op, ast.USub) else value
             if isinstance(node, ast.BinOp):
+                first, second = counter_ref(node.left), counter_ref(node.right)
+                if (
+                    day is not None
+                    and isinstance(node.op, ast.Sub)
+                    and first
+                    and second
+                ):
+                    if first[0] != second[0] or re.sub(r"\d+$", "", first[1]) != re.sub(
+                        r"\d+$", "", second[1]
+                    ):
+                        raise SourceFormulaError("source_formula_error")
+                    after = run(node.left, expected_day=day + timedelta(days=1))
+                    before = run(node.right, expected_day=day)
+                    observation = self._readings.get(first)
+                    delta, status = counter_delta(
+                        before, after, observation.exception if observation else {}
+                    )
+                    if delta is None:
+                        raise SourceFormulaError(status)
+                    return delta
                 left, right = run(node.left), run(node.right)
                 if isinstance(node.op, ast.Add):
                     return left + right
@@ -536,4 +689,52 @@ class SourceWorkbook:
 
         with localcontext() as context:
             context.prec = 60
-            return run(tree), evidence
+            return run(tree)
+
+    def _report_reference(
+        self,
+        sheet: str,
+        target: str,
+        source: str,
+        address: str,
+        day: date,
+        counter_day: date | None,
+    ) -> str:
+        parts = ADDRESS.fullmatch(address)
+        if source not in self.sheets:
+            raise SourceFormulaError("source_missing_sheet")
+        if parts is None:
+            raise SourceFormulaError("source_formula_error")
+        is_counter = source in SOURCE_CATEGORIES and source != "电量"
+        column = column_index_from_string(parts[1])
+        if is_counter and (
+            counter_day is None or (source, column) not in self._required_inputs
+        ):
+            raise SourceFormulaError("source_formula_error")
+        referenced_day = self._report_dates[source].get(int(parts[2]))
+        if (
+            sheet in WORKSHOP_SHEETS
+            and source in (*USAGE_SHEETS, "电量")
+            and referenced_day is not None
+            and referenced_day != day
+        ):
+            # Workshop allocations use the same business date as their inputs.
+            row = self.sheets[source].dates.get(day)
+            if row is None:
+                raise SourceFormulaError("missing_dependency")
+            address = f"{parts[1]}{row}"
+        elif referenced_day != (counter_day or day):
+            raise SourceFormulaError("source_date_conflict")
+        if sheet in WORKSHOP_SHEETS and source == "冰水量":
+            target_column = ADDRESS.fullmatch(target)
+            target_index = (
+                column_index_from_string(target_column[1]) - 1 if target_column else 0
+            )
+            target_headers = self.sheets[sheet].headers
+            source_headers = self.sheets[source].headers
+            if target_index < len(target_headers) and column <= len(source_headers):
+                expected = temperature(target_headers[target_index])
+                actual = temperature(source_headers[column - 1])
+                if expected and actual and expected != actual:
+                    raise SourceFormulaError("source_formula_error")
+        return address

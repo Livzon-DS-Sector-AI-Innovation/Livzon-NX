@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from functools import wraps
 from weakref import WeakKeyDictionary
@@ -59,9 +59,9 @@ def bounded_call[**P, T](func: Callable[P, Awaitable[T]]) -> Callable[P, Awaitab
 
 def bounded_stream[**P, T](
     func: Callable[P, AsyncIterator[T]],
-) -> Callable[P, AsyncIterator[T]]:
+) -> Callable[P, AsyncGenerator[T, None]]:
     @wraps(func)
-    async def wrapped(*args: P.args, **kwargs: P.kwargs) -> AsyncIterator[T]:
+    async def wrapped(*args: P.args, **kwargs: P.kwargs) -> AsyncGenerator[T, None]:
         async with hold_capacity():
             stream = func(*args, **kwargs)
             try:

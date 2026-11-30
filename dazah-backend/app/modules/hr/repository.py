@@ -987,8 +987,11 @@ class DepartmentRepository:
         leader_name: str | None = None,
         page: int = 1,
         page_size: int = 20,
+        dept_alias_set: set[str] | None = None,
     ) -> tuple[list[HrDepartment], int]:
         stmt = select(HrDepartment).where(HrDepartment.is_deleted.is_(False))
+        if dept_alias_set is not None:
+            stmt = stmt.where(HrDepartment.name.in_(dept_alias_set))
 
         if keyword:
             stmt = stmt.where(

@@ -5,34 +5,18 @@ production_roots = [
   "scripts/deploy-production-remote.sh",
   "scripts/poseidon-executor.py",
   "dazah-backend/app/",
+  "dazah-agent-runtime/src/",
   "dazah-backend/alembic/",
   "dazah-frontend/src/",
-  "Hermes-Lite/agent/",
-  "Hermes-Lite/gateway/",
-  "Hermes-Lite/hermes_cli/",
-  "Hermes-Lite/plugins/",
-  "Hermes-Lite/providers/",
-  "Hermes-Lite/scripts/",
-  "Hermes-Lite/services/",
-  "Hermes-Lite/tools/",
-  "Hermes-Lite/hermes_bootstrap.py",
-  "Hermes-Lite/hermes_constants.py",
-  "Hermes-Lite/hermes_logging.py",
-  "Hermes-Lite/hermes_time.py",
-  "Hermes-Lite/model_tools.py",
-  "Hermes-Lite/run_agent.py",
-  "Hermes-Lite/toolsets.py",
-  "Hermes-Lite/utils.py",
 ]
 production_include = [
   "^scripts/cd/.*\\.py$",
   "^scripts/deploy-production\\.ps1$",
   "^scripts/(deploy-production-remote\\.sh|poseidon-executor\\.py)$",
+  "^dazah-agent-runtime/src/.*\\.py$",
   "^dazah-backend/app/.*\\.py$",
   "^dazah-backend/alembic/.*\\.py$",
   "^dazah-frontend/src/.*\\.(ts|tsx)$",
-  "^Hermes-Lite/(agent|gateway|hermes_cli|plugins|providers|scripts|services|tools)/.*\\.py$",
-  "^Hermes-Lite/(hermes_bootstrap|hermes_constants|hermes_logging|hermes_time|model_tools|run_agent|toolsets|utils)\\.py$",
 ]
 ignore = [
   "^dazah-frontend/src/types/generated/",
@@ -40,7 +24,6 @@ ignore = [
   "(^|/)tests?/",
   "/__pycache__/",
   "\\.pyc$",
-  "^Hermes-Lite/scripts/ci\\.sh$",
 ]
 
 [[rules]]
@@ -135,14 +118,6 @@ tests = [
 ]
 
 [[rules]]
-id = "agent-hermes-contract"
-description = "Agent 契约变更必须同步 Hermes 适配测试；普通业务 LLM 由后端测试覆盖"
-source = "^dazah-backend/app/(modules/[^/]+/agent_tools\\.py|modules/agent/)"
-tests = [
-  "^Hermes-Lite/tests/test_.*\\.py$",
-]
-
-[[rules]]
 id = "frontend-component-module"
 description = "前端业务组件变更必须同步同模块单测或 E2E"
 source = "^dazah-frontend/src/components/(?P<module>[^/]+)/.*\\.(ts|tsx)$"
@@ -178,10 +153,9 @@ tests = [
   "^dazah-frontend/e2e/.*\\.spec\\.ts$",
 ]
 
+
 [[rules]]
-id = "hermes-runtime"
-description = "Hermes 编排层变更必须同步 Hermes 测试"
-source = "^Hermes-Lite/(agent|gateway|hermes_cli|plugins|providers|scripts|services|tools)/.*\\.py$|^Hermes-Lite/(hermes_bootstrap|hermes_constants|hermes_logging|hermes_time|model_tools|run_agent|toolsets|utils)\\.py$"
-tests = [
-  "^Hermes-Lite/tests/test_.*\\.py$",
-]
+id = "agent-runtime"
+description = "Agent 编排与包契约变更必须同步运行时测试"
+source = "^dazah-agent-runtime/src/.*\\.py$|^dazah-backend/app/modules/agent/(runtime_.*|worker)\\.py$"
+tests = ["^dazah-backend/tests/modules/agent/test_runtime_.*\\.py$"]

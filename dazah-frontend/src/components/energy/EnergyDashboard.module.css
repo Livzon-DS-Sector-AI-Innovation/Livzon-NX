@@ -1,23 +1,48 @@
-.dashboard { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.dashboard { display: flex; flex-direction: column; gap: 16px; min-width: 0; container-type: inline-size; }
 .header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 20px; }
 .header h3 { margin: 0; }
 .controls { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 .overview { display: grid; gap: 10px; min-width: 0; }
 .overview h4 { margin: 0; }
-.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.field { width: 300px; max-width: 100%; }
-.metrics { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; }
-.metrics .metric { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; height: auto; white-space: normal; gap: 6px; padding: 12px; text-align: left; border: 1px solid var(--color-hairline-soft); border-radius: var(--rounded-lg); background: var(--color-canvas); color: var(--color-ink); cursor: pointer; min-width: 0; font: inherit; }
+.metricGroups { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); gap: 12px; }
+.metricGroup {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid var(--color-hairline-soft);
+  border-radius: var(--rounded-lg);
+  background: var(--color-canvas);
+}
+.metricGroup .groupHeading { margin: 0; padding: 0 6px; font-size: 14px; }
+.groupHeading, .chartTitle { display: flex; align-items: center; gap: 8px; }
+.groupHeading :global(.anticon), .chartTitle :global(.anticon) { color: var(--color-primary); flex: none; }
+.metrics { display: grid; gap: 4px; }
+.steamMetrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.otherMetrics { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.metrics .metric { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; height: auto; white-space: normal; gap: 4px; padding: 8px; text-align: left; border: 1px solid transparent; border-radius: var(--rounded-lg); color: var(--color-ink); min-width: 0; font: inherit; }
 .metrics .metric:hover, .metrics .metric[aria-pressed='true'] { border-color: var(--color-primary); background: var(--color-primary-soft); }
 .metric:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
-.metricLabel { display: flex; flex-direction: column; align-items: flex-start; gap: 0; font-size: 13px; line-height: 20px; font-weight: 600; }
-.metricLabel > span, .metricHint { color: var(--color-text-secondary); font-size: 12px; line-height: 16px; font-weight: 400; }
-.metricValue { font-size: 24px; line-height: 32px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.charts { display: grid; align-items: start; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px; }
+.metricLabel { font-size: 13px; line-height: 20px; font-weight: 600; }
+.metricUnit, .metricHint { color: var(--color-text-secondary); font-size: 12px; line-height: 16px; font-weight: 400; }
+.metricUnit { margin-inline-start: 4px; }
+.metricValue { font-size: 22px; line-height: 28px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.charts { display: grid; grid-template-columns: minmax(0, 1.38fr) minmax(0, 1fr); gap: 12px; }
 .chart { min-width: 0; }
 .facts { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .facts :global(.ant-statistic-content) { font-size: 18px; }
 .facts :global(.ant-statistic-content-suffix) { font-size: 12px; }
-@media (max-width: 1199px) { .metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@media (max-width: 1100px) { .charts { grid-template-columns: minmax(0, 1fr); } }
-@media (max-width: 700px) { .header { align-items: stretch; } .header h3 { width: 100%; } .controls { width: 100%; } .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } .metrics .metric { padding: 12px; } .metricValue { font-size: 22px; } }
+.compositionValues { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; text-align: center; }
+.compositionValues > div { display: grid; gap: 2px; }
+.compositionValues strong { font-size: 18px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.emptyChart { min-height: 235px; display: grid; place-content: center; }
+@container (1200px < width <= 1450px) {
+  .metrics .metric { padding-inline: 6px; }
+  .metricValue { font-size: 20px; line-height: 26px; }
+}
+@container (max-width: 1200px) { .metricGroups { grid-template-columns: minmax(0, 1fr); } }
+@container (max-width: 720px) { .otherMetrics { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (max-width: 520px) { .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 780px) { .charts { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 700px) { .header { align-items: stretch; } .header h3 { width: 100%; } .controls { width: 100%; } }

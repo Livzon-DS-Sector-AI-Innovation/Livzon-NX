@@ -22,6 +22,11 @@ function expectAccessNotice(response: Response) {
   expect(response.headers.get('cache-control')).toBe('private, no-store')
 }
 
+it('keeps the previous Feishu login URL working through the frontend login handler', async () => {
+  const response = await proxy(new NextRequest('http://frontend.test/api/v1/identity/auth/login?next=%2Fproduction'))
+  expect(response.headers.get('x-middleware-rewrite')).toBe('http://frontend.test/auth/login?next=%2Fproduction')
+})
+
 it.each([undefined, 'expired-fixture'])('设备页未登录或会话失效时进入登录页：%s', async token => {
   const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 401 }))
   vi.stubGlobal('fetch', fetchMock)

@@ -74,6 +74,16 @@ describe('LoginPanel', () => {
     expect(getLoginErrorMessage()).toBeNull()
   })
 
+  it('shows the Feishu service failure in the existing login feedback area', () => {
+    const markup = renderToStaticMarkup(
+      <LoginPanel error="feishu_service_unavailable" nextPath="/quality" localLoginMode="disabled" />,
+    )
+
+    expect(markup).toContain('role="alert"')
+    expect(markup).toContain('飞书登录服务暂时不可用，请稍后重试。')
+    expect(markup).toContain('使用飞书企业账号登录')
+  })
+
   it('starts Feishu authentication and expands local login on demand', () => {
     vi.useFakeTimers()
     const container = document.createElement('div')

@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shlex
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -29,17 +28,6 @@ from alembic import command
 from app.core.config import get_settings
 
 _UPGRADE_LOCK = 82467029173285
-_UVICORN_ARGS = [
-    "-m",
-    "uvicorn",
-    "app.main:app",
-    "--host",
-    "0.0.0.0",
-    "--port",
-    "8000",
-    "--workers",
-    "1",
-]
 
 
 class MigrationGuardError(RuntimeError):
@@ -180,23 +168,9 @@ def main(argv: list[str] | None = None, *, stdin: TextIO | None = None) -> int:
         else:
             plan = check_current()
             if args.action == "serve":
-                # The watcher must not own the HTTP socket. During a reload,
-                # clients should see a closed port until Uvicorn finishes startup.
                 os.execv(
                     sys.executable,
-                    [
-                        sys.executable,
-                        "-m",
-                        "watchfiles",
-                        "--target-type",
-                        "command",
-                        "--filter",
-                        "python",
-                        "--sigint-timeout",
-                        "30",
-                        shlex.join([sys.executable, *_UVICORN_ARGS]),
-                        "/app/app",
-                    ],
+                    [sys.executable, "-m", "app.core.dev_reload"],
                 )
             else:
                 print(f"Database revision verified: {plan.target_revision}.")

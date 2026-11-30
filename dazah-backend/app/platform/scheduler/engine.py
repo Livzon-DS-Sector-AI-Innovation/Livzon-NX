@@ -60,6 +60,16 @@ class SchedulerEngine:
         """Signal the engine to exit at the end of the current tick."""
         self._stop_flag.set()
 
+    def get_run_history(self) -> dict[str, datetime]:
+        """Copy the most recent attempt per scheduled task or generator."""
+        return self._last_run.copy()
+
+    def restore_run_history(self, history: dict[str, datetime]) -> None:
+        """Restore known tasks' schedules before starting a replacement loop."""
+        for name, last_run in history.items():
+            if name in self._registry.tasks or name in self._registry.generators:
+                self._last_run[name] = last_run
+
     # ── main loop ───────────────────────────────────────────────
 
     async def run(self) -> None:

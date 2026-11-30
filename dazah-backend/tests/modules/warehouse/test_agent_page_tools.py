@@ -110,9 +110,11 @@ def test_warehouse_bindings_cover_all_business_pages_and_exclude_settings():
         for page in PAGES_BY_MODULE["warehouse"]
         if page.page_key != "warehouse:warehouse-settings"
     }
-    assert len(specs) == 7
+    assert len(specs) == 9
     assert len(expected) == 47 and covered == expected
-    assert all(not spec.write for spec in specs)
+    [write] = [spec for spec in specs if spec.write]
+    assert write.name == "warehouse.update_page_record_remark"
+    assert write.confirmation_required and write.runtime_write == "external"
 
 
 class Page(BaseModel):

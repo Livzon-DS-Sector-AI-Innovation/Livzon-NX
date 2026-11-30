@@ -25,8 +25,6 @@ flowchart LR
   integration --> backendCoverage["Backend Coverage"]
   scope --> prodImage["Backend Production Image Verify"]
   scope --> devImage["Backend Development Image Verify"]
-  scope --> hermes["Hermes Quality"]
-  tools --> contract["Hermes Contract"]
   scope --> gate["CI Gate"]
   policy --> gate
   security --> gate
@@ -43,15 +41,13 @@ flowchart LR
   backendCoverage --> gate
   prodImage --> gate
   devImage --> gate
-  hermes --> gate
-  contract --> gate
   flaky -. non-blocking .-> report["Quarantine report"]
 ```
 
 前端静态检查、生产构建、单测分片和镜像验证按 scope 在 `Change Scope` 成功后
 独立启动。稳定 E2E 和 quarantine 只等待 `Frontend Build` 的 bundle，
 前端覆盖率检查等待单测分片。后端质量与两种镜像验证按 scope 独立启动；
-迁移与契约、集成分片和 Hermes 契约复用本次 CI 的工具镜像，
+迁移与契约、集成分片复用本次 CI 的工具镜像，
 后端覆盖率检查等待集成分片。
 所有适用的阻塞检查都必须成功才能通过 `CI Gate`。
 后端交付镜像构建、Trivy 镜像扫描、迁移、容器启动、健康检查和 smoke test
@@ -63,7 +59,6 @@ flowchart LR
 
 - `frontend_changed`
 - `backend_changed`
-- `hermes_changed`
 - `docker_changed`
 - `shared_changed`
 - `docs_only`
@@ -178,15 +173,11 @@ apt/uv 挂载在同一持久 builder 内可复用，临时 runner 跨运行主�
 用合成包及 loopback 仓库验证连续两次 502 后恢复、热缓存不再下载、重试耗尽失败，
 以及已有索引时刷新失败仍阻塞；Windows 会跳过 HTTP 用例，应在隔离 Linux 容器补跑。
 
-### Hermes
+### Agent Runtime
 
-`Hermes Quality` 执行残留检查、编译、Dazah 自有兼容边界的 Ruff 和全量
-Pytest。固定上游 Hermes 源码不纳入新增的全库 Ruff 门禁，避免用本项目配置
-约束禁止本地修改的上游快照。
-
-`Hermes Contract` 使用自己的 PostgreSQL/Redis 环境，运行后端 Agent V2、
-Tool Registry、执行入口、权限和参数契约，以及 Hermes
-search/describe/execute adapter、OpenAPI 路径、超时和服务不可用契约。
+Agent Runtime 的依赖随后端锁文件安装。运行时源码变更按后端变更执行完整门禁，
+由后端集成分片在独立测试库验证任务恢复、SSE 和采购事务。残留扫描防止引入
+已退役的上游设置和接口。
 
 ### Security
 
@@ -243,7 +234,7 @@ E2E 在质量任务结束后 2 秒启动，pnpm 两项均命中、Docker 缓存 
   与两种 Dockerfile 一致的 `0.13.4`；Python 保持 3.12 系列补丁更新。
   Python 在 setup-uv 前安装，并向 setup-uv 显式传 Python 版本，避免缓存键
   受 runner 预装 Python 影响。更新工具时需同步对应验证，不静默跟随 latest。
-- 后端和 Hermes 安装统一经 `.github/scripts/ci_support.py install`，命令仍为
+- 后端与 Agent Runtime 安装统一经 `.github/scripts/ci_support.py install`，命令仍为
   `uv sync --frozen` 及原有 dev 参数。每个 HTTP 请求最多重试 3 次，连接超时
   10 秒、读取超时 60 秒、并发下载上限 8；单次安装进程总预算 600 秒。
   使用 uv 的请求级重试，不在外层循环重跑整个命令；锁错误、测试、迁移和
@@ -251,9 +242,8 @@ E2E 在质量任务结束后 2 秒启动，pnpm 两项均命中、Docker 缓存 
 - 保留现有清华 index 和锁内 wheel URL，不增加跨 index 静默回退，也不修改
   依赖版本或 hash。冻结锁文件中的绝对 URL 不会因简单增加另一 index 就可靠
   切换；镜像长期不可用时应独立审查依赖源变更。
-- uv 命中状态按后端质量、迁移、覆盖率汇总、各集成分片及 Hermes 任务分别输出
-  到 Summary/JSON。命中率以有观测值的任务为分母。后端任务共享后端锁文件键，
-  Hermes Quality 使用 Hermes 锁，Hermes Contract 使用两锁组合键。
+- uv 命中状态按后端质量、迁移、覆盖率汇总、各集成分片分别输出
+  到 Summary/JSON。命中率以有观测值的任务为分母。后端与 Agent Runtime 共享后端锁文件键。
 - `.github/scripts/ci_support.py run` 记录 environment、dependencies、quality、
   migration、contract、tests、coverage 阶段的耗时及退出码。每个 Job 使用
   独立的 RUNNER_TEMP 文件。非矩阵任务通过白名单阶段输出汇总到 Gate，集成分片
@@ -288,11 +278,11 @@ React Scheduler 收尾回归连续 5 轮、每轮 3 项通过；中文字体及 
 
 ## 第三阶段：缩短环境准备与镜像验证
 
-`CI Tools Image` 在后端、Hermes 或 shared 变更时构建
+`CI Tools Image` 在后端或 shared 变更时构建
 `docker/Dockerfile.ci-tools`，固定 Ubuntu 24.04 和 uv 0.13.4 的基础镜像 digest，
 预装 Python 3.12、PostgreSQL 客户端和 CJK 字体。系统包层使用独立的
 `type=gha,scope=ci-tools` 缓存，每个 UTC ISO 周刷新。该任务预检系统工具并
-保存镜像；后端迁移、四个集成分片及 Hermes 契约下载同一份归档，按构建任务输出的
+保存镜像；后端迁移、四个集成分片下载同一份归档，按构建任务输出的
 镜像 ID 校验并运行，不再逐 runner 安装 apt 包。
 
 此试点用本次 Actions 运行的 artifact 分发工具镜像，保留 1 天，不需要写入镜像
@@ -335,7 +325,7 @@ GitHub Step Summary。Quarantine 不在 Gate 的 `needs` 中。
 5. 对 `main` 启用 Block force pushes、Block deletions，并限制直接 push；
    管理员是否允许 bypass 按组织治理要求设置。
 6. 新 Gate 稳定后，移除旧的 `Frontend Test`、`Backend Test`、
-   `Backend Docker Build`、`Hermes Test` 等 Required Checks。
+   `Backend Docker Build` 等 Required Checks。
 
 生产发布由运维手工执行（`scripts/deploy-production.ps1`），CI 不接触生产环境，
 也不登记候选、不调度自动发布。2026-10-26 起单机 CD 控制器与自托管 runner 已退役：

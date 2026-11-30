@@ -5,13 +5,11 @@ from datetime import UTC, date, datetime, time
 from typing import Any
 from zoneinfo import ZoneInfo
 
-import httpx
 from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
 from app.core.redaction import redact_sensitive
 from app.modules.agent.interaction_schemas import (
     FeishuResourceTemplateCreate,
@@ -90,7 +88,7 @@ class AgentInteractionService:
     ) -> FeishuResourceTemplateOut:
         template = await self._template(db, user=user, template_id=template_id)
         ref = template.resource_ref
-        payload = await self._hermes_request(
+        payload = await self._retired_feishu_request(
             (
                 "/internal/automation/sheet/read"
                 if template.resource_type == "sheet"
@@ -302,7 +300,7 @@ class AgentInteractionService:
             return self.artifact(item, template)
         ref = template.resource_ref
         try:
-            receipt = await self._hermes_request(
+            receipt = await self._retired_feishu_request(
                 (
                     "/internal/automation/bitable/records"
                     if item.mode == "card_form"
@@ -412,42 +410,10 @@ class AgentInteractionService:
         return item, template
 
     @staticmethod
-    async def _hermes_request(path: str, payload: dict[str, Any]) -> dict[str, Any]:
-        settings = get_settings()
-        base_url = settings.HERMES_INTERNAL_URL.rstrip("/")
-        if not base_url:
-            raise HTTPException(
-                status.HTTP_503_SERVICE_UNAVAILABLE, "Hermes内部接口未配置"
-            )
-        try:
-            async with httpx.AsyncClient(timeout=30) as client:
-                response = await client.post(
-                    f"{base_url}{path}",
-                    headers={
-                        "Authorization": f"Bearer {settings.HERMES_INTERNAL_TOKEN}"
-                    },
-                    json=payload,
-                )
-        except httpx.TimeoutException as exc:
-            raise HTTPException(
-                status.HTTP_504_GATEWAY_TIMEOUT, "Hermes请求超时"
-            ) from exc
-        except httpx.HTTPError as exc:
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Hermes连接失败") from exc
-        if response.status_code >= 400:
-            raise HTTPException(
-                status.HTTP_502_BAD_GATEWAY,
-                f"Hermes返回错误 {response.status_code}",
-            )
-        try:
-            data = response.json()
-        except ValueError as exc:
-            raise HTTPException(
-                status.HTTP_502_BAD_GATEWAY, "Hermes响应不是有效JSON"
-            ) from exc
-        if not isinstance(data, dict):
-            raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Hermes响应无效")
-        return data
+    async def _retired_feishu_request(
+        path: str, payload: dict[str, Any]
+    ) -> dict[str, Any]:
+        raise HTTPException(status.HTTP_410_GONE, "旧飞书交互已归档")
 
     @staticmethod
     def template_out(

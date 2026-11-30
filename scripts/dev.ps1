@@ -1,6 +1,4 @@
 param(
-  # Retained for compatibility; the root stack always includes Hermes-Lite.
-  [switch]$WithHermes,
   [switch]$NoBuild,
   # Review and explicitly authorize a one-shot development migration.
   [switch]$Migrate,
@@ -87,5 +85,4 @@ Write-Host ""
 Write-Host "Dazah root development stack requested."
 Write-Host "Frontend: http://localhost:3000"
 Write-Host "Backend:  http://localhost:8000/docs"
-Write-Host "Hermes:   http://localhost:8100/health"
 Write-Host "MinIO:    http://localhost:9001"

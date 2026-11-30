@@ -11,6 +11,7 @@ import { AuthLayout } from './AuthLayout'
 import styles from './AuthLayout.module.css'
 
 const errorMessages: Record<string, string> = {
+  feishu_service_unavailable: '飞书登录服务暂时不可用，请稍后重试。',
   feishu_not_configured: '飞书应用凭证未配置，请联系系统管理员。',
   redirect_uri_missing: '飞书回调地址未配置，请联系系统管理员。',
   invalid_state: '登录状态已失效，请重新发起授权。',

@@ -80,6 +80,29 @@ async def test_client_start_creates_task() -> None:
         pass
 
 
+@pytest.mark.asyncio
+async def test_client_close_waits_for_receive_loop_cleanup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _client(name="test")
+    started = asyncio.Event()
+    cleaned_up = asyncio.Event()
+
+    async def receiver(app_id: str, app_secret: str) -> None:
+        try:
+            started.set()
+            await asyncio.Future()
+        finally:
+            cleaned_up.set()
+
+    monkeypatch.setattr(client, "_run_ws", receiver)
+    client.start("app", "mock")
+    await started.wait()
+    await client.aclose()
+    assert cleaned_up.is_set()
+    assert not client.running
+
+
 # ── _get_ws_url ────────────────────────────────────────
 
 

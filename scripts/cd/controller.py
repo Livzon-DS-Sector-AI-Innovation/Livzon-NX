@@ -24,7 +24,7 @@ from pathlib import Path
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
-APPS = ("app", "hermes-lite", "frontend")
+APPS = ("app", "agent-worker", "frontend")
 QUALITY_WORKER = "quality-read-mirror-worker"
 QUALITY_WORKER_PROFILE = "quality-mirror-worker"
 QUALITY_WORKER_COMMAND = (".venv/bin/python", "-m", "app.modules.quality.read_mirror_worker")
@@ -577,8 +577,6 @@ class Controller:
                 self.compose("exec", "-T", "nginx", "wget", "-Y", "off", "-q", "--spider", "http://frontend:3000/login")
                 self.compose("exec", "-T", "app", ".venv/bin/python", "-c",
                              "from urllib.request import urlopen; assert urlopen('http://127.0.0.1:8000/health', timeout=5).status == 200")
-                self.compose("exec", "-T", "hermes-lite", "python", "-c",
-                             "from urllib.request import urlopen; assert urlopen('http://127.0.0.1:8100/health', timeout=5).status == 200")
                 for route in ("health", "login"):
                     self.compose("exec", "-T", "nginx", "wget", "-Y", "off", "-q", "--spider",
                                  f"http://127.0.0.1:8090/{route}")
@@ -674,6 +672,8 @@ class Controller:
         if any(not isinstance(image, str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", image)
                for image in images.values()):
             raise Refused("image must be pinned by local content ID")
+        if images["agent-worker"] != images["app"]:
+            raise Refused("Agent worker must use the pinned backend image")
         if worker and images[QUALITY_WORKER] != images["app"]:
             raise Refused("quality mirror worker must use the pinned backend image")
 
@@ -733,7 +733,7 @@ class Controller:
             self.phase("recovery_required", traffic_opened=False)
             raise
         try:
-            self.compose("stop", "--timeout", "120", "hermes-lite", "app", "frontend", timeout=400)
+            self.compose("stop", "--timeout", "120", "agent-worker", "app", "frontend", timeout=400)
             self.phase("backup")
             backup = self.backup("predeploy")
             self.phase("backup", backup=str(backup))
@@ -851,7 +851,7 @@ class Controller:
         # Persistent file stores. Online copies are explicitly not a cross-store snapshot.
         volumes: list[str] = []
         archive_attempts = {}
-        for service in ("app", "hermes-lite", "minio", "redis"):
+        for service in ("app", "agent-worker", "minio", "redis"):
             if service not in inventory:
                 raise Refused("persistent service missing")
             mounts = json.loads(command(["docker", "inspect", "--format", "{{json .Mounts}}", inventory[service]["id"]]))
@@ -869,7 +869,7 @@ class Controller:
             raise Refused("empty database backup")
         references = [command(["docker", "inspect", "--format", "{{.Config.Image}}", inventory[s]["id"]]) for s in APPS]
         tagged = [ref for ref in references
-                  if re.fullmatch(r"dazah/(backend|frontend|hermes-lite):[A-Za-z0-9][A-Za-z0-9._-]{0,80}", ref)]
+                  if re.fullmatch(r"dazah/(backend|frontend):[A-Za-z0-9][A-Za-z0-9._-]{0,80}", ref)]
         versions = {ref.rsplit(":", 1)[1] for ref in tagged}
         release_version = next(iter(versions)) if len(versions) == 1 and len(tagged) == len(APPS) else None
         atomic_json(target / "manifest.json", {"kind": kind, "files": files,
@@ -1216,7 +1216,7 @@ class Controller:
                 if time.monotonic() >= deadline:
                     raise Refused("rootless builder did not become ready")
                 time.sleep(.5)
-            for target in ("backend", "frontend", "hermes", "backend-dev"):
+            for target in ("backend", "frontend", "backend-dev"):
                 out = output_dir / f"{target}.tar"
                 args = ["systemd-run", "--quiet", "--wait", "--pipe", "--collect", "--unit=dazah-build-client",
                         "--uid=dazah-build", "--gid=dazah-build", "--slice=dazah-build.slice",
@@ -1261,7 +1261,7 @@ class Controller:
         # Output remains untrusted until copied and checksummed by the controller.
         release = self.data / "releases" / sha
         release.mkdir(mode=0o700)
-        for target in ("backend", "frontend", "hermes", "backend-dev"):
+        for target in ("backend", "frontend", "backend-dev"):
             item = output_dir / f"{target}.tar"
             if item.is_symlink() or not item.is_file():
                 raise Refused("invalid build output")
@@ -1278,7 +1278,7 @@ class Controller:
         sha = self.verify_candidate(candidate)
         release = self.data / "releases" / sha
         build = read_json(release / "build.json", {})
-        if build.get("sha") != sha or set(build.get("files", {})) != {f"{s}.tar" for s in ("backend", "frontend", "hermes", "backend-dev")}:
+        if build.get("sha") != sha or set(build.get("files", {})) != {f"{s}.tar" for s in ("backend", "frontend", "backend-dev")}:
             raise Refused("incomplete build record")
         for name, expected in build["files"].items():
             if digest(release / name) != expected:
@@ -1345,7 +1345,7 @@ class Controller:
             # Import smoke runs without lifespan or any external network access.
             command(args + [".venv/bin/python", "-c", "from app.main import app; assert app.openapi()['paths']"], timeout=120)
             images = {service: command(["docker", "image", "inspect", "--format", "{{.Id}}", f"dazah/{target}:cd-{sha}"])
-                      for service, target in (("app", "backend"), ("migrate", "backend"), ("frontend", "frontend"), ("hermes-lite", "hermes"))}
+                      for service, target in (("app", "backend"), ("migrate", "backend"), ("frontend", "frontend"), ("agent-worker", "backend"))}
             if worker_enabled:
                 images[QUALITY_WORKER] = images["app"]
                 redis_container = self.containers().get("redis", {})

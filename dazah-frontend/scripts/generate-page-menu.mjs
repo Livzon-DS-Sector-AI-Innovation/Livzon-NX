@@ -13,16 +13,14 @@ function load(source) {
   const loadedModule = { exports: {} }
   cache.set(filename, loadedModule.exports)
   const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   }).outputText
   vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: (specifier) => {
     if (!specifier.startsWith('.')) throw new Error(`Static menu has external dependency: ${specifier}`)
-    const resolved = path.resolve(path.dirname(filename), specifier)
-    // JSON data files are imported as-is; only TypeScript sources get the .ts suffix.
-    if (resolved.endsWith('.json')) {
-      return { __esModule: true, default: JSON.parse(fs.readFileSync(resolved, 'utf8')) }
-    }
-    return load(`${resolved}.ts`)
+    const dependency = path.resolve(path.dirname(filename), specifier)
+    // Match Node's CommonJS JSON loading before TypeScript import interop.
+    if (path.extname(dependency) === '.json') return JSON.parse(fs.readFileSync(dependency, 'utf8'))
+    return load(`${dependency}.ts`)
   } }, { filename })
   return loadedModule.exports
 }
@@ -59,7 +57,7 @@ if (selectedModule) {
 }
 const content = `${JSON.stringify(catalog, null, 2)}\n`
 if (process.argv.includes('--check')) {
-  if (!fs.existsSync(target) || fs.readFileSync(target, 'utf8') !== content) {
+  if (!fs.existsSync(target) || fs.readFileSync(target, 'utf8').replace(/\r\n/g, '\n') !== content) {
     throw new Error('页面目录与前端静态菜单不一致，请运行 generate-page-menu.mjs')
   }
 } else {

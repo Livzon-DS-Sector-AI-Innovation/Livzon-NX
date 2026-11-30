@@ -13,6 +13,7 @@ test('native energy settings and mobile forms render in both appearance modes', 
     await optionsReady
     await page.getByTitle(appearance === 'light' ? '浅色' : '深色', { exact: true }).click()
     await expect(page.getByRole('tab', { name: '飞书机器人', exact: true })).toBeVisible()
+    await expect(page.getByRole('region', { name: '飞书填报计划' })).toBeVisible()
     await expect(page.getByRole('tab', { name: 'Excel 导入', exact: true })).toBeVisible()
     await expect(page.getByRole('tab', { name: '待确认复核', exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: '保存机器人配置', exact: true })).toBeVisible()

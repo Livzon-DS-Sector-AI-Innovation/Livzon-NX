@@ -5,10 +5,9 @@ import logging
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, cast
+from typing import Literal, cast
 from uuid import UUID
 
-import httpx
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -305,40 +304,6 @@ class AgentMemoryPolicyService:
         await db.flush()
         return await self.tenant_policy(db, tenant_id=tenant_id)
 
-    async def _hermes_control(
-        self,
-        *,
-        tenant_id: str,
-        user_id: str,
-        action: Literal["list", "forget", "clear"],
-        argument: str | None = None,
-        cleared_at: datetime | None = None,
-    ) -> dict[str, Any]:
-        if (
-            not self.settings.HERMES_INTERNAL_URL
-            or not self.settings.HERMES_INTERNAL_TOKEN
-        ):
-            raise RuntimeError("Hermes 记忆控制接口未配置")
-        payload = {
-            "tenant_id": tenant_id,
-            "user_id": user_id,
-            "action": action,
-            "argument": argument,
-            "cleared_at": cleared_at.isoformat() if cleared_at else None,
-        }
-        async with httpx.AsyncClient(timeout=15) as client:
-            response = await client.post(
-                f"{self.settings.HERMES_INTERNAL_URL.rstrip('/')}/internal/user-memory/control",
-                headers={
-                    "Authorization": f"Bearer {self.settings.HERMES_INTERNAL_TOKEN}"
-                },
-                json=payload,
-            )
-        response.raise_for_status()
-        data = response.json()
-        if not isinstance(data, dict):
-            raise RuntimeError("Hermes 记忆控制接口返回无效数据")
-        return data
 
     async def handle_command(
         self,
@@ -450,56 +415,5 @@ class AgentMemoryPolicyService:
             preference.updated_by = user.id
             confirmation.is_deleted = True
             confirmation.updated_by = user.id
-            await db.commit()
-            try:
-                await self._hermes_control(
-                    tenant_id=tenant_id,
-                    user_id=str(user.id),
-                    action="clear",
-                    cleared_at=cleared_at,
-                )
-            except (RuntimeError, httpx.HTTPError) as exc:
-                logger.error(
-                    "agent_memory_clear_pending scope_ref=%s error_type=%s",
-                    anonymous_scope_ref(tenant_id, str(user.id)),
-                    type(exc).__name__,
-                )
-                return (
-                    "已登记清空并停止使用旧记忆；Hermes 在线副本暂未确认清除，"
-                    "服务恢复后会根据删除时间标记继续清理。"
-                )
-            return "在线长期记忆已清空且不再用于回答；灾备副本将在最长30天内清除。"
-        if command.action == "forget" and not command.argument:
-            return "请提供要忘记的关键词，例如：`/memory forget 表格输出`。"
-        try:
-            result = await self._hermes_control(
-                tenant_id=tenant_id,
-                user_id=str(user.id),
-                action="forget" if command.action == "forget" else "list",
-                argument=command.argument,
-            )
-        except (RuntimeError, httpx.HTTPError):
-            return "记忆服务暂时不可用，请稍后重试。"
-        if command.action == "forget":
-            if result.get("removed"):
-                return "已删除唯一匹配的记忆。"
-            matches = (
-                result.get("items") if isinstance(result.get("items"), list) else []
-            )
-            if not matches:
-                return "没有找到匹配的记忆。"
-            return "匹配到多条记忆，为避免误删，本次未执行。请使用更具体的关键词。"
-        items = result.get("items") if isinstance(result.get("items"), list) else []
-        if not items:
-            return "目前没有保存任何长期记忆。"
-        lines = ["我保存的长期记忆："]
-        for item in items[:50]:
-            lines.append(
-                f"- 【{item.get('category_label', '其他')}】{item.get('content', '')}"
-            )
-        return "\n".join(lines)
-
-
-def require_admin(user: User) -> None:
-    if user.role != "admin":
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin required")
+            return "已登记停止使用旧长期记忆。离线归档需由管理员按保留策略处理。"
+        return "当前助手尚未启用长期记忆。"

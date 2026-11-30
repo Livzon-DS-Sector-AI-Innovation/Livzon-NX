@@ -1,6 +1,6 @@
 const states = new Map()
 const taskId = 'a1000000-0000-0000-0000-000000000001'
-const datasetNames = ['饮用水码', '冰水码', '蒸汽码', '循环水码', '空气码', '电量', '饮用水量', '蒸汽量', '冰水量', '空气量', '循环水量', '日总量', '101车间', '102-1车间', '103-1车间', '103-2车间', '201-1车间', '201-2车间', '203-1车间', '203-2车间', '203-3车间']
+const datasetNames = ['饮用水码', '冰水码', '蒸汽码', '循环水码', '空气码', '电量', '饮用水量', '蒸汽量', '冰水量', '空气量', '循环水量', '日用量', '101车间', '102-1车间', '103-1车间', '103-2车间', '201-1车间', '201-2车间', '203-1车间', '203-2车间', '203-3车间']
 function stateFor(token) {
   if (!states.has(token)) states.set(token, { source: null, task: { id: taskId, task_date: '2026-07-02', name: '101能源抄表组', owner_ids: ['00000000-0000-0000-0000-000000000001'], deadline_time: '10:00', total_count: 2, completed_count: 0, items: [
     { id: 'a2000000-0000-0000-0000-000000000001', point_id: 'a3000000-0000-0000-0000-000000000001', name: '101车间水表', category: 'drinking_water', unit: 'm3', precision: 3, multiplier: '1', frequency: 'daily', reading_type: 'counter', reading_date: '2026-07-02', value: null, draft_value: null, previous_value: '100', previous_date: '2026-07-01', version: 0, submitted_at: null },
@@ -47,6 +47,7 @@ export async function handleEnergyRequest(request, response, token) {
     return send({ start_date: '2026-07-01', end_date: '2026-07-01', status: state.task.completed_count === 2 ? 'complete' : 'partial', rows: selected, totals, trend: totals.map(row => ({ ...row, usage_date: '2026-07-01' })), distribution: totals.map(row => ({ ...row, workshop: '101车间' })), period_metrics: [], total_count: selected.length, latest_complete_date: state.task.completed_count === 2 ? '2026-07-01' : null, entry_total: 2, entry_completed: state.task.completed_count })
   }
   if (url.pathname.endsWith('/input-fields')) return send([{ id: state.task.items[0].point_id, version: 1, definition: { enabled: true, source_sheet: '饮用水码', source_column: 2 } }])
+  if (url.pathname.endsWith('/entry-card-settings')) return send({ version: 0, people: [], schedules: [] })
   if (url.pathname.endsWith('/notification-runs')) return send([])
   if (url.pathname.endsWith('/bot-config')) return send({ definition: { app_id: '', base_url: '', enabled: false }, secret_configured: false, version: 0 })
   return false

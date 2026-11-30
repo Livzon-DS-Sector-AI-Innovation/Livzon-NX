@@ -10,6 +10,7 @@ import {
   resolveLedgerAction,
   ledgerRequest,
   reportQuery,
+  workbookDatasetName,
   type UsageReview,
   type UsageReviewResponse,
   type WorkbookDataset,
@@ -56,7 +57,7 @@ export function EnergyReviewClient() {
     const reported = reportedValue === undefined || reportedValue === ''
       ? {}
       : { [startDate]: reportedValue }
-    const remaining = editing && editing.dataset === dataset && editing.column === columnNumber
+    const remaining = editing && workbookDatasetName(editing.dataset) === dataset && editing.column === columnNumber
       ? (editing.periods ?? []).slice(1)
       : []
     try {
@@ -95,7 +96,7 @@ export function EnergyReviewClient() {
 
   function edit(review: UsageReviewResponse) {
     setEditing(review)
-    setDataset(review.dataset)
+    setDataset(workbookDatasetName(review.dataset))
     setColumn(String(review.column))
     const period = review.periods?.[0]
     setStartDate(period?.start_date ?? '')
@@ -143,7 +144,7 @@ export function EnergyReviewClient() {
       pagination={false}
       scroll={{ x: 800 }}
       columns={[
-        { title: '数据表', dataIndex: 'dataset', width: 150 },
+        { title: '数据表', dataIndex: 'dataset', width: 150, render: name => workbookDatasetName(name) },
         { title: '字段列', dataIndex: 'column', width: 90 },
         { title: '区间', render: (_, row) => periodLabel(row) },
         { title: '原因', render: (_, row) => (row.periods ?? []).map(period => period.reason).join('；') },
