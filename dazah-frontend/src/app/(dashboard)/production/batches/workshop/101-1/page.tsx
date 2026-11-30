@@ -31,8 +31,8 @@ const PRODUCTS = [
   { key: 'doramectin', label: '多拉菌素', productName: '多拉菌素', active: true },
   { key: 'lincomycin', label: '盐酸林可霉素', productName: '盐酸林可霉素', active: true },
   { key: 'phenylalanine', label: '苯丙氨酸' },
-  { key: 'lovastatin', label: '洛伐他汀' },
-  { key: 'mevastatin', label: '美伐他汀' },
+  { key: 'lovastatin', label: '洛伐他汀', productName: '洛伐他汀', active: true, ledger: false },
+  { key: 'mevastatin', label: '美伐他汀', productName: '美伐他汀', active: true, ledger: false },
 ]
 
 // 飞书位表列定义（顺序照搬源表；kind 决定渲染与表单控件）
@@ -296,7 +296,15 @@ function PersonMonthlyStats({ productName }: { productName: string }) {
   )
 }
 
-function SeedCultureLedger({ productName, label }: { productName: string; label: string }) {
+function SeedCultureLedger({
+  productName,
+  label,
+  hasLedgerFields = true,
+}: {
+  productName: string
+  label: string
+  hasLedgerFields?: boolean
+}) {
   const { message, modal } = App.useApp()
   const { canOperate, canDelete } = useProductionPermissions(PRODUCTION_PAGE_KEYS.workshop1011)
   // 当前产品的位表列定义（多拉菌素与林可字段有差异，见 PRODUCT_FIELDS）
@@ -317,8 +325,11 @@ function SeedCultureLedger({ productName, label }: { productName: string; label:
   const [detailRecord, setDetailRecord] = useState<SeedCultureRecord | null>(null)
   // 表格吸顶/悬浮滚动条的滚动容器：应用布局在 <main> 内部滚动（非 window）
   const tableWrapRef = useRef<HTMLDivElement | null>(null)
-  // 台账 / 人员统计 视图切换（人员统计=月度绩效依据）
-  const [viewMode, setViewMode] = useState<'ledger' | 'stats' | 'schedule'>('ledger')
+  // 台账 / 人员统计 / 菌种排产 视图切换（人员统计=月度绩效依据；
+  // 无台账字段配置的品种先只开菌种排产）
+  const [viewMode, setViewMode] = useState<'ledger' | 'stats' | 'schedule'>(
+    hasLedgerFields ? 'ledger' : 'schedule',
+  )
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -502,8 +513,12 @@ function SeedCultureLedger({ productName, label }: { productName: string; label:
           value={viewMode}
           onChange={(v) => setViewMode(v as 'ledger' | 'stats' | 'schedule')}
           options={[
-            { label: '台账', value: 'ledger' },
-            { label: '人员统计', value: 'stats' },
+            ...(hasLedgerFields
+              ? [
+                  { label: '台账', value: 'ledger' },
+                  { label: '人员统计', value: 'stats' },
+                ]
+              : []),
             { label: '菌种排产', value: 'schedule' },
           ]}
         />
@@ -512,7 +527,7 @@ function SeedCultureLedger({ productName, label }: { productName: string; label:
         <PersonMonthlyStats productName={productName} />
       ) : viewMode === 'schedule' ? (
         <SeedCultureScheduleView productName={productName} />
-      ) : (
+      ) : hasLedgerFields ? (
       <>
       <Card
         extra={
@@ -574,6 +589,12 @@ function SeedCultureLedger({ productName, label }: { productName: string; label:
         )}
       </Modal>
       </>
+      ) : (
+        <div style={{ padding: 24, background: '#fafafa', borderRadius: 8 }}>
+          <Text type="secondary">
+            {label}的菌种台账待产品表格配置后开放，当前可使用「菌种排产」。
+          </Text>
+        </div>
       )}
     </>
   )
@@ -590,7 +611,11 @@ export default function SeedCulturePage() {
           key: p.key,
           label: p.label,
           children: p.active ? (
-            <SeedCultureLedger productName={p.productName!} label={p.label} />
+            <SeedCultureLedger
+              productName={p.productName!}
+              label={p.label}
+              hasLedgerFields={p.ledger !== false}
+            />
           ) : (
             <Text type="secondary">{p.label} · 内容建设中（待产品表格配置）</Text>
           ),

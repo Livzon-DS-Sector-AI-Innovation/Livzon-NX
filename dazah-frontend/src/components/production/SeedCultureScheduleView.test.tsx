@@ -17,15 +17,15 @@ vi.mock('@/actions/seed-culture', () => actions)
 
 const TASKS = [
   {
-    id: 't1', product_name: '美伐他汀', task_date: '2026-11-30',
+    id: 't1', product_name: '美伐他汀', task_date: '2026-11-25',
     task_type: 'media', label: '配培养基', batch_no: '105', done: false,
   },
   {
-    id: 't2', product_name: '美伐他汀', task_date: '2026-12-01',
+    id: 't2', product_name: '美伐他汀', task_date: '2026-11-26',
     task_type: 'transfer', label: '传斜面', batch_no: '105', done: false,
   },
   {
-    id: 't3', product_name: '美伐他汀', task_date: '2026-12-05',
+    id: 't3', product_name: '美伐他汀', task_date: '2026-11-30',
     task_type: 'inoculation', label: '种子罐接种', batch_no: 'MV-26100', done: false,
   },
 ]
