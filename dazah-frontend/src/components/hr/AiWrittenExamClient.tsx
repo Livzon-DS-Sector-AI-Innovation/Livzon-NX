@@ -27,6 +27,7 @@ import type {
 import { resolveDocumentEntryContent } from '@/actions/quality'
 import { pollWrittenExamGenerate, submitWrittenExamGenerate, exportWrittenExam, extractExamDocumentText } from '@/lib/api/ai'
 import { downloadBytes } from '@/lib/download'
+import { formatTextbookTitle } from './trainingTextbookTitle'
 
 /** 单文件内容截断上限（后端总素材另有 12 万字封顶兜底） */
 const CONTENT_MAX_LEN = 30000
@@ -111,7 +112,7 @@ export default function AiWrittenExamClient({ sessionData, initialPayload, activ
     const entries = sessionData.checked_content || []
     if (entries.length) {
       const first = entries[0]
-      const label = first.code ? `《${first.name}》（${first.code}）` : `《${first.name}》`
+      const label = formatTextbookTitle(first.name, first.code)
       setExamTitle(entries.length > 1 ? `${label}等${entries.length}份文件笔试题` : `${label}笔试题`)
     } else if (sessionData.topic) {
       setExamTitle(sessionData.topic)

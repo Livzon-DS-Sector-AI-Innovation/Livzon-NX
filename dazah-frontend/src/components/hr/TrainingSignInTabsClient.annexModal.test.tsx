@@ -55,6 +55,7 @@ vi.mock('./SignInSheetClient', () => ({ default: () => null }))
 vi.mock('./TrainingEvaluationListClient', () => ({ default: () => null }))
 vi.mock('./TrainingNotificationClient', () => ({ default: () => null }))
 vi.mock('./TrainingPersonnelConfigModal', () => ({ default: () => null }))
+vi.mock('./TrainingDraftRecoveryDrawer', () => ({ default: () => null }))
 vi.mock('./TrainingSignInImportModal', () => ({ default: () => null }))
 vi.mock('./DocumentCatalogPickerModal', () => ({ default: () => null }))
 vi.mock('./OralExamSheetClient', () => ({ default: () => null }))
@@ -97,6 +98,7 @@ vi.mock('@ant-design/icons', () => {
       'UserAddOutlined',
       'PaperClipOutlined',
       'ImportOutlined',
+    'HistoryOutlined',
     ].map((name) => [name, stub]),
   )
 })

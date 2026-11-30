@@ -1,7 +1,7 @@
 'use client'
 
 import { getUserErrorMessage } from '@/lib/user-error'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Table, Button, Space, Modal, Form, Input, Select, App, Popconfirm, Upload } from 'antd'
 import { PlusOutlined, UploadOutlined, DownloadOutlined, DeleteOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
@@ -82,19 +82,26 @@ export default function PositionTrainingListClient() {
     return result
   }
 
+  // 按部门一次拉全（后端按"清单"分页、本表按"明细"分页，两者单位不同；
+  // 把表格页码发给后端会让明细数 > 清单数×page_size 的部门翻页后拿到空页）。
+  // 后端 page_size 上限 100，即单部门最多 100 份清单。
+  const LOAD_PAGE_SIZE = 100
+  const loadSeqRef = useRef(0)
+
   const loadData = async () => {
     if (!department) return
+    // 请求序号：快速切部门时丢弃旧响应，避免旧数据覆盖新部门
+    const seq = ++loadSeqRef.current
     setLoading(true)
     try {
       const result = await fetchPositionTrainingLists({
         department: department || undefined,
-        page,
-        page_size: pageSize,
+        page: 1,
+        page_size: LOAD_PAGE_SIZE,
       })
+      if (seq !== loadSeqRef.current) return
       const flat = flattenItems(result.data)
       setItems(flat)
-      // total 用展平后的明细数量而非 API meta.total（后者是清单数）
-      // 后端按清单分页，前端按明细展示，total 取明细实际数量
       setTotal(flat.length)
       if (result.data.length > 0) {
         setCurrentListId(result.data[0].id)
@@ -102,9 +109,9 @@ export default function PositionTrainingListClient() {
         setCurrentListId(null)
       }
     } catch {
-      message.error('加载岗位培训清单失败')
+      if (seq === loadSeqRef.current) message.error('加载岗位培训清单失败')
     } finally {
-      setLoading(false)
+      if (seq === loadSeqRef.current) setLoading(false)
     }
   }
 
@@ -122,12 +129,46 @@ export default function PositionTrainingListClient() {
 
   }, [])
 
+  // 仅在部门变化时重新拉取；翻页/改每页条数纯前端完成，不再请求后端
   useEffect(() => {
+    setItems([])
+    setTotal(0)
+    setCurrentListId(null)
     loadData()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize, department])
+  }, [department])
 
   // ─── CRUD ───
+  // 一个部门可能有多份清单（如 103车间 = 值班员工 + 值班班长）。batchUpdate 是
+  // 全量替换，必须精确定位到目标清单，否则会改到部门下的第一份清单。
+  const toPayload = (i: PositionTrainingListItem) => ({
+    level: i.level,
+    sort_order: i.sort_order ?? undefined,
+    textbook_name: i.textbook_name ?? undefined,
+    textbook_code: i.textbook_code ?? undefined,
+    assessment_method: i.assessment_method ?? undefined,
+    remarks: i.remarks ?? undefined,
+  })
+
+  /** 按清单 id 取该清单当前全部明细（以已加载数据为准，不取部门第一份） */
+  const listItemsOf = (listId: string): PositionTrainingListItem[] =>
+    items.filter((i) => i.listId === listId).map(
+      (i) =>
+        ({
+          id: i.id,
+          level: i.level,
+          sort_order: i.sort_order ?? undefined,
+          textbook_name: i.textbook_name ?? undefined,
+          textbook_code: i.textbook_code ?? undefined,
+          assessment_method: i.assessment_method ?? undefined,
+          remarks: i.remarks ?? undefined,
+        }) as PositionTrainingListItem,
+    )
+
+  /** 新增明细的落点清单：有岗位筛选时取该岗位的清单，否则取部门第一份 */
+  const addItemTargetListId = filterPosition
+    ? items.find((i) => i.position === filterPosition)?.listId
+    : currentListId
 
   const handleAdd = () => {
     if (!canOperate) return
@@ -153,27 +194,12 @@ export default function PositionTrainingListClient() {
   const handleDelete = async (item: ItemDisplay) => {
     if (!canDelete || !item.listId) return
     try {
-      const all = await fetchPositionTrainingLists({
-        department: department || undefined,
-        page: 1,
-        page_size: 1,
-      })
-      if (all.data.length > 0) {
-        const list = all.data[0]
-        const updated = (list.items || [])
-          .filter((i: PositionTrainingListItem) => i.id !== item.id)
-          .map((i: PositionTrainingListItem) => ({
-            level: i.level,
-            sort_order: i.sort_order ?? undefined,
-            textbook_name: i.textbook_name ?? undefined,
-            textbook_code: i.textbook_code ?? undefined,
-            assessment_method: i.assessment_method ?? undefined,
-            remarks: i.remarks ?? undefined,
-          }))
-        await batchUpdatePositionTrainingListItems(list.id, updated)
-        message.success('删除成功')
-        loadData()
-      }
+      const updated = listItemsOf(item.listId)
+        .filter((i) => i.id !== item.id)
+        .map(toPayload)
+      await batchUpdatePositionTrainingListItems(item.listId, updated)
+      message.success('删除成功')
+      loadData()
     } catch {
       message.error('删除失败')
     }
@@ -192,33 +218,24 @@ export default function PositionTrainingListClient() {
         remarks: values.remarks || undefined,
       }
 
-      const all = await fetchPositionTrainingLists({
-        department: department || undefined,
-        page: 1,
-        page_size: 1,
-      })
+      // 编辑：改回原明细所在清单；新增：按 addItemTargetListId 落到筛选岗位的清单，
+      // 否则落到部门第一份清单（部门尚无清单则新建）
+      const targetListId = editingItem?.listId || addItemTargetListId
 
-      if (all.data.length > 0) {
-        const list = all.data[0]
-        const existingItems = (list.items || []).map((i: PositionTrainingListItem) => ({
-          level: i.level,
-          sort_order: i.sort_order ?? undefined,
-          textbook_name: i.textbook_name ?? undefined,
-          textbook_code: i.textbook_code ?? undefined,
-          assessment_method: i.assessment_method ?? undefined,
-          remarks: i.remarks ?? undefined,
-        }))
-
+      if (targetListId) {
+        const existingItems = listItemsOf(targetListId)
+        let nextItems: PositionTrainingListItem[]
         if (editingItem) {
-          const idx = existingItems.findIndex(
-            (i) => i.level === editingItem.level && i.textbook_name === editingItem.textbook_name,
-          )
-          if (idx >= 0) existingItems[idx] = newItem
+          // 按明细 id 定位（同清单内可能有同名教材，不能按名称匹配）
+          const idx = existingItems.findIndex((i) => i.id === editingItem.id)
+          nextItems =
+            idx >= 0
+              ? existingItems.map((i, n) => (n === idx ? (newItem as PositionTrainingListItem) : i))
+              : [...existingItems, newItem as PositionTrainingListItem]
         } else {
-          existingItems.push(newItem)
+          nextItems = [...existingItems, newItem as PositionTrainingListItem]
         }
-
-        await batchUpdatePositionTrainingListItems(list.id, existingItems)
+        await batchUpdatePositionTrainingListItems(targetListId, nextItems.map(toPayload))
         message.success(editingItem ? '更新成功' : '新增成功')
       } else {
         await createPositionTrainingList({
@@ -347,7 +364,13 @@ export default function PositionTrainingListClient() {
         {mergedAllDepts.map((dept) => (
           <button
             key={dept}
-            onClick={() => { setDepartment(dept); setPage(1) }}
+            onClick={() => {
+              if (dept === department) return
+              setDepartment(dept)
+              // 切部门同时重置分页与岗位筛选：旧部门的岗位名在新部门会把数据滤空
+              setPage(1)
+              setFilterPosition('')
+            }}
             className={`
               px-4 py-2 rounded-md text-[15px] font-medium transition-all border truncate
               ${dept === department

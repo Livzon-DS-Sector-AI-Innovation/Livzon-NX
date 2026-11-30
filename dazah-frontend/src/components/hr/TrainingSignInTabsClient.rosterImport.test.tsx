@@ -71,6 +71,7 @@ vi.mock('./TrainingAttachmentClient', () => ({ default: () => null }))
 vi.mock('./AttachmentContentModal', () => ({ default: () => null }))
 
 // 捕获导入弹窗 props；open 时渲染触发按钮，点击即以固定名单回调 onConfirm
+vi.mock('./TrainingDraftRecoveryDrawer', () => ({ default: () => null }))
 vi.mock('./TrainingSignInImportModal', async () => {
   const { createElement } = await import('react')
   return {
@@ -111,6 +112,7 @@ vi.mock('@ant-design/icons', () => {
       'UserAddOutlined',
       'PaperClipOutlined',
       'ImportOutlined',
+    'HistoryOutlined',
     ].map((name) => [name, stub]),
   )
 })

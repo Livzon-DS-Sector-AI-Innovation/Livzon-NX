@@ -28,6 +28,8 @@ export interface PracticalExamPayload {
 interface Props {
   sessionData: TrainingSessionData
   initialPayload?: PracticalExamPayload | null
+  /** 当前培训会话 id；导出时带上则保存到同一会话，不带会新建一条会话 */
+  sessionId?: string
   onSessionIdChange?: (id: string) => void
   /** 评估表考核方式为"实操"时才自动填写 */
   active?: boolean
@@ -38,7 +40,7 @@ interface Props {
 }
 
 /** 实操培训考核结果表（APP13-SMP-HR-002-14）：每人一张，版式与模板 1:1 */
-export default function PracticalExamSheetClient({ sessionData, initialPayload, onSessionIdChange, active = true, assessmentMethod, registerDocBuilder, registerExporter }: Props) {
+export default function PracticalExamSheetClient({ sessionData, initialPayload, sessionId, onSessionIdChange, active = true, assessmentMethod, registerDocBuilder, registerExporter }: Props) {
   const { message } = App.useApp()
   const [content, setContent] = useState('')
   const [trainingDate, setTrainingDate] = useState('')
@@ -104,7 +106,9 @@ export default function PracticalExamSheetClient({ sessionData, initialPayload, 
   const buildPayload = (): PracticalExamPayload => ({ content, training_date: trainingDate, persons, assessor })
 
   const saveSession = async (): Promise<string> => {
-    const sessionId = await upsertTrainingSession({
+    // 带上当前会话 id：导出不得另起一条会话（否则刷新后恢复的是旧会话，最新编辑"回退"）
+    const saved = await upsertTrainingSession({
+      id: sessionId,
       training_level: sessionData.training_level,
       plan_year: sessionData.plan_year,
       department: sessionData.department,
@@ -119,8 +123,8 @@ export default function PracticalExamSheetClient({ sessionData, initialPayload, 
       employee_names: sessionData.employee_names,
       employee_dept_map: sessionData.employee_dept_map,
     })
-    onSessionIdChange?.(sessionId)
-    return sessionId
+    onSessionIdChange?.(saved)
+    return saved
   }
 
   // 注册草稿序列化函数，供顶部"保存"一键调用（无内容则跳过）
