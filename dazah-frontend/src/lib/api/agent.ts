@@ -1,5 +1,6 @@
 "use client"
 
+import { enqueueAgentRun, followAgentRun, isRecord } from "./agentRuntime"
 import type { components } from "@/types/generated/schema"
 
 export type AgentRole = "system" | "user" | "assistant" | "tool"
@@ -164,66 +165,6 @@ interface ApiEnvelope<T> {
   data?: T
 }
 
-const AGENT_BACKEND_V2_EVENT_TYPES = new Set([
-  "accepted",
-  "thinking",
-  "capability_search",
-  "tool_call",
-  "tool_result",
-  "text_delta",
-  "confirmation",
-  "delivery",
-  "error",
-  "finished",
-  "ping",
-])
-
-interface AgentBackendV2Event {
-  protocol_version: "2.0"
-  event_id: string
-  trace_id: string
-  run_id: string
-  sequence: number
-  occurred_at: string
-  type: string
-  data: Record<string, unknown>
-}
-
-function parseAgentBackendV2Event(
-  eventName: string,
-  rawData: string,
-): AgentBackendV2Event {
-  let candidate: unknown
-  try {
-    candidate = JSON.parse(rawData) as unknown
-  } catch {
-    throw new Error("Livzon Agent 返回了无效的 V2 流事件。")
-  }
-  if (typeof candidate !== "object" || candidate === null) {
-    throw new Error("Livzon Agent 返回了无效的 V2 流事件。")
-  }
-  const event = candidate as Partial<AgentBackendV2Event>
-  if (
-    event.protocol_version !== "2.0"
-    || typeof event.event_id !== "string"
-    || typeof event.trace_id !== "string"
-    || typeof event.run_id !== "string"
-    || typeof event.sequence !== "number"
-    || !Number.isInteger(event.sequence)
-    || event.sequence < 1
-    || typeof event.occurred_at !== "string"
-    || typeof event.type !== "string"
-    || !AGENT_BACKEND_V2_EVENT_TYPES.has(event.type)
-    || event.type !== eventName
-    || typeof event.data !== "object"
-    || event.data === null
-    || Array.isArray(event.data)
-  ) {
-    throw new Error("Livzon Agent 返回了无效的 V2 流事件。")
-  }
-  return event as AgentBackendV2Event
-}
-
 async function readEnvelope<T>(response: Response): Promise<T> {
   const text = await response.text()
   let payload: ApiEnvelope<T> | null = null
@@ -258,13 +199,10 @@ export async function sendAgentMessage(input: {
   context?: Record<string, unknown>
   attachments?: AgentAttachmentInput[]
 }): Promise<AgentChatData> {
-  const response = await fetch("/api/v1/agent/chat", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify(input),
-  })
-  return readEnvelope<AgentChatData>(response)
+  let reply: AgentChatData | undefined
+  await streamAgentMessage(input, { onDone: (data) => { reply = data } })
+  if (!reply) throw new Error("任务没有返回回复")
+  return reply
 }
 
 export async function streamAgentMessage(
@@ -275,8 +213,9 @@ export async function streamAgentMessage(
     attachments?: AgentAttachmentInput[]
   },
   handlers: {
-    onStart?: (data: { session_id?: string }) => void
+    onStart?: (data: { session_id?: string; run_id?: string }) => void
     onDelta?: (text: string) => void
+    onReset?: () => void
     onProgress?: (event: {
       type: "thinking" | "capability_search" | "tool_call" | "tool_result" | "confirmation" | "delivery"
       data: Record<string, unknown>
@@ -288,98 +227,58 @@ export async function streamAgentMessage(
     signal?: AbortSignal
   } = {},
 ): Promise<void> {
-  const response = await fetch("/api/v1/agent/chat/stream", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    credentials: "include",
-    body: JSON.stringify(input),
-    signal: options.signal,
+  const run = await enqueueAgentRun(input)
+  handlers.onStart?.({ session_id: run.session_id, run_id: run.id })
+  options.signal?.throwIfAborted()
+  let displayedText = ""
+  const result = await followAgentRun(run, {
+    onPing: handlers.onPing,
+    onFrame: (type, data) => {
+      // A new claim or a provider retry can replay generation from the checkpoint.
+      if ((type === "thinking" || type === "recovering") && displayedText) {
+        displayedText = ""
+        handlers.onReset?.()
+      }
+      if (type === "text_delta" && typeof data.text === "string") {
+        displayedText += data.text
+        handlers.onDelta?.(data.text)
+      }
+      if (type === "thinking" || type === "tool_call" || type === "tool_result") {
+        handlers.onProgress?.({ type, data })
+      }
+    },
+  }, options.signal)
+  const message = result.result?.message
+  if (isRecord(message)
+    && typeof message.content === "string" && message.role === "assistant") {
+    if (message.content.length > displayedText.length && message.content.startsWith(displayedText)) {
+      handlers.onDelta?.(message.content.slice(displayedText.length))
+    }
+    handlers.onDone?.({
+      session_id: result.session_id,
+      message: { id: typeof message.id === "string" ? message.id : undefined,
+        role: "assistant", content: message.content,
+        created_at: typeof message.created_at === "string" ? message.created_at : undefined,
+        metadata: isRecord(message.metadata) ? message.metadata : undefined },
+      pending_confirmations: [], tool_trace: [],
+    })
+    return
+  }
+  const summaries: Record<string, string> = {
+    waiting_input: "任务已暂停，请在任务列表选择下一步。",
+    waiting_confirmation: result.interaction?.kind === "business_write"
+      ? "业务操作需要确认，请在任务列表核对操作及参数。"
+      : "采购申请需要确认，请在任务列表核对。",
+    waiting_approval: "采购申请已提交，等待业务审批。",
+    cancelled: "任务已取消。",
+  }
+  const summary = summaries[result.status]
+  if (!summary) throw new Error("任务未完成，请在任务列表查看状态。")
+  handlers.onDone?.({
+    session_id: result.session_id,
+    message: { role: "assistant", content: summary },
+    pending_confirmations: [], tool_trace: [],
   })
-  if (!response.ok || !response.body) {
-    const text = await response.text().catch(() => "")
-    throw new Error(text || `请求失败 (${response.status})`)
-  }
-
-  const reader = response.body.getReader()
-  const decoder = new TextDecoder()
-  let buffer = ""
-  let terminalEventReceived = false
-  let activeTraceId: string | null = null
-  let activeRunId: string | null = null
-  let lastSequence = 0
-
-  function handleFrame(frame: string) {
-    let event = "message"
-    const dataLines: string[] = []
-    for (const line of frame.split(/\r?\n/)) {
-      if (!line || line.startsWith(":")) {
-        continue
-      }
-      if (line.startsWith("event:")) {
-        event = line.slice(6).trim()
-      } else if (line.startsWith("data:")) {
-        dataLines.push(line.slice(5).replace(/^ /, ""))
-      }
-    }
-    if (dataLines.length === 0) return
-    const rawData = dataLines.join("\n")
-    const backendEvent = parseAgentBackendV2Event(event, rawData)
-    if (activeTraceId === null) {
-      activeTraceId = backendEvent.trace_id
-      activeRunId = backendEvent.run_id
-    } else if (
-      backendEvent.trace_id !== activeTraceId
-      || backendEvent.run_id !== activeRunId
-      || backendEvent.sequence <= lastSequence
-    ) {
-      throw new Error("Livzon Agent V2 流事件顺序或运行标识不一致。")
-    }
-    lastSequence = backendEvent.sequence
-    const data = backendEvent.data
-
-    if (event === "accepted") {
-      handlers.onStart?.({ session_id: typeof data.session_id === "string" ? data.session_id : undefined })
-    } else if (event === "text_delta") {
-      handlers.onDelta?.(typeof data.text === "string" ? data.text : "")
-    } else if (
-      event === "thinking"
-      || event === "capability_search"
-      || event === "tool_call"
-      || event === "tool_result"
-      || event === "confirmation"
-      || event === "delivery"
-    ) {
-      handlers.onProgress?.({ type: event, data })
-    } else if (event === "finished") {
-      terminalEventReceived = true
-      handlers.onDone?.(data as unknown as AgentChatData)
-    } else if (event === "error") {
-      terminalEventReceived = true
-      throw new Error(typeof data.message === "string" ? data.message : "中枢助手请求失败")
-    } else if (event === "ping") {
-      handlers.onPing?.()
-    }
-  }
-
-  try {
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      const frames = buffer.split(/\r?\n\r?\n/)
-      buffer = frames.pop() ?? ""
-      for (const frame of frames) {
-        if (frame.trim()) handleFrame(frame)
-      }
-    }
-    buffer += decoder.decode()
-    if (buffer.trim()) handleFrame(buffer)
-    if (!terminalEventReceived) {
-      throw new Error("Livzon Agent 连接已中断，未收到完整回复，请重试。")
-    }
-  } finally {
-    reader.releaseLock()
-  }
 }
 
 export async function executeAgentConfirmation(

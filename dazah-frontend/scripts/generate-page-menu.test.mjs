@@ -15,6 +15,7 @@ test('reviewed page menu catalog retains independent entry and report permission
   assert.equal(children.find(item => item.path === '/energy/reports').key, 'reports')
   assert.equal(children.find(item => item.path === '/energy/reports').name, '能源报表')
   assert.ok(!children.some(item => item.key === 'history'), '退役的历史来源页不得回到目录中')
+  assert.ok(!children.some(item => ['analysis', 'data-quality'].includes(item.key)))
 })
 
 test('scoped energy generation preserves reviewed catalog and rejects unknown modules', () => {

@@ -13,7 +13,7 @@ from app.modules.agent import api
 from app.modules.agent.access_scope import AgentAccessScopeService
 from app.modules.agent.tool_registration import ensure_agent_tools_registered
 from app.modules.agent.tools import ToolExecutor, tool_registry
-from app.platform.identity.agent_delegation import issue_agent_delegation
+from app.platform.identity.deps import require_current_user
 from app.platform.identity.page_permissions import PagePermissionService
 from app.platform.identity.schemas import EffectivePageGrantOut, PageDataScopeInput
 
@@ -92,25 +92,15 @@ async def test_analytics_http_enforces_page_scope_and_revocation(
     app.include_router(api.router, prefix="/api/v1/agent")
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[require_current_user] = lambda: user
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
         response = await client.post(
-            "/api/v1/agent/tools/execute",
-            headers={
-                "Authorization": "Bearer unit-service-token",
-                "X-Dazah-Delegation": issue_agent_delegation(
-                    settings, user, source="internal"
-                ),
-            },
+            "/api/v1/agent/control/tools/execute",
             json={
                 "operation": "analytics.aggregate",
                 "params": {"dataset": "procurement.suppliers"},
-                "subject": {
-                    "user_id": str(user.id),
-                    "tenant_id": "local",
-                    "source": "internal",
-                },
             },
         )
     assert response.status_code == expected

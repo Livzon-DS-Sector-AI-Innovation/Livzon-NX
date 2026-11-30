@@ -2,8 +2,11 @@
 
 from calendar import monthrange
 from datetime import date
+from decimal import Decimal
+from typing import Literal
 
 from openpyxl.utils.cell import get_column_letter
+from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.core.exceptions import AppException
@@ -20,36 +23,116 @@ from app.modules.energy.ledger_schemas import (
     WorkbookReport,
 )
 from app.modules.energy.ledger_service import EnergyLedgerService
-from app.modules.energy.ledger_source_policy import manual_input_allowed
+from app.modules.energy.ledger_source_policy import (
+    DAILY_USAGE_SHEET,
+    SOURCE_CATEGORIES,
+    USAGE_SHEETS,
+    WORKSHOP_SHEETS,
+    manual_input_allowed,
+)
 from app.modules.energy.ledger_source_workbook import SourceWorkbook, canonical_sheet
 from app.modules.energy.ledger_template import stable_code
 
 DATASETS = [
     WorkbookDataset(name=name, kind=kind)
     for name, kind in [
-        ("饮用水码", "reading"),
-        ("冰水码", "reading"),
-        ("蒸汽码", "reading"),
-        ("循环水码", "reading"),
-        ("空气码", "reading"),
-        ("电量", "mixed"),
-        ("饮用水量", "usage"),
-        ("蒸汽量", "usage"),
-        ("冰水量", "usage"),
-        ("空气量", "usage"),
-        ("循环水量", "usage"),
-        ("日总量", "usage"),
-        ("101车间", "usage"),
-        ("102-1车间", "usage"),
-        ("103-1车间", "usage"),
-        ("103-2车间", "usage"),
-        ("201-1车间", "usage"),
-        ("201-2车间", "usage"),
-        ("203-1车间", "usage"),
-        ("203-2车间", "usage"),
-        ("203-3车间", "usage"),
+        *(
+            (name, "mixed" if name == "电量" else "reading")
+            for name in SOURCE_CATEGORIES
+        ),
+        *(
+            (name, "usage")
+            for name in (*USAGE_SHEETS, DAILY_USAGE_SHEET, *WORKSHOP_SHEETS)
+        ),
     ]
 ]
+DATASETS_BY_NAME = {canonical_sheet(dataset.name): dataset for dataset in DATASETS}
+# These are the same additive daily-usage columns shown by the dashboard.
+DAILY_USAGE_AMOUNT_COLUMNS = frozenset({"2", "3", "4", "6", "7", "8", "9", "10"})
+
+
+class MonthlyColumnSummary(BaseModel):
+    key: str
+    label: str
+    unit: str
+    available_days: int
+    expected_days: int
+    status: Literal["complete", "partial", "no_data"]
+    subtotal: Decimal | None
+    latest_value: Decimal | None
+    latest_date: date | None
+
+
+class MonthlyWorkbookSummary(BaseModel):
+    year: int
+    month: int
+    dataset: str
+    columns: list[MonthlyColumnSummary]
+    total_columns: int
+    page: int
+    page_size: int
+
+
+def _summarize_column(
+    report: WorkbookReport, column: WorkbookColumn
+) -> MonthlyColumnSummary:
+    is_daily_usage = canonical_sheet(report.dataset) == canonical_sheet(
+        DAILY_USAGE_SHEET
+    )
+    is_usage = column.value_kind == "usage" or report.dataset == "电量"
+    additive = (
+        is_usage
+        and (
+            column.quantity_kind in {"volume", "heat", "mass", "electricity"}
+            or (
+                not column.quantity_kind
+                and is_daily_usage
+                and column.key in DAILY_USAGE_AMOUNT_COLUMNS
+            )
+        )
+        and not any(
+            label in column.label for label in ("占比", "比例", "差值", "差额", "排空")
+        )
+        and column.unit not in {"%", "％", "比例"}
+    )
+    expected = monthrange(report.year, report.month)[1]
+    values: list[tuple[date, Decimal]] = []
+    for row in report.rows:
+        cell = row.cells.get(column.key)
+        if cell is None:
+            continue
+        if cell.status == "not_applicable" and not is_daily_usage:
+            expected -= 1
+        if (
+            cell.status in {"complete", "adjusted"}
+            and cell.value is not None
+            and cell.value.is_finite()
+            and (not is_daily_usage or cell.value >= 0)
+        ):
+            values.append((row.date, cell.value))
+
+    latest_date, latest_value = values[-1] if values else (None, None)
+    return MonthlyColumnSummary(
+        key=column.key,
+        label=column.label,
+        unit=column.unit,
+        available_days=len(values),
+        expected_days=expected,
+        status=(
+            "no_data"
+            if not values
+            else "complete"
+            if len(values) == expected
+            else "partial"
+        ),
+        subtotal=(
+            sum((value for _, value in values), Decimal(0))
+            if additive and values
+            else None
+        ),
+        latest_value=latest_value,
+        latest_date=latest_date,
+    )
 
 
 class EnergyWorkbookService:
@@ -62,9 +145,40 @@ class EnergyWorkbookService:
         self.loaded: tuple[int, int] | None = None
         self.reviews: list[UsageReview] = []
         self.source_workbook: SourceWorkbook | None = None
+        self.source_batch_id: str | None = None
         # Database-loaded views track which result fields have been requested.
         # None retains support for a caller supplying a complete preloaded view.
         self._fact_keys: set[str] | None = None
+
+    async def monthly_summary(
+        self,
+        year: int,
+        month: int,
+        dataset: str,
+        *,
+        column_key: str | None = None,
+        page: int = 1,
+        page_size: int = 10,
+    ) -> MonthlyWorkbookSummary:
+        report = await self.report(year, month, dataset)
+        columns = report.columns
+        if column_key is not None:
+            columns = [column for column in columns if column.key == column_key]
+            if not columns:
+                raise AppException(404, "该月报中没有指定列")
+        offset = (page - 1) * page_size
+        return MonthlyWorkbookSummary(
+            year=report.year,
+            month=report.month,
+            dataset=DATASETS_BY_NAME[canonical_sheet(report.dataset)].name,
+            columns=[
+                _summarize_column(report, column)
+                for column in columns[offset : offset + page_size]
+            ],
+            total_columns=len(columns),
+            page=page,
+            page_size=page_size,
+        )
 
     async def load(self, year: int, month: int) -> None:
         if self.loaded == (year, month):
@@ -74,6 +188,7 @@ class EnergyWorkbookService:
         self.definitions.clear()
         self.headers.clear()
         self.source_workbook = None
+        self.source_batch_id = None
         self.reviews = await self.service.usage_reviews()
         start, end = date(year, month, 1), date(year, month, monthrange(year, month)[1])
         meters = await self.service.meters()
@@ -94,11 +209,10 @@ class EnergyWorkbookService:
         codes = {meter.id: "point:" + meter.definition.code for meter in meters}
         for reading in records:
             self.readings[(codes[reading.point_id], reading.reading_date)] = reading
-        # The import snapshot supplies field layout and audit evidence only.
-        # All displayed values come from submitted readings or system formulas.
-        selected = await self.service.monthly_source(start)
+        selected = await self.service.monthly_source(start, for_report=True)
         if selected is not None:
             self.source_workbook = selected.workbook
+            self.source_batch_id = str(selected.batch_id)
             self.headers = {
                 name: sheet.headers for name, sheet in selected.workbook.sheets.items()
             }
@@ -131,7 +245,8 @@ class EnergyWorkbookService:
         return code == original or code.endswith("_" + original)
 
     async def report(self, year: int, month: int, dataset: str) -> WorkbookReport:
-        if dataset not in {item.name for item in DATASETS}:
+        dataset_definition = DATASETS_BY_NAME.get(canonical_sheet(dataset))
+        if dataset_definition is None:
             raise AppException(404, "能源数据表不存在")
         await self.load(year, month)
         source_name = (
@@ -140,7 +255,16 @@ class EnergyWorkbookService:
             else dataset
         )
         headers = self.headers.get(source_name, [])
-        kind = next(item.kind for item in DATASETS if item.name == dataset)
+        kind = dataset_definition.kind
+        source_fields = (
+            {
+                field["source_column"]: field
+                for field in self.source_workbook.field_mappings
+                if field["source_sheet"] == source_name
+            }
+            if self.source_workbook
+            else {}
+        )
         last_column = max(
             [len(headers), 200 if not headers else 0]
             + [
@@ -164,19 +288,9 @@ class EnergyWorkbookService:
             label = headers[column - 1].strip() if column <= len(headers) else ""
             if not label and keys:
                 label = self.definitions[keys[0]].name
-            if not label and self.source_workbook is not None:
-                binding = next(
-                    (
-                        item
-                        for item in self.source_workbook.field_mappings
-                        if item["source_sheet"] == source_name
-                        and item["source_column"] == column
-                        and item["kind"] == "calculated"
-                    ),
-                    None,
-                )
-                if binding is not None:
-                    label = str(binding["business_name"])
+            binding = source_fields.get(column)
+            if not label and binding is not None and binding["kind"] == "calculated":
+                label = str(binding["business_name"])
             if not label or "大罐数量" in label:
                 continue
             if sum(header.strip() == label for header in headers) > 1:
@@ -198,6 +312,7 @@ class EnergyWorkbookService:
                     unit=definition.unit if definition else "待确认",
                     value_kind="reading"
                     if kind == "reading"
+                    or (binding is not None and binding["kind"] == "reading")
                     or (keys and all(key.startswith("point:") for key in keys))
                     else "usage",
                     quantity_kind=definition.quantity_kind if definition else "",
@@ -210,6 +325,11 @@ class EnergyWorkbookService:
                 for key in keys
                 if key.startswith("rule:")
             }
+            if self.source_workbook and all(
+                self.source_workbook.calculates_on(date(year, month, day))
+                for day in range(1, monthrange(year, month)[1] + 1)
+            ):
+                requested.clear()
             missing = requested - self._fact_keys
             if missing:
                 report = await self.service.report(
@@ -229,6 +349,24 @@ class EnergyWorkbookService:
             current = date(year, month, day)
             cells: dict[str, WorkbookCell] = {}
             for field in columns:
+                if self.source_workbook is not None and field.value_kind == "usage":
+                    binding = source_fields.get(int(field.key))
+                    source_cell = (
+                        self.source_workbook.report_cell(
+                            source_name, int(field.key), current
+                        )
+                        if binding is not None and binding["kind"] != "excluded"
+                        else None
+                    )
+                    if source_cell is not None:
+                        source_cell.provenance["source_batch_id"] = self.source_batch_id
+                        cells[field.key] = source_cell
+                        expected += source_cell.status != "not_applicable"
+                        available += (
+                            source_cell.value is not None
+                            and source_cell.status in {"complete", "adjusted"}
+                        )
+                        continue
                 choices: list[WorkbookCell] = []
                 for key in candidates[field.key]:
                     definition = self.definitions[key]
@@ -307,7 +445,8 @@ class EnergyWorkbookService:
                     evidence = [
                         item
                         for review in self.reviews
-                        if review.dataset == dataset and review.column == int(field.key)
+                        if canonical_sheet(review.dataset) == canonical_sheet(dataset)
+                        and review.column == int(field.key)
                         for item in review.evidence_on(current)
                     ]
                     if evidence:

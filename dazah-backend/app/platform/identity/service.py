@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import hmac
 import json
 import logging
@@ -15,7 +14,6 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 from uuid import UUID
 
-import httpx
 import jwt
 from fastapi import HTTPException, status
 from sqlalchemy import or_, select, update
@@ -41,7 +39,6 @@ from app.platform.identity.schemas import (
     FeishuConfigUpsert,
     FeishuDiagnosticResult,
     FeishuDiagnosticStep,
-    FeishuGatewayRestartResult,
 )
 from app.platform.integrations.feishu.oauth import FeishuOAuthClient
 
@@ -71,137 +68,8 @@ def _secret_runtime_error(exc: RuntimeError) -> HTTPException:
     )
 
 
-async def _push_livzon_credentials_to_hermes(
-    *,
-    app_id: str,
-    app_secret: str,
-    tenant_id: str,
-    gateway_enabled: bool,
-    version: int,
-) -> bool:
-    """Rotate Hermes credentials or raise a stable API error."""
-    settings = get_settings()
-    base_url = settings.HERMES_INTERNAL_URL.rstrip("/")
-    token = settings.HERMES_INTERNAL_TOKEN
-    if not base_url or not token:
-        logger.warning("Hermes internal Feishu credential delivery is not configured")
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Hermes 内部接口未配置，飞书接入配置未保存",
-        )
-    signed = (
-        f"{app_id}\n{tenant_id}\n{str(gateway_enabled).lower()}\n"
-        f"{version}\n{app_secret}"
-    ).encode()
-    signature = hmac.new(token.encode(), signed, hashlib.sha256).hexdigest()
-    try:
-        async with httpx.AsyncClient(timeout=45) as client:
-            response = await client.put(
-                f"{base_url}/internal/feishu/config",
-                headers={"Authorization": f"Bearer {token}"},
-                json={
-                    "app_id": app_id,
-                    "app_secret": app_secret,
-                    "tenant_id": tenant_id,
-                    "gateway_enabled": gateway_enabled,
-                    "version": version,
-                    "signature": signature,
-                },
-            )
-        if response.is_success:
-            return True
-        logger.error(
-            "Hermes rejected Feishu credential version %s with status %s",
-            version,
-            response.status_code,
-        )
-        if response.status_code == status.HTTP_409_CONFLICT:
-            raise HTTPException(
-                status.HTTP_409_CONFLICT,
-                "Hermes 拒绝了重复或过期的飞书配置版本，请刷新后重试",
-            )
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY,
-            "Hermes 未接受飞书接入配置，当前可用版本保持不变",
-        )
-    except httpx.HTTPError as exc:
-        logger.error(
-            "Hermes Feishu credential delivery failed for version %s: %s",
-            version,
-            type(exc).__name__,
-        )
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Hermes 暂时不可达，飞书接入配置未保存",
-        ) from exc
 
 
-async def restart_livzon_feishu_gateway() -> FeishuGatewayRestartResult:
-    """Restart only the managed Feishu Gateway child and wait for readiness."""
-    settings = get_settings()
-    base_url = settings.HERMES_INTERNAL_URL.rstrip("/")
-    token = settings.HERMES_INTERNAL_TOKEN
-    if not base_url or not token:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Hermes 内部接口未配置，无法重启飞书 Gateway",
-        )
-    try:
-        async with httpx.AsyncClient(timeout=70) as client:
-            response = await client.post(
-                f"{base_url}/internal/feishu/gateway/restart",
-                headers={"Authorization": f"Bearer {token}"},
-            )
-    except httpx.TimeoutException as exc:
-        raise HTTPException(
-            status.HTTP_504_GATEWAY_TIMEOUT,
-            "Hermes 飞书 Gateway 重启超时，请刷新运行状态并查看诊断信息",
-        ) from exc
-    except httpx.HTTPError as exc:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "Hermes 暂时不可达，未能发起飞书 Gateway 重启",
-        ) from exc
-
-    if response.status_code == status.HTTP_409_CONFLICT:
-        detail = "飞书 Gateway 当前状态不允许重启"
-        try:
-            payload = response.json()
-            if isinstance(payload, dict) and isinstance(payload.get("detail"), str):
-                detail = payload["detail"]
-        except ValueError:
-            pass
-        raise HTTPException(status.HTTP_409_CONFLICT, detail)
-    if response.status_code == status.HTTP_404_NOT_FOUND:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            "当前运行的 Hermes 版本不支持管理面板重启，请先重新部署 Hermes 后再试",
-        )
-    if response.status_code in {
-        status.HTTP_401_UNAUTHORIZED,
-        status.HTTP_403_FORBIDDEN,
-    }:
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY,
-            "Hermes 内部鉴权失败，请管理员核对后端与 Hermes 的内部服务 Token",
-        )
-    if response.status_code == status.HTTP_504_GATEWAY_TIMEOUT:
-        raise HTTPException(
-            status.HTTP_504_GATEWAY_TIMEOUT,
-            "Hermes 飞书 Gateway 未在限定时间内恢复连接，请查看运行状态和诊断信息",
-        )
-    if not response.is_success:
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY,
-            "Hermes 拒绝了飞书 Gateway 重启请求",
-        )
-    try:
-        return FeishuGatewayRestartResult.model_validate(response.json())
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY,
-            "Hermes 返回了无效的飞书 Gateway 重启结果",
-        ) from exc
 
 
 def hash_password(password: str) -> str:
@@ -411,7 +279,7 @@ async def save_livzon_feishu_config(
         existing.config_name = target_name
         existing.app_id = payload.app_id
         existing.tenant_id = payload.tenant_id
-        existing.gateway_enabled = payload.gateway_enabled
+        existing.gateway_enabled = False
         existing.allowed_group_chat_ids = payload.allowed_group_chat_ids
         existing.require_group_mention = payload.require_group_mention
         existing.config_version = (existing.config_version or 0) + 1
@@ -422,27 +290,13 @@ async def save_livzon_feishu_config(
         existing.is_deleted = False
         await db.flush()
         await db.refresh(existing)
-        effective_secret = payload.app_secret
-        if not effective_secret:
-            try:
-                effective_secret = decrypt_secret(existing.encrypted_app_secret)
-            except RuntimeError as exc:
-                raise _secret_runtime_error(exc) from exc
-        response = _feishu_config_to_response(existing)
-        await _push_livzon_credentials_to_hermes(
-            app_id=existing.app_id,
-            app_secret=effective_secret,
-            tenant_id=existing.tenant_id,
-            gateway_enabled=existing.gateway_enabled and existing.is_active,
-            version=existing.config_version,
-        )
-        return response
+        return _feishu_config_to_response(existing)
 
     config = FeishuConfig(
         config_name=target_name,
         app_id=payload.app_id,
         tenant_id=payload.tenant_id,
-        gateway_enabled=payload.gateway_enabled,
+        gateway_enabled=False,
         allowed_group_chat_ids=payload.allowed_group_chat_ids,
         require_group_mention=payload.require_group_mention,
         config_version=1,
@@ -453,15 +307,7 @@ async def save_livzon_feishu_config(
     )
     await _feishu_config_repo.save(db, config)
     await db.refresh(config)
-    response = _feishu_config_to_response(config)
-    await _push_livzon_credentials_to_hermes(
-        app_id=config.app_id,
-        app_secret=payload.app_secret or "",
-        tenant_id=config.tenant_id,
-        gateway_enabled=config.gateway_enabled and config.is_active,
-        version=config.config_version,
-    )
-    return response
+    return _feishu_config_to_response(config)
 
 
 async def _effective_feishu_credentials(

@@ -12,13 +12,10 @@ from app.modules.energy.ledger_source_policy import (
     SOURCE_CATEGORIES,
     input_column_allowed,
 )
+from app.modules.energy.ledger_source_policy import canonical_sheet as canonical_sheet
 
 if TYPE_CHECKING:
     from app.modules.energy.ledger_schemas import MeterDefinition, RuleDefinition
-
-
-def canonical_sheet(name: str) -> str:
-    return "日总量" if name == "日用量" else name
 
 
 def normalize_label(label: str) -> str:

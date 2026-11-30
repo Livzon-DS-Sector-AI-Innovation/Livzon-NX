@@ -40,6 +40,7 @@ it.each([false, true])('allows direct date-based filling without plans or task g
   state.data = data
   await render(dark)
   expect(document.body.textContent).toContain('101车间电量')
+    expect(document.body.textContent).toContain('填写所选日期已计算的用电量')
   expect(document.querySelector<HTMLInputElement>('[aria-label="数据日期"]')?.value).toBe('2026年10月20日')
   expect(document.body.textContent).not.toContain('生成该日清单')
   expect(document.body.textContent).not.toContain('我的待填清单')

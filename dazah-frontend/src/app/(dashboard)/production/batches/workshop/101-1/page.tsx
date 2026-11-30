@@ -9,7 +9,7 @@ import {
 import type { ColumnsType } from 'antd/es/table'
 import {
   PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined,
-  ExperimentOutlined,
+  DownloadOutlined, ExperimentOutlined,
 } from '@ant-design/icons'
 import {
   getSeedCultures, createSeedCulture,
@@ -17,6 +17,7 @@ import {
 } from '@/actions/seed-culture'
 import type { PersonMonthlyRow, SeedCulturePerson, SeedCultureRecord } from '@/types/seed-culture'
 import SyncSettingsButton from '@/components/production/SyncSettingsButton'
+import SeedCultureScheduleView from '@/components/production/SeedCultureScheduleView'
 import { PRODUCTION_PAGE_KEYS, useProductionPermissions } from '@/components/production/useProductionPermissions'
 import dayjs from 'dayjs'
 
@@ -30,8 +31,8 @@ const PRODUCTS = [
   { key: 'doramectin', label: '多拉菌素', productName: '多拉菌素', active: true },
   { key: 'lincomycin', label: '盐酸林可霉素', productName: '盐酸林可霉素', active: true },
   { key: 'phenylalanine', label: '苯丙氨酸' },
-  { key: 'lovastatin', label: '洛伐他汀' },
-  { key: 'mevastatin', label: '美伐他汀' },
+  { key: 'lovastatin', label: '洛伐他汀', productName: '洛伐他汀', active: true, ledger: false },
+  { key: 'mevastatin', label: '美伐他汀', productName: '美伐他汀', active: true, ledger: false },
 ]
 
 // 飞书位表列定义（顺序照搬源表；kind 决定渲染与表单控件）
@@ -45,8 +46,8 @@ const LINCOMYCIN_FIELDS: { dataIndex: string; title: string; kind: FieldKind; wi
   { dataIndex: 'ammonium_sulfate_batch', title: '硫酸铵/批号', kind: 'text', width: 110 },
   { dataIndex: 'soybean_meal_batch', title: '黄豆饼粉/批号', kind: 'text', width: 120 },
   { dataIndex: 'calcium_carbonate_batch', title: '碳酸钙/批号', kind: 'text', width: 110 },
-  { dataIndex: 'prepare_operator', title: '配制操作人/复核人', kind: 'person', width: 150 },
-  { dataIndex: 'sterilization_operator', title: '种子消毒人员', kind: 'person', width: 140 },
+  { dataIndex: 'prepare_operator', title: '配制操作人/复核人', kind: 'person', width: 170 },
+  { dataIndex: 'sterilization_operator', title: '种子消毒人员', kind: 'person', width: 170 },
   { dataIndex: 'ph_before_adjust', title: '调前PH', kind: 'number', width: 80 },
   { dataIndex: 'ph_after_adjust', title: '调后PH', kind: 'number', width: 80 },
   { dataIndex: 'ph_after_sterilization', title: '消后PH', kind: 'number', width: 80 },
@@ -54,10 +55,10 @@ const LINCOMYCIN_FIELDS: { dataIndex: string; title: string; kind: FieldKind; wi
   { dataIndex: 'total_sugar', title: '总糖', kind: 'number', width: 80 },
   { dataIndex: 'amino_nitrogen', title: '氨基氮', kind: 'number', width: 80 },
   { dataIndex: 'strain_tube_no', title: '冻管菌号', kind: 'text', width: 130 },
-  { dataIndex: 'shaker_setup_operator', title: '上摇床摆东西人员', kind: 'person', width: 160 },
+  { dataIndex: 'shaker_setup_operator', title: '上摇床摆东西人员', kind: 'person', width: 170 },
   { dataIndex: 'shaker_no', title: '摇床编号', kind: 'text', width: 90 },
   { dataIndex: 'shaker_start_date', title: '上摇床日期', kind: 'date', width: 100 },
-  { dataIndex: 'inoculation_operator', title: '接种人员/复核人', kind: 'person', width: 150 },
+  { dataIndex: 'inoculation_operator', title: '接种人员/复核人', kind: 'person', width: 170 },
   { dataIndex: 'tool_no', title: '用具编号', kind: 'text', width: 90 },
   { dataIndex: 'merge_time', title: '并瓶时间', kind: 'datetime', width: 130 },
   { dataIndex: 'merge_count', title: '并瓶数量(瓶）', kind: 'number', width: 110 },
@@ -67,10 +68,10 @@ const LINCOMYCIN_FIELDS: { dataIndex: string; title: string; kind: FieldKind; wi
   { dataIndex: 'merge_total_sugar', title: '并瓶总糖', kind: 'number', width: 90 },
   { dataIndex: 'merge_reducing_sugar', title: '并瓶还原糖', kind: 'number', width: 100 },
   { dataIndex: 'merge_amino_nitrogen', title: '并瓶氨基氮', kind: 'number', width: 100 },
-  { dataIndex: 'tank_setup_operator', title: '进罐摆东西人员', kind: 'person', width: 150 },
+  { dataIndex: 'tank_setup_operator', title: '进罐摆东西人员', kind: 'person', width: 170 },
   { dataIndex: 'cylinder_no', title: '钢瓶编号', kind: 'text', width: 90 },
-  { dataIndex: 'merge_operator', title: '并瓶操作人/复核人', kind: 'person', width: 150 },
-  { dataIndex: 'workshop_inoculation_operator', title: '车间接种人员', kind: 'person', width: 140 },
+  { dataIndex: 'merge_operator', title: '并瓶操作人/复核人', kind: 'person', width: 170 },
+  { dataIndex: 'workshop_inoculation_operator', title: '车间接种人员', kind: 'person', width: 170 },
   { dataIndex: 'tank_remarks', title: '备注（罐号）', kind: 'text', width: 110 },
   { dataIndex: 'tank_yield', title: '罐产', kind: 'number', width: 80 },
   { dataIndex: 'remarks', title: '备注', kind: 'text', width: 140 },
@@ -88,8 +89,8 @@ const DR_FIELDS: { dataIndex: string; title: string; kind: FieldKind; width: num
   { dataIndex: 'calcium_carbonate_batch', title: '碳酸钙/批号', kind: 'text', width: 110 },
   { dataIndex: 'dimethylbutyric_acid_batch', title: '二甲基丁酸/批号', kind: 'text', width: 120 },
   { dataIndex: 'antifoam_batch', title: '消泡剂/批号', kind: 'text', width: 110 },
-  { dataIndex: 'prepare_operator', title: '配制操作人/复核人', kind: 'person', width: 150 },
-  { dataIndex: 'sterilization_operator', title: '种子消毒人员', kind: 'person', width: 140 },
+  { dataIndex: 'prepare_operator', title: '配制操作人/复核人', kind: 'person', width: 170 },
+  { dataIndex: 'sterilization_operator', title: '种子消毒人员', kind: 'person', width: 170 },
   { dataIndex: 'ph_before_adjust', title: '调前PH', kind: 'number', width: 80 },
   { dataIndex: 'ph_after_adjust', title: '调后PH', kind: 'number', width: 80 },
   { dataIndex: 'ph_after_sterilization', title: '消后PH', kind: 'number', width: 80 },
@@ -99,8 +100,8 @@ const DR_FIELDS: { dataIndex: string; title: string; kind: FieldKind; width: num
   { dataIndex: 'strain_tube_no', title: '冻管菌号', kind: 'text', width: 130 },
   { dataIndex: 'shaker_no', title: '摇床编号', kind: 'text', width: 90 },
   { dataIndex: 'shaker_start_date', title: '上摇床日期', kind: 'date', width: 100 },
-  { dataIndex: 'shaker_operator', title: '上摇床人员/复核人', kind: 'person', width: 150 },
-  { dataIndex: 'shaker_setup_operator', title: '上摇床摆东西人员', kind: 'person', width: 160 },
+  { dataIndex: 'shaker_operator', title: '上摇床人员/复核人', kind: 'person', width: 170 },
+  { dataIndex: 'shaker_setup_operator', title: '上摇床摆东西人员', kind: 'person', width: 170 },
   { dataIndex: 'tool_no', title: '用具', kind: 'text', width: 90 },
   { dataIndex: 'merge_time', title: '并瓶时间', kind: 'datetime', width: 130 },
   { dataIndex: 'merge_count', title: '并瓶数量(瓶）', kind: 'number', width: 110 },
@@ -110,11 +111,11 @@ const DR_FIELDS: { dataIndex: string; title: string; kind: FieldKind; width: num
   { dataIndex: 'merge_total_sugar', title: '并瓶总糖', kind: 'number', width: 90 },
   { dataIndex: 'merge_reducing_sugar', title: '并瓶还原糖', kind: 'number', width: 100 },
   { dataIndex: 'merge_amino_nitrogen', title: '并瓶氨基氮', kind: 'number', width: 100 },
-  { dataIndex: 'tank_setup_operator', title: '进罐摆东西人员', kind: 'person', width: 150 },
+  { dataIndex: 'tank_setup_operator', title: '进罐摆东西人员', kind: 'person', width: 170 },
   { dataIndex: 'cylinder_no', title: '钢瓶编号', kind: 'text', width: 90 },
-  { dataIndex: 'merge_operator', title: '并瓶操作人/复核人', kind: 'person', width: 150 },
-  { dataIndex: 'workshop_inoculation_operator', title: '车间接种人员', kind: 'person', width: 140 },
-  { dataIndex: 'bottle_washing', title: '洗瓶子', kind: 'person', width: 120 },
+  { dataIndex: 'merge_operator', title: '并瓶操作人/复核人', kind: 'person', width: 170 },
+  { dataIndex: 'workshop_inoculation_operator', title: '车间接种人员', kind: 'person', width: 170 },
+  { dataIndex: 'bottle_washing', title: '洗瓶子', kind: 'person', width: 170 },
   { dataIndex: 'tank_remarks', title: '备注（罐号）', kind: 'text', width: 110 },
   { dataIndex: 'tank_yield', title: '罐产', kind: 'number', width: 80 },
 ]
@@ -248,6 +249,27 @@ function PersonMonthlyStats({ productName }: { productName: string }) {
             value={dayjs(month)}
             onChange={(d) => { if (d) setMonth(d.format('YYYY-MM')) }}
           />
+          <Button
+            icon={<DownloadOutlined />}
+            disabled={!rows.length}
+            onClick={async () => {
+              // xlsx 体积大，点击时动态加载，避免顶层引入影响页面加载
+              const XLSX = await import('xlsx')
+              const headers = ['人员', '参与批次', ...roleLabels.map((r) => r.label)]
+              const data = rows.map((r) => [
+                r.name || '未知成员',
+                r.total_batches ?? 0,
+                ...roleLabels.map((role) => r.role_counts?.[role.label] || 0),
+              ])
+              const sheet = XLSX.utils.aoa_to_sheet([headers, ...data])
+              const wb = XLSX.utils.book_new()
+              XLSX.utils.book_append_sheet(wb, sheet, '人员统计')
+              XLSX.writeFile(wb, `101一车间_${productName}_人员参与批次月度统计_${month}.xlsx`)
+              message.success('导出成功')
+            }}
+          >
+            导出Excel
+          </Button>
         </Space>
       }
     >
@@ -274,7 +296,15 @@ function PersonMonthlyStats({ productName }: { productName: string }) {
   )
 }
 
-function SeedCultureLedger({ productName, label }: { productName: string; label: string }) {
+function SeedCultureLedger({
+  productName,
+  label,
+  hasLedgerFields = true,
+}: {
+  productName: string
+  label: string
+  hasLedgerFields?: boolean
+}) {
   const { message, modal } = App.useApp()
   const { canOperate, canDelete } = useProductionPermissions(PRODUCTION_PAGE_KEYS.workshop1011)
   // 当前产品的位表列定义（多拉菌素与林可字段有差异，见 PRODUCT_FIELDS）
@@ -295,8 +325,11 @@ function SeedCultureLedger({ productName, label }: { productName: string; label:
   const [detailRecord, setDetailRecord] = useState<SeedCultureRecord | null>(null)
   // 表格吸顶/悬浮滚动条的滚动容器：应用布局在 <main> 内部滚动（非 window）
   const tableWrapRef = useRef<HTMLDivElement | null>(null)
-  // 台账 / 人员统计 视图切换（人员统计=月度绩效依据）
-  const [viewMode, setViewMode] = useState<'ledger' | 'stats'>('ledger')
+  // 台账 / 人员统计 / 菌种排产 视图切换（人员统计=月度绩效依据；
+  // 无台账字段配置的品种先只开菌种排产）
+  const [viewMode, setViewMode] = useState<'ledger' | 'stats' | 'schedule'>(
+    hasLedgerFields ? 'ledger' : 'schedule',
+  )
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -392,7 +425,9 @@ function SeedCultureLedger({ productName, label }: { productName: string; label:
       },
     })),
     {
-      title: '操作', key: 'action', width: 160, fixed: 'right',
+      // 宽度须容纳三个按钮的实际宽度(~192px)：内容溢出会撑大表体滚动行程，
+      // 与表头不一致，横向滚到最右时末列错位 44px
+      title: '操作', key: 'action', width: 210, fixed: 'right',
       render: (_, r) => (
         <Space size="small">
           <Button type="link" size="small" onClick={() => { setDetailRecord(r); setDetailVisible(true) }}>详情</Button>
@@ -476,16 +511,23 @@ function SeedCultureLedger({ productName, label }: { productName: string; label:
         </div>
         <Segmented
           value={viewMode}
-          onChange={(v) => setViewMode(v as 'ledger' | 'stats')}
+          onChange={(v) => setViewMode(v as 'ledger' | 'stats' | 'schedule')}
           options={[
-            { label: '台账', value: 'ledger' },
-            { label: '人员统计', value: 'stats' },
+            ...(hasLedgerFields
+              ? [
+                  { label: '台账', value: 'ledger' },
+                  { label: '人员统计', value: 'stats' },
+                ]
+              : []),
+            { label: '菌种排产', value: 'schedule' },
           ]}
         />
       </div>
       {viewMode === 'stats' ? (
         <PersonMonthlyStats productName={productName} />
-      ) : (
+      ) : viewMode === 'schedule' ? (
+        <SeedCultureScheduleView productName={productName} />
+      ) : hasLedgerFields ? (
       <>
       <Card
         extra={
@@ -510,7 +552,8 @@ function SeedCultureLedger({ productName, label }: { productName: string; label:
           <Table
             columns={columns} dataSource={paginated} rowKey="id" loading={loading}
             // 固定表高内部滚动：表头始终可见，横向滚动条贴在可见行下缘
-            scroll={{ x: 3800, y: 'calc(100vh - 205px)' }}
+            // scroll.x 按列宽自动求和，避免写死值与列定义脱节
+            scroll={{ x: columns.reduce((s, c) => s + (Number(c.width) || 0), 0), y: 'calc(100vh - 205px)' }}
             pagination={{ current: page, pageSize, total: records.length, showSizeChanger: true,
               showTotal: t => `共 ${t} 条`, onChange: (p, ps) => { setPage(p); setPageSize(ps) } }} />
         </div>
@@ -546,6 +589,12 @@ function SeedCultureLedger({ productName, label }: { productName: string; label:
         )}
       </Modal>
       </>
+      ) : (
+        <div style={{ padding: 24, background: '#fafafa', borderRadius: 8 }}>
+          <Text type="secondary">
+            {label}的菌种台账待产品表格配置后开放，当前可使用「菌种排产」。
+          </Text>
+        </div>
       )}
     </>
   )
@@ -562,7 +611,11 @@ export default function SeedCulturePage() {
           key: p.key,
           label: p.label,
           children: p.active ? (
-            <SeedCultureLedger productName={p.productName!} label={p.label} />
+            <SeedCultureLedger
+              productName={p.productName!}
+              label={p.label}
+              hasLedgerFields={p.ledger !== false}
+            />
           ) : (
             <Text type="secondary">{p.label} · 内容建设中（待产品表格配置）</Text>
           ),

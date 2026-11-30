@@ -79,6 +79,7 @@ async def test_sync_period_is_idempotent_and_preserves_manual_time(
         return record
 
     repo = SimpleNamespace(
+        lock_period=AsyncMock(),
         list_by_period=AsyncMock(side_effect=list_by_period),
         create=AsyncMock(side_effect=create),
     )

@@ -1,0 +1,389 @@
+"""Authenticated Web Agent run and replay API."""
+
+import asyncio
+from collections.abc import AsyncIterator
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, ConfigDict, JsonValue
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.database import async_session_factory, get_db
+from app.platform.identity.deps import RequiredUser
+from app.platform.identity.models import User
+
+from .access_scope import AgentAccessScopeService
+from .models import AgentMessage
+from .runtime_experience import (
+    ExperienceDecision,
+    ExperienceOut,
+    ExperiencePage,
+    ExperienceProposal,
+    decide_experience,
+    list_experiences,
+    propose_experience,
+)
+from .runtime_models import RuntimeEvent, RuntimeRun
+from .runtime_purchase import ReplenishmentIn
+from .runtime_store import (
+    ACTIVE,
+    TERMINAL,
+    WAITING,
+    DecisionIn,
+    InteractionOut,
+    RunDetail,
+    RunHistoryEvent,
+    RunOut,
+    RunOverview,
+    RunPage,
+    RunStatus,
+    create_run,
+    current_interaction,
+    owned_run,
+    record,
+    runtime_limits,
+    runtime_usage,
+    submit_decision,
+)
+from .runtime_wakeup import wake_worker
+from .schemas import AgentChatRequest
+
+router = APIRouter()
+Database = Annotated[AsyncSession, Depends(get_db)]
+IdempotencyKey = Annotated[
+    str, Header(min_length=1, max_length=120, pattern=r"^[a-zA-Z0-9_.:-]+$")
+]
+STREAM_HEADERS = {"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"}
+TIMELINE_KINDS = frozenset({
+    "accepted", "queued", "thinking", "lease_recovered", "recovering", "waiting_input",
+    "waiting_confirmation", "waiting_approval", "finished", "failed", "cancelled",
+    "context_compacted", "experience_reused",
+    "recovery_attempt", "recovery_verified", "recovery_failed", "recovery_decision",
+    "business_dispatch", "business_decision",
+})
+
+
+class EventOut(BaseModel):
+    event_id: UUID
+    run_id: UUID
+    trace_id: UUID
+    occurred_at: datetime
+    schema_version: Literal["1"] = "1"
+    sequence: int
+    type: str
+    data: dict[str, JsonValue]
+
+
+class CreateRun(AgentChatRequest):
+    model_config = ConfigDict(extra="forbid")
+
+    replenishment: ReplenishmentIn | None = None
+
+
+def _require_direct_identity(request: Request) -> None:
+    if getattr(request.state, "impersonation", None) is not None:
+        raise HTTPException(403, "模拟身份不能访问经验审核")
+
+
+@router.get("/experiences", response_model=ExperiencePage)
+async def experience_list(
+    request: Request,
+    user: RequiredUser,
+    db: Database,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> ExperiencePage:
+    _require_direct_identity(request)
+    return await list_experiences(db, user, offset=offset, limit=limit)
+
+
+@router.post(
+    "/experiences",
+    response_model=ExperienceOut,
+    responses={409: {"description": "AGENT_EXPERIENCE_NOT_ELIGIBLE"}},
+)
+async def experience_propose(
+    payload: ExperienceProposal, request: Request, user: RequiredUser, db: Database,
+) -> ExperienceOut:
+    _require_direct_identity(request)
+    response = await propose_experience(db, user, payload.source_run_id)
+    await db.commit()
+    return response
+
+
+@router.post(
+    "/experiences/{run_id}/decision",
+    response_model=ExperienceOut,
+    responses={409: {
+        "description": "AGENT_EXPERIENCE_REVISION / AGENT_EXPERIENCE_NOT_ELIGIBLE",
+    }},
+)
+async def experience_decide(
+    run_id: UUID, payload: ExperienceDecision, request: Request,
+    user: RequiredUser, db: Database,
+) -> ExperienceOut:
+    _require_direct_identity(request)
+    response = await decide_experience(db, user, run_id, payload)
+    await db.commit()
+    return response
+
+
+@router.post("/runs", status_code=202, response_model=RunOut)
+async def enqueue(
+    payload: CreateRun,
+    request: Request,
+    user: RequiredUser,
+    db: Database,
+    idempotency_key: IdempotencyKey,
+) -> RuntimeRun:
+    run = await create_run(
+        db,
+        request=AgentChatRequest.model_validate(
+            payload.model_dump(exclude={"replenishment"})
+        ),
+        user=user,
+        key=idempotency_key,
+        replenishment=payload.replenishment.model_dump(mode="json")
+        if payload.replenishment
+        else None,
+        impersonated=getattr(request.state, "impersonation", None) is not None,
+    )
+    await db.commit()
+    if run.status == "queued":
+        await wake_worker()
+    return run
+
+
+@router.get("/runs", response_model=RunPage)
+async def list_runs(
+    user: RequiredUser,
+    db: Database,
+    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+    status: RunStatus | None = None,
+) -> RunPage:
+    await AgentAccessScopeService().get_current_scope(db, user=user)
+    query = (
+        select(RuntimeRun)
+        .join(AgentMessage, RuntimeRun.message_id == AgentMessage.id)
+        .where(
+            AgentMessage.message_metadata["grant_version"].as_integer()
+            == user.grant_version,
+            RuntimeRun.user_id == user.id,
+            RuntimeRun.tenant_id == (user.tenant_key or "default"),
+            RuntimeRun.is_deleted.is_(False),
+        )
+        .order_by(RuntimeRun.created_at.desc(), RuntimeRun.id.desc())
+        .offset(offset)
+        .limit(limit + 1)
+    )
+    if status is not None:
+        query = query.where(RuntimeRun.status == status)
+    rows = (await db.scalars(query)).all()
+    return RunPage(
+        items=[RunOut.model_validate(row) for row in rows[:limit]],
+        has_more=len(rows) > limit,
+    )
+
+
+@router.get("/runs/overview", response_model=RunOverview)
+async def get_run_overview(user: RequiredUser, db: Database) -> RunOverview:
+    return RunOverview(
+        usage=await runtime_usage(db, user.tenant_key or "default", user.id),
+        limits=runtime_limits(),
+    )
+
+
+@router.get("/runs/{run_id}", response_model=RunDetail)
+async def get_run(run_id: UUID, user: RequiredUser, db: Database) -> RunDetail:
+    run = await owned_run(db, run_id, user)
+    current = await current_interaction(db, run) if run.status in WAITING else None
+    recent_events = (await db.scalars(
+        select(RuntimeEvent)
+        .where(RuntimeEvent.run_id == run.id, RuntimeEvent.kind.in_(TIMELINE_KINDS))
+        .order_by(RuntimeEvent.sequence.desc())
+        .limit(12)
+    )).all()
+    return RunDetail(
+        **RunOut.model_validate(run).model_dump(),
+        interaction=InteractionOut.model_validate(current) if current else None,
+        claims=run.claims,
+        tool_calls=run.tool_calls,
+        lease_until=run.lease_until,
+        timeline=[
+            RunHistoryEvent(
+                sequence=event.sequence,
+                kind=event.kind,
+                occurred_at=event.created_at,
+                fault_code=code if isinstance(code := event.data.get("fault_code"), str)
+                else None,
+            )
+            for event in recent_events
+        ],
+    )
+
+
+@router.post("/runs/{run_id}/cancel", response_model=RunOut)
+async def cancel_run(
+    run_id: UUID, request: Request, user: RequiredUser, db: Database
+) -> RuntimeRun:
+    run = await owned_run(db, run_id, user, lock=True)
+    if (
+        getattr(request.state, "impersonation", None) is not None
+        and not run.impersonated
+    ):
+        raise HTTPException(403, "模拟登录不能修改此任务")
+    if run.status not in TERMINAL:
+        if run.status not in {
+            "queued",
+            "running",
+            "recovering",
+            "waiting_input",
+            "waiting_confirmation",
+        }:
+            raise HTTPException(409, "任务正在执行，暂时不能取消")
+        run.status = "cancelled"
+        run.version += 1
+        run.fence += 1
+        run.lease_until = None
+        record(db, run, "cancelled", {})
+        await db.flush()
+        await db.refresh(run)
+    return run
+
+
+@router.post(
+    "/runs/{run_id}/interactions/{interaction_id}/decisions", response_model=RunOut
+)
+async def decide(
+    run_id: UUID,
+    interaction_id: UUID,
+    decision: DecisionIn,
+    request: Request,
+    user: RequiredUser,
+    db: Database,
+    idempotency_key: IdempotencyKey,
+) -> RuntimeRun:
+    run = await owned_run(db, run_id, user, lock=True)
+    if user.session_version != run.session_version:
+        raise HTTPException(403, "任务的身份授权已变化，请重新发起")
+    impersonation = getattr(request.state, "impersonation", None)
+    if impersonation is not None and not run.impersonated:
+        raise HTTPException(403, "模拟登录不能修改此任务")
+    await submit_decision(
+        db, run, interaction_id, decision, idempotency_key,
+        actor_id=impersonation.administrator_id if impersonation else user.id,
+    )
+    await db.flush()
+    await db.refresh(run)
+    if run.status == "queued":
+        await db.commit()
+        await wake_worker()
+    return run
+
+
+def frame(sequence: int, event: str, payload: BaseModel) -> str:
+    return f"id: {sequence}\nevent: {event}\ndata: {payload.model_dump_json()}\n\n"
+
+
+@router.get(
+    "/runs/{run_id}/events",
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {}}}},
+)
+async def events(
+    run_id: UUID,
+    request: Request,
+    db: Database,
+    user: RequiredUser,
+    last_event_id: Annotated[int, Header(ge=0)] = 0,
+) -> StreamingResponse:
+    run = await owned_run(db, run_id, user)
+    user_id, session_version, tenant = user.id, user.session_version, run.tenant_id
+    await db.commit()
+
+    async def stream() -> AsyncIterator[str]:
+        cursor = last_event_id
+        last_output = asyncio.get_running_loop().time()
+        while not await request.is_disconnected():
+            frames: list[str] = []
+            async with async_session_factory() as session:
+                active = await session.get(User, user_id)
+                if (
+                    active is None
+                    or active.is_deleted
+                    or active.status != "active"
+                    or active.session_version != session_version
+                    or (active.tenant_key or "default") != tenant
+                ):
+                    return
+                try:
+                    current = await owned_run(session, run_id, active)
+                except HTTPException:
+                    return
+                first = await session.scalar(
+                    select(RuntimeEvent.sequence)
+                    .where(RuntimeEvent.run_id == run_id)
+                    .order_by(RuntimeEvent.sequence)
+                    .limit(1)
+                )
+                if cursor > current.sequence or (
+                    first is not None and cursor < first - 1
+                ):
+                    cursor = current.sequence
+                    frames.append(
+                        frame(cursor, "snapshot", RunOut.model_validate(current))
+                    )
+                rows = list(
+                    await session.scalars(
+                        select(RuntimeEvent)
+                        .where(
+                            RuntimeEvent.run_id == run_id,
+                            RuntimeEvent.sequence > cursor,
+                        )
+                        .order_by(RuntimeEvent.sequence)
+                        .limit(100)
+                    )
+                )
+                for row in rows:
+                    cursor = row.sequence
+                    frames.append(
+                        frame(
+                            cursor,
+                            row.kind,
+                            EventOut(
+                                event_id=row.id,
+                                run_id=run_id,
+                                trace_id=run_id,
+                                occurred_at=row.created_at,
+                                sequence=row.sequence,
+                                type=row.kind,
+                                data=row.data,
+                            ),
+                        )
+                    )
+                finished = (
+                    current.status in (TERMINAL | WAITING | {"waiting_approval"})
+                    and cursor >= current.sequence
+                )
+                poll_delay = 0.25 if current.status in ACTIVE else 1
+            for event in frames:
+                yield event
+            if finished:
+                return
+            now = asyncio.get_running_loop().time()
+            if frames:
+                last_output = now
+            elif now - last_output >= 15:
+                yield ": heartbeat\n\n"
+                last_output = now
+            if len(rows) < 100:
+                await asyncio.sleep(poll_delay)
+
+    return StreamingResponse(
+        stream(), media_type="text/event-stream", headers=STREAM_HEADERS
+    )

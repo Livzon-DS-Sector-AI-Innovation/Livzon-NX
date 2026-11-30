@@ -1,18 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }))
-vi.mock('@/lib/auth', () => ({ getAuthHeaders: async () => ({ 'Content-Type': 'application/json' }) }))
+vi.mock('@/lib/auth', () => ({ getAuthHeaders: vi.fn(async () => ({ 'Content-Type': 'application/json' })) }))
 vi.mock('@/lib/api/energy-ledger', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/api/energy-ledger')>(),
   ledgerRequest: vi.fn(),
 }))
 
 import { revalidatePath } from 'next/cache'
+import { getAuthHeaders } from '@/lib/auth'
 import { EnergyLedgerRequestError, ledgerRequest } from '@/lib/api/energy-ledger'
 import * as actions from './energy-ledger'
 const { previewLedgerImport } = actions
 
-afterEach(() => vi.clearAllMocks())
+afterEach(() => { vi.clearAllMocks(); vi.unstubAllGlobals() })
 
 describe('energy import server action', () => {
   it('sends the selected date boundaries as query parameters and preserves the file', async () => {
@@ -58,5 +59,38 @@ describe('energy mutation contracts', () => {
     const result = await actions.saveDirectReadings({ dataset: '电量', reading_date: '2026-10-20', draft: false, reason: '', values: [{ point_id: 'p1', value: '0', version: 0 }] })
     expect(result).toEqual({ ok: false, message: error instanceof EnergyLedgerRequestError ? error.message : '请求未完成，请稍后重试；本次输入已保留' })
     expect(revalidatePath).not.toHaveBeenCalled()
+  })
+})
+
+describe('Feishu entry card mutations', () => {
+  it('writes independent schedules with the authenticated settings grant', async () => {
+    vi.mocked(getAuthHeaders).mockResolvedValueOnce({ Authorization: 'Bearer test' })
+    const data = { version: 2, schedules: [], people: [] }
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ data }))
+    vi.stubGlobal('fetch', fetcher)
+    const schedules = [
+      { dataset: '空气码', recipient_id: '00000000-0000-4000-8000-000000000001', send_time: '07:40', previous_day: true },
+      { dataset: '电量', recipient_id: '00000000-0000-4000-8000-000000000002', send_time: '09:00', previous_day: false },
+    ] as const
+    const payload = { version: 1, schedules: [...schedules] }
+    expect(await actions.saveEnergyEntryCardSettings(payload)).toEqual({ ok: true, data })
+    expect(fetcher).toHaveBeenCalledWith(expect.stringContaining('/api/v1/energy/entry-card-settings'), {
+      method: 'PUT', cache: 'no-store', body: JSON.stringify(payload),
+      headers: { Authorization: 'Bearer test', 'X-Dazah-Page-Path': '/energy/settings' },
+    })
+  })
+
+  it('validates the submit date and maps a known rejection without leaking response data', async () => {
+    vi.mocked(getAuthHeaders).mockResolvedValueOnce({ Authorization: 'Bearer test' })
+      .mockResolvedValueOnce({ Authorization: 'Bearer test' })
+    const fetcher = vi.fn().mockResolvedValue(Response.json(
+      { detail: { error_code: 'ENERGY_ENTRY_CARD_BOT_DISABLED' }, message: 'upstream details' }, { status: 409 },
+    ))
+    vi.stubGlobal('fetch', fetcher)
+    expect(await actions.sendEnergyEntryCard({ dataset: '电量', reading_date: '2026-02-30' })).toMatchObject({ ok: false })
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(await actions.sendEnergyEntryCard({ dataset: '电量', reading_date: '2026-11-26' }))
+      .toEqual({ ok: false, message: '请先启用能源飞书机器人' })
+    expect(fetcher).toHaveBeenCalledWith(expect.stringContaining('/api/v1/energy/entry-card-sends'), expect.objectContaining({ method: 'POST' }))
   })
 })

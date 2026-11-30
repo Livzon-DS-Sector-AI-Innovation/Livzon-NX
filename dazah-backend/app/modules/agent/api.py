@@ -1,13 +1,12 @@
 import hashlib
 import hmac
 import json
-import time
 import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -15,13 +14,10 @@ from sqlalchemy.orm import aliased
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.redaction import redact_sensitive
-from app.core.response import error_response, success_response
+from app.core.response import success_response
 from app.platform.audit.middleware import current_audit_request_id
 from app.platform.audit.models import AuditLog
-from app.platform.identity.agent_delegation import require_agent_delegation
 from app.platform.identity.deps import AdminUser, RequiredUser, SystemAdminUser
-from app.platform.identity.models import User
-from app.shared.schemas import ApiResponseEnvelope
 
 from .access_scope import AgentAccessScopeService
 from .audit_service import AgentAuditService
@@ -29,14 +25,7 @@ from .automation_service import AgentAutomationService
 from .capability_view import AgentCapabilityViewService
 from .catalog import ToolCatalogService
 from .event_service import AgentDomainEventService
-from .interaction_schemas import (
-    FeishuResourceTemplateCreate,
-    InteractionRequestCreate,
-    InteractionSubmissionCreate,
-    InternalFeishuInteractionSubmission,
-)
 from .interaction_service import AgentInteractionService
-from .llm_proxy import forward_chat_completion, list_active_text_models
 from .memory_policy import AgentMemoryPolicyService
 from .models import (
     AgentConfirmation,
@@ -50,15 +39,15 @@ from .operations_service import AgentOperationsService
 from .push_delivery_service import PushDeliveryService
 from .repository import AgentRepository
 from .run_explanation import AgentRunExplanationService
+from .runtime_api import router as runtime_router
+from .runtime_models import RuntimeRun
+from .runtime_store import runtime_limits, runtime_usage
 from .schemas import (
     AgentAccessScopeOut,
     AgentAuditSessionDetail,
     AgentAuditSessionPage,
     AgentAutomationAuditItem,
     AgentCapabilityViewOut,
-    AgentChatRequest,
-    AgentConfirmationExecuteResponse,
-    AgentConfirmationResolveRequest,
     AgentMemoryTenantPolicyOut,
     AgentMemoryTenantPolicyUpdate,
     AgentModuleCoverageViewOut,
@@ -67,23 +56,20 @@ from .schemas import (
     AgentSessionItem,
     AgentSessionPage,
     AgentSkillCreate,
-    AgentSkillResolveRequest,
     AgentSkillUpdate,
-    AgentToolCatalogEntry,
     AgentToolCatalogPage,
     AgentToolControlRequest,
     AgentToolEnabledUpdate,
     AgentToolExecuteRequest,
-    AgentToolSearchRequest,
     AgentTrustedSubject,
-    FeishuConversationCompleteRequest,
-    FeishuConversationCompleteResponse,
-    FeishuConversationPrepareRequest,
-    FeishuConversationPrepareResponse,
 )
 from .service import AgentService
+from .tools import tool_registry
+from .write_pilot_api import router as write_pilot_router
 
 router = APIRouter()
+router.include_router(runtime_router)
+router.include_router(write_pilot_router)
 
 
 @router.get(
@@ -274,17 +260,6 @@ async def get_push_delivery(
     return success_response(data=result)
 
 
-@router.post("/feishu-resource-templates", status_code=status.HTTP_201_CREATED)
-async def create_feishu_resource_template(
-    payload: FeishuResourceTemplateCreate,
-    db: AsyncSession = Depends(get_db),
-    current_user: RequiredUser = None,
-):
-    result = await AgentInteractionService().create_template(
-        db, user=current_user, request=payload
-    )
-    await db.commit()
-    return success_response(data=result.model_dump(mode="json"))
 
 
 @router.get("/feishu-resource-templates")
@@ -296,30 +271,8 @@ async def list_feishu_resource_templates(
     return success_response(data=[item.model_dump(mode="json") for item in result])
 
 
-@router.post("/feishu-resource-templates/{template_id}/validate")
-async def validate_feishu_resource_template(
-    template_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: RequiredUser = None,
-):
-    result = await AgentInteractionService().validate_template(
-        db, user=current_user, template_id=template_id
-    )
-    await db.commit()
-    return success_response(data=result.model_dump(mode="json"))
 
 
-@router.post("/interaction-requests", status_code=status.HTTP_201_CREATED)
-async def create_interaction_request(
-    payload: InteractionRequestCreate,
-    db: AsyncSession = Depends(get_db),
-    current_user: RequiredUser = None,
-):
-    result = await AgentInteractionService().create_request(
-        db, user=current_user, request=payload
-    )
-    await db.commit()
-    return success_response(data=result.model_dump(mode="json"))
 
 
 @router.get("/interaction-requests")
@@ -350,41 +303,8 @@ async def get_interaction_request(
     return success_response(data=result.model_dump(mode="json"))
 
 
-@router.post("/interaction-requests/{request_id}/submissions")
-async def submit_interaction_request(
-    request_id: uuid.UUID,
-    payload: InteractionSubmissionCreate,
-    db: AsyncSession = Depends(get_db),
-    current_user: RequiredUser = None,
-):
-    result = await AgentInteractionService().submit(
-        db,
-        user=current_user,
-        request_id=request_id,
-        request=payload,
-    )
-    await db.commit()
-    return success_response(data=result.model_dump(mode="json"))
 
 
-@router.post("/internal/feishu/interaction-requests/{request_id}/submissions")
-async def submit_internal_feishu_interaction_request(
-    request_id: uuid.UUID,
-    payload: InternalFeishuInteractionSubmission,
-    db: AsyncSession = Depends(get_db),
-    authorization: str | None = Header(default=None),
-    settings: Settings = Depends(get_settings),
-):
-    require_service_token(settings.HERMES_INTERNAL_TOKEN, authorization)
-    user = await _require_feishu_subject_user(db, subject=payload.subject)
-    result = await AgentInteractionService().submit(
-        db,
-        user=user,
-        request_id=request_id,
-        request=payload.submission,
-    )
-    await db.commit()
-    return success_response(data=result.model_dump(mode="json"))
 
 
 def require_service_token(expected: str, authorization: str | None) -> None:
@@ -393,19 +313,6 @@ def require_service_token(expected: str, authorization: str | None) -> None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid Agent service token")
 
 
-async def _require_feishu_subject_user(
-    db: AsyncSession,
-    *,
-    subject: AgentTrustedSubject,
-) -> User:
-    if subject.source != "feishu":
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Feishu subject required")
-    user = await db.get(User, subject.user_id)
-    if user is None or user.is_deleted or user.status != "active":
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Feishu user is not active")
-    if (user.tenant_key or "default") != subject.tenant_id:
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Feishu tenant mismatch")
-    return user
 
 
 @router.get("/domain-events/{correlation_id}")
@@ -746,59 +653,10 @@ async def list_automation_run_events(
     return success_response(data=[item.model_dump(mode="json") for item in result])
 
 
-@router.post(
-    "/internal/feishu/conversations/prepare",
-    response_model=FeishuConversationPrepareResponse,
-)
-async def prepare_internal_feishu_conversation(
-    payload: FeishuConversationPrepareRequest,
-    db: AsyncSession = Depends(get_db),
-    authorization: str | None = Header(default=None),
-    settings: Settings = Depends(get_settings),
-):
-    require_service_token(settings.HERMES_INTERNAL_TOKEN, authorization)
-    user = await _require_feishu_subject_user(db, subject=payload.subject)
-    await AgentAccessScopeService().get_current_scope(db, user=user)
-    return await AgentService(settings).prepare_feishu_conversation(
-        db,
-        request=payload,
-        current_user=user,
-    )
 
 
-@router.post(
-    "/internal/feishu/conversations/{session_id}/complete",
-    response_model=FeishuConversationCompleteResponse,
-)
-async def complete_internal_feishu_conversation(
-    session_id: uuid.UUID,
-    payload: FeishuConversationCompleteRequest,
-    db: AsyncSession = Depends(get_db),
-    authorization: str | None = Header(default=None),
-    settings: Settings = Depends(get_settings),
-):
-    require_service_token(settings.HERMES_INTERNAL_TOKEN, authorization)
-    user = await _require_feishu_subject_user(db, subject=payload.subject)
-    return await AgentService(settings).complete_feishu_conversation(
-        db,
-        session_id=session_id,
-        request=payload,
-        current_user=user,
-    )
 
 
-@router.post("/chat")
-async def chat(
-    payload: AgentChatRequest,
-    db: AsyncSession = Depends(get_db),
-    current_user: RequiredUser = None,
-    settings: Settings = Depends(get_settings),
-):
-    await AgentAccessScopeService().get_current_scope(db, user=current_user)
-    result = await AgentService(settings).chat(
-        db, request=payload, current_user=current_user
-    )
-    return success_response(data=result.model_dump(mode="json"))
 
 
 @router.get("/sessions", response_model=AgentSessionPage)
@@ -844,27 +702,6 @@ async def archive_my_agent_session(
     return success_response(data=result.model_dump(mode="json"))
 
 
-@router.post("/chat/stream")
-async def chat_stream(
-    payload: AgentChatRequest,
-    db: AsyncSession = Depends(get_db),
-    current_user: RequiredUser = None,
-    settings: Settings = Depends(get_settings),
-):
-    await AgentAccessScopeService().get_current_scope(db, user=current_user)
-    return StreamingResponse(
-        AgentService(settings).stream_chat(
-            db,
-            request=payload,
-            current_user=current_user,
-        ),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache, no-transform",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
-    )
 
 
 @router.get("/capabilities", response_model=AgentCapabilityViewOut)
@@ -912,25 +749,6 @@ async def get_my_access_scope(
     return success_response(data=result.model_dump(mode="json"))
 
 
-@router.post("/tools/execute")
-async def execute_tool(
-    payload: AgentToolExecuteRequest,
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-    authorization: str | None = Header(default=None),
-    settings: Settings = Depends(get_settings),
-    x_dazah_delegation: str | None = Header(default=None),
-):
-    require_service_token(settings.AGENT_TOOL_TOKEN, authorization)
-    await require_agent_delegation(
-        db, settings, x_dazah_delegation,
-        user_id=payload.subject.user_id, tenant_id=payload.subject.tenant_id,
-        source=payload.subject.source,
-        external_binding_id=payload.subject.external_binding_id,
-        request=request,
-    )
-    result = await AgentService(settings).execute_tool(db, request=payload)
-    return success_response(data=result.model_dump(mode="json"))
 
 
 @router.post("/control/tools/execute")
@@ -940,6 +758,9 @@ async def execute_control_plane_tool(
     current_user: RequiredUser = None,
     settings: Settings = Depends(get_settings),
 ):
+    spec = tool_registry.require(payload.operation)
+    if spec.write or spec.human_decision_required or spec.sensitive_action:
+        raise HTTPException(403, "当前助手控制面仅允许查询")
     request = AgentToolExecuteRequest(
         operation=payload.operation,
         params=payload.params,
@@ -1351,16 +1172,14 @@ async def get_control_plane_runtime_overview(
 ):
     if current_user.role != "admin":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin required")
-    pending_confirmations = int(
-        await db.scalar(
-            select(func.count(AgentConfirmation.id)).where(
-                AgentConfirmation.status == "pending",
-                AgentConfirmation.expires_at > datetime.now(UTC),
-                AgentConfirmation.is_deleted.is_(False),
-            )
-        )
-        or 0
-    )
+    count_rows = (await db.execute(
+        select(RuntimeRun.status, func.count(RuntimeRun.id)).where(
+            RuntimeRun.tenant_id == (current_user.tenant_key or "default"),
+            RuntimeRun.is_deleted.is_(False),
+        ).group_by(RuntimeRun.status)
+    )).tuples().all()
+    counts = dict(count_rows)
+    pending_confirmations = counts.get("waiting_confirmation", 0)
     failed_deliveries = int(
         await db.scalar(
             select(func.count(AgentPushDelivery.id)).where(
@@ -1394,6 +1213,12 @@ async def get_control_plane_runtime_overview(
     return success_response(
         data={
             "pending_confirmations": pending_confirmations,
+            "queued_runs": counts.get("queued", 0),
+            "running_runs": counts.get("running", 0),
+            "web_run_usage": (
+                await runtime_usage(db, current_user.tenant_key or "default")
+            ).model_dump(),
+            "web_run_limits": runtime_limits().model_dump(),
             "failed_deliveries": failed_deliveries,
             "latest_error_trace_id": str(latest_failed_call.correlation_id)
             if latest_failed_call
@@ -1405,116 +1230,8 @@ async def get_control_plane_runtime_overview(
     )
 
 
-@router.post(
-    "/tools/search",
-    response_model=ApiResponseEnvelope[list[AgentToolCatalogEntry]],
-)
-async def search_tools(
-    payload: AgentToolSearchRequest,
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-    authorization: str | None = Header(default=None),
-    settings: Settings = Depends(get_settings),
-    x_dazah_delegation: str | None = Header(default=None),
-):
-    require_service_token(settings.AGENT_TOOL_TOKEN, authorization)
-    await require_agent_delegation(
-        db, settings, x_dazah_delegation,
-        user_id=payload.subject.user_id, tenant_id=payload.subject.tenant_id,
-        source=payload.subject.source,
-        external_binding_id=payload.subject.external_binding_id,
-        request=request,
-    )
-    started_at = time.monotonic()
-    result = await ToolCatalogService().search(db, payload)
-    db.add(
-        AuditLog(
-            request_id=current_audit_request_id.get() or str(payload.trace_id),
-            user_id=payload.subject.user_id,
-            method="POST",
-            path="/api/v1/agent/tools/search",
-            status_code=200,
-            resource_type="agent_capability_search",
-            action="search_agent_tools",
-            duration_ms=round((time.monotonic() - started_at) * 1000),
-            ip_address=request.client.host[:64] if request.client else None,
-            user_agent=request.headers.get("user-agent", "")[:500] or None,
-            new_value=redact_sensitive(
-                {
-                    "result_count": len(result),
-                    "items": [
-                        item.model_dump(
-                            mode="json",
-                            include={
-                                "operation",
-                                "module",
-                                "summary",
-                                "status",
-                                "risk_level",
-                                "write",
-                                "confirmation_required",
-                            },
-                        )
-                        for item in result
-                    ],
-                },
-                max_string_length=500,
-            ),
-            extra={
-                "trace_id": str(payload.trace_id),
-                "module": payload.module,
-                "result_count": len(result),
-                "request": {
-                    "module": payload.module,
-                    "limit": payload.limit,
-                    "query_length": len(payload.query),
-                    "query_omitted": "搜索文本可能包含业务敏感信息，仅记录长度",
-                },
-            },
-        )
-    )
-    return success_response(data=[item.model_dump(mode="json") for item in result])
 
 
-@router.get(
-    "/tools/{operation}", response_model=ApiResponseEnvelope[AgentToolCatalogEntry]
-)
-async def describe_tool(
-    request: Request,
-    operation: str,
-    subject_user_id: uuid.UUID,
-    subject_tenant_id: str,
-    trace_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    authorization: str | None = Header(default=None),
-    settings: Settings = Depends(get_settings),
-    x_dazah_delegation: str | None = Header(default=None),
-):
-    require_service_token(settings.AGENT_TOOL_TOKEN, authorization)
-    await require_agent_delegation(
-        db, settings, x_dazah_delegation,
-        user_id=subject_user_id, tenant_id=subject_tenant_id,
-        request=request,
-    )
-    result = await ToolCatalogService().describe(
-        db,
-        operation=operation,
-        user_id=subject_user_id,
-        tenant_id=subject_tenant_id,
-    )
-    db.add(
-        AuditLog(
-            request_id=str(trace_id),
-            user_id=subject_user_id,
-            method="GET",
-            path=f"/api/v1/agent/tools/{operation}",
-            status_code=200,
-            resource_type="agent_capability_description",
-            action="describe_agent_tool",
-            extra={"trace_id": str(trace_id), "operation": operation},
-        )
-    )
-    return success_response(data=result.model_dump(mode="json"))
 
 
 @router.post("/tools/{operation}/enabled")
@@ -1545,16 +1262,6 @@ async def set_tool_enabled(
     return success_response(data=result.model_dump(mode="json"))
 
 
-@router.post("/skills/resolve")
-async def resolve_skills(
-    payload: AgentSkillResolveRequest,
-    db: AsyncSession = Depends(get_db),
-    authorization: str | None = Header(default=None),
-    settings: Settings = Depends(get_settings),
-):
-    require_service_token(settings.AGENT_TOOL_TOKEN, authorization)
-    result = await AgentService(settings).resolve_skills(db, request=payload)
-    return success_response(data=result.model_dump(mode="json"))
 
 
 @router.get("/skills")
@@ -1665,30 +1372,7 @@ async def execute_confirmation(
     current_user: RequiredUser = None,
     settings: Settings = Depends(get_settings),
 ):
-    try:
-        confirmation, result = await AgentService(settings).execute_confirmation(
-            db,
-            confirmation_id=confirmation_id,
-            current_user=current_user,
-        )
-    except HTTPException as exc:
-        if exc.status_code != status.HTTP_403_FORBIDDEN:
-            raise
-        # A normal error response lets get_db commit the cancelled confirmation
-        # and denial audit instead of rolling them back with an exception.
-        return error_response(
-            message="当前权限不允许执行该确认，操作未执行", status_code=403
-        )
-    if result is None:
-        return error_response(
-            message="Agent confirmation has expired",
-            status_code=status.HTTP_409_CONFLICT,
-        )
-    response = AgentConfirmationExecuteResponse(
-        confirmation=AgentService(settings)._confirmation_out(confirmation),
-        result=result,
-    )
-    return success_response(data=response.model_dump(mode="json"))
+    raise HTTPException(410, "旧确认已归档，请在新版任务中重新发起。")
 
 
 @router.post("/confirmations/{confirmation_id}/cancel")
@@ -1708,82 +1392,3 @@ async def cancel_confirmation(
         ._confirmation_out(confirmation)
         .model_dump(mode="json")
     )
-
-
-@router.post("/confirmations/{confirmation_id}/resolve")
-async def resolve_confirmation_from_gateway(
-    confirmation_id: uuid.UUID,
-    payload: AgentConfirmationResolveRequest,
-    request: Request,
-    db: AsyncSession = Depends(get_db),
-    authorization: str | None = Header(default=None),
-    settings: Settings = Depends(get_settings),
-    x_dazah_delegation: str | None = Header(default=None),
-):
-    require_service_token(settings.AGENT_TOOL_TOKEN, authorization)
-    user = await require_agent_delegation(
-        db, settings, x_dazah_delegation,
-        user_id=payload.subject.user_id, tenant_id=payload.subject.tenant_id,
-        source=payload.subject.source,
-        external_binding_id=payload.subject.external_binding_id,
-        request=request,
-    )
-    service = AgentService(settings)
-    if payload.choice == "reject":
-        confirmation = await service.cancel_confirmation(
-            db,
-            confirmation_id=confirmation_id,
-            current_user=user,
-        )
-        return success_response(
-            data={
-                "confirmation": service._confirmation_out(confirmation).model_dump(
-                    mode="json"
-                )
-            }
-        )
-    try:
-        confirmation, result = await service.execute_confirmation(
-            db,
-            confirmation_id=confirmation_id,
-            current_user=user,
-        )
-    except HTTPException as exc:
-        if exc.status_code != status.HTTP_403_FORBIDDEN:
-            raise
-        return error_response(
-            message="当前权限不允许执行该确认，操作未执行", status_code=403
-        )
-    if result is None:
-        return error_response(
-            message="Agent confirmation has expired",
-            status_code=status.HTTP_409_CONFLICT,
-        )
-    return success_response(
-        data={
-            "confirmation": service._confirmation_out(confirmation).model_dump(
-                mode="json"
-            ),
-            "result": result.model_dump(mode="json"),
-        }
-    )
-
-
-@router.get("/llm/models")
-async def agent_llm_models(
-    authorization: str | None = Header(default=None),
-    settings: Settings = Depends(get_settings),
-):
-    require_service_token(settings.AGENT_LLM_PROXY_TOKEN, authorization)
-    return await list_active_text_models()
-
-
-@router.post("/llm/chat/completions")
-async def agent_llm_chat_completions(
-    request: Request,
-    authorization: str | None = Header(default=None),
-    settings: Settings = Depends(get_settings),
-):
-    require_service_token(settings.AGENT_LLM_PROXY_TOKEN, authorization)
-    payload: dict[str, Any] = await request.json()
-    return await forward_chat_completion(payload)

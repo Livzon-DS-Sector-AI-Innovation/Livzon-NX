@@ -1,0 +1,162 @@
+"""菌种排产任务 service：从排产归档倒推生成清单、查询、勾选完成。
+
+倒推规则（以种子罐接种日 D 为锚点，按品种参数）：
+    配培养基日 = D − 培养天数 − 1
+    传斜面/上摇床日 = D − 培养天数
+    种子罐接种 = D（锚点参考行）
+"""
+
+import uuid
+from datetime import date, timedelta
+from typing import Any
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.production.schedule_excel_models import ScheduleExcelArchive
+from app.modules.production.seed_culture_schedule_models import SeedCultureScheduleTask
+from app.modules.production.seed_culture_schedule_parser import (
+    LABEL_INOCULATION,
+    PRODUCT_CODES,
+    PRODUCT_TASK_PARAMS,
+    TASK_INOCULATION,
+    TASK_MEDIA,
+    TASK_TRANSFER,
+    SeedScheduleParseError,
+    parse_seed_culture_schedule,
+)
+
+
+class SeedCultureScheduleService:
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def generate_from_archive(self, product_name: str) -> dict[str, Any]:
+        """从该产品最新的排产归档提取接种锚点，倒推生成任务清单。
+
+        全量重建该产品任务；与旧任务 (日期, 类型, 批次号) 相同的行保留
+        已勾选状态（重新生成不清掉完成记录）。
+        """
+        product_code = PRODUCT_CODES.get(product_name)
+        if product_code is None:
+            raise SeedScheduleParseError(f"品种排产暂未接入：{product_name}")
+        params = PRODUCT_TASK_PARAMS[product_name]
+        transfer_label = str(params["transfer_label"])
+        culture_days = int(params["culture_days"])
+
+        result = await self.session.execute(
+            select(ScheduleExcelArchive)
+            .where(ScheduleExcelArchive.product_code == product_code)
+            .order_by(ScheduleExcelArchive.created_at.desc())
+            .limit(1)
+        )
+        archive = result.scalars().first()
+        if archive is None:
+            raise LookupError(f"暂无 {product_name} 的排产归档，请先上传排产 Excel")
+
+        parsed = parse_seed_culture_schedule(archive.rows)
+        # 他汀文件美伐/洛伐转产混合：只取目标品种的月块
+        product_blocks = [
+            b for b in parsed["blocks"] if b["product_name"] == product_name
+        ]
+
+        # 旧任务的勾选状态按 (date, type, batch) 保留
+        existing = await self.session.execute(
+            select(SeedCultureScheduleTask).where(
+                SeedCultureScheduleTask.product_name == product_name
+            )
+        )
+        done_map = {
+            (t.task_date, t.task_type, t.batch_no): t.done
+            for t in existing.scalars().all()
+        }
+        await self.session.execute(
+            delete(SeedCultureScheduleTask).where(
+                SeedCultureScheduleTask.product_name == product_name
+            )
+        )
+
+        rows: list[SeedCultureScheduleTask] = []
+
+        def add_row(
+            task_date: date, task_type: str, label: str, batch_no: str
+        ) -> None:
+            key = (task_date, task_type, batch_no)
+            rows.append(
+                SeedCultureScheduleTask(
+                    product_name=product_name,
+                    task_date=task_date,
+                    task_type=task_type,
+                    label=label,
+                    batch_no=batch_no,
+                    done=done_map.get(key, False),
+                    source_archive_id=archive.id,
+                )
+            )
+
+        anchor_count = 0
+        for block in product_blocks:
+            for anchor in block["anchors"]:
+                anchor_count += 1
+                inoculation_day = anchor["date"]
+                transfer_day = inoculation_day - timedelta(days=culture_days)
+                media_day = transfer_day - timedelta(days=1)
+                for batch in anchor["batches"]:
+                    add_row(media_day, TASK_MEDIA, "配培养基", batch)
+                    add_row(
+                        transfer_day, TASK_TRANSFER, transfer_label, batch
+                    )
+                    add_row(
+                        inoculation_day,
+                        TASK_INOCULATION,
+                        LABEL_INOCULATION,
+                        batch,
+                    )
+
+        # 去重（同日同类型同批次可能跨锚点重复）并排序
+        seen: set[tuple[date, str, str]] = set()
+        unique_rows: list[SeedCultureScheduleTask] = []
+        for row in rows:
+            key = (row.task_date, row.task_type, row.batch_no)
+            if key in seen:
+                continue
+            seen.add(key)
+            unique_rows.append(row)
+        unique_rows.sort(
+            key=lambda r: (r.task_date, r.task_type, r.batch_no)
+        )
+
+        self.session.add_all(unique_rows)
+        await self.session.commit()
+        return {
+            "product_name": product_name,
+            "archive_id": str(archive.id),
+            "created": len(unique_rows),
+            "kept_done": sum(1 for row in unique_rows if row.done),
+            "anchors": anchor_count,
+        }
+
+    async def list_tasks(self, product_name: str) -> list[SeedCultureScheduleTask]:
+        result = await self.session.execute(
+            select(SeedCultureScheduleTask)
+            .where(SeedCultureScheduleTask.product_name == product_name)
+            .order_by(
+                SeedCultureScheduleTask.task_date,
+                SeedCultureScheduleTask.task_type,
+                SeedCultureScheduleTask.batch_no,
+            )
+        )
+        return list(result.scalars().all())
+
+    async def set_done(self, task_id: uuid.UUID, done: bool) -> SeedCultureScheduleTask:
+        task = await self.session.get(SeedCultureScheduleTask, task_id)
+        if task is None:
+            raise LookupError("任务不存在")
+        task.done = done
+        await self.session.commit()
+        await self.session.refresh(task)
+        return task
+
+    @staticmethod
+    def supported_products() -> list[str]:
+        return sorted(PRODUCT_CODES)

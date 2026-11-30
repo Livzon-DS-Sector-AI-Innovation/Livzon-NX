@@ -54,3 +54,37 @@ export async function getPersonMonthly(params: { month: string; product_name?: s
   if (params.product_name) sp.set('product_name', params.product_name)
   return fetchApi<PersonMonthlyRow[]>(`/api/v1/production/seed-cultures/person-monthly?${sp.toString()}`)
 }
+
+// ── 菌种排产（从发酵排产 Excel 的配/传行解析） ──
+
+export interface SeedScheduleTask {
+  id: string
+  product_name: string
+  task_date: string
+  task_type: 'media' | 'transfer' | 'inoculation'
+  label: string
+  batch_no: string
+  done: boolean
+}
+
+export async function getSeedSchedule(productName: string) {
+  const sp = new URLSearchParams({ product_name: productName })
+  return fetchApi<SeedScheduleTask[]>(`/api/v1/production/seed-culture-schedule?${sp.toString()}`)
+}
+
+export async function generateSeedSchedule(productName: string) {
+  const res = await fetchApi<{ created: number; kept_done: number }>(
+    '/api/v1/production/seed-culture-schedule/generate',
+    { method: 'POST', body: JSON.stringify({ product_name: productName }) },
+  )
+  revalidatePath('/production/batches/workshop/101-1')
+  return res
+}
+
+export async function setSeedScheduleTaskDone(id: string, done: boolean) {
+  const res = await fetchApi<SeedScheduleTask>(`/api/v1/production/seed-culture-schedule/${id}`, {
+    method: 'PATCH', body: JSON.stringify({ done }),
+  })
+  revalidatePath('/production/batches/workshop/101-1')
+  return res
+}

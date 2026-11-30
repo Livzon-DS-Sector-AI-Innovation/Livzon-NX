@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.modules.agent.tools import ToolContext, agent_tool
+from app.modules.registration.schemas.knowledge import KnowledgeArticleCreate
 from app.modules.registration.service.authorization import AuthorizationLetterService
 from app.modules.registration.service.certificate import CertificateWorkbookService
 from app.modules.registration.service.declaration_progress import (
@@ -52,6 +53,54 @@ class KnowledgeReadInput(BaseModel):
     article_id: UUID = Field(description="从知识检索结果获取的文章 ID，不猜测")
     offset: int = Field(default=0, ge=0, description="正文字符偏移；截断时继续读取")
     limit: int = Field(default=8000, ge=1, le=12000)
+
+
+class KnowledgeDraftInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    category_id: UUID
+    title: str = Field(min_length=1, max_length=255)
+    content: str = Field(min_length=1, max_length=3000)
+
+
+@agent_tool(
+    name="registration.list_knowledge_categories",
+    summary="查询注册知识库分类",
+    input_model=PageInput,
+    method="GET", path="/registration/knowledge/categories",
+    page_keys=("registration:knowledge",),
+)
+async def list_knowledge_categories(
+    context: ToolContext, data: PageInput,
+) -> dict[str, Any]:
+    categories = await RegistrationKnowledgeService(context.db).list_categories()
+    offset = (data.page - 1) * data.page_size
+    return {
+        "data": [
+            {"id": str(row.id), "name": row.name}
+            for row in categories[offset : offset + data.page_size]
+        ],
+        "meta": {
+            "page": data.page, "page_size": data.page_size, "total": len(categories),
+        },
+    }
+
+
+@agent_tool(
+    name="registration.create_knowledge_draft",
+    summary="创建未发布的注册知识文章草稿",
+    input_model=KnowledgeDraftInput,
+    write=True, runtime_write="transaction", workflow_allowed=False,
+    method="POST", path="/registration/knowledge/articles",
+    page_keys=("registration:knowledge",),
+)
+async def create_knowledge_draft(
+    context: ToolContext, data: KnowledgeDraftInput,
+) -> dict[str, str]:
+    article = await RegistrationKnowledgeService(context.db).create_article(
+        KnowledgeArticleCreate(**data.model_dump()), commit=False,
+    )
+    return {"id": str(article.id)}
 
 
 @agent_tool(

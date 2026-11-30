@@ -10,33 +10,6 @@ x-logging: &default-logging
     max-size: "10m"
     max-file: "3"
 
-x-hermes-environment: &hermes-environment
-  APP_ENV: development
-  HERMES_HOME: /data/hermes
-  HERMES_AGENT_TOKEN: ${HERMES_AGENT_TOKEN}
-  HERMES_INTERNAL_TOKEN: ${HERMES_INTERNAL_TOKEN}
-  HERMES_USER_MEMORY_KEYS: ${HERMES_USER_MEMORY_KEYS}
-  HERMES_USER_MEMORY_REQUIRE_POLICY: ${HERMES_USER_MEMORY_REQUIRE_POLICY:-false}
-  HERMES_FEISHU_CREDENTIAL_KEY: ${HERMES_FEISHU_CREDENTIAL_KEY}
-  LARK_CLI_PATH: /usr/local/bin/lark-cli
-  LARK_CLI_TIMEOUT_SECONDS: ${LARK_CLI_TIMEOUT_SECONDS:-90}
-  HERMES_FEISHU_TMPFS: /run/hermes-feishu
-  HERMES_GATEWAY_LOCK_DIR: /run/hermes-feishu/gateway-locks
-  AGENT_LLM_PROXY_TOKEN: ${AGENT_LLM_PROXY_TOKEN}
-  DAZAH_API_KEY: ${AGENT_LLM_PROXY_TOKEN}
-  DAZAH_API_BASE_URL: http://app:8000/api/v1
-  DAZAH_AGENT_TOOL_TOKEN: ${DAZAH_AGENT_TOOL_TOKEN}
-  DAZAH_LLM_BASE_URL: http://app:8000/api/v1/agent/llm
-  DAZAH_LLM_MODEL: ${DAZAH_LLM_MODEL:-dazah-active-text}
-  HERMES_DAZAH_CHAT_TIMEOUT_SECONDS: ${HERMES_DAZAH_CHAT_TIMEOUT_SECONDS:-180}
-  HERMES_DAZAH_MAX_TOOL_ITERATIONS: ${HERMES_DAZAH_MAX_TOOL_ITERATIONS:-30}
-  WATCHFILES_FORCE_POLLING: ${WATCHFILES_FORCE_POLLING:-true}
-  TAVILY_API_KEY: ${TAVILY_API_KEY:-}
-  XIAOMI_API_KEY: ${XIAOMI_API_KEY:-}
-  DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
-  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-  OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-
 services:
   db:
     image: ${POSTGRES_IMAGE:-postgres:17}
@@ -141,13 +114,11 @@ services:
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       MINIO_ENABLED: "true"
       MINIO_ENDPOINT: minio:9000
-      HERMES_AGENT_V2_URL: http://hermes-lite:8100/v2/agent/runs
-      HERMES_INTERNAL_URL: http://hermes-lite:8100
-      AGENT_TOOL_TOKEN: ${DAZAH_AGENT_TOOL_TOKEN}
       AGENT_INTERNAL_API_BASE_URL: http://app:8000/api/v1
       WATCHFILES_FORCE_POLLING: ${WATCHFILES_FORCE_POLLING:-true}
     volumes:
       - ./dazah-backend/app:/app/app
+      - ./dazah-agent-runtime/src:/dazah-agent-runtime/src:ro
       - ./dazah-frontend/src/app:/app/frontend-pages:ro
       - ./dazah-backend/alembic:/app/alembic
       - ./dazah-backend/alembic.ini:/app/alembic.ini:ro
@@ -198,33 +169,33 @@ services:
         condition: service_healthy
     logging: *default-logging
 
-  hermes-lite:
-    build:
-      context: .
-      dockerfile: Dockerfile.dev
-      target: hermes
-    image: dazah/hermes-lite:dev
+  agent-worker:
+    image: dazah/backend:dev
     restart: unless-stopped
-    init: true
-    environment: *hermes-environment
+    stop_grace_period: 35s
+    command: [".venv/bin/python", "-m", "app.modules.agent.worker"]
+    env_file:
+      - ${DAZAH_ENV_FILE:-.env.local}
+    environment:
+      APP_ENV: development
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://postgres:postgres@db:5432/dazah}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      MINIO_ENABLED: "true"
+      MINIO_ENDPOINT: minio:9000
     volumes:
-      - ./Hermes-Lite:/app
-      - hermes_data:/data/hermes
-    tmpfs:
-      - /run/hermes-feishu:mode=0700,uid=1000,gid=1000,size=32m
-    ports:
-      - "${HERMES_BIND_HOST:-127.0.0.1}:${HERMES_PORT:-8100}:8100"
+      - ./dazah-backend/app:/app/app:ro
+      - ./dazah-agent-runtime/src:/dazah-agent-runtime/src:ro
     networks:
       - backend
     depends_on:
       app:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3).read()"]
+      test: ["CMD", ".venv/bin/python", "-m", "app.modules.agent.worker", "--check-ready"]
       interval: 30s
-      timeout: 5s
-      start_period: 20s
+      timeout: 10s
       retries: 3
+      start_period: 30s
     logging: *default-logging
 
   frontend-cache-init:
@@ -298,8 +269,6 @@ volumes:
     name: dazah_dev_backend_uploads
   backend_storage:
     name: dazah_dev_backend_storage
-  hermes_data:
-    name: ${HERMES_DATA_VOLUME:-hermes-lite_hermes_data}
   frontend_node_modules:
     name: ${FRONTEND_NODE_MODULES_VOLUME:-dazah-frontend_frontend_node_modules}
   frontend_next_cache:

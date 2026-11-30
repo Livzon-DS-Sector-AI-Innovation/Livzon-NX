@@ -15,6 +15,7 @@ from app.main import app
 from app.modules.agent import api
 from app.modules.agent.models import AgentToolCall
 from app.modules.agent.repository import AgentRepository
+from app.modules.agent.runtime_store import runtime_limits
 from app.platform.identity.deps import get_current_user
 
 SimpleNamespace: Any = _SimpleNamespace
@@ -55,12 +56,26 @@ async def test_runtime_overview_reports_empty_healthy_baseline(
 ) -> None:
     response = await api.get_control_plane_runtime_overview(
         db=db_session,
-        current_user=SimpleNamespace(id=uuid4(), role="admin"),
+        current_user=SimpleNamespace(
+            id=uuid4(), role="admin", tenant_key="overview-test",
+        ),
     )
     payload = json.loads(response.body)["data"]
 
     assert payload == {
         "pending_confirmations": 0,
+        "queued_runs": 0,
+        "running_runs": 0,
+        "web_run_usage": {
+            "open_runs": 0,
+            "queued": 0,
+            "running": 0,
+            "recovery_due": 0,
+            "waiting_for_user": 0,
+            "waiting_approval": 0,
+            "failed_last_day": 0,
+        },
+        "web_run_limits": runtime_limits().model_dump(),
         "failed_deliveries": 0,
         "latest_error_trace_id": None,
         "latest_error_at": None,
@@ -86,7 +101,7 @@ async def test_runtime_overview_clears_failure_after_same_tool_recovers(
     )
     await db_session.flush()
 
-    admin: Any = SimpleNamespace(id=uuid4(), role="admin")
+    admin: Any = SimpleNamespace(id=uuid4(), role="admin", tenant_key="overview-test")
 
     async def override_db() -> Any:
         yield db_session

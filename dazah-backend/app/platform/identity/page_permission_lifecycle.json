@@ -94,7 +94,7 @@
       "actions": {}
     },
     "energy:analysis": {
-      "status": "active",
+      "status": "retired",
       "module_code": "energy",
       "route_path": "/energy/analysis",
       "actions": {}
@@ -106,7 +106,7 @@
       "actions": {}
     },
     "energy:data-quality": {
-      "status": "active",
+      "status": "retired",
       "module_code": "energy",
       "route_path": "/energy/data-quality",
       "actions": {}

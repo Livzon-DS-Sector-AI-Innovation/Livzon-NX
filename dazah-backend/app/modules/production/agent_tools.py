@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.exceptions import NotFoundException
 from app.modules.agent.tools import ToolContext, agent_tool
@@ -14,8 +14,11 @@ from app.modules.production.label_verification_service import LabelVerificationS
 from app.modules.production.nce_schemas import NCEResponse
 from app.modules.production.nce_service import NCEService
 from app.modules.production.pressure_service import PressureService
+from app.modules.production.schedule_draft_models import DRAFT_PRODUCT
+from app.modules.production.schedule_draft_service import list_draft_records
 from app.modules.production.schemas import (
     BatchResponse,
+    ProductionPlanCreate,
     ProductionPlanResponse,
     SalesPlanDetailResponse,
 )
@@ -36,6 +39,55 @@ _BATCH_PAGES = tuple(
 class PageInput(BaseModel):
     page: int = Field(default=1, ge=1)
     page_size: int = Field(default=20, ge=1, le=100)
+
+
+class ProductionPlanDraftInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    workshop: str = Field(min_length=1, max_length=64)
+    product_name: str = Field(min_length=1, max_length=128)
+    plan_date: date
+    remarks: str | None = Field(default=None, max_length=500)
+
+
+@agent_tool(
+    name="production.list_scheduling_drafts",
+    summary="查询自动排产草稿存档信息",
+    input_model=PageInput,
+    method="GET", path="/production/schedule-drafts/records",
+    page_keys=("production:plan:auto-scheduling",),
+)
+async def list_scheduling_drafts(
+    context: ToolContext, data: PageInput,
+) -> dict[str, Any]:
+    rows, total = await list_draft_records(
+        context.db, product_code=DRAFT_PRODUCT,
+        page=data.page, page_size=data.page_size,
+    )
+    return {
+        "data": [
+            {"id": str(row.id), "updated_at": row.updated_at.isoformat()}
+            for row, _ in rows
+        ],
+        "meta": {"page": data.page, "page_size": data.page_size, "total": total},
+    }
+
+
+@agent_tool(
+    name="production.create_plan",
+    summary="登记生产计划基础信息",
+    input_model=ProductionPlanDraftInput,
+    write=True, runtime_write="transaction", workflow_allowed=False,
+    method="POST", path="/production/plans",
+    page_keys=("production:plan:scheduling",),
+)
+async def create_plan(
+    context: ToolContext, data: ProductionPlanDraftInput,
+) -> dict[str, str]:
+    plan = await ProductionService(context.db).create_plan(
+        ProductionPlanCreate(**data.model_dump())
+    )
+    return {"id": str(plan.id)}
 
 
 class BatchListInput(PageInput):

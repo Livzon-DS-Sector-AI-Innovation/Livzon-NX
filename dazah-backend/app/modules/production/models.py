@@ -930,6 +930,9 @@ from app.modules.production.schedule_excel_models import (  # noqa: F401, E402
     ScheduleExcelArchive,
 )
 from app.modules.production.seed_culture_models import SeedCulture  # noqa: F401, E402
+from app.modules.production.seed_culture_schedule_models import (  # noqa: F401, E402
+    SeedCultureScheduleTask,
+)
 from app.modules.production.shift_handover_models import (  # noqa: F401, E402
     ShiftHandover,  # noqa: F401, E402
 )

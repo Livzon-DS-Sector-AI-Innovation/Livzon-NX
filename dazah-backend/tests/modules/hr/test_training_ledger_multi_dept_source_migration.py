@@ -80,6 +80,45 @@ async def test_create_record_multi_dept_keeps_teaching_dept():
     # 授课部门在所有副本中一致，且 = 真实授课部门
     assert {r.teaching_dept for r in created} == {"生产管理部"}
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("authorized_departments", "expected_departments"),
+    [
+        ({"生产管理部", "QA"}, {"生产管理部", "QA"}),
+        ({"生产管理部"}, set()),
+        ({"QA"}, set()),
+    ],
+)
+async def test_sign_in_ledger_create_checks_departments_before_writing(
+    monkeypatch, authorized_departments, expected_departments
+):
+    from types import SimpleNamespace
+
+    from app.core.exceptions import ForbiddenException
+    from app.platform.identity import data_scope
+
+    service, created = _make_service(_make_session())
+    resolver = AsyncMock(
+        return_value=data_scope.DepartmentScope(department_names=authorized_departments)
+    )
+    monkeypatch.setattr(data_scope, "resolve_user_department_scope", resolver)
+    page = data_scope.current_page_key.set("hr:training:sign-in-sheet")
+    actor = data_scope.current_page_actor.set(
+        SimpleNamespace(id=uuid.uuid4(), role="user")
+    )
+    try:
+        if expected_departments:
+            await service.create_record(_ledger_data())
+        else:
+            with pytest.raises(ForbiddenException) as error:
+                await service.create_record(_ledger_data())
+            assert error.value.status_code == 403
+        assert {record.ledger_department for record in created} == expected_departments
+        resolver.assert_awaited_once()
+    finally:
+        data_scope.current_page_actor.reset(actor)
+        data_scope.current_page_key.reset(page)
+
 
 @pytest.mark.asyncio
 async def test_create_record_multi_dept_marks_pending():

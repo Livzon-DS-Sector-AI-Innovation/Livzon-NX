@@ -17,6 +17,7 @@ EnergyCategory = Literal[
     "air",
     "electricity",
 ]
+EntryDataset = Literal["饮用水码", "冰水码", "蒸汽码", "循环水码", "空气码", "电量"]
 ReportScope = Literal["source", "detail", "plant", "check"]
 Amount = Annotated[Decimal, Field(max_digits=28, decimal_places=8, allow_inf_nan=False)]
 PositiveAmount = Annotated[Amount, Field(ge=0)]
@@ -452,6 +453,49 @@ class NotificationResponse(LedgerSchema):
     message_id: str | None
     error: str | None
     next_attempt_at: datetime | None
+    dataset: str | None = None
+    reading_date: date | None = None
+    recipient_name: str | None = None
+    is_entry_card: bool = False
+
+
+class EntryCardSchedule(LedgerSchema):
+    dataset: EntryDataset
+    recipient_id: UUID | None = None
+    send_time: Clock | None = None
+    previous_day: bool = False
+
+    @model_validator(mode="after")
+    def require_recipient_for_schedule(self) -> "EntryCardSchedule":
+        if self.send_time and self.recipient_id is None:
+            raise ValueError("设置发送时间前请选择收件人")
+        return self
+
+
+class EntryCardSettingsWrite(LedgerSchema):
+    schedules: list[EntryCardSchedule] = Field(max_length=6)
+    version: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def unique_datasets(self) -> "EntryCardSettingsWrite":
+        if len({item.dataset for item in self.schedules}) != len(self.schedules):
+            raise ValueError("同一原始表只能配置一条发送计划")
+        return self
+
+
+class EntryCardPerson(LedgerSchema):
+    id: UUID
+    name: str
+    department: str
+
+
+class EntryCardSettings(EntryCardSettingsWrite):
+    people: list[EntryCardPerson]
+
+
+class EntryCardSend(LedgerSchema):
+    dataset: EntryDataset
+    reading_date: date
 
 
 class ImportMapping(LedgerSchema):

@@ -2,6 +2,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
+from pydantic import JsonValue
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -540,6 +541,43 @@ class AgentRepository:
             .order_by(AgentMessage.created_at.asc(), AgentMessage.id.asc())
         )
         return list(result.scalars().all())
+
+    async def list_runtime_history(
+        self,
+        db: AsyncSession,
+        *,
+        session_id: uuid.UUID,
+        user_id: uuid.UUID,
+        grant_version: int,
+        exclude_id: uuid.UUID,
+        limit: int,
+        entry_chars: int,
+    ) -> list[tuple[uuid.UUID, str, str, JsonValue]]:
+        rows = (await db.execute(
+            select(
+                AgentMessage.id, AgentMessage.role,
+                func.left(AgentMessage.content, entry_chars),
+                AgentMessage.message_metadata["query_sources"],
+            )
+            .join(AgentSession, AgentMessage.session_id == AgentSession.id)
+            .where(
+                AgentSession.id == session_id,
+                AgentSession.user_id == user_id,
+                AgentSession.is_deleted.is_(False),
+                AgentMessage.id != exclude_id,
+                AgentMessage.is_deleted.is_(False),
+                AgentMessage.role.in_(("user", "assistant")),
+                AgentMessage.message_metadata.contains(
+                    {"grant_version": grant_version}
+                ),
+            )
+            .order_by(AgentMessage.created_at.desc(), AgentMessage.id.desc())
+            .limit(limit)
+        )).tuples().all()
+        return [
+            (message_id, role, content, sources)
+            for message_id, role, content, sources in reversed(rows)
+        ]
 
     async def list_session_confirmations(
         self,

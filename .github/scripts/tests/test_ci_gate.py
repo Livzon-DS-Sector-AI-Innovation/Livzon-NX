@@ -23,7 +23,6 @@ def results(value: str = "success") -> dict[str, str]:
             {
                 "frontend_changed": True,
                 "backend_changed": True,
-                "hermes_changed": True,
             }
         )
     }
@@ -100,7 +99,7 @@ class GateTests(unittest.TestCase):
         build = next(s for s in producer["steps"] if s.get("id") == "build")
         self.assertEqual(build["with"]["file"], "docker/Dockerfile.ci-tools")
         self.assertFalse(build["with"].get("push", False))
-        for job in ("backend-migrations", "backend-integration", "hermes-contract"):
+        for job in ("backend-migrations", "backend-integration"):
             with self.subTest(job=job):
                 self.assertEqual(jobs[job]["needs"], ["change-scope", "ci-tools"])
                 steps = {s["name"]: s for s in jobs[job]["steps"]}
@@ -150,8 +149,6 @@ class GateTests(unittest.TestCase):
             "backend-migrations",
             "backend-integration",
             "backend-coverage",
-            "hermes-quality",
-            "hermes-contract",
         ):
             steps = jobs[name]["steps"]
             setup = next(s for s in steps if s.get("id") == "uv")
@@ -172,24 +169,6 @@ class GateTests(unittest.TestCase):
                 )
                 export = next(s for s in steps if s.get("id") == "phases")
                 self.assertEqual(export["if"], "${{ always() }}")
-        contract_steps = jobs["hermes-contract"]["steps"]
-        install_hermes = next(
-            step
-            for step in contract_steps
-            if step["name"] == "Install Hermes contract dependencies"
-        )
-        self.assertEqual(
-            install_hermes["run"], "python3 .github/scripts/ci_support.py install hermes"
-        )
-        contract = str(contract_steps)
-        for filename in (
-            "test_agent_v2_contracts.py",
-            "test_tool_registry_executor.py",
-            "test_user_tool_api.py",
-            "test_dazah_feishu_tool_payload.py",
-            "test_dazah_backend_contract.py",
-        ):
-            self.assertIn(filename, contract)
         self.assertIn(
             'chromium.launch({channel:"chromium"})', str(jobs["frontend-e2e"])
         )
@@ -553,11 +532,10 @@ class GateTests(unittest.TestCase):
         checks = ci_gate.evaluate({"docs_only": True}, job_results)
         self.assertFalse(next(c for c in checks if c.job == "source-security").ok)
 
-    def test_contract_runs_for_backend_or_hermes(self) -> None:
-        for scope in ("backend_changed", "hermes_changed", "shared_changed"):
+    def test_ci_tools_runs_for_backend_or_shared(self) -> None:
+        for scope in ("backend_changed", "shared_changed"):
             with self.subTest(scope=scope):
                 expected = ci_gate.expected_jobs({scope: True})
-                self.assertTrue(expected["hermes-contract"])
                 self.assertTrue(expected["ci-tools"])
                 for result in ("failure", "skipped", "cancelled", "", "success"):
                     check = next(

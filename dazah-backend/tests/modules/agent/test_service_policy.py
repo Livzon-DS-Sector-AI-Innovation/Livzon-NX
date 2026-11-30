@@ -398,90 +398,8 @@ def test_direct_vision_route_is_limited_to_analysis_only_images() -> None:
     assert AgentService._should_direct_vision_analyze("请分析附件", document) is False
 
 
-@pytest.mark.anyio
-async def test_stream_chat_sends_analysis_images_directly_to_vision_client(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    repo: Any = FakeAgentRepository()
-    service = AgentService(settings=SimpleNamespace(), repo=repo)
-    user: Any = SimpleNamespace(id=uuid.uuid4(), name="测试用户", grant_version=0)
-    request, prepared = _direct_image_request()
-
-    async def prepare(_request: Any) -> Any:
-        return prepared, [{"filename": "现场.png", "kind": "image"}], []
-
-    calls: list[dict[str, Any]] = []
-
-    async def chat_vision(prompt: str, image_urls: list[str], **kwargs: Any) -> str:
-        calls.append({"prompt": prompt, "image_urls": image_urls, **kwargs})
-        return "图片分析结果"
-
-    async def forbidden_hermes(**_kwargs: Any) -> Any:
-        raise AssertionError("direct image analysis must not reach Hermes")
-        yield  # pragma: no cover
-
-    monkeypatch.setattr(service, "_prepare_attachments", prepare)
-    monkeypatch.setattr("app.modules.agent.service.llm_client.chat_vision", chat_vision)
-    monkeypatch.setattr(service, "_call_hermes_stream", forbidden_hermes)
-
-    frames = [
-        frame
-        async for frame in service.stream_chat(
-            FakeDb(), request=request, current_user=user
-        )
-    ]
-    events = parse_sse_events(frames)
-
-    assert [event for event, _ in events] == [
-        "accepted",
-        "thinking",
-        "text_delta",
-        "finished",
-    ]
-    assert events[2][1]["data"]["text"] == "图片分析结果"
-    assert events[3][1]["data"]["message"]["content"] == "图片分析结果"
-    assert calls[0]["image_urls"] == [
-        f"data:image/png;base64,{prepared[0]['data_base64']}"
-    ]
-    assert calls[0]["max_tokens"] == 4096
-    assert repo.messages[-1].message_metadata["source"] == "direct_vision"
 
 
-@pytest.mark.anyio
-async def test_stream_chat_maps_direct_vision_timeout_to_stable_error(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    repo: Any = FakeAgentRepository()
-    service = AgentService(settings=SimpleNamespace(), repo=repo)
-    user: Any = SimpleNamespace(id=uuid.uuid4(), name="测试用户", grant_version=0)
-    request, prepared = _direct_image_request()
-
-    async def prepare(_request: Any) -> Any:
-        return prepared, [{"filename": "现场.png", "kind": "image"}], []
-
-    async def timeout(**_kwargs: Any) -> str:
-        raise HTTPException(
-            status.HTTP_504_GATEWAY_TIMEOUT,
-            "视觉模型响应超时，请稍后重试或适当增加模型超时时间。",
-        )
-
-    monkeypatch.setattr(service, "_prepare_attachments", prepare)
-    monkeypatch.setattr(service, "_call_direct_vision", timeout)
-
-    frames = [
-        frame
-        async for frame in service.stream_chat(
-            FakeDb(), request=request, current_user=user
-        )
-    ]
-    events = parse_sse_events(frames)
-
-    assert [event for event, _ in events] == ["accepted", "thinking", "error"]
-    assert events[-1][1]["data"] == {
-        "code": "agent.vision_timeout",
-        "message": "视觉模型响应超时，请稍后重试或适当增加模型超时时间。",
-    }
-    assert [message.role for message in repo.messages] == ["user"]
 
 
 @pytest.mark.anyio
@@ -662,6 +580,14 @@ def test_human_decision_policy_allows_read_only_approval_queries() -> None:
     )
 
 
+def test_past_rejection_is_not_a_request_to_make_an_approval_decision() -> None:
+    check = AgentService._is_human_decision_required_message
+    assert not check("请核对驳回原因，把这张已驳回的单第1项改成3包，确认后保存")
+    assert not check("把这张驳回单的数量改成3包，确认后保存")
+    assert check("这张单被驳回过，帮我批准这条采购申请")
+    assert check("请直接驳回这张办公用品采购申请")
+
+
 def test_human_decision_policy_allows_confirmed_feishu_message_send() -> None:
     assert not AgentService._is_human_decision_required_message(
         "请通过飞书向但昊发送交互卡片，等待我点击确认执行后再发送"
@@ -674,181 +600,18 @@ def test_human_decision_policy_allows_confirmed_feishu_message_send() -> None:
     )
 
 
-def test_assistant_metadata_exposes_structured_query_evidence() -> None:
-    metadata = AgentService._assistant_metadata(
-        {
-            "tool_trace": [
-                {
-                    "operation": "quality.list_deviations",
-                    "params": {"status": "open", "page_size": 5},
-                    "ok": True,
-                }
-            ]
-        },
-        {"scope": ["quality"]},
-    )
-
-    evidence = metadata["evidence"]
-    assert evidence["sources"] == [
-        {
-            "operation": "quality.list_deviations",
-            "module": "quality",
-            "params": {"status": "open", "page_size": 5},
-            "ok": True,
-        }
-    ]
-    assert evidence["scope"] == ["quality"]
-    assert evidence["truncated"] is True
 
 
-@pytest.mark.anyio
-async def test_chat_returns_policy_refusal_for_delegated_approval() -> None:
-    repo: Any = FakeAgentRepository()
-    service = PolicyOnlyAgentService(settings=SimpleNamespace(), repo=repo)
-    user: Any = SimpleNamespace(id=uuid.uuid4(), name="测试用户", grant_version=0)
-    db: Any = cast(Any, FakeDb)()
-
-    response = await service.chat(
-        db,
-        request=AgentChatRequest(message="帮我审批通过这条采购申请"),
-        current_user=user,
-    )
-
-    assert response.message.content == HUMAN_DECISION_REQUIRED_MESSAGE
-    assert response.message.metadata["policy"] == "human_decision_required"
-    assert response.pending_confirmations == []
-    assert db.committed is True
 
 
-@pytest.mark.anyio
-async def test_stream_chat_emits_agent_backend_v2_events() -> None:
-    repo: Any = FakeAgentRepository()
-    service = StreamingAgentService(settings=SimpleNamespace(), repo=repo)
-    user: Any = SimpleNamespace(id=uuid.uuid4(), name="测试用户", grant_version=0)
-    db: Any = cast(Any, FakeDb)()
-
-    stream = service.stream_chat(
-        db,
-        request=AgentChatRequest(message="查一下库存"),
-        current_user=user,
-    )
-    first_frame = await anext(stream)
-
-    assert db.committed is True
-
-    frames = [first_frame, *[frame async for frame in stream]]
-    events = parse_sse_events(frames)
-
-    assert [event for event, _ in events] == [
-        "accepted",
-        "text_delta",
-        "ping",
-        "text_delta",
-        "finished",
-    ]
-    assert events[0][1]["sequence"] == 1
-    assert events[0][1]["data"]["session_id"] == str(repo.session.id)
-    assert events[1][1]["data"]["text"] == "你好，"
-    assert events[3][1]["data"]["text"] == "我正在查询。"
-    assert events[-1][1]["data"]["message"]["content"] == "你好，我正在查询。"
-    assert events[-1][1]["data"]["tool_trace"] == [{"tool": "search"}]
-    assert db.committed is True
 
 
-@pytest.mark.anyio
-async def test_stream_chat_persists_partial_response_when_client_stops() -> None:
-    repo: Any = FakeAgentRepository()
-    service = StreamingAgentService(settings=SimpleNamespace(), repo=repo)
-    user: Any = SimpleNamespace(id=uuid.uuid4(), name="测试用户", grant_version=0)
-    db: Any = cast(Any, FakeDb)()
-
-    stream = service.stream_chat(
-        db,
-        request=AgentChatRequest(message="生成长回复"),
-        current_user=user,
-    )
-    await anext(stream)  # accepted
-    await anext(stream)  # first text delta
-    await stream.aclose()  # type: ignore[attr-defined]
-
-    assert [message.role for message in repo.messages] == ["user", "assistant"]
-    assert repo.messages[-1].content == "你好，"
-    assert repo.messages[-1].message_metadata["generation_status"] == "stopped"
-    assert db.committed is True
 
 
-@pytest.mark.anyio
-async def test_stream_chat_error_does_not_store_assistant_message() -> None:
-    repo: Any = FakeAgentRepository()
-    service = ErrorStreamingAgentService(settings=SimpleNamespace(), repo=repo)
-    user: Any = SimpleNamespace(id=uuid.uuid4(), name="测试用户", grant_version=0)
-    db: Any = cast(Any, FakeDb)()
-
-    frames = [
-        frame
-        async for frame in service.stream_chat(
-            db,
-            request=AgentChatRequest(message="查一下库存"),
-            current_user=user,
-        )
-    ]
-    events = parse_sse_events(frames)
-
-    assert [event for event, _ in events] == [
-        "accepted",
-        "text_delta",
-        "error",
-    ]
-    assert events[-1][1]["data"]["message"] == "上游中断"
-    assert [message.role for message in repo.messages] == ["user"]
-    assert db.committed is True
 
 
-@pytest.mark.anyio
-async def test_stream_chat_pipeline_exception_emits_stable_error_event() -> None:
-    repo: Any = FakeAgentRepository()
-    service = CrashingStreamingAgentService(settings=SimpleNamespace(), repo=repo)
-    user: Any = SimpleNamespace(id=uuid.uuid4(), name="测试用户", grant_version=0)
-
-    frames = [
-        frame
-        async for frame in service.stream_chat(
-            cast(Any, FakeDb)(),
-            request=AgentChatRequest(message="分析附件"),
-            current_user=user,
-        )
-    ]
-    events = parse_sse_events(frames)
-
-    assert [event for event, _ in events] == ["error"]
-    assert events[0][1]["data"]["code"] == "agent.internal_error"
-    assert "contract mismatch" not in events[0][1]["data"]["message"]
-    assert [message.role for message in repo.messages] == ["user"]
 
 
-@pytest.mark.anyio
-async def test_stream_chat_policy_refusal_returns_v2_finished_without_hermes() -> None:
-    repo: Any = FakeAgentRepository()
-    service = PolicyOnlyAgentService(settings=SimpleNamespace(), repo=repo)
-    user: Any = SimpleNamespace(id=uuid.uuid4(), name="测试用户", grant_version=0)
-    db: Any = cast(Any, FakeDb)()
-
-    frames = [
-        frame
-        async for frame in service.stream_chat(
-            db,
-            request=AgentChatRequest(message="帮我审批通过这条采购申请"),
-            current_user=user,
-        )
-    ]
-    events = parse_sse_events(frames)
-
-    assert [event for event, _ in events] == ["accepted", "finished"]
-    assert events[-1][1]["data"]["message"]["content"] == (
-        HUMAN_DECISION_REQUIRED_MESSAGE
-    )
-    assert events[-1][1]["data"]["pending_confirmations"] == []
-    assert db.committed is True
 
 
 @pytest.mark.anyio
@@ -877,201 +640,14 @@ async def test_high_risk_tool_execution_returns_policy_refusal() -> None:
     assert repo.tool_calls[0].status == "rejected_by_policy"
 
 
-@pytest.mark.anyio
-async def test_resolve_pending_confirmation_from_assistant_text_id() -> None:
-    repo: Any = FakeAgentRepository()
-    repo.session.user_id = uuid.uuid4()
-    service = AgentService(
-        settings=SimpleNamespace(),
-        repo=repo,
-        access_scope_service=AllowAllAccessScopeService(),
-    )
-    confirmation = await repo.create_confirmation(
-        cast(Any, FakeDb)(),
-        session_id=repo.session.id,
-        user_id=repo.session.user_id,
-        operation="identity.deliver_feishu_message",
-        summary="向但昊发送飞书卡片消息",
-        risk_level="medium",
-        request_payload={"user_ids": [str(uuid.uuid4())]},
-        expires_at=datetime.now(UTC) + timedelta(minutes=5),
-    )
-
-    pending = await service._resolve_pending_confirmations(
-        cast(Any, FakeDb)(),
-        {
-            "message": (
-                "已生成确认项，需要你确认后执行。\n"
-                f"发送确认编号：{confirmation.id} 状态：待确认"
-            ),
-            "pending_confirmations": [],
-            "tool_trace": [],
-        },
-        session_id=repo.session.id,
-    )
-
-    assert pending == [confirmation]
 
 
-@pytest.mark.anyio
-async def test_resolve_multiple_pending_confirmations_from_same_result() -> None:
-    repo: Any = FakeAgentRepository()
-    repo.session.user_id = uuid.uuid4()
-    service = AgentService(settings=SimpleNamespace(), repo=repo)
-    first_confirmation = await repo.create_confirmation(
-        cast(Any, FakeDb)(),
-        session_id=repo.session.id,
-        user_id=repo.session.user_id,
-        operation="identity.deliver_feishu_message",
-        summary="向张三发送飞书文本消息",
-        risk_level="medium",
-        request_payload={"user_ids": [str(uuid.uuid4())]},
-        expires_at=datetime.now(UTC) + timedelta(minutes=5),
-    )
-    second_confirmation = await repo.create_confirmation(
-        cast(Any, FakeDb)(),
-        session_id=repo.session.id,
-        user_id=repo.session.user_id,
-        operation="identity.deliver_feishu_message",
-        summary="向李四发送飞书卡片消息",
-        risk_level="medium",
-        request_payload={"user_ids": [str(uuid.uuid4())]},
-        expires_at=datetime.now(UTC) + timedelta(minutes=5),
-    )
-
-    pending = await service._resolve_pending_confirmations(
-        cast(Any, FakeDb)(),
-        {
-            "message": (
-                "已生成两个确认项。\n"
-                f"第一个确认编号：{first_confirmation.id}\n"
-                f"第二个确认编号：{second_confirmation.id}"
-            ),
-            "pending_confirmations": [
-                {"id": str(first_confirmation.id)},
-                {"id": str(second_confirmation.id)},
-            ],
-            "tool_trace": [],
-        },
-        session_id=repo.session.id,
-    )
-
-    assert pending == [first_confirmation, second_confirmation]
 
 
-@pytest.mark.anyio
-async def test_resolve_pending_confirmations_includes_session_pending() -> None:
-    repo: Any = FakeAgentRepository()
-    repo.session.user_id = uuid.uuid4()
-    service = AgentService(settings=SimpleNamespace(), repo=repo)
-    first_confirmation = await repo.create_confirmation(
-        cast(Any, FakeDb)(),
-        session_id=repo.session.id,
-        user_id=repo.session.user_id,
-        operation="identity.deliver_feishu_message",
-        summary="向张三发送飞书文本消息",
-        risk_level="medium",
-        request_payload={"user_ids": [str(uuid.uuid4())]},
-        expires_at=datetime.now(UTC) + timedelta(minutes=5),
-    )
-    second_confirmation = await repo.create_confirmation(
-        cast(Any, FakeDb)(),
-        session_id=repo.session.id,
-        user_id=repo.session.user_id,
-        operation="identity.deliver_feishu_message",
-        summary="向李四发送飞书卡片消息",
-        risk_level="medium",
-        request_payload={"user_ids": [str(uuid.uuid4())]},
-        expires_at=datetime.now(UTC) + timedelta(minutes=5),
-    )
-
-    pending = await service._resolve_pending_confirmations(
-        cast(Any, FakeDb)(),
-        {
-            "message": f"已生成最新确认项：{second_confirmation.id}",
-            "pending_confirmations": [{"id": str(second_confirmation.id)}],
-            "tool_trace": [],
-        },
-        session_id=repo.session.id,
-    )
-
-    assert pending == [first_confirmation, second_confirmation]
 
 
-@pytest.mark.anyio
-async def test_feishu_native_confirmation_is_mirrored_without_cli_payload() -> None:
-    repo: Any = FakeAgentRepository()
-    service = AgentService(settings=SimpleNamespace(), repo=repo)
-    user_id = uuid.uuid4()
-    confirmation_id = uuid.uuid4()
-
-    pending = await service._resolve_pending_confirmations(
-        cast(Any, FakeDb)(),
-        {
-            "pending_confirmations": [
-                {
-                    "id": str(confirmation_id),
-                    "operation": "sheets +cells-set",
-                    "summary": "修改飞书资源",
-                    "risk_level": "medium",
-                    "status": "pending",
-                    "expires_at": (
-                        datetime.now(UTC) + timedelta(minutes=5)
-                    ).isoformat(),
-                    "resource_domain": "feishu_native",
-                    "resource": "飞书资源 …ample",
-                    "impact_count": 2,
-                    "reason": "修改既有值",
-                    "preview": "不得复制到平台的正文",
-                }
-            ]
-        },
-        session_id=repo.session.id,
-        user_id=user_id,
-    )
-
-    assert [item.id for item in pending] == [confirmation_id]
-    mirrored = pending[0].request_payload
-    assert mirrored["resource_domain"] == "feishu_native"
-    assert mirrored["remote_confirmation_id"] == str(confirmation_id)
-    assert mirrored["impact_count"] == 2
-    assert "preview" not in mirrored
 
 
-@pytest.mark.anyio
-async def test_execute_feishu_native_confirmation_uses_remote_result(
-    monkeypatch: Any,
-) -> None:
-    repo: Any = FakeAgentRepository()
-    service = AgentService(settings=SimpleNamespace(), repo=repo)
-    user: Any = SimpleNamespace(id=uuid.uuid4())
-    confirmation = await repo.create_confirmation(
-        cast(Any, FakeDb)(),
-        session_id=None,
-        user_id=user.id,
-        operation="base +record-delete",
-        summary="删除飞书记录",
-        risk_level="high",
-        request_payload={
-            "resource_domain": "feishu_native",
-            "remote_confirmation_id": str(uuid.uuid4()),
-        },
-        expires_at=datetime.now(UTC) + timedelta(minutes=5),
-    )
-
-    async def resolve_remote(*args: Any, **kwargs: Any) -> Any:
-        return {"ok": False, "status": "verification_failed"}
-
-    monkeypatch.setattr(service, "_resolve_feishu_native_confirmation", resolve_remote)
-    resolved, result = await service.execute_confirmation(
-        cast(Any, FakeDb)(),
-        confirmation_id=confirmation.id,
-        current_user=user,
-    )
-
-    assert resolved.status == "failed"
-    assert result is not None and result.ok is False
-    assert result.data["status"] == "verification_failed"
 
 
 def test_contract_generation_sample_request_is_normalized() -> None:

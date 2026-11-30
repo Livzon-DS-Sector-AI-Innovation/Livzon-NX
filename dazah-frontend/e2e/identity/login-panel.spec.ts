@@ -22,6 +22,25 @@ for (const width of [1280, 820, 375]) {
   })
 }
 
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`${colorScheme} 外观下登录后端不可用时保留目标页面并允许重试`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme })
+    await page.goto('/login?next=%2Fquality%3Ftab%3Dtodo')
+    const login = page.getByRole('button', { name: '使用飞书企业账号登录' })
+    await login.click()
+    await expect(page.getByRole('alert')).toContainText('飞书登录服务暂时不可用，请稍后重试。')
+    expect(new URL(page.url()).searchParams.get('next')).toBe('/quality?tab=todo')
+    await expect(login).toBeEnabled()
+  })
+}
+
+test('旧飞书登录地址在后端不可用时也返回登录页', async ({ page }) => {
+  await page.goto('/api/v1/identity/auth/login?next=%2Flogin%2Fcomplete%3Fnext%3D%252Fproduction')
+  await expect(page).toHaveURL(/\/login\?/)
+  await expect(page.getByRole('alert')).toContainText('飞书登录服务暂时不可用，请稍后重试。')
+  expect(new URL(page.url()).searchParams.get('next')).toBe('/production')
+})
+
 test('认证入口未完成跳转时恢复操作', async ({ page, context }) => {
   await context.addCookies([{ name: 'auth_token', value: 'invalid-session', url: 'http://127.0.0.1:3200' }])
   // A no-content response retains the current page instead of completing navigation.

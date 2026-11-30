@@ -22,7 +22,7 @@ SPEC.loader.exec_module(support)
 
 class SupportTests(unittest.TestCase):
     def test_install_is_frozen_bounded_and_does_not_repeat_failed_commands(self):
-        for project in ("backend", "hermes"):
+        for project in ("backend",):
             with (
                 self.subTest(project=project),
                 tempfile.TemporaryDirectory() as directory,

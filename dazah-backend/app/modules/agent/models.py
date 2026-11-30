@@ -6,11 +6,13 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     DateTime,
+    ForeignKey,
     Index,
     Integer,
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -194,6 +196,27 @@ class AgentToolCatalog(BaseModel):
     timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False)
     idempotent: Mapped[bool] = mapped_column(Boolean, nullable=False)
     metadata_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class AgentWritePilotGrant(BaseModel):
+    __tablename__ = "agent_write_pilot_grants"
+    __table_args__ = (
+        Index(
+            "uq_agent_write_pilot_active",
+            "tenant_id", "user_id", "operation", "department_id",
+            unique=True, postgresql_where=text("NOT is_deleted"),
+        ),
+        {"schema": "core"},
+    )
+
+    tenant_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("identity.users.id"), nullable=False,
+    )
+    operation: Mapped[str] = mapped_column(String(120), nullable=False)
+    department_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("identity.departments.id"), nullable=False,
+    )
 
 
 class AgentConfirmation(BaseModel):

@@ -1,4 +1,6 @@
-"""Shared manual-input boundaries for native energy entry and imports."""
+"""Shared worksheet roles and manual-input boundaries for the energy ledger."""
+
+import re
 
 from pydantic import JsonValue
 
@@ -10,6 +12,32 @@ SOURCE_CATEGORIES = {
     "空气码": "air",
     "电量": "electricity",
 }
+
+DAILY_USAGE_SHEET = "日用量"
+LEGACY_DAILY_USAGE_SHEET = "日总量"
+USAGE_SHEETS = ("饮用水量", "蒸汽量", "冰水量", "空气量", "循环水量")
+WORKSHOP_SHEETS = (
+    "101车间",
+    "102-1车间",
+    "103-1车间",
+    "103-2车间",
+    "201-1车间",
+    "201-2车间",
+    "203-1车间",
+    "203-2车间",
+    "203-3车间",
+)
+
+
+def canonical_sheet(name: str) -> str:
+    return LEGACY_DAILY_USAGE_SHEET if name == DAILY_USAGE_SHEET else name
+
+
+def temperature(label: str) -> str:
+    if re.search(r"-5\s*[°度℃]", label):
+        return "-5℃"
+    return "7℃" if re.search(r"7\s*[°度℃]", label) else ""
+
 
 ELECTRICITY_CALCULATED_HEADERS = {
     "总计",

@@ -13,6 +13,13 @@ class PlanTrackingRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
+    async def lock_period(self, year: int, month: int, plan_level: str) -> None:
+        # The page can synchronize all departments in one call.
+        key = f"hr:plan-tracking:{year}:{month}:{plan_level}"
+        await self.session.execute(
+            select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0)))
+        )
+
     async def list_records(
         self,
         page: int = 1,

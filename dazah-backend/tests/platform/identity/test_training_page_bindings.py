@@ -66,6 +66,9 @@ def test_feishu_members_open_to_sign_in_page():
         "hr:employee-management:feishu-contacts",
         "hr:hr-settings:hr-settings-dept-mapping",
         SIGN_IN_PAGE_KEY,
+        "hr:position-transfer",
+        "hr:hr-settings:hr-settings-approval",
+        "hr:hr-settings:hr-settings-dept-scopes",
     )
 
 

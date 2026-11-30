@@ -242,6 +242,29 @@ async def test_engine_runs_due_task_and_honors_switches(monkeypatch: Any) -> Non
 
 
 @pytest.mark.asyncio
+async def test_replacement_scheduler_keeps_the_previous_interval() -> None:
+    calls: list[str] = []
+
+    async def record() -> None:
+        calls.append("ran")
+
+    registry = SchedulerRegistry()
+    task = TaskDefinition(
+        "mirror",
+        ScheduleConfig(strategy=ScheduleStrategy.INTERVAL, interval_seconds=3600),
+        record,
+    )
+    registry.register_task(task)
+    old = SchedulerEngine(registry)
+    await old._maybe_run_task(task, SimpleNamespace())
+
+    replacement = SchedulerEngine(registry)
+    replacement.restore_run_history(old.get_run_history())
+    await replacement._maybe_run_task(task, SimpleNamespace())
+    assert calls == ["ran"]
+
+
+@pytest.mark.asyncio
 async def test_engine_contains_task_failures() -> None:
     async def fail() -> None:
         raise RuntimeError("boom")

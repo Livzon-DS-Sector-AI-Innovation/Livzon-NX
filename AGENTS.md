@@ -4,7 +4,7 @@ Dazah 是面向原料药工厂的综合管理平台：
 
 - `dazah-frontend/`：Next.js 工厂管理后台
 - `dazah-backend/`：FastAPI 模块化单体后端
-- `Hermes-Lite/`：Livzon Agent 编排层
+- `dazah-agent-runtime/`：Dazah Agent 编排与运行协议
 - `docs/`：跨项目需求、设计和实施文档
 - `scripts/`：开发、联调和契约同步脚本
 
@@ -50,7 +50,7 @@ Dazah 是面向原料药工厂的综合管理平台：
 - 前端：`dazah-frontend/AGENTS.md`、界面改动再读 `dazah-frontend/DESIGN.md`
 - 后端：`dazah-backend/AGENTS.md`；判断业务归属时再读
   `docs/business-module-boundaries.md`
-- Hermes-Lite：`Hermes-Lite/AGENTS.md`
+- Agent Runtime：`dazah-agent-runtime/AGENTS.md`
 
 框架、编码和测试细节以下级规范为准。本文件只保留跨项目边界。冲突优先级为：用户当前要求 → 最近的 `AGENTS.md` → 子项目规范 → 本文件。
 
@@ -79,9 +79,9 @@ Dazah 是面向原料药工厂的综合管理平台：
   新增代码根目录、模块布局或测试框架时同步更新策略并由 Owners 审查。
 - 自动生成文件必须通过项目脚本更新，禁止手工编辑。
 - 后端端点或请求/响应 Schema 变化时，从根目录运行 `.\scripts\generate-api.ps1`，核对后端 OpenAPI、前端快照和生成类型，出现无关大范围变化时停止检查。
-- Agent 工具变化时检查后端工具注册、权限、风险与确认策略，以及 Hermes-Lite `dazah_tool` 动态目录契约和受影响测试；仅跨项目契约变化时检查 Hermes 实现及相关文档，不新增业务白名单。
+- Agent 工具变化时检查后端工具注册、权限、风险与确认策略，以及运行时动态工具契约和受影响测试，不新增业务白名单。
 - 新增或修改环境变量时同步根目录 `.env.example`（生产）和
-  `.env.local.example`（开发）；禁止在前后端或 Hermes-Lite 子目录新增环境变量文件。
+  `.env.local.example`（开发）；禁止在前后端或 Agent Runtime 子目录新增环境变量文件。
 - 启动本地服务和容器联调使用 `Dockerfile.dev` 的开发镜像与容器；不依赖
   运行服务的定向静态检查和单元测试可按子项目命令在本机执行。根 `Dockerfile`
   的交付镜像仅用于 CI 或用户明确授权的隔离交付验证，不得连接生产环境。

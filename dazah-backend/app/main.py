@@ -3,6 +3,7 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
+from datetime import datetime
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -228,7 +229,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         InspectionFeishuMirrorSyncGenerator,
         SparePartHardwareSyncGenerator,
     )
-    from app.modules.energy.scheduler import EnergyNotificationDeliveryGenerator
+    from app.modules.energy.scheduler import (
+        EnergyEntryCollectionGenerator,
+        EnergyNotificationDeliveryGenerator,
+    )
     from app.modules.hr.scheduler import (
         ContractExpiryReminderGenerator,
         ContractSignReminderGenerator,
@@ -283,7 +287,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     scheduler_registry.register_generator(
         EquipmentMonthlyHealthReportGenerator()
     )
-    scheduler_registry.register_generator(EnergyNotificationDeliveryGenerator())
+    energy_notification_delivery = EnergyNotificationDeliveryGenerator()
+    scheduler_registry.register_generator(energy_notification_delivery)
+    scheduler_registry.register_generator(EnergyEntryCollectionGenerator())
     scheduler_registry.register_generator(WarehouseFeishuDailySyncGenerator())
     scheduler_registry.register_generator(WarehouseFeishuAnalysisGenerator())
     register_quality_read_mirror(scheduler_registry, settings, owner="api")
@@ -410,8 +416,29 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     start_dr_sync_scheduler()
 
+    if settings.APP_ENV == "development":
+        history = getattr(app.state, "dev_schedule_history", {})
+        scheduler_engine.restore_run_history(history.get("main", {}))
+        access_scope_sync_engine.restore_run_history(history.get("access_scope", {}))
+
     scheduler_engine_task = asyncio.create_task(scheduler_engine.run())
     access_scope_sync_task = asyncio.create_task(access_scope_sync_engine.run())
+
+    async def drain_scheduler_engines() -> dict[str, dict[str, datetime]]:
+        scheduler_engine.stop()
+        access_scope_sync_engine.stop()
+        for task in (scheduler_engine_task, access_scope_sync_task):
+            try:
+                await asyncio.wait_for(task, timeout=10)
+            except (TimeoutError, asyncio.CancelledError):
+                pass
+        return {
+            "main": scheduler_engine.get_run_history(),
+            "access_scope": access_scope_sync_engine.get_run_history(),
+        }
+
+    if settings.APP_ENV == "development":
+        app.state.dev_drain_schedulers = drain_scheduler_engines
 
     logger.info("Background tasks started")
 
@@ -439,16 +466,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     safety_mirror_sync_task.cancel()
 
     # ── 停止统一调度引擎 ──
-    scheduler_engine.stop()
-    access_scope_sync_engine.stop()
-    try:
-        await asyncio.wait_for(scheduler_engine_task, timeout=10)
-    except (TimeoutError, asyncio.CancelledError):
-        pass
-    try:
-        await asyncio.wait_for(access_scope_sync_task, timeout=10)
-    except (TimeoutError, asyncio.CancelledError):
-        pass
+    await drain_scheduler_engines()
+    await energy_notification_delivery.aclose()
 
     # 停止设备模块 WebSocket
     if equipment_ws_task:

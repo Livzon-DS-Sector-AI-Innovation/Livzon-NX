@@ -20,6 +20,7 @@ from app.modules.energy.ledger_schemas import (
     RuleDefinition,
     RuleTerm,
 )
+from app.modules.energy.ledger_source_policy import temperature as temperature
 
 REFERENCE = re.compile(
     r"(?:(?P<sheet>'(?:[^']|'')+'|[\w.]+)!)?"
@@ -57,12 +58,6 @@ def formula_expression(formula: str) -> str:
         lambda match: "" if match[0].isspace() else match[0],
         formula.lstrip("="),
     )
-
-
-def temperature(label: str) -> str:
-    if re.search(r"-5\s*[°度℃]", label):
-        return "-5℃"
-    return "7℃" if re.search(r"7\s*[°度℃]", label) else ""
 
 
 def electricity_fallback(

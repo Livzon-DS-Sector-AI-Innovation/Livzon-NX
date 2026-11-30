@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace as _SimpleNamespace
-from typing import Any, cast
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -10,7 +10,6 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.modules.agent import agent_tools
-from app.modules.agent import api as agent_api
 from app.modules.agent import automation_runtime as automation_runtime_module
 from app.modules.agent.automation_runner import AutomationNodeError
 from app.modules.agent.automation_runtime import (
@@ -770,161 +769,3 @@ async def test_automation_preview_checks_schedules_and_templates(
     assert result["feishu_template_checks"] == [
         {"template_id": str(template_id), "valid": True, "status": "active"}
     ]
-
-
-@pytest.mark.anyio
-async def test_interaction_api_wrappers_delegate_and_commit(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    user: Any = SimpleNamespace(id=uuid4())
-    request_id = uuid4()
-    template_id = uuid4()
-
-    class FakeDb:
-        def __init__(self: Any) -> None:
-            self.commits = 0
-
-        async def commit(self: Any) -> None:  # type: ignore[return]
-            self.commits += 1
-
-    class Dumpable:
-        def __init__(self: Any, value: dict[str, object]) -> None:
-            self.value = value
-
-        def model_dump(self: Any, *, mode: str) -> dict[str, object]:
-            assert mode == "json"
-            return self.value
-
-    class FakeInteractionService:
-        async def create_template(
-            self: Any, _db: Any, *, user: Any, request: Any
-        ) -> Any:
-            assert user is user_ref
-            assert request is template_payload
-            return Dumpable({"id": "template"})  # type: ignore[return-value]
-
-        async def list_templates(self: Any, _db: Any, *, user: Any) -> Any:
-            assert user is user_ref
-            return [Dumpable({"id": "template"})]  # type: ignore[return-value]
-
-        async def validate_template(
-            self: Any, _db: Any, *, user: Any, template_id: Any
-        ) -> Any:
-            assert user is user_ref
-            assert template_id == template_ref
-            return Dumpable({"valid": True})  # type: ignore[return-value]
-
-        async def create_request(
-            self: Any, _db: Any, *, user: Any, request: Any
-        ) -> Any:
-            assert user is user_ref
-            assert request is request_payload
-            return Dumpable({"id": "request"})  # type: ignore[return-value]
-
-        async def list_requests(
-            self: Any, _db: Any, *, user: Any, page: Any, page_size: Any
-        ) -> Any:
-            assert user is user_ref
-            assert (page, page_size) == (2, 100)
-            return Dumpable({"page": page, "page_size": page_size})  # type: ignore[return-value]
-
-        async def get_request(
-            self: Any, _db: Any, *, user: Any, request_id: Any
-        ) -> Any:
-            assert user is user_ref
-            assert request_id == request_ref
-            return Dumpable({"id": str(request_id)})  # type: ignore[return-value]
-
-        async def submit(
-            self: Any, _db: Any, *, user: Any, request_id: Any, request: Any
-        ) -> Any:
-            assert user is user_ref
-            assert request_id == request_ref
-            assert request is submission_payload
-            return Dumpable({"status": "submitted"})  # type: ignore[return-value]
-
-    user_ref = user
-    template_ref = template_id
-    request_ref = request_id
-    template_payload: Any = object()
-    request_payload: Any = object()
-    submission_payload: Any = object()
-    monkeypatch.setattr(
-        agent_api, "AgentInteractionService", lambda: FakeInteractionService()
-    )
-    db: Any = cast(Any, FakeDb)()
-
-    await agent_api.create_feishu_resource_template(
-        template_payload, db=db, current_user=user
-    )
-    await agent_api.list_feishu_resource_templates(db=db, current_user=user)
-    await agent_api.validate_feishu_resource_template(
-        template_id, db=db, current_user=user
-    )
-    await agent_api.create_interaction_request(
-        request_payload, db=db, current_user=user
-    )
-    await agent_api.list_interaction_requests(
-        page=2, page_size=1000, db=db, current_user=user
-    )
-    await agent_api.get_interaction_request(request_id, db=db, current_user=user)
-    await agent_api.submit_interaction_request(
-        request_id, submission_payload, db=db, current_user=user
-    )
-
-    assert db.commits == 4
-
-
-@pytest.mark.anyio
-async def test_internal_interaction_api_validates_subject_and_commits(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    request_id = uuid4()
-    user: Any = SimpleNamespace(id=uuid4())
-    db: Any = SimpleNamespace(commits=0)
-
-    async def commit() -> None:
-        db.commits += 1
-
-    db.commit = commit
-    payload: Any = SimpleNamespace(subject=object(), submission=object())
-    settings: Any = SimpleNamespace(HERMES_INTERNAL_TOKEN="internal-token")
-
-    def check_token(expected: str, authorization: str | None) -> None:
-        assert expected == "internal-token"
-        assert authorization == "Bearer internal-token"
-
-    async def resolve_user(_db: Any, *, subject: Any) -> Any:
-        assert subject is payload.subject
-        return user
-
-    class FakeService:
-        async def submit(
-            self: Any, _db: Any, *, user: Any, request_id: Any, request: Any
-        ) -> Any:
-            assert user is not None
-            assert request_id == request_ref
-            assert request is payload.submission
-            return Dumpable({"status": "submitted"})  # type: ignore[return-value]
-
-    class Dumpable:
-        def __init__(self: Any, value: dict[str, object]) -> None:
-            self.value = value
-
-        def model_dump(self: Any, *, mode: str) -> dict[str, object]:
-            assert mode == "json"
-            return self.value
-
-    request_ref = request_id
-    monkeypatch.setattr(agent_api, "require_service_token", check_token)
-    monkeypatch.setattr(agent_api, "_require_feishu_subject_user", resolve_user)
-    monkeypatch.setattr(agent_api, "AgentInteractionService", lambda: FakeService())
-
-    await agent_api.submit_internal_feishu_interaction_request(
-        request_id,
-        payload,
-        db=db,
-        authorization="Bearer internal-token",
-        settings=settings,
-    )
-    assert db.commits == 1

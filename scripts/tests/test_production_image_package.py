@@ -103,14 +103,12 @@ def run_package(
     return result, calls, release_root / "test-release"
 
 
-@pytest.mark.parametrize("reuse", [False, True], ids=["complete", "reuse-hermes"])
+@pytest.mark.parametrize("reuse", [False, True], ids=["complete", "reuse-previous"])
 def test_release_exports_exactly_the_images_built_for_this_version(tmp_path: Path, reuse: bool) -> None:
     result, calls, release = run_package(tmp_path, reuse=reuse)
     assert result.returncode == 0, result.stderr
-    targets = ["backend", "frontend"] + ([] if reuse else ["hermes"])
+    targets = ["backend", "frontend"]
     images = ["dazah/backend:test-release", "dazah/frontend:test-release"]
-    if not reuse:
-        images.append("dazah/hermes-lite:test-release")
     bakes = [call for call in calls if call[:2] == ["buildx", "bake"]]
     assert len(bakes) == 1
     bake = bakes[0]
@@ -184,7 +182,7 @@ def test_production_dockerfile_pins_bases_and_mounts_dependency_caches() -> None
     assert "id=dazah-backend-uv,target=/home/app/.cache/uv" in dockerfile
     assert "id=dazah-frontend-pnpm,target=/root/.local/share/pnpm/store" in dockerfile
     assert "id=dazah-frontend-next,target=/app/.next/cache" in dockerfile
-    assert "id=dazah-hermes-uv,target=/root/.cache/uv" in dockerfile
+    assert "COPY dazah-agent-runtime/src/ /dazah-agent-runtime/src/" in dockerfile
 
 
 def test_backend_image_requires_patched_gpgme() -> None:
@@ -213,8 +211,8 @@ def test_administration_notice_release_records_compatible_transition() -> None:
 def test_production_bake_file_builds_all_release_targets() -> None:
     bake_file = (ROOT / "docker-bake.hcl").read_text(encoding="utf-8")
 
-    assert 'targets = ["backend", "frontend", "hermes"]' in bake_file
-    for target in ("backend", "frontend", "hermes"):
+    assert 'targets = ["backend", "frontend"]' in bake_file
+    for target in ("backend", "frontend"):
         assert f'target     = "{target}"' in bake_file
         assert 'platforms  = ["linux/amd64"]' in bake_file
 

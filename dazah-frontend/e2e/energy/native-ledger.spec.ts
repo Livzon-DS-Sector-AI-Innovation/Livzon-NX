@@ -58,7 +58,7 @@ test('energy reports query all 21 worksheets with web filters and copy in both a
   await expect(sheets.getByRole('link')).toHaveCount(21, { timeout: 60_000 })
   const names = await sheets.getByRole('link').allTextContents()
   for (const name of names) {
-    const response = name === '日总量' ? Promise.resolve() : page.waitForResponse(result => {
+    const response = name === '日用量' ? Promise.resolve() : page.waitForResponse(result => {
       const url = new URL(result.url())
       return url.pathname.endsWith('/reporting/workbook') && url.searchParams.get('dataset') === name && result.ok()
     })
@@ -66,10 +66,13 @@ test('energy reports query all 21 worksheets with web filters and copy in both a
     await response
     await expect(page.locator('[role="group"]').filter({ has: page.locator('[data-grid-row="0"]') })).toHaveAttribute('aria-label', `${name}数据表`)
     await expect(sheets.locator('[aria-current="page"]')).toHaveText(name)
-    const bounds = await sheets.boundingBox()
-    const active = await sheets.locator('[aria-current="page"]').boundingBox()
-    expect(active?.x).toBeGreaterThanOrEqual(bounds?.x ?? 0)
-    expect((active?.x ?? 0) + (active?.width ?? 0)).toBeLessThanOrEqual((bounds?.x ?? 0) + (bounds?.width ?? 0) + 1)
+    await expect.poll(() => sheets.evaluate((navigation, selected) => {
+      const link = navigation.querySelector('[aria-current="page"]')
+      if (link?.textContent?.trim() !== selected) return false
+      const bounds = navigation.getBoundingClientRect()
+      const active = link.getBoundingClientRect()
+      return active.width > 0 && active.left >= bounds.left && active.right <= bounds.right + 1
+    }, name), { message: `工作表「${name}」应完整位于报表目录内` }).toBe(true)
     expect(new URL(page.url()).searchParams.get('month')).toBe('7')
   }
   for (const appearance of ['light', 'dark']) {
