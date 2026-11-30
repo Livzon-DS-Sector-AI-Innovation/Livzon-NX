@@ -57,13 +57,12 @@ class ChangeScopeTests(unittest.TestCase):
             {
                 "dazah-frontend/src/app/page.tsx",
                 "dazah-backend/app/main.py",
-                "Hermes-Lite/tools/dazah_platform.py",
+                "dazah-agent-runtime/src/dazah_agent_runtime/workflow.py",
                 "Dockerfile",
             }
         )
         self.assertTrue(scopes["frontend_changed"])
         self.assertTrue(scopes["backend_changed"])
-        self.assertTrue(scopes["hermes_changed"])
         self.assertTrue(scopes["docker_changed"])
         self.assertFalse(scopes["docs_only"])
 

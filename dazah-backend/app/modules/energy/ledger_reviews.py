@@ -17,6 +17,7 @@ from app.modules.energy.ledger_schemas import (
     UsageReviewPeriod,
     UsageRow,
 )
+from app.modules.energy.ledger_source_policy import canonical_sheet
 
 if TYPE_CHECKING:
     from app.modules.energy.ledger_service import EnergyLedgerService
@@ -32,7 +33,7 @@ def matches_review(
 ) -> bool:
     if definition.source_sheet:
         return (
-            definition.source_sheet == review.dataset
+            canonical_sheet(definition.source_sheet) == canonical_sheet(review.dataset)
             and definition.source_column == review.column
         )
     # Compatibility with existing extracted configurations without source metadata.
@@ -136,7 +137,15 @@ async def save_usage_reviews(
     await service.repo.serialize_write()
     from app.modules.energy.ledger_workbook import DATASETS
 
-    allowed = {dataset.name for dataset in DATASETS if dataset.kind != "reading"}
+    reviews = [
+        review.model_copy(update={"dataset": canonical_sheet(review.dataset)})
+        for review in reviews
+    ]
+    allowed = {
+        canonical_sheet(dataset.name)
+        for dataset in DATASETS
+        if dataset.kind != "reading"
+    }
     if any(review.dataset not in allowed for review in reviews):
         raise AppException(422, "只允许标记用量字段，原始表码保持不变")
     existing = await load_usage_reviews(service)

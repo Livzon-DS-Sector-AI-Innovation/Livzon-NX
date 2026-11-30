@@ -11,9 +11,8 @@ import {
   confirmationNarrative,
   getAgentStreamTimeoutMs,
 } from "./AgentFloatingAssistant"
-import type { AgentConfirmation, AgentSessionItem } from "@/lib/api/agent"
+import type { AgentConfirmation, AgentSessionDetail, AgentSessionItem } from "@/lib/api/agent"
 import { useAgentStore } from "@/stores/agent"
-import { useAuthStore } from "@/stores/auth"
 
 const mocks = vi.hoisted(() => ({
   streamAgentMessage: vi.fn(),
@@ -89,7 +88,6 @@ describe("agent session history", () => {
   let host: HTMLDivElement
 
   beforeEach(() => {
-    useAuthStore.getState().clearUser()
     useAgentStore.getState().startNewConversation()
     useAgentStore.getState().setOpen(true)
     mocks.fetchAgentSessions.mockResolvedValue({
@@ -109,7 +107,6 @@ describe("agent session history", () => {
   })
 
   afterEach(async () => {
-    useAuthStore.getState().clearUser()
     await act(async () => root.unmount())
     host.remove()
     useAgentStore.getState().startNewConversation()
@@ -117,6 +114,7 @@ describe("agent session history", () => {
     mocks.fetchAgentSessions.mockReset()
     mocks.fetchAgentSession.mockReset()
     mocks.archiveAgentSession.mockReset()
+    mocks.streamAgentMessage.mockReset()
     vi.restoreAllMocks()
   })
 
@@ -124,11 +122,11 @@ describe("agent session history", () => {
     await act(async () => {
       root.render(createElement(App, null, createElement(AgentFloatingAssistant)))
     })
-    const historyButton = host.querySelector<HTMLButtonElement>('button[aria-label="查看历史会话"]')
-    expect(historyButton).not.toBeNull()
+    const historyButton = [...host.querySelectorAll("button")].find((button) => button.textContent === "历史会话")
+    expect(historyButton).toBeDefined()
     expect(host.querySelector('button[aria-label="查看能力与运行"]')).toBeNull()
     expect(document.body.textContent).not.toContain("Livzon 能力与运行")
-    await act(async () => historyButton!.click())
+    await act(async () => historyButton?.click())
   }
 
   it("preserves a draft when reopening a minimized conversation", async () => {
@@ -148,7 +146,10 @@ describe("agent session history", () => {
     mocks.archiveAgentSession.mockImplementation(() => new Promise<void>((resolve) => { finishArchive = resolve }))
     useAgentStore.getState().loadConversation({ sessionId: session.id, messages: [{ role: "assistant", content: "旧会话" }], confirmations: [] })
     await act(async () => root.render(createElement(App, null, createElement(AgentFloatingAssistant))))
-    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="开启新对话"]')!.click())
+    const buttons = [...host.querySelectorAll<HTMLButtonElement>(".agent-conversation-actions button")]
+    expect(buttons.map((button) => button.textContent)).toEqual(["新对话", "历史会话"])
+    const [newConversation] = buttons
+    await act(async () => newConversation?.click())
     expect(mocks.archiveAgentSession).toHaveBeenCalledWith(session.id)
     expect(useAgentStore.getState().sessionId).toBeNull()
     expect(host.textContent).not.toContain("旧会话")
@@ -160,13 +161,14 @@ describe("agent session history", () => {
   it("sends current page filters with a question without a fixed business scope", async () => {
     const previousUrl = window.location.pathname + window.location.search
     window.history.replaceState(null, "", "/production/batches?status=open&token=private")
-    useAuthStore.getState().setUser({ id: "test-user", name: "用户", role: "admin" })
+    useAgentStore.getState().setDraft("查询供应商清单")
     mocks.streamAgentMessage.mockResolvedValue(undefined)
     try {
       await act(async () => root.render(createElement(App, null, createElement(AgentFloatingAssistant))))
-      const suggestion = [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("供应商"))
-      expect(suggestion).toBeDefined()
-      await act(async () => suggestion!.click())
+      expect(mocks.streamAgentMessage).not.toHaveBeenCalled()
+      expect(host.querySelector("textarea")?.value).toBe("查询供应商清单")
+      const send = [...host.querySelectorAll("button")].find((button) => button.textContent === "发送")
+      await act(async () => send?.click())
       expect(mocks.streamAgentMessage).toHaveBeenCalled()
       expect(mocks.streamAgentMessage.mock.calls.at(-1)?.[0].context).toEqual({
         entry: "floating-assistant",
@@ -178,20 +180,34 @@ describe("agent session history", () => {
     }
   })
 
-  it("limits business suggestions to assigned page grants and reacts to revocation", async () => {
-    useAuthStore.getState().setUser({
-      id: "test-user", name: "只读用户", role: "user",
-      page_permissions: [{page_key: "purchasing:supplier", module_code: "procurement",
-        permissions: ["access", "query"], sensitive_actions: [],
-        data_scope: {scope_type: "all"}, source: "role"}],
-    })
+  it("shows the bilingual welcome until the conversation has a message", async () => {
     await act(async () => root.render(createElement(App, null, createElement(AgentFloatingAssistant))))
-    expect(host.textContent).toContain("查询供应商清单")
-    expect(host.textContent).not.toContain("查询质量偏差报告记录")
-    expect(host.textContent).not.toContain("查看飞书同步状态")
-    await act(async () => useAuthStore.getState().setUser({id: "test-user", name: "已撤权用户", role: "user", page_permissions: []}))
-    expect(host.textContent).not.toContain("查询供应商清单")
-    expect(host.textContent).not.toContain("试试这样提问")
+    const body = host.querySelector(".agent-conversation-body")
+    expect(body?.querySelector("h3")?.textContent).toMatch(/^(早上好|中午好|下午好|晚上好)，今天想处理什么？$/)
+    expect(body?.querySelector('p[lang="en"]')?.textContent).toContain("What would you like to work on today?")
+    expect(body?.children).toHaveLength(1)
+
+    await act(async () => useAgentStore.getState().addMessage({ role: "user", content: "查询供应商清单" }))
+    expect(body?.querySelector(".agent-user-bubble")?.textContent).toBe("查询供应商清单")
+  })
+
+  it("runs a reply action without sending or clearing the composer draft", async () => {
+    useAgentStore.getState().addMessage({
+      role: "assistant",
+      content: "已找到自动化",
+      metadata: { artifact: { type: "automation_list", queryRef: "mine" } },
+    })
+    useAgentStore.getState().setDraft("这条草稿还在编辑")
+    mocks.streamAgentMessage.mockResolvedValueOnce(undefined)
+    await act(async () => root.render(createElement(App, null, createElement(AgentFloatingAssistant))))
+    const refresh = [...host.querySelectorAll("button")].find((button) => button.textContent === "刷新列表")
+    await act(async () => refresh?.click())
+    expect(mocks.streamAgentMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "刷新并展示我的自动化列表", attachments: [] }),
+      expect.anything(),
+      expect.anything(),
+    )
+    expect(host.querySelector("textarea")?.value).toBe("这条草稿还在编辑")
   })
 
   it("renders session summaries and fallbacks without the deprecated List warning", async () => {
@@ -206,7 +222,7 @@ describe("agent session history", () => {
     expect(document.body.textContent).toContain("2 项待确认")
     expect(document.body.textContent).toContain("未命名对话")
     expect(document.body.textContent).toContain("暂无消息摘要")
-    expect(document.body.textContent).toContain("Web · 3 条消息")
+    expect(document.body.textContent).toContain("网页 · 3 条消息")
     expect(errors.mock.calls.flat().join(" ")).not.toContain("[antd: List]")
   })
 
@@ -216,6 +232,10 @@ describe("agent session history", () => {
     await openHistory()
     expect(document.body.textContent).toContain("加载历史会话失败")
     expect(document.body.textContent).not.toContain(technicalError)
+    const retry = [...host.querySelectorAll("button")].find((button) => button.textContent === "重新加载")
+    await act(async () => retry?.click())
+    expect(host.textContent).toContain("质量偏差查询")
+    expect(host.textContent).not.toContain("加载历史会话失败")
   })
 
   it("restores the selected conversation", async () => {
@@ -249,19 +269,88 @@ describe("agent session history", () => {
     expect(document.body.textContent).not.toContain(technical)
   })
 
+  it("ignores a history response after the user has returned to the current conversation", async () => {
+    let finishRestore!: (detail: AgentSessionDetail) => void
+    mocks.fetchAgentSession.mockImplementationOnce(
+      () => new Promise<AgentSessionDetail>((resolve) => { finishRestore = resolve }),
+    )
+    useAgentStore.getState().loadConversation({
+      sessionId: "current-session", messages: [{ role: "user", content: "当前问题" }], confirmations: [],
+    })
+    await openHistory()
+    const restore = host.querySelector<HTMLButtonElement>('button[aria-label="继续对话 质量偏差查询"]')
+    await act(async () => restore?.click())
+    expect(mocks.fetchAgentSession).toHaveBeenCalledWith(session.id)
+    const back = [...host.querySelectorAll("button")].find(button => button.textContent === "返回对话")
+    await act(async () => back?.click())
+    await act(async () => finishRestore({ session, messages: [], confirmations: [] }))
+
+    expect(useAgentStore.getState().sessionId).toBe("current-session")
+    expect(host.textContent).toContain("当前问题")
+    expect(host.querySelector('textarea')?.closest('footer')?.hidden).toBe(false)
+  })
+
   it("keeps the user's question and displays safe feedback if streaming cannot start", async () => {
     const technical = "TypeError: internal streaming adapter"
-    useAuthStore.getState().setUser({ id: "fixture-user", name: "用户", role: "admin" })
+    useAgentStore.getState().setDraft("查询供应商清单")
     mocks.streamAgentMessage.mockRejectedValueOnce(new Error(technical))
     await act(async () => root.render(createElement(App, null, createElement(AgentFloatingAssistant))))
-    const suggestion = [...host.querySelectorAll("button")].find(button => button.textContent?.includes("供应商"))
-    expect(suggestion).toBeDefined()
-    await act(async () => suggestion?.click())
+    const send = [...host.querySelectorAll("button")].find((button) => button.textContent === "发送")
+    await act(async () => send?.click())
 
     expect(mocks.streamAgentMessage).toHaveBeenCalledOnce()
     expect(useAgentStore.getState().messages.some(message => message.role === "user" && message.content.includes("供应商"))).toBe(true)
     expect(host.textContent).toContain("中枢助手请求失败")
     expect(host.textContent).not.toContain(technical)
+    const restore = [...host.querySelectorAll("button")].find((button) => button.textContent === "恢复上次输入")
+    await act(async () => restore?.click())
+    expect(host.querySelector("textarea")?.value).toBe("查询供应商清单")
+    expect(mocks.streamAgentMessage).toHaveBeenCalledOnce()
+  })
+
+  it("restores a clarification reply and can recover a failed supplement", async () => {
+    const summary = "请确认补货范围。"
+    mocks.fetchAgentSession.mockResolvedValueOnce({
+      session,
+      messages: [{
+        role: "assistant", content: summary,
+        metadata: { clarification: { summary, options: [
+          { title: "保守补货", description: "先补安全库存" },
+          { title: "均衡补货", description: "按采购周期补货" },
+          { title: "集中补货", description: "覆盖较长需求周期" },
+        ] } },
+      }],
+      confirmations: [],
+    })
+    mocks.streamAgentMessage.mockRejectedValueOnce(new Error("内部请求失败"))
+
+    await openHistory()
+    const restore = host.querySelector<HTMLButtonElement>('button[aria-label="继续对话 质量偏差查询"]')
+    await act(async () => restore?.click())
+    const card = host.querySelector('[aria-label="推荐方案"]')
+    const input = card?.querySelector<HTMLInputElement>('input[aria-label="补充或重新描述需求"]')
+    const send = [...(card?.querySelectorAll("button") ?? [])].find(button => button.textContent === "发送补充")
+    expect(input).toBeDefined()
+    expect(card?.querySelectorAll('input[type="radio"]')).toHaveLength(3)
+    expect(send?.disabled).toBe(true)
+
+    const supplement = "只核对一号仓的库存"
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(input, supplement)
+      input?.dispatchEvent(new Event("input", { bubbles: true }))
+    })
+    expect(send?.disabled).toBe(false)
+    await act(async () => send?.click())
+    expect(mocks.streamAgentMessage).toHaveBeenCalledOnce()
+    expect(mocks.streamAgentMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ session_id: session.id, message: supplement }),
+      expect.anything(),
+      expect.anything(),
+    )
+    const recover = [...host.querySelectorAll("button")].find(button => button.textContent === "恢复上次输入")
+    expect(recover).toBeDefined()
+    await act(async () => recover?.click())
+    expect(host.querySelector("textarea")?.value).toBe(supplement)
   })
 
   it("shows the empty state when there are no sessions", async () => {
@@ -351,5 +440,9 @@ describe("agent stream timeout", () => {
     })
 
     expect(host.textContent).toContain("超过 300 秒")
+    const restore = [...host.querySelectorAll("button")].find((button) => button.textContent === "恢复上次输入")
+    await act(async () => restore?.click())
+    expect(host.querySelector('[aria-label="待发送附件"]')?.textContent).toContain("sample.png")
+    expect(mocks.streamAgentMessage).toHaveBeenCalledOnce()
   })
 })

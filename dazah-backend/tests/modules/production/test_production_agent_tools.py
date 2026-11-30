@@ -244,16 +244,20 @@ async def test_sales_repository_preserves_filter_scope_and_pagination():
     assert "LIMIT" in str(compiled) and "OFFSET" in str(compiled)
 
 
-def test_production_tool_bindings_identify_unintegrated_scheduling_page():
+def test_production_tool_bindings_cover_scheduling_and_business_pages():
     from app.modules.agent.tool_registration import ensure_agent_tools_registered
     from app.modules.agent.tools import tool_registry
     from app.platform.identity.page_policy import PAGES_BY_MODULE
 
     ensure_agent_tools_registered()
     specs = [s for s in tool_registry.list() if s.module == "production"]
-    assert len(specs) == 10
-    covered = {key for spec in specs for key in spec.page_keys}
+    reads = [spec for spec in specs if not spec.write]
+    assert len(reads) == 11
+    assert {spec.name for spec in specs if spec.write} == {"production.create_plan"}
+    assert tool_registry.require("production.list_scheduling_drafts").page_keys == (
+        "production:plan:auto-scheduling",
+    )
+    covered = {key for spec in reads for key in spec.page_keys}
     pages = {page.page_key for page in PAGES_BY_MODULE["production"]}
-    assert covered <= pages
-    assert pages - covered == {"production:plan:auto-scheduling"}
-    assert all(not spec.write and not spec.human_decision_required for spec in specs)
+    assert covered == pages
+    assert all(not spec.human_decision_required for spec in reads)

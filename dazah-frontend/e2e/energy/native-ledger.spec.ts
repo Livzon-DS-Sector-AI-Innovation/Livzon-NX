@@ -58,7 +58,7 @@ test('energy reports query all 21 worksheets with web filters and copy in both a
   await expect(sheets.getByRole('link')).toHaveCount(21, { timeout: 60_000 })
   const names = await sheets.getByRole('link').allTextContents()
   for (const name of names) {
-    const response = name === '日总量' ? Promise.resolve() : page.waitForResponse(result => {
+    const response = name === '日用量' ? Promise.resolve() : page.waitForResponse(result => {
       const url = new URL(result.url())
       return url.pathname.endsWith('/reporting/workbook') && url.searchParams.get('dataset') === name && result.ok()
     })

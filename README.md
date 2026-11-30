@@ -5,7 +5,7 @@ development:
 
 - `dazah-backend/` - FastAPI modular monolith and business API.
 - `dazah-frontend/` - Next.js App Router frontend.
-- `Hermes-Lite/` - Livzon Agent orchestration layer.
+- `dazah-agent-runtime/` - Dazah Agent workflows and recovery.
 
 The root only provides development orchestration. Business code, module
 boundaries, Feishu ownership, migrations, and Agent tool rules remain governed
@@ -13,7 +13,7 @@ by each subproject's `AGENTS.md`.
 
 ## Daily Development
 
-Start the complete root development stack (backend, frontend, Hermes-Lite,
+Start the complete root development stack (backend, frontend, Agent worker,
 PostgreSQL, Redis, and MinIO):
 
 ```powershell
@@ -47,10 +47,9 @@ The root Docker stack enables Watchfiles and Watchpack polling for source change
 application containers with `scripts/dev.ps1 -NoBuild` after changing it.
 Compilation and application startup add to the change detection delay.
 
-Backend reload watches `dazah-backend/app`. Hermes watches its runtime Python
-directories and root Python modules, excluding the top-level virtual environment,
-tests, documentation and temporary data. When adding a new Hermes runtime root,
-also add it to the development Dockerfile's watch list. Frontend mounts only
+Backend reload watches `dazah-backend/app`. The Agent package source is mounted
+for development. Restart `agent-worker` after editing its workflow or worker code.
+Frontend mounts only
 `src`, `public`, `next.config.ts`, `postcss.config.mjs` and `tsconfig.json`; its
 dependencies and build cache remain in Docker volumes. After changing package
 manifests, lockfiles, startup scripts or other files outside these mounts, rebuild
@@ -59,7 +58,7 @@ events and is unaffected by this Docker polling interval.
 
 For faster source reloads on Windows, use the hybrid native-development
 launcher. It keeps PostgreSQL, Redis, and MinIO in Docker, while running
-the Backend, Frontend, and Hermes-Lite as local processes:
+the Backend, Frontend, and Agent worker as local processes:
 
 ```powershell
 .\scripts\dev-native.ps1
@@ -73,12 +72,6 @@ On the first run, or after dependency changes, synchronize native dependencies:
 
 The launcher uses `pnpm` when it is available and otherwise falls back to
 Node.js Corepack, using the `pnpm@10.33.0` version declared by the project.
-It also installs the repository-pinned `lark-cli` binary for the current host
-into `.dev-data/tools` on first use, verifies its SHA-256 checksum, and reuses
-that local copy on later starts. If the initial download is unavailable,
-Hermes still starts but reports that Feishu resource CLI operations are
-temporarily unavailable.
-
 The launcher checks the database revision before starting the Backend,
 and directs pending migrations to the explicitly confirmed Docker command above.
 It automatically maps Compose service URLs to localhost, and uses Next.js
@@ -99,7 +92,7 @@ Useful local URLs:
 
 - Frontend: http://localhost:3000
 - Backend API docs: http://localhost:8000/docs
-- Hermes health: http://localhost:8100/health
+- Agent worker health: `docker compose --env-file .env.local -f compose.dev.yml ps agent-worker`
 - MinIO console: http://localhost:9001
 
 ## API Type Sync
@@ -124,7 +117,7 @@ the API contract changed.
 - Environment configuration has one source per environment: the workspace
   root `.env.local` for development and the workspace root `.env` for
   production. Do not create `.env`, `.env.local`, or other environment files
-  inside `dazah-backend/`, `dazah-frontend/`, or `Hermes-Lite/`.
+  inside `dazah-backend/`, `dazah-frontend/`, or `dazah-agent-runtime/`.
 - The root `.env.local` is used by native development and `compose.dev.yml`;
   the production host keeps its root `.env` at `/opt/dazah/current/.env`.
 - Browser-side frontend code must call relative `/api/v1/...` paths.
@@ -144,7 +137,7 @@ the platform's separate-container architecture:
 | Production | `Dockerfile` | `.env` |
 | Development | `Dockerfile.dev` | `.env.local` |
 
-Available targets are `backend`, `frontend`, and `hermes`.
+Available targets are `backend` and `frontend`. The Agent worker uses the backend image.
 
 Start the complete development stack from the workspace root:
 
@@ -173,5 +166,7 @@ docker compose --env-file .env -f compose.yml up -d
 Production services use `pull_policy: never`, so deployment does not depend on
 the server reaching an image registry. The root Compose runs Alembic migrations
 to `head` before starting the backend. Dockerfiles, `.dockerignore` files and
-Compose files in the frontend, backend and Hermes-Lite directories have been
+Compose files in the frontend and backend directories have been
 removed; all container builds and orchestration must use these root files.
+
+See the [Agent runtime cutover guide](docs/dazah-agent-runtime-cutover.md) for the isolated procurement pilot and the first deployment.

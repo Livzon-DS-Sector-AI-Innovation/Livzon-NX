@@ -10,9 +10,10 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
-from app.core.llm.client import LLMClient
+from app.core.llm.client import LLMClient, ModelSelection
 from app.core.llm.config import LLMConfigData
 from app.core.llm.exceptions import (
+    LLMOutputError,
     LLMProviderError,
     LLMRateLimitError,
 )
@@ -72,6 +73,40 @@ def _patch_config(monkeypatch: pytest.MonkeyPatch, config: LLMConfigData) -> Non
     monkeypatch.setattr(
         "app.core.llm.client.get_config", AsyncMock(return_value=config)
     )
+
+
+async def test_json_model_selection_preserves_shared_default(
+    client: LLMClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _config(model_name="platform-default")
+    _patch_config(monkeypatch, config)
+    transport = _chat_body(
+        _resp({"choices": [{"message": {"content": '{"calls":[]}'}}]})
+    )
+    provider = MagicMock(return_value=transport)
+    monkeypatch.setattr("app.core.llm.client.provider_client", provider)
+    selected = AsyncMock()
+    messages = [{"role": "user", "content": "Return JSON"}]
+
+    assert await client.chat_json(
+        messages, model_selection=ModelSelection("task-model", selected)
+    ) == {"calls": []}
+    assert transport.post.await_args.kwargs["json"]["model"] == "task-model"
+    assert provider.call_args.kwargs["base_url"] == config.api_base_url
+    selected.assert_awaited_once_with("task-model")
+
+    assert await client.chat_json(messages) == {"calls": []}
+    assert transport.post.await_args.kwargs["json"]["model"] == "platform-default"
+    assert config.model_name == "platform-default"
+
+
+async def test_invalid_completion_envelope_is_an_output_error(
+    client: LLMClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _config()
+    _pair(monkeypatch, client, _chat_body(_resp({"choices": []})), config)
+    with pytest.raises(LLMOutputError):
+        await client.chat([{"role": "user", "content": "Return JSON"}])
 
 
 async def test_chat_injects_custom_context_and_json_hint(
@@ -313,3 +348,31 @@ async def test_stream_chat_maps_429_and_api_error(
     monkeypatch.setattr("app.core.llm.client.httpx.AsyncClient", cls500)
     with pytest.raises(LLMProviderError, match="LLM 流式服务返回错误"):
         [c async for c in client.stream_chat([{"role": "user", "content": "x"}])]
+
+
+@pytest.mark.parametrize(
+    ("ending", "complete"),
+    [
+        ([], False),
+        (["data: [DONE]"], True),
+        (['data: {"choices":[{"finish_reason":"stop"}]}'], True),
+        (['data: {"choices":[{"finish_reason":"length"}]}', "data: [DONE]"], False),
+    ],
+)
+async def test_durable_stream_requires_completion(
+    client: LLMClient,
+    monkeypatch: pytest.MonkeyPatch,
+    ending: list[str],
+    complete: bool,
+) -> None:
+    _patch_config(monkeypatch, _config())
+    lines = ['data: {"choices":[{"delta":{"content":"答1"}}]}', *ending]
+    factory, _ = _stream_client_factory(_StreamResp(lines))
+    monkeypatch.setattr("app.core.llm.client.httpx.AsyncClient", factory)
+
+    stream = client.stream_chat(
+        [{"role": "user", "content": "x"}], require_complete=True
+    )
+    assert await anext(stream) == {"type": "content", "text": "答1"}
+    with pytest.raises(StopAsyncIteration if complete else LLMOutputError):
+        await anext(stream)

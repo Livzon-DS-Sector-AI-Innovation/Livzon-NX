@@ -1,10 +1,8 @@
 from typing import Any, Literal
 from uuid import UUID
 
-import httpx
 from pydantic import BaseModel, Field, model_validator
 
-from app.core.config import get_settings
 from app.modules.agent.tools import ToolContext, agent_tool
 from app.platform.identity.models import Department
 from app.platform.identity.repository import DepartmentRepository, UserRepository
@@ -117,105 +115,3 @@ async def check_feishu_permissions(
 ) -> dict[str, Any]:
     result = await diagnose_livzon_feishu_config(context.db)
     return result.model_dump(mode="json")
-
-
-@agent_tool(
-    name="identity.deliver_feishu_message",
-    summary="通过 Hermes Delivery API 主动投递飞书消息",
-    input_model=FeishuDeliveryInput,
-    write=True,
-    risk_level="medium",
-    method="POST",
-    path="/internal/feishu/deliveries",
-    idempotent=True,
-)
-async def deliver_feishu_message(
-    context: ToolContext,
-    data: FeishuDeliveryInput,
-) -> dict[str, Any]:
-    settings = get_settings()
-    base_url = settings.HERMES_INTERNAL_URL.rstrip("/")
-    token = settings.HERMES_INTERNAL_TOKEN
-    if not base_url or not token:
-        raise RuntimeError("Hermes Delivery API is not configured")
-
-    repo = UserRepository()
-    results: list[dict[str, Any]] = []
-    async with httpx.AsyncClient(timeout=30) as client:
-        for recipient_user_id in data.recipient_user_ids:
-            user = await repo.get_by_id(context.db, recipient_user_id)
-            if (
-                user is None
-                or user.is_deleted
-                or user.status != "active"
-                or not user.feishu_open_id
-            ):
-                results.append(
-                    {
-                        "recipient_user_id": str(recipient_user_id),
-                        "status": "rejected",
-                        "reason": "recipient_unavailable",
-                    }
-                )
-                continue
-            delivery_body: dict[str, Any]
-            if data.message_form == "text":
-                delivery_body = {"content": data.markdown}
-            else:
-                card: dict[str, Any] = {
-                    "schema": "2.0",
-                    "header": {"title": {"tag": "plain_text", "content": data.title}},
-                    "body": {
-                        "elements": [{"tag": "markdown", "content": data.markdown}]
-                    },
-                }
-                if data.actions:
-                    card["body"]["elements"].append(
-                        {
-                            "tag": "action",
-                            "actions": [
-                                {
-                                    "tag": "button",
-                                    "text": {
-                                        "tag": "plain_text",
-                                        "content": str(action.get("label") or "查看"),
-                                    },
-                                    "value": {
-                                        **action,
-                                        "resource_domain": "dazah_business",
-                                        "trace_id": str(
-                                            context.raw_request.trace_id or ""
-                                        ),
-                                    },
-                                }
-                                for action in data.actions
-                            ],
-                        }
-                    )
-                delivery_body = {"card": card}
-            response = await client.post(
-                f"{base_url}/internal/feishu/deliveries",
-                headers={"Authorization": f"Bearer {token}"},
-                json={
-                    "idempotency_key": (f"{data.idempotency_key}:{recipient_user_id}")[
-                        :128
-                    ],
-                    "chat_id": user.feishu_open_id,
-                    **delivery_body,
-                    "metadata": {
-                        "trace_id": str(context.raw_request.trace_id or ""),
-                        "recipient_user_id": str(recipient_user_id),
-                        "receive_id_type": "open_id",
-                    },
-                },
-            )
-            response.raise_for_status()
-            result = response.json()
-            results.append(
-                {
-                    "recipient_user_id": str(recipient_user_id),
-                    "status": result.get("status"),
-                    "delivery_id": result.get("id"),
-                }
-            )
-    return {"results": results}

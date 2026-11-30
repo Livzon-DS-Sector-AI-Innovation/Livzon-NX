@@ -42,7 +42,7 @@ function isTableRow(line: string): boolean {
 
 // Older stored replies can contain gateway diagnostics in their body.
 // Hide only their labeled lines; keep ordinary business prose and tables.
-function stripLegacyAgentDetails(content: string): string {
+export function stripLegacyAgentDetails(content: string): string {
   let sourceContinuation = false
   return content.split(/\r?\n/).filter((line) => {
     const plain = line.trim().replace(/^[-*]\s+/, "").replace(/\*\*/g, "")

@@ -26,10 +26,6 @@ $ComposeFile = Join-Path $Root "compose.dev.yml"
 $EnvFile = Join-Path $Root ".env.local"
 $BackendDir = Join-Path $Root "dazah-backend"
 $FrontendDir = Join-Path $Root "dazah-frontend"
-$HermesDir = Join-Path $Root "Hermes-Lite"
-$HermesHome = Join-Path $Root ".dev-data\hermes"
-$HermesTmpfs = Join-Path $HermesHome "feishu-tmp"
-$HermesLockDir = Join-Path $HermesHome "gateway-locks"
 $NativeToolsDir = Join-Path $Root ".dev-data\tools"
 
 $NativeProcesses = @()
@@ -442,12 +438,10 @@ $RedisPort = Get-PortOrDefault -Name "REDIS_PORT" -Default 6379
 $MinioPort = Get-PortOrDefault -Name "MINIO_PORT" -Default 9000
 $BackendPort = Get-PortOrDefault -Name "BACKEND_PORT" -Default 8000
 $FrontendPort = Get-PortOrDefault -Name "FRONTEND_PORT" -Default 3000
-$HermesPort = Get-PortOrDefault -Name "HERMES_PORT" -Default 8100
 
 $MinioBindHost = Get-EnvOrDefault -Name "MINIO_BIND_HOST" -Default "127.0.0.1"
 $BackendBindHost = Get-EnvOrDefault -Name "BACKEND_BIND_HOST" -Default "127.0.0.1"
 $FrontendBindHost = Get-EnvOrDefault -Name "FRONTEND_BIND_HOST" -Default "127.0.0.1"
-$HermesBindHost = Get-EnvOrDefault -Name "HERMES_BIND_HOST" -Default "127.0.0.1"
 
 $script:PostgresUser = Get-EnvOrDefault -Name "POSTGRES_USER" -Default "postgres"
 $PostgresPassword = Get-EnvOrDefault -Name "POSTGRES_PASSWORD" -Default "postgres"
@@ -487,19 +481,13 @@ $RedisUrl = Convert-ContainerUrlToLocal `
 Set-ProcessEnvValue -Name "REDIS_URL" -Value $RedisUrl
 
 $BackendUrl = "http://127.0.0.1:$BackendPort"
-$HermesUrl = "http://127.0.0.1:$HermesPort"
 Set-ProcessEnvValue -Name "MINIO_ENABLED" -Value "true"
 Set-ProcessEnvValue -Name "MINIO_ENDPOINT" -Value "127.0.0.1:$MinioPort"
 Set-ProcessEnvValue -Name "MINIO_SECURE" -Value "false"
-Set-ProcessEnvValue -Name "HERMES_AGENT_V2_URL" -Value "$HermesUrl/v2/agent/runs"
-Set-ProcessEnvValue -Name "HERMES_INTERNAL_URL" -Value $HermesUrl
 Set-ProcessEnvValue -Name "AGENT_INTERNAL_API_BASE_URL" -Value "$BackendUrl/api/v1"
 Set-ProcessEnvValue -Name "INTERNAL_API_BASE_URL" -Value $BackendUrl
 Set-ProcessEnvValue -Name "API_BASE_URL" -Value $BackendUrl
 Set-ProcessEnvValue -Name "DAZAH_API_BASE_URL" -Value "$BackendUrl/api/v1"
-Set-ProcessEnvValue -Name "DAZAH_LLM_BASE_URL" -Value "$BackendUrl/api/v1/agent/llm"
-Set-ProcessEnvValue -Name "DAZAH_API_KEY" -Value (Get-ProcessEnvValue -Name "AGENT_LLM_PROXY_TOKEN")
-Set-ProcessEnvValue -Name "AGENT_TOOL_TOKEN" -Value (Get-ProcessEnvValue -Name "DAZAH_AGENT_TOOL_TOKEN")
 Set-ProcessEnvValue -Name "WATCHFILES_FORCE_POLLING" -Value "false"
 Set-ProcessEnvValue -Name "WATCHPACK_POLLING" -Value "false"
 Set-ProcessEnvValue -Name "NODE_ENV" -Value "development"
@@ -513,59 +501,10 @@ Set-ProcessEnvValue -Name "FRONTEND_URL" -Value (Convert-ContainerUrlToLocal `
   -HostName "localhost" `
   -Port $FrontendPort)
 
-Set-ProcessEnvValue -Name "HERMES_HOME" -Value $HermesHome
-Set-ProcessEnvValue -Name "HERMES_FEISHU_TMPFS" -Value $HermesTmpfs
-Set-ProcessEnvValue -Name "HERMES_GATEWAY_LOCK_DIR" -Value $HermesLockDir
-
-$LarkCliManifestPath = Join-Path $HermesDir "lark-cli.json"
-$LarkCliInstallerPath = Join-Path $HermesDir "scripts\install_pinned_lark_cli.py"
-$LarkCliManifest = Get-Content -Raw -LiteralPath $LarkCliManifestPath | ConvertFrom-Json
-$LarkCliVersion = [string]$LarkCliManifest.version
-if ([string]::IsNullOrWhiteSpace($LarkCliVersion)) {
-  throw "Hermes lark-cli manifest does not declare a version."
-}
-$LarkCliExecutableName = if ($env:OS -eq "Windows_NT") { "lark-cli.exe" } else { "lark-cli" }
-$LarkCliPath = Join-Path $NativeToolsDir "lark-cli\$LarkCliVersion\$LarkCliExecutableName"
-if (-not (Test-Path -LiteralPath $LarkCliPath)) {
-  Write-Host "安装项目固定版本 lark-cli $LarkCliVersion..."
-  try {
-    Invoke-ExternalCommand `
-      -FilePath $UvCommand `
-      -Arguments @(
-        "run", "--quiet", "--no-project", "python", $LarkCliInstallerPath,
-        "--manifest", $LarkCliManifestPath,
-        "--target", $LarkCliPath
-      ) `
-      -WorkingDirectory $HermesDir
-  }
-  catch {
-    # Hermes can still serve non-Feishu-resource requests when the optional
-    # CLI download is unavailable, so keep startup usable and report recovery.
-    Write-Warning "lark-cli 安装失败；Hermes 仍可启动，但飞书资源 CLI 工具不可用。请检查网络后重新运行启动脚本。原因：$($_.Exception.Message)"
-  }
-}
-
-if (Test-Path -LiteralPath $LarkCliPath) {
-  Set-ProcessEnvValue -Name "LARK_CLI_PATH" -Value $LarkCliPath
-}
-else {
-  # Clear a container-only value imported from .env.local so Hermes never
-  # attempts to execute a Unix path from the native Windows process.
-  Set-ProcessEnvValue -Name "LARK_CLI_PATH" -Value $null
-}
-
-New-Item -ItemType Directory -Force -Path $HermesHome, $HermesTmpfs, $HermesLockDir | Out-Null
-$HermesConfig = Join-Path $HermesHome "config.yaml"
-if (-not (Test-Path -LiteralPath $HermesConfig)) {
-  Copy-Item -LiteralPath (Join-Path $HermesDir "config.yaml") -Destination $HermesConfig
-}
-
 if ($Sync) {
   Write-Host "同步 Backend Python 依赖..."
   Invoke-ExternalCommand -FilePath $UvCommand -Arguments @("sync", "--frozen", "--group", "dev") -WorkingDirectory $BackendDir
 
-  Write-Host "同步 Hermes Python 依赖..."
-  Invoke-ExternalCommand -FilePath $UvCommand -Arguments @("sync", "--frozen") -WorkingDirectory $HermesDir
 
   Write-Host "同步 Frontend Node 依赖..."
   $PnpmInstallArguments = @($PnpmPrefixArguments) + @("install", "--frozen-lockfile")
@@ -575,9 +514,6 @@ else {
   $MissingNativeDependency = @()
   if (-not (Test-Path -LiteralPath (Join-Path $BackendDir ".venv\Scripts\python.exe"))) {
     $MissingNativeDependency += "dazah-backend/.venv"
-  }
-  if (-not (Test-Path -LiteralPath (Join-Path $HermesDir ".venv\Scripts\python.exe"))) {
-    $MissingNativeDependency += "Hermes-Lite/.venv"
   }
   if (-not (Test-Path -LiteralPath (Join-Path $FrontendDir "node_modules"))) {
     $MissingNativeDependency += "dazah-frontend/node_modules"
@@ -590,7 +526,7 @@ else {
 $ExitCode = 0
 try {
   Write-Host "停止已有的 Docker 应用容器（保留数据卷）..."
-  Invoke-Compose -Arguments @("stop", "app", "frontend", "hermes-lite", "migrate", "frontend-cache-init")
+  Invoke-Compose -Arguments @("stop", "app", "frontend", "agent-worker", "migrate", "frontend-cache-init")
   Invoke-Compose -Arguments @("rm", "--force", "migrate")
 
 $ComposeUpArguments = @("up", "-d")
@@ -628,22 +564,12 @@ $ComposeUpArguments += @("db", "redis", "minio")
     Test-HttpEndpoint -Url "http://$(Convert-BindHostToProbeHost $BackendBindHost):$BackendPort/health"
   }
 
-  $HermesProcess = Start-NativeProcess `
-    -Name "Hermes" `
+  $AgentWorkerProcess = Start-NativeProcess `
+    -Name "AgentWorker" `
     -FilePath $UvCommand `
-    -Arguments @(
-      "run", "--frozen", "uvicorn", "services.dazah_agent_service:app",
-      "--host", $HermesBindHost, "--port", "$HermesPort",
-      # Uvicorn's default reload filter watches Python files. Do not pass
-      # wildcard include arguments here: Windows expands them before uvicorn
-      # receives the command when this process is launched with Start-Process.
-      "--reload", "--reload-dir", "."
-    ) `
-    -WorkingDirectory $HermesDir
+    -Arguments @("run", "--no-sync", "python", "-m", "app.modules.agent.worker") `
+    -WorkingDirectory $BackendDir
 
-  Wait-UntilReady -Name "Hermes" -TimeoutSeconds 180 -Probe {
-    Test-HttpEndpoint -Url "http://$(Convert-BindHostToProbeHost $HermesBindHost):$HermesPort/health"
-  }
 
   $FrontendCommandArguments = @($PnpmPrefixArguments) + @("run")
   if ($FrontendWebpack) {
@@ -674,7 +600,6 @@ $ComposeUpArguments += @("db", "redis", "minio")
   Write-Host "混合开发环境已启动。"
   Write-Host "Frontend: http://localhost:$FrontendPort"
   Write-Host "Backend:  http://localhost:$BackendPort/docs"
-  Write-Host "Hermes:   http://localhost:$HermesPort/health"
   Write-Host ""
   Write-Host "当前 PowerShell 窗口会持续显示三个本机服务日志；按 Ctrl+C 停止本机服务。"
   Write-Host "PostgreSQL、Redis、MinIO 容器会保留运行，便于下次快速启动。"

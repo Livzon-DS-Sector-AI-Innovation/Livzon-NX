@@ -85,7 +85,7 @@ export function AppShell({ children, user }: AppShellProps) {
   const currentPageKey = getPageKeyByPath(pathname)
   const nativeEnergyPage = currentModule?.moduleCode === 'energy' && new Set([
     'energy:ledger-overview', 'energy:entry', 'energy:reports',
-    'energy:analysis', 'energy:data-quality', 'energy:settings',
+    'energy:settings',
   ]).has(currentPageKey ?? '')
   const showMobileMenu = nativeEnergyPage || isAccessNoticeRoute
   const mobileMenuLabel = nativeEnergyPage ? '能源菜单' : `${currentModule?.label ?? '模块'}菜单`

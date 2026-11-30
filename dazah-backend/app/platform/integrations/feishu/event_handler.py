@@ -1,7 +1,7 @@
 """Global Feishu business-data event handler.
 
-Livzon Agent conversations and cards are consumed exclusively by Hermes
-Gateway. This dispatcher intentionally registers only Bitable change events.
+Livzon Agent conversations and cards are outside the business event dispatcher.
+This dispatcher registers Bitable change events.
 """
 
 import asyncio

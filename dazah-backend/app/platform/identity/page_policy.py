@@ -848,8 +848,6 @@ def _walk_pages(
             if page_key in {
                 "energy:ledger-overview",
                 "energy:reports",
-                "energy:analysis",
-                "energy:data-quality",
             }:
                 # Energy is plant-wide data; department attribution is disabled.
                 scopes = ("not_applicable",)
@@ -1215,10 +1213,9 @@ PAGE_API_BINDINGS += tuple(
     PageApiBinding(
         route_path="/api/v1/hr/employees" + suffix,
         method=method,
-        # 员工列表被培训签到等页跨页调用（referer 派生 sign-in key）
-        page_keys=("hr:employee-management:profile", "hr:training:sign-in-sheet")
-        if method == "GET"
-        else ("hr:employee-management:profile",),
+        page_keys=("hr:employee-management:profile",)
+        + (("hr:training:sign-in-sheet",) if method == "GET" else ())
+        + (("hr:offboarding",) if method == "GET" and not suffix else ()),
         permission=permission,
         sensitive_action=action,
         scope_adapter="hr.employee_department",
@@ -6123,16 +6120,26 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
     add_many(
         "GET",
         (
-            "/departments",
             "/departments/org-tree",
             "/departments/sync-status",
-            "/departments/tree",
             "/departments/{department_id}",
             "/new/departments",
             "/teams",
             "/teams/{team_id}",
         ),
         departments + onboarding + contract_approval,
+        scope_adapter="hr.department_tree",
+    )
+    add(
+        "GET",
+        "/departments",
+        departments + onboarding + contract_approval + profile,
+        scope_adapter="hr.department_tree",
+    )
+    add(
+        "GET",
+        "/departments/tree",
+        departments + onboarding + contract_approval + settings_reminder,
         scope_adapter="hr.department_tree",
     )
     add_many(
@@ -6248,12 +6255,17 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
             "/candidates/ai-analyze-batch",
             "/candidates/{candidate_id}/send-notice",
             "/jobs",
-            "/email/config/test",
             "/email/fetch-now",
             "/email/send-offer",
-            "/email/upload-offer-template",
         ),
         recruitment,
+        permission="operate",
+        scope_adapter="hr.recruitment_record",
+    )
+    add_many(
+        "POST",
+        ("/email/config/test", "/email/upload-offer-template"),
+        recruitment + settings_feishu,
         permission="operate",
         scope_adapter="hr.recruitment_record",
     )
@@ -6274,7 +6286,7 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
     add(
         "PUT",
         "/email/config",
-        recruitment,
+        recruitment + settings_feishu,
         "operate",
         "sync_config",
         "hr.recruitment_record",
@@ -6296,11 +6308,16 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
             "/onboarding-records/form-url",
             "/onboarding-records/sync-status",
             "/onboarding-records/{record_id}",
-            "/onboarding/names",
             "/onboarding/{record_id}",
             "/new/onboarding-records",
         ),
         onboarding,
+        scope_adapter="hr.employee_department",
+    )
+    add(
+        "GET",
+        "/onboarding/names",
+        onboarding + profile,
         scope_adapter="hr.employee_department",
     )
     add(
@@ -6323,10 +6340,16 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
         "POST",
         (
             "/onboarding/attachments",
-            "/onboarding/from-interview",
             "/onboarding-evaluation",
         ),
         onboarding,
+        permission="operate",
+        scope_adapter="hr.employee_department",
+    )
+    add(
+        "POST",
+        "/onboarding/from-interview",
+        onboarding + recruitment,
         permission="operate",
         scope_adapter="hr.employee_department",
     )
@@ -6757,10 +6780,16 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
         sensitive_action="sensitive_export",
         scope_adapter="hr.training_department",
     )
+    add(
+        "POST",
+        "/training-ledgers",
+        training_ledger_pages,
+        permission="operate",
+        scope_adapter="hr.training_department",
+    )
     add_many(
         "POST",
         (
-            "/training-ledgers",
             "/training-ledgers/confirm-exam-scores",
             "/training-ledgers/pages",
         ),
@@ -6805,7 +6834,7 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
     add(
         "PUT",
         "/training-ledgers/{record_id}",
-        training_ledger,
+        training_ledger_pages,
         "operate",
         scope_adapter="hr.training_department",
     )
@@ -6826,17 +6855,27 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
             "/training-documents/{doc_id}",
             "/training-evaluations",
             "/training-evaluations/{evaluation_id}",
-            "/training-sessions/{session_id}",
         ),
         sign_in,
         scope_adapter="hr.training_department",
     )
-    add_many(
+    add(
         "GET",
-        (
-            "/training-evaluations/export/{evaluation_id}",
-            "/training-sessions/{session_id}/documents",
-        ),
+        "/training-sessions/{session_id}",
+        training_ledger_pages,
+        scope_adapter="hr.training_department",
+    )
+    add(
+        "GET",
+        "/training-sessions/{session_id}/documents",
+        training_ledger_pages,
+        permission="operate",
+        sensitive_action="sensitive_export",
+        scope_adapter="hr.training_department",
+    )
+    add(
+        "GET",
+        "/training-evaluations/export/{evaluation_id}",
         sign_in,
         permission="operate",
         sensitive_action="sensitive_export",
@@ -6857,7 +6896,6 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
             "/training-evaluations",
             "/training-notification",
             "/training-notifications/send",
-            "/training-sessions/from-ledger",
             "/training-sessions/upsert",
             "/training-sign-in-sheet",
         ),
@@ -6865,15 +6903,25 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
         permission="operate",
         scope_adapter="hr.training_department",
     )
+    add(
+        "POST",
+        "/training-sessions/from-ledger",
+        training_ledger_pages,
+        permission="operate",
+        scope_adapter="hr.training_department",
+    )
     add_many(
         "POST",
-        (
-            "/ai/exam/export",
-            "/ai/exam/export-written",
-            "/training-oral-exam/export",
-            "/training-practical-exam/export",
-        ),
+        ("/ai/exam/export", "/ai/exam/export-written"),
         sign_in,
+        permission="operate",
+        sensitive_action="sensitive_export",
+        scope_adapter="hr.training_department",
+    )
+    add_many(
+        "POST",
+        ("/training-oral-exam/export", "/training-practical-exam/export"),
+        training_ledger_pages,
         permission="operate",
         sensitive_action="sensitive_export",
         scope_adapter="hr.training_department",
@@ -7163,7 +7211,6 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
             "/feishu-settings/entities/{entity_code}/field-mapping",
             "/feishu-settings/entities/{entity_code}/tables",
             "/hr-settings/feishu-members/departments",
-            "/hr-settings/hr-members",
             "/hr-settings/hr-members/sync-status",
         ),
         settings_feishu
@@ -7173,8 +7220,16 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
         ),
         scope_adapter="hr.settings",
     )
-    # 培训资料页「配置人员」弹窗分页拉取在职联系人作为参训人员候选，
-    # 与联系人页/设置页共用该端点
+    add(
+        "GET",
+        "/hr-settings/hr-members",
+        settings_feishu
+        + ("hr:employee-management:feishu-contacts",)
+        + settings_mapping
+        + settings_reminder,
+        scope_adapter="hr.settings",
+    )
+    # 人员选择器与联系人页共用按授权部门过滤的查询。
     add(
         "GET",
         "/hr-settings/feishu-members",
@@ -7183,7 +7238,10 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
             "hr:employee-management:feishu-contacts",
             "hr:hr-settings:hr-settings-dept-mapping",
         )
-        + sign_in,
+        + sign_in
+        + position_transfer
+        + settings_approval
+        + settings_scopes,
         scope_adapter="hr.settings",
     )
     add_many(
@@ -7286,10 +7344,16 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
         "hr.settings",
     )
 
-    add_many(
+    add(
         "GET",
-        ("/dept-approval-configs", "/dept-approval-configs/names"),
+        "/dept-approval-configs",
         settings_approval,
+        scope_adapter="hr.settings",
+    )
+    add(
+        "GET",
+        "/dept-approval-configs/names",
+        settings_approval + settings_reminder,
         scope_adapter="hr.settings",
     )
     add(
@@ -7478,8 +7542,6 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
     viewing = (
         "energy:ledger-overview",
         "energy:reports",
-        "energy:analysis",
-        "energy:data-quality",
     )
     entry = ("energy:entry",)
     settings = ("energy:settings",)
@@ -7539,7 +7601,7 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
         (
             "GET",
             "/reporting/export",
-            ("energy:reports", "energy:analysis"),
+            ("energy:reports",),
             "query",
             None,
             "not_applicable",
@@ -7555,7 +7617,7 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
         (
             "GET",
             "/data-quality",
-            ("energy:data-quality",),
+            settings,
             "query",
             None,
             "not_applicable",
@@ -7574,6 +7636,9 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
         for method, path, permission in (
             ("GET", "/bot-config", "query"),
             ("PUT", "/bot-config", "operate"),
+            ("GET", "/entry-card-settings", "query"),
+            ("PUT", "/entry-card-settings", "operate"),
+            ("POST", "/entry-card-sends", "operate"),
             ("GET", "/notification-runs", "query"),
             ("POST", "/notification-runs/{record_id}/retry", "operate"),
             ("POST", "/imports/preview", "operate"),

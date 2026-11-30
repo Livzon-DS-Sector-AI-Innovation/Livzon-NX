@@ -25,18 +25,11 @@ def _enabled(scopes: dict[str, bool], *names: str) -> bool:
 def expected_jobs(scopes: dict[str, bool]) -> dict[str, bool]:
     frontend = _enabled(scopes, "frontend_changed", "shared_changed")
     backend = _enabled(scopes, "backend_changed", "shared_changed")
-    hermes = _enabled(scopes, "hermes_changed", "shared_changed")
-    contract = _enabled(
-        scopes,
-        "backend_changed",
-        "hermes_changed",
-        "shared_changed",
-    )
     return {
         "change-scope": True,
         "repository-policy": True,
         "source-security": True,
-        "ci-tools": contract,
+        "ci-tools": backend,
         "frontend-quality": frontend,
         "frontend-build": frontend,
         "frontend-unit": frontend,
@@ -49,8 +42,6 @@ def expected_jobs(scopes: dict[str, bool]) -> dict[str, bool]:
         "backend-coverage": backend,
         "backend-image-verify": backend,
         "backend-dev-image-verify": backend,
-        "hermes-quality": hermes,
-        "hermes-contract": contract,
     }
 
 
@@ -113,7 +104,6 @@ def main() -> int:
     scopes = {
         "frontend_changed": _boolean("FRONTEND_CHANGED"),
         "backend_changed": _boolean("BACKEND_CHANGED"),
-        "hermes_changed": _boolean("HERMES_CHANGED"),
         "docker_changed": _boolean("DOCKER_CHANGED"),
         "shared_changed": _boolean("SHARED_CHANGED"),
         "docs_only": _boolean("DOCS_ONLY"),

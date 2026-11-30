@@ -16,29 +16,6 @@ x-app-security: &app-security
   cap_drop:
     - ALL
 
-x-hermes-environment: &hermes-environment
-  APP_ENV: production
-  HERMES_HOME: /data/hermes
-  HERMES_AGENT_TOKEN: ${HERMES_AGENT_TOKEN:?set HERMES_AGENT_TOKEN in .env}
-  HERMES_INTERNAL_TOKEN: ${HERMES_INTERNAL_TOKEN:?set HERMES_INTERNAL_TOKEN in .env}
-  HERMES_USER_MEMORY_KEYS: ${HERMES_USER_MEMORY_KEYS:?set HERMES_USER_MEMORY_KEYS in .env}
-  HERMES_USER_MEMORY_REQUIRE_POLICY: ${HERMES_USER_MEMORY_REQUIRE_POLICY:-true}
-  HERMES_FEISHU_CREDENTIAL_KEY: ${HERMES_FEISHU_CREDENTIAL_KEY:?set HERMES_FEISHU_CREDENTIAL_KEY in .env}
-  LARK_CLI_PATH: /usr/local/bin/lark-cli
-  LARK_CLI_TIMEOUT_SECONDS: ${LARK_CLI_TIMEOUT_SECONDS:-90}
-  HERMES_FEISHU_TMPFS: /run/hermes-feishu
-  HERMES_GATEWAY_LOCK_DIR: /run/hermes-feishu/gateway-locks
-  AGENT_LLM_PROXY_TOKEN: ${AGENT_LLM_PROXY_TOKEN:?set AGENT_LLM_PROXY_TOKEN in .env}
-  DAZAH_API_KEY: ${AGENT_LLM_PROXY_TOKEN:?set AGENT_LLM_PROXY_TOKEN in .env}
-  DAZAH_API_BASE_URL: http://app:8000/api/v1
-  DAZAH_AGENT_TOOL_TOKEN: ${DAZAH_AGENT_TOOL_TOKEN:?set DAZAH_AGENT_TOOL_TOKEN in .env}
-  DAZAH_LLM_BASE_URL: http://app:8000/api/v1/agent/llm
-  DAZAH_LLM_MODEL: ${DAZAH_LLM_MODEL:-dazah-active-text}
-  HERMES_DAZAH_CHAT_TIMEOUT_SECONDS: ${HERMES_DAZAH_CHAT_TIMEOUT_SECONDS:-180}
-  HERMES_DAZAH_MAX_TOOL_ITERATIONS: ${HERMES_DAZAH_MAX_TOOL_ITERATIONS:-30}
-  TAVILY_API_KEY: ${TAVILY_API_KEY:-}
-  PYTHONUNBUFFERED: "1"
-
 services:
   db:
     image: ${POSTGRES_IMAGE:-postgres:17}
@@ -148,9 +125,6 @@ services:
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       MINIO_ENABLED: "true"
       MINIO_ENDPOINT: minio:9000
-      HERMES_AGENT_V2_URL: http://hermes-lite:8100/v2/agent/runs
-      HERMES_INTERNAL_URL: http://hermes-lite:8100
-      AGENT_TOOL_TOKEN: ${DAZAH_AGENT_TOOL_TOKEN:?set DAZAH_AGENT_TOOL_TOKEN in .env}
       AGENT_INTERNAL_API_BASE_URL: http://app:8000/api/v1
     volumes:
       - backend_uploads:/app/uploads
@@ -218,36 +192,32 @@ services:
     pids_limit: 128
     logging: *default-logging
 
-  hermes-lite:
-    image: dazah/hermes-lite:${DAZAH_VERSION:?set DAZAH_VERSION in .env}
+  agent-worker:
+    image: dazah/backend:${DAZAH_VERSION:?set DAZAH_VERSION in .env}
     pull_policy: never
+    <<: *app-security
     restart: unless-stopped
-    init: true
-    read_only: true
-    stop_grace_period: 30s
-    environment: *hermes-environment
-    volumes:
-      - hermes_data:/data/hermes
-    tmpfs:
-      - /run/hermes-feishu:mode=0700,uid=1000,gid=1000,size=32m
-      - /tmp:mode=1777,size=128m
+    stop_grace_period: 35s
+    command: [".venv/bin/python", "-m", "app.modules.agent.worker"]
+    env_file:
+      - ${DAZAH_ENV_FILE:-.env}
+    environment:
+      APP_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      MINIO_ENABLED: "true"
+      MINIO_ENDPOINT: minio:9000
     networks:
       - backend
-    ports:
-      - "${HERMES_BIND_HOST:-127.0.0.1}:${HERMES_PORT:-8100}:8100"
     depends_on:
       app:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3).read()"]
+      test: ["CMD", ".venv/bin/python", "-m", "app.modules.agent.worker", "--check-ready"]
       interval: 30s
-      timeout: 5s
-      start_period: 20s
+      timeout: 10s
       retries: 3
-    <<: *app-security
-    cpus: ${HERMES_CPU_LIMIT:-1.0}
-    mem_limit: ${HERMES_MEMORY_LIMIT:-1g}
-    pids_limit: 256
+      start_period: 30s
     logging: *default-logging
 
   frontend:
@@ -292,5 +262,3 @@ volumes:
     name: dazah_backend_uploads
   backend_storage:
     name: dazah_backend_storage
-  hermes_data:
-    name: dazah_hermes_data

@@ -12,7 +12,6 @@ from pathlib import PurePosixPath
 OUTPUT_NAMES = (
     "frontend_changed",
     "backend_changed",
-    "hermes_changed",
     "docker_changed",
     "shared_changed",
     "docs_only",
@@ -124,7 +123,7 @@ def classify_paths(paths: set[str]) -> dict[str, bool]:
         if not is_documentation(path) and path not in REPOSITORY_METADATA
     }
     shared = any(
-        not path.startswith(("dazah-frontend/", "dazah-backend/", "Hermes-Lite/"))
+        not path.startswith(("dazah-frontend/", "dazah-backend/", "dazah-agent-runtime/"))
         or path in SHARED_CONTRACTS
         for path in code_paths
     )
@@ -133,10 +132,7 @@ def classify_paths(paths: set[str]) -> dict[str, bool]:
             path.startswith("dazah-frontend/") for path in code_paths
         ),
         "backend_changed": any(
-            path.startswith("dazah-backend/") for path in code_paths
-        ),
-        "hermes_changed": any(
-            path.startswith("Hermes-Lite/") for path in code_paths
+            path.startswith(("dazah-backend/", "dazah-agent-runtime/")) for path in code_paths
         ),
         "docker_changed": any(is_docker_path(path) for path in code_paths),
         "shared_changed": shared,

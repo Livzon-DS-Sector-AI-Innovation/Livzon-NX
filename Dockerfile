@@ -45,6 +45,8 @@ ENV UV_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple \
     XDG_CACHE_HOME=/home/app/.cache \
     XDG_DATA_HOME=/home/app/.local/share
 
+COPY dazah-agent-runtime/pyproject.toml /dazah-agent-runtime/pyproject.toml
+COPY dazah-agent-runtime/src/ /dazah-agent-runtime/src/
 COPY dazah-backend/pyproject.toml dazah-backend/uv.lock ./
 RUN --mount=type=cache,id=dazah-backend-uv,target=/home/app/.cache/uv,sharing=locked \
     uv sync --frozen --no-dev
@@ -113,59 +115,3 @@ COPY --from=frontend-builder --chown=node:node /app/public ./public
 USER node
 EXPOSE 3000
 CMD ["node", "server.js"]
-
-
-FROM python:3.12-slim-bookworm@sha256:782412e85d0f0984994c290652577d4018aff08145c85b262bb63dc0c7522254 AS hermes-lark-cli
-
-COPY Hermes-Lite/lark-cli.json /tmp/lark-cli.json
-COPY Hermes-Lite/scripts/install_pinned_lark_cli.py /tmp/install_pinned_lark_cli.py
-RUN python /tmp/install_pinned_lark_cli.py \
-    --manifest /tmp/lark-cli.json \
-    --target /usr/local/bin/lark-cli \
-    && lark-cli --version
-
-
-FROM python:3.12-slim-bookworm@sha256:782412e85d0f0984994c290652577d4018aff08145c85b262bb63dc0c7522254 AS hermes-upstream
-
-COPY Hermes-Lite/upstream-hermes.json /tmp/upstream-hermes.json
-COPY Hermes-Lite/scripts/install_pinned_hermes_upstream.py /tmp/install_pinned_hermes_upstream.py
-RUN python /tmp/install_pinned_hermes_upstream.py \
-    --manifest /tmp/upstream-hermes.json \
-    --target /opt/hermes-upstream
-
-
-FROM python:3.12-slim-bookworm@sha256:782412e85d0f0984994c290652577d4018aff08145c85b262bb63dc0c7522254 AS hermes
-
-WORKDIR /app
-
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    HERMES_HOME=/data/hermes \
-    LARK_CLI_PATH=/usr/local/bin/lark-cli \
-    HERMES_FEISHU_TMPFS=/run/hermes-feishu \
-    HERMES_GATEWAY_LOCK_DIR=/run/hermes-feishu/gateway-locks
-
-COPY --from=hermes-lark-cli /usr/local/bin/lark-cli /usr/local/bin/lark-cli
-COPY --from=hermes-upstream /opt/hermes-upstream /opt/hermes-upstream
-
-RUN python -m pip install --no-cache-dir uv==0.13.4
-
-COPY Hermes-Lite/pyproject.toml Hermes-Lite/uv.lock ./
-RUN --mount=type=cache,id=dazah-hermes-uv,target=/root/.cache/uv,sharing=locked \
-    uv export --frozen --no-dev --no-emit-project --format requirements.txt --output-file /tmp/hermes-requirements.txt > /dev/null \
-    && uv pip install --system --require-hashes -r /tmp/hermes-requirements.txt
-
-COPY Hermes-Lite/ ./
-COPY docker/hermes-entrypoint.sh /usr/local/bin/hermes-entrypoint.sh
-
-RUN useradd --create-home --shell /usr/sbin/nologin hermes \
-    && mkdir -p /data/hermes /run/hermes-feishu /data/hermes/feishu-files \
-    && chmod +x /usr/local/bin/hermes-entrypoint.sh \
-    && chown -R hermes:hermes /data/hermes /run/hermes-feishu /app
-
-USER hermes
-EXPOSE 8100
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=3).read()"
-ENTRYPOINT ["/usr/local/bin/hermes-entrypoint.sh"]
-CMD ["python", "-m", "uvicorn", "services.dazah_agent_service:app", "--host", "0.0.0.0", "--port", "8100"]

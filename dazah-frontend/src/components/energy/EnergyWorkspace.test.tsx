@@ -16,7 +16,7 @@ vi.mock('./EnergyDashboard', async () => {
   } }
 })
 vi.mock('./EnergySettingsClient', () => ({ EnergySettingsClient: ({ options }: { options?: { is_manager: boolean } }) => <p>配置管理：{String(options?.is_manager)}</p> }))
-vi.mock('./EnergyReportsClient', () => ({ EnergyReportsClient: ({ mode }: { mode: string }) => <p>报表模式：{mode}</p> }))
+vi.mock('./EnergyReportsClient', () => ({ EnergyReportsClient: () => <p>报表内容</p> }))
 vi.mock('@/lib/api/energy-ledger', () => ({ ledgerRequest: vi.fn(async () => ({ is_manager: true, people: [] })) }))
 import { ledgerRequest } from '@/lib/api/energy-ledger'
 import { EnergyWorkspace, type EnergyMode } from './EnergyWorkspace'
@@ -31,9 +31,7 @@ async function mount(node: React.ReactNode) {
 }
 it.each<{ mode: EnergyMode; title: string; content: string }>([
   { mode: 'overview', title: '能源仪表盘', content: '能源仪表盘内容' },
-  { mode: 'reports', title: '能源报表', content: '报表模式：reports' },
-  { mode: 'analysis', title: '用量分析', content: '报表模式：analysis' },
-  { mode: 'data-quality', title: '数据质量', content: '报表模式：data-quality' },
+  { mode: 'reports', title: '能源报表', content: '报表内容' },
   { mode: 'settings', title: '配置管理', content: '配置管理：true' },
 ])('routes $mode to its correct task and passes manager options', async ({ mode, title, content }) => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })

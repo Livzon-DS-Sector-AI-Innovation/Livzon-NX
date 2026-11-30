@@ -357,24 +357,6 @@
         "children": null
       },
       {
-        "key": "analysis",
-        "name": "用量分析",
-        "path": "/energy/analysis",
-        "icon": null,
-        "permission_code": null,
-        "disabled": false,
-        "children": null
-      },
-      {
-        "key": "data-quality",
-        "name": "数据质量",
-        "path": "/energy/data-quality",
-        "icon": null,
-        "permission_code": null,
-        "disabled": false,
-        "children": null
-      },
-      {
         "key": "settings",
         "name": "配置管理",
         "path": "/energy/settings",

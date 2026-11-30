@@ -19,6 +19,7 @@ from .schemas import (
     AgentCapabilityViewOut,
 )
 from .tools import tool_registry
+from .write_pilot import PILOT_DENIED, pilot_operations
 
 
 class AgentCapabilityViewService:
@@ -50,15 +51,19 @@ class AgentCapabilityViewService:
             for row in rows
             if row.status == "active" and row.admin_enabled
         }
+        pilot_allowed = await pilot_operations(db, user) if allowed else set()
         tools = []
         for spec in tool_registry.list():
+            pilot_denied = (
+                spec.pilot_department is not None and spec.name not in pilot_allowed
+            )
             state = (
                 "sync_failed"
                 if sync_status != "synced"
                 else "disabled"
                 if spec.name not in enabled
                 else "available"
-                if spec.name in allowed
+                if spec.name in allowed and not pilot_denied
                 else "unauthorized"
             )
             required = "operate" if spec.write or spec.sensitive_action else "query"
@@ -78,6 +83,9 @@ class AgentCapabilityViewService:
                     summary=spec.summary,
                     module=spec.module,
                     state=state,
+                    reason=(
+                        PILOT_DENIED if pilot_denied and spec.name in allowed else None
+                    ),
                     write=spec.write,
                     confirmation_required=spec.confirmation_required,
                     human_decision_required=spec.human_decision_required,

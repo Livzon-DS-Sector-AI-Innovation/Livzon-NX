@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { operationReceipts } from './operation-receipts.mjs'
 import { handleFeedbackRequest } from './feedback-api.mjs'
@@ -115,84 +116,125 @@ function readJsonBody(request) {
   })
 }
 
-function v2Event(type, sequence, data, runKey = 'e2e') {
+const pendingAgentReplies = new Map()
+const agentRuns = new Map()
+
+function runtimeEvent(run, type, data = {}) {
+  run.sequence += 1
   return [
-    `event: ${type}`,
-    `data: ${JSON.stringify({
-      protocol_version: '2.0',
-      event_id: `${runKey}-event-${sequence}`,
-      trace_id: `${runKey}-trace`,
-      run_id: `${runKey}-run`,
-      sequence,
-      occurred_at: new Date().toISOString(),
-      type,
-      data,
-    })}`,
-    '',
-    '',
+    `id: ${run.sequence}`, `event: ${type}`, `data: ${JSON.stringify({
+      run_id: run.id, sequence: run.sequence, type, data,
+    })}`, '', '',
   ].join('\n')
 }
 
-function confirmation(id, summary, expiresInMs = 60_000) {
-  return {
-    id,
-    operation: 'quality.create_deviation',
-    summary,
-    risk_level: 'medium',
-    status: 'pending',
-    expires_at: new Date(Date.now() + expiresInMs).toISOString(),
-    request_payload: { body: { title: summary } },
-  }
+function runtimeSnapshot(run) {
+  const { input, streams, ...publicFields } = run
+  void input
+  void streams
+  return publicFields
 }
 
-async function streamAgentReply(request, response) {
-  const body = await readJsonBody(request)
-  const message = typeof body.message === 'string' ? body.message : ''
-  const runKey = `e2e-${Date.now()}`
-  const sessionId = typeof body.session_id === 'string' ? body.session_id : 'session-e2e'
-  response.statusCode = 200
-  response.setHeader('Content-Type', 'text/event-stream; charset=utf-8')
-  response.setHeader('Cache-Control', 'no-cache')
-  response.write(v2Event('accepted', 1, { session_id: sessionId }, runKey))
+function finishRun(run, answer, metadata) {
+  run.status = 'completed'
+  run.result = { message: { id: randomUUID(), role: 'assistant', content: answer, metadata } }
+  return runtimeEvent(run, 'finished')
+}
 
-  if (message.includes('停止生成测试')) {
-    response.write(v2Event('thinking', 2, { status: 'started' }, runKey))
-    const heartbeat = setInterval(() => {
-      if (!response.destroyed) response.write(': keep-alive\n\n')
-    }, 100)
-    request.on('close', () => clearInterval(heartbeat))
-    return
+async function runtimeRequest(request, response) {
+  const path = new URL(request.url, 'http://localhost').pathname
+  if (path === '/api/v1/agent/runs' && request.method === 'POST') {
+    const input = await readJsonBody(request)
+    const run = {
+      id: randomUUID(), session_id: input.session_id ?? randomUUID(), status: 'queued',
+      version: 0, sequence: 0, created_at: new Date().toISOString(), input,
+      streams: new Set(), result: null, fault_code: null, interaction: null,
+    }
+    if (input.replenishment) {
+      run.status = 'waiting_confirmation'
+      run.interaction = {
+        id: randomUUID(), revision: 1, kind: 'purchase',
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+        payload: { payload_hash: 'a'.repeat(64), summary: '建议补货 2 kg', effect: '提交采购申请，由业务审批人审批。' },
+      }
+    }
+    agentRuns.set(run.id, run)
+    response.statusCode = 202
+    response.end(JSON.stringify(runtimeSnapshot(run)))
+    return true
   }
-
-  if (message.includes('断线恢复测试')) {
-    response.write(v2Event('text_delta', 2, { text: '处理中' }, runKey))
-    response.end()
-    return
+  if (path === '/api/v1/agent/runs') {
+    response.end(JSON.stringify({ items: Array.from(agentRuns.values()).reverse().map(runtimeSnapshot) }))
+    return true
   }
-
-  let pendingConfirmations = []
-  let answer = '助手关键流程测试完成'
-  if (message.includes('多个确认测试')) {
-    pendingConfirmations = [
-      confirmation('confirmation-first', '创建第一项偏差'),
-      confirmation('confirmation-second', '创建第二项偏差'),
-    ]
-    answer = '已生成两个待确认操作'
-  } else if (message.includes('过期确认测试')) {
-    pendingConfirmations = [confirmation('confirmation-expiring', '即将过期的操作', 1_500)]
-    answer = '确认项将在到期后自动移除'
-  } else if (Array.isArray(body.attachments) && body.attachments.length > 0) {
-    answer = `已分析 ${body.attachments.length} 个附件`
+  const match = path.match(/^\/api\/v1\/agent\/runs\/([^/]+)(.*)$/)
+  if (!match) return false
+  const [, id, suffix] = match
+  const run = agentRuns.get(id)
+  if (!run) {
+    response.statusCode = 404
+    response.end('{}')
+    return true
   }
-
-  response.write(v2Event('capability_search', 2, { status: 'started' }, runKey))
-  response.write(v2Event('text_delta', 3, { text: answer }, runKey))
-  response.end(v2Event('finished', 4, {
-    session_id: sessionId,
-    message: { id: `${runKey}-message`, role: 'assistant', content: answer },
-    pending_confirmations: pendingConfirmations,
-    tool_trace: [],
-  }, runKey))
+  if (suffix === '/cancel') {
+    run.status = 'cancelled'
+    for (const stream of run.streams) stream.end()
+  } else if (suffix.endsWith('/decisions')) {
+    const decision = await readJsonBody(request)
+    if (decision.choice === 'confirm' && decision.revision === 1 && decision.payload_hash === 'a'.repeat(64)) {
+      run.status = 'waiting_approval'
+      run.result = { purchase_request_id: randomUUID() }
+      run.interaction = null
+    }
+  } else if (suffix === '/events') {
+    response.setHeader('Content-Type', 'text/event-stream')
+    response.setHeader('Cache-Control', 'no-cache, no-transform')
+    run.streams.add(response)
+    response.on('close', () => run.streams.delete(response))
+    const message = run.input.message ?? ''
+    const cursor = Number(request.headers['last-event-id'] ?? 0)
+    if (message.includes('停止生成测试')) {
+      run.status = 'running'
+      response.write(runtimeEvent(run, 'thinking'))
+      return true
+    }
+    if (message.includes('断线恢复测试')) {
+      if (!cursor) {
+        run.status = 'running'
+        response.end(runtimeEvent(run, 'thinking'))
+      } else {
+        response.end(finishRun(run, '断线后已恢复任务回复'))
+      }
+      return true
+    }
+    if (message.includes('长回复滚动测试')) {
+      const paragraphs = Array.from({ length: 32 }, (_, index) => `第 ${index + 1} 段测试内容\n\n`).join('')
+      const firstPart = '分段长回复\n\n' + paragraphs
+      run.status = 'running'
+      response.write(runtimeEvent(run, 'text_delta', { text: firstPart }))
+      pendingAgentReplies.set(message, () => response.end(finishRun(run, firstPart + '这是回复的最后一段。')))
+      response.on('close', () => pendingAgentReplies.delete(message))
+      return true
+    }
+    if (message === '帮我处理库存不足') {
+      const summary = '采购周期和目标库存会影响补货量。'
+      const options = [
+        { title: '保守补货', description: '先补齐安全库存' },
+        { title: '均衡补货', description: '按需求和采购周期计算' },
+        { title: '集中补货', description: '覆盖较长需求周期' },
+      ]
+      const answer = summary + '\n\n' + options.map(
+        ({ title, description }, index) => `${index + 1}. ${title}：${description}`,
+      ).join('\n')
+      response.end(finishRun(run, answer, { clarification: { summary, options } }))
+      return true
+    }
+    const count = run.input.attachments?.length
+    response.end(finishRun(run, count ? `已分析 ${count} 个附件` : '助手关键流程测试完成'))
+    return true
+  }
+  response.end(JSON.stringify(runtimeSnapshot(run)))
+  return true
 }
 
 const pageBusinessRequests = new Map()
@@ -237,6 +279,20 @@ const server = createServer(async (request, response) => {
     return
   }
 
+  if (request.method === 'POST' && request.url === '/__test/agent-finish-reply') {
+    const { message } = await readJsonBody(request)
+    const finish = pendingAgentReplies.get(message)
+    if (!finish) {
+      response.statusCode = 404
+      response.end()
+      return
+    }
+    pendingAgentReplies.delete(message)
+    finish()
+    response.end()
+    return
+  }
+
   if (pageTestToken === 'impersonation-admin') {
     if (request.url === '/api/v1/identity/admin/roles') {
       response.end(JSON.stringify({ code: 200, data: simulationRoles }))
@@ -264,6 +320,12 @@ const server = createServer(async (request, response) => {
       return
     }
   }
+  if (request.url?.split('?')[0] === '/api/v1/identity/auth/login' && request.method === 'GET') {
+    response.statusCode = 503
+    response.end()
+    return
+  }
+
   if (request.url === '/api/v1/identity/auth/impersonation/start' && request.method === 'POST') {
     const payload = await readJsonBody(request)
     if (!request.headers.cookie?.includes('auth_token=impersonation-admin') || payload.target_id !== simulatedUser.id) {
@@ -610,10 +672,7 @@ const server = createServer(async (request, response) => {
     return
   }
 
-  if (request.url === '/api/v1/agent/chat/stream' && request.method === 'POST') {
-    await streamAgentReply(request, response)
-    return
-  }
+  if (await runtimeRequest(request, response)) return
 
   if (request.url?.startsWith('/api/v1/agent/sessions?')) {
     response.end(JSON.stringify({
@@ -658,33 +717,6 @@ const server = createServer(async (request, response) => {
           { id: 'history-assistant', role: 'assistant', content: '历史恢复内容' },
         ],
         confirmations: [],
-      },
-    }))
-    return
-  }
-
-  if (
-    request.url === '/api/v1/agent/confirmations/confirmation-first/execute'
-    && request.method === 'POST'
-  ) {
-    response.end(JSON.stringify({
-      code: 200,
-      data: {
-        confirmation: {
-          ...confirmation('confirmation-first', '创建第一项偏差'),
-          status: 'executed',
-        },
-        result: {
-          ok: true,
-          operation: 'quality.create_deviation',
-          data: {
-            pending_confirmation: confirmation(
-              'confirmation-followup',
-              '确认后续通知',
-            ),
-          },
-          meta: { partial_success: true },
-        },
       },
     }))
     return

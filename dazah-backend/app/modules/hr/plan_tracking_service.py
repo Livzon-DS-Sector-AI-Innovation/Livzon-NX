@@ -1,10 +1,13 @@
 """培训计划跟踪 Service."""
 
+import hashlib
 import logging
 import re
 from typing import Any
 from uuid import UUID
 
+from fastapi import HTTPException
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy import update as sa_update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,12 +15,64 @@ from sqlalchemy.orm import selectinload
 
 from app.modules.hr.models import (
     AnnualTrainingPlan,
+    AnnualTrainingPlanItem,
     PlanTrackingRecord,
     TrainingSession,
 )
 from app.modules.hr.plan_tracking_repository import PlanTrackingRepository
 
 logger = logging.getLogger(__name__)
+
+MAX_TRACKING_ADDITIONS = 50
+
+
+class TrainingTrackingBasisChanged(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(409, "培训核对依据已变化，请重新核对并确认")
+
+
+class TrainingTrackingPeriod(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    department: str = Field(min_length=1, max_length=64)
+    year: int = Field(ge=2000, le=2100)
+    month: int = Field(ge=1, le=12)
+
+
+class TrainingTrackingBackfill(TrainingTrackingPeriod):
+    basis: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class TrainingTrackingFinding(BaseModel):
+    plan_item_id: UUID
+    title: str
+    audience: str | None
+    training_type: str | None
+    assessment_method: str | None
+    sort_order: int | None
+    tracking_ids: list[UUID]
+    sessions: str
+    status: str
+
+
+class TrainingTrackingReview(BaseModel):
+    period: TrainingTrackingPeriod
+    plan_id: UUID | None
+    findings: list[TrainingTrackingFinding]
+
+    def summary(self) -> str:
+        period = self.period
+        title = f"{period.department} {period.year}年{period.month}月培训核对"
+        if self.plan_id is None:
+            return f"{title}：未找到部门级年度培训计划，无可补录项目。"
+        counts = {"已完成": 0, "未完成": 0, "待核实": 0, "缺跟踪记录": 0}
+        for finding in self.findings:
+            counts[finding.status] += 1
+        details = "、".join(f"{label} {count} 项" for label, count in counts.items())
+        return f"{title}：当月计划 {len(self.findings)} 项，{details}。"
+
+    def basis(self) -> str:
+        return hashlib.sha256(self.model_dump_json().encode()).hexdigest()
 
 
 def _parse_month_int(value: str | None) -> int | None:
@@ -69,6 +124,16 @@ class PlanTrackingService:
         return await self.repo.get_by_id(record_id)
 
     async def create(self, data: dict[str, Any]) -> PlanTrackingRecord:
+        source = data.get("plan_item_id")
+        year, month, level = (data.get(key) for key in ("year", "month", "plan_level"))
+        period = _parse_month_int(month)
+        if source is not None and year and level and period:
+            await self.repo.lock_period(year, period, level)
+            existing = await self.repo.list_by_period(
+                year, period, level, data.get("department")
+            )
+            if any(row.plan_item_id == source for row in existing):
+                raise HTTPException(409, "该计划明细已有当月跟踪记录")
         record = PlanTrackingRecord(**data)
         return await self.repo.create(record)
 
@@ -155,6 +220,95 @@ class PlanTrackingService:
                 grouped.setdefault(s.plan_item_id, []).append(line)
         return {k: "\n".join(v) for k, v in grouped.items()}
 
+    async def review_department_period(
+        self, period: TrainingTrackingPeriod
+    ) -> TrainingTrackingReview:
+        plans = await self._find_period_plans(period.year, "部门级", period.department)
+        if not plans:
+            return TrainingTrackingReview(period=period, plan_id=None, findings=[])
+        plan = plans[0]
+        items = sorted(
+            (item for item in plan.items if not item.is_deleted
+             and _parse_month_int(item.training_month or item.month) == period.month),
+            key=lambda item: (item.sort_order or 0, item.id),
+        )
+        sessions = await self._aggregate_sessions([item.id for item in items])
+        rows = await self.repo.list_by_period(
+            period.year, period.month, "部门级", period.department
+        )
+        by_item: dict[UUID, list[PlanTrackingRecord]] = {}
+        manual_titles = set()
+        for row in rows:
+            if row.plan_item_id is not None:
+                by_item.setdefault(row.plan_item_id, []).append(row)
+            elif row.training_content:
+                manual_titles.add(row.training_content.strip())
+        findings = [
+            self._review_finding(
+                item, by_item.get(item.id, []), sessions, manual_titles
+            )
+            for item in items
+        ]
+        return TrainingTrackingReview(period=period, plan_id=plan.id, findings=findings)
+
+    @staticmethod
+    def _review_finding(
+        item: AnnualTrainingPlanItem,
+        rows: list[PlanTrackingRecord],
+        sessions: dict[UUID, str],
+        manual_titles: set[str],
+    ) -> TrainingTrackingFinding:
+        title = (item.content_textbook or item.content_and_textbook or "").strip()
+        status = "待核实"
+        if not rows and title and title not in manual_titles:
+            status = "缺跟踪记录"
+        elif len(rows) == 1 and rows[0].is_completed is not None:
+            status = "已完成" if rows[0].is_completed else "未完成"
+        return TrainingTrackingFinding(
+            plan_item_id=item.id, title=title,
+            audience=item.target_audience_new or item.target_audience,
+            training_type=item.training_type, assessment_method=item.assessment_method,
+            sort_order=item.sort_order, tracking_ids=sorted(row.id for row in rows),
+            sessions=sessions.get(item.id, ""), status=status,
+        )
+
+    async def backfill_department_period(
+        self, request: TrainingTrackingBackfill
+    ) -> list[UUID]:
+        period = TrainingTrackingPeriod.model_validate(
+            request.model_dump(exclude={"basis"})
+        )
+        await self.repo.lock_period(period.year, period.month, "部门级")
+        review = await self.review_department_period(period)
+        if review.basis() != request.basis:
+            raise TrainingTrackingBasisChanged()
+        missing = [item for item in review.findings if item.status == "缺跟踪记录"]
+        if len(missing) > MAX_TRACKING_ADDITIONS:
+            raise HTTPException(409, "本次可补录的培训项目超过上限，请在人事页面处理")
+        ids = []
+        for item in missing:
+            audience = f"{period.department} {item.audience}" if item.audience else None
+            sessions = item.sessions or None
+            # Keep evidence that exceeds the column limit in the report.
+            actual_time = sessions if sessions and len(sessions) <= 64 else None
+            row = await self.repo.create(PlanTrackingRecord(
+                plan_id=review.plan_id, plan_item_id=item.plan_item_id,
+                year=period.year, month=str(period.month),
+                department=period.department, plan_level="部门级",
+                training_content=item.title, target_audience=audience,
+                training_type=item.training_type,
+                tracking_assessment_method=item.assessment_method,
+                sort_order=item.sort_order, actual_time=actual_time,
+                sessions_snapshot=actual_time,
+                is_completed=None,
+            ))
+            ids.append(row.id)
+        if ids:
+            await self.session.execute(sa_update(PlanTrackingRecord).where(
+                PlanTrackingRecord.id.in_(ids)
+            ).values(is_completed=None))
+        return ids
+
     async def sync_period(
         self,
         year: int,
@@ -169,6 +323,7 @@ class PlanTrackingService:
         - 实际培训时间自动汇总关联培训资料的多场时间（每场一行）；
           仅在为空或等于上次汇总值时回填，手工修改过的不覆盖
         """
+        await self.repo.lock_period(year, month, plan_level)
         plans = await self._find_period_plans(
             year, plan_level, department, dept_alias_set=dept_alias_set
         )

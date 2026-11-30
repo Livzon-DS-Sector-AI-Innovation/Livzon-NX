@@ -28,6 +28,79 @@ def test_employee_filter_options_use_employee_page_query_grant() -> None:
     assert binding.permission == "query"
     assert binding.scope_adapter == "hr.employee_department"
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("page_path", "permissions", "expected"),
+    [
+        ("/hr/training/sign-in", ["access", "query", "operate"], 201),
+        ("/hr/training/sign-in", ["access", "query"], 403),
+        ("/hr/training/ledger", ["access", "query", "operate"], 201),
+        ("/hr/training/annual-plan", ["access", "query", "operate"], 403),
+    ],
+)
+async def test_training_ledger_create_enforces_source_page_permission(
+    monkeypatch, page_path, permissions, expected
+):
+    from app.modules.hr import api as hr_api
+    from app.modules.hr.models import TrainingLedger
+    from app.modules.hr.schemas import TrainingLedgerResponse
+
+    app = FastAPI()
+    app.include_router(
+        hr_api.router,
+        prefix="/api/v1/hr",
+        dependencies=[Depends(deps.require_module_view("hr"))],
+    )
+    monkeypatch.setattr(
+        page_policy,
+        "_api_catalog_provider",
+        lambda: page_policy.collect_http_route_catalog(app.routes),
+    )
+    page_key = page_policy.page_key_for_route(page_path)
+    grant = EffectivePageGrantOut(
+        page_key=page_key,
+        module_code="hr",
+        permissions=permissions,
+        sensitive_actions=[],
+        data_scope=PageDataScopeInput(scope_type="all"),
+        source="user",
+    )
+    monkeypatch.setattr(
+        PagePermissionService, "effective_grants", AsyncMock(return_value=[grant])
+    )
+    app.dependency_overrides[get_db] = lambda: None
+    app.dependency_overrides[deps.get_current_user] = lambda: SimpleNamespace(
+        id=uuid4(), role="user"
+    )
+    app.dependency_overrides[deps.get_settings] = lambda: SimpleNamespace(
+        effective_module_access_mode="all"
+    )
+    record_id = uuid4()
+    create_record = AsyncMock(
+        side_effect=lambda payload: TrainingLedger(id=record_id, **payload.model_dump())
+    )
+    app.dependency_overrides[hr_api.get_training_ledger_service] = (
+        lambda: SimpleNamespace(create_record=create_record)
+    )
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/api/v1/hr/training-ledgers",
+            headers={"X-Dazah-Page-Path": page_path},
+            json={"training_subject": "GMP 培训", "ledger_department": "质量部"},
+        )
+
+    assert response.status_code == expected
+    if expected == 201:
+        record = TrainingLedgerResponse.model_validate(response.json()["data"])
+        assert record.id == record_id
+        assert record.training_subject == "GMP 培训"
+        create_record.assert_awaited_once()
+    else:
+        create_record.assert_not_awaited()
+
 
 def test_reviewed_modules_have_complete_runtime_page_api_bindings() -> None:
     from app.main import app

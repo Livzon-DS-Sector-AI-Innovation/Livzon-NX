@@ -13,11 +13,13 @@ function load(source) {
   const loadedModule = { exports: {} }
   cache.set(filename, loadedModule.exports)
   const code = ts.transpileModule(fs.readFileSync(filename, 'utf8'), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true },
   }).outputText
   vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: (specifier) => {
     if (!specifier.startsWith('.')) throw new Error(`Static menu has external dependency: ${specifier}`)
-    return load(path.resolve(path.dirname(filename), `${specifier}.ts`))
+    const dependency = path.resolve(path.dirname(filename), specifier)
+    if (path.extname(dependency) === '.json') return JSON.parse(fs.readFileSync(dependency, 'utf8'))
+    return load(`${dependency}.ts`)
   } }, { filename })
   return loadedModule.exports
 }

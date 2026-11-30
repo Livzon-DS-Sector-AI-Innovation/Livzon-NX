@@ -116,9 +116,6 @@ vi.mock('@/actions/users', () => users)
 
 import FeishuSettingsClient, {
   AuthorizationConfirmation,
-  FeishuAccess,
-  IdentityAdmission,
-  Overview,
   ToolGovernance,
   TraceDelivery,
 } from './FeishuSettingsClient'
@@ -297,265 +294,13 @@ describe('FeishuSettingsClient governance lifecycle', () => {
 
   afterEach(() => vi.unstubAllGlobals())
 
-  it('loads and renders the complete management overview', async () => {
+  it('loads runtime status without contacting the retired channel', async () => {
+    actions.getAgentRuntimeOverview.mockResolvedValue({ queued_runs: 2, running_runs: 1, pending_confirmations: 0 })
     const tree = FeishuSettingsClient()
     invokeEffects()
-
-    await vi.waitFor(() => {
-      expect(actions.getLivzonFeishuConfig).toHaveBeenCalledOnce()
-      expect(actions.getLivzonFeishuGatewayStatus).toHaveBeenCalledOnce()
-      expect(actions.getAgentRuntimeOverview).toHaveBeenCalledOnce()
-      expect(lifecycle.setters[5]).toHaveBeenLastCalledWith(false)
-    })
-
-    await (findButton(tree, '刷新运行状态').props?.onClick as () => Promise<void>)()
-    expect(actions.getAgentRuntimeOverview).toHaveBeenCalledTimes(2)
-
-    const tabs = walk(tree).find((element) => element.props?.ariaLabel === 'Livzon Agent管理子导航')
-    expect((tabs?.props?.items as Array<{ label: string }>).map((item) => item.label)).toEqual(['运行总览', '模块能力接入', '飞书接入'])
-    const overviewTab = (tabs?.props?.items as Array<{ children: ElementLike }>)[0].children
-    ;(overviewTab.props?.onNavigate as (key: string, traceId: string) => void)(
-      'trace',
-      'trace-1',
-    )
-    await vi.waitFor(() => expect(actions.getAgentTrace).toHaveBeenCalledWith('trace-1'))
-
-    const onNavigate = vi.fn()
-    const overview = Overview({
-      config,
-      status: {
-        configured: true,
-        gateway: 'failed',
-        config_version: 3,
-        credential_version: 2,
-        gateway_reconnects: 1,
-        tenant_id: 'tenant-a',
-        gateway_enabled: true,
-        outbox_depth: 2,
-        pending_confirmations: 1,
-        pending_deliveries: 3,
-        event_consumer: 'hermes',
-        event_consumer_count: 1,
-        gateway_upstream: { release_tag: 'v1', commit_sha: '1234567890abcdef' },
-      },
-      health: {
-        pending_confirmations: 1,
-        failed_deliveries: 2,
-        latest_error_trace_id: 'trace-1',
-        latest_error_at: 'invalid-date',
-      },
-      onNavigate,
-    })
-    expect(walk(overview).some(
-      (element) => element.props?.title === '外部验收状态',
-    )).toBe(false)
-    expect(walk(overview).some(
-      (element) => String(element.props?.description).includes('不代表当前仍异常'),
-    )).toBe(true)
-    await (findButton(overview, '查看调用链路').props?.onClick as () => void)()
-    expect(onNavigate).toHaveBeenCalledWith('trace', 'trace-1')
-  })
-
-  it('shows missing metrics instead of zero and exposes partial refresh failures', () => {
-    const tree = Overview({ config: null, status: null, health: null, onNavigate: vi.fn(), refreshErrors: ['网关状态'] })
-    const metrics = walk(tree).filter((element) => element.props?.value !== undefined)
-    expect(metrics.map((element) => element.props?.value)).toEqual(['未知', '未获取', '未获取', '未获取', '未获取'])
-    expect(walk(tree).some((element) => element.props?.title === '运行数据加载不完整：网关状态')).toBe(true)
-    const loadingTree = Overview({ config: null, status: null, health: null, loading: true, onNavigate: vi.fn() })
-    expect(walk(loadingTree).filter((element) => element.props?.value === '加载中')).toHaveLength(4)
-  })
-
-  it('clears failed sources, reports each failure and only timestamps a complete refresh', async () => {
-    actions.getLivzonFeishuConfig.mockRejectedValue(new Error('unavailable'))
-    actions.getLivzonFeishuGatewayStatus.mockRejectedValue(new Error('unavailable'))
-    actions.getAgentRuntimeOverview.mockRejectedValue(new Error('unavailable'))
-    const tree = FeishuSettingsClient()
-    await (findButton(tree, '刷新运行状态').props?.onClick as () => Promise<void>)()
-    await vi.waitFor(() => expect(lifecycle.setters[1]).toHaveBeenCalledWith(null))
-    expect(lifecycle.setters[2]).toHaveBeenCalledWith(null)
-    expect(lifecycle.setters[3]).toHaveBeenCalledWith(null)
-    expect(lifecycle.setters[6]).toHaveBeenCalledWith(['飞书配置', '网关状态', '确认与投递摘要'])
-    expect(lifecycle.setters[7]).not.toHaveBeenCalled()
-
-    actions.getLivzonFeishuConfig.mockResolvedValue(config)
-    actions.getLivzonFeishuGatewayStatus.mockResolvedValue({ gateway: 'connected' })
-    actions.getAgentRuntimeOverview.mockResolvedValue({ pending_confirmations: 2, failed_deliveries: 0 })
-    await (findButton(tree, '刷新运行状态').props?.onClick as () => Promise<void>)()
-    await vi.waitFor(() => expect(lifecycle.setters[6]).toHaveBeenLastCalledWith([]))
-    expect(lifecycle.setters[7]).toHaveBeenCalledWith(expect.any(String))
-    actions.getLivzonFeishuGatewayStatus.mockRejectedValue(new Error('unavailable'))
-    await (findButton(tree, '刷新运行状态').props?.onClick as () => Promise<void>)()
-    await vi.waitFor(() => expect(lifecycle.setters[6]).toHaveBeenLastCalledWith(['网关状态']))
-    expect(lifecycle.setters[1]).toHaveBeenLastCalledWith(config)
-    expect(lifecycle.setters[2]).toHaveBeenLastCalledWith(null)
-    expect(lifecycle.setters[3]).toHaveBeenLastCalledWith({ pending_confirmations: 2, failed_deliveries: 0 })
-    expect(lifecycle.setters[7]).toHaveBeenCalledOnce()
-  })
-
-  it('shows readiness, scope, version drift and backend confirmation counts with working shortcuts', () => {
-    const onNavigate = vi.fn()
-    const status = {
-      configured: true, gateway: 'connected', config_version: 2, credential_version: 2,
-      gateway_reconnects: 1, tenant_id: 'tenant-a', gateway_enabled: true,
-      outbox_depth: 0, pending_confirmations: 9, pending_deliveries: 3, event_consumer_count: 0,
-    }
-    const tree = Overview({ config, status, health: { pending_confirmations: 2, failed_deliveries: 4 }, onNavigate })
-    expect(walk(tree).some((element) => element.props?.title === '飞书已连接，但没有活动消费者')).toBe(true)
-    expect(textOf(tree)).toContain('指定 1 个群聊')
-    expect(textOf(tree)).toContain('需要 @ 助手')
-    expect(textOf(tree)).toContain('与运行配置不一致')
-    expect(walk(tree).find((element) => element.props?.title === '待确认')?.props?.value).toBe(2)
-    expect(walk(tree).find((element) => element.props?.title === '失败投递')?.props?.value).toBe(4)
-    ;(findButton(tree, '查看授权与确认').props?.onClick as () => void)()
-    ;(findButton(tree, '查看投递诊断').props?.onClick as () => void)()
-    ;(findButton(tree, '检查飞书接入').props?.onClick as () => void)()
-    expect(walk(tree).some((element) => element.props?.title === '异常与处理入口')).toBe(false)
-    expect(onNavigate.mock.calls).toEqual([['authorizations'], ['trace'], ['feishu']])
-    const readyTree = Overview({ config, status: { ...status, config_version: 3, event_consumer_count: 1 }, health: null, onNavigate })
-    expect(textOf(readyTree)).toContain('与运行配置一致')
-    expect(walk(readyTree).some((element) => element.props?.type === 'warning')).toBe(false)
-    const unrestrictedTree = Overview({ config: { ...config, allowed_group_chat_ids: undefined, require_group_mention: false }, status, health: null, onNavigate })
-    expect(textOf(unrestrictedTree)).toContain('未设置群聊限制')
-    expect(textOf(unrestrictedTree)).toContain('无需 @ 助手')
-  })
-
-  it.each([
-    [false, true, '飞书运行凭证未就绪'],
-    [true, false, '飞书网关已停用'],
-    [true, true, '飞书网关尚未连接，消息接入不可用'],
-  ])('explains unavailable access for configured=%s enabled=%s', (configured, enabled, title) => {
-    const tree = Overview({ config, status: {
-      configured, gateway_enabled: enabled, gateway: 'inactive', config_version: 3,
-      credential_version: null, gateway_reconnects: 0, tenant_id: 'tenant-a', outbox_depth: 0,
-      pending_confirmations: 0, pending_deliveries: 0,
-    }, health: null, onNavigate: vi.fn() })
-    expect(walk(tree).some((element) => element.props?.title === title)).toBe(true)
-  })
-
-  it('saves and diagnoses Feishu access configuration', async () => {
-    resetHooks()
-    const onSaved = vi.fn()
-    const onRestarted = vi.fn()
-    const tree = FeishuAccess({
-      config,
-      status: { gateway: 'connected', config_version: 3, gateway_reconnects: 1 } as never,
-      onSaved,
-      onRestarted,
-    })
-    invokeEffects()
-    expect(ui.form.setFieldsValue).toHaveBeenCalled()
-
-    ;(findButton(tree, '保存配置').props?.onClick as () => void)()
-    await vi.waitFor(() => expect(ui.modal.confirm).toHaveBeenCalled())
-    await ui.modal.confirm.mock.calls.at(-1)?.[0].onOk()
-    expect(actions.saveLivzonFeishuConfig).toHaveBeenCalled()
-    expect(onSaved).toHaveBeenCalledWith(config)
-
-    ;(findButton(tree, '运行诊断').props?.onClick as () => void)()
-    await vi.waitFor(() => expect(actions.testLivzonFeishuConfig).toHaveBeenCalled())
-    expect(ui.message.success).toHaveBeenCalled()
-
-    ;(findButton(tree, '重启飞书网关').props?.onClick as () => void)()
-    await ui.modal.confirm.mock.calls.at(-1)?.[0].onOk()
-    expect(actions.restartLivzonFeishuGateway).toHaveBeenCalledOnce()
-    expect(onRestarted).toHaveBeenCalledWith(expect.objectContaining({ status: 'connected' }))
-  })
-
-  it('reports a gateway restart failure without refreshing stale status', async () => {
-    actions.restartLivzonFeishuGateway.mockRejectedValue(new Error('网关不可用'))
-    resetHooks()
-    const onRestarted = vi.fn()
-    const tree = FeishuAccess({
-      config,
-      status: { gateway: 'failed', config_version: 3, gateway_reconnects: 1 } as never,
-      onSaved: vi.fn(),
-      onRestarted,
-    })
-
-    ;(findButton(tree, '重启飞书网关').props?.onClick as () => void)()
-    await ui.modal.confirm.mock.calls.at(-1)?.[0].onOk()
-
-    expect(ui.message.error).toHaveBeenCalledWith({
-      content: '重启失败：网关不可用',
-      duration: 6,
-    })
-    expect(onRestarted).not.toHaveBeenCalled()
-  })
-
-  it('loads identities, creates bindings, syncs directory and changes status', async () => {
-    const feishuUser = {
-      id: binding.local_user_id,
-      name: '张三',
-      department: '质量部',
-      feishu_user_id: 'u_user',
-      feishu_open_id: 'ou_user',
-      feishu_union_id: 'on_user',
-    }
-    resetHooks({ 0: [binding], 1: [feishuUser], 7: 7, 8: [{
-      local_user_id: binding.local_user_id,
-      local_user_name: '张三',
-      external_identifier: 'ou_conflict',
-      conflict_type: 'external_owned_by_other',
-      conflicting_binding_id: 'binding-2',
-    }] })
-    const tree = IdentityAdmission({ tenantId: 'tenant-a', appId: 'cli_app' })
-    invokeEffects()
-    await vi.waitFor(() => expect(actions.getExternalIdentityBindings).toHaveBeenCalled())
-    expect(ui.form.setFieldsValue).toHaveBeenCalled()
-    const userSelector = walk(tree).find(
-      (element) => element.props?.placeholder === '选择已同步的飞书用户',
-    )
-    expect(userSelector?.props?.options).toEqual([
-      { value: binding.local_user_id, label: '张三（质量部）' },
-    ])
-    expect(
-      walk(tree).some((element) =>
-        String(element.props?.extra).includes('无需手工填写 Open ID 或 Union ID'),
-      ),
-    ).toBe(true)
-
-    const form = walk(tree).find((element) => typeof element.props?.onFinish === 'function')
-    const formValue = {
-      tenant_id: binding.tenant_id,
-      platform: binding.platform,
-      app_fingerprint: binding.app_fingerprint,
-      local_user_id: binding.local_user_id,
-      source: binding.source,
-    }
-    await (form?.props?.onFinish as (value: typeof formValue) => Promise<void>)(formValue)
-    expect(actions.createExternalIdentityBinding).toHaveBeenCalledWith({
-      ...formValue,
-      external_user_id: 'u_user',
-      external_open_id: 'ou_user',
-      external_union_id: 'on_user',
-    })
-
-    actions.createExternalIdentityBinding.mockClear()
-    await (form?.props?.onFinish as (value: typeof formValue) => Promise<void>)({
-      ...formValue,
-      local_user_id: 'not-synchronized',
-    })
-    expect(ui.message.error).toHaveBeenCalledWith(
-      '该用户尚未同步飞书身份，请先同步飞书目录',
-    )
-    expect(actions.createExternalIdentityBinding).not.toHaveBeenCalled()
-
-    ;(findButton(tree, '同步飞书目录').props?.onClick as () => void)()
-    await ui.modal.confirm.mock.calls.at(-1)?.[0].onOk()
-    expect(actions.syncLivzonFeishuDirectory).toHaveBeenCalled()
-
-    const tables = walk(tree).filter((element) => Array.isArray(element.props?.columns))
-    const identityColumns = tables[0].props?.columns as Array<Record<string, unknown>>
-    for (const column of identityColumns) {
-      if (typeof column.render === 'function') {
-        ;(column.render as (value: unknown, item: typeof binding) => unknown)(undefined, binding)
-      }
-    }
-    const operation = identityColumns.at(-1)?.render as (value: unknown, item: typeof binding) => unknown
-    const operationTree = operation(undefined, binding)
-    ;(findButton(operationTree, '暂停').props?.onClick as () => void)()
-    await ui.modal.confirm.mock.calls.at(-1)?.[0].onOk()
-    expect(actions.updateExternalIdentityBindingStatus).toHaveBeenCalledWith('binding-1', 'suspended')
+    await vi.waitFor(() => expect(actions.getAgentRuntimeOverview).toHaveBeenCalledOnce())
+    expect(actions.getLivzonFeishuGatewayStatus).not.toHaveBeenCalled()
+    expect(walk(tree).length).toBeGreaterThan(0)
   })
 
   it('loads tool governance and applies emergency policy changes', async () => {
@@ -590,36 +335,11 @@ describe('FeishuSettingsClient governance lifecycle', () => {
     expect(actions.setAgentToolEnabled).toHaveBeenCalledWith(tool.operation, false)
   })
 
-  it('loads confirmations, queries grants and revokes remembered access', async () => {
-    const grant = {
-      id: 'grant-1', user_id: 'user-1', resource: 'doc-1', action: 'write', risk: 'low', created_at: 1,
-    }
-    resetHooks({ 0: 'user-1', 1: [grant], 2: [{
-      id: 'confirmation-1', operation: 'quality.create_deviation', summary: '创建偏差',
-      risk_level: 'medium', status: 'pending', expires_at: config.updated_at, created_at: config.updated_at,
-    }] })
-    actions.getFeishuAuthorizations.mockResolvedValue([grant])
-    const tree = AuthorizationConfirmation()
+  it('loads archived confirmation records without fetching channel grants', async () => {
+    AuthorizationConfirmation()
     invokeEffects()
     await vi.waitFor(() => expect(actions.getAgentConfirmations).toHaveBeenCalled())
-
-    const userIdInput = walk(tree).find(
-      (element) => element.props?.placeholder === '本地用户编号（UUID）',
-    )
-    ;(userIdInput?.props?.onChange as (event: { target: { value: string } }) => void)(
-      { target: { value: 'user-2' } },
-    )
-    expect(lifecycle.setters[0]).toHaveBeenCalledWith('user-2')
-
-    await (findButton(tree, '查询授权').props?.onClick as () => Promise<void>)()
-    expect(actions.getFeishuAuthorizations).toHaveBeenCalledWith('user-1')
-
-    const tables = walk(tree).filter((element) => Array.isArray(element.props?.columns))
-    const grantColumns = tables[0].props?.columns as Array<Record<string, unknown>>
-    const actionTree = (grantColumns.at(-1)?.render as (value: unknown, item: typeof grant) => unknown)(undefined, grant)
-    ;(findButton(actionTree, '撤销').props?.onClick as () => void)()
-    await ui.modal.confirm.mock.calls.at(-1)?.[0].onOk()
-    expect(actions.revokeFeishuAuthorization).toHaveBeenCalledWith('grant-1', 'user-1')
+    expect(actions.getFeishuAuthorizations).not.toHaveBeenCalled()
   })
 
   it('loads deliveries, queries trace data and exports safe diagnostics', async () => {

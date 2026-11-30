@@ -4,7 +4,6 @@ from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
 from uuid import UUID
 
-import httpx
 from fastapi import (
     APIRouter,
     Cookie,
@@ -68,7 +67,6 @@ from app.platform.identity.schemas import (
     FeishuConfigApiResponse,
     FeishuConfigUpsert,
     FeishuDiagnosticApiResponse,
-    FeishuGatewayRestartApiResponse,
     ImpersonationExit,
     ImpersonationStart,
     ImpersonationTarget,
@@ -1229,69 +1227,8 @@ async def get_livzon_feishu_config(
     return success_response(data=data.model_dump(mode="json"))
 
 
-@feishu_config_router.get(
-    "/gateway-status",
-    summary="查询 Hermes Feishu Gateway 状态",
-)
-async def get_livzon_feishu_gateway_status(
-    settings: Settings = Depends(get_settings),
-    current_user: AdminUser = None,
-) -> JSONResponse:
-    if not settings.HERMES_INTERNAL_URL or not settings.HERMES_INTERNAL_TOKEN:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, "Hermes 内部接口未配置"
-        )
-    try:
-        async with httpx.AsyncClient(timeout=15) as client:
-            response = await client.get(
-                f"{settings.HERMES_INTERNAL_URL.rstrip('/')}/internal/feishu/status",
-                headers={"Authorization": f"Bearer {settings.HERMES_INTERNAL_TOKEN}"},
-            )
-        response.raise_for_status()
-    except httpx.HTTPError as exc:
-        raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY,
-            "Hermes Gateway 状态查询失败",
-        ) from exc
-    return success_response(data=response.json())
 
 
-@feishu_config_router.post(
-    "/gateway/restart",
-    summary="重启 Hermes Feishu Gateway",
-    response_model=FeishuGatewayRestartApiResponse,
-)
-async def restart_livzon_feishu_gateway(
-    db: AsyncSession = Depends(get_db),
-    current_user: AdminUser = None,
-) -> JSONResponse:
-    """重建飞书 Gateway 子进程连接，不重启 Hermes 服务或部署镜像。"""
-    from app.platform.audit.models import AuditLog
-    from app.platform.identity.service import restart_livzon_feishu_gateway as restart
-
-    data = await restart()
-    db.add(
-        AuditLog(
-            user_id=current_user.id,
-            method="POST",
-            path="/api/v1/identity/feishu-config/gateway/restart",
-            status_code=200,
-            resource_type="feishu_gateway",
-            action="restart_livzon_feishu_gateway",
-            request_id=current_audit_request_id.get(),
-            new_value=redact_sensitive(
-                data.model_dump(mode="json", exclude={"credential_version"}),
-                max_string_length=500,
-            ),
-            extra={
-                "status": data.status,
-                "previous_reconnects": data.previous_reconnects,
-                "gateway_reconnects": data.gateway_reconnects,
-                "config_version": data.config_version,
-            },
-        )
-    )
-    return success_response(data=data.model_dump(mode="json"))
 
 
 @feishu_config_router.put(
@@ -1313,55 +1250,8 @@ async def save_livzon_feishu_config(
     return success_response(data=data.model_dump(mode="json"))
 
 
-@feishu_config_router.get(
-    "/authorizations",
-    summary="查看 Hermes 飞书记忆授权",
-)
-async def list_livzon_feishu_authorizations(
-    user_id: str,
-    settings: Settings = Depends(get_settings),
-    current_user: AdminUser = None,
-) -> JSONResponse:
-    if not settings.HERMES_INTERNAL_URL or not settings.HERMES_INTERNAL_TOKEN:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, "Hermes 内部接口未配置"
-        )
-    async with httpx.AsyncClient(timeout=15) as client:
-        response = await client.get(
-            f"{settings.HERMES_INTERNAL_URL.rstrip('/')}/internal/feishu/grants",
-            params={"user_id": user_id},
-            headers={"Authorization": f"Bearer {settings.HERMES_INTERNAL_TOKEN}"},
-        )
-    if not response.is_success:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Hermes 授权查询失败")
-    return success_response(data=response.json())
 
 
-@feishu_config_router.delete(
-    "/authorizations/{grant_id}",
-    summary="撤销 Hermes 飞书记忆授权",
-)
-async def revoke_livzon_feishu_authorization(
-    grant_id: str,
-    user_id: str,
-    settings: Settings = Depends(get_settings),
-    current_user: AdminUser = None,
-) -> JSONResponse:
-    if not settings.HERMES_INTERNAL_URL or not settings.HERMES_INTERNAL_TOKEN:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, "Hermes 内部接口未配置"
-        )
-    async with httpx.AsyncClient(timeout=15) as client:
-        response = await client.delete(
-            f"{settings.HERMES_INTERNAL_URL.rstrip('/')}/internal/feishu/grants/{grant_id}",
-            params={"user_id": user_id},
-            headers={"Authorization": f"Bearer {settings.HERMES_INTERNAL_TOKEN}"},
-        )
-    if response.status_code == 404:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "授权不存在或已撤销")
-    if not response.is_success:
-        raise HTTPException(status.HTTP_502_BAD_GATEWAY, "Hermes 授权撤销失败")
-    return success_response(data=response.json())
 
 
 @feishu_config_router.post(

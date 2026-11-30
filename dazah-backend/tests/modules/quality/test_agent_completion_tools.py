@@ -193,7 +193,14 @@ def test_completion_tools_match_reviewed_contract_and_cover_every_business_page(
     expected = {
         p.page_key for p in PAGES_BY_MODULE["quality"] if "settings" not in p.page_key
     }
-    assert len(specs) == 89 and len(expected) == 59
+    assert len(specs) == 91 and len(expected) == 59
+    department_confirmations = tool_registry.require(
+        "quality.list_department_confirmations",
+    )
+    assert not department_confirmations.write
+    assert department_confirmations.page_keys == (
+        "quality:deviations:deviation-ledger",
+    )
     assert {key for spec in specs for key in spec.page_keys} == expected
 
 

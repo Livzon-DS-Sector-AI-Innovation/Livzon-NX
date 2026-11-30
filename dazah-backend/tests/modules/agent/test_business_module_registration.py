@@ -29,6 +29,7 @@ OPERATIONS = [
     ("hr.list_employees", {}),
     ("hr.list_departments", {}),
     ("hr.list_contacts", {}),
+    ("hr.list_contact_departments", {"status": "1"}),
     ("hr.list_candidates", {}),
     ("hr.list_onboarding", {}),
     ("hr.list_offboarding", {}),
@@ -74,7 +75,14 @@ async def test_registered_module_queries_require_their_own_page_grant(
     spec = tool_registry.require(operation)
     assert not spec.write
     assert spec.permission_key == "module.agent.read"
-    page_key = spec.page_keys[0]
+    page_key = (
+        "warehouse:materials:raw-detail"
+        if operation == "warehouse.list_page_records"
+        else spec.page_keys[0]
+    )
+    if operation == "hr.list_contact_departments":
+        assert spec.page_keys == ("hr:employee-management:feishu-contacts",)
+        assert not spec.confirmation_required
     grant = EffectivePageGrantOut(
         page_key=page_key,
         module_code=spec.module,
@@ -115,6 +123,49 @@ async def test_registered_module_queries_require_their_own_page_grant(
     assert error.value.status_code == 403
     with pytest.raises(ValidationError):
         spec.input_model.model_validate({**params, "page_size": 101})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("requested_page", "expected_status"),
+    [(None, None), ("warehouse:materials:raw-summary", 403)],
+)
+async def test_warehouse_read_resolves_alias_inside_granted_pages(
+    monkeypatch, requested_page, expected_status,
+):
+    detail_page = "warehouse:materials:raw-detail"
+    summary_page = "warehouse:materials:raw-summary"
+    spec = tool_registry.require("warehouse.list_page_records")
+    grants = [
+        EffectivePageGrantOut(
+            page_key=page, module_code="warehouse", permissions=["access", "query"],
+            data_scope=PageDataScopeInput(scope_type="all"), source="user",
+        )
+        for page in (summary_page, detail_page)
+    ]
+    monkeypatch.setattr(
+        PagePermissionService, "effective_grants", AsyncMock(return_value=grants),
+    )
+    actor = SimpleNamespace(id=uuid4(), role="user")
+    request = AgentToolExecuteRequest.model_validate({
+        "operation": spec.name,
+        "params": {"page_key": "raw-detail", "page": 2},
+        "subject": {"tenant_id": "local", "user_id": actor.id, "source": "web"},
+        "execution_context": {"page_key": requested_page},
+    })
+
+    async def resolve():
+        return await ToolExecutor._resolve_tool_page_grant(
+            None, spec=spec, request=request, user=actor,
+            validated=spec.input_model.model_validate(request.params),
+        )
+
+    if expected_status:
+        with pytest.raises(HTTPException) as error:
+            await resolve()
+        assert error.value.status_code == expected_status
+    else:
+        assert await resolve() == grants[1]
 
 
 @pytest.mark.asyncio
@@ -176,28 +227,24 @@ async def test_module_coverage_http_projects_new_providers_and_rejects_non_admin
             modules["procurement"]["covered_pages"]
             == modules["procurement"]["total_pages"]
         )
-        assert modules["production"]["state"] == "partial"
-        assert modules["production"]["covered_pages"] == 21
+        assert modules["production"]["state"] == "integrated"
+        assert modules["production"]["covered_pages"] == 22
         assert modules["production"]["total_pages"] == 22
-        assert modules["production"]["coverage_percent"] == 95.5
-        assert modules["production"]["registered_count"] == 10
-        assert {
-            page["page_key"]
-            for page in modules["production"]["pages"]
-            if page["enabled_count"] == 0
-        } == {"production:plan:auto-scheduling"}
+        assert modules["production"]["coverage_percent"] == 100.0
+        assert modules["production"]["registered_count"] == 12
+        assert all(page["enabled_count"] > 0 for page in modules["production"]["pages"])
         assert modules["warehouse"]["state"] == "integrated"
         assert modules["warehouse"]["covered_pages"] == 47
         assert modules["warehouse"]["total_pages"] == 47
         assert modules["warehouse"]["coverage_percent"] == 100.0
-        assert modules["warehouse"]["registered_count"] == 7
+        assert modules["warehouse"]["registered_count"] == 9
         assert all(page["enabled_count"] > 0 for page in modules["warehouse"]["pages"])
         registration = modules["registration"]
         assert registration["state"] == "partial"
         assert registration["covered_pages"] == 20
         assert registration["total_pages"] == 21
         assert registration["coverage_percent"] == 95.2
-        assert registration["registered_count"] == 9
+        assert registration["registered_count"] == 11
         assert {
             page["page_key"] for page in registration["pages"]
             if page["enabled_count"] == 0
@@ -206,15 +253,15 @@ async def test_module_coverage_http_projects_new_providers_and_rejects_non_admin
         assert modules["quality"]["covered_pages"] == 59
         assert modules["quality"]["total_pages"] == 59
         assert modules["quality"]["coverage_percent"] == 100.0
-        assert modules["quality"]["registered_count"] == 89
+        assert modules["quality"]["registered_count"] == 91
         assert all(page["enabled_count"] > 0 for page in modules["quality"]["pages"])
         assert modules["hr"]["state"] == "integrated"
         assert modules["hr"]["covered_pages"] == 17
         assert modules["hr"]["total_pages"] == 17
         assert modules["hr"]["coverage_percent"] == 100.0
-        assert modules["hr"]["registered_count"] == 16
+        assert modules["hr"]["registered_count"] == 21
         assert all(page["enabled_count"] > 0 for page in modules["hr"]["pages"])
-        assert payload["covered_pages"] == 228
+        assert payload["covered_pages"] == 230
         actor.role = "user"
         denied = await client.get("/api/v1/agent/control/module-coverage")
         assert denied.status_code == 403
@@ -276,6 +323,7 @@ async def test_overview_executor_preserves_card_grants_and_resets_context(
         else:
             result = await invoke
             assert result.ok and result.data["meta"]["total"] == 0
+            assert result.meta["page_key"] == "production:overview"
             query.assert_awaited_once()
         assert current_page_key.get() == "outer-page"
         assert current_page_visible_sections.get() == ["outer-section"]

@@ -4,7 +4,6 @@ set -euo pipefail
 repository_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 frontend_ci="${repository_dir}/dazah-frontend/scripts/ci.sh"
 backend_ci="${repository_dir}/dazah-backend/scripts/ci.sh"
-hermes_ci="${repository_dir}/Hermes-Lite/scripts/ci.sh"
 
 run_frontend() {
   bash "$frontend_ci" "$1"
@@ -12,10 +11,6 @@ run_frontend() {
 
 run_backend() {
   bash "$backend_ci" "$1"
-}
-
-run_hermes() {
-  bash "$hermes_ci"
 }
 
 run_test_impact() {
@@ -32,7 +27,6 @@ Usage: ./scripts/ci.sh {
   instructions|test-impact|quality|build|integration|container|security|all|
   frontend-quality|frontend-build|frontend-e2e|frontend-container|frontend-security|
   backend-quality|backend-integration|backend-container|backend-security|
-  hermes-quality
 }
 EOF
   exit 2
@@ -64,7 +58,6 @@ case "${1:-}" in
   backend-integration) run_backend integration ;;
   backend-container) run_backend container ;;
   backend-security) run_backend security ;;
-  hermes-quality) run_hermes ;;
   all)
     run_instruction_bridges
     run_test_impact
@@ -77,7 +70,6 @@ case "${1:-}" in
     run_backend container
     run_frontend security
     run_backend security
-    run_hermes
     ;;
   *) usage ;;
 esac

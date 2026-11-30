@@ -8,7 +8,7 @@
   并由 `ToolRegistry` 和 `ToolExecutor` 统一执行。
 - 业务 Provider 在 `app/shared/module_registry.py` 对应模块的
   `agent_tools_module` 字段声明；`tool_registration.py` 已按注册表导入，
-  新增模块工具不手工修改 Agent 启动导入清单或 Hermes 业务白名单。
+  新增模块工具不手工修改 Agent 启动导入清单或 Agent Runtime 业务白名单。
 - handler 只能调用所属模块 Service 或明确公开的 `public_api.py`，不得直接操作 ORM、私有 repository 或拼业务 SQL。
 - 工具输入使用 Pydantic v2 模型，不在 handler 内解析松散 dict。
 - 工具名使用 `<module>.<verb>_<resource>`；查询优先 `list_*`、`get_*`，写入使用明确业务动词。
@@ -38,13 +38,13 @@
 - `module_registry` 能自动发现 Provider 并投影到工具目录
 - 注册、参数、权限、确认、风险拒绝和核心调用测试
 - 工具调用记录和 `audit.logs` 审计
-- 工具目录实时 Schema 与 Hermes-Lite 单一 `dazah_tool` 契约；仅 HTTP 端点、
+- 工具目录实时 Schema 与 Agent Runtime 发现契约；仅 HTTP 端点、
   参数或请求/响应 Schema 改变时生成 OpenAPI 与前端类型，单纯注册业务工具
-  不自动要求改动 Hermes 或重生成无变化的 HTTP 契约
+  不自动要求改动运行时 或重生成无变化的 HTTP 契约
 
 工具返回分页结果或业务摘要，避免把大对象写入审计。审计不得记录 secret、token、password、key 等敏感字段。
 
-禁止在 Hermes-Lite 新增绕过后端工具网关的业务 HTTP 调用；工具 handler 不直接
+禁止在 Agent Runtime 新增绕过后端工具网关的业务 HTTP 调用；工具 handler 不直接
 连接 PostgreSQL、Redis、飞书业务表或第三方业务系统。所属模块 Service 可在
 权限、事务和集成边界内调用 Repository 或平台客户端，不把本条解释为禁止
 已授权业务能力正常持久化或集成。

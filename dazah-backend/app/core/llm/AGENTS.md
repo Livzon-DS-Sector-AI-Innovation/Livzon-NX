@@ -3,7 +3,7 @@
 本目录是 Dazah 后端普通业务调用 LLM 的唯一平台入口。业务模块必须通过
 `from app.core.llm import llm_client` 调用模型，不得直接实例化旧 AI 客户端、
 手工读取模型配置环境变量或创建旁路 provider。本目录自身负责供应商适配与
-配置管理；Hermes 编排层的运行配置按其规范维护，业务模块不得借用 Agent 通道。
+配置管理；Agent Runtime 同样通过本目录公开客户端访问模型。
 
 ## 调用边界
 

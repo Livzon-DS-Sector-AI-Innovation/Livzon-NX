@@ -5,11 +5,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
-import httpx
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
 from app.core.redaction import redact_sensitive
 from app.modules.agent.automation_schema import NotifyStep, RecipientRule
 from app.modules.agent.models import (
@@ -23,7 +21,6 @@ from app.modules.agent.models import (
 from app.platform.identity.models import (
     Department,
     ExternalIdentityBinding,
-    FeishuConfig,
     User,
 )
 
@@ -42,70 +39,7 @@ class PushDeliveryService:
         markdown: str,
         actions: list[dict[str, Any]] | None,
     ) -> dict[str, Any]:
-        settings = get_settings()
-        base_url = settings.HERMES_INTERNAL_URL.rstrip("/")
-        token = settings.HERMES_INTERNAL_TOKEN
-        if not base_url or not token:
-            raise RuntimeError("Hermes Delivery API is not configured")
-        chat_id = await db.scalar(
-            select(ExternalIdentityBinding.external_open_id)
-            .join(
-                FeishuConfig,
-                and_(
-                    FeishuConfig.tenant_id == ExternalIdentityBinding.tenant_id,
-                    FeishuConfig.app_id == ExternalIdentityBinding.app_fingerprint,
-                ),
-            )
-            .where(
-                ExternalIdentityBinding.local_user_id == delivery.recipient_user_id,
-                ExternalIdentityBinding.platform == "feishu",
-                ExternalIdentityBinding.status == "active",
-                ExternalIdentityBinding.is_deleted.is_(False),
-                ExternalIdentityBinding.external_open_id.is_not(None),
-                FeishuConfig.is_active.is_(True),
-                FeishuConfig.gateway_enabled.is_(True),
-                FeishuConfig.is_deleted.is_(False),
-            )
-            .order_by(ExternalIdentityBinding.updated_at.desc())
-            .limit(1)
-        )
-        if not chat_id:
-            raise RuntimeError("Recipient has no active Feishu identity binding")
-        card: dict[str, Any] = {
-            "schema": "2.0",
-            "header": {"title": {"tag": "plain_text", "content": title}},
-            "body": {
-                "elements": [
-                    {"tag": "markdown", "content": markdown},
-                ]
-            },
-        }
-        if actions:
-            card["body"]["elements"].extend(
-                _card_action_elements(actions, run_id=delivery.run_id)
-            )
-        async with httpx.AsyncClient(timeout=30) as client:
-            response = await client.post(
-                f"{base_url}/internal/feishu/deliveries",
-                headers={"Authorization": f"Bearer {token}"},
-                json={
-                    "idempotency_key": delivery.idempotency_key,
-                    "chat_id": chat_id,
-                    "card": card,
-                    "metadata": {
-                        "trace_id": str(delivery.run_id),
-                        "agent_push_delivery_id": str(delivery.id),
-                        "receive_id_type": "open_id",
-                    },
-                },
-            )
-        response.raise_for_status()
-        payload = response.json()
-        return {
-            "status": "sent",
-            "message_id": payload.get("id"),
-            "gateway_status": payload.get("status"),
-        }
+        raise RuntimeError("旧飞书投递已下线")
 
     async def list_for_user(
         self,
@@ -205,63 +139,7 @@ class PushDeliveryService:
     async def reconcile_gateway_receipts(
         self, db: AsyncSession, *, limit: int = 100
     ) -> int:
-        """Project Hermes Delivery receipts back into run timelines."""
-        result = await db.execute(
-            select(AgentPushDelivery)
-            .where(
-                AgentPushDelivery.is_deleted.is_(False),
-                AgentPushDelivery.status == "sent",
-                AgentPushDelivery.external_message_id.is_not(None),
-                AgentPushDelivery.card_action_status.is_(None),
-            )
-            .order_by(AgentPushDelivery.sent_at.asc())
-            .limit(limit)
-            .with_for_update(skip_locked=True)
-        )
-        updated = 0
-        for delivery in result.scalars():
-            settings = get_settings()
-            if not settings.HERMES_INTERNAL_URL or not settings.HERMES_INTERNAL_TOKEN:
-                continue
-            try:
-                async with httpx.AsyncClient(timeout=15) as client:
-                    response = await client.get(
-                        f"{settings.HERMES_INTERNAL_URL.rstrip('/')}"
-                        f"/internal/feishu/deliveries/{delivery.external_message_id}",
-                        headers={
-                            "Authorization": (
-                                f"Bearer {settings.HERMES_INTERNAL_TOKEN}"
-                            )
-                        },
-                    )
-                response.raise_for_status()
-            except httpx.HTTPError:
-                continue
-            receipt = response.json()
-            receipt_status = str(receipt.get("status") or "")
-            if receipt_status not in {"delivered", "failed"}:
-                continue
-            delivery.status = receipt_status
-            delivery.external_message_id = (
-                str(receipt.get("message_id"))
-                if receipt.get("message_id")
-                else delivery.external_message_id
-            )
-            delivery.delivered_at = datetime.now(UTC)
-            delivery.last_error_message = receipt.get("last_error")
-            run = await db.get(AgentAutomationRun, delivery.run_id)
-            if run is not None:
-                await self._event(
-                    db,
-                    run=run,
-                    event_type="push_delivery_receipt_reconciled",
-                    payload={
-                        "delivery_id": str(delivery.id),
-                        "delivery_status": receipt_status,
-                    },
-                )
-            updated += 1
-        return updated
+        return 0
 
     async def dispatch_notify(
         self,

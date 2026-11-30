@@ -1,5 +1,5 @@
 group "release" {
-  targets = ["backend", "frontend", "hermes"]
+  targets = ["backend", "frontend"]
 }
 
 target "backend" {
@@ -13,12 +13,5 @@ target "frontend" {
   context    = "."
   dockerfile = "Dockerfile"
   target     = "frontend"
-  platforms  = ["linux/amd64"]
-}
-
-target "hermes" {
-  context    = "."
-  dockerfile = "Dockerfile"
-  target     = "hermes"
   platforms  = ["linux/amd64"]
 }

@@ -21,6 +21,7 @@ from app.platform.identity.data_scope import (
 from app.platform.identity.models import User
 from app.platform.identity.page_permissions import PagePermissionService
 from app.platform.identity.page_policy import (
+    WAREHOUSE_MATERIAL_PAGE_ALIASES,
     ToolPageBinding,
     canonical_page_key,
     get_page_definition,
@@ -33,11 +34,20 @@ from .models import AgentAutomationGrant, AgentConfirmation
 from .repository import AgentRepository
 from .schemas import AgentToolExecuteRequest, AgentToolExecuteResponse
 from .tool_policy import tool_exclusion_reason
+from .write_pilot import PILOT_GRANT_CONTEXT_KEY, require_pilot_grant
 
 RiskLevel = Literal["low", "medium", "high"]
 ResultKind = Literal["records", "statistics", "knowledge_index", "knowledge"]
 ToolHandler = Callable[["ToolContext", BaseModel], Awaitable[Any] | Any]
 ToolCallable = TypeVar("ToolCallable", bound=Callable[..., Any])
+PilotDepartment = Callable[
+    [AsyncSession, BaseModel], Awaitable[str | None] | str | None,
+]
+
+
+class BusinessPreviewChanged(HTTPException):
+    def __init__(self) -> None:
+        super().__init__(409, "业务依据已变化，请核对更新后的预览")
 
 
 @dataclass(frozen=True)
@@ -84,6 +94,9 @@ class AgentToolSpec:
     events_emitted: tuple[str, ...] = ()
     deprecated_at: datetime | None = None
     replacement_operation: str | None = None
+    runtime_write: Literal["transaction", "external"] | None = None
+    runtime_preview: str | None = None
+    pilot_department: PilotDepartment | None = None
 
     def public_dict(self) -> dict[str, Any]:
         return {
@@ -129,6 +142,12 @@ class ToolRegistry:
         self._excluded: dict[str, tuple[AgentToolSpec, str]] = {}
 
     def register(self, spec: AgentToolSpec) -> AgentToolSpec:
+        if spec.pilot_department is not None and (
+            not spec.module or not spec.write or not spec.confirmation_required
+            or spec.workflow_allowed or spec.runtime_write != "transaction"
+            or spec.human_decision_required
+        ):
+            raise ValueError("Agent write pilot requires a confirmed transaction")
         reason = tool_exclusion_reason(
             name=spec.name, path=spec.path, page_keys=spec.page_keys, module=spec.module
         )
@@ -225,6 +244,9 @@ def agent_tool(
     events_emitted: tuple[str, ...] | list[str] = (),
     deprecated_at: datetime | None = None,
     replacement_operation: str | None = None,
+    runtime_write: Literal["transaction", "external"] | None = None,
+    runtime_preview: str | None = None,
+    pilot_department: PilotDepartment | None = None,
     registry: ToolRegistry = tool_registry,
 ) -> Callable[[ToolCallable], ToolCallable]:
     def decorator(func: ToolCallable) -> ToolCallable:
@@ -276,6 +298,9 @@ def agent_tool(
             events_emitted=tuple(events_emitted),
             deprecated_at=deprecated_at,
             replacement_operation=replacement_operation,
+            runtime_write=runtime_write,
+            runtime_preview=runtime_preview,
+            pilot_department=pilot_department,
         )
         registry.register(spec)
         return func
@@ -315,6 +340,8 @@ class ToolExecutor:
                 status.HTTP_403_FORBIDDEN,
                 "Trusted Agent subject is missing a local user identity",
             )
+        if request.subject.source == "automation" and spec.write:
+            raise HTTPException(403, "当前运行时暂不开放自动化写入")
         call = await self.repo.create_tool_call(
             db,
             session_id=session_id,
@@ -384,6 +411,18 @@ class ToolExecutor:
                 )
             )
             if spec.write and spec.confirmation_required and not automation_authorized:
+                if spec.pilot_department is not None:
+                    await self._resolve_tool_page_grant(
+                        db, spec=spec, request=request, validated=validated, user=user,
+                    )
+                    pilot_grant = await require_pilot_grant(
+                        db, user=user, operation=spec.name,
+                        department=await self._pilot_department(db, spec, validated),
+                    )
+                    request.execution_context = {
+                        **request.execution_context,
+                        PILOT_GRANT_CONTEXT_KEY: str(pilot_grant),
+                    }
                 confirmation = await self._create_confirmation(
                     db,
                     spec=spec,
@@ -548,6 +587,18 @@ class ToolExecutor:
             user=current_user,
             for_workflow=request.subject.source == "automation",
         )
+        if spec.pilot_department is not None:
+            await self._resolve_tool_page_grant(
+                db, spec=spec, request=request, validated=validated, user=current_user,
+            )
+            context = confirmation.request_payload.get("execution_context") or {}
+            grant_id = context.get(PILOT_GRANT_CONTEXT_KEY)
+            await require_pilot_grant(
+                db, user=current_user, operation=spec.name,
+                department=await self._pilot_department(db, spec, validated),
+                confirmed_grant=grant_id if isinstance(grant_id, str) else None,
+                executing=True,
+            )
         result = await self._invoke_tool(
             db,
             spec=spec,
@@ -571,6 +622,16 @@ class ToolExecutor:
             response_payload=result.model_dump(mode="json"),
         )
         return result
+
+    @staticmethod
+    async def _pilot_department(
+        db: AsyncSession, spec: AgentToolSpec, data: BaseModel,
+    ) -> str | None:
+        resolver = spec.pilot_department
+        if resolver is None:
+            return None
+        value = resolver(db, data)
+        return await value if inspect.isawaitable(value) else value
 
     async def _check_catalog_enabled(
         self,
@@ -688,6 +749,7 @@ class ToolExecutor:
             data=data,
             meta={
                 "trace_id": str(request.trace_id),
+                **({"page_key": grant.page_key} if grant and not spec.write else {}),
                 "policy": {
                     "decision": "allow",
                     "resource_domain": "dazah_business",
@@ -726,7 +788,17 @@ class ToolExecutor:
             requested = canonical_page_key(requested)
         if requested is not None:
             allowed = [grant for grant in allowed if grant.page_key == requested]
-        else:
+        data_page = getattr(validated, "page_key", None)
+        if (
+            not spec.write
+            and isinstance(data_page, str)
+            and any(key in WAREHOUSE_MATERIAL_PAGE_ALIASES for key in spec.page_keys)
+        ):
+            allowed = [
+                grant for grant in allowed
+                if WAREHOUSE_MATERIAL_PAGE_ALIASES.get(grant.page_key) == data_page
+            ]
+        if requested is None:
             category = getattr(validated, "category", None)
             if category is not None:
                 allowed = [

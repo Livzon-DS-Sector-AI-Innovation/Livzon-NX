@@ -30,11 +30,14 @@ vi.mock('@/lib/api/energy-ledger', async importOriginal => {
 import { ledgerRequest } from '@/lib/api/energy-ledger'
 import { EnergyDashboard } from './EnergyDashboard'
 
-function workbook(month: number, dataset = '日总量', year = 2026): WorkbookReport {
+const fields = ['2', '3', '4', '5', '6', '7', '8', '9', '10']
+const steamValues: Record<string, string> = { '2': '90', '3': '10', '4': '100', '5': '0.1' }
+
+function workbook(month: number, dataset = '日用量', year = 2026): WorkbookReport {
   const days = new Date(year, month, 0).getDate()
   return { dataset, year, month, available_count: days, expected_count: days,
-    columns: ['4', '6', '7', '8', '9', '10'].map(key => ({ key, label: key === '6' ? '电日用量' : '用量', unit: key === '6' ? 'kWh' : 'm³', quantity_kind: 'volume', value_kind: dataset.endsWith('码') ? 'reading' : 'usage' })),
-    rows: Array.from({ length: days }, (_, index) => ({ date: `${year}-${String(month).padStart(2, '0')}-${String(index + 1).padStart(2, '0')}`, cells: Object.fromEntries(['4', '6', '7', '8', '9', '10'].map(key => [key, { value: state.noReadings || index >= state.filledDays ? null : String(index + state.delta), status: state.noReadings || index >= state.filledDays ? 'missing_reading' : state.gap && month === 7 && key === '6' && index === 1 ? 'source_formula_error' : 'complete' }])) })),
+    columns: fields.map(key => ({ key, label: key === '6' ? '电日用量' : '用量', unit: key === '5' ? '比例' : key === '6' ? 'kWh' : 'm³', quantity_kind: key === '5' ? 'ratio' : 'volume', value_kind: dataset.endsWith('码') ? 'reading' : 'usage' })),
+    rows: Array.from({ length: days }, (_, index) => ({ date: `${year}-${String(month).padStart(2, '0')}-${String(index + 1).padStart(2, '0')}`, cells: Object.fromEntries(fields.map(key => [key, { value: state.noReadings || index >= state.filledDays ? null : steamValues[key] ?? String(index + state.delta), status: state.noReadings || index >= state.filledDays ? 'missing_reading' : state.gap && month === 7 && key === '6' && index === 1 ? 'source_formula_error' : 'complete' }])) })),
   }
 }
 let root: Root | undefined
@@ -65,17 +68,18 @@ afterEach(async () => { await act(async () => root?.unmount()); client?.clear();
 it.each([false, true])('shows the energy overview without the automatic calculation notice (dark=%s)', async dark => {
   await mount(dark)
   expect(host.querySelector('[aria-label="月度能源概览"]')).not.toBeNull()
-  expect(host.querySelectorAll('button[aria-pressed]')).toHaveLength(6)
-  expect(host.querySelectorAll('[data-chart]')).toHaveLength(2)
+  expect(host.querySelectorAll('button[aria-pressed]')).toHaveLength(9)
+  expect(host.querySelectorAll('[data-chart]')).toHaveLength(4)
   expect(host.textContent).not.toContain('六张原始表填写后，关联用量、日总量及车间表自动计算')
   expect(host.querySelector('[data-platform-notice="info"]')).toBeNull()
 })
 
-it.each([false, true])('shows six summaries and only two charts, reading live reports for the selected and previous three months (dark=%s)', async dark => {
+it.each([false, true])('groups all nine daily usage fields and reads the four relevant months (dark=%s)', async dark => {
   await mount(dark)
-  expect(host.querySelectorAll('button[aria-pressed]')).toHaveLength(6)
-  expect(host.querySelectorAll('[data-chart]')).toHaveLength(2)
-  expect(host.querySelector('[data-chart=pie]')).toBeNull()
+  expect(host.querySelectorAll('[aria-label="蒸汽"] button[aria-pressed]')).toHaveLength(4)
+  expect(host.querySelectorAll('[aria-label="其他能源用量"] button[aria-pressed]')).toHaveLength(5)
+  expect(host.querySelectorAll('[data-chart]')).toHaveLength(4)
+  expect(host.querySelector('[data-chart=pie]')).not.toBeNull()
   expect(host.textContent).toContain('7 月能源概览')
   expect(host.querySelector('[aria-label="年份"]')).not.toBeNull()
   expect(host.querySelector('[aria-label="月份"]')).not.toBeNull()
@@ -84,12 +88,35 @@ it.each([false, true])('shows six summaries and only two charts, reading live re
   const paths = vi.mocked(ledgerRequest).mock.calls.map(([path]) => path)
   expect(paths).toHaveLength(4)
   expect(paths.every(path => !path.includes('baseline') && path.startsWith('/reporting/workbook?'))).toBe(true)
+  expect(paths.map(path => new URLSearchParams(path.split('?')[1]).get('dataset'))).toEqual(Array(4).fill('日用量'))
   expect(paths.map(path => new URLSearchParams(path.split('?')[1]).get('month'))).toEqual(['7', '4', '5', '6'])
   expect([...host.querySelectorAll('[data-chart]')].every(chart => chart.getAttribute('data-theme') === (dark ? 'dark' : 'light'))).toBe(true)
   const water = [...host.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find(button => button.textContent?.includes('饮用水'))!
   await act(async () => water.click())
   expect(host.textContent).toContain('饮用水每日趋势')
   expect(water.getAttribute('aria-pressed')).toBe('true')
+})
+it('shows multiple chart views without expandable details or other workbook requests', async () => {
+  await mount()
+  expect(host.textContent).not.toMatch(/查看日用量明细|电量每日数值|查看月度数值/)
+  expect(host.querySelector('.ant-collapse, table')).toBeNull()
+  expect(host.textContent).toContain('蒸汽来源构成')
+  expect(host.textContent).toContain('数据覆盖')
+  expect(JSON.parse(host.querySelector('[data-chart=pie]')?.getAttribute('data-values') ?? '[]')).toEqual([
+    { name: '锅炉产气量', value: 2790 }, { name: '外供用量', value: 310 },
+  ])
+  expect(JSON.parse(host.querySelector('[data-series="有效天数"]')?.getAttribute('data-values') ?? '[]')).toEqual(Array(9).fill(31))
+  expect(vi.mocked(ledgerRequest)).toHaveBeenCalledTimes(4)
+})
+it('displays steam share as a percentage in the daily and period views', async () => {
+  await mount()
+  const share = [...host.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find(button => button.textContent?.includes('外供蒸汽占比'))
+  expect(share?.textContent).toContain('10%')
+  await act(async () => share?.click())
+  expect(host.textContent).toContain('外供蒸汽占比每日趋势')
+  expect(host.textContent).toContain('本月占比')
+  expect(host.querySelector('[aria-label="月度对比口径"]')).toBeNull()
+  expect(JSON.parse(host.querySelector('[data-chart=bar]')?.getAttribute('data-values') ?? '[]')).toEqual([10, 10, 10, 10])
 })
 it('defaults to the current year/month and never introduces a combined viewing range', async () => {
   state.query = ''
@@ -105,7 +132,7 @@ it('defaults to the current year/month and never introduces a combined viewing r
 it.each(['year=2025&month=7', 'year=2026&month=11', 'year=2028&month=2'])('reads live configured data for %s without a sample-period restriction', async query => {
   state.query = query
   await mount()
-  expect(host.querySelectorAll('[data-chart]')).toHaveLength(2)
+    expect(host.querySelectorAll('[data-chart]')).toHaveLength(4)
   const paths = vi.mocked(ledgerRequest).mock.calls.map(([path]) => new URLSearchParams(path.split('?')[1]))
   expect(paths).toHaveLength(4)
   expect(paths[0]?.get('year')).toBe(new URLSearchParams(query).get('year'))
@@ -131,15 +158,22 @@ it('updates chart appearance immediately when appearance switches', async () => 
   await render(false)
   expect([...host.querySelectorAll('[data-chart]')].every(chart => chart.getAttribute('data-theme') === 'light')).toBe(true)
 })
-it('keeps available months when another source fails, exposes retry and leaves a gap in the comparison', async () => {
+it('keeps available months while a failed history stays blank and can be refreshed', async () => {
   state.failure = '5'; await mount()
-  expect(host.textContent).toContain('部分月份原表暂不可用')
+  expect(host.textContent).not.toContain('部分月份原表暂不可用')
+  expect(host.querySelector('[data-platform-notice]')).toBeNull()
   expect(host.textContent).toContain('电量每日趋势')
   expect(JSON.parse(host.querySelector('[data-chart=bar]')!.getAttribute('data-values')!)[1]).toBeNull()
   state.failure = ''
-  const retry = [...host.querySelectorAll('button')].find(button => button.textContent?.replaceAll(' ', '') === '重试')!
-  await act(async () => retry.click()); await settle(); await settle()
-  expect(host.textContent).not.toContain('部分月份原表暂不可用')
+  const refresh = [...host.querySelectorAll('button')].find(button => button.textContent?.replaceAll(' ', '') === '刷新')
+  await act(async () => refresh?.click()); await settle(); await settle()
+  expect(JSON.parse(host.querySelector('[data-chart=bar]')!.getAttribute('data-values')!)[1]).toBe(465)
+})
+it('shows the selected month access error within the overview without a banner', async () => {
+  state.failure = '7'; await mount()
+  expect(host.querySelector('[aria-label="月度能源概览"]')?.textContent).toContain('无权查看当前表')
+  expect(host.querySelector('[data-platform-notice]')).toBeNull()
+  expect(host.querySelector('[data-chart]')).toBeNull()
 })
 it('shows loading without invented totals and prioritizes the selected month', async () => {
   state.pending = true; await mount()
@@ -147,24 +181,13 @@ it('shows loading without invented totals and prioritizes the selected month', a
   expect(host.querySelector('[data-chart]')).toBeNull()
   expect(vi.mocked(ledgerRequest).mock.calls.map(([path]) => new URLSearchParams(path.split('?')[1]).get('month'))).toEqual(['7'])
 })
-it('keeps source errors visible in daily details while comparing the valid daily totals', async () => {
+it('keeps source errors out of the trend, monthly totals and coverage', async () => {
   state.gap = true; await mount()
   expect(host.textContent).not.toContain('月累计和日均暂不可用')
   expect(JSON.parse(host.querySelector('[data-chart=bar]')!.getAttribute('data-values')!)[3]).toBe(464)
   expect(host.querySelector('.ant-statistic-content')?.textContent).toContain('15.47')
-  const header = [...host.querySelectorAll<HTMLElement>('.ant-collapse-header')].find(item => item.textContent?.includes('电量每日数值'))!
-  await act(async () => header.click()); await settle()
-  expect(host.textContent).toContain('原表公式需核对')
-  expect(host.textContent).toContain('原表值')
-})
-it('loads one source detail chart only after expanding the source explorer', async () => {
-  await mount()
-  const header = [...host.querySelectorAll<HTMLElement>('.ant-collapse-header')].find(item => item.textContent?.includes('查看分类用量、车间与原始表码'))!
-  await act(async () => header.click()); await settle()
-  expect(host.querySelector('[aria-label="明细数据表"]')).not.toBeNull()
-  expect(host.querySelectorAll('[data-chart]')).toHaveLength(3)
-  // Reuses the current month snapshot instead of fetching all 21 datasets.
-  expect(vi.mocked(ledgerRequest).mock.calls).toHaveLength(4)
+  expect(JSON.parse(host.querySelector('[data-chart=line]')?.getAttribute('data-values') ?? '[]')[1]).toBeNull()
+  expect(JSON.parse(host.querySelector('[data-series="有效天数"]')?.getAttribute('data-values') ?? '[]')[4]).toBe(30)
 })
 it('switches the monthly comparison to daily averages to account for month length', async () => {
   await mount()
@@ -223,10 +246,13 @@ it('allows another month to load while an earlier month is still pending', async
 it('shows compact empty states when configured fields have no readings', async () => {
   state.noReadings = true
   await mount()
-  expect(host.querySelectorAll('button[aria-pressed]')).toHaveLength(6)
+  expect(host.querySelectorAll('button[aria-pressed]')).toHaveLength(9)
   expect(host.textContent).toContain('本月暂无有效日数据')
   expect(host.textContent).toContain('暂无月度对比数据')
-  expect(host.querySelector('[data-chart]')).toBeNull()
+  expect(host.querySelector('[data-chart=line]')).toBeNull()
+  expect(host.querySelector('[data-chart=pie]')).toBeNull()
+  expect(host.querySelectorAll('[data-chart]')).toHaveLength(1)
+  expect(JSON.parse(host.querySelector('[data-series="有效天数"]')?.getAttribute('data-values') ?? '[]')).toEqual(Array(9).fill(0))
 })
 
 it.each([false, true])('updates cumulative usage, daily averages and comparisons as daily entries arrive (dark=%s)', async dark => {

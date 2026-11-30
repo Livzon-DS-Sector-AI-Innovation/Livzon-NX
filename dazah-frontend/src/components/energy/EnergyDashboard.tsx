@@ -3,81 +3,64 @@
 import { useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Button, Card, Collapse, Empty, Segmented, Select, Skeleton, Space, Statistic, Table, Tag, Typography } from 'antd'
-import PlatformNotice from '@/components/shared/PlatformNotice'
+import { BarChartOutlined, CalendarOutlined, FireOutlined, LineChartOutlined, PieChartOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons'
+import { Button, Card, Empty, Segmented, Skeleton, Statistic, Tag, Typography, theme } from 'antd'
 import ThemedEChart from '@/components/shared/ThemedEChart'
-import { QUALITY_LABELS, formatAmount, ledgerRequest, reportQuery, type WorkbookReport } from '@/lib/api/energy-ledger'
-import { DASHBOARD_GROUPS, datasetGroup, trendOption, workbookMetric } from './dashboard-data'
-import { SUMMARY_METRICS, dashboardPeriods, displayMetric, monthlyOption, summarizeMetric, workbookEvidence } from './dashboard-summary'
+import { DAILY_USAGE_DATASET, ledgerRequest, reportQuery, type WorkbookReport } from '@/lib/api/energy-ledger'
+import { coverageOption, shareOption, trendOption } from './dashboard-data'
+import { DAILY_USAGE_GROUPS, STEAM_SHARE_KEY, dashboardPeriods, displayMetric, monthlyOption, summarizeMetric, summarizeSteamComposition, type DailyUsageField } from './dashboard-summary'
 import { EnergyPeriodSelect } from './EnergyPeriodSelect'
 import { resolveMonth } from './energy-period'
 import styles from './EnergyDashboard.module.css'
 
-const DATASETS = [
-  '日总量', '饮用水量', '蒸汽量', '冰水量', '空气量', '循环水量',
-  '101车间', '102-1车间', '103-1车间', '103-2车间', '201-1车间', '201-2车间', '203-1车间', '203-2车间', '203-3车间',
-  '饮用水码', '冰水码', '蒸汽码', '循环水码', '空气码', '电量',
-]
-
-function sourceQuery(year: number, month: number, dataset: string) {
-  return reportQuery({ year, month, dataset })
+function dailyUsageQuery(year: number, month: number) {
+  return reportQuery({ year, month, dataset: DAILY_USAGE_DATASET })
 }
 
-function SourceDetail({ year, month }: { year: number; month: number }) {
-  const [dataset, setDataset] = useState('日总量')
-  const [selected, setSelected] = useState('')
-  const query = sourceQuery(year, month, dataset)
-  const request = useQuery({ queryKey: ['energy-ledger', 'workbook', query], queryFn: () => ledgerRequest<WorkbookReport>(`/reporting/workbook?${query}`), staleTime: 60_000 })
-  const data = request.data
-  const metric = data ? workbookMetric(data, data.columns.some(column => column.key === selected) ? selected : data.columns[0]?.key ?? '') : null
-  return <Space orientation="vertical" style={{ width: '100%' }}>
-    <div className={styles.controls}>
-      <label className={styles.field}>数据表<Select aria-label="明细数据表" showSearch optionFilterProp="label" value={dataset} onChange={value => { setDataset(value); setSelected('') }} options={DASHBOARD_GROUPS.map(group => ({ label: group.label, options: DATASETS.filter(name => datasetGroup({ name, kind: name.endsWith('码') ? 'reading' : name === '电量' ? 'mixed' : 'usage' }) === group.key).map(name => ({ value: name, label: name })) }))} /></label>
-      {metric?.column && <label className={styles.field}>统计字段<Select aria-label="明细统计字段" showSearch optionFilterProp="label" value={metric.column.key} onChange={setSelected} options={data?.columns.map(column => ({ value: column.key, label: `${column.label}（${column.unit}）` }))} /></label>}
-    </div>
-    {request.isPending && <Skeleton active />}
-    {request.error && <PlatformNotice type="error" title={request.error.message} action={<Button onClick={() => void request.refetch()}>重试</Button>} />}
-    {metric?.column && <>
-      <Typography.Text type="secondary">{metric.reading ? '原始累计表码，不做期间求和' : '原表字段'} · {metric.column.unit}</Typography.Text>
-      {metric.points.some(point => point.value !== null) ? <ThemedEChart option={trendOption(metric.column.label, metric.column.unit, metric.points, metric.reading)} style={{ height: 280 }} /> : <Empty description="该字段暂无有效数据" />}
-      <Table size="small" rowKey="date" pagination={{ pageSize: 10, showSizeChanger: false }} scroll={{ x: 560 }} dataSource={metric.points} columns={[
-        { title: '日期', dataIndex: 'date' },
-        { title: `原表值（${metric.column.unit}）`, render: (_, row) => formatAmount(row.raw) },
-        { title: '状态', render: (_, row) => QUALITY_LABELS[row.status] || row.status },
-        { title: '字段／计算依据', render: (_, row) => workbookEvidence(data?.rows.find(item => item.date === row.date)?.cells[metric.column!.key]?.provenance), ellipsis: true },
-      ]} />
-    </>}
-    {data && !data.columns.length && <Empty description="原表中暂无可展示字段" />}
-  </Space>
+function knownUnit(unit: string | undefined) {
+  return unit && !['待确认', '原表数值单位'].includes(unit) ? unit : undefined
 }
 
 export function EnergyDashboard() {
+  const { token } = theme.useToken()
   const params = useSearchParams()
   const client = useQueryClient()
   const period = resolveMonth(new URLSearchParams(params))
   const periods = dashboardPeriods(period.year, period.month)
-  const [selected, setSelected] = useState('6')
+  const [selected, setSelected] = useState<DailyUsageField['key']>('6')
   const [comparison, setComparison] = useState('total')
-  const [details, setDetails] = useState(false)
-  const currentQuery = sourceQuery(period.year, period.month, '日总量')
+  const currentQuery = dailyUsageQuery(period.year, period.month)
   const current = useQuery({ queryKey: ['energy-ledger', 'workbook', currentQuery], queryFn: () => ledgerRequest<WorkbookReport>(`/reporting/workbook?${currentQuery}`), staleTime: 60_000 })
   const history = useQueries({ queries: periods.slice(0, -1).map(value => {
-    const query = sourceQuery(value.year, value.month, '日总量')
-    return { queryKey: ['energy-ledger', 'workbook', query], queryFn: () => ledgerRequest<WorkbookReport>(`/reporting/workbook?${query}`), staleTime: 60_000, enabled: !current.isPending }
+    const query = dailyUsageQuery(value.year, value.month)
+    return { queryKey: ['energy-ledger', 'workbook', query], queryFn: () => ledgerRequest<WorkbookReport>(`/reporting/workbook?${query}`), staleTime: 60_000, enabled: Boolean(current.data?.columns.length) }
   }) })
   const requests = [...history, current]
   const data = current.data
-  const label = SUMMARY_METRICS.find(item => item.key === selected)!.label
-  const metric = data?.columns.length ? summarizeMetric(data, selected) : null
+  const groups = data?.columns.length ? DAILY_USAGE_GROUPS.map(group => ({
+    label: group.label,
+    fields: group.fields.map(field => ({ field, summary: summarizeMetric(data, field.key) })),
+  })) : []
+  const fields = groups.flatMap(group => group.fields)
+  const active = fields.find(item => item.field.key === selected)
+  const boiler = fields.find(item => item.field.key === '2')?.summary
+  const supplied = fields.find(item => item.field.key === '3')?.summary
+  const composition = boiler && supplied ? summarizeSteamComposition(boiler, supplied) : null
+  const coverage = fields.filter(item => item.summary.column).map(({ field, summary }) => ({
+    label: field.label,
+    available: summary.available,
+  }))
+  const metric = active?.summary
+  const label = active?.field.label
+  const ratio = selected === STEAM_SHARE_KEY
   const periodLabel = `${period.month} 月`
-  const sourceUnit = metric?.column?.unit ?? '待确认'
-  const unit = sourceUnit === '待确认' ? '原表数值' : sourceUnit
-  const comparisonAvailable = requests.some(request => {
-    if (!request.data) return false
-    const summary = summarizeMetric(request.data, selected)
-    return summary.column?.unit === sourceUnit && summary.total !== null
+  const sourceUnit = metric?.unit ?? '待确认'
+  const unit = knownUnit(sourceUnit)
+  const comparisonAvailable = requests.some(({ data: report }) => {
+    if (!report) return false
+    const summary = summarizeMetric(report, selected)
+    return summary.unit === sourceUnit && (ratio ? summary.share : summary.total) !== null
   })
-  const failures = requests.flatMap((request, index) => request.error ? [`${periods[index].year}年${periods[index].month}月：${request.error.message}`] : [])
 
   function changePeriod(year: number, month: number) {
     const query = new URLSearchParams(params)
@@ -91,53 +74,67 @@ export function EnergyDashboard() {
       <Typography.Title level={3}>能源仪表盘</Typography.Title>
       <div className={styles.controls}>
         <EnergyPeriodSelect year={period.year} month={period.month} onYear={year => changePeriod(year, period.month)} onMonth={month => changePeriod(period.year, month)} />
-        <Button onClick={() => void client.invalidateQueries({ queryKey: ['energy-ledger', 'workbook'] })} loading={requests.some(request => request.isFetching)}>刷新</Button>
+        <Button icon={<ReloadOutlined aria-hidden />} onClick={() => void client.invalidateQueries({ queryKey: ['energy-ledger', 'workbook'] })} loading={current.isFetching}>刷新</Button>
       </div>
     </header>
-    {failures.length > 0 && <PlatformNotice type="error" title="部分月份原表暂不可用" description={failures.join('；')} action={<Button onClick={() => { requests.forEach(request => { if (request.error) void request.refetch() }) }}>重试</Button>} />}
     <section aria-label="月度能源概览" className={styles.overview}>
       <Typography.Title level={4}>{periodLabel}能源概览</Typography.Title>
       {current.isPending && <Skeleton active />}
+      {current.isError && !data && <Empty description={current.error.message} />}
       {data && !data.columns.length && <Empty description={`${period.year} 年 ${period.month} 月暂无已配置的能源字段`} />}
-      {data && data.columns.length > 0 && <div className={styles.metrics}>{SUMMARY_METRICS.map(item => {
-        const summary = summarizeMetric(data, item.key)
-        return <Button type="text" key={item.key} className={styles.metric} aria-pressed={selected === item.key} onClick={() => setSelected(item.key)}>
-          <span className={styles.metricLabel}>{item.label}<span>{summary.column?.unit && summary.column.unit !== '待确认' ? summary.column.unit : '单位未注明'}</span></span>
-          <span className={styles.metricValue}>{displayMetric(summary.subtotal)}</span>
-          <span className={styles.metricHint}>累计用量 · 已统计 {summary.available} 天</span>
-        </Button>
-      })}</div>}
+      {groups.length > 0 && <div className={styles.metricGroups}>{groups.map((group, index) =>
+        <section key={group.label} aria-label={group.label} className={styles.metricGroup}>
+          <Typography.Title level={5} className={styles.groupHeading}>
+            {index === 0 ? <FireOutlined aria-hidden /> : <ThunderboltOutlined aria-hidden />}
+            {group.label}
+          </Typography.Title>
+          <div className={`${styles.metrics} ${index === 0 ? styles.steamMetrics : styles.otherMetrics}`}>
+            {group.fields.map(({ field, summary }) => {
+              const share = field.key === STEAM_SHARE_KEY
+              const fieldUnit = knownUnit(summary.unit)
+              const days = share ? summary.shareDays : summary.available
+              return <Button type="text" key={field.key} className={styles.metric} aria-pressed={selected === field.key} onClick={() => setSelected(field.key)}>
+                <span className={styles.metricLabel}>{field.label}</span>
+                <span className={styles.metricValue}>{displayMetric(share ? summary.share : summary.total, share)}{!share && fieldUnit && <span className={styles.metricUnit}>{fieldUnit}</span>}</span>
+                <span className={styles.metricHint}>{share ? '月占比' : '月累计'} · {days} 天</span>
+              </Button>
+            })}
+          </div>
+        </section>
+      )}</div>}
     </section>
-    {metric && <>
-      <div className={styles.charts}>
-        <Card size="small" title={`${label}每日趋势`} className={styles.chart}>
+    {metric && label && <div className={styles.charts}>
+        <Card size="small" title={<span className={styles.chartTitle}><LineChartOutlined aria-hidden />{`${label}每日趋势`}</span>} className={styles.chart}>
           <div className={styles.facts}>
-            <Statistic title="日均用量" value={displayMetric(metric.average)} suffix={unit} />
-            <Statistic title={`最高日用量${metric.peak ? ` · ${metric.peak.date.slice(5)}` : ''}`} value={displayMetric(metric.peak?.value ?? null)} suffix={unit} />
+            <Statistic title={ratio ? '本月占比' : '日均用量'} value={displayMetric(ratio ? metric.share : metric.average, ratio)} suffix={ratio ? undefined : unit} />
+            <Statistic title={`${ratio ? '最高日占比' : '最高日用量'}${metric.peak ? ` · ${metric.peak.date.slice(5)}` : ''}`} value={displayMetric(metric.peak?.value ?? null, ratio)} suffix={ratio ? undefined : unit} />
             <Tag>已统计 {metric.available} 天</Tag>
           </div>
-          {metric.available ? <ThemedEChart option={trendOption(label, unit, metric.points)} style={{ height: 260 }} /> : <Empty description="本月暂无有效日数据" />}
-          <Collapse size="small" style={{ marginTop: 12 }} items={[{ key: 'daily', label: `${label}每日数值`, children: <Table size="small" rowKey="date" pagination={{ pageSize: 10, showSizeChanger: false }} scroll={{ x: 640 }} dataSource={metric.points} columns={[
-            { title: '日期', dataIndex: 'date' },
-            { title: `有效用量（${unit}）`, render: (_, row) => displayMetric(row.value) },
-            { title: '原表值', render: (_, row) => formatAmount(row.raw) },
-            { title: '状态', render: (_, row) => QUALITY_LABELS[row.status] || row.status },
-            { title: '字段／计算依据', dataIndex: 'evidence', ellipsis: true },
-          ]} /> }]} />
+          {metric.available ? <ThemedEChart option={trendOption(label, unit ?? '数值', ratio ? metric.points.map(point => ({ ...point, value: point.value === null ? null : point.value * 100 })) : metric.points)} style={{ height: 250 }} /> : <Empty className={styles.emptyChart} description="本月暂无有效日数据" />}
         </Card>
-        <Card size="small" title={`${label}月度对比`} className={styles.chart}>
-          <Segmented aria-label="月度对比口径" value={comparison} onChange={setComparison} options={[{ value: 'total', label: '月累计' }, { value: 'average', label: '日均' }]} />
-          {comparisonAvailable ? <ThemedEChart option={monthlyOption(label, sourceUnit, requests.map(request => request.data), selected, comparison === 'average', periods)} style={{ height: 260 }} /> : <Empty description="暂无月度对比数据" />}
-          <Typography.Text type="secondary">对比所选月及前三个月；累计和日均按各月已统计的有效天数计算。</Typography.Text>
-          <Collapse size="small" style={{ marginTop: 12 }} items={[{ key: 'months', label: '查看月度数值', children: <Table size="small" rowKey="month" pagination={false} scroll={{ x: 420 }} dataSource={requests.map((request, index) => ({ month: `${periods[index].year}-${periods[index].month}`, summary: request.data ? summarizeMetric(request.data, selected) : null }))} columns={[
-            { title: '月份', dataIndex: 'month' },
-            { title: '月累计', render: (_, row) => displayMetric(row.summary?.column?.unit === sourceUnit ? row.summary.total : null) },
-            { title: '日均', render: (_, row) => displayMetric(row.summary?.column?.unit === sourceUnit ? row.summary.average : null) },
-            { title: '有效天数', render: (_, row) => row.summary ? `${row.summary.available} 天` : '原表暂不可用' },
-          ]} /> }]} />
+        <Card size="small" title={<span className={styles.chartTitle}><PieChartOutlined aria-hidden />蒸汽来源构成</span>}
+          extra={composition?.days ? <Tag>同日有效 {composition.days} 天</Tag> : undefined} className={styles.chart}>
+          {composition && composition.total > 0 ? <>
+            <ThemedEChart option={{
+              ...shareOption('蒸汽来源构成', composition.parts),
+              color: [token.colorPrimary, token.colorInfo],
+            }} style={{ height: 224 }} />
+            <div className={styles.compositionValues}>
+              {composition.parts.map(({ name, value }) => <div key={name}>
+                <Typography.Text type="secondary">{name}</Typography.Text>
+                <strong>{displayMetric(value)}{knownUnit(boiler?.unit) && <span className={styles.metricUnit}>{knownUnit(boiler?.unit)}</span>}</strong>
+                <Typography.Text type="secondary">{displayMetric(value / composition.total, true)}</Typography.Text>
+              </div>)}
+            </div>
+          </> : <Empty className={styles.emptyChart} description="暂无可对比的蒸汽来源用量" />}
         </Card>
-      </div>
-    </>}
-    <Collapse onChange={keys => setDetails(keys.includes('source'))} items={[{ key: 'source', label: '查看分类用量、车间与原始表码', children: details ? <SourceDetail key={`${period.year}-${period.month}`} year={period.year} month={period.month} /> : null }]} />
+        <Card size="small" title={<span className={styles.chartTitle}><BarChartOutlined aria-hidden />{`${label}月度对比`}</span>}
+          extra={!ratio ? <Segmented size="small" aria-label="月度对比口径" value={comparison} onChange={setComparison} options={[{ value: 'total', label: '月累计' }, { value: 'average', label: '日均' }]} /> : undefined} className={styles.chart}>
+          {comparisonAvailable ? <ThemedEChart option={monthlyOption(label, sourceUnit, requests.map(request => request.data), selected, comparison === 'average', periods)} style={{ height: 260 }} /> : <Empty className={styles.emptyChart} description="暂无月度对比数据" />}
+        </Card>
+        <Card size="small" title={<span className={styles.chartTitle}><CalendarOutlined aria-hidden />数据覆盖</span>} className={styles.chart}>
+          <ThemedEChart option={coverageOption(coverage, metric.days, [token.colorPrimary, token.colorBorder])} style={{ height: 260 }} />
+        </Card>
+      </div>}
   </div>
 }

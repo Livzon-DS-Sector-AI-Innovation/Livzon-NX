@@ -8,10 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCAN_ROOTS = (
-    ROOT / "Hermes-Lite" / "services",
-    ROOT / "Hermes-Lite" / "tools",
-    ROOT / "Hermes-Lite" / "README.md",
-    ROOT / "Hermes-Lite" / "docs",
+    ROOT / "dazah-agent-runtime" / "src",
     ROOT / "dazah-backend" / "app",
     ROOT / "dazah-frontend" / "src",
 )
@@ -23,7 +20,7 @@ RULES = {
     "removed AgentBackend V1 route": re.compile(
         r"(?<!/llm)(?<!/coding)/v1/chat(?:/stream)?(?!/completions)"
     ),
-    "removed AgentBackend legacy URL setting": re.compile(r"\bHERMES_AGENT_URL\b"),
+    "removed Agent upstream settings": re.compile(r"\b(?:HERMES_(?:AGENT|INTERNAL)_[A-Z0-9_]+|AGENT_LLM_PROXY_TOKEN)\b"),
     "removed per-operation Hermes registry": re.compile(r"\bALLOWED_OPERATIONS\b"),
     "removed user tool endpoint": re.compile(r"/tools/execute/user\b"),
     "removed Feishu delivery tool alias": re.compile(
@@ -39,11 +36,6 @@ PATH_RULES = {
     ROOT / "dazah-frontend" / "src" / "lib" / "api" / "agent.ts": {
         "removed frontend legacy stream event": re.compile(
             r'event\s*===?\s*"(?:start|delta|done)"'
-        ),
-    },
-    ROOT / "Hermes-Lite" / "services" / "feishu_gateway_worker.py": {
-        "removed permissive event-name fallback": re.compile(
-            r'data\.get\("type"\)\s*or\s*event_name'
         ),
     },
 }
@@ -78,7 +70,7 @@ def main() -> int:
     if failures:
         print("\n".join(failures), file=sys.stderr)
         return 1
-    print("AgentBackend V2 residual scan passed.")
+    print("Agent runtime residual scan passed.")
     return 0
 
 

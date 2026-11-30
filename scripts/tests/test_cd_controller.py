@@ -669,7 +669,7 @@ def test_backup_completes_manifest_only_after_all_archives(tmp_path, monkeypatch
             return json.dumps([{"Type": "volume", "Source": "/var/lib/docker/volumes/fixture/_data", "Name": "fixture"}])
         elif "{{.Config.Image}}" in args:
             return {"app": "dazah/backend:release", "frontend": "dazah/frontend:release",
-                    "hermes-lite": "dazah/hermes-lite:release"}[args[-1]]
+                    "agent-worker": "dazah/backend:release"}[args[-1]]
         elif "{{.Image}}" in args:
             return "sha256:" + "a" * 64
         return ""
@@ -1045,7 +1045,6 @@ def test_readiness_includes_health_proxy_and_schema_before_opening(tmp_path, mon
     assert calls[-1] == ("schema",)
     for path in ("health", "login"):
         assert any(f"http://127.0.0.1:8090/{path}" in args for args in calls)
-    assert any("hermes-lite" in args and "8100/health" in " ".join(args) for args in calls)
 
 
 def test_traffic_guard_closes_on_unknown_docker_state(tmp_path, monkeypatch):
@@ -1212,7 +1211,7 @@ def test_quality_worker_release_readiness_failure_restores_prior_owner(
     stop_worker = ("stop", "--timeout", "120", worker)
     assert calls.index(("drain",)) < calls.index(stop_worker)
     if prior_worker:
-        assert calls.index(stop_worker) < calls.index(("stop", "--timeout", "120", "hermes-lite", "app", "frontend"))
+        assert calls.index(stop_worker) < calls.index(("stop", "--timeout", "120", "agent-worker", "app", "frontend"))
     else:
         assert calls.index(("up", "-d", "--no-deps", worker)) < calls.index(stop_worker)
         assert calls.index(stop_worker) < calls.index(("up", "-d", "--no-deps", *cd.APPS))

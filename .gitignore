@@ -24,6 +24,7 @@ desktop.ini
 /docs/*
 !/docs/module-development-ci.md
 !/docs/business-module-boundaries.md
+!/docs/dazah-agent-runtime-cutover.md
 !/docs/architecture-optimization-plan.md
 !/docs/background-task-inventory-and-worker-runbook.md
 !/docs/module-migration-audit.md

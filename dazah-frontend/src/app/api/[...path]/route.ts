@@ -29,6 +29,7 @@ const FORWARDED_REQUEST_HEADERS = [
   'authorization',
   'content-type',
   'cookie',
+  'last-event-id',
   'origin',
   'referer',
   'sec-fetch-site',
@@ -94,7 +95,8 @@ async function proxyRequest(request: NextRequest) {
           statusText: response.statusText,
           headers: {
             'Content-Type': 'text/event-stream',
-            'Cache-Control': 'no-cache',
+            'Cache-Control': 'no-cache, no-transform',
+            'X-Accel-Buffering': 'no',
             Connection: 'keep-alive',
           },
         })

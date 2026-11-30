@@ -1,294 +1,115 @@
-from __future__ import annotations
-
-from datetime import UTC, date, datetime
-from types import SimpleNamespace as _SimpleNamespace
-from typing import Any
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 from pydantic import ValidationError
 
+from app.modules.agent.runtime_experience import query_tool
+from app.modules.agent.schemas import AgentToolExecuteRequest
 from app.modules.agent.tool_registration import ensure_agent_tools_registered
-from app.modules.agent.tools import EmptyToolInput, ToolContext, tool_registry
+from app.modules.agent.tools import ToolExecutor, tool_registry
 from app.modules.energy import agent_tools
-from app.modules.energy.schemas import (
-    EnergyFeishuConfigResponse,
-    EnergyOverviewResponse,
+from app.modules.energy.ledger_workbook import MonthlyWorkbookSummary
+from app.platform.identity.page_permissions import PagePermissionService
+from app.platform.identity.page_policy import api_binding_for_route
+from app.platform.identity.schemas import EffectivePageGrantOut, PageDataScopeInput
+
+OPERATION = "energy.get_monthly_report"
+
+
+def test_energy_provider_uses_the_current_report_permission():
+    ensure_agent_tools_registered()
+    assert [spec.name for spec in tool_registry.list() if spec.module == "energy"] == [
+        OPERATION
+    ]
+    assert not [spec for spec, _ in tool_registry.excluded() if spec.module == "energy"]
+    spec = query_tool(OPERATION)
+    assert spec is not None
+    assert spec.permission_key == "module.agent.read"
+    assert spec.page_keys == ("energy:reports",)
+    assert not spec.confirmation_required
+    binding = api_binding_for_route(spec.method, f"/api/v1{spec.path}")
+    assert binding is not None
+    assert binding.permission == "query"
+    assert set(spec.page_keys) <= set(binding.page_keys)
+    assert api_binding_for_route("GET", "/api/v1/energy/overview") is None
+
+
+@pytest.mark.parametrize("params", [{"month": 13}, {"year": 1999}, {"page_size": 11}])
+def test_monthly_energy_report_rejects_invalid_filters(params):
+    with pytest.raises(ValidationError):
+        agent_tools.MonthlyEnergyReportInput.model_validate(
+            {"year": 2026, "month": 10, **params}
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "page_key", ["energy:reports", "energy:entry", "energy:analysis"]
 )
-
-SimpleNamespace: Any = _SimpleNamespace
-
-
-def _context() -> ToolContext:
-    return ToolContext(
-        db=object(),  # type: ignore[arg-type]
-        session_id=None,
-        user_id=None,
-        user=None,
-        reason=None,
-        raw_request=SimpleNamespace(),
-    )
-
-
-def test_energy_tools_are_excluded_until_page_authorization_is_bound() -> None:
-    ensure_agent_tools_registered()
-    excluded = {spec.name: spec for spec, reason in tool_registry.excluded()}
-    config = excluded["energy.get_feishu_config"]
-    sync = excluded["energy.trigger_sync"]
-    connectivity = excluded["energy.test_feishu_connectivity"]
-    create_root = excluded["energy.create_feishu_source_root"]
-    update_root = excluded["energy.update_feishu_source_root"]
-    delete_root = excluded["energy.delete_feishu_source_root"]
-    delete_sheets = excluded["energy.delete_source_sheets"]
-    assert all(
-        tool_registry.get(spec.name) is None
-        for spec in (
-            config,
-            sync,
-            connectivity,
-            create_root,
-            update_root,
-            delete_root,
-            delete_sheets,
-        )
-    )
-
-    assert config.write is False
-    assert config.required_roles == ("admin",)
-    assert config.sensitivity == "sensitive"
-    assert sync.write is True
-    assert sync.risk_level == "medium"
-    assert sync.required_roles == ("admin",)
-    assert connectivity.workflow_allowed is False
-    assert create_root.write is True
-    assert create_root.required_roles == ("admin",)
-    assert create_root.workflow_allowed is False
-    assert update_root.write is True
-    assert update_root.workflow_allowed is False
-    assert delete_root.write is True
-    assert delete_root.risk_level == "high"
-    assert delete_root.workflow_allowed is False
-    assert delete_sheets.write is True
-    assert delete_sheets.risk_level == "high"
-    assert delete_sheets.required_roles == ("admin",)
-    assert delete_sheets.workflow_allowed is False
-
-
-def test_all_energy_tools_are_discovered_by_backend_registry() -> None:
-    ensure_agent_tools_registered()
-    backend_operations = {
-        spec.name for spec in tool_registry.list() if spec.name.startswith("energy.")
-    }
-
-    assert backend_operations == set()
-    excluded = {spec.name: reason for spec, reason in tool_registry.excluded()}
-    assert "配置" in excluded["energy.get_feishu_config"]
-    assert "页面授权绑定" in excluded["energy.get_overview"]
-
-
-def test_energy_overview_input_validates_mixed_timezone_range() -> None:
-    with pytest.raises(ValidationError, match="end_time 不能早于 start_time"):
-        agent_tools.EnergyOverviewInput(
-            start_time=datetime(2026, 7, 23, 8),
-            end_time=datetime(2026, 7, 22, 23, tzinfo=UTC),
-        )
-
-
-@pytest.mark.anyio
-async def test_get_feishu_config_returns_only_masked_secret_state(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class FakeService:
-        async def get_config(self: Any) -> EnergyFeishuConfigResponse:
-            return EnergyFeishuConfigResponse(
-                id=uuid4(),
-                config_name="能源配置",
-                app_id="cli_app",
-                app_secret_configured=True,
-                app_secret_masked="sec***ret",
-                root_wiki_url="https://example.feishu.cn/wiki/root",
-                root_wiki_token="root",
-                timezone="Asia/Shanghai",
-                daily_sync_time="02:00",
-                is_active=True,
-                last_successful_sync_date=date(2026, 7, 23),
-                sync_status="success",
-                sync_error=None,
-                remark=None,
-                created_at=datetime.now(UTC),
-                updated_at=datetime.now(UTC),
-            )
-
-    monkeypatch.setattr(agent_tools, "_service", lambda _context: FakeService())
-
-    result = await agent_tools.get_feishu_config(_context(), EmptyToolInput())
-
-    assert result["app_secret_configured"] is True
-    assert result["app_secret_masked"] == "sec***ret"
-    assert "app_secret" not in result
-
-
-@pytest.mark.anyio
-async def test_energy_source_root_handlers_call_service_after_confirmation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    root_id = uuid4()
-    calls: list[Any] = []
-    response: Any = SimpleNamespace(
-        model_dump=lambda **_kwargs: {
-            "id": str(root_id),
-            "name": "能源 Base",
-        }
-    )
-
-    class FakeService:
-        async def create_source_root(self: Any, payload: Any) -> Any:
-            calls.append(("create", payload))
-            return response
-
-        async def update_source_root(
-            self: Any, requested_root_id: Any, payload: Any
-        ) -> Any:
-            calls.append(("update", requested_root_id, payload))
-            return response
-
-        async def delete_source_root(self: Any, requested_root_id: Any) -> Any:
-            calls.append(("delete", requested_root_id))
-
-        async def delete_sources(self: Any, sheet_ids: Any) -> Any:
-            calls.append(("delete_sheets", sheet_ids))
-            return {
-                "deleted_count": 1,
-                "snapshot_count": 2,
-                "snapshot_row_count": 10,
-                "mapping_count": 1,
-                "fact_count": 4,
-                "binding_count": 1,
-                "document_count": 1,
-            }
-
-    monkeypatch.setattr(agent_tools, "_service", lambda _context: FakeService())
-
-    await agent_tools.create_feishu_source_root(
-        _context(),
-        agent_tools.EnergySourceRootCreateInput(
-            name="能源 Base",
-            source_type="base",
-            source_url="https://example.feishu.cn/base/bascnExample",
-        ),
-    )
-    await agent_tools.update_feishu_source_root(
-        _context(),
-        agent_tools.EnergySourceRootUpdateInput(
-            root_id=root_id,
-            name="能源 Base（更新）",
-        ),
-    )
-    deleted = await agent_tools.delete_feishu_source_root(
-        _context(),
-        agent_tools.EnergySourceRootDeleteInput(root_id=root_id),
-    )
-    deleted_sheets = await agent_tools.delete_source_sheets(
-        _context(),
-        agent_tools.EnergySourceBatchRequest(sheet_ids=[root_id]),  # type: ignore[attr-defined]
-    )
-
-    assert [item[0] for item in calls] == [
-        "create",
-        "update",
-        "delete",
-        "delete_sheets",
-    ]
-    assert calls[1][1] == root_id
-    assert deleted == {"id": str(root_id), "deleted": True}
-    assert deleted_sheets["snapshot_row_count"] == 10
-
-
-@pytest.mark.anyio
-async def test_list_source_sheets_includes_document_and_mapping(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    sheet_id = uuid4()
-    sheet: Any = SimpleNamespace(
-        id=sheet_id,
-        document_id=uuid4(),
-        external_sheet_id="sheet-a",
-        title="电力日报",
-        sheet_index=0,
-        header_row=1,
-        headers=["日期", "用量"],
-        schema_hash="hash",
-        mapping_status="mapped",
-        latest_snapshot_id=uuid4(),
-        last_synced_at=datetime.now(UTC),
-    )
-    document: Any = SimpleNamespace(
-        title="7月能源日报",
-        period_month=date(2026, 7, 1),
-    )
-
-    class FakeService:
-        async def list_sources(self: Any, **_kwargs: Any) -> Any:
-            return [(sheet, document)]
-
-        async def get_mapping(self: Any, requested_sheet_id: Any) -> Any:
-            assert requested_sheet_id == sheet_id
-            return SimpleNamespace(source_role="workshop_detail")
-
-    monkeypatch.setattr(agent_tools, "_service", lambda _context: FakeService())
-
-    result = await agent_tools.list_source_sheets(
-        _context(), agent_tools.EnergySourceFilterInput()
-    )
-
-    assert result[0]["document_title"] == "7月能源日报"
-    assert result[0]["period_month"] == "2026-07-01"
-    assert result[0]["source_role"] == "workshop_detail"
-
-
-@pytest.mark.anyio
-async def test_get_overview_passes_all_filters_to_service(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[Any] = []
-
-    class FakeService:
-        async def get_overview(self: Any, **kwargs: Any) -> Any:
-            calls.append(kwargs)
-            return EnergyOverviewResponse(
-                source_scope="detail",
-                metrics=[],
-                trend=[],
-                distribution=[],
-                latest_metrics=[],
-                invalid_count=0,
-            )
-
-    monkeypatch.setattr(agent_tools, "_service", lambda _context: FakeService())
-    start = datetime(2026, 7, 1, tzinfo=UTC)
-    end = datetime(2026, 7, 23, tzinfo=UTC)
-
-    result = await agent_tools.get_overview(
-        _context(),
-        agent_tools.EnergyOverviewInput(
-            start_time=start,
-            end_time=end,
-            energy_type="electricity",
-            group_by="workshop",
-            workshop="一车间",
-            source_sheet_title="电力日报",
-        ),
-    )
-
-    assert result["source_scope"] == "detail"
-    assert calls == [
+async def test_energy_monthly_report_uses_executor_permissions_and_audit(
+    monkeypatch, page_key
+):
+    user = SimpleNamespace(id=uuid4(), role="user")
+    db = AsyncMock()
+    request = AgentToolExecuteRequest.model_validate(
         {
-            "start": start,
-            "end": end,
-            "energy_type": "electricity",
-            "group_by": "workshop",
-            "source_scope": "detail",
-            "workshop": "一车间",
-            "source_sheet_title": "电力日报",
+            "operation": OPERATION,
+            "params": {"year": 2026, "month": 10, "column_key": "6"},
+            "subject": {"tenant_id": "local", "user_id": user.id, "source": "internal"},
         }
-    ]
+    )
+    grants = AsyncMock(
+        return_value=[
+            EffectivePageGrantOut(
+                page_key=page_key,
+                module_code="energy",
+                permissions=["access", "query"],
+                data_scope=PageDataScopeInput(scope_type="all"),
+                source="user",
+            )
+        ]
+    )
+    monkeypatch.setattr(PagePermissionService, "effective_grants", grants)
+    native_report = AsyncMock(
+        return_value=MonthlyWorkbookSummary(
+            year=2026,
+            month=10,
+            dataset="日用量",
+            columns=[],
+            total_columns=0,
+            page=1,
+            page_size=10,
+        )
+    )
+    monkeypatch.setattr(
+        agent_tools.EnergyWorkbookService, "monthly_summary", native_report
+    )
+    executor = ToolExecutor(
+        repo=SimpleNamespace(create_tool_call=AsyncMock(), finish_tool_call=AsyncMock())
+    )
+    monkeypatch.setattr(
+        executor, "_resolve_identity", AsyncMock(return_value=(None, user.id, user))
+    )
+    monkeypatch.setattr(executor, "_check_catalog_enabled", AsyncMock())
+    monkeypatch.setattr(executor, "_check_access_scope", AsyncMock())
+    audit = AsyncMock()
+    monkeypatch.setattr(executor, "_write_audit", audit)
+
+    if page_key == "energy:reports":
+        result = await executor.execute(db, request=request)
+        assert result.ok and not result.requires_confirmation
+        assert result.meta["page_key"] == page_key
+        assert result.data["dataset"] == "日用量"
+        native_report.assert_awaited_once_with(
+            2026, 10, "日用量", column_key="6", page=1, page_size=10
+        )
+        assert audit.await_args.kwargs["status_value"] == "succeeded"
+    else:
+        with pytest.raises(HTTPException) as exc:
+            await executor.execute(db, request=request)
+        assert exc.value.status_code == 403
+        native_report.assert_not_awaited()
+        assert audit.await_args.kwargs["status_value"] == "failed"

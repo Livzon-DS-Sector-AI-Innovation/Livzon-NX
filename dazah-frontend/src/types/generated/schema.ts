@@ -658,40 +658,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent/chat": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Chat */
-        post: operations["chat_api_v1_agent_chat_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/chat/stream": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Chat Stream */
-        post: operations["chat_stream_api_v1_agent_chat_stream_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/confirmations/{confirmation_id}/cancel": {
         parameters: {
             query?: never;
@@ -720,23 +686,6 @@ export interface paths {
         put?: never;
         /** Execute Confirmation */
         post: operations["execute_confirmation_api_v1_agent_confirmations__confirmation_id__execute_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/confirmations/{confirmation_id}/resolve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Resolve Confirmation From Gateway */
-        post: operations["resolve_confirmation_from_gateway_api_v1_agent_confirmations__confirmation_id__resolve_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -913,6 +862,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/experiences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Experience List */
+        get: operations["experience_list_api_v1_agent_experiences_get"];
+        put?: never;
+        /** Experience Propose */
+        post: operations["experience_propose_api_v1_agent_experiences_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/experiences/{run_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Experience Decide */
+        post: operations["experience_decide_api_v1_agent_experiences__run_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/feishu-resource-templates": {
         parameters: {
             query?: never;
@@ -923,25 +907,7 @@ export interface paths {
         /** List Feishu Resource Templates */
         get: operations["list_feishu_resource_templates_api_v1_agent_feishu_resource_templates_get"];
         put?: never;
-        /** Create Feishu Resource Template */
-        post: operations["create_feishu_resource_template_api_v1_agent_feishu_resource_templates_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/feishu-resource-templates/{template_id}/validate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Validate Feishu Resource Template */
-        post: operations["validate_feishu_resource_template_api_v1_agent_feishu_resource_templates__template_id__validate_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -958,8 +924,7 @@ export interface paths {
         /** List Interaction Requests */
         get: operations["list_interaction_requests_api_v1_agent_interaction_requests_get"];
         put?: never;
-        /** Create Interaction Request */
-        post: operations["create_interaction_request_api_v1_agent_interaction_requests_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -975,108 +940,6 @@ export interface paths {
         };
         /** Get Interaction Request */
         get: operations["get_interaction_request_api_v1_agent_interaction_requests__request_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/interaction-requests/{request_id}/submissions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Submit Interaction Request */
-        post: operations["submit_interaction_request_api_v1_agent_interaction_requests__request_id__submissions_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/internal/feishu/conversations/prepare": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Prepare Internal Feishu Conversation */
-        post: operations["prepare_internal_feishu_conversation_api_v1_agent_internal_feishu_conversations_prepare_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/internal/feishu/conversations/{session_id}/complete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Complete Internal Feishu Conversation */
-        post: operations["complete_internal_feishu_conversation_api_v1_agent_internal_feishu_conversations__session_id__complete_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/internal/feishu/interaction-requests/{request_id}/submissions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Submit Internal Feishu Interaction Request */
-        post: operations["submit_internal_feishu_interaction_request_api_v1_agent_internal_feishu_interaction_requests__request_id__submissions_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/llm/chat/completions": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Agent Llm Chat Completions */
-        post: operations["agent_llm_chat_completions_api_v1_agent_llm_chat_completions_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/llm/models": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Agent Llm Models */
-        get: operations["agent_llm_models_api_v1_agent_llm_models_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1222,6 +1085,109 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Runs */
+        get: operations["list_runs_api_v1_agent_runs_get"];
+        put?: never;
+        /** Enqueue */
+        post: operations["enqueue_api_v1_agent_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/runs/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Run Overview */
+        get: operations["get_run_overview_api_v1_agent_runs_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Run */
+        get: operations["get_run_api_v1_agent_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/runs/{run_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Cancel Run */
+        post: operations["cancel_run_api_v1_agent_runs__run_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/runs/{run_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Events */
+        get: operations["events_api_v1_agent_runs__run_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/runs/{run_id}/interactions/{interaction_id}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide */
+        post: operations["decide_api_v1_agent_runs__run_id__interactions__interaction_id__decisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent/scheduled-triggers": {
         parameters: {
             query?: never;
@@ -1308,23 +1274,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent/skills/resolve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Resolve Skills */
-        post: operations["resolve_skills_api_v1_agent_skills_resolve_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/skills/{skill_id}": {
         parameters: {
             query?: never;
@@ -1378,57 +1327,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent/tools/execute": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Execute Tool */
-        post: operations["execute_tool_api_v1_agent_tools_execute_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/tools/search": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Search Tools */
-        post: operations["search_tools_api_v1_agent_tools_search_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/tools/{operation}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Describe Tool */
-        get: operations["describe_tool_api_v1_agent_tools__operation__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/tools/{operation}/enabled": {
         parameters: {
             query?: never;
@@ -1441,6 +1339,41 @@ export interface paths {
         /** Set Tool Enabled */
         post: operations["set_tool_enabled_api_v1_agent_tools__operation__enabled_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/write-pilot-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询 Agent 写入试点授权 */
+        get: operations["list_write_pilot_grants_api_v1_agent_write_pilot_grants_get"];
+        put?: never;
+        /** 授予 Agent 部门写入试点权限 */
+        post: operations["grant_write_pilot_api_v1_agent_write_pilot_grants_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/write-pilot-grants/{grant_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 撤销 Agent 部门写入试点权限 */
+        delete: operations["revoke_write_pilot_api_v1_agent_write_pilot_grants__grant_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2005,6 +1938,41 @@ export interface paths {
         /** Quality */
         get: operations["quality_api_v1_energy_data_quality_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/energy/entry-card-sends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Send Entry Card */
+        post: operations["send_entry_card_api_v1_energy_entry_card_sends_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/energy/entry-card-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Entry Cards */
+        get: operations["get_entry_cards_api_v1_energy_entry_card_settings_get"];
+        /** Put Entry Cards */
+        put: operations["put_entry_cards_api_v1_energy_entry_card_settings_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -9306,77 +9274,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/identity/feishu-config/authorizations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 查看 Hermes 飞书记忆授权 */
-        get: operations["list_livzon_feishu_authorizations_api_v1_identity_feishu_config_authorizations_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/identity/feishu-config/authorizations/{grant_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** 撤销 Hermes 飞书记忆授权 */
-        delete: operations["revoke_livzon_feishu_authorization_api_v1_identity_feishu_config_authorizations__grant_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/identity/feishu-config/gateway-status": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 查询 Hermes Feishu Gateway 状态 */
-        get: operations["get_livzon_feishu_gateway_status_api_v1_identity_feishu_config_gateway_status_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/identity/feishu-config/gateway/restart": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * 重启 Hermes Feishu Gateway
-         * @description 重建飞书 Gateway 子进程连接，不重启 Hermes 服务或部署镜像。
-         */
-        post: operations["restart_livzon_feishu_gateway_api_v1_identity_feishu_config_gateway_restart_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/identity/feishu-config/test": {
         parameters: {
             query?: never;
@@ -9667,57 +9564,6 @@ export interface paths {
         put?: never;
         /** 管理员重置用户密码 */
         post: operations["reset_user_password_api_v1_identity_users__user_id__reset_password_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/internal/feishu/audit": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Ingest Audit Event */
-        post: operations["ingest_audit_event_api_v1_internal_feishu_audit_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/internal/feishu/identity/resolve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Resolve External Identity */
-        post: operations["resolve_external_identity_api_v1_internal_feishu_identity_resolve_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/internal/feishu/resource-changes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Ingest Resource Change */
-        post: operations["ingest_resource_change_api_v1_internal_feishu_resource_changes_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -30926,30 +30772,6 @@ export interface components {
             /** Version */
             version: number;
         };
-        /** AgentBackendSource */
-        AgentBackendSource: {
-            /** Chat Id */
-            chat_id?: string | null;
-            /** Chat Type */
-            chat_type?: string | null;
-            /** Message Id */
-            message_id?: string | null;
-            /**
-             * Platform
-             * @enum {string}
-             */
-            platform: "web" | "feishu";
-            /** Reply To */
-            reply_to?: string | null;
-            /** Sender Open Id */
-            sender_open_id?: string | null;
-            /** Sender Union Id */
-            sender_union_id?: string | null;
-            /** Sender User Id */
-            sender_user_id?: string | null;
-            /** Thread Id */
-            thread_id?: string | null;
-        };
         /** AgentCapabilityModuleOut */
         AgentCapabilityModuleOut: {
             /** Available Count */
@@ -31017,19 +30839,6 @@ export interface components {
              */
             user_id: string;
         };
-        /** AgentChatRequest */
-        AgentChatRequest: {
-            /** Attachments */
-            attachments?: components["schemas"]["AgentAttachmentIn"][];
-            /** Context */
-            context?: {
-                [key: string]: unknown;
-            };
-            /** Message */
-            message: string;
-            /** Session Id */
-            session_id?: string | null;
-        };
         /** AgentConfirmationOut */
         AgentConfirmationOut: {
             /** Executed At */
@@ -31063,15 +30872,6 @@ export interface components {
             /** Updated At */
             updated_at?: string | null;
         };
-        /** AgentConfirmationResolveRequest */
-        AgentConfirmationResolveRequest: {
-            /**
-             * Choice
-             * @enum {string}
-             */
-            choice: "allow" | "reject";
-            subject: components["schemas"]["AgentTrustedSubject"];
-        };
         /** AgentCoveragePageOut */
         AgentCoveragePageOut: {
             /** Enabled Count */
@@ -31102,23 +30902,6 @@ export interface components {
             summary: string;
             /** Write */
             write: boolean;
-        };
-        /** AgentMemoryPolicyEnvelope */
-        AgentMemoryPolicyEnvelope: {
-            /**
-             * Effective Mode
-             * @enum {string}
-             */
-            effective_mode: "auto" | "explicit_only" | "disabled";
-            /** Last Cleared At */
-            last_cleared_at?: string | null;
-            /**
-             * Notice Required
-             * @default false
-             */
-            notice_required: boolean;
-            /** Policy Version */
-            policy_version: number;
         };
         /** AgentMemoryTenantPolicyOut */
         AgentMemoryTenantPolicyOut: {
@@ -31361,22 +31144,6 @@ export interface components {
             /** Trigger Keywords */
             trigger_keywords?: string[];
         };
-        /** AgentSkillResolveRequest */
-        AgentSkillResolveRequest: {
-            /** Available Tools */
-            available_tools?: string[];
-            /** Business Scope */
-            business_scope?: string[];
-            /** Enabled Toolsets */
-            enabled_toolsets?: string[];
-            /**
-             * Limit
-             * @default 3
-             */
-            limit: number;
-            /** Message */
-            message: string;
-        };
         /** AgentSkillUpdate */
         AgentSkillUpdate: {
             /** Content */
@@ -31389,56 +31156,6 @@ export interface components {
             title?: string | null;
             /** Trigger Keywords */
             trigger_keywords?: string[] | null;
-        };
-        /** AgentToolCatalogEntry */
-        AgentToolCatalogEntry: {
-            /** Confirmation Required */
-            confirmation_required: boolean;
-            /** Idempotent */
-            idempotent: boolean;
-            /** Input Schema */
-            input_schema?: {
-                [key: string]: unknown;
-            };
-            /** Module */
-            module?: string | null;
-            /** Operation */
-            operation: string;
-            /**
-             * Output Hint
-             * @default
-             */
-            output_hint: string;
-            /** Output Schema */
-            output_schema?: {
-                [key: string]: unknown;
-            };
-            /** Permission Key */
-            permission_key?: string | null;
-            /**
-             * Result Kind
-             * @default records
-             * @enum {string}
-             */
-            result_kind: "records" | "statistics" | "knowledge_index" | "knowledge";
-            /**
-             * Risk Level
-             * @enum {string}
-             */
-            risk_level: "low" | "medium" | "high";
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "active" | "disabled";
-            /** Summary */
-            summary: string;
-            /** Timeout Seconds */
-            timeout_seconds: number;
-            /** Version */
-            version: string;
-            /** Write */
-            write: boolean;
         };
         /**
          * AgentToolControlRequest
@@ -31469,75 +31186,6 @@ export interface components {
         AgentToolEnabledUpdate: {
             /** Enabled */
             enabled: boolean;
-        };
-        /** AgentToolExecuteRequest */
-        AgentToolExecuteRequest: {
-            /** Body */
-            body?: {
-                [key: string]: unknown;
-            } | null;
-            /** Execution Context */
-            execution_context?: {
-                [key: string]: unknown;
-            };
-            /** Operation */
-            operation: string;
-            /** Params */
-            params?: {
-                [key: string]: unknown;
-            };
-            /** Reason */
-            reason?: string | null;
-            /** Session Id */
-            session_id?: string | null;
-            subject: components["schemas"]["AgentTrustedSubject"];
-            /**
-             * Trace Id
-             * Format: uuid
-             */
-            trace_id?: string;
-        };
-        /** AgentToolSearchRequest */
-        AgentToolSearchRequest: {
-            /**
-             * Limit
-             * @default 12
-             */
-            limit: number;
-            /** Module */
-            module?: string | null;
-            /**
-             * Query
-             * @default
-             */
-            query: string;
-            subject: components["schemas"]["AgentTrustedSubject"];
-            /**
-             * Trace Id
-             * Format: uuid
-             */
-            trace_id?: string;
-        };
-        /** AgentTrustedSubject */
-        AgentTrustedSubject: {
-            /** Delegation Token */
-            delegation_token?: string | null;
-            /** Display Name */
-            display_name?: string | null;
-            /** External Binding Id */
-            external_binding_id?: string | null;
-            /**
-             * Source
-             * @enum {string}
-             */
-            source: "web" | "feishu" | "automation" | "internal";
-            /** Tenant Id */
-            tenant_id: string;
-            /**
-             * User Id
-             * Format: uuid
-             */
-            user_id: string;
         };
         /** AnnualTrainingPlanCreate */
         AnnualTrainingPlanCreate: {
@@ -31862,24 +31510,6 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["AdministrationFeishuSyncResult"];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /** ApiResponseEnvelope[AgentToolCatalogEntry] */
-        ApiResponseEnvelope_AgentToolCatalogEntry_: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            data: components["schemas"]["AgentToolCatalogEntry"];
             /**
              * Message
              * @default success
@@ -35525,25 +35155,6 @@ export interface components {
             code: number;
             /** Data */
             data: components["schemas"]["AdministrationFeishuSourceRoot"][];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /** ApiResponseEnvelope[list[AgentToolCatalogEntry]] */
-        ApiResponseEnvelope_list_AgentToolCatalogEntry__: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            /** Data */
-            data: components["schemas"]["AgentToolCatalogEntry"][];
             /**
              * Message
              * @default success
@@ -43688,6 +43299,20 @@ export interface components {
              */
             unit?: string | null;
         };
+        /** CreateRun */
+        CreateRun: {
+            /** Attachments */
+            attachments?: components["schemas"]["AgentAttachmentIn"][];
+            /** Context */
+            context?: {
+                [key: string]: unknown;
+            };
+            /** Message */
+            message: string;
+            replenishment?: components["schemas"]["ReplenishmentIn"] | null;
+            /** Session Id */
+            session_id?: string | null;
+        };
         /** CreateSafetyFacilityInspectionRequest */
         CreateSafetyFacilityInspectionRequest: {
             /**
@@ -44302,6 +43927,18 @@ export interface components {
              * @description 数据源显示名，如「待整改隐患数」
              */
             label: string;
+        };
+        /** DecisionIn */
+        DecisionIn: {
+            /**
+             * Choice
+             * @enum {string}
+             */
+            choice: "retry" | "recheck" | "cancel" | "confirm";
+            /** Payload Hash */
+            payload_hash?: string | null;
+            /** Revision */
+            revision: number;
         };
         /**
          * DeclarationProgressColumn
@@ -48391,6 +48028,24 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** EnergyApiResponse[EntryCardSettings] */
+        EnergyApiResponse_EntryCardSettings_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["EntryCardSettings"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** EnergyApiResponse[ImportResponse] */
         EnergyApiResponse_ImportResponse_: {
             /**
@@ -48644,6 +48299,64 @@ export interface components {
             name: string;
             /** Unit */
             unit: string;
+        };
+        /** EntryCardPerson */
+        EntryCardPerson: {
+            /** Department */
+            department: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** EntryCardSchedule */
+        EntryCardSchedule: {
+            /**
+             * Dataset
+             * @enum {string}
+             */
+            dataset: "饮用水码" | "冰水码" | "蒸汽码" | "循环水码" | "空气码" | "电量";
+            /**
+             * Previous Day
+             * @default false
+             */
+            previous_day: boolean;
+            /** Recipient Id */
+            recipient_id?: string | null;
+            /** Send Time */
+            send_time?: string | null;
+        };
+        /** EntryCardSend */
+        EntryCardSend: {
+            /**
+             * Dataset
+             * @enum {string}
+             */
+            dataset: "饮用水码" | "冰水码" | "蒸汽码" | "循环水码" | "空气码" | "电量";
+            /**
+             * Reading Date
+             * Format: date
+             */
+            reading_date: string;
+        };
+        /** EntryCardSettings */
+        EntryCardSettings: {
+            /** People */
+            people: components["schemas"]["EntryCardPerson"][];
+            /** Schedules */
+            schedules: components["schemas"]["EntryCardSchedule"][];
+            /** Version */
+            version: number;
+        };
+        /** EntryCardSettingsWrite */
+        EntryCardSettingsWrite: {
+            /** Schedules */
+            schedules: components["schemas"]["EntryCardSchedule"][];
+            /** Version */
+            version: number;
         };
         /**
          * EquipmentCategoryCreate
@@ -49314,6 +49027,66 @@ export interface components {
             /** Executor */
             executor?: string | null;
         };
+        /** ExperienceDecision */
+        ExperienceDecision: {
+            /**
+             * Choice
+             * @enum {string}
+             */
+            choice: "approve" | "withdraw";
+            /** Revision */
+            revision: number;
+        };
+        /** ExperienceOut */
+        ExperienceOut: {
+            /** Can Approve */
+            can_approve: boolean;
+            /** Can Withdraw */
+            can_withdraw: boolean;
+            /** Owner Name */
+            owner_name: string;
+            /** Revision */
+            revision: number;
+            /**
+             * Source Run Id
+             * Format: uuid
+             */
+            source_run_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "pending" | "approved" | "withdrawn";
+            /** Steps */
+            steps: components["schemas"]["ExperienceStep"][];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** ExperiencePage */
+        ExperiencePage: {
+            /** Has More */
+            has_more: boolean;
+            /** Items */
+            items: components["schemas"]["ExperienceOut"][];
+        };
+        /** ExperienceProposal */
+        ExperienceProposal: {
+            /**
+             * Source Run Id
+             * Format: uuid
+             */
+            source_run_id: string;
+        };
+        /** ExperienceStep */
+        ExperienceStep: {
+            /** Label */
+            label: string;
+            /** Operation */
+            operation: string;
+        };
         /**
          * ExportRequest
          * @description 导出请求
@@ -49478,21 +49251,6 @@ export interface components {
             local_user_id: string;
             /** Local User Name */
             local_user_name: string;
-        };
-        /** ExternalIdentityResolveRequest */
-        ExternalIdentityResolveRequest: {
-            /** App Fingerprint */
-            app_fingerprint: string;
-            /** Chat Id */
-            chat_id?: string | null;
-            /** External Open Id */
-            external_open_id?: string | null;
-            /** External Union Id */
-            external_union_id?: string | null;
-            /** External User Id */
-            external_user_id?: string | null;
-            /** Tenant Id */
-            tenant_id: string;
         };
         /** ExternalQualityFeishuSyncOut */
         ExternalQualityFeishuSyncOut: {
@@ -50532,114 +50290,6 @@ export interface components {
              */
             tenant_id: string;
         };
-        /** FeishuConversationAttachment */
-        FeishuConversationAttachment: {
-            /** Content Type */
-            content_type: string;
-            /** Data Base64 */
-            data_base64?: string | null;
-            /** Filename */
-            filename: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "image" | "audio" | "video" | "document";
-            /** Size */
-            size?: number | null;
-        };
-        /** FeishuConversationCompleteRequest */
-        FeishuConversationCompleteRequest: {
-            /** Assistant Message */
-            assistant_message: string;
-            /** External Message Id */
-            external_message_id: string;
-            /**
-             * Memory Notice Delivered
-             * @default false
-             */
-            memory_notice_delivered: boolean;
-            /**
-             * Run Id
-             * Format: uuid
-             */
-            run_id: string;
-            subject: components["schemas"]["AgentTrustedSubject"];
-            /** Tool Trace */
-            tool_trace?: {
-                [key: string]: unknown;
-            }[];
-            /**
-             * Trace Id
-             * Format: uuid
-             */
-            trace_id: string;
-        };
-        /** FeishuConversationCompleteResponse */
-        FeishuConversationCompleteResponse: {
-            /**
-             * Duplicate
-             * @default false
-             */
-            duplicate: boolean;
-            /**
-             * Message Id
-             * Format: uuid
-             */
-            message_id: string;
-            /**
-             * Session Id
-             * Format: uuid
-             */
-            session_id: string;
-        };
-        /** FeishuConversationPrepareRequest */
-        FeishuConversationPrepareRequest: {
-            /** Attachments */
-            attachments?: components["schemas"]["FeishuConversationAttachment"][];
-            /** External Message Id */
-            external_message_id: string;
-            /** Message */
-            message: string;
-            /** Peer Id */
-            peer_id: string;
-            /**
-             * Run Id
-             * Format: uuid
-             */
-            run_id: string;
-            source: components["schemas"]["AgentBackendSource"];
-            subject: components["schemas"]["AgentTrustedSubject"];
-            /**
-             * Trace Id
-             * Format: uuid
-             */
-            trace_id: string;
-        };
-        /** FeishuConversationPrepareResponse */
-        FeishuConversationPrepareResponse: {
-            /** Attachment Catalog */
-            attachment_catalog?: {
-                [key: string]: unknown;
-            }[];
-            /**
-             * Duplicate
-             * @default false
-             */
-            duplicate: boolean;
-            memory_policy?: components["schemas"]["AgentMemoryPolicyEnvelope"] | null;
-            /** Messages */
-            messages?: {
-                [key: string]: string;
-            }[];
-            /** Response Text */
-            response_text?: string | null;
-            /**
-             * Session Id
-             * Format: uuid
-             */
-            session_id: string;
-        };
         /** FeishuDiagnosticApiResponse */
         FeishuDiagnosticApiResponse: {
             /**
@@ -50691,75 +50341,6 @@ export interface components {
             status: "ok" | "warning" | "error";
             /** Suggestion */
             suggestion?: string | null;
-        };
-        /** FeishuGatewayRestartApiResponse */
-        FeishuGatewayRestartApiResponse: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            data: components["schemas"]["FeishuGatewayRestartResult"];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-        };
-        /** FeishuGatewayRestartResult */
-        FeishuGatewayRestartResult: {
-            /** Config Version */
-            config_version: number;
-            /** Credential Version */
-            credential_version?: number | null;
-            /** Gateway Reconnects */
-            gateway_reconnects: number;
-            /** Message */
-            message: string;
-            /** Previous Reconnects */
-            previous_reconnects: number;
-            /**
-             * Status
-             * @constant
-             */
-            status: "connected";
-        };
-        /** FeishuResourceTemplateCreate */
-        FeishuResourceTemplateCreate: {
-            /** Base Token */
-            base_token: string;
-            /** Field Schema */
-            field_schema?: components["schemas"]["InteractionFormField"][];
-            /** Name */
-            name: string;
-            /**
-             * Record Mode
-             * @default append
-             * @constant
-             */
-            record_mode: "append";
-            /**
-             * Resource Type
-             * @default bitable
-             * @enum {string}
-             */
-            resource_type: "bitable" | "sheet";
-            /** Resource Url */
-            resource_url: string;
-            /** Sheet Range */
-            sheet_range?: string | null;
-            /** Table Id */
-            table_id: string;
-            /** View Id */
-            view_id?: string | null;
-            /**
-             * View Type
-             * @default grid
-             * @enum {string}
-             */
-            view_type: "grid" | "form";
-            /** Writable Fields */
-            writable_fields?: string[];
         };
         /** FermentationCreate */
         FermentationCreate: {
@@ -52227,33 +51808,6 @@ export interface components {
          * @enum {string}
          */
         HeaderColorEnum: "blue" | "orange" | "green" | "red" | "purple";
-        /** HermesAuditEvent */
-        HermesAuditEvent: {
-            /** Capability */
-            capability: string;
-            /** Confirmation */
-            confirmation?: string | null;
-            /** Duration Ms */
-            duration_ms?: number | null;
-            /** Feishu Log Id */
-            feishu_log_id?: string | null;
-            /** Id */
-            id: string;
-            /** Impact Count */
-            impact_count?: number | null;
-            /** Resource Fingerprint */
-            resource_fingerprint?: string | null;
-            /** Result */
-            result?: string | null;
-            /** Risk */
-            risk: string;
-            /** Run Id */
-            run_id?: string | null;
-            /** Trace Id */
-            trace_id?: string | null;
-            /** User Id */
-            user_id?: string | null;
-        };
         /** HistoricalDeviationAttachmentOut */
         HistoricalDeviationAttachmentOut: {
             /** Content Type */
@@ -53309,81 +52863,26 @@ export interface components {
              */
             warnings?: string[];
         };
-        /** InteractionFormField */
-        InteractionFormField: {
-            /** Key */
-            key: string;
-            /** Label */
-            label: string;
-            /** Options */
-            options?: string[];
-            /**
-             * Required
-             * @default false
-             */
-            required: boolean;
-            /**
-             * Type
-             * @enum {string}
-             */
-            type: "text" | "number" | "date" | "single_select" | "multi_select" | "boolean";
-        };
-        /** InteractionRequestCreate */
-        InteractionRequestCreate: {
-            /** Automation Id */
-            automation_id?: string | null;
+        /** InteractionOut */
+        InteractionOut: {
             /**
              * Expires At
              * Format: date-time
              */
             expires_at: string;
-            /** Form Schema */
-            form_schema?: components["schemas"]["InteractionFormField"][];
-            /** Idempotency Key */
-            idempotency_key: string;
             /**
-             * Mode
-             * @enum {string}
-             */
-            mode: "card_form" | "table_link";
-            /** Prefill */
-            prefill?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Recipient User Id
+             * Id
              * Format: uuid
              */
-            recipient_user_id: string;
-            /** Run Id */
-            run_id?: string | null;
-            /** Step Key */
-            step_key?: string | null;
-            /** Summary */
-            summary?: string | null;
-            /**
-             * Template Id
-             * Format: uuid
-             */
-            template_id: string;
-            /** Title */
-            title: string;
-        };
-        /** InteractionSubmissionCreate */
-        InteractionSubmissionCreate: {
-            /** Idempotency Key */
-            idempotency_key: string;
-            /** Request Version */
-            request_version: number;
-            /** Values */
-            values?: {
-                [key: string]: unknown;
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Payload */
+            payload: {
+                [key: string]: components["schemas"]["JsonValue"];
             };
-        };
-        /** InternalFeishuInteractionSubmission */
-        InternalFeishuInteractionSubmission: {
-            subject: components["schemas"]["AgentTrustedSubject"];
-            submission: components["schemas"]["InteractionSubmissionCreate"];
+            /** Revision */
+            revision: number;
         };
         /** InvoiceLineItem */
         InvoiceLineItem: {
@@ -56613,6 +56112,8 @@ export interface components {
         NotificationResponse: {
             /** Attempts */
             attempts: number;
+            /** Dataset */
+            dataset?: string | null;
             /** Error */
             error: string | null;
             /**
@@ -56620,10 +56121,19 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Is Entry Card
+             * @default false
+             */
+            is_entry_card: boolean;
             /** Message Id */
             message_id: string | null;
             /** Next Attempt At */
             next_attempt_at: string | null;
+            /** Reading Date */
+            reading_date?: string | null;
+            /** Recipient Name */
+            recipient_name?: string | null;
             /** Status */
             status: string;
         };
@@ -63655,6 +63165,20 @@ export interface components {
              */
             table_id: string;
         };
+        /** ReplenishmentIn */
+        ReplenishmentIn: {
+            /** Department */
+            department: string;
+            /** Material Code */
+            material_code: string;
+            /**
+             * Strategy
+             * @constant
+             */
+            strategy: "conservative";
+            /** Unit Price */
+            unit_price: number | string;
+        };
         /** ReportBasis */
         ReportBasis: {
             /** Nodes */
@@ -63963,21 +63487,6 @@ export interface components {
             tables?: components["schemas"]["ResolvedFeishuTable"][];
             /** View Id */
             view_id?: string | null;
-        };
-        /** ResourceChangeEvent */
-        ResourceChangeEvent: {
-            /** Capability */
-            capability: string;
-            /** Feishu Log Id */
-            feishu_log_id?: string | null;
-            /** Id */
-            id: string;
-            /** Resource Fingerprint */
-            resource_fingerprint: string;
-            /** Run Id */
-            run_id?: string | null;
-            /** Trace Id */
-            trace_id?: string | null;
         };
         /** RespondComplaintRequest */
         RespondComplaintRequest: {
@@ -64476,6 +63985,144 @@ export interface components {
             coefficient: string;
             /** Metric Key */
             metric_key: string;
+        };
+        /** RunDetail */
+        RunDetail: {
+            /** Claims */
+            claims: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Fault Code */
+            fault_code: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            interaction?: components["schemas"]["InteractionOut"] | null;
+            /** Lease Until */
+            lease_until: string | null;
+            /** Result */
+            result: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Status */
+            status: string;
+            /** Timeline */
+            timeline: components["schemas"]["RunHistoryEvent"][];
+            /** Tool Calls */
+            tool_calls: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** RunHistoryEvent */
+        RunHistoryEvent: {
+            /** Fault Code */
+            fault_code?: string | null;
+            /** Kind */
+            kind: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Sequence */
+            sequence: number;
+        };
+        /** RunLimits */
+        RunLimits: {
+            /** Claims Per Run */
+            claims_per_run: number;
+            /** Concurrent Runs */
+            concurrent_runs: number;
+            /** Execution Timeout Seconds */
+            execution_timeout_seconds: number;
+            /** Open Runs */
+            open_runs: number;
+            /** Tool Calls Per Run */
+            tool_calls_per_run: number;
+        };
+        /** RunOut */
+        RunOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Fault Code */
+            fault_code: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Result */
+            result: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /** Sequence */
+            sequence: number;
+            /**
+             * Session Id
+             * Format: uuid
+             */
+            session_id: string;
+            /** Status */
+            status: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** RunOverview */
+        RunOverview: {
+            limits: components["schemas"]["RunLimits"];
+            usage: components["schemas"]["RunUsage"];
+        };
+        /** RunPage */
+        RunPage: {
+            /**
+             * Has More
+             * @default false
+             */
+            has_more: boolean;
+            /** Items */
+            items: components["schemas"]["RunOut"][];
+        };
+        /** RunUsage */
+        RunUsage: {
+            /** Failed Last Day */
+            failed_last_day: number;
+            /** Open Runs */
+            open_runs: number;
+            /** Queued */
+            queued: number;
+            /** Recovery Due */
+            recovery_due: number;
+            /** Running */
+            running: number;
+            /** Waiting Approval */
+            waiting_approval: number;
+            /** Waiting For User */
+            waiting_for_user: number;
         };
         /** SafetyAgreementImportResultResponse */
         SafetyAgreementImportResultResponse: {
@@ -74496,6 +74143,41 @@ export interface components {
              */
             name?: string | null;
         };
+        /** WritePilotGrantIn */
+        WritePilotGrantIn: {
+            /**
+             * Department Id
+             * Format: uuid
+             */
+            department_id: string;
+            /** Operation */
+            operation: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /** WritePilotGrantOut */
+        WritePilotGrantOut: {
+            /**
+             * Department Id
+             * Format: uuid
+             */
+            department_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Operation */
+            operation: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
         /**
          * WrittenExamExportRequest
          * @description 笔试试卷导出请求
@@ -76716,76 +76398,6 @@ export interface operations {
             };
         };
     };
-    chat_api_v1_agent_chat_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentChatRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    chat_stream_api_v1_agent_chat_stream_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentChatRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     cancel_confirmation_api_v1_agent_confirmations__confirmation_id__cancel_post: {
         parameters: {
             query?: never;
@@ -76831,44 +76443,6 @@ export interface operations {
             };
         };
         requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    resolve_confirmation_from_gateway_api_v1_agent_confirmations__confirmation_id__resolve_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-                "x-dazah-delegation"?: string | null;
-            };
-            path: {
-                confirmation_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentConfirmationResolveRequest"];
-            };
-        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -77225,9 +76799,12 @@ export interface operations {
             };
         };
     };
-    list_feishu_resource_templates_api_v1_agent_feishu_resource_templates_get: {
+    experience_list_api_v1_agent_experiences_get: {
         parameters: {
-            query?: never;
+            query?: {
+                offset?: number;
+                limit?: number;
+            };
             header?: never;
             path?: never;
             cookie?: {
@@ -77242,7 +76819,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ExperiencePage"];
                 };
             };
             /** @description Validation Error */
@@ -77256,7 +76833,7 @@ export interface operations {
             };
         };
     };
-    create_feishu_resource_template_api_v1_agent_feishu_resource_templates_post: {
+    experience_propose_api_v1_agent_experiences_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -77267,18 +76844,25 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["FeishuResourceTemplateCreate"];
+                "application/json": components["schemas"]["ExperienceProposal"];
             };
         };
         responses: {
             /** @description Successful Response */
-            201: {
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ExperienceOut"];
                 };
+            };
+            /** @description AGENT_EXPERIENCE_NOT_ELIGIBLE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -77291,13 +76875,55 @@ export interface operations {
             };
         };
     };
-    validate_feishu_resource_template_api_v1_agent_feishu_resource_templates__template_id__validate_post: {
+    experience_decide_api_v1_agent_experiences__run_id__decision_post: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                template_id: string;
+                run_id: string;
             };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExperienceDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperienceOut"];
+                };
+            };
+            /** @description AGENT_EXPERIENCE_REVISION / AGENT_EXPERIENCE_NOT_ELIGIBLE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_feishu_resource_templates_api_v1_agent_feishu_resource_templates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
             cookie?: {
                 auth_token?: string | null;
             };
@@ -77358,41 +76984,6 @@ export interface operations {
             };
         };
     };
-    create_interaction_request_api_v1_agent_interaction_requests_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["InteractionRequestCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_interaction_request_api_v1_agent_interaction_requests__request_id__get: {
         parameters: {
             query?: never;
@@ -77403,214 +76994,6 @@ export interface operations {
             cookie?: {
                 auth_token?: string | null;
             };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    submit_interaction_request_api_v1_agent_interaction_requests__request_id__submissions_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                request_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["InteractionSubmissionCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    prepare_internal_feishu_conversation_api_v1_agent_internal_feishu_conversations_prepare_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FeishuConversationPrepareRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FeishuConversationPrepareResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    complete_internal_feishu_conversation_api_v1_agent_internal_feishu_conversations__session_id__complete_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                session_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FeishuConversationCompleteRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FeishuConversationCompleteResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    submit_internal_feishu_interaction_request_api_v1_agent_internal_feishu_interaction_requests__request_id__submissions_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                request_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["InternalFeishuInteractionSubmission"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    agent_llm_chat_completions_api_v1_agent_llm_chat_completions_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    agent_llm_models_api_v1_agent_llm_models_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
         };
         requestBody?: never;
         responses: {
@@ -77923,6 +77306,250 @@ export interface operations {
             };
         };
     };
+    list_runs_api_v1_agent_runs_get: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+                status?: ("queued" | "running" | "recovering" | "waiting_input" | "waiting_confirmation" | "waiting_approval" | "completed" | "failed" | "cancelled") | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    enqueue_api_v1_agent_runs_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "idempotency-key": string;
+            };
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRun"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run_overview_api_v1_agent_runs_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOverview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_run_api_v1_agent_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunDetail"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_run_api_v1_agent_runs__run_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    events_api_v1_agent_runs__run_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "last-event-id"?: number;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    decide_api_v1_agent_runs__run_id__interactions__interaction_id__decisions_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "idempotency-key": string;
+            };
+            path: {
+                run_id: string;
+                interaction_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_scheduled_triggers_api_v1_agent_scheduled_triggers_get: {
         parameters: {
             query?: {
@@ -78124,41 +77751,6 @@ export interface operations {
             };
         };
     };
-    resolve_skills_api_v1_agent_skills_resolve_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentSkillResolveRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_skill_api_v1_agent_skills__skill_id__get: {
         parameters: {
             query?: never;
@@ -78328,116 +77920,6 @@ export interface operations {
             };
         };
     };
-    execute_tool_api_v1_agent_tools_execute_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-                "x-dazah-delegation"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentToolExecuteRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    search_tools_api_v1_agent_tools_search_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-                "x-dazah-delegation"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AgentToolSearchRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_list_AgentToolCatalogEntry__"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    describe_tool_api_v1_agent_tools__operation__get: {
-        parameters: {
-            query: {
-                subject_user_id: string;
-                subject_tenant_id: string;
-                trace_id: string;
-            };
-            header?: {
-                authorization?: string | null;
-                "x-dazah-delegation"?: string | null;
-            };
-            path: {
-                operation: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_AgentToolCatalogEntry_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     set_tool_enabled_api_v1_agent_tools__operation__enabled_post: {
         parameters: {
             query?: never;
@@ -78463,6 +77945,107 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_write_pilot_grants_api_v1_agent_write_pilot_grants_get: {
+        parameters: {
+            query?: {
+                user_id?: string | null;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritePilotGrantOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    grant_write_pilot_api_v1_agent_write_pilot_grants_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WritePilotGrantIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WritePilotGrantOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    revoke_write_pilot_api_v1_agent_write_pilot_grants__grant_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grant_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -79702,6 +79285,117 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    send_entry_card_api_v1_energy_entry_card_sends_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntryCardSend"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnergyApiResponse_NotificationResponse_"];
+                };
+            };
+            /** @description ENERGY_ENTRY_CARD_BOT_DISABLED – 机器人未启用 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID 或 ENERGY_ENTRY_CARD_DATE_IN_FUTURE */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    get_entry_cards_api_v1_energy_entry_card_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnergyApiResponse_EntryCardSettings_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_entry_cards_api_v1_energy_entry_card_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntryCardSettingsWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnergyApiResponse_EntryCardSettings_"];
+                };
+            };
+            /** @description ENERGY_ENTRY_CARD_SETTINGS_CHANGED – 计划版本已变更 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 输入不合法或 ENERGY_ENTRY_CARD_RECIPIENT_INVALID */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -98341,136 +98035,6 @@ export interface operations {
             };
         };
     };
-    list_livzon_feishu_authorizations_api_v1_identity_feishu_config_authorizations_get: {
-        parameters: {
-            query: {
-                user_id: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    revoke_livzon_feishu_authorization_api_v1_identity_feishu_config_authorizations__grant_id__delete: {
-        parameters: {
-            query: {
-                user_id: string;
-            };
-            header?: never;
-            path: {
-                grant_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_livzon_feishu_gateway_status_api_v1_identity_feishu_config_gateway_status_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    restart_livzon_feishu_gateway_api_v1_identity_feishu_config_gateway_restart_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["FeishuGatewayRestartApiResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     test_livzon_feishu_config_api_v1_identity_feishu_config_test_post: {
         parameters: {
             query?: never;
@@ -99088,117 +98652,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    ingest_audit_event_api_v1_internal_feishu_audit_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["HermesAuditEvent"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: string;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    resolve_external_identity_api_v1_internal_feishu_identity_resolve_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ExternalIdentityResolveRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    ingest_resource_change_api_v1_internal_feishu_resource_changes_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ResourceChangeEvent"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: string;
-                    };
                 };
             };
             /** @description Validation Error */

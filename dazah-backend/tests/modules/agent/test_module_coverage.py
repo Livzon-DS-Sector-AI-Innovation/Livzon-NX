@@ -6,9 +6,31 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.modules.agent import api
 from app.modules.agent.catalog import ToolCatalogService
+from app.modules.agent.module_coverage import AgentModuleCoverageService
 from app.platform.identity import deps
 from app.platform.identity.models import User
 from app.platform.identity.rbac import seed_menus
+
+
+@pytest.mark.asyncio
+async def test_energy_inventory_excludes_retired_pages(
+    db_session: AsyncSession,
+) -> None:
+    await seed_menus(db_session)
+    admin = User(name="能源盘点管理员", role="admin", tenant_key="local")
+    db_session.add(admin)
+    await db_session.flush()
+
+    inventory = await AgentModuleCoverageService().view(db_session, actor=admin)
+
+    energy = next(
+        module for module in inventory.modules if module.module_code == "energy"
+    )
+    assert {page.route_path for page in energy.pages} == {
+        "/energy",
+        "/energy/entry",
+        "/energy/reports",
+    }
 
 
 @pytest.mark.asyncio
@@ -29,9 +51,9 @@ async def test_module_coverage_http_inventory_disabled_and_admin_boundary(
         response = await client.get("/agent/control/module-coverage")
         assert response.status_code == 200
         data = response.json()["data"]
-        assert data["registered_count"] == 178
+        assert data["registered_count"] == 198
         assert data["personal_count"] == 30
-        assert data["excluded_count"] == 33
+        assert data["excluded_count"] == 18
         modules = {item["module_code"]: item for item in data["modules"]}
         assert len(modules) == 11
         assert {
@@ -43,7 +65,7 @@ async def test_module_coverage_http_inventory_disabled_and_admin_boundary(
         assert {"法规追踪", "产品管理", "环保管理", "资料撰写"}.isdisjoint(
             item["module_name"] for item in data["modules"]
         )
-        assert sum(item["registered_count"] > 0 for item in data["modules"]) == 6
+        assert sum(item["registered_count"] > 0 for item in data["modules"]) == 7
         # 设备模块已收敛为统一工作台：45 个 workshop-叶页面退役，目录保留功能页 key；
         # 飞书配置页（equipment:feishu-config）按 agent 工具排除策略（config 路径段）
         # 不计入可接入页面
@@ -70,12 +92,9 @@ async def test_module_coverage_http_inventory_disabled_and_admin_boundary(
         # Native energy replaces the legacy workspace and retires the four
         # history pages；设备模块 45 个 workshop-叶页面退役 + 作业票/证件 2 个
         # 新页面及独立申报资料撰写页面计入盘点总量；监护人名单页 +1
-        assert data["total_pages"] == 280
-        assert {"/energy/entry", "/energy/reports", "/energy/analysis"} <= {
-            page["route_path"] for page in modules["energy"]["pages"]
-        }
-        assert data["covered_pages"] == 228
-        assert modules["hr"]["registered_count"] == 16
+        assert data["total_pages"] == 278
+        assert data["covered_pages"] == 230
+        assert modules["hr"]["registered_count"] == 21
         assert modules["hr"]["covered_pages"] == 17
         assert modules["hr"]["coverage_percent"] == 100.0
         registration = modules["registration"]
@@ -90,18 +109,20 @@ async def test_module_coverage_http_inventory_disabled_and_admin_boundary(
         assert dossier_page["registered_count"] == 0
         assert modules["warehouse"]["coverage_percent"] == 100.0
         assert modules["warehouse"]["covered_pages"] == 47
-        assert modules["production"]["coverage_percent"] == 95.5
-        assert {
-            page["page_key"]
-            for page in modules["production"]["pages"]
-            if page["registered_count"] == 0
-        } == {"production:plan:auto-scheduling"}
-        assert modules["production"]["covered_pages"] == 21
-        assert modules["quality"]["registered_count"] == 89
+        assert modules["production"]["coverage_percent"] == 100.0
+        assert all(
+            page["registered_count"] > 0 for page in modules["production"]["pages"]
+        )
+        assert modules["production"]["covered_pages"] == 22
+        assert modules["quality"]["registered_count"] == 91
         assert modules["quality"]["covered_pages"] == 59
         assert modules["quality"]["coverage_percent"] == 100.0
         procurement = modules["procurement"]
-        assert procurement["registered_count"] == 17
+        assert procurement["registered_count"] == 23
+        assert {
+            "procurement.get_replenishment_basis",
+            "procurement.submit_replenishment",
+        } <= {tool["operation"] for tool in procurement["tools"]}
         assert procurement["covered_pages"] <= procurement["total_pages"]
         supplier = next(
             page
@@ -119,12 +140,15 @@ async def test_module_coverage_http_inventory_disabled_and_admin_boundary(
             for module in data["modules"]
             for page in module["pages"]
         )
-        assert modules["energy"]["state"] == "not_integrated"
-        assert modules["energy"]["excluded_count"] == 15
-        assert all(
-            tool["state"] == "excluded" and tool["reason"]
-            for tool in modules["energy"]["tools"]
-        )
+        energy = modules["energy"]
+        assert energy["state"] == "partial"
+        assert energy["excluded_count"] == 0
+        assert [tool["operation"] for tool in energy["tools"]] == [
+            "energy.get_monthly_report"
+        ]
+        assert {
+            page["page_key"] for page in energy["pages"] if page["enabled_count"]
+        } == {"energy:reports"}
         decision = next(
             tool
             for tool in procurement["tools"]
@@ -142,7 +166,10 @@ async def test_module_coverage_http_inventory_disabled_and_admin_boundary(
         assert disabled_procurement["state"] == "disabled"
         assert disabled_procurement["enabled_pages"] == 0
         assert disabled_procurement["covered_pages"] == procurement["covered_pages"]
-        assert disabled["enabled_count"] == data["enabled_count"] - 17
+        before_disabled = sum(
+            tool["state"] == "enabled" for tool in procurement["tools"]
+        )
+        assert disabled["enabled_count"] == data["enabled_count"] - before_disabled
         user.role = "user"
         assert (await client.get("/agent/control/module-coverage")).status_code == 403
         user.role = "admin"

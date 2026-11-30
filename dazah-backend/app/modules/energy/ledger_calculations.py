@@ -63,6 +63,20 @@ def counter_dates(point: MeterDefinition, day: date) -> tuple[date, date] | None
     return day, day + timedelta(days=1)
 
 
+def counter_delta(
+    before: Decimal, after: Decimal, event: dict[str, JsonValue]
+) -> tuple[Decimal | None, str]:
+    if event:
+        previous_final = Decimal(str(event["previous_final"]))
+        new_initial = Decimal(str(event["new_initial"]))
+        if previous_final < before or after < new_initial:
+            return None, "invalid_meter_event"
+        delta = previous_final - before + after - new_initial
+    else:
+        delta = after - before
+    return (None, "reading_rollback") if delta < 0 else (delta, "complete")
+
+
 def calculate_point(
     point: MeterDefinition,
     day: date,
@@ -109,18 +123,11 @@ def calculate_point(
     }
     if before is None or after is None:
         return Calculation(None, "missing_reading", provenance)
+    delta, status = counter_delta(before.value, after.value, after.exception)
+    if delta is None:
+        return Calculation(None, status, provenance)
     if after.exception:
-        event = after.exception
-        previous_final = Decimal(str(event["previous_final"]))
-        new_initial = Decimal(str(event["new_initial"]))
-        if previous_final < before.value or after.value < new_initial:
-            return Calculation(None, "invalid_meter_event", provenance)
-        delta = previous_final - before.value + after.value - new_initial
-        provenance["meter_event"] = event
-    else:
-        delta = after.value - before.value
-    if delta < 0:
-        return Calculation(None, "reading_rollback", provenance)
+        provenance["meter_event"] = after.exception
     value = delta * point.multiplier
     status = (
         "abnormal_usage"

@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 
 EXCLUDED_DIRECTORIES = {
+    ".deploy-tmp",
     ".git",
     ".mypy_cache",
     ".next",

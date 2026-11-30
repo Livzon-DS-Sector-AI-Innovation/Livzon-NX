@@ -164,7 +164,12 @@ def test_registration_tools_cover_reviewed_registration_pages():
             "registration:dossier-writer",
         }
     }
-    assert len(specs) == 9
+    reads = [spec for spec in specs if not spec.write]
+    assert len(reads) == 10
+    assert {spec.name for spec in specs if spec.write} == {
+        "registration.create_knowledge_draft",
+    }
+    categories = tool_registry.require("registration.list_knowledge_categories")
+    assert categories.page_keys == ("registration:knowledge",)
     assert len(expected) == 20
-    assert {key for spec in specs for key in spec.page_keys} == expected
-    assert all(not spec.write for spec in specs)
+    assert {key for spec in reads for key in spec.page_keys} == expected

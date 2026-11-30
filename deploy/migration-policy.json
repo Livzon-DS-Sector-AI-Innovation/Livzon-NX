@@ -17,6 +17,12 @@
       "to_revision": "b6d8a2e4c9f1",
       "backward_compatible": true,
       "review_reference": "docs/runbooks/production-offline-deployment.md#行政公告台账迁移"
+    },
+    {
+      "from_revision": "c7e3a1b9d5f2",
+      "to_revision": "3b7f1a2c5e40",
+      "backward_compatible": false,
+      "review_reference": "docs/dazah-agent-runtime-cutover.md#首次切换"
     }
   ]
 }

@@ -42,7 +42,6 @@ class MetricsTests(unittest.TestCase):
         observed = metrics.phase_observations(needs)
         self.assertEqual(observed["backend-quality"]["records"][0]["exit_code"], 9)
         self.assertNotIn("synthetic-private", json.dumps(observed))
-        self.assertEqual(observed["hermes-contract"]["status"], "unavailable")
         for data in ("null", "{}", '[{"phase":"bad"}]'):
             observed = metrics.phase_observations(
                 {"backend-quality": {"outputs": {"phases": data}}}
