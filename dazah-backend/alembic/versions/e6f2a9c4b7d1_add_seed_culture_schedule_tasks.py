@@ -41,8 +41,12 @@ def upgrade() -> None:
             nullable=True,
             comment="来源排产归档",
         ),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now()),
+        sa.Column(
+            "created_at", sa.DateTime(timezone=True), server_default=sa.func.now()
+        ),
+        sa.Column(
+            "updated_at", sa.DateTime(timezone=True), server_default=sa.func.now()
+        ),
         sa.Column("created_by", UUID(as_uuid=True), nullable=True),
         sa.Column("updated_by", UUID(as_uuid=True), nullable=True),
         sa.Column("is_deleted", sa.Boolean, server_default="false"),

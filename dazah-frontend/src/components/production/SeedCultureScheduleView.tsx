@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import {
-  App, Button, Space, Table, Tag, Typography,
+  App, Button, DatePicker, Space, Table, Tag, Typography,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { SyncOutlined } from '@ant-design/icons'
@@ -26,6 +26,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
   const [rows, setRows] = useState<SeedScheduleTask[]>([])
   const [loading, setLoading] = useState(false)
   const [generating, setGenerating] = useState(false)
+  const [month, setMonth] = useState<string>(dayjs().format('YYYY-MM'))
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -112,9 +113,11 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
     },
   ]
 
+  const monthTasks = rows.filter((r) => r.task_date.startsWith(month))
+
   return (
     <div>
-      <Space style={{ marginBottom: 12 }}>
+      <Space style={{ marginBottom: 12 }} wrap>
         <Button
           type="primary"
           icon={<SyncOutlined spin={generating} />}
@@ -123,13 +126,18 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
         >
           从排产生成
         </Button>
+        <DatePicker
+          picker="month" allowClear={false} style={{ width: 120 }}
+          value={dayjs(month)}
+          onChange={(d) => { if (d) setMonth(d.format('YYYY-MM')) }}
+        />
         <Text type="secondary" style={{ fontSize: 12 }}>
-          从最新上传的发酵排产解析「配 / 传」任务；排产更新后重新点一次即可刷新，已勾选的完成记录会保留。
+          本月 {monthTasks.length} 条 / 共 {rows.length} 条；排产更新后重新生成，已勾选的完成记录会保留。
         </Text>
       </Space>
       <Table<SeedScheduleTask>
         columns={columns}
-        dataSource={rows}
+        dataSource={monthTasks}
         rowKey="id"
         loading={loading}
         pagination={false}

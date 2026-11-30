@@ -3966,6 +3966,27 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         batch_context,
         scope_adapter="production.workshop",
     )
+    # 菌种排产：清单读取 query；生成与打勾为 operate（车间页口径）
+    add(
+        "GET",
+        "/seed-culture-schedule",
+        batch_context,
+        scope_adapter="production.workshop",
+    )
+    add(
+        "POST",
+        "/seed-culture-schedule/generate",
+        batch_context,
+        "operate",
+        scope_adapter="production.workshop",
+    )
+    add(
+        "PATCH",
+        "/seed-culture-schedule/{task_id}",
+        batch_context,
+        "operate",
+        scope_adapter="production.workshop",
+    )
     add_many(
         "POST",
         simple_bases,
