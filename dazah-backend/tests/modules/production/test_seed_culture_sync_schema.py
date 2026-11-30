@@ -90,6 +90,12 @@ async def test_sync_resolves_people_and_writes_jsonb() -> None:
                         "total": 1,
                     }
                 ),
+                list_fields=AsyncMock(
+                    return_value=[
+                        {"field_name": candidates[0]}
+                        for candidates in seed_culture_sync.FIELD_CANDIDATES.values()
+                    ]
+                ),
                 _request=AsyncMock(
                     return_value={
                         "user": {
@@ -146,6 +152,122 @@ async def test_sync_resolves_people_and_writes_jsonb() -> None:
             await session.execute(
                 SeedCulture.__table__.delete().where(
                     SeedCulture.batch_no == "SC-SYNC-01"
+                )
+            )
+            await session.commit()
+    finally:
+        await engine.dispose()
+
+
+async def test_sync_falls_back_to_bitable_person_name_when_contact_denied() -> None:
+    """通讯录无权查看的成员（如已离职）：回退用表格自带的姓名/头像；
+    表格也没给姓名的才留空并计入未解析。"""
+    engine = create_async_engine(
+        get_pytest_database_url(get_settings()),
+        poolclass=sa_pool.NullPool,
+    )
+    try:
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as session:
+            config = SimpleNamespace(
+                product_name="盐酸林可霉素",
+                app_id="cli_test",
+                encrypted_app_secret="encrypted",
+                bitable_app_token="base_test",
+                table_id="tbl_test",
+            )
+            feishu_record = {
+                "fields": {
+                    "摇瓶批号": "SC-SYNC-02",
+                    "配制操作人/复核人": [
+                        {"id": "ou_zhang"},
+                        {
+                            "id": "ou_left",
+                            "name": " 张保强 ",
+                            "avatar_url": "https://avatar/left.png",
+                        },
+                    ],
+                    "种子消毒人员": [{"id": "ou_unknown"}],
+                }
+            }
+
+            async def _contact(method: str, path: str, **_kwargs: object) -> dict:
+                if "ou_zhang" in path:
+                    return {
+                        "user": {
+                            "name": "张三",
+                            "avatar": {"avatar_240": "https://avatar/zhang.png"},
+                        }
+                    }
+                raise RuntimeError("no user authority error")
+
+            mock_client = SimpleNamespace(
+                list_records=AsyncMock(
+                    return_value={
+                        "items": [feishu_record],
+                        "has_more": False,
+                        "page_token": None,
+                        "total": 1,
+                    }
+                ),
+                list_fields=AsyncMock(
+                    return_value=[
+                        {"field_name": candidates[0]}
+                        for candidates in seed_culture_sync.FIELD_CANDIDATES.values()
+                    ]
+                ),
+                _request=AsyncMock(side_effect=_contact),
+            )
+            monkeypatch_client = seed_culture_sync.ProductionFeishuClient
+            seed_culture_sync.ProductionFeishuClient = lambda **_: mock_client
+            seed_culture_sync.decrypt_secret = lambda _: "secret"
+            try:
+                result = await sync_seed_culture_to_table(config, session)
+            finally:
+                seed_culture_sync.ProductionFeishuClient = monkeypatch_client
+
+            assert result["created"] == 1
+            # 只有 ou_unknown 两边都没有姓名
+            assert result["person_unresolved"] == 1
+
+            row = (
+                (
+                    await session.execute(
+                        SeedCulture.__table__.select().where(
+                            SeedCulture.batch_no == "SC-SYNC-02"
+                        )
+                    )
+                )
+                .mappings()
+                .first()
+            )
+            assert row is not None
+            assert [
+                (p["open_id"], p["name"], p["avatar_url"])
+                for p in row["prepare_operator_people"]
+            ] == [
+                ("ou_zhang", "张三", "https://avatar/zhang.png"),
+                ("ou_left", "张保强", "https://avatar/left.png"),
+            ]
+            assert row["sterilization_operator_people"] == [
+                {"open_id": "ou_unknown", "name": "", "avatar_url": None}
+            ]
+            # 旧文本列：按顺序拼接非空姓名
+            assert (
+                await session.scalar(
+                    text(
+                        "SELECT prepare_operator FROM production.seed_cultures "
+                        "WHERE id = :id"
+                    ),
+                    {"id": row["id"]},
+                )
+                == "张三、张保强"
+            )
+
+            # 清理
+            await session.execute(
+                SeedCulture.__table__.delete().where(
+                    SeedCulture.batch_no == "SC-SYNC-02"
                 )
             )
             await session.commit()

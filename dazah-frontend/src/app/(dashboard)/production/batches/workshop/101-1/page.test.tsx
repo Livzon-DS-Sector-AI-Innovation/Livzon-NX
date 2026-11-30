@@ -21,6 +21,22 @@ vi.mock('@/components/production/SyncSettingsButton', () => ({
   ),
 }))
 
+const xlsxMocks = vi.hoisted(() => ({
+  aoa_to_sheet: vi.fn((_rows?: unknown[][]) => ({ '!ref': 'A1:C2' })),
+  book_new: vi.fn(() => ({ SheetNames: [], Sheets: {} })),
+  book_append_sheet: vi.fn(),
+  writeFile: vi.fn(),
+}))
+
+vi.mock('xlsx', () => ({
+  utils: {
+    aoa_to_sheet: xlsxMocks.aoa_to_sheet,
+    book_new: xlsxMocks.book_new,
+    book_append_sheet: xlsxMocks.book_append_sheet,
+  },
+  writeFile: xlsxMocks.writeFile,
+}))
+
 import SeedCulturePage from './page'
 
 const RECORDS = [
@@ -77,6 +93,13 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     })
   }
 
+  /** antd Tabs 默认保留非激活面板 DOM：激活面板外的元素查找必须限定作用域 */
+  function activePane(): HTMLElement {
+    const pane = document.querySelector('.ant-tabs-tabpane-active')
+    expect(pane).toBeTruthy()
+    return pane as HTMLElement
+  }
+
   it('renders five fixed tabs; 多拉占位, 林可带台账', async () => {
     act(() => {
       root.render(<App><SeedCulturePage /></App>)
@@ -89,8 +112,9 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
       (t) => (t.textContent || '').trim(),
     )
     expect(tabs).toEqual(['多拉菌素', '盐酸林可霉素', '苯丙氨酸', '洛伐他汀', '美伐他汀'])
-    // 默认激活多拉（未配置）→ 占位
-    expect(bodyText()).toContain('多拉菌素 · 内容建设中（待产品表格配置）')
+    // 默认激活多拉：按其飞书位表渲染台账（含多拉特有字段）
+    expect(bodyText()).toContain('多拉菌素 — 菌种台账')
+    expect(bodyText()).toContain('麦芽糊精/批号')
 
     // 切到林可 → 按飞书表列渲染台账
     clickTab('盐酸林可霉素')
@@ -150,7 +174,7 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
       await new Promise((r) => setTimeout(r, 80))
     })
     const lastCall = actions.getSeedCultures.mock.calls.at(-1)
-    expect(lastCall?.[0]).toMatchObject({ page: 1, page_size: 200, product_name: '盐酸林可霉素', batch_no: 'SC-2026-01' })
+    expect(lastCall?.[0]).toMatchObject({ page: 1, page_size: 200, product_name: '多拉菌素', batch_no: 'SC-2026-01' })
   })
 
   it('renders unknown member fallback and text-valued person chips', async () => {
@@ -205,7 +229,7 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 80))
     })
-    const addBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('新建记录'))
+    const addBtn = Array.from(activePane().querySelectorAll('button')).find((b) => b.textContent?.includes('新建记录'))
     expect(addBtn).toBeTruthy()
     await act(async () => { addBtn!.click(); await new Promise((r) => setTimeout(r, 60)) })
 
@@ -264,7 +288,7 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
       await new Promise((r) => setTimeout(r, 80))
     })
     // 切到人员统计视图
-    const statsBtn = Array.from(container.querySelectorAll('.ant-segmented-item')).find(
+    const statsBtn = Array.from(activePane().querySelectorAll('.ant-segmented-item')).find(
       (el) => el.textContent?.includes('人员统计'),
     )
     expect(statsBtn).toBeTruthy()
@@ -284,6 +308,64 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     const lastCall = actions.getPersonMonthly.mock.calls.at(-1)
     expect(lastCall?.[0]).toMatchObject({ product_name: '盐酸林可霉素' })
     expect(String(lastCall?.[0].month)).toMatch(/^\d{4}-\d{2}$/)
+  })
+
+  it('exports person monthly stats to excel with workshop+product filename', async () => {
+    actions.getPersonMonthly.mockResolvedValue({
+      code: 200,
+      message: 'success',
+      data: [
+        {
+          key: 'ou_z',
+          name: '张三',
+          open_id: 'ou_z',
+          avatar_url: null,
+          total_batches: 2,
+          role_counts: { 配制: 2, 消毒: 0, 摇床摆放: 0, 接种: 1, 并瓶: 0, 进罐: 0, 车间接种: 0 },
+          details: [],
+        },
+      ],
+    })
+    act(() => {
+      root.render(<App><SeedCulturePage /></App>)
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60))
+    })
+    clickTab('盐酸林可霉素')
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 80))
+    })
+    const statsBtn = Array.from(activePane().querySelectorAll('.ant-segmented-item')).find(
+      (el) => el.textContent?.includes('人员统计'),
+    )
+    expect(statsBtn).toBeTruthy()
+    await act(async () => {
+      statsBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await new Promise((r) => setTimeout(r, 120))
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 120))
+    })
+    const exportBtn = Array.from(document.body.querySelectorAll('button')).find(
+      (b) => (b.textContent || '').includes('导出Excel'),
+    )
+    expect(exportBtn).toBeTruthy()
+    expect((exportBtn as HTMLButtonElement).disabled).toBe(false)
+    await act(async () => {
+      exportBtn!.click()
+      await new Promise((r) => setTimeout(r, 120))
+    })
+    // 动态 import 的 xlsx 被调用，写出带车间+产品+内容+月份的文件
+    expect(xlsxMocks.writeFile).toHaveBeenCalledTimes(1)
+    const fileName = xlsxMocks.writeFile.mock.calls[0]?.[1] as string
+    expect(fileName).toMatch(/^101一车间_盐酸林可霉素_人员参与批次月度统计_\d{4}-\d{2}\.xlsx$/)
+    // 表头与数据行
+    const sheetArg = (xlsxMocks.aoa_to_sheet.mock.calls[0]?.[0] ?? []) as unknown[][]
+    expect(sheetArg[0]).toEqual(['人员', '参与批次', '配制', '消毒', '摇床摆放', '接种', '并瓶', '进罐', '车间接种'])
+    expect(sheetArg[1]?.[0]).toBe('张三')
+    expect(sheetArg[1]?.[1]).toBe(2)
+    expect(sheetArg[1]?.[5]).toBe(1) // 接种
   })
 
   it('opens the record detail modal with person chips', async () => {

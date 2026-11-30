@@ -18,6 +18,7 @@ function load(source) {
   vm.runInNewContext(code, { module: loadedModule, exports: loadedModule.exports, require: (specifier) => {
     if (!specifier.startsWith('.')) throw new Error(`Static menu has external dependency: ${specifier}`)
     const dependency = path.resolve(path.dirname(filename), specifier)
+    // Match Node's CommonJS JSON loading before TypeScript import interop.
     if (path.extname(dependency) === '.json') return JSON.parse(fs.readFileSync(dependency, 'utf8'))
     return load(`${dependency}.ts`)
   } }, { filename })
@@ -56,7 +57,7 @@ if (selectedModule) {
 }
 const content = `${JSON.stringify(catalog, null, 2)}\n`
 if (process.argv.includes('--check')) {
-  if (!fs.existsSync(target) || fs.readFileSync(target, 'utf8') !== content) {
+  if (!fs.existsSync(target) || fs.readFileSync(target, 'utf8').replace(/\r\n/g, '\n') !== content) {
     throw new Error('页面目录与前端静态菜单不一致，请运行 generate-page-menu.mjs')
   }
 } else {

@@ -57,10 +57,21 @@ async def test_seed_culture_parsing_variants() -> Any:
     with patch.object(mod, "decrypt_secret", return_value="secret"):
         with patch.object(
             mod.ProductionFeishuClient,
-            "list_records",
-            new=AsyncMock(return_value={"items": items}),
+            "list_fields",
+            new=AsyncMock(
+                return_value=[
+                    {"field_name": name}
+                    for names in mod.FIELD_CANDIDATES.values()
+                    for name in names
+                ]
+            ),
         ):
-            out = await mod.sync_seed_culture_to_table(_config(), session)
+            with patch.object(
+                mod.ProductionFeishuClient,
+                "list_records",
+                new=AsyncMock(return_value={"items": items}),
+            ):
+                out = await mod.sync_seed_culture_to_table(_config(), session)
     assert out["created"] == 5  # r1~r4 + r7 有 batch_no；r5/r6 跳过
     session.execute.assert_awaited()
 
@@ -87,3 +98,14 @@ def test_seed_culture_pure_helpers() -> Any:
     assert mod._extract_number("2.5") == 2.5
     assert mod._extract_number("oops") is None
     assert mod._extract_number(None) is None
+    # 人员字段解析：保留表格自带的姓名（去空白）与头像，缺 id 的条目丢弃
+    assert mod._extract_person_refs(
+        [
+            {"id": "ou_a", "name": " 张三 ", "avatar_url": "https://a/x.png"},
+            {"name": "无ID"},
+        ]
+    ) == [{"open_id": "ou_a", "name": "张三", "avatar_url": "https://a/x.png"}]
+    assert mod._extract_person_refs({"id": "ou_b"}) == [
+        {"open_id": "ou_b", "name": "", "avatar_url": None}
+    ]
+    assert mod._extract_person_refs("张三") == []

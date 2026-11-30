@@ -169,6 +169,9 @@ from app.modules.hr.schemas import (
     PositionTransferSubmitRequest,
     PracticalExamExportRequest,
     PracticalExamImportResult,
+    RosterImportItem,
+    RosterImportPreviewData,
+    RosterImportPreviewResponse,
     SendOfferEmailPayload,
     TeamCreate,
     TeamResponse,
@@ -1555,6 +1558,96 @@ async def list_training_sign_in_employees(
         page=page_params.page,
         page_size=page_params.page_size,
     )
+
+
+@router.post(
+    "/training-sign-in/import-roster",
+    summary="导入参训名单表格（AI 识别姓名）",
+    response_model=RosterImportPreviewResponse,
+)
+async def import_training_sign_in_roster(
+    file: UploadFile = File(..., description="参训名单 Excel（.xlsx）"),
+    session: AsyncSession = Depends(get_db),
+    current_user: CurrentUser = None,
+) -> Any:
+    """解析参训名单表格：规则定位姓名/部门列，规则全空时 AI 兜底识别列位置。
+
+    仅解析返回候选名单（姓名取单元格原文）供前端弹窗确认，不写库；
+    部门建议优先取表格部门列原文，其次按员工档案唯一匹配。
+    """
+    from app.modules.hr.repository import EmployeeRepository
+    from app.modules.hr.signin_roster_import import parse_roster
+    from app.platform.identity.data_scope import resolve_user_department_scope
+
+    _require_user(current_user)
+    assert current_user is not None
+    scope = await resolve_user_department_scope(session, current_user)
+
+    try:
+        result = await parse_roster(file)
+    except ValueError as e:
+        raise AppException(status_code=400, message=str(e))
+
+    # 部门建议：表格部门列原文优先；为空时按姓名在数据范围内员工档案匹配
+    if result.items:
+        dept_options = await _load_sign_in_dept_options(
+            EmployeeRepository(session), scope
+        )
+        for item in result.items:
+            if item.suggested_department:
+                item.match_status = "file"
+                continue
+            depts = dept_options.get(item.name) or set()
+            if len(depts) == 1:
+                item.match_status = "unique"
+                item.suggested_department = next(iter(depts))
+            elif len(depts) > 1:
+                item.match_status = "ambiguous"
+
+    message = f"识别出 {len(result.items)} 名参训人员"
+    if not result.items:
+        message = "未能识别出参训人员，请检查表格或改用手工录入"
+    return RosterImportPreviewResponse(
+        code=0,
+        message=message,
+        data=RosterImportPreviewData(
+            items=[
+                RosterImportItem(
+                    name=item.name,
+                    row=item.row,
+                    source=item.source,
+                    suggested_department=item.suggested_department,
+                    match_status=item.match_status,
+                )
+                for item in result.items
+            ],
+            warnings=result.warnings,
+            ai_used=result.ai_used,
+        ),
+    )
+
+
+async def _load_sign_in_dept_options(
+    repo: Any, scope: Any
+) -> dict[str, set[str]]:
+    """分页拉全量数据范围内可选员工，返回 姓名 → 部门集合（供同名消歧）."""
+    dept_options: dict[str, set[str]] = {}
+    page = 1
+    page_size = 500
+    while True:
+        employees, total = await repo.list_training_sign_in_employees(
+            scope, page=page, page_size=page_size
+        )
+        for employee in employees:
+            if not employee.name:
+                continue
+            options = dept_options.setdefault(employee.name, set())
+            if employee.department:
+                options.add(employee.department)
+        if not employees or page * page_size >= total:
+            break
+        page += 1
+    return dept_options
 
 
 @router.post("/training-sign-in-sheet", summary="生成培训签到表")

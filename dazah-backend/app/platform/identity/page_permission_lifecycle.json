@@ -2232,6 +2232,12 @@
       "route_path": "/purchasing/material-library",
       "actions": {}
     },
+    "purchasing:material-price": {
+      "status": "active",
+      "module_code": "procurement",
+      "route_path": "/purchasing/material-price",
+      "actions": {}
+    },
     "purchasing:order": {
       "status": "active",
       "module_code": "procurement",
@@ -5470,6 +5476,12 @@
           "category": "destructive"
         }
       }
+    },
+    "production:anomalies": {
+      "status": "active",
+      "module_code": "production",
+      "route_path": "/production/anomalies",
+      "actions": {}
     }
   }
 }

@@ -3,7 +3,7 @@
 import {useState, useEffect, useCallback, useMemo} from 'react'
 import { Button, Modal, Form, Input, AutoComplete, Typography, App, Space, Tag } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
-import { LinkOutlined, SyncOutlined, PlayCircleOutlined, ClockCircleOutlined } from '@ant-design/icons'
+import { LinkOutlined, SyncOutlined, PlayCircleOutlined } from '@ant-design/icons'
 import {
   useProductionPermissions,
   type ProductionPageKey,
@@ -239,15 +239,10 @@ export default function SyncSettingsButton({ productName, syncTarget = 'seed_cul
   return (
     <>
       <Space size={4}>
-        {canSync && <Button size="small" icon={<SyncOutlined spin={autoSyncOn} />} onClick={open} title="同步设置" />}
-        {canSync && configId && (
-          <Button size="small"
-            type={autoSyncOn ? 'primary' : 'default'}
-            icon={<ClockCircleOutlined />}
-            title={autoSyncOn ? '自动同步中 (5s)' : '开启自动同步'}
-            danger={autoSyncOn}
-            onClick={() => setAutoSyncOn(!autoSyncOn)}
-          />
+        {canSync && (
+          <Button size="small" icon={<SyncOutlined spin={autoSyncOn} />} onClick={open} title="同步设置">
+            飞书同步
+          </Button>
         )}
       </Space>
       <Modal title={`${productName} · 飞书同步设置`} open={visible && canSync} onCancel={() => setVisible(false)} width={520}

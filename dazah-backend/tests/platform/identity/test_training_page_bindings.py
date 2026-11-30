@@ -145,6 +145,17 @@ def test_training_tools_are_bound_only_to_the_pages_that_use_them():
     )
 
 
+def test_roster_import_bound_to_sign_in_page():
+    """导入参训名单端点必须绑定培训资料页（纯解析，无敏感动作）."""
+    assert _binding_pages("POST", "/api/v1/hr/training-sign-in/import-roster") == (
+        SIGN_IN_PAGE_KEY,
+    )
+    binding = api_binding_for_route("POST", "/api/v1/hr/training-sign-in/import-roster")
+    assert binding is not None and binding.permission == "operate"
+    assert binding.sensitive_action is None
+    assert binding.scope_adapter == "hr.training_department"
+
+
 def _app(db, user):
     app = FastAPI()
     app.include_router(

@@ -3,11 +3,12 @@
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { Tabs, Card, Segmented, Select, Space, Button, App, AutoComplete, Modal, Checkbox, Switch } from 'antd'
-import { FormOutlined, CheckSquareOutlined, BellOutlined, SettingOutlined, BookOutlined, SaveOutlined, AuditOutlined, ToolOutlined, FileAddOutlined, FolderOpenOutlined, RobotOutlined, UserAddOutlined, PaperClipOutlined } from '@ant-design/icons'
+import { FormOutlined, CheckSquareOutlined, BellOutlined, SettingOutlined, BookOutlined, SaveOutlined, AuditOutlined, ToolOutlined, FileAddOutlined, FolderOpenOutlined, RobotOutlined, UserAddOutlined, PaperClipOutlined, ImportOutlined } from '@ant-design/icons'
 import SignInSheetClient from './SignInSheetClient'
 import TrainingEvaluationListClient from './TrainingEvaluationListClient'
 import TrainingNotificationClient from './TrainingNotificationClient'
 import TrainingPersonnelConfigModal from './TrainingPersonnelConfigModal'
+import TrainingSignInImportModal, { type RosterPerson } from './TrainingSignInImportModal'
 import AttachmentContentModal, { type ContentEntry } from './AttachmentContentModal'
 import DocumentCatalogPickerModal, { type DocumentCatalogPick } from './DocumentCatalogPickerModal'
 import OralExamSheetClient from './OralExamSheetClient'
@@ -159,6 +160,7 @@ export default function TrainingSignInTabsClient() {
   const [fetchingNewHires, setFetchingNewHires] = useState(false)
   const [session, setSession] = useState<TrainingSessionData>({})
   const [configOpen, setConfigOpen] = useState(false)
+  const [rosterImportOpen, setRosterImportOpen] = useState(false)
 
   // ── 顶部"培训范围"控制 ──
   const [level, setLevel] = useState<'公司级' | '部门级'>('公司级')
@@ -825,6 +827,24 @@ export default function TrainingSignInTabsClient() {
     }
   }
 
+  // 导入参训名单表格：弹窗确认后的名单与现有人员合并不去重（已在名单默认不勾）
+  const handleRosterImported = (people: RosterPerson[]) => {
+    if (!people.length) return
+    const added: TrainingPersonnelItem[] = people.map((p) => ({
+      name: p.name,
+      department: p.department,
+    }))
+    const merged: TrainingPersonnelItem[] = [
+      ...(session.employee_names || []).map((name) => ({
+        name,
+        department: (session.employee_dept_map || {})[name],
+      })),
+      ...added,
+    ]
+    applyPersonnel(merged)
+    message.success(`已导入 ${added.length} 名参训人员（共 ${merged.length} 人）`)
+  }
+
   // ── 顶部导出/操作（数据来自共享 session）──
 
   const ensureBase = () => {
@@ -1288,6 +1308,13 @@ export default function TrainingSignInTabsClient() {
             >
               拉取新员工(入职一周)
             </Button>
+            <Button
+              icon={<ImportOutlined />}
+              onClick={() => setRosterImportOpen(true)}
+              title="上传 Excel 参训名单，AI 识别姓名后确认导入"
+            >
+              导入表格
+            </Button>
             <Select
               mode="multiple"
               value={selectedConfigIds}
@@ -1361,6 +1388,13 @@ export default function TrainingSignInTabsClient() {
         scopeDept={scopeDept}
         onClose={() => setConfigOpen(false)}
         onApplied={applyPersonnel}
+      />
+
+      <TrainingSignInImportModal
+        open={rosterImportOpen}
+        existingNames={session.employee_names || []}
+        onClose={() => setRosterImportOpen(false)}
+        onConfirm={handleRosterImported}
       />
 
       <AttachmentContentModal

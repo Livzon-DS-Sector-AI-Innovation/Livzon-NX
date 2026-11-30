@@ -10,6 +10,7 @@ import {
 } from '@/lib/api/energy-ledger'
 import { getActionErrorMessage, unwrapServerActionResult } from '@/lib/server-action-result'
 import { getUserErrorMessage } from '@/lib/user-error'
+import PlatformNotice from '@/components/shared/PlatformNotice'
 import { EnergyDatePicker } from './EnergyDatePicker'
 
 const datasets = ['饮用水码', '冰水码', '蒸汽码', '循环水码', '空气码', '电量'] as const satisfies readonly EntryCardSchedule['dataset'][]
@@ -64,10 +65,12 @@ export function EnergyEntryCardSettings({ botEnabled }: { botEnabled: boolean })
   }, [dirty, modal])
 
   if (query.isPending) return <Skeleton active />
-  if (!query.data) return <div>
-    <Typography.Text type="danger" role="alert">{getUserErrorMessage(query.error?.message)}</Typography.Text>
-    <Button type="link" onClick={() => void query.refetch()}>重试加载填报设置</Button>
-  </div>
+  if (!query.data) return <PlatformNotice
+    type="error"
+    title={getUserErrorMessage(query.error?.message)}
+    showRulesLink={false}
+    action={<Button type="link" onClick={() => void query.refetch()}>重试加载填报设置</Button>}
+  />
 
   const saved = query.data
   const selected = draft ?? saved
@@ -174,14 +177,17 @@ export function EnergyEntryCardSettings({ botEnabled }: { botEnabled: boolean })
         } },
       ]}
     />
-    {missingRecipient && <Typography.Text type="danger" role="alert">请为设置了发送时间的表选择收件人。</Typography.Text>}
-    {saveError && <div role="alert"><Typography.Text type="danger">{saveError}</Typography.Text>
-      <Button type="link" disabled={saving} onClick={() => {
+    {missingRecipient && <PlatformNotice type="error" title="请为设置了发送时间的表选择收件人。" showRulesLink={false} />}
+    {saveError && <PlatformNotice
+      type="error"
+      title={saveError}
+      showRulesLink={false}
+      action={<Button type="link" disabled={saving} onClick={() => {
         setDraft(undefined)
         setSaveError('')
         void query.refetch()
-      }}>重新载入已保存计划</Button>
-    </div>}
+      }}>重新载入已保存计划</Button>}
+    />}
     <Button disabled={!draft || missingRecipient} loading={saving} onClick={() => void save()}>保存填报计划</Button>
     <Modal
       title={send ? `发送${send.dataset}填报卡片` : '发送填报卡片'}
@@ -205,7 +211,7 @@ export function EnergyEntryCardSettings({ botEnabled }: { botEnabled: boolean })
           setSendError('')
         }}
       />
-      {sendError && <div role="alert"><Typography.Text type="danger">{sendError}</Typography.Text></div>}
+      {sendError && <PlatformNotice type="error" title={sendError} showRulesLink={false} />}
     </Modal>
   </section>
 }

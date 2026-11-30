@@ -1959,6 +1959,26 @@ export async function confirmExamScores(
   return res.json()
 }
 
+// ─── 培训签到参训名单导入（AI 识别姓名）───
+
+export async function importTrainingRoster(file: File) {
+  const formData = new FormData()
+  formData.append('file', file)
+  return serverActionResult(
+    'hr.trainingSignIn.importRoster',
+    async (): Promise<components['schemas']['RosterImportPreviewResponse']> => {
+      const res = await authedFetch(`${API_BASE}/api/v1/hr/training-sign-in/import-roster`, {
+        method: 'POST',
+        body: formData,
+        cache: 'no-store',
+      })
+      await requireActionResponse(res)
+      return res.json()
+    },
+    '参训名单解析失败，请稍后重试',
+  )
+}
+
 // ─── 年度培训计划附件 ───
 
 export async function uploadPlanAttachments(
