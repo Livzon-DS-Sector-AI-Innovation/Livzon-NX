@@ -8122,6 +8122,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hr/training-sessions/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 培训资料历史列表（找回资料）
+         * @description 按创建人列出培训会话，供"新建培训资料"或刷新后找回未导入台账的资料。
+         *
+         *     归属：非超级管理员只返回本人创建的会话；超级管理员返回全部
+         *     （含 created_by 为空的历史行）。必须声明在 `/training-sessions/{session_id}`
+         *     之前，否则 "drafts" 会被当成 UUID 解析。
+         */
+        get: operations["list_training_session_drafts_api_v1_hr_training_sessions_drafts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/hr/training-sessions/from-ledger": {
         parameters: {
             query?: never;
@@ -9997,6 +10021,46 @@ export interface paths {
         get: operations["get_contract_file_api_v1_procurement_contracts__contract_id__file_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/procurement/hardware-plan/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 核对五金月计划库存
+         * @description 上传五金月计划表格（xlsx/xls），自动识别表头并按物料编码比对仓储五金各库存地点的结存量，逐行返回库存情况。只读分析，不保存计划。
+         */
+        post: operations["check_hardware_plan_stock_api_v1_procurement_hardware_plan_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/procurement/hardware-plan/result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 下载五金计划核对结果
+         * @description 按核对结果在原表副本末尾追加「库存情况」「建议采购数量」两列，其余内容与格式保持原样，返回核对后的表格文件。
+         */
+        post: operations["download_hardware_plan_result_api_v1_procurement_hardware_plan_result_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -36564,6 +36628,25 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ApiResponseEnvelope[list[TrainingSessionDraftItem]] */
+        ApiResponseEnvelope_list_TrainingSessionDraftItem__: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            /** Data */
+            data: components["schemas"]["TrainingSessionDraftItem"][];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ApiResponseEnvelope[list[TrainingSignInEmployee]] */
         ApiResponseEnvelope_list_TrainingSignInEmployee__: {
             /**
@@ -38230,6 +38313,14 @@ export interface components {
              */
             use_ai: boolean;
         };
+        /** Body_check_hardware_plan_stock_api_v1_procurement_hardware_plan_check_post */
+        Body_check_hardware_plan_stock_api_v1_procurement_hardware_plan_check_post: {
+            /**
+             * File
+             * @description 五金月计划表格
+             */
+            file: string;
+        };
         /** Body_confirm_capa_import_api_v1_quality_capas_import_confirm_post */
         Body_confirm_capa_import_api_v1_quality_capas_import_confirm_post: {
             /** File */
@@ -38267,6 +38358,14 @@ export interface components {
              * @description JSON: [{name, header_row, mapping}]
              */
             sheets: string;
+        };
+        /** Body_download_hardware_plan_result_api_v1_procurement_hardware_plan_result_post */
+        Body_download_hardware_plan_result_api_v1_procurement_hardware_plan_result_post: {
+            /**
+             * File
+             * @description 五金月计划表格
+             */
+            file: string;
         };
         /** Body_dr_schedule_upload_api_v1_production_dr_schedule_upload_post */
         Body_dr_schedule_upload_api_v1_production_dr_schedule_upload_post: {
@@ -51836,6 +51935,228 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /** HardwarePlanCheckApiResponse */
+        HardwarePlanCheckApiResponse: {
+            /**
+             * Code
+             * @description 响应状态码
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["HardwarePlanCheckResult"];
+            /**
+             * Message
+             * @description 响应消息
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * HardwarePlanCheckResult
+         * @description 五金月计划库存核对结果：按物料编码汇总，附库存与建议采购数量。
+         */
+        HardwarePlanCheckResult: {
+            /**
+             * Enough Groups
+             * @description 库存充足的项数
+             * @default 0
+             */
+            enough_groups: number;
+            /**
+             * File Name
+             * @description 上传的文件名
+             */
+            file_name: string;
+            /**
+             * Group Count
+             * @description 汇总后的物料项数
+             * @default 0
+             */
+            group_count: number;
+            /**
+             * No Stock Groups
+             * @description 无库存的项数
+             * @default 0
+             */
+            no_stock_groups: number;
+            /**
+             * Partial Groups
+             * @description 库存不足、需部分采购的项数
+             * @default 0
+             */
+            partial_groups: number;
+            /**
+             * Period
+             * @description 计划年月，如 2026-12
+             */
+            period?: string | null;
+            /** @description 列标题识别方式 */
+            recognized_by: components["schemas"]["HardwarePlanRecognizedBy"];
+            /**
+             * Rows
+             * @description 按物料编码汇总的核对结果
+             */
+            rows?: components["schemas"]["HardwarePlanGroupRow"][];
+            /**
+             * Sheet Name
+             * @description 核对的工作表
+             */
+            sheet_name: string;
+            /**
+             * Stock Synced At
+             * @description 库存数据截至时间（各库存地点中最早的同步时间）
+             */
+            stock_synced_at?: string | null;
+            /**
+             * Title
+             * @description 表格标题
+             * @default
+             */
+            title: string;
+            /**
+             * Total Rows
+             * @description 原表明细行数
+             * @default 0
+             */
+            total_rows: number;
+            /**
+             * Unit Mismatch Groups
+             * @description 单位不一致、无法抵扣的项数
+             * @default 0
+             */
+            unit_mismatch_groups: number;
+            /**
+             * Unsynced Locations
+             * @description 尚未同步、未参与核对的库存地点
+             */
+            unsynced_locations?: string[];
+            /**
+             * Unverified Groups
+             * @description 无编码且未能按描述匹配的项数
+             * @default 0
+             */
+            unverified_groups: number;
+        };
+        /**
+         * HardwarePlanGroupRow
+         * @description 按物料编码（无编码时按物料描述与规格）汇总后的核对结果。
+         */
+        HardwarePlanGroupRow: {
+            /**
+             * Departments
+             * @description 申购部门（去重，按出现顺序）
+             */
+            departments?: string[];
+            /**
+             * Match Type
+             * @description 比对依据：物料编码或物料描述；无法比对时为空
+             */
+            match_type?: ("code" | "name") | null;
+            /**
+             * Matched Code
+             * @description 实际比对的物料编码
+             */
+            matched_code?: string | null;
+            /**
+             * Material Code
+             * @description 物料编码；整组都无编码时为空
+             * @default
+             */
+            material_code: string;
+            /**
+             * Material Name
+             * @description 物料描述
+             * @default
+             */
+            material_name: string;
+            /**
+             * Requested Quantity
+             * @description 合计请购数量；有行缺数量时为空
+             */
+            requested_quantity?: string | null;
+            /**
+             * Row Numbers
+             * @description 该组包含的原表行号
+             */
+            row_numbers?: number[];
+            /**
+             * Specs
+             * @description 出现的规格型号
+             */
+            specs?: string[];
+            /**
+             * Stock Locations
+             * @description 有结存的库存地点
+             */
+            stock_locations?: components["schemas"]["HardwarePlanStockLocation"][];
+            /**
+             * Stock Remark
+             * @description 库存情况与建议采购说明
+             */
+            stock_remark: string;
+            /** @description 库存核对结论 */
+            stock_status: components["schemas"]["HardwarePlanStockStatus"];
+            /**
+             * Stock Total
+             * @description 库存结存量合计；各地点单位不一致时为空
+             */
+            stock_total?: string | null;
+            /**
+             * Stock Unit
+             * @description 库存计量单位；各地点单位不一致时为空
+             * @default
+             */
+            stock_unit: string;
+            /**
+             * Suggested Purchase
+             * @description 建议采购数量：请购合计减去可用库存，不足则为 0
+             */
+            suggested_purchase?: string | null;
+            /**
+             * Unit
+             * @description 计划计量单位
+             * @default
+             */
+            unit: string;
+        };
+        /**
+         * HardwarePlanRecognizedBy
+         * @description 表格列标题的识别方式：规则命中，或规则认不出时由 AI 给出列位。
+         * @enum {string}
+         */
+        HardwarePlanRecognizedBy: "rule" | "ai";
+        /**
+         * HardwarePlanStockLocation
+         * @description 某库存地点对该物料编码的结存量合计。
+         */
+        HardwarePlanStockLocation: {
+            /**
+             * Location
+             * @description 库存地点（车间/库房）
+             */
+            location: string;
+            /**
+             * Quantity
+             * @description 结存量合计
+             */
+            quantity: string;
+            /**
+             * Unit
+             * @description 库存计量单位
+             * @default
+             */
+            unit: string;
+        };
+        /**
+         * HardwarePlanStockStatus
+         * @description 汇总项按物料编码核对库存后的结论。
+         * @enum {string}
+         */
+        HardwarePlanStockStatus: "enough" | "partial" | "no_stock" | "unit_mismatch" | "unverified";
         /**
          * HazardCategory
          * @description 隐患类别枚举（13种）
@@ -61412,7 +61733,7 @@ export interface components {
          * ProcurementErrorCode
          * @enum {string}
          */
-        ProcurementErrorCode: "PROCUREMENT_IMPORT_TABLE_INVALID" | "PROCUREMENT_SUBMIT_ITEMS_MISSING" | "PROCUREMENT_SUBMIT_AMOUNT_MISMATCH";
+        ProcurementErrorCode: "PROCUREMENT_IMPORT_TABLE_INVALID" | "PROCUREMENT_SUBMIT_ITEMS_MISSING" | "PROCUREMENT_SUBMIT_AMOUNT_MISMATCH" | "PROCUREMENT_HARDWARE_PLAN_UNRECOGNIZED" | "PROCUREMENT_HARDWARE_PLAN_AI_UNAVAILABLE" | "PROCUREMENT_HARDWARE_STOCK_NOT_SYNCED";
         /** ProcurementErrorDetail */
         ProcurementErrorDetail: {
             error_code: components["schemas"]["ProcurementErrorCode"];
@@ -71087,6 +71408,97 @@ export interface components {
              * @description 考核成绩
              */
             score?: number | null;
+        };
+        /**
+         * TrainingSessionDraftItem
+         * @description 培训资料历史列表条目（找回资料用）.
+         */
+        TrainingSessionDraftItem: {
+            /** Created At */
+            created_at?: string | null;
+            /**
+             * Created By
+             * @description 创建人
+             */
+            created_by?: string | null;
+            /**
+             * Created By Name
+             * @description 创建人姓名
+             */
+            created_by_name?: string | null;
+            /**
+             * Department
+             * @description 培训部门
+             */
+            department?: string | null;
+            /**
+             * Doc Types
+             * @description 已保存的资料类型（sign_in/evaluation/...）
+             */
+            doc_types?: string[];
+            /**
+             * Has Sign In
+             * @description 是否含签到表（完整资料；仅试卷的会话为 False）
+             * @default false
+             */
+            has_sign_in: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * In Ledger
+             * @description 是否已导入培训台账
+             * @default false
+             */
+            in_ledger: boolean;
+            /**
+             * Instructor
+             * @description 授课人
+             */
+            instructor?: string | null;
+            /**
+             * Time End
+             * @description 结束时间
+             */
+            time_end?: string | null;
+            /**
+             * Time Start
+             * @description 开始时间
+             */
+            time_start?: string | null;
+            /**
+             * Topic
+             * @description 培训题目
+             */
+            topic?: string | null;
+            /**
+             * Trainee Count
+             * @description 受训人数
+             * @default 0
+             */
+            trainee_count: number;
+            /**
+             * Trainee Departments
+             * @description 受训部门
+             */
+            trainee_departments?: string[] | null;
+            /**
+             * Training Date
+             * @description 培训日期
+             */
+            training_date?: string | null;
+            /**
+             * Training Level
+             * @description 公司级/部门级
+             */
+            training_level?: string | null;
+            /**
+             * Updated At
+             * @description 最后保存时间
+             */
+            updated_at?: string | null;
         };
         /**
          * TrainingSessionFromLedgerRequest
@@ -96529,6 +96941,42 @@ export interface operations {
             };
         };
     };
+    list_training_session_drafts_api_v1_hr_training_sessions_drafts_get: {
+        parameters: {
+            query?: {
+                /** @description 培训题目关键字 */
+                keyword?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_list_TrainingSessionDraftItem__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_second_level_session_from_ledger_api_v1_hr_training_sessions_from_ledger_post: {
         parameters: {
             query?: never;
@@ -100745,6 +101193,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_hardware_plan_stock_api_v1_procurement_hardware_plan_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_check_hardware_plan_stock_api_v1_procurement_hardware_plan_check_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HardwarePlanCheckApiResponse"];
+                };
+            };
+            /** @description 表格文件超过大小限制 */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 请求校验失败。业务错误码：PROCUREMENT_IMPORT_TABLE_INVALID, PROCUREMENT_HARDWARE_PLAN_UNRECOGNIZED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcurementErrorResponse"];
+                };
+            };
+            /** @description 请求校验失败。业务错误码：PROCUREMENT_HARDWARE_STOCK_NOT_SYNCED, PROCUREMENT_HARDWARE_PLAN_AI_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcurementErrorResponse"];
+                };
+            };
+        };
+    };
+    download_hardware_plan_result_api_v1_procurement_hardware_plan_result_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_download_hardware_plan_result_api_v1_procurement_hardware_plan_result_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description 表格文件超过大小限制 */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 请求校验失败。业务错误码：PROCUREMENT_IMPORT_TABLE_INVALID, PROCUREMENT_HARDWARE_PLAN_UNRECOGNIZED */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcurementErrorResponse"];
+                };
+            };
+            /** @description 请求校验失败。业务错误码：PROCUREMENT_HARDWARE_STOCK_NOT_SYNCED, PROCUREMENT_HARDWARE_PLAN_AI_UNAVAILABLE */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProcurementErrorResponse"];
                 };
             };
         };

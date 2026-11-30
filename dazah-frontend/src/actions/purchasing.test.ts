@@ -20,7 +20,9 @@ vi.mock('@/lib/server-api', () => ({
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 
 import {
+  checkHardwarePlanStock,
   deletePurchaseRequest,
+  downloadHardwarePlanResult,
   importPurchaseRequestTable,
   saveProcurementMaterialSource,
   syncProcurementMaterialSource,
@@ -149,5 +151,180 @@ describe('procurement material source actions', () => {
     expect(mocks.revalidatePath).toHaveBeenCalledWith('/purchasing')
     expect(mocks.revalidatePath).toHaveBeenCalledWith('/purchasing/material-library')
     expect(mocks.revalidatePath).toHaveBeenCalledWith('/purchasing/settings')
+  })
+
+  function planData() {
+    return { total_rows: 2, group_count: 1, rows: [] }
+  }
+
+  it('checks a hardware plan by forwarding the file without a JSON content type', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({ code: 200, message: 'success', data: planData() }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const formData = new FormData()
+    formData.append('file', new File(['bytes'], '计划.xlsx'))
+
+    await expect(checkHardwarePlanStock(formData)).resolves.toEqual({
+      ok: true,
+      data: { code: 200, message: 'success', data: planData() },
+    })
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('http://backend.test/api/v1/procurement/hardware-plan/check')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(formData)
+    expect(init.cache).toBe('no-store')
+    expect(init.headers).toMatchObject({
+      Authorization: 'Bearer server-token',
+      'X-Dazah-Page-Path': '/purchasing/request/hardware',
+    })
+    expect(init.headers).not.toHaveProperty('Content-Type')
+    // 只读核对，不触发任何缓存失效
+    expect(mocks.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('downloads the hardware plan result as base64', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(new Uint8Array([1, 2, 3]), {
+        status: 200,
+        headers: {
+          'content-type':
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'content-disposition':
+            "attachment; filename*=utf-8''%E6%A0%B8%E5%AF%B9_12%E6%9C%88.xlsx",
+        },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const formData = new FormData()
+    formData.append('file', new File(['bytes'], '计划.xlsx'))
+
+    await expect(downloadHardwarePlanResult(formData)).resolves.toEqual({
+      ok: true,
+      filename: '核对_12月.xlsx',
+      base64: Buffer.from([1, 2, 3]).toString('base64'),
+    })
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('http://backend.test/api/v1/procurement/hardware-plan/result')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(formData)
+    expect(init.headers).not.toHaveProperty('Content-Type')
+    expect(mocks.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('returns the failure message when the result download fails', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse(
+          {
+            code: 422,
+            message: 'upstream',
+            detail: { error_code: 'PROCUREMENT_IMPORT_TABLE_INVALID' },
+          },
+          422,
+        ),
+      ),
+    )
+
+    await expect(downloadHardwarePlanResult(new FormData())).resolves.toEqual({
+      ok: false,
+      message: '无法读取五金计划表格，请确认为有效的 xlsx 或 xls 文件',
+    })
+  })
+
+  it('falls back to the status text when the download failure has no code', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(new Response('bad gateway', { status: 502 })),
+    )
+
+    await expect(downloadHardwarePlanResult(new FormData())).resolves.toMatchObject({
+      ok: false,
+    })
+  })
+
+  it.each([
+    [
+      422,
+      'PROCUREMENT_HARDWARE_PLAN_UNRECOGNIZED',
+      '无法识别表格结构，请检查表头是否包含物料编码、物料描述和数量',
+    ],
+    [
+      422,
+      'PROCUREMENT_IMPORT_TABLE_INVALID',
+      '无法读取五金计划表格，请确认为有效的 xlsx 或 xls 文件',
+    ],
+    [
+      503,
+      'PROCUREMENT_HARDWARE_STOCK_NOT_SYNCED',
+      '仓储五金库存尚未同步，请先在仓储模块完成五金库存同步',
+    ],
+    [
+      503,
+      'PROCUREMENT_HARDWARE_PLAN_AI_UNAVAILABLE',
+      'AI 服务尚未配置，无法识别该表格的表头',
+    ],
+  ])('maps a %s response with code %s to its safe message', async (status, code, message) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse(
+          { code: status, message: 'upstream detail', detail: { error_code: code } },
+          status,
+        ),
+      ),
+    )
+
+    await expect(checkHardwarePlanStock(new FormData())).resolves.toEqual({
+      ok: false,
+      message,
+    })
+  })
+
+  it.each([
+    [413, '文件过大，请缩小文件后重试'],
+    [429, '操作过于频繁，请稍后重试'],
+  ])('uses the shared status message for a %s without a business code', async (status, message) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({ code: status, message: 'upstream detail' }, status),
+      ),
+    )
+
+    await expect(checkHardwarePlanStock(new FormData())).resolves.toEqual({
+      ok: false,
+      message,
+    })
+  })
+
+  it.each([
+    [
+      503,
+      () => jsonResponse({ code: 503, message: 'upstream', detail: { error_code: 'OTHER' } }, 503),
+    ],
+    [200, () => jsonResponse({ code: 200, message: 'success', data: null })],
+    [502, () => new Response('bad gateway', { status: 502 })],
+  ])('returns a referenced fallback for an unusable %s response', async (_status, respond) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(respond()))
+
+    await expect(checkHardwarePlanStock(new FormData())).resolves.toEqual({
+      ok: false,
+      message: '库存核对未完成，请稍后重试',
+      reference: expect.any(String),
+    })
+  })
+
+  it('returns a referenced fallback when the backend is unreachable', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('fetch failed')))
+
+    await expect(checkHardwarePlanStock(new FormData())).resolves.toEqual({
+      ok: false,
+      message: '库存核对未完成，请稍后重试',
+      reference: expect.any(String),
+    })
   })
 })

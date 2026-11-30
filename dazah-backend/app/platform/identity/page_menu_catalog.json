@@ -1969,6 +1969,15 @@
         "children": null
       },
       {
+        "key": "hardware-plan",
+        "name": "五金计划库存核对",
+        "path": "/purchasing/hardware-plan",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
         "key": "approval",
         "name": "采购审批",
         "path": "",
