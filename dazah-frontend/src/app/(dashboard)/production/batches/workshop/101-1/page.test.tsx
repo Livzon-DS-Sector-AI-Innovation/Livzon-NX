@@ -22,7 +22,7 @@ vi.mock('@/components/production/SyncSettingsButton', () => ({
 }))
 
 const xlsxMocks = vi.hoisted(() => ({
-  aoa_to_sheet: vi.fn(() => ({ '!ref': 'A1:C2' })),
+  aoa_to_sheet: vi.fn((_rows?: unknown[][]) => ({ '!ref': 'A1:C2' })),
   book_new: vi.fn(() => ({ SheetNames: [], Sheets: {} })),
   book_append_sheet: vi.fn(),
   writeFile: vi.fn(),
@@ -361,7 +361,7 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     const fileName = xlsxMocks.writeFile.mock.calls[0]?.[1] as string
     expect(fileName).toMatch(/^101一车间_盐酸林可霉素_人员参与批次月度统计_\d{4}-\d{2}\.xlsx$/)
     // 表头与数据行
-    const sheetArg = xlsxMocks.aoa_to_sheet.mock.calls[0]?.[0] as unknown[][]
+    const sheetArg = (xlsxMocks.aoa_to_sheet.mock.calls[0]?.[0] ?? []) as unknown[][]
     expect(sheetArg[0]).toEqual(['人员', '参与批次', '配制', '消毒', '摇床摆放', '接种', '并瓶', '进罐', '车间接种'])
     expect(sheetArg[1]?.[0]).toBe('张三')
     expect(sheetArg[1]?.[1]).toBe(2)
