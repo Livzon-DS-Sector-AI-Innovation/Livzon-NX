@@ -780,6 +780,13 @@ from app.modules.production.seed_culture_api import (  # noqa: E402
 
 router.include_router(seed_culture_router, tags=["生产管理 - 种子培养"])
 
+# ============ 菌种排产任务路由 ============
+from app.modules.production.seed_culture_schedule_api import (  # noqa: E402
+    router as seed_culture_schedule_router,  # noqa: E402
+)
+
+router.include_router(seed_culture_schedule_router, tags=["生产管理 - 种子培养"])
+
 # ============ 非密事件与运行偏差路由 ============
 from app.modules.production.nce_api import router as nce_router  # noqa: E402
 
