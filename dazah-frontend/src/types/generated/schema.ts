@@ -8237,6 +8237,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/hr/training-sign-in/import-roster": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 导入参训名单表格（AI 识别姓名）
+         * @description 解析参训名单表格：规则定位姓名/部门列，规则全空时 AI 兜底识别列位置。
+         *
+         *     仅解析返回候选名单（姓名取单元格原文）供前端弹窗确认，不写库；
+         *     部门建议优先取表格部门列原文，其次按员工档案唯一匹配。
+         */
+        post: operations["import_training_sign_in_roster_api_v1_hr_training_sign_in_import_roster_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/hr/training/departments": {
         parameters: {
             query?: never;
@@ -38678,6 +38701,14 @@ export interface components {
              */
             file: string;
         };
+        /** Body_import_training_sign_in_roster_api_v1_hr_training_sign_in_import_roster_post */
+        Body_import_training_sign_in_roster_api_v1_hr_training_sign_in_import_roster_post: {
+            /**
+             * File
+             * @description 参训名单 Excel（.xlsx）
+             */
+            file: string;
+        };
         /** Body_import_work_certificates_api_v1_safety_work_certificates_import_post */
         Body_import_work_certificates_api_v1_safety_work_certificates_import_post: {
             /** File */
@@ -65062,6 +65093,66 @@ export interface components {
             description?: string | null;
             /** Name */
             name?: string | null;
+        };
+        /**
+         * RosterImportItem
+         * @description 规则/AI 识别出的参训人员条目（姓名一律取自单元格原文）
+         */
+        RosterImportItem: {
+            /**
+             * Match Status
+             * @description 部门来源状态: file(表格部门列)/unique(档案唯一匹配)/ambiguous(档案同名多部门)/none(未匹配)
+             * @default none
+             */
+            match_status: string;
+            /**
+             * Name
+             * @description 姓名（Excel 单元格原文）
+             */
+            name: string;
+            /**
+             * Row
+             * @description 所在 Excel 行号（1 起）
+             */
+            row: number;
+            /**
+             * Source
+             * @description 识别来源: rule/ai
+             * @default rule
+             */
+            source: string;
+            /**
+             * Suggested Department
+             * @description 部门建议（表格部门列原文或员工档案唯一匹配）
+             */
+            suggested_department?: string | null;
+        };
+        /** RosterImportPreviewData */
+        RosterImportPreviewData: {
+            /**
+             * Ai Used
+             * @description 是否动用了 AI 识别
+             * @default false
+             */
+            ai_used: boolean;
+            /**
+             * Items
+             * @description 识别出的人员名单
+             */
+            items?: components["schemas"]["RosterImportItem"][];
+            /**
+             * Warnings
+             * @description 识别过程警告
+             */
+            warnings?: string[];
+        };
+        /** RosterImportPreviewResponse */
+        RosterImportPreviewResponse: {
+            /** Code */
+            code: number;
+            data: components["schemas"]["RosterImportPreviewData"];
+            /** Message */
+            message: string;
         };
         /** RuleDefinition */
         RuleDefinition: {
@@ -96630,6 +96721,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseEnvelope_list_TrainingSignInEmployee__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_training_sign_in_roster_api_v1_hr_training_sign_in_import_roster_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_training_sign_in_roster_api_v1_hr_training_sign_in_import_roster_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RosterImportPreviewResponse"];
                 };
             };
             /** @description Validation Error */
