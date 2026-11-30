@@ -14710,6 +14710,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/production/seed-culture-schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 菌种任务清单（按日期升序） */
+        get: operations["list_seed_schedule_api_v1_production_seed_culture_schedule_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/seed-culture-schedule/generate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 从最新排产归档生成菌种任务清单 */
+        post: operations["generate_seed_schedule_api_v1_production_seed_culture_schedule_generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/seed-culture-schedule/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 勾选/取消完成 */
+        patch: operations["patch_seed_schedule_task_api_v1_production_seed_culture_schedule__task_id__patch"];
+        trace?: never;
+    };
     "/api/v1/production/seed-cultures": {
         parameters: {
             query?: never;
@@ -51213,6 +51264,11 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** GenerateRequest */
+        GenerateRequest: {
+            /** Product Name */
+            product_name: string;
+        };
         /** GenerateSubstance */
         GenerateSubstance: {
             /**
@@ -69012,6 +69068,11 @@ export interface components {
              * @description 占用结束日（含）
              */
             to_date: string;
+        };
+        /** TaskPatchRequest */
+        TaskPatchRequest: {
+            /** Done */
+            done?: boolean | null;
         };
         /** TeamCreate */
         TeamCreate: {
@@ -112998,6 +113059,112 @@ export interface operations {
             };
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_seed_schedule_api_v1_production_seed_culture_schedule_get: {
+        parameters: {
+            query: {
+                /** @description 产品名称 */
+                product_name: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_seed_schedule_api_v1_production_seed_culture_schedule_generate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    patch_seed_schedule_task_api_v1_production_seed_culture_schedule__task_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskPatchRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

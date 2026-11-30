@@ -50630,6 +50630,19 @@
         "title": "GeneralAuditLogPage",
         "type": "object"
       },
+      "GenerateRequest": {
+        "properties": {
+          "product_name": {
+            "title": "Product Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product_name"
+        ],
+        "title": "GenerateRequest",
+        "type": "object"
+      },
       "GenerateSubstance": {
         "properties": {
           "chemical_id": {
@@ -91301,6 +91314,23 @@
           "to_date"
         ],
         "title": "TankBlockBody",
+        "type": "object"
+      },
+      "TaskPatchRequest": {
+        "properties": {
+          "done": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done"
+          }
+        },
+        "title": "TaskPatchRequest",
         "type": "object"
       },
       "TeamCreate": {
@@ -184947,6 +184977,197 @@
         "tags": [
           "生产管理",
           "生产管理 - 排产计划存档"
+        ]
+      }
+    },
+    "/api/v1/production/seed-culture-schedule": {
+      "get": {
+        "operationId": "list_seed_schedule_api_v1_production_seed_culture_schedule_get",
+        "parameters": [
+          {
+            "description": "产品名称",
+            "in": "query",
+            "name": "product_name",
+            "required": true,
+            "schema": {
+              "description": "产品名称",
+              "title": "Product Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response List Seed Schedule Api V1 Production Seed Culture Schedule Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "菌种任务清单（按日期升序）",
+        "tags": [
+          "生产管理",
+          "生产管理 - 种子培养"
+        ]
+      }
+    },
+    "/api/v1/production/seed-culture-schedule/generate": {
+      "post": {
+        "operationId": "generate_seed_schedule_api_v1_production_seed_culture_schedule_generate_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Generate Seed Schedule Api V1 Production Seed Culture Schedule Generate Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "从最新排产归档生成菌种任务清单",
+        "tags": [
+          "生产管理",
+          "生产管理 - 种子培养"
+        ]
+      }
+    },
+    "/api/v1/production/seed-culture-schedule/{task_id}": {
+      "patch": {
+        "operationId": "patch_seed_schedule_task_api_v1_production_seed_culture_schedule__task_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Patch Seed Schedule Task Api V1 Production Seed Culture Schedule  Task Id  Patch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "勾选/取消完成",
+        "tags": [
+          "生产管理",
+          "生产管理 - 种子培养"
         ]
       }
     },
