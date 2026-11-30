@@ -28,14 +28,14 @@ from tests.db_safety import get_pytest_database_url
 # 发酵排产月历模板（美伐 103，按归档真实结构构造，截取 6 天）
 NOVEMBER_MV_ROWS: list[list[Any]] = [
     ["2026年11月01日～2026年11月30日103发酵美伐计划"],
-    ["日期", 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+    [None, "日期", 1.0, 2.0, 3.0, 4.0, None, 6.0],
     ["时间", "罐号"],
-    ["种子罐", "MV-26098/099", None, "MV-26100", None, None, "MV-26101"],
-    [None, "402B", None, "401B", None, None, "402B"],
+    ["种子罐", None, "MV-26098/099", None, "MV-26100", None, None, "MV-26101"],
+    [None, None, "402B", None, "401B", None, None, "402B"],
     ["接种时间", None, None, "11:00", None, None, "11:00"],
     ["接种量", None, None, 400.0, None, None, 220.0],
-    ["发酵罐", "MV-26007/008", None, None, None, None, None],
-    ["移种", "16:00:00"],
+    ["发酵罐", None, "MV-26007/008", None, None, None, None],
+    ["移种", None, "16:00:00"],
 ]
 
 
@@ -60,27 +60,31 @@ def test_parse_november_mv_template() -> None:
 
 
 def test_parse_multiple_month_blocks() -> None:
+    # 他汀转产文件：美伐/洛伐月块混排，每块各带品种
     rows: list[list[Any]] = [
         ["2026年11月01日～2026年11月30日103发酵美伐计划"],
-        ["日期", 1.0, 2.0, 3.0],
-        ["种子罐", "MV-26098", None, None],
-        ["2026年12月01日～2026年12月31日103发酵美伐计划"],
-        ["日期", 1.0, 2.0, 3.0],
-        ["种子罐", None, "MV-26100", None],
+        [None, "日期", 1.0, 2.0, 3.0],
+        ["种子罐", None, "MV-26098", None],
+        ["2026年12月01日～2026年12月31日103发酵洛伐计划"],
+        [None, "日期", 1.0, 2.0, 3.0],
+        ["种子罐", None, "LV-26016", None],
     ]
     parsed = parse_seed_culture_schedule(rows)
-    assert parsed["product_name"] == "美伐他汀"
-    assert [b["month"] for b in parsed["blocks"]] == [11, 12]
+    assert parsed["products"] == ["洛伐他汀", "美伐他汀"]
+    assert [(b["month"], b["product_name"]) for b in parsed["blocks"]] == [
+        (11, "美伐他汀"),
+        (12, "洛伐他汀"),
+    ]
     anchors = _anchor_tuples(parsed)
     assert ("2026-11-01", ["MV-26098"]) in anchors
-    assert ("2026-12-02", ["MV-26100"]) in anchors
+    assert ("2026-12-01", ["LV-26016"]) in anchors
 
 
 def test_parse_rejects_unknown_product() -> None:
     rows = [
         ["2026年11月01日～2026年11月30日103发酵青霉素计划"],
-        ["日期", 1.0, 2.0, 3.0],
-        ["种子罐", "MV-26098", None, None],
+        [None, "日期", 1.0, 2.0, 3.0],
+        ["种子罐", None, "MV-26098", None],
     ]
     with pytest.raises(SeedScheduleParseError):
         parse_seed_culture_schedule(rows)
@@ -89,7 +93,7 @@ def test_parse_rejects_unknown_product() -> None:
 def test_parse_without_seed_row_yields_no_blocks() -> None:
     rows = [
         ["2026年11月01日～2026年11月30日103发酵美伐计划"],
-        ["日期", 1.0, 2.0, 3.0],
+        [None, "日期", 1.0, 2.0, 3.0],
         ["接种量", None, 400.0, None],
     ]
     parsed = parse_seed_culture_schedule(rows)
@@ -142,6 +146,7 @@ async def test_generate_backfills_and_keeps_done() -> None:
             matched = [t for t in tasks_after if t.batch_no == "MV-26100"]
             assert [t.done for t in matched] == [True, False, False]
             assert len(tasks_after) == 12
+            assert all(t.product_name == "美伐他汀" for t in tasks_after)
 
             # 清理
             await session.execute(delete(SeedCultureScheduleTask))

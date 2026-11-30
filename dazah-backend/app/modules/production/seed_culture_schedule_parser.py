@@ -75,12 +75,20 @@ def _split_seed_batches(cell: Any) -> list[str]:
 
 
 def _day_by_col(row: list[Any]) -> dict[int, int]:
-    """日期表头行（首列含'日期'，单元格为 float 数字）→ 列 → 日。"""
-    first = str(row[0]).strip() if row[0] is not None else ""
-    if "日期" not in first:
+    """日期表头行（前几列内含'日期'标签，单元格为 float 数字）→ 列 → 日。
+
+    真实模板里首列可能是空合并格，'日期'标签在第 1~3 列内。
+    """
+    label_col: int | None = None
+    for index in range(min(3, len(row))):
+        cell = str(row[index]).strip() if row[index] is not None else ""
+        if "日期" in cell:
+            label_col = index
+            break
+    if label_col is None:
         return {}
     mapping: dict[int, int] = {}
-    for col_index, cell in enumerate(row[1:], start=1):
+    for col_index, cell in enumerate(row[label_col + 1 :], start=label_col + 1):
         try:
             value = int(float(str(cell)))
         except (TypeError, ValueError):
@@ -95,7 +103,8 @@ def parse_seed_culture_schedule(
 ) -> dict[str, Any]:
     """解析发酵排产归档行 → 种子罐接种锚点。
 
-    返回 {product_name, blocks: [{year, month, anchors: [{date, batches}]}]}；
+    返回 {product_name, products, blocks: [{year, month, product_name, anchors}]}；
+    他汀文件美伐/洛伐转产时每块各带品种，generate 按品种过滤。
     锚点 date = 种子罐接种日，batches = 当日进种子罐的批次列表。
     """
     titles: list[dict[str, Any]] = []
@@ -107,8 +116,6 @@ def parse_seed_culture_schedule(
             continue
         year, month = int(match.group(1)), int(match.group(2))
         product = _resolve_product(match.group(3))
-        if titles and titles[-1]["product_name"] != product:
-            raise SeedScheduleParseError("一份文件内出现多个品种的排产块，暂不支持")
         titles.append(
             {
                 "row_index": index,
@@ -119,9 +126,9 @@ def parse_seed_culture_schedule(
         )
 
     if not titles:
-        raise SeedScheduleParseError("未找到发酵排产标题行（如：2026年11月01日～…计划）")
-
-    product_name = titles[0]["product_name"]
+        raise SeedScheduleParseError(
+            "未找到发酵排产标题行（如：2026年11月01日～…计划）"
+        )
 
     blocks: list[dict[str, Any]] = []
     for block_index, title in enumerate(titles):
@@ -166,8 +173,14 @@ def parse_seed_culture_schedule(
                 {
                     "year": title["year"],
                     "month": title["month"],
+                    "product_name": title["product_name"],
                     "anchors": anchors,
                 }
             )
 
-    return {"product_name": product_name, "blocks": blocks}
+    products = sorted({t["product_name"] for t in titles})
+    return {
+        "product_name": products[0] if products else None,
+        "products": products,
+        "blocks": blocks,
+    }

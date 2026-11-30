@@ -55,6 +55,10 @@ class SeedCultureScheduleService:
             raise LookupError(f"暂无 {product_name} 的排产归档，请先上传排产 Excel")
 
         parsed = parse_seed_culture_schedule(archive.rows)
+        # 他汀文件美伐/洛伐转产混合：只取目标品种的月块
+        product_blocks = [
+            b for b in parsed["blocks"] if b["product_name"] == product_name
+        ]
 
         # 旧任务的勾选状态按 (date, type, batch) 保留
         existing = await self.session.execute(
@@ -91,7 +95,7 @@ class SeedCultureScheduleService:
             )
 
         anchor_count = 0
-        for block in parsed["blocks"]:
+        for block in product_blocks:
             for anchor in block["anchors"]:
                 anchor_count += 1
                 inoculation_day = anchor["date"]
