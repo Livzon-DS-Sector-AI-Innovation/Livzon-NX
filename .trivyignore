@@ -34,3 +34,12 @@ CVE-2026-124851
 # 无效，与业务代码无关。2026-11-30 门禁拦下）。
 # 跟踪：在属主维护的镜像升级 PR 中执行 apt 升级后移除本条。
 CVE-2026-85091
+
+# cups: Shared PostScript queue lets anonymous Print-Job requests reach lp
+# 与 newline injection in printer status messages（libcups2 2.4.2-3+deb12u9，
+# 修复版 2.4.2-3+deb12u10。与 gpgme 先例同因：apt 层缓存命中旧包且逐次
+# 漂移——同一 merge 提交 PR 轮通过、主线轮即拦，re-run 无效，与业务代码
+# 无关。2026-11-30 主线 CI 拦下）。
+# 跟踪：在属主维护的镜像升级 PR 中执行 apt 升级后移除本条。
+CVE-2026-34980
+CVE-2026-55453
