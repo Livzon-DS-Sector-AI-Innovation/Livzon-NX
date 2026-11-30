@@ -9,7 +9,7 @@ import {
 import type { ColumnsType } from 'antd/es/table'
 import {
   PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined,
-  ExperimentOutlined,
+  DownloadOutlined, ExperimentOutlined,
 } from '@ant-design/icons'
 import {
   getSeedCultures, createSeedCulture,
@@ -248,6 +248,27 @@ function PersonMonthlyStats({ productName }: { productName: string }) {
             value={dayjs(month)}
             onChange={(d) => { if (d) setMonth(d.format('YYYY-MM')) }}
           />
+          <Button
+            icon={<DownloadOutlined />}
+            disabled={!rows.length}
+            onClick={async () => {
+              // xlsx 体积大，点击时动态加载，避免顶层引入影响页面加载
+              const XLSX = await import('xlsx')
+              const headers = ['人员', '参与批次', ...roleLabels.map((r) => r.label)]
+              const data = rows.map((r) => [
+                r.name || '未知成员',
+                r.total_batches ?? 0,
+                ...roleLabels.map((role) => r.role_counts?.[role.label] || 0),
+              ])
+              const sheet = XLSX.utils.aoa_to_sheet([headers, ...data])
+              const wb = XLSX.utils.book_new()
+              XLSX.utils.book_append_sheet(wb, sheet, '人员统计')
+              XLSX.writeFile(wb, `101一车间_${productName}_人员参与批次月度统计_${month}.xlsx`)
+              message.success('导出成功')
+            }}
+          >
+            导出Excel
+          </Button>
         </Space>
       }
     >
@@ -392,7 +413,9 @@ function SeedCultureLedger({ productName, label }: { productName: string; label:
       },
     })),
     {
-      title: '操作', key: 'action', width: 160, fixed: 'right',
+      // 宽度须容纳三个按钮的实际宽度(~192px)：内容溢出会撑大表体滚动行程，
+      // 与表头不一致，横向滚到最右时末列错位 44px
+      title: '操作', key: 'action', width: 210, fixed: 'right',
       render: (_, r) => (
         <Space size="small">
           <Button type="link" size="small" onClick={() => { setDetailRecord(r); setDetailVisible(true) }}>详情</Button>
@@ -510,7 +533,8 @@ function SeedCultureLedger({ productName, label }: { productName: string; label:
           <Table
             columns={columns} dataSource={paginated} rowKey="id" loading={loading}
             // 固定表高内部滚动：表头始终可见，横向滚动条贴在可见行下缘
-            scroll={{ x: 3800, y: 'calc(100vh - 205px)' }}
+            // scroll.x 按列宽自动求和，避免写死值与列定义脱节
+            scroll={{ x: columns.reduce((s, c) => s + (c.width ?? 0), 0), y: 'calc(100vh - 205px)' }}
             pagination={{ current: page, pageSize, total: records.length, showSizeChanger: true,
               showTotal: t => `共 ${t} 条`, onChange: (p, ps) => { setPage(p); setPageSize(ps) } }} />
         </div>
