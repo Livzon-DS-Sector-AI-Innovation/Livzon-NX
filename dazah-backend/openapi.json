@@ -17692,6 +17692,21 @@
         "title": "Body_import_training_ledger_by_dept_api_v1_hr_training_ledgers_import_by_dept_post",
         "type": "object"
       },
+      "Body_import_training_sign_in_roster_api_v1_hr_training_sign_in_import_roster_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "参训名单 Excel（.xlsx）",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_import_training_sign_in_roster_api_v1_hr_training_sign_in_import_roster_post",
+        "type": "object"
+      },
       "Body_import_work_certificates_api_v1_safety_work_certificates_import_post": {
         "properties": {
           "file": {
@@ -81895,6 +81910,101 @@
           }
         },
         "title": "RoleUpdateRequest",
+        "type": "object"
+      },
+      "RosterImportItem": {
+        "description": "规则/AI 识别出的参训人员条目（姓名一律取自单元格原文）",
+        "properties": {
+          "match_status": {
+            "default": "none",
+            "description": "部门来源状态: file(表格部门列)/unique(档案唯一匹配)/ambiguous(档案同名多部门)/none(未匹配)",
+            "title": "Match Status",
+            "type": "string"
+          },
+          "name": {
+            "description": "姓名（Excel 单元格原文）",
+            "title": "Name",
+            "type": "string"
+          },
+          "row": {
+            "description": "所在 Excel 行号（1 起）",
+            "title": "Row",
+            "type": "integer"
+          },
+          "source": {
+            "default": "rule",
+            "description": "识别来源: rule/ai",
+            "title": "Source",
+            "type": "string"
+          },
+          "suggested_department": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "部门建议（表格部门列原文或员工档案唯一匹配）",
+            "title": "Suggested Department"
+          }
+        },
+        "required": [
+          "name",
+          "row"
+        ],
+        "title": "RosterImportItem",
+        "type": "object"
+      },
+      "RosterImportPreviewData": {
+        "properties": {
+          "ai_used": {
+            "default": false,
+            "description": "是否动用了 AI 识别",
+            "title": "Ai Used",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "识别出的人员名单",
+            "items": {
+              "$ref": "#/components/schemas/RosterImportItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "warnings": {
+            "description": "识别过程警告",
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "title": "RosterImportPreviewData",
+        "type": "object"
+      },
+      "RosterImportPreviewResponse": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/RosterImportPreviewData"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "data"
+        ],
+        "title": "RosterImportPreviewResponse",
         "type": "object"
       },
       "RuleDefinition": {
@@ -152437,6 +152547,66 @@
           }
         },
         "summary": "查询培训签到可选员工",
+        "tags": [
+          "人事管理"
+        ]
+      }
+    },
+    "/api/v1/hr/training-sign-in/import-roster": {
+      "post": {
+        "description": "解析参训名单表格：规则定位姓名/部门列，规则全空时 AI 兜底识别列位置。\n\n仅解析返回候选名单（姓名取单元格原文）供前端弹窗确认，不写库；\n部门建议优先取表格部门列原文，其次按员工档案唯一匹配。",
+        "operationId": "import_training_sign_in_roster_api_v1_hr_training_sign_in_import_roster_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_training_sign_in_roster_api_v1_hr_training_sign_in_import_roster_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RosterImportPreviewResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "导入参训名单表格（AI 识别姓名）",
         "tags": [
           "人事管理"
         ]

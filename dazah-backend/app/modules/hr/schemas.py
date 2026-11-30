@@ -1647,6 +1647,39 @@ class ImportConfirmResponse(BaseModel):
     data: ImportConfirmResponseData
 
 
+# ─── Training Sign-in Roster Import Schemas ───
+
+
+class RosterImportItem(BaseModel):
+    """规则/AI 识别出的参训人员条目（姓名一律取自单元格原文）"""
+
+    name: str = Field(..., description="姓名（Excel 单元格原文）")
+    row: int = Field(..., description="所在 Excel 行号（1 起）")
+    source: str = Field("rule", description="识别来源: rule/ai")
+    suggested_department: str | None = Field(
+        None, description="部门建议（表格部门列原文或员工档案唯一匹配）"
+    )
+    match_status: str = Field(
+        "none",
+        description="部门来源状态: file(表格部门列)/unique(档案唯一匹配)/"
+        "ambiguous(档案同名多部门)/none(未匹配)",
+    )
+
+
+class RosterImportPreviewData(BaseModel):
+    items: list[RosterImportItem] = Field(
+        default_factory=list, description="识别出的人员名单"
+    )
+    warnings: list[str] = Field(default_factory=list, description="识别过程警告")
+    ai_used: bool = Field(False, description="是否动用了 AI 识别")
+
+
+class RosterImportPreviewResponse(BaseModel):
+    code: int
+    message: str
+    data: RosterImportPreviewData
+
+
 # ─── AnnualTrainingPlan Schemas ───
 
 

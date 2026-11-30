@@ -6918,6 +6918,7 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
             "/training-sessions/from-ledger",
             "/training-sessions/upsert",
             "/training-sign-in-sheet",
+            "/training-sign-in/import-roster",
         ),
         sign_in,
         permission="operate",
