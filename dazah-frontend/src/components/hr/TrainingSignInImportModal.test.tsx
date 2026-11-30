@@ -104,6 +104,13 @@ vi.mock('antd', async () => {
     createElement(
       'div',
       null,
+      createElement(
+        'div',
+        { 'data-testid': 'table-header' },
+        columns.map((col, colIndex) =>
+          createElement('span', { key: `h-${colIndex}` }, col.title),
+        ),
+      ),
       dataSource.map((row) =>
         createElement(
           'div',
@@ -258,14 +265,14 @@ describe('TrainingSignInImportModal', () => {
     expect(ui.message.success).toHaveBeenCalled()
   })
 
-  it('确认只回传勾选人员，姓名与部门按输入修正', async () => {
+  it('确认只回传勾选人员，姓名与部门按输入修正，表头全选可整体切换', async () => {
     actions.importTrainingRoster.mockResolvedValue({ ok: true, data: PARSE_RESPONSE })
     await renderModal([])
     await act(async () => {
       $('[data-testid="upload-trigger"]')[0].click()
     })
 
-    // 取消勾选李四，并把王五的部门改掉
+    // 取消勾选李四，并把王五的部门改掉、张三丰姓名修正
     const checkboxes = $('input[aria-label="row-checkbox"]') as HTMLInputElement[]
     await act(async () => {
       checkboxes[1].click()
@@ -273,6 +280,10 @@ describe('TrainingSignInImportModal', () => {
     const deptInputs = $('[data-col="部门"] input') as HTMLInputElement[]
     await act(async () => {
       setInputValue(deptInputs[2], '202车间')
+    })
+    const nameInputs = $('[data-col="姓名"] input') as HTMLInputElement[]
+    await act(async () => {
+      setInputValue(nameInputs[0], '张三丰改')
     })
 
     const confirmButtons = $('[data-testid="btn"]').filter(
@@ -284,10 +295,55 @@ describe('TrainingSignInImportModal', () => {
     })
 
     expect(onConfirm).toHaveBeenCalledWith([
-      { name: '张三丰', department: '201二车间' },
+      { name: '张三丰改', department: '201二车间' },
       { name: '王五', department: '202车间' },
     ])
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('表头全选可整体取消与恢复，全取消时确认按钮禁用', async () => {
+    actions.importTrainingRoster.mockResolvedValue({ ok: true, data: PARSE_RESPONSE })
+    await renderModal([])
+    await act(async () => {
+      $('[data-testid="upload-trigger"]')[0].click()
+    })
+
+    const header = $('input[aria-label="全选参训人员"]') as HTMLInputElement[]
+    expect(header).toHaveLength(1)
+
+    // 整体取消：确认按钮禁用
+    await act(async () => {
+      header[0].click()
+    })
+    const checkboxesAfterOff = $('input[aria-label="row-checkbox"]') as HTMLInputElement[]
+    expect(checkboxesAfterOff.every((c) => !c.checked)).toBe(true)
+    const confirmBtn = $('[data-testid="btn"]').find((b) => b.textContent?.includes('确认导入'))
+    expect((confirmBtn as HTMLButtonElement).disabled).toBe(true)
+
+    // 整体恢复：全部勾选
+    await act(async () => {
+      header[0].click()
+    })
+    const checkboxesAfterOn = $('input[aria-label="row-checkbox"]') as HTMLInputElement[]
+    expect(checkboxesAfterOn.every((c) => c.checked)).toBe(true)
+  })
+
+  it('解析结果为空时提示警告且不出名单', async () => {
+    actions.importTrainingRoster.mockResolvedValue({
+      ok: true,
+      data: {
+        code: 0,
+        message: '未能识别出参训人员，请检查表格或改用手工录入',
+        data: { items: [], warnings: ['工作表「说明」未能识别姓名列'], ai_used: false },
+      },
+    })
+    await renderModal([])
+    await act(async () => {
+      $('[data-testid="upload-trigger"]')[0].click()
+    })
+    expect(ui.message.warning).toHaveBeenCalledWith('未能识别出参训人员，请检查表格或改用手工录入')
+    expect($('[data-testid="roster-row"]')).toHaveLength(0)
+    expect(container.textContent).toContain('未能识别姓名列')
   })
 
   it('解析失败提示错误且不渲染名单', async () => {
