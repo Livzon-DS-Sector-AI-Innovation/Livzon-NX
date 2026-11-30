@@ -3945,6 +3945,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/equipment/repair/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 导出检修记录 Excel（当前筛选的全部记录） */
+        get: operations["export_repair_records_api_v1_equipment_repair_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/equipment/repair/filter-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 筛选下拉选项（人员/故障/设备） */
+        get: operations["repair_filter_options_api_v1_equipment_repair_filter_options_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/equipment/repair/frequency": {
         parameters: {
             query?: never;
@@ -3991,6 +4025,42 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/equipment/repair/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 检修汇总（跨车间） */
+        get: operations["repair_summary_api_v1_equipment_repair_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/equipment/repair/summary/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 检修汇总默认设置 */
+        get: operations["get_repair_summary_settings_api_v1_equipment_repair_summary_settings_get"];
+        /** 保存检修汇总默认设置 */
+        put: operations["update_repair_summary_settings_api_v1_equipment_repair_summary_settings_put"];
+        post?: never;
+        /** 恢复检修汇总默认设置 */
+        delete: operations["reset_repair_summary_settings_api_v1_equipment_repair_summary_settings_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -14580,6 +14650,41 @@ export interface paths {
         post?: never;
         /** 删除销售计划明细 */
         delete: operations["delete_sales_plan_detail_api_v1_production_sales_plan_details__detail_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/schedule-anomalies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 排产异常记录列表 */
+        get: operations["list_schedule_anomalies_api_v1_production_schedule_anomalies_get"];
+        put?: never;
+        /** 登记排产异常 */
+        post: operations["create_schedule_anomaly_api_v1_production_schedule_anomalies_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/schedule-anomalies/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 导出排产异常记录 Excel */
+        get: operations["export_schedule_anomalies_api_v1_production_schedule_anomalies_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -64227,6 +64332,35 @@ export interface components {
              */
             table_id: string;
         };
+        /**
+         * RepairSummarySettingsUpdate
+         * @description 保存检修汇总全厂默认设置
+         */
+        RepairSummarySettingsUpdate: {
+            /**
+             * Range Key
+             * @default 30d
+             * @enum {string}
+             */
+            range_key: "30d" | "90d" | "year" | "last-year" | "all";
+            /**
+             * Sort Field
+             * @default workshop
+             * @enum {string}
+             */
+            sort_field: "workshop" | "repair_count" | "equipment_count" | "abnormal_count" | "person_count" | "last_repaired_at";
+            /**
+             * Sort Order
+             * @default ascend
+             * @enum {string}
+             */
+            sort_order: "ascend" | "descend";
+            /**
+             * Workshops
+             * @description 默认车间筛选；null/空 = 全部
+             */
+            workshops?: string[] | null;
+        };
         /** ReportBasis */
         ReportBasis: {
             /** Nodes */
@@ -66871,6 +67005,48 @@ export interface components {
             unit?: string | null;
         };
         /**
+         * ScheduleAnomalyBody
+         * @description 排产异常记录写入体（空值/空白由服务层统一校验并转业务 400）。
+         */
+        ScheduleAnomalyBody: {
+            /**
+             * Anomaly Type
+             * @description 异常类型
+             */
+            anomaly_type: string;
+            /**
+             * Batch No
+             * @description 批号
+             */
+            batch_no: string;
+            /**
+             * Event Date
+             * Format: date
+             * @description 异常发生日期
+             */
+            event_date: string;
+            /**
+             * Product Code
+             * @default FA
+             */
+            product_code: string;
+            /**
+             * Reason
+             * @description 原因（必填）
+             */
+            reason: string;
+            /**
+             * Remark
+             * @description 备注（选填）
+             */
+            remark?: string | null;
+            /**
+             * Tank No
+             * @description 罐号（选填）
+             */
+            tank_no?: string | null;
+        };
+        /**
          * ScheduleConstraintBody
          * @description 排产约束配置写入体（全字段可空，空值表示该项检查跳过）。
          */
@@ -67055,10 +67231,20 @@ export interface components {
              */
             ammonium_sulfate_batch?: string | null;
             /**
+             * Antifoam Batch
+             * @description 消泡剂/批号
+             */
+            antifoam_batch?: string | null;
+            /**
              * Batch No
              * @description 摇瓶批号
              */
             batch_no: string;
+            /**
+             * Bottle Washing
+             * @description 洗瓶子
+             */
+            bottle_washing?: components["schemas"]["PersonRef"][] | null;
             /**
              * Calcium Carbonate Batch
              * @description 碳酸钙/批号
@@ -67075,10 +67261,20 @@ export interface components {
              */
             corn_syrup_batch?: string | null;
             /**
+             * Cottonseed Meal Batch
+             * @description 棉籽饼粉/批号
+             */
+            cottonseed_meal_batch?: string | null;
+            /**
              * Cylinder No
              * @description 钢瓶编号
              */
             cylinder_no?: string | null;
+            /**
+             * Dimethylbutyric Acid Batch
+             * @description 二甲基丁酸/批号
+             */
+            dimethylbutyric_acid_batch?: string | null;
             /**
              * Glucose Batch
              * @description 葡萄糖/批号
@@ -67089,6 +67285,11 @@ export interface components {
              * @description 接种人员/复核人
              */
             inoculation_operator?: components["schemas"]["PersonRef"][] | null;
+            /**
+             * Maltodextrin Batch
+             * @description 麦芽糊精/批号
+             */
+            maltodextrin_batch?: string | null;
             /**
              * Merge Amino Nitrogen
              * @description 并瓶氨基氮
@@ -67181,6 +67382,11 @@ export interface components {
              */
             shaker_no?: string | null;
             /**
+             * Shaker Operator
+             * @description 上摇床人员/复核人
+             */
+            shaker_operator?: components["schemas"]["PersonRef"][] | null;
+            /**
              * Shaker Setup Operator
              * @description 上摇床摆东西人员
              */
@@ -67235,6 +67441,11 @@ export interface components {
              * @description 车间接种人员
              */
             workshop_inoculation_operator?: components["schemas"]["PersonRef"][] | null;
+            /**
+             * Yeast Extract Batch
+             * @description 酵母浸粉/批号
+             */
+            yeast_extract_batch?: string | null;
         };
         /** SeedCultureUpdate */
         SeedCultureUpdate: {
@@ -67249,10 +67460,20 @@ export interface components {
              */
             ammonium_sulfate_batch?: string | null;
             /**
+             * Antifoam Batch
+             * @description 消泡剂/批号
+             */
+            antifoam_batch?: string | null;
+            /**
              * Batch No
              * @description 摇瓶批号
              */
             batch_no?: string | null;
+            /**
+             * Bottle Washing
+             * @description 洗瓶子
+             */
+            bottle_washing?: components["schemas"]["PersonRef"][] | null;
             /**
              * Calcium Carbonate Batch
              * @description 碳酸钙/批号
@@ -67269,10 +67490,20 @@ export interface components {
              */
             corn_syrup_batch?: string | null;
             /**
+             * Cottonseed Meal Batch
+             * @description 棉籽饼粉/批号
+             */
+            cottonseed_meal_batch?: string | null;
+            /**
              * Cylinder No
              * @description 钢瓶编号
              */
             cylinder_no?: string | null;
+            /**
+             * Dimethylbutyric Acid Batch
+             * @description 二甲基丁酸/批号
+             */
+            dimethylbutyric_acid_batch?: string | null;
             /**
              * Glucose Batch
              * @description 葡萄糖/批号
@@ -67283,6 +67514,11 @@ export interface components {
              * @description 接种人员/复核人
              */
             inoculation_operator?: components["schemas"]["PersonRef"][] | null;
+            /**
+             * Maltodextrin Batch
+             * @description 麦芽糊精/批号
+             */
+            maltodextrin_batch?: string | null;
             /**
              * Merge Amino Nitrogen
              * @description 并瓶氨基氮
@@ -67374,6 +67610,11 @@ export interface components {
              */
             shaker_no?: string | null;
             /**
+             * Shaker Operator
+             * @description 上摇床人员/复核人
+             */
+            shaker_operator?: components["schemas"]["PersonRef"][] | null;
+            /**
              * Shaker Setup Operator
              * @description 上摇床摆东西人员
              */
@@ -67428,6 +67669,11 @@ export interface components {
              * @description 车间接种人员
              */
             workshop_inoculation_operator?: components["schemas"]["PersonRef"][] | null;
+            /**
+             * Yeast Extract Batch
+             * @description 酵母浸粉/批号
+             */
+            yeast_extract_batch?: string | null;
         };
         /**
          * SendNoticeRequest
@@ -85772,6 +86018,90 @@ export interface operations {
             };
         };
     };
+    export_repair_records_api_v1_equipment_repair_export_get: {
+        parameters: {
+            query?: {
+                /** @description 车间代码；缺省跨车间查询 */
+                workshop?: string | null;
+                /** @description 逗号分隔的车间代码 */
+                workshops?: string | null;
+                /** @description 维修日期起 */
+                date_from?: string | null;
+                /** @description 维修日期止 */
+                date_to?: string | null;
+                /** @description 设备/故障/人员搜索 */
+                keyword?: string | null;
+                /** @description 设备名称原文 */
+                equipment?: string | null;
+                /** @description 维修人员姓名 */
+                person?: string | null;
+                /** @description 故障描述（模糊匹配） */
+                fault?: string | null;
+                /** @description 维修后状态原文 */
+                result_status?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    repair_filter_options_api_v1_equipment_repair_filter_options_get: {
+        parameters: {
+            query?: {
+                /** @description 车间代码；缺省跨车间查询 */
+                workshop?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     repair_frequency_api_v1_equipment_repair_frequency_get: {
         parameters: {
             query?: {
@@ -85814,6 +86144,8 @@ export interface operations {
             query?: {
                 /** @description 车间代码；缺省跨车间查询 */
                 workshop?: string | null;
+                /** @description 逗号分隔的车间代码 */
+                workshops?: string | null;
                 /** @description 维修日期起 */
                 date_from?: string | null;
                 /** @description 维修日期止 */
@@ -85822,6 +86154,10 @@ export interface operations {
                 keyword?: string | null;
                 /** @description 设备名称原文（频次榜点入） */
                 equipment?: string | null;
+                /** @description 维修人员姓名（结构化或原文） */
+                person?: string | null;
+                /** @description 故障描述（模糊匹配） */
+                fault?: string | null;
                 /** @description 维修后状态原文 */
                 result_status?: string | null;
                 page?: number;
@@ -85861,6 +86197,153 @@ export interface operations {
                 /** @description 车间代码；缺省跨车间查询 */
                 workshop?: string | null;
             };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    repair_summary_api_v1_equipment_repair_summary_get: {
+        parameters: {
+            query?: {
+                /** @description 维修日期起 */
+                date_from?: string | null;
+                /** @description 维修日期止 */
+                date_to?: string | null;
+                /** @description 逗号分隔的车间代码；缺省全部车间 */
+                workshops?: string | null;
+                /** @description 设备/故障/人员搜索 */
+                keyword?: string | null;
+                /** @description 设备名称原文 */
+                equipment?: string | null;
+                /** @description 维修人员姓名 */
+                person?: string | null;
+                /** @description 故障描述（模糊匹配） */
+                fault?: string | null;
+                /** @description 维修后状态原文 */
+                result_status?: string | null;
+                /** @description 榜单条数 */
+                top_limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_repair_summary_settings_api_v1_equipment_repair_summary_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_repair_summary_settings_api_v1_equipment_repair_summary_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RepairSummarySettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_repair_summary_settings_api_v1_equipment_repair_summary_settings_delete: {
+        parameters: {
+            query?: never;
             header?: never;
             path?: never;
             cookie?: {
@@ -112468,6 +112951,127 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_schedule_anomalies_api_v1_production_schedule_anomalies_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+                /** @description 产品代码 */
+                product?: string;
+                /** @description 按批号筛选 */
+                batch_no?: string | null;
+                /** @description 按异常类型筛选 */
+                anomaly_type?: string | null;
+                /** @description 发生日期起（含） */
+                date_from?: string | null;
+                /** @description 发生日期止（含） */
+                date_to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_schedule_anomaly_api_v1_production_schedule_anomalies_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleAnomalyBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_schedule_anomalies_api_v1_production_schedule_anomalies_export_get: {
+        parameters: {
+            query?: {
+                /** @description 产品代码 */
+                product?: string;
+                /** @description 按批号筛选 */
+                batch_no?: string | null;
+                /** @description 按异常类型筛选 */
+                anomaly_type?: string | null;
+                /** @description 发生日期起（含） */
+                date_from?: string | null;
+                /** @description 发生日期止（含） */
+                date_to?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

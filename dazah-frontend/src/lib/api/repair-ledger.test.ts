@@ -1,10 +1,17 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+/* @vitest-environment happy-dom */
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  exportRepairRecords,
   fetchRepairConfig,
   fetchRepairFrequency,
   fetchRepairRecords,
   fetchRepairResults,
+  fetchRepairSummary,
+  fetchRepairSummarySettings,
   fetchRepairSyncStatus,
+  resetRepairSummarySettings,
+  saveRepairSummarySettings,
   testRepairConfig,
   triggerRepairSync,
   updateRepairConfig,
@@ -33,6 +40,15 @@ const calledMethods = (fetchMock: ReturnType<typeof mockFetch>) =>
 
 const queryParams = (fetchMock: ReturnType<typeof mockFetch>, index = 0) =>
   new URL(fetchMock.mock.calls[index][0], 'http://test').searchParams
+
+const downloads: string[] = []
+beforeEach(() => {
+  downloads.length = 0
+  vi.stubGlobal('URL', Object.assign(URL, {
+    createObjectURL: () => 'blob:mock',
+    revokeObjectURL: () => undefined,
+  }))
+})
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -148,6 +164,70 @@ describe('repair-ledger api', () => {
     await expect(triggerRepairSync('201-1')).rejects.toThrow('飞书多维表格访问失败')
   })
 
+  it('exports the filtered records and triggers a browser download', async () => {
+    const blob = new Blob(['xlsx-bytes'], {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    })
+    const fetchMock = vi.fn<(url: string) => Promise<Response>>(async () =>
+      new Response(blob, {
+        headers: {
+          'Content-Type':
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          'Content-Disposition':
+            "attachment; filename*=UTF-8''%E8%AE%BE%E5%A4%87%E6%A3%80%E4%BF%AE_102-1_20261124.xlsx",
+        },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    const clickSpy = vi.fn()
+    const onClick = (event: MouseEvent) => {
+      const anchor = event.target as HTMLAnchorElement | null
+      if (anchor?.tagName === 'A' && anchor.download) {
+        downloads.push(anchor.download)
+        clickSpy()
+        event.preventDefault()
+      }
+    }
+    document.addEventListener('click', onClick)
+
+    await exportRepairRecords({
+      workshop: '102-1',
+      date_from: '2026-10-25',
+      person: '贺利',
+      fault: '机封',
+    })
+
+    const url = String(fetchMock.mock.calls[0]?.[0])
+    expect(url.startsWith(`${BASE}/export?`)).toBe(true)
+    const params = new URL(url, 'http://test').searchParams
+    expect(Object.fromEntries(params)).toEqual({
+      workshop: '102-1',
+      date_from: '2026-10-25',
+      person: '贺利',
+      fault: '机封',
+    })
+    expect(downloads).toEqual(['设备检修_102-1_20261124.xlsx'])
+  })
+
+  it('surfaces the business error message when the export is rejected', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            code: 400,
+            message: '符合条件的记录共 12000 条，超过导出上限 10000 条，请缩小时间范围或筛选条件后重试',
+          }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    )
+
+    await expect(exportRepairRecords({ workshop: '102-1' })).rejects.toThrow(
+      '超过导出上限',
+    )
+  })
+
   it('saves the config with PUT and a JSON body', async () => {
     const detail = {
       workshop_code: '201-1',
@@ -182,5 +262,90 @@ describe('repair-ledger api', () => {
     expect(init?.method).toBe('PUT')
     expect((init?.headers as Record<string, string>)['Content-Type']).toBe('application/json')
     expect(JSON.parse(init?.body as string)).toEqual(payload)
+  })
+
+  it('fetches the cross-workshop summary with filters and workshop list', async () => {
+    const payload = {
+      kpi: { total_count: 3 },
+      workshops: [],
+      top_equipment: [],
+      top_faults: [],
+      top_persons: [],
+      trend: [],
+      trend_granularity: 'week',
+    }
+    const fetchMock = mockFetch({ code: 200, data: payload })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await fetchRepairSummary({
+      workshops: ['102-1', '101-2'],
+      date_from: '2026-10-27',
+      date_to: '2026-11-25',
+      keyword: '机封',
+      equipment: '离心泵A',
+      person: '张三',
+      fault: '漏水',
+      result: '正常',
+      top_limit: 10,
+    })
+    expect(calledUrls(fetchMock)[0].startsWith(`${BASE}/summary?`)).toBe(true)
+    expect(Object.fromEntries(queryParams(fetchMock))).toEqual({
+      workshops: '102-1,101-2',
+      date_from: '2026-10-27',
+      date_to: '2026-11-25',
+      keyword: '机封',
+      equipment: '离心泵A',
+      person: '张三',
+      fault: '漏水',
+      result_status: '正常',
+      top_limit: '10',
+    })
+    expect(result).toEqual(payload)
+  })
+
+  it('omits empty summary filters', async () => {
+    const fetchMock = mockFetch({ code: 200, data: { kpi: { total_count: 0 } } })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await fetchRepairSummary()
+    expect(calledUrls(fetchMock)).toEqual([`${BASE}/summary?`])
+  })
+
+  it('loads, saves and resets the summary settings', async () => {
+    const settings = {
+      sort_field: 'workshop',
+      sort_order: 'ascend',
+      range_key: '30d',
+      workshops: null,
+      updated_by_name: '管理员',
+      updated_at: '2026-11-25T08:00:00Z',
+      can_edit: true,
+    }
+    const fetchMock = mockFetch({ code: 200, data: settings })
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(await fetchRepairSummarySettings()).toEqual(settings)
+    expect(calledUrls(fetchMock)).toEqual([`${BASE}/summary/settings`])
+
+    await saveRepairSummarySettings({
+      sort_field: 'repair_count',
+      sort_order: 'descend',
+      range_key: '90d',
+      workshops: ['102-1'],
+    })
+    const [saveUrl, saveInit] = fetchMock.mock.calls.at(-1)!
+    expect(saveUrl).toBe(`${BASE}/summary/settings`)
+    expect(saveInit?.method).toBe('PUT')
+    expect(JSON.parse(saveInit?.body as string)).toEqual({
+      sort_field: 'repair_count',
+      sort_order: 'descend',
+      range_key: '90d',
+      workshops: ['102-1'],
+    })
+
+    await resetRepairSummarySettings()
+    const [resetUrl, resetInit] = fetchMock.mock.calls.at(-1)!
+    expect(resetUrl).toBe(`${BASE}/summary/settings`)
+    expect(resetInit?.method).toBe('DELETE')
   })
 })
