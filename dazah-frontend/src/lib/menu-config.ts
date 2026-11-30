@@ -196,8 +196,6 @@ export const moduleMenus: ModuleMenu[] = [
     children: [
       { key: "ledger-overview", label: "能源仪表盘", path: "/energy", feishuPageKey: "" },
       { key: "reports", label: "能源报表", path: "/energy/reports", activePaths: ["/energy/entry"], feishuPageKey: "" },
-      { key: "analysis", label: "用量分析", path: "/energy/analysis", feishuPageKey: "" },
-      { key: "data-quality", label: "数据质量", path: "/energy/data-quality", feishuPageKey: "" },
       { key: "settings", label: "配置管理", path: "/energy/settings", placement: "bottom", feishuPageKey: "" },
     ],
   },
@@ -1245,6 +1243,7 @@ export function getPageKeyByPath(pathname: string): string | undefined {
   const normalized = pathname.replace(/\/$/, "") || "/"
   if ([
     '/production/process', '/production/records', '/production/balance',
+    '/energy/analysis', '/energy/data-quality',
     '/energy/sources', '/energy/data', '/energy/sync-runs', '/energy/feishu-config',
   ].some(
     (path) => normalized === path || normalized.startsWith(`${path}/`),

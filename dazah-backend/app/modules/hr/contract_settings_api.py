@@ -210,6 +210,7 @@ async def list_hr_members(
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     from app.modules.hr.api import _resolve_visible_scope
+    from app.platform.identity.data_scope import current_page_key
 
     alias_set = await _resolve_visible_scope(db, current_user)
     dept_scope = None
@@ -225,11 +226,13 @@ async def list_hr_members(
         else select(HrFeishuMember).where(HrFeishuMember.is_deleted.is_(False))
     )
     cached_members = cached_result.scalars().all()
+    cached_data = [
+        {"name": m.name, "open_id": m.open_id, "department": m.department}
+        for m in cached_members
+    ]
+    if current_page_key.get() == "hr:hr-settings:hr-settings-reminder":
+        return success_response(data=cached_data)
     if cached_members:
-        cached_data = [
-            {"name": m.name, "open_id": m.open_id, "department": m.department}
-            for m in cached_members
-        ]
         # 2. 如果缓存未过期或不是强制刷新，直接返回
         synced_times = [m.synced_at for m in cached_members if m.synced_at]
         if synced_times:
@@ -738,6 +741,7 @@ async def list_feishu_members(
     ),
 ) -> Any:
     from app.modules.hr.api import _assert_dept_in_scope
+    from app.platform.identity.data_scope import current_page_key
 
     alias_set = await _assert_dept_in_scope(db, current_user, department)
 
@@ -808,27 +812,46 @@ async def list_feishu_members(
     )
     members = result.scalars().all()
 
+    data = [
+        {
+            "id": str(m.id),
+            "open_id": m.open_id,
+            "name": m.name,
+            "department": display_map.get(m.department or "", m.department or ""),
+            "mobile": m.mobile,
+            "email": m.email,
+            "enterprise_email": m.enterprise_email,
+            "employee_no": m.employee_no,
+            "job_title": m.job_title,
+            "gender": m.gender,
+            "avatar_url": m.avatar_url,
+            "status": m.status,
+            "status_changed_at": m.status_changed_at.isoformat()
+            if m.status_changed_at
+            else None,
+        }
+        for m in members
+    ]
+    if current_page_key.get() in {
+        "hr:position-transfer",
+        "hr:hr-settings:hr-settings-approval",
+        "hr:hr-settings:hr-settings-dept-scopes",
+    }:
+        # 人员选择器仅需要人员标识、姓名、部门和岗位。
+        private_fields = (
+            "mobile",
+            "email",
+            "enterprise_email",
+            "employee_no",
+            "gender",
+            "avatar_url",
+            "status_changed_at",
+        )
+        for member in data:
+            member.update(dict.fromkeys(private_fields))
+
     return success_response(
-        data=[
-            {
-                "id": str(m.id),
-                "open_id": m.open_id,
-                "name": m.name,
-                "department": display_map.get(m.department or "", m.department or ""),
-                "mobile": m.mobile,
-                "email": m.email,
-                "enterprise_email": m.enterprise_email,
-                "employee_no": m.employee_no,
-                "job_title": m.job_title,
-                "gender": m.gender,
-                "avatar_url": m.avatar_url,
-                "status": m.status,
-                "status_changed_at": m.status_changed_at.isoformat()
-                if m.status_changed_at
-                else None,
-            }
-            for m in members
-        ],
+        data=data,
         meta={"page": page, "page_size": page_size, "total": total},
     )
 

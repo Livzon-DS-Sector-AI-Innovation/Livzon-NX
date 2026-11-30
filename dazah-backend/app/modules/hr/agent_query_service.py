@@ -5,7 +5,7 @@ from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import func, or_, select
+from sqlalchemy import Select, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.hr.contract_repository import ContractRepository
@@ -22,6 +22,11 @@ class ContactSummary(BaseModel):
     employee_no: str | None = None
     job_title: str | None = None
     status: str | None = None
+
+
+class ContactDepartmentSummary(BaseModel):
+    department: str
+    contact_count: int
 
 
 class HrAgentQueryService:
@@ -49,16 +54,14 @@ class HrAgentQueryService:
         )
         return list(rows.all()), total or 0
 
-    async def list_contacts(
-        self,
+    @staticmethod
+    def _contact_query(
         *,
         keyword: str | None,
         department: str | None,
         status: str | None,
-        page: int,
-        page_size: int,
         dept_alias_set: set[str] | None,
-    ) -> tuple[list[ContactSummary], int]:
+    ) -> Select[tuple[HrFeishuMember]]:
         query = select(HrFeishuMember).where(
             HrFeishuMember.is_deleted.is_(False),
             HrFeishuMember.employee_no.isnot(None),
@@ -77,6 +80,22 @@ class HrAgentQueryService:
                     HrFeishuMember.department.ilike(f"%{keyword}%"),
                 )
             )
+        return query
+
+    async def list_contacts(
+        self,
+        *,
+        keyword: str | None,
+        department: str | None,
+        status: str | None,
+        page: int,
+        page_size: int,
+        dept_alias_set: set[str] | None,
+    ) -> tuple[list[ContactSummary], int]:
+        query = self._contact_query(
+            keyword=keyword, department=department, status=status,
+            dept_alias_set=dept_alias_set,
+        )
         total = await self.db.scalar(select(func.count()).select_from(query.subquery()))
         rows = await self.db.scalars(
             query.order_by(HrFeishuMember.department.asc(), HrFeishuMember.name.asc())
@@ -84,6 +103,36 @@ class HrAgentQueryService:
             .limit(page_size)
         )
         return [ContactSummary.model_validate(row) for row in rows.all()], total or 0
+
+    async def list_contact_departments(
+        self,
+        *,
+        keyword: str | None,
+        department: str | None,
+        status: str | None,
+        page: int,
+        page_size: int,
+        dept_alias_set: set[str] | None,
+    ) -> tuple[list[ContactDepartmentSummary], int]:
+        name = HrFeishuMember.department
+        query = (
+            self._contact_query(
+                keyword=keyword, department=department, status=status,
+                dept_alias_set=dept_alias_set,
+            )
+            .with_only_columns(name, func.count())
+            .where(func.btrim(name) != "")
+            .group_by(name)
+        )
+        total = await self.db.scalar(select(func.count()).select_from(query.subquery()))
+        rows = await self.db.execute(
+            query.order_by(name.asc()).offset((page - 1) * page_size).limit(page_size)
+        )
+        return [
+            ContactDepartmentSummary(department=department_name, contact_count=count)
+            for department_name, count in rows.tuples()
+            if department_name is not None
+        ], total or 0
 
     async def list_contracts(
         self,

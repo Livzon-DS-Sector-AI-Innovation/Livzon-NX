@@ -5,16 +5,24 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import HTTPException
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.agent.tools import ToolContext, agent_tool
+from app.modules.agent.tools import BusinessPreviewChanged, ToolContext, agent_tool
 from app.modules.hr.agent_query_service import HrAgentQueryService
 from app.modules.hr.contract_schemas import ContractManagementResponse
 from app.modules.hr.new_employee_training_service import NewEmployeeTrainingService
-from app.modules.hr.plan_tracking_service import PlanTrackingService
+from app.modules.hr.plan_tracking_service import (
+    MAX_TRACKING_ADDITIONS,
+    PlanTrackingService,
+    TrainingTrackingBackfill,
+    TrainingTrackingBasisChanged,
+    TrainingTrackingPeriod,
+)
 from app.modules.hr.position_training_service import PositionTrainingListService
 from app.modules.hr.recruitment_service import OnboardingService, RecruitmentService
 from app.modules.hr.schemas import (
+    AnnualTrainingPlanCreate,
     AnnualTrainingPlanResponse,
     DepartmentResponse,
     EmployeeResponse,
@@ -34,6 +42,7 @@ from app.modules.hr.service import (
     TrainingLedgerService,
 )
 from app.modules.hr.trainer_service import TrainerService
+from app.modules.hr.training_dept_resolver import resolve_training_department
 from app.platform.identity.data_scope import resolve_user_department_scope
 
 
@@ -57,6 +66,53 @@ class TrainingListInput(PageInput):
 class PlanListInput(PageInput):
     year: int | None = Field(default=None, ge=2000, le=2100)
     department: str | None = None
+
+
+class AnnualPlanIdInput(BaseModel):
+    plan_id: UUID
+
+
+class DepartmentTrainingPlanInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    year: int = Field(ge=2000, le=2100)
+    department: str = Field(min_length=1, max_length=64)
+    version: str | None = Field(default=None, max_length=16)
+    remarks: str | None = Field(default=None, max_length=500)
+
+
+@agent_tool(
+    name="hr.get_training_plan",
+    summary="查看年度培训计划详情",
+    input_model=AnnualPlanIdInput,
+    method="GET", path="/hr/annual-training-plans/{plan_id}",
+    page_keys=("hr:training:annual-plan",),
+)
+async def get_training_plan(
+    context: ToolContext, data: AnnualPlanIdInput,
+) -> dict[str, Any]:
+    plan = await AnnualTrainingPlanService(context.db).get_plan(data.plan_id)
+    await _department_scope(context, plan.department)
+    return AnnualTrainingPlanResponse.model_validate(plan).model_dump(mode="json")
+
+
+@agent_tool(
+    name="hr.create_department_training_plan",
+    summary="创建部门年度培训计划",
+    input_model=DepartmentTrainingPlanInput,
+    write=True, runtime_write="transaction", workflow_allowed=False,
+    method="POST", path="/hr/annual-training-plans",
+    page_keys=("hr:training:annual-plan",),
+)
+async def create_department_training_plan(
+    context: ToolContext, data: DepartmentTrainingPlanInput,
+) -> dict[str, str]:
+    await _department_scope(context, data.department)
+    plan = await AnnualTrainingPlanService(context.db).create_plan(
+        AnnualTrainingPlanCreate(**data.model_dump(), plan_level="部门级")
+    )
+    await _department_scope(context, plan.department)
+    return {"id": str(plan.id)}
 
 
 class KeywordInput(PageInput):
@@ -153,6 +209,7 @@ async def _department_scope(
     path="/hr/employees",
     page_keys=("hr:employee-management:profile",),
     sensitivity="restricted",
+    output_hint="数据源为人事员工档案。飞书联系人由 hr.list_contacts 单独查询。",
 )
 async def list_employees(
     context: ToolContext, data: EmployeeListInput
@@ -232,6 +289,10 @@ async def list_training_plans(
     path="/hr/departments",
     page_keys=("hr:departments",),
     risk_level="low",
+    output_hint=(
+        "仅查人事系统的部门目录。统计飞书联系人中出现的部门使用 "
+        "hr.list_contact_departments。"
+    ),
 )
 async def list_departments(context: ToolContext, data: KeywordInput) -> dict[str, Any]:
     scope = await _department_scope(context)
@@ -248,11 +309,38 @@ async def list_departments(context: ToolContext, data: KeywordInput) -> dict[str
     page_keys=("hr:employee-management:feishu-contacts",),
     risk_level="low",
     sensitivity="restricted",
-    output_hint="只查询人事本地联系人缓存，返回姓名、原始部门、工号、岗位和状态；不读取配置或同步通讯录。",
+    output_hint=(
+        "查询本地飞书联系人缓存，返回姓名、原始部门、工号、岗位和状态。"
+        "统计部门数量或列出部门使用 hr.list_contact_departments。"
+    ),
 )
 async def list_contacts(context: ToolContext, data: ContactInput) -> dict[str, Any]:
     scope = await _department_scope(context, data.department)
     rows, total = await HrAgentQueryService(context.db).list_contacts(
+        **data.model_dump(), dept_alias_set=scope
+    )
+    return _page_result(rows, total, data)
+
+
+@agent_tool(
+    name="hr.list_contact_departments",
+    summary="统计飞书联系人中的部门总数并列出各部门联系人数量",
+    input_model=ContactInput,
+    page_keys=("hr:employee-management:feishu-contacts",),
+    risk_level="low",
+    sensitivity="restricted",
+    output_hint=(
+        "与 hr.list_contacts 使用相同的飞书联系人数据源和数据权限。"
+        "在完整可见范围内按非空原始部门名称去重，meta.total 是部门总数。"
+        "data 是本页部门及联系人数；同一人可归属多个部门。"
+        "追问飞书联系人一共有多少个部门时使用此工具。"
+    ),
+)
+async def list_contact_departments(
+    context: ToolContext, data: ContactInput
+) -> dict[str, Any]:
+    scope = await _department_scope(context, data.department)
+    rows, total = await HrAgentQueryService(context.db).list_contact_departments(
         **data.model_dump(), dept_alias_set=scope
     )
     return _page_result(rows, total, data)
@@ -469,3 +557,88 @@ async def list_training_plan_tracking(
         **data.model_dump(), dept_alias_set=scope
     )
     return _page_result(rows, total, data, PlanTrackingRecordResponse)
+
+
+@agent_tool(
+    name="hr.review_monthly_training",
+    summary="核对指定部门月度培训执行及缺失跟踪记录",
+    input_model=TrainingTrackingPeriod,
+    method="GET", path="/hr/plan-tracking",
+    page_keys=("hr:training:plan-tracking",),
+    sensitivity="sensitive",
+    output_hint="按部门、年、月核对计划明细、场次和跟踪记录。只读，不隐式补录。",
+)
+async def review_monthly_training(
+    context: ToolContext, data: TrainingTrackingPeriod,
+) -> dict[str, Any]:
+    await _department_scope(context, data.department)
+    canonical = await resolve_training_department(context.db, data.department)
+    department = canonical or data.department
+    await _department_scope(context, department)
+    period = data.model_copy(update={"department": department})
+    review = await PlanTrackingService(context.db).review_department_period(period)
+    missing = [item for item in review.findings if item.status == "缺跟踪记录"]
+    summary = review.summary()
+    arguments = None
+    display = {
+        "部门": department, "年度": period.year, "月份": period.month,
+        "需查看": [
+            {
+                "状态": item.status, "培训内容": item.title,
+                "计划明细编号": str(item.plan_item_id),
+            }
+            for item in review.findings if item.status in {"待核实", "未完成"}
+        ][:MAX_TRACKING_ADDITIONS],
+    }
+    if len(missing) > MAX_TRACKING_ADDITIONS:
+        summary += "缺项超过本次补录上限，请在人事页面处理。"
+    elif missing:
+        arguments = TrainingTrackingBackfill(
+            **period.model_dump(), basis=review.basis()
+        ).model_dump()
+        display["待补录"] = [
+            {"培训内容": item.title, "计划明细编号": str(item.plan_item_id)}
+            for item in missing
+        ]
+    elif review.plan_id:
+        summary += "无可补录项目。"
+    return {
+        "summary": summary,
+        "confirmation_arguments": arguments,
+        "display_arguments": display,
+        "plan_id": str(review.plan_id) if review.plan_id else None,
+        "data": [item.model_dump(mode="json") for item in review.findings],
+    }
+
+
+def _tracking_pilot_department(_db: AsyncSession, data: BaseModel) -> str | None:
+    # The backfill service matches this exact department against the annual plan.
+    return data.department if isinstance(data, TrainingTrackingBackfill) else None
+
+
+@agent_tool(
+    name="hr.backfill_monthly_training",
+    summary="补录指定部门月度培训跟踪缺项",
+    input_model=TrainingTrackingBackfill,
+    method="POST", path="/hr/plan-tracking",
+    page_keys=("hr:training:plan-tracking",),
+    write=True, runtime_write="transaction", workflow_allowed=False,
+    runtime_preview="hr.review_monthly_training", sensitivity="sensitive",
+    pilot_department=_tracking_pilot_department,
+    output_hint=(
+        "用户明确要求确认后补录缺失的跟踪行时使用。"
+        "只需部门、年、月，平台会核对计划明细并生成确认项。"
+        "补建的是待跟踪记录，不填写培训完成情况，无需询问实际日期或签到资料。"
+    ),
+)
+async def backfill_monthly_training(
+    context: ToolContext, data: TrainingTrackingBackfill,
+) -> dict[str, list[str]]:
+    if context.confirmation_id is None:
+        raise HTTPException(403, "补录培训跟踪记录需要确认")
+    await _department_scope(context, data.department)
+    try:
+        ids = await PlanTrackingService(context.db).backfill_department_period(data)
+    except TrainingTrackingBasisChanged as exc:
+        raise BusinessPreviewChanged() from exc
+    return {"record_ids": [str(record_id) for record_id in ids]}

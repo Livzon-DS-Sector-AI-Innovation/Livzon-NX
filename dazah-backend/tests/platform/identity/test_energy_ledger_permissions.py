@@ -54,3 +54,32 @@ def test_merged_ledger_keeps_entry_and_query_permissions_separate() -> None:
     assert write is not None
     assert "energy:entry" in write.page_keys
     assert "energy:reports" not in write.page_keys
+
+
+def test_entry_card_management_uses_only_energy_settings_permissions() -> None:
+    for method, path, permission in (
+        ("GET", "/entry-card-settings", "query"),
+        ("PUT", "/entry-card-settings", "operate"),
+        ("POST", "/entry-card-sends", "operate"),
+    ):
+        binding = api_binding_for_route(method, f"/api/v1/energy{path}")
+        assert binding is not None
+        assert binding.page_keys == ("energy:settings",)
+        assert binding.permission == permission
+
+
+def test_removed_energy_pages_and_their_api_bindings() -> None:
+    ledger = load_ledger()["pages"]
+    for key in ("analysis", "data-quality"):
+        page_key = f"energy:{key}"
+        assert get_page_definition(page_key) is None
+        assert ledger[page_key]["status"] == "retired"
+        assert ledger[page_key]["route_path"] == f"/energy/{key}"
+
+    quality = api_binding_for_route("GET", "/api/v1/energy/data-quality")
+    assert quality is not None
+    assert quality.page_keys == ("energy:settings",)
+    assert quality.permission == "query"
+    export = api_binding_for_route("GET", "/api/v1/energy/reporting/export")
+    assert export is not None
+    assert export.page_keys == ("energy:reports",)

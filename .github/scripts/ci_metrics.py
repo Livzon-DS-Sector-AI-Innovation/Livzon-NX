@@ -17,8 +17,6 @@ PYTHON_JOBS = (
     "backend-quality",
     "backend-migrations",
     "backend-coverage",
-    "hermes-quality",
-    "hermes-contract",
 )
 DOCKER_JOBS = (
     "frontend-image-verify",

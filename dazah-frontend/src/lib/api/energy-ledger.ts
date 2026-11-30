@@ -17,6 +17,10 @@ export type Options = Schema['LedgerOptions']
 export type Bot = Schema['BotResponse']
 export type BotWrite = Schema['BotWrite']
 export type Notification = Schema['NotificationResponse']
+export type EntryCardSettings = Schema['EntryCardSettings']
+export type EntryCardSettingsWrite = Schema['EntryCardSettingsWrite']
+export type EntryCardSchedule = Schema['EntryCardSchedule']
+export type EntryCardSend = Schema['EntryCardSend']
 export type ImportPreview = Schema['ImportResponse']
 export type ImportConfirm = Schema['ImportConfirm']
 export type Revision = Schema['RevisionResponse']
@@ -64,8 +68,16 @@ export const CATEGORY_LABELS = {
   circulating_water: '循环水', air: '压缩空气', electricity: '电量',
 } as const
 
+export const DAILY_USAGE_DATASET = '日用量'
+
+export function workbookDatasetName(name: string) {
+  return name === '日总量' ? DAILY_USAGE_DATASET : name
+}
+
 export const QUALITY_LABELS: Record<string, string> = {
   source_field_missing: '本月缺少对应业务字段',
+  source_date_conflict: '引用日期需核对',
+  negative_usage: '用量为负，需核对',
   pending_review: '待确认',
   complete: '完整', partial: '部分数据', pending: '待计算', adjusted: '已调整',
   missing_reading: '待补数', missing_dependency: '待补数', reading_rollback: '读数回退',

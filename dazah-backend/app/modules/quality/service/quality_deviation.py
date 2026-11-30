@@ -657,6 +657,8 @@ async def create_deviation(
     data: CreateDeviationRequest,
     user_id: str,
     current_user: User | None = None,
+    *,
+    commit: bool = True,
 ) -> dict[str, str]:
     scope = await deviation_page_scope(db)
     assert_deviation_department(scope, (data.department or "").strip())
@@ -751,10 +753,14 @@ async def create_deviation(
                 resource_id=deviation.id,
                 extra={"page_key": current_page_key.get()},
             )
-        await db.commit()
+        if commit:
+            await db.commit()
+        elif scope is None:
+            await db.flush()
 
     except Exception:
-        await db.rollback()
+        if commit:
+            await db.rollback()
 
         raise
     result = await db.execute(select(Deviation).where(Deviation.id == deviation.id))
@@ -1215,6 +1221,8 @@ async def get_department_confirmations(
     week_key: str | None = None,
     page: int = 1,
     page_size: int = 20,
+    *,
+    scope: DepartmentScope | None = None,
 ) -> dict[str, Any]:
     """List department weekly confirmations."""
     query = select(DepartmentWeeklyConfirmation).where(
@@ -1222,6 +1230,10 @@ async def get_department_confirmations(
     )
     if week_key:
         query = query.where(DepartmentWeeklyConfirmation.week_key == week_key)
+    if scope is not None and not scope.is_all:
+        query = query.where(
+            DepartmentWeeklyConfirmation.department.in_(scope.department_names)
+        )
 
     # Count total
     count_query = select(func.count()).select_from(query.subquery())

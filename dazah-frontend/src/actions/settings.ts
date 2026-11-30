@@ -24,8 +24,6 @@ export type AgentMemoryTenantPolicy =
 export type AgentMemoryTenantPolicyUpdate =
   components['schemas']['AgentMemoryTenantPolicyUpdate']
 type FeishuDiagnosticResult = components['schemas']['FeishuDiagnosticResult']
-export type FeishuGatewayRestartResult =
-  components['schemas']['FeishuGatewayRestartResult']
 export type ExternalIdentityBindingCreate =
   components['schemas']['ExternalIdentityBindingCreate']
 export interface ExternalIdentityBinding extends ExternalIdentityBindingCreate {
@@ -88,6 +86,8 @@ export interface FeishuGatewayStatus {
   } | null
 }
 export interface AgentRuntimeOverview {
+  queued_runs?: number
+  running_runs?: number
   pending_confirmations: number
   failed_deliveries: number
   latest_error_trace_id?: string | null
@@ -283,21 +283,6 @@ export async function saveLivzonFeishuConfig(data: FeishuConfigUpsert) {
   return unwrapResponseData<FeishuConfig>(response.data)
 }
 
-export async function getLivzonFeishuGatewayStatus() {
-  const response = await fetchApi<unknown>(
-    '/identity/feishu-config/gateway-status',
-  )
-  return unwrapResponseData<FeishuGatewayStatus>(response.data)
-}
-
-export async function restartLivzonFeishuGateway() {
-  const response = await fetchApi<unknown>(
-    '/identity/feishu-config/gateway/restart',
-    { method: 'POST' },
-  )
-  return unwrapResponseData<FeishuGatewayRestartResult>(response.data)
-}
-
 export async function getExternalIdentityBindings(params: {
   page?: number
   pageSize?: number
@@ -429,22 +414,6 @@ export async function testLivzonFeishuConfig(data?: FeishuConfigUpsert) {
     body: JSON.stringify(data || null),
   })
   return unwrapResponseData<FeishuDiagnosticResult>(response.data)
-}
-
-export async function getFeishuAuthorizations(userId: string) {
-  const response = await fetchApi<unknown>(
-    `/identity/feishu-config/authorizations?user_id=${encodeURIComponent(userId)}`,
-  )
-  const data = unwrapResponseData<{ items: FeishuAuthorization[] }>(response.data)
-  return data.items
-}
-
-export async function revokeFeishuAuthorization(grantId: string, userId: string) {
-  const response = await fetchApi<unknown>(
-    `/identity/feishu-config/authorizations/${encodeURIComponent(grantId)}?user_id=${encodeURIComponent(userId)}`,
-    { method: 'DELETE' },
-  )
-  return unwrapResponseData<{ status: string; id: string }>(response.data)
 }
 
 export async function getAgentConfirmations(params: {

@@ -31,15 +31,21 @@ def test_business_llm_changes_require_backend_tests_without_hermes_coupling() ->
     assert not violations and not unmatched
 
 
-def test_agent_boundary_still_requires_hermes_tests() -> None:
+def test_agent_runtime_change_requires_backend_and_runtime_tests() -> None:
     actual = checker.load_policy(Path(__file__).parents[2] / ".ci/test-impact-policy.toml")
-    violations, unmatched = checker.evaluate(
-        actual,
-        {"dazah-backend/app/modules/agent/schemas.py"},
-        {"dazah-backend/tests/modules/agent/test_agent_v2_contracts.py"},
-    )
+    sources = {"dazah-backend/app/modules/agent/runtime_api.py"}
+    violations, unmatched = checker.evaluate(actual, sources, set())
     assert not unmatched
-    assert {r.rule_id for r, _ in violations} == {"agent-hermes-contract"}
+    assert {r.rule_id for r, _ in violations} == {
+        "agent-backend-contract",
+        "agent-runtime",
+        "backend-module",
+    }
+
+    violations, unmatched = checker.evaluate(
+        actual, sources, {"dazah-backend/tests/modules/agent/test_runtime_web.py"}
+    )
+    assert not violations and not unmatched
 
 
 def policy() -> dict:

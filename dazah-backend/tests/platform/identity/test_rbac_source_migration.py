@@ -486,7 +486,7 @@ async def test_middleware_public_auth_path(_strict_app) -> None:
 
 
 @pytest.mark.asyncio
-async def test_middleware_allows_agent_service_token_route_to_validate_at_endpoint(
+async def test_retired_agent_llm_route_no_longer_bypasses_authentication(
     _strict_app,
 ) -> None:
     test_app, _ = _strict_app
@@ -498,7 +498,7 @@ async def test_middleware_allows_agent_service_token_route_to_validate_at_endpoi
         )
         missing = await ac.get("/api/v1/agent/llm/models")
 
-    assert resp.status_code == 200, resp.text
+    assert resp.status_code == 401, resp.text
     assert missing.status_code == 401, missing.text
 
 

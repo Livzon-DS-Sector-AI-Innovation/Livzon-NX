@@ -33,7 +33,12 @@ vi.mock('./TopNav', () => ({ TopNav: ({ modules }: { modules: ModuleMenu[] }) =>
   <nav>{modules.map((module) => <a key={module.key} href={module.path}>{module.label}</a>)}</nav>
 ) }))
 vi.mock('./Sidebar', () => ({ Sidebar: ({ modules }: { modules: ModuleMenu[] }) => (
-  <aside>{modules.map((module) => <span key={module.key}>{module.label}</span>)}</aside>
+  <aside>{modules.map((module) => (
+    <div key={module.key}>
+      <span>{module.label}</span>
+      {module.children.map((item) => <span key={item.key}>{item.label}</span>)}
+    </div>
+  ))}</aside>
 ) }))
 
 function makeUser(overrides: Partial<User> = {}): User {
@@ -68,6 +73,9 @@ describe('application shell permission boundary', () => {
     expect(html).toContain('能源菜单')
     expect(html).toContain('min-[701px]:hidden')
     expect(html).toContain('能源报表')
+    expect(html).toContain('能源仪表盘')
+    expect(html).toContain('配置管理')
+    expect(html).not.toMatch(/用量分析|数据质量/)
   })
 
   it.each(moduleMenus)('allows administrators into $label without individual grants', (module) => {

@@ -147,7 +147,7 @@ class RegistrationKnowledgeService:
         return await self._build_article_response(article)
 
     async def create_article(
-        self, data: KnowledgeArticleCreate
+        self, data: KnowledgeArticleCreate, *, commit: bool = True
     ) -> KnowledgeArticleResponse:
         category = await self.repository.get_category_by_id(data.category_id)
         if category is None:
@@ -167,7 +167,8 @@ class RegistrationKnowledgeService:
             source_url=data.source_url,
         )
         created = await self.repository.create_article(article)
-        await self.session.commit()
+        if commit:
+            await self.session.commit()
         return await self._build_article_response(created)
 
     async def update_article(

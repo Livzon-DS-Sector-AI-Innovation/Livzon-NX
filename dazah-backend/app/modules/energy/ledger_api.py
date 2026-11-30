@@ -1,6 +1,6 @@
 """Native ledger API for entry, reporting, imports and reviews."""
 
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from io import BytesIO
 from uuid import UUID
@@ -13,6 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.exceptions import AppException
 from app.core.response import success_response
+from app.modules.energy.entry_card_schedule import (
+    ENTRY_CARD_KIND,
+    EntryCardRun,
+    queue_manual_entry_card,
+    read_entry_card_settings,
+    save_entry_card_settings,
+)
 from app.modules.energy.ledger_imports import confirm_import, preview_import
 from app.modules.energy.ledger_models import (
     EnergyLedgerRevision,
@@ -29,6 +36,9 @@ from app.modules.energy.ledger_schemas import (
     DirectReadingResponse,
     DirectReadingWrite,
     EnergyMetricOption,
+    EntryCardSend,
+    EntryCardSettings,
+    EntryCardSettingsWrite,
     ImportConfirm,
     ImportResponse,
     LedgerOptions,
@@ -365,6 +375,65 @@ async def put_bot(
     )
 
 
+@router.get("/entry-card-settings", response_model=EnergyApiResponse[EntryCardSettings])
+async def get_entry_cards(
+    service: EnergyLedgerService = Depends(ledger_service),
+) -> JSONResponse:
+    await service.require_manager()
+    return success_response(
+        (await read_entry_card_settings(service.db)).model_dump(mode="json")
+    )
+
+
+@router.put(
+    "/entry-card-settings",
+    response_model=EnergyApiResponse[EntryCardSettings],
+    responses={
+        409: {"description": "ENERGY_ENTRY_CARD_SETTINGS_CHANGED – 计划版本已变更"},
+        422: {"description": "输入不合法或 ENERGY_ENTRY_CARD_RECIPIENT_INVALID"},
+    },
+)
+async def put_entry_cards(
+    payload: EntryCardSettingsWrite,
+    service: EnergyLedgerService = Depends(ledger_service),
+) -> JSONResponse:
+    await service.require_manager()
+    result = await save_entry_card_settings(service, payload, datetime.now(UTC))
+    return success_response(result.model_dump(mode="json"))
+
+
+@router.post(
+    "/entry-card-sends",
+    response_model=EnergyApiResponse[NotificationResponse],
+    responses={
+        409: {"description": "ENERGY_ENTRY_CARD_BOT_DISABLED – 机器人未启用"},
+        422: {
+            "description": (
+                "输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID "
+                "或 ENERGY_ENTRY_CARD_DATE_IN_FUTURE"
+            )
+        },
+    },
+)
+async def send_entry_card(
+    payload: EntryCardSend, service: EnergyLedgerService = Depends(ledger_service)
+) -> JSONResponse:
+    await service.require_manager()
+    run = await queue_manual_entry_card(service, payload, datetime.now(UTC))
+    return success_response(_notification_response(run).model_dump(mode="json"))
+
+
+def _notification_response(run: EnergyNotificationRun) -> NotificationResponse:
+    result = NotificationResponse.model_validate(run, from_attributes=True)
+    if run.definition.get("kind") == ENTRY_CARD_KIND:
+        data = EntryCardRun.model_validate(run.definition)
+        result.is_entry_card = True
+        result.dataset = data.dataset
+        result.reading_date = data.reading_date
+        result.recipient_name = data.recipient_name
+    return result
+
+
 @router.get(
     "/notification-runs", response_model=EnergyApiResponse[list[NotificationResponse]]
 )
@@ -384,9 +453,7 @@ async def notifications(
     ).all()
     return success_response(
         [
-            NotificationResponse.model_validate(item, from_attributes=True).model_dump(
-                mode="json"
-            )
+            _notification_response(item).model_dump(mode="json")
             for item in rows
         ]
     )
@@ -414,9 +481,7 @@ async def retry_notification(
     run.status, run.attempts, run.next_attempt_at = "pending", 0, None
     await service.db.flush()
     return success_response(
-        NotificationResponse.model_validate(run, from_attributes=True).model_dump(
-            mode="json"
-        )
+        _notification_response(run).model_dump(mode="json")
     )
 
 

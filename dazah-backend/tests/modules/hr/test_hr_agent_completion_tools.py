@@ -9,11 +9,18 @@ from sqlalchemy.dialects import postgresql
 
 from app.modules.hr import agent_query_service as queries
 from app.modules.hr import agent_tools as tools
+from app.modules.hr.models import HrFeishuMember
 from app.platform.identity.data_scope import DepartmentScope
 
 SCOPED_QUERIES = [
     ("list_departments", "KeywordInput", "HrAgentQueryService", "list_departments"),
     ("list_contacts", "ContactInput", "HrAgentQueryService", "list_contacts"),
+    (
+        "list_contact_departments",
+        "ContactInput",
+        "HrAgentQueryService",
+        "list_contact_departments",
+    ),
     ("list_onboarding", "KeywordInput", "OnboardingService", "list_onboarding"),
     (
         "list_offboarding",
@@ -242,6 +249,7 @@ async def test_employee_training_summary_is_paginated_and_serializes_dates(monke
     ("handler", "model"),
     [
         ("list_contacts", "ContactInput"),
+        ("list_contact_departments", "ContactInput"),
         ("list_contracts", "ContractInput"),
         ("list_contract_approval_results", "ApprovalResultInput"),
         ("list_new_employee_training", "NewTrainingInput"),
@@ -272,6 +280,69 @@ def sql(statement):
             dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
         )
     )
+
+
+async def test_contact_department_totals_use_the_full_authorized_contact_cache(
+    db_session, monkeypatch,
+):
+    prefix = f"agent-{uuid4()}"
+    alpha, beta, hidden = (f"{prefix}-{suffix}" for suffix in ("A", "B", "C"))
+    for index, (department, status, employee_no, deleted) in enumerate([
+        (alpha, "1", "001", False),
+        (alpha, "2", "002", False),
+        (beta, "1", "003", False),
+        (hidden, "1", "004", False),
+        (f"{prefix}-deleted", "1", "005", True),
+        (f"{prefix}-no-number", "1", None, False),
+        ("   ", "1", "006", False),
+        (None, "1", "007", False),
+    ]):
+        db_session.add(HrFeishuMember(
+            open_id=f"{prefix}-{index}", name=prefix, department=department,
+            status=status, employee_no=employee_no, is_deleted=deleted,
+        ))
+    await db_session.flush()
+    scope = DepartmentScope(is_all=True)
+    monkeypatch.setattr(
+        tools, "resolve_user_department_scope", AsyncMock(return_value=scope),
+    )
+    actor = SimpleNamespace(db=db_session, user=object())
+    directory = await tools.list_departments(actor, tools.KeywordInput(keyword=prefix))
+    assert directory["meta"]["total"] == 0
+
+    all_departments = await tools.list_contact_departments(
+        actor, tools.ContactInput(keyword=prefix, page_size=1),
+    )
+    assert all_departments == {
+        "data": [{"department": alpha, "contact_count": 2}],
+        "meta": {"page": 1, "page_size": 1, "total": 3},
+    }
+
+    scope.is_all = False
+    scope.department_names = {alpha, beta}
+    contacts = await tools.list_contacts(
+        actor, tools.ContactInput(keyword=prefix, status="1", page_size=1),
+    )
+    assert contacts["meta"]["total"] == 2
+    assert contacts["data"][0]["department"] == alpha
+    second_page = await tools.list_contact_departments(
+        actor, tools.ContactInput(keyword=prefix, status="1", page=2, page_size=1),
+    )
+    assert second_page == {
+        "data": [{"department": beta, "contact_count": 1}],
+        "meta": {"page": 2, "page_size": 1, "total": 2},
+    }
+    beyond = await tools.list_contact_departments(
+        actor, tools.ContactInput(keyword=prefix, status="1", page=3, page_size=1),
+    )
+    assert beyond == {
+        "data": [], "meta": {"page": 3, "page_size": 1, "total": 2},
+    }
+    scope.department_names.clear()
+    denied_scope = await tools.list_contact_departments(actor, tools.ContactInput())
+    assert denied_scope == {
+        "data": [], "meta": {"page": 1, "page_size": 20, "total": 0},
+    }
 
 
 @pytest.mark.asyncio

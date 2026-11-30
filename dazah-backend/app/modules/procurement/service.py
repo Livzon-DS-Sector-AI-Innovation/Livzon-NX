@@ -986,6 +986,8 @@ async def list_suppliers(
 async def create_purchase_request(
     db: AsyncSession,
     data: PurchaseRequestCreate,
+    *,
+    request_id: UUID | None = None,
 ) -> PurchaseRequestResponse:
     repository = PurchaseRequestRepository(db)
     items, total_amount = _build_purchase_request_items(
@@ -1003,6 +1005,8 @@ async def create_purchase_request(
         total_amount=total_amount,
         status_updated_at=now,
     )
+    if request_id is not None:
+        request.id = request_id
     created = await repository.create(request, items)
     return await _get_purchase_request_response(repository, created.id)
 
@@ -1013,7 +1017,7 @@ async def update_purchase_request(
     data: PurchaseRequestUpdate,
 ) -> PurchaseRequestResponse:
     repository = PurchaseRequestRepository(db)
-    request = await repository.get(request_id)
+    request = await repository.get_for_update(request_id)
     if not request:
         raise ValueError("采购申请不存在")
     if request.status not in {
@@ -1284,7 +1288,7 @@ async def submit_purchase_request(
     request_id: UUID,
 ) -> PurchaseRequestResponse:
     repository = PurchaseRequestRepository(db)
-    request = await repository.get(request_id)
+    request = await repository.get_for_update(request_id)
     if not request:
         raise ProcurementOperationError(404, "采购申请不存在")
     if request.status not in {

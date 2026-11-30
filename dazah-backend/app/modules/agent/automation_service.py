@@ -59,6 +59,16 @@ def _major_version(value: str) -> str:
     return str(value).split(".", maxsplit=1)[0].removeprefix("v")
 
 
+def require_read_only_runtime(definition: AutomationDefinitionV1) -> None:
+    for step in definition.steps:
+        if step.type in {"collect", "notify"}:
+            raise HTTPException(409, "包含旧飞书节点的自动化保持暂停")
+        if isinstance(step, ToolStep):
+            spec = tool_registry.get(step.operation)
+            if spec is None or spec.write or spec.human_decision_required:
+                raise HTTPException(409, "当前运行时仅开放兼容的只读自动化工具")
+
+
 class AgentAutomationService:
     """Versioned automation lifecycle with server-enforced view scopes."""
 
@@ -340,6 +350,7 @@ class AgentAutomationService:
         version = await self._active_version(db, automation)
         await self._revoke_grants(db, automation_id=automation.id, actor_id=user.id)
         definition = AutomationDefinitionV1.model_validate(version.definition)
+        require_read_only_runtime(definition)
         triggers = await self.repo.list_automation_triggers(
             db, automation_ids=[automation.id]
         )
@@ -402,6 +413,8 @@ class AgentAutomationService:
         )
         if enabled:
             await self._revalidate_active_version(db, user=user, automation=automation)
+            version = await self._active_version(db, automation)
+            require_read_only_runtime(AutomationDefinitionV1.model_validate(version.definition))
             grant = await self._active_grant(db, automation=automation)
             if grant is None:
                 raise HTTPException(

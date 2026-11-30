@@ -1,7 +1,8 @@
 """Unified LLM client interface."""
 
 import json
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 import httpx
@@ -14,6 +15,35 @@ from .exceptions import LLMOutputError, LLMProviderError, LLMRateLimitError
 
 JsonObject = dict[str, Any]
 Message = Mapping[str, Any]
+
+
+@dataclass(frozen=True)
+class ModelSelection:
+    """Optional model on the configured platform provider and a selection hook."""
+
+    model_name: str | None
+    on_selected: Callable[[str], Awaitable[None]]
+
+
+async def _resolve_config(
+    config_type: str, model_selection: ModelSelection | None
+) -> LLMConfigData:
+    config = await get_config(config_type)
+    if model_selection is not None:
+        if model_selection.model_name is not None:
+            config = replace(config, model_name=model_selection.model_name)
+        await model_selection.on_selected(config.model_name)
+    return config
+
+
+def _response_content(response: httpx.Response) -> str:
+    try:
+        content = response.json()["choices"][0]["message"]["content"]
+    except (ValueError, KeyError, IndexError, TypeError) as exc:
+        raise LLMOutputError("LLM 回复结构无效") from exc
+    if not isinstance(content, str) or not content.strip():
+        raise LLMOutputError("LLM 未返回可读回复")
+    return content
 
 
 def _model_name_suggests_kimi(model_name: str) -> bool:
@@ -60,10 +90,10 @@ class LLMClient:
     """
 
     async def _get_client_and_config(
-        self, config_type: str = "text"
+        self, config_type: str = "text", model_selection: ModelSelection | None = None
     ) -> tuple[httpx.AsyncClient, LLMConfigData]:
         """Get HTTP client and config."""
-        config = await get_config(config_type)
+        config = await _resolve_config(config_type, model_selection)
 
         client = provider_client(
             base_url=config.api_base_url.rstrip("/"),
@@ -86,6 +116,8 @@ class LLMClient:
         enable_thinking: bool | None = None,
         custom_context: str | None = None,
         timeout: int | None = None,
+        *,
+        model_selection: ModelSelection | None = None,
     ) -> str:
         """Send a chat completion request and return the response text.
 
@@ -103,7 +135,7 @@ class LLMClient:
             LLMProviderError: If provider returns error
             LLMRateLimitError: If rate limit exceeded
         """
-        client, config = await self._get_client_and_config(config_type)
+        client, config = await self._get_client_and_config(config_type, model_selection)
         if timeout is not None:
             await client.aclose()
             client = provider_client(
@@ -168,8 +200,7 @@ class LLMClient:
                     status_code=resp.status_code,
                 )
 
-            data: Any = resp.json()
-            return cast(str, data["choices"][0]["message"]["content"])
+            return _response_content(resp)
 
         finally:
             await client.aclose()
@@ -252,6 +283,8 @@ class LLMClient:
         config_type: str = "text",
         enable_thinking: bool | None = None,
         timeout: int | None = None,
+        *,
+        model_selection: ModelSelection | None = None,
     ) -> JsonObject:
         """Chat + parse JSON response.
 
@@ -274,6 +307,7 @@ class LLMClient:
             config_type=config_type,
             enable_thinking=enable_thinking,
             timeout=timeout,
+            model_selection=model_selection,
         )
 
         # Strip markdown code fences if present
@@ -299,8 +333,10 @@ class LLMClient:
             if isinstance(parsed[0], dict):
                 merged: JsonObject = {}
                 for item in parsed:
+                    if not isinstance(item, dict):
+                        raise LLMOutputError("LLM JSON list contains a non-object", raw)
                     for k, v in item.items():
-                        if k in merged and isinstance(v, str):
+                        if isinstance(merged.get(k), str) and isinstance(v, str):
                             merged[k] = merged[k] + "；" + v
                         else:
                             merged[k] = v
@@ -331,6 +367,8 @@ class LLMClient:
         image_urls: list[str],
         temperature: float | None = None,
         max_tokens: int = 16384,
+        *,
+        model_selection: ModelSelection | None = None,
     ) -> str:
         """Send a multimodal chat request with images.
 
@@ -343,7 +381,7 @@ class LLMClient:
         Returns:
             Response text from LLM
         """
-        client, config = await self._get_client_and_config("vision")
+        client, config = await self._get_client_and_config("vision", model_selection)
 
         try:
             temp = temperature if temperature is not None else config.temperature
@@ -382,8 +420,7 @@ class LLMClient:
                     status_code=resp.status_code,
                 )
 
-            data: Any = resp.json()
-            return cast(str, data["choices"][0]["message"]["content"])
+            return _response_content(resp)
 
         finally:
             await client.aclose()
@@ -488,16 +525,21 @@ class LLMClient:
         max_tokens: int = 4096,
         enable_thinking: bool | None = None,
         custom_context: str | None = None,
-    ) -> AsyncIterator[dict[str, str]]:
+        *,
+        require_complete: bool = False,
+        model_selection: ModelSelection | None = None,
+    ) -> AsyncGenerator[dict[str, str], None]:
         """Stream chat completion tokens.
 
         Yields dicts with keys:
             - type: "reasoning" | "content"
             - text: the token text
+
+        Set require_complete when the caller will persist the concatenated output.
         """
         import json as json_module
 
-        config = await get_config("text")
+        config = await _resolve_config("text", model_selection)
         temp = temperature if temperature is not None else config.temperature
         thinking = (
             getattr(config, "enable_thinking", False)
@@ -545,12 +587,15 @@ class LLMClient:
                             status_code=resp.status_code,
                         )
 
+                    done = False
+                    finish_reason = None
                     async for line in resp.aiter_lines():
                         if not line or not line.startswith("data: "):
                             continue
 
                         data = line[6:]  # Remove "data: " prefix
                         if data == "[DONE]":
+                            done = True
                             break
 
                         try:
@@ -562,10 +607,27 @@ class LLMClient:
                                 raise LLMProviderError(
                                     "LLM 流式服务返回错误", status_code=502
                                 )
-                            if not chunk.get("choices"):
+                            if not isinstance(chunk, dict):
+                                if require_complete:
+                                    raise LLMOutputError("LLM 流式回复结构无效")
+                                continue
+                            choices = chunk.get("choices")
+                            if not choices:
                                 continue
 
-                            delta = chunk["choices"][0].get("delta", {})
+                            if not isinstance(choices, list) or not isinstance(
+                                choices[0], dict
+                            ):
+                                if require_complete:
+                                    raise LLMOutputError("LLM 流式回复结构无效")
+                                continue
+                            choice = choices[0]
+                            finish_reason = choice.get("finish_reason") or finish_reason
+                            delta = choice.get("delta") or {}
+                            if not isinstance(delta, dict):
+                                if require_complete:
+                                    raise LLMOutputError("LLM 流式回复结构无效")
+                                continue
                             reasoning = delta.get("reasoning_content")
                             content = delta.get("content")
 
@@ -575,6 +637,11 @@ class LLMClient:
                                 yield {"type": "content", "text": content}
                         except json_module.JSONDecodeError:
                             continue
+                    if require_complete and (
+                        finish_reason not in (None, "stop")
+                        or (not done and finish_reason != "stop")
+                    ):
+                        raise LLMOutputError("LLM 流式回复未正常结束")
         except httpx.TimeoutException as exc:
             raise LLMProviderError("LLM 服务响应超时", status_code=504) from exc
         except httpx.RequestError as exc:

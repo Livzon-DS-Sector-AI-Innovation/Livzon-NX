@@ -1,23 +1,45 @@
 import base64
+from datetime import date
 from typing import Any
 from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
-from app.modules.agent.tools import ToolContext, agent_tool
+from app.core.config import get_settings
+from app.modules.agent.tools import BusinessPreviewChanged, ToolContext, agent_tool
 from app.modules.procurement.contract_generator import (
     TEMPLATE_DIR,
     TEMPLATE_FILES,
     generate_contract,
     get_contract_template_metadata,
 )
+from app.modules.procurement.error_contract import ProcurementOperationError
 from app.modules.procurement.material_source import (
     MaterialSourceError,
     list_material_catalog,
 )
-from app.modules.procurement.page_access import constrain_contract_category
+from app.modules.procurement.office_revision import (
+    OfficeRevisionCommit,
+    OfficeRevisionInput,
+    OfficeRevisionStaleError,
+    apply_office_revision,
+    office_revision_pilot_department,
+    review_office_revision,
+)
+from app.modules.procurement.page_access import (
+    assert_approval_responsibility,
+    assert_request_scope,
+    constrain_contract_category,
+)
+from app.modules.procurement.replenishment import (
+    BasisInput,
+    ReplenishmentBasis,
+    ReplenishmentCommit,
+    commit_replenishment,
+    read_basis,
+)
 from app.modules.procurement.schemas import (
     ContractCategory,
     ContractGenerateRequest,
@@ -29,8 +51,11 @@ from app.modules.procurement.schemas import (
     PurchaseApprovalRole,
     PurchaseApprovalView,
     PurchaseOrderLineResponse,
+    PurchaseRequestCategory,
     PurchaseRequestCreate,
+    PurchaseRequestItemInput,
     PurchaseRequestResponse,
+    PurchaseRequestStatus,
     PurchaseRequestUpdate,
     SupplierResponse,
 )
@@ -75,6 +100,14 @@ _SUPPLIER_PAGE_KEYS = tuple(
     page.page_key
     for page in _PROCUREMENT_PAGES
     if page.route_path == "/purchasing/supplier"
+)
+_RAW_REQUEST_PAGE_KEYS = tuple(
+    page.page_key for page in _PROCUREMENT_PAGES
+    if page.route_path == "/purchasing/request/raw-auxiliary"
+)
+_OFFICE_REQUEST_PAGE_KEYS = tuple(
+    page.page_key for page in _PROCUREMENT_PAGES
+    if page.route_path == "/purchasing/request/office"
 )
 _ORDER_PAGE_KEYS = tuple(
     page.page_key
@@ -161,7 +194,10 @@ class SupplierListInput(PageInput):
 
 
 class PurchaseRequestListInput(PageInput):
-    category: str | None = None
+    category: PurchaseRequestCategory | None = Field(
+        default=None,
+        description="采购类别编码，例如 office。未指定时沿用授权采购菜单的类别。",
+    )
     status: str | None = None
     approval_role: PurchaseApprovalRole | None = None
     approval_view: PurchaseApprovalView = PurchaseApprovalView.pending
@@ -174,6 +210,65 @@ class PurchaseRequestIdInput(BaseModel):
 
 class PurchaseRequestCreateInput(PurchaseRequestCreate):
     pass
+
+
+class PurchaseDraftInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    category: PurchaseRequestCategory
+    request_department: str = Field(min_length=1, max_length=200)
+    request_date: date
+    items: list[PurchaseRequestItemInput] = Field(min_length=1, max_length=10)
+
+
+class ApprovalQueueInput(PageInput):
+    category: PurchaseRequestCategory
+    approval_role: PurchaseApprovalRole
+    approval_view: PurchaseApprovalView = PurchaseApprovalView.pending
+    keyword: str | None = Field(default=None, max_length=100)
+
+
+@agent_tool(
+    name="procurement.list_approval_queue",
+    summary="查询采购审批岗位的待办或历史",
+    input_model=ApprovalQueueInput,
+    method="GET", path="/procurement/purchase-requests",
+    page_keys=_APPROVAL_PAGE_KEYS,
+)
+async def list_approval_queue(
+    context: ToolContext, data: ApprovalQueueInput,
+) -> dict[str, Any]:
+    assert_approval_responsibility(data.approval_role.value, "")
+    rows, total = await list_purchase_requests(
+        context.db, category=data.category.value, approval_role=data.approval_role,
+        approval_view=data.approval_view, keyword=data.keyword, page=data.page,
+        page_size=data.page_size,
+    )
+    return {
+        "data": [_purchase_request(row) for row in rows],
+        "meta": {"page": data.page, "page_size": data.page_size, "total": total},
+    }
+
+
+@agent_tool(
+    name="procurement.create_purchase_draft",
+    summary="创建采购申请草稿",
+    input_model=PurchaseDraftInput,
+    write=True, runtime_write="transaction", workflow_allowed=False,
+    method="POST", path="/procurement/purchase-requests",
+    page_keys=_REQUEST_PAGE_KEYS,
+)
+async def create_purchase_draft(
+    context: ToolContext, data: PurchaseDraftInput,
+) -> dict[str, str]:
+    await assert_request_scope(
+        context.db, category=data.category.value, department=data.request_department,
+    )
+    result = await create_purchase_request_service(
+        context.db, PurchaseRequestCreate(**data.model_dump()),
+        request_id=context.confirmation_id,
+    )
+    return {"id": str(result.id)}
 
 
 class PurchaseRequestUpdateInput(PurchaseRequestUpdate):
@@ -345,6 +440,9 @@ async def list_supplier_records(
     method="GET",
     path="/procurement/purchase-requests",
     page_keys=_REQUEST_PAGE_KEYS,
+    output_hint=(
+        "采购类别由授权菜单约束。category 使用业务编码，例如办公用品是 office。"
+    ),
 )
 async def list_purchase_request_records(
     context: ToolContext, data: PurchaseRequestListInput
@@ -377,6 +475,110 @@ async def get_purchase_request_record(
     context: ToolContext, data: PurchaseRequestIdInput
 ) -> dict[str, Any]:
     return _purchase_request(await get_purchase_request(context.db, data.request_id))
+
+
+@agent_tool(
+    name="procurement.review_rejected_office_purchase",
+    summary="核对办公用品采购驳回意见、明细及数量修正差额",
+    input_model=OfficeRevisionInput,
+    method="GET", path="/procurement/purchase-requests/{request_id}",
+    page_keys=_OFFICE_REQUEST_PAGE_KEYS,
+    output_hint=(
+        "按原申请编号查看驳回意见和明细。只核对时不传 edits。"
+        "要求看更改差额时，edits 仅填用户明确给出的明细序号和新数量。"
+    ),
+)
+async def review_rejected_office_purchase(
+    context: ToolContext, data: OfficeRevisionInput,
+) -> dict[str, Any]:
+    try:
+        review = await review_office_revision(context.db, data)
+    except ProcurementOperationError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    source = review.source
+    summary = (
+        f"{source.request_department}的办公用品采购申请，"
+        f"当前合计 {source.total_amount} 元。"
+    )
+    display = {
+        "原采购申请编号": str(source.id),
+        "申购部门": source.request_department,
+        "驳回意见": review.rejection or "未登记驳回意见",
+        "原合计金额（元）": str(source.total_amount),
+        "修改后合计金额（元）": str(review.new_total),
+        "金额差额（元）": str(review.new_total - source.total_amount),
+        "数量变更": [
+            {
+                "序号": change.sequence, "商品": change.product_name,
+                "单位": change.unit,
+                "原数量": str(change.old_quantity), "新数量": str(change.new_quantity),
+                "单价（元）": str(change.unit_price),
+                "原金额（元）": str(change.old_amount),
+                "新金额（元）": str(change.new_amount),
+            }
+            for change in review.changes
+        ],
+        "保存效果": "修正原单数量，保留驳回状态及审批记录。",
+    }
+    arguments = None
+    if source.status != PurchaseRequestStatus.rejected:
+        summary += "当前未处于驳回状态，本轮无法保存数量修正。"
+    elif review.changes:
+        summary += (
+            f"拟修正 {len(review.changes)} 条明细，修改后合计 {review.new_total} 元。"
+            "确认后保存原单，仍为已驳回。"
+        )
+        arguments = OfficeRevisionCommit(
+            **data.model_dump(), basis=review.basis(),
+        ).model_dump(mode="json")
+    else:
+        summary += "本次没有待保存的数量变更。"
+    return {
+        "summary": summary,
+        "confirmation_arguments": arguments,
+        "display_arguments": display,
+        "status": source.status.value,
+        "request_date": source.request_date.isoformat(),
+        "item_count": len(source.items),
+        "data": [
+            {
+                "sequence": item.sequence, "product_name": item.product_name,
+                "quantity": str(item.quantity), "unit": item.unit,
+                "unit_price": str(item.unit_price),
+                "total_amount": str(item.total_amount),
+            }
+            for item in source.items[:40]
+        ],
+    }
+
+
+@agent_tool(
+    name="procurement.correct_rejected_office_quantities",
+    summary="保存驳回办公用品采购申请的数量修正",
+    input_model=OfficeRevisionCommit,
+    method="PUT", path="/procurement/purchase-requests/{request_id}",
+    page_keys=_OFFICE_REQUEST_PAGE_KEYS,
+    write=True, runtime_write="transaction", workflow_allowed=False,
+    runtime_preview="procurement.review_rejected_office_purchase",
+    pilot_department=office_revision_pilot_department,
+    output_hint=(
+        "用户明确要求确认后保存原单数量修正时使用。"
+        "只需原申请编号和用户明确指定的明细序号、新数量。"
+        "金额由系统计算，操作不会新建申请或提交审批。"
+    ),
+)
+async def correct_rejected_office_quantities(
+    context: ToolContext, data: OfficeRevisionCommit,
+) -> dict[str, str]:
+    if context.confirmation_id is None:
+        raise HTTPException(403, "保存数量修正需要确认")
+    try:
+        request_id = await apply_office_revision(context.db, data)
+    except OfficeRevisionStaleError as exc:
+        raise BusinessPreviewChanged() from exc
+    except ProcurementOperationError as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return {"id": str(request_id)}
 
 
 @agent_tool(
@@ -596,3 +798,46 @@ async def generate_purchase_contract(
         content=buffer.getvalue(),
         operation="procurement.generate_contract",
     )
+
+
+@agent_tool(
+    name="procurement.get_replenishment_basis",
+    summary="核对原辅料补货的采购申请与订单记录",
+    input_model=BasisInput,
+    method="GET",
+    path="/procurement/purchase-requests",
+    page_keys=_RAW_REQUEST_PAGE_KEYS,
+)
+async def get_replenishment_basis(
+    context: ToolContext, data: BasisInput,
+) -> ReplenishmentBasis:
+    return await read_basis(context.db, data)
+
+
+@agent_tool(
+    name="procurement.submit_replenishment",
+    summary="确认后创建补货采购申请并提交人工审批",
+    input_model=ReplenishmentCommit,
+    method="POST",
+    path="/procurement/purchase-requests",
+    page_keys=_RAW_REQUEST_PAGE_KEYS,
+    write=True,
+    confirmation_required=True,
+    workflow_allowed=False,
+    idempotent=True,
+)
+async def submit_replenishment(
+    context: ToolContext, data: ReplenishmentCommit,
+) -> dict[str, Any]:
+    settings = get_settings()
+    if (
+        not settings.agent_procurement_write_enabled
+        or context.confirmation_id is None
+        or context.raw_request.execution_context.get("source") != "runtime_purchase"
+    ):
+        raise HTTPException(403, "补货采购写入仅在已启用的隔离试验中开放")
+    result = await commit_replenishment(
+        context.db, data, action_id=context.confirmation_id,
+        trace_id=context.raw_request.trace_id,
+    )
+    return result.model_dump(mode="json")

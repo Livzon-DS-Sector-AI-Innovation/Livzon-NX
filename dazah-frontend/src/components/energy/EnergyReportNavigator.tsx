@@ -2,14 +2,14 @@ import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { Empty, Input, Skeleton } from 'antd'
 import { SearchOutlined } from '@ant-design/icons'
-import { reportQuery, type WorkbookDataset } from '@/lib/api/energy-ledger'
+import { DAILY_USAGE_DATASET, reportQuery, workbookDatasetName, type WorkbookDataset } from '@/lib/api/energy-ledger'
 import styles from './EnergyWorkbookGrid.module.css'
 
 const GROUPS = ['汇总报表', '计量读数', '用量明细', '车间报表']
 function group(dataset: WorkbookDataset) {
-  if (dataset.name === '日总量') return '汇总报表'
+  if (workbookDatasetName(dataset.name) === DAILY_USAGE_DATASET) return '汇总报表'
   if (dataset.name.endsWith('车间')) return '车间报表'
-  return dataset.kind === 'reading' || dataset.kind === 'mixed' ? '计量读数' : '用量明细'
+  return dataset.kind === 'reading' ? '计量读数' : '用量明细'
 }
 
 export function EnergyReportNavigator({ datasets, selected, year, month, loading, onSelect }: {

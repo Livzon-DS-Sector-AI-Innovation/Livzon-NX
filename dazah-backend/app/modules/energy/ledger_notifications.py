@@ -143,14 +143,33 @@ async def enqueue_reading_notification(
 
 
 async def deliver_notifications(db: AsyncSession, now: datetime) -> None:
+    from app.modules.energy.entry_card_schedule import ENTRY_CARD_KIND
+    from app.modules.energy.entry_cards import (
+        deliver_entry_card_receipts,
+        prepare_entry_card,
+    )
+
     config = await bot_config(db)
     if config is None or not BotDefinition.model_validate(config.definition).enabled:
         return
     definition = BotDefinition.model_validate(config.definition)
+    encrypted_secret = config.encrypted_secret or ""
+    token: str | None = None
+
+    async def get_token() -> str:
+        nonlocal token
+        if token is None:
+            token = await FeishuAuth.get_tenant_access_token(
+                definition.app_id, decrypt_secret(encrypted_secret)
+            )
+        return token
+
+    await deliver_entry_card_receipts(db, definition, get_token)
     rows = (
         await db.scalars(
             select(EnergyNotificationRun)
             .where(
+                EnergyNotificationRun.is_deleted.is_(False),
                 EnergyNotificationRun.status.in_(["pending", "retry", "sending"]),
                 EnergyNotificationRun.attempts < 3,
                 (
@@ -167,51 +186,43 @@ async def deliver_notifications(db: AsyncSession, now: datetime) -> None:
         if not run.definition.get("dataset") or not run.definition.get("reading_date"):
             run.status, run.error = "skipped", "旧责任分组消息已停用"
             continue
-        target = str(run.definition["target"])
-        recipient = await notification_recipient_for_user(db, UUID(target))
-        if recipient is None:
-            run.status, run.error = (
-                "failed",
-                "提交人缺少可用于当前应用的企业身份，请联系管理员完善人员映射",
-            )
-            continue
+        is_entry_card = run.definition.get("kind") == ENTRY_CARD_KIND
+        recipient: tuple[str, str] | None
+        if is_entry_card:
+            try:
+                receive_id, content = await prepare_entry_card(db, run, definition)
+                recipient = (receive_id, "user_id")
+            except AppException as exc:
+                run.status, run.error, run.next_attempt_at = "failed", exc.message, None
+                continue
+        else:
+            target = str(run.definition["target"])
+            recipient = await notification_recipient_for_user(db, UUID(target))
+            if recipient is None:
+                run.status, run.error = (
+                    "failed",
+                    "提交人缺少可用于当前应用的企业身份，请联系管理员完善人员映射",
+                )
+                continue
+            content = _submission_notice(run, definition)
         run.attempts += 1
         run.status = "sending"
         run.next_attempt_at = now + timedelta(minutes=5)
         await db.flush()
-        content = build_simple_card_content(
-            title="能源原始数据已更新",
-            markdown=(
-                f"**{run.definition['dataset']}**\n"
-                f"数据日期：{run.definition['reading_date']}\n"
-                f"本次提交：{run.definition['count']} 项"
-            ),
-            button_text="查看原始数据",
-            button_url=definition.base_url.rstrip("/")
-            + "/energy/entry?"
-            + urlencode(
-                {
-                    "date": str(run.definition["reading_date"]),
-                    "dataset": str(run.definition["dataset"]),
-                    "source": "feishu",
-                }
-            ),
-        )
         try:
-            token = await FeishuAuth.get_tenant_access_token(
-                definition.app_id, decrypt_secret(config.encrypted_secret or "")
-            )
             result = await send_feishu_message(
                 receive_id=recipient[0],
                 receive_id_type=recipient[1],
-                tenant_access_token=token,
+                tenant_access_token=await get_token(),
                 msg_type="interactive",
                 content=content,
                 uuid=str(uuid5(NAMESPACE_URL, run.delivery_key)),
             )
             message_id = result.message_id
-            if result.ok:
+            if result.ok and (message_id or not is_entry_card):
                 run.status, run.message_id, run.error = "sent", message_id, None
+            elif result.ok:
+                run.status, run.error = "failed", "飞书未返回填报卡片的消息标识"
             else:
                 run.error = f"飞书消息未成功，错误码：{result.code}"
                 run.status = (
@@ -231,3 +242,24 @@ async def deliver_notifications(db: AsyncSession, now: datetime) -> None:
             now + timedelta(minutes=2**run.attempts) if run.status == "retry" else None
         )
         await db.flush()
+
+
+def _submission_notice(run: EnergyNotificationRun, definition: BotDefinition) -> str:
+    return build_simple_card_content(
+        title="能源原始数据已更新",
+        markdown=(
+            f"**{run.definition['dataset']}**\n"
+            f"数据日期：{run.definition['reading_date']}\n"
+            f"本次提交：{run.definition['count']} 项"
+        ),
+        button_text="查看原始数据",
+        button_url=definition.base_url.rstrip("/")
+        + "/energy/entry?"
+        + urlencode(
+            {
+                "date": str(run.definition["reading_date"]),
+                "dataset": str(run.definition["dataset"]),
+                "source": "feishu",
+            }
+        ),
+    )

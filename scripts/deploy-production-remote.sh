@@ -170,7 +170,7 @@ restore_after_failed_change() {
   restore_backup "$backup_path" || log "WARNING: 配置恢复失败，请检查 $backup_path"
   if compose config --quiet >/dev/null 2>&1; then
     python3 "$CONTROL_SCRIPT" resume-work --lock-held || return 1
-    compose up -d --no-deps app hermes-lite frontend >/dev/null 2>&1 || \
+    compose up -d --no-deps app agent-worker frontend >/dev/null 2>&1 || \
       log "WARNING: 旧版本容器未能自动恢复，请执行 status 检查"
     if [[ -f "$EDGE_COMPOSE_FILE" ]]; then
       recreate_nginx >/dev/null 2>&1 || \
@@ -222,7 +222,6 @@ load_release_images() {
   docker image inspect \
     "dazah/backend:$version" \
     "dazah/frontend:$version" \
-    "dazah/hermes-lite:$version" \
     >/dev/null 2>&1 || {
       log "镜像包中缺少版本 $version 所需的应用镜像" >&2
       return 1
@@ -305,7 +304,7 @@ quiesce_traffic() {
 
 migrate_release() {
   local target="$1" revision
-  compose stop --timeout 120 hermes-lite app frontend || return 1
+  compose stop --timeout 120 agent-worker app frontend || return 1
   compose run --rm --no-deps migrate .venv/bin/alembic upgrade "$target" || return 1
   revision="$(database_revision)" || return 1
   [[ "$revision" == "$target" ]] || { fail "迁移后版本不一致"; return 1; }
@@ -319,7 +318,7 @@ wait_for_healthy() {
   local state
   local health
   local all_ok
-  local services=(db redis minio app hermes-lite frontend)
+  local services=(db redis minio app agent-worker frontend)
   if [[ -f "$EDGE_COMPOSE_FILE" ]]; then
     services+=(nginx)
   fi
@@ -432,7 +431,7 @@ apply_release() {
     return 1
   fi
   migrate_release "$target" || return 1
-  if ! compose up -d --no-deps app hermes-lite frontend; then
+  if ! compose up -d --no-deps app agent-worker frontend; then
     restore_after_failed_change "$backup_path"
     return 1
   fi

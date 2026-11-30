@@ -602,6 +602,11 @@ class WarehouseService:
     async def list_raw_materials(self) -> list[RawMaterialInventory]:
         return await self.repo.list_raw_materials()
 
+    async def find_raw_materials(
+        self, code: str, *, limit: int
+    ) -> list[RawMaterialInventory]:
+        return await self.repo.list_raw_materials(code=code, limit=limit)
+
     async def list_packaging_materials(self) -> list[PackagingMaterialInventory]:
         return await self.repo.list_packaging_materials()
 

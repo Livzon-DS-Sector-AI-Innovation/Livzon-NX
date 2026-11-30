@@ -3,7 +3,7 @@
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from io import BytesIO
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import openpyxl
@@ -16,17 +16,23 @@ from app.main import app_exception_handler
 from app.modules.energy import ledger_api, ledger_notifications
 from app.modules.energy.ledger_entry import source_fields
 from app.modules.energy.ledger_imports import inspect_xlsx
-from app.modules.energy.ledger_models import EnergyImportBatch
+from app.modules.energy.ledger_models import EnergyImportBatch, EnergyReading
 from app.modules.energy.ledger_schemas import (
     MeterDefinition,
+    MeterResponse,
     MeterWrite,
     RuleDefinition,
     RuleTerm,
     RuleWrite,
 )
 from app.modules.energy.ledger_service import EnergyLedgerService
-from app.modules.energy.ledger_source_policy import SOURCE_CATEGORIES
+from app.modules.energy.ledger_source_policy import (
+    SOURCE_CATEGORIES,
+    USAGE_SHEETS,
+    WORKSHOP_SHEETS,
+)
 from app.modules.energy.ledger_source_workbook import SourceWorkbook
+from app.modules.energy.ledger_workbook import EnergyWorkbookService
 from app.platform.identity.models import User
 from tests.modules.energy.workbook_fixtures import seed_meter, seed_rule
 
@@ -112,6 +118,174 @@ def test_electricity_formula_is_read_only_and_new_day_copies_formula_not_values(
     )
     with pytest.raises(ValueError, match="公式列"):
         book.set_reading("电量", 2, date(2028, 2, 29), Decimal(99), version=1)
+
+
+@pytest.mark.asyncio
+async def test_daily_report_calculates_workbook_with_submitted_inputs(monkeypatch):
+    book = openpyxl.Workbook()
+    book.remove(book.active)
+    first, second, third = (date(2028, 2, day) for day in (1, 2, 3))
+    for name in (*SOURCE_CATEGORIES, *USAGE_SHEETS, "日用量", *WORKSHOP_SHEETS):
+        book.create_sheet(name).append(["日期", "主表"])
+    raw = book["饮用水码"]
+    raw.append([first, 100])
+    raw.append([second, 130])
+    raw.append([third, 600])
+    power = book["电量"]
+    power.append([first, 50])
+    power.append([second, 0])
+    usage = book["饮用水量"]
+    usage.append([first, "=饮用水码!B3-饮用水码!B2"])
+    usage.append([second, "=饮用水码!B4-饮用水码!B3"])
+    usage.append([third, 999])
+    daily = book["日用量"]
+    daily["F1"], daily["G1"] = "电日用量", "饮用水日总量"
+    for row, day in enumerate((first, second, third), 2):
+        daily[f"A{row}"] = day
+        daily[f"F{row}"] = f"=电量!B{row}"
+        daily[f"G{row}"] = f"=饮用水量!B{row}"
+    workshop = book["101车间"]
+    workshop["B1"], workshop["C1"] = "饮用水", "电"
+    workshop.append([first, "=饮用水量!B3/2", "=电量!B3"])
+    workshop.append([second, "=饮用水量!B3/2", "=电量!B3"])
+    output = BytesIO()
+    book.save(output)
+    now = datetime.now(UTC)
+    batch = EnergyImportBatch(
+        id=uuid4(),
+        created_at=now,
+        status="imported",
+        payload=inspect_xlsx(output.getvalue(), 2028),
+    )
+    meters = [
+        MeterResponse(
+            id=uuid4(),
+            version=1,
+            definition=MeterDefinition(
+                code=category,
+                name="主表",
+                category=category,
+                unit=unit,
+                area="测试",
+                source_sheet=sheet,
+                source_column=2,
+                reading_type=reading_type,
+                active_from=first,
+                enabled=True,
+            ),
+        )
+        for sheet, category, unit, reading_type in (
+            ("饮用水码", "drinking_water", "m³", "counter"),
+            ("电量", "electricity", "kWh", "direct"),
+        )
+    ]
+    readings = [
+        EnergyReading(
+            id=uuid4(),
+            point_id=meter.id,
+            reading_date=day,
+            version=2,
+            value=Decimal(value),
+            source="manual",
+            submitted_at=now - timedelta(hours=1),
+            exception={},
+        )
+        for meter, day, value in (
+            (meters[0], first, 100),
+            (meters[0], second, 140),
+            (meters[1], first, 50),
+            (meters[1], second, 0),
+        )
+    ]
+    db = AsyncMock()
+
+    async def scalars(statement):
+        model = statement.column_descriptions[0]["entity"]
+        return Mock(
+            all=Mock(
+                return_value={EnergyImportBatch: [batch], EnergyReading: readings}[
+                    model
+                ]
+            )
+        )
+
+    db.scalars.side_effect = scalars
+    api = FastAPI()
+    api.include_router(ledger_api.router)
+    api.add_exception_handler(AppException, app_exception_handler)
+
+    def get_service():
+        service = EnergyLedgerService(db)
+        monkeypatch.setattr(service, "meters", AsyncMock(return_value=meters))
+        monkeypatch.setattr(service, "rules", AsyncMock(return_value=[]))
+        monkeypatch.setattr(service, "usage_reviews", AsyncMock(return_value=[]))
+        return service
+
+    api.dependency_overrides[ledger_api.ledger_service] = get_service
+    async with AsyncClient(
+        transport=ASGITransport(app=api), base_url="http://test"
+    ) as client:
+        catalog = (await client.get("/reporting/datasets")).json()["data"]
+        assert len(catalog) == 21
+        assert {"name": "日用量", "kind": "usage"} in catalog
+
+        async def report(dataset):
+            response = await client.get(
+                "/reporting/workbook",
+                params={
+                    "year": 2028,
+                    "month": 2,
+                    "dataset": dataset,
+                },
+            )
+            assert response.status_code == 200, response.text
+            return response.json()["data"]
+
+        result = await report("日用量")
+        first_cells, second_cells, third_cells = (
+            row["cells"] for row in result["rows"][:3]
+        )
+        assert Decimal(first_cells["7"]["value"]) == 40
+        assert Decimal(first_cells["6"]["value"]) == 50
+        assert second_cells["6"]["status"] == "complete"
+        assert Decimal(second_cells["6"]["value"]) == 0
+        assert second_cells["7"]["status"] == "missing_dependency"
+        assert second_cells["7"]["value"] is None
+        assert third_cells["7"]["status"] == "pending_review"
+        assert third_cells["7"]["value"] is None
+        assert first_cells["7"]["provenance"]["source_batch_id"] == str(batch.id)
+        assert (await report("日总量"))["rows"] == result["rows"]
+
+        overview = await EnergyWorkbookService(get_service()).monthly_summary(
+            2028, 2, "日用量", column_key="6"
+        )
+        electricity = overview.columns[0]
+        assert electricity.subtotal == Decimal(first_cells["6"]["value"])
+        assert electricity.available_days == 2
+        assert electricity.expected_days == 29
+        assert electricity.status == "partial"
+
+        work = (await report("101车间"))["rows"][0]["cells"]
+        assert Decimal(work["2"]["value"]) == 20
+        assert Decimal(work["3"]["value"]) == 50
+        assert work["3"]["provenance"]["sources"][0]["original_cell"] == "B3"
+        assert work["3"]["provenance"]["sources"][0]["cell"] == "B2"
+
+        readings[1].value = Decimal(150)
+        assert (
+            Decimal((await report("101车间"))["rows"][0]["cells"]["2"]["value"]) == 25
+        )
+        assert Decimal((await report("日用量"))["rows"][0]["cells"]["7"]["value"]) == 50
+        invalid = await client.get(
+            "/reporting/workbook",
+            params={
+                "year": 2028,
+                "month": 2,
+                "dataset": "不存在",
+            },
+        )
+        assert invalid.status_code == 404
+    db.add.assert_not_called()
 
 
 @pytest.mark.asyncio

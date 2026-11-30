@@ -48,17 +48,38 @@ class ActiveUserOption:
     department: str
 
 
-async def list_active_user_options(db: AsyncSession) -> list[ActiveUserOption]:
+async def list_active_user_options(
+    db: AsyncSession, *, require_feishu_user_id: bool = False
+) -> list[ActiveUserOption]:
     """Minimal assignable identities; no authentication or contact secrets."""
-    rows = await db.scalars(
-        select(User)
-        .where(User.status == "active", User.is_deleted.is_(False))
-        .order_by(User.name)
-        .limit(5000)
-    )
+    query = select(User).where(User.status == "active", User.is_deleted.is_(False))
+    if require_feishu_user_id:
+        query = query.where(User.feishu_user_id.is_not(None), User.feishu_user_id != "")
+    rows = await db.scalars(query.order_by(User.name, User.id).limit(5000))
     return [
         ActiveUserOption(user.id, user.name, user.department or "") for user in rows
     ]
+
+
+async def active_user_with_page_permission(
+    db: AsyncSession,
+    user_id: UUID,
+    page_key: str,
+    permission: Literal["query", "operate"],
+) -> User | None:
+    """Resolve a current actor for non-HTTP business operations."""
+    from app.platform.identity.page_permissions import PagePermissionService
+
+    user = await UserRepository().get_by_id(db, user_id)
+    if user is None or user.is_deleted or user.status != "active":
+        return None
+    grants = await PagePermissionService().effective_grants(db, user=user)
+    if any(
+        grant.page_key == page_key and permission in grant.permissions
+        for grant in grants
+    ):
+        return user
+    return None
 
 
 async def notification_recipient_for_user(

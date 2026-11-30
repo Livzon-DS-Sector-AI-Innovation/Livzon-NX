@@ -1,19 +1,12 @@
 import { expect, it } from 'vitest'
 import type { Report, WorkbookReport } from '@/lib/api/energy-ledger'
-import { contributionOption, datasetGroup, shareOption, trendOption, workbookMetric, workshopGroups } from './dashboard-data'
+import { contributionOption, shareOption, trendOption, workbookMetric, workshopGroups } from './dashboard-data'
 
 function workbook(overrides: Partial<WorkbookReport> = {}): WorkbookReport {
   return { year: 2026, month: 7, dataset: '饮用水量', available_count: 31, expected_count: 31,
     columns: [{ key: '2', label: '101用量', unit: 'm³', quantity_kind: 'volume', value_kind: 'usage' }],
     rows: Array.from({ length: 31 }, (_, index) => ({ date: `2026-07-${String(index + 1).padStart(2, '0')}`, cells: { '2': { value: index === 1 ? '20' : '0', status: 'complete' } } })), ...overrides }
 }
-it('classifies all four layers without adding source and downstream totals', () => {
-  expect(datasetGroup({ name: '日总量', kind: 'usage' })).toBe('plant')
-  expect(datasetGroup({ name: '101车间', kind: 'usage' })).toBe('workshop')
-  expect(datasetGroup({ name: '饮用水量', kind: 'usage' })).toBe('usage')
-  expect(datasetGroup({ name: '饮用水码', kind: 'reading' })).toBe('source')
-  expect(datasetGroup({ name: '电量', kind: 'mixed' })).toBe('source')
-})
 it('preserves zero and partitions one usage metric by date', () => {
   const metric = workbookMetric(workbook(), '2')
   expect(metric.complete).toBe(true)

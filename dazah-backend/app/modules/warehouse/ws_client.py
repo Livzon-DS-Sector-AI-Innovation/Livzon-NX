@@ -8,13 +8,11 @@ import lark_oapi as lark  # type: ignore[import-untyped]
 from lark_oapi.api.drive.v1 import (  # type: ignore[import-untyped]
     P2DriveFileBitableRecordChangedV1,
 )
-from sqlalchemy import select
 
 from app.core.database import async_session_factory
 from app.modules.warehouse.feishu_client import WarehouseFeishuClient
 from app.modules.warehouse.schemas import WarehouseFeishuWsStatus
 from app.modules.warehouse.service import WarehouseService
-from app.platform.identity.models import FeishuConfig
 from app.platform.integrations.feishu.ws_client import start_ws_client, stop_ws_client
 
 logger = logging.getLogger(__name__)
@@ -148,20 +146,6 @@ async def restart_ws_from_db() -> WarehouseFeishuWsStatus:
     return await start_ws_from_db()
 
 
-async def _is_hermes_owned_app(app_id: str) -> bool:
-    async with async_session_factory() as session:
-        return bool(
-            await session.scalar(
-                select(FeishuConfig.id)
-                .where(
-                    FeishuConfig.app_id == app_id,
-                    FeishuConfig.is_active.is_(True),
-                    FeishuConfig.gateway_enabled.is_(True),
-                    FeishuConfig.is_deleted.is_(False),
-                )
-                .limit(1)
-            )
-        )
 
 
 async def restart_ws_with_config(
@@ -193,14 +177,6 @@ async def restart_ws_with_config(
                 app_token=app_token,
             )
             await client.subscribe_bitable()
-        if await _is_hermes_owned_app(app_id):
-            _connected = True
-            _last_started_at = datetime.now(UTC)
-            logger.info(
-                "仓储与 Livzon 使用同一飞书应用；该应用由 Hermes Gateway "
-                "独占消费，仓储不启动重复事件消费者"
-            )
-            return await get_ws_status()
         start_ws_client(
             app_id=app_id,
             app_secret=app_secret,

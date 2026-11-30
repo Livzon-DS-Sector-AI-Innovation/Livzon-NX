@@ -215,14 +215,6 @@ async def test_directory_sync_uses_environment_app_instead_of_active_database_co
 async def test_save_livzon_feishu_config_preserves_existing_secret(
     monkeypatch: Any,
 ) -> None:
-    async def ignore_hermes_credential_push(**kwargs: Any) -> None:
-        return None
-
-    monkeypatch.setattr(
-        service,
-        "_push_livzon_credentials_to_hermes",
-        ignore_hermes_credential_push,
-    )
     config = FeishuConfig(
         config_name="Livzon 助手飞书设置",
         app_id="old-app",
@@ -290,160 +282,12 @@ async def test_save_livzon_feishu_config_reports_secret_encryption_error(
     assert "ENCRYPTION_KEY" in str(exc_info.value.detail)
 
 
-@pytest.mark.anyio
-async def test_push_livzon_credentials_reports_hermes_version_conflict(
-    monkeypatch: Any,
-) -> None:
-    monkeypatch.setattr(
-        service,
-        "get_settings",
-        lambda: SimpleNamespace(
-            HERMES_INTERNAL_URL="http://hermes",
-            HERMES_INTERNAL_TOKEN="test-token",
-        ),
-    )
-    FakeHttpClient.status_code = 409
-    monkeypatch.setattr(service.httpx, "AsyncClient", FakeHttpClient)  # type: ignore[attr-defined]
-
-    with pytest.raises(HTTPException) as exc_info:
-        await service._push_livzon_credentials_to_hermes(
-            app_id="cli_test",
-            app_secret="secret",
-            tenant_id="default",
-            gateway_enabled=True,
-            version=3,
-        )
-
-    assert exc_info.value.status_code == 409
-    assert "过期" in str(exc_info.value.detail)
 
 
-@pytest.mark.anyio
-async def test_restart_livzon_feishu_gateway_waits_for_connected_result(
-    monkeypatch: Any,
-) -> None:
-    class Response:
-        status_code = 200
-        is_success = True
-
-        def json(self: Any) -> Any:
-            return {
-                "status": "connected",
-                "message": "Hermes 飞书 Gateway 已重新建立连接",
-                "previous_reconnects": 2,
-                "gateway_reconnects": 3,
-                "credential_version": 4,
-                "config_version": 3,
-            }
-
-    class Client:
-        def __init__(self: Any, *, timeout: Any) -> None:
-            assert timeout == 70
-
-        async def __aenter__(self: Any) -> Any:
-            return self
-
-        async def __aexit__(self: Any, *_args: Any) -> Any:
-            return None
-
-        async def post(self: Any, url: Any, *, headers: Any) -> Any:
-            assert url == "http://hermes/internal/feishu/gateway/restart"
-            assert headers["Authorization"] == "Bearer test-token"
-            return Response()
-
-    monkeypatch.setattr(
-        service,
-        "get_settings",
-        lambda: SimpleNamespace(
-            HERMES_INTERNAL_URL="http://hermes/",
-            HERMES_INTERNAL_TOKEN="test-token",
-        ),
-    )
-    monkeypatch.setattr(service.httpx, "AsyncClient", Client)  # type: ignore[attr-defined]
-
-    result = await service.restart_livzon_feishu_gateway()
-
-    assert result.status == "connected"
-    assert result.gateway_reconnects == 3
 
 
-@pytest.mark.anyio
-async def test_restart_livzon_feishu_gateway_preserves_runtime_conflict(
-    monkeypatch: Any,
-) -> None:
-    class Response:
-        status_code = 409
-        is_success = False
-
-        def json(self: Any) -> Any:
-            return {"detail": "飞书 Gateway 当前未启用"}
-
-    class Client:
-        def __init__(self: Any, *, timeout: Any) -> None:
-            pass
-
-        async def __aenter__(self: Any) -> Any:
-            return self
-
-        async def __aexit__(self: Any, *_args: Any) -> Any:
-            return None
-
-        async def post(self: Any, url: Any, *, headers: Any) -> Any:
-            return Response()
-
-    monkeypatch.setattr(
-        service,
-        "get_settings",
-        lambda: SimpleNamespace(
-            HERMES_INTERNAL_URL="http://hermes",
-            HERMES_INTERNAL_TOKEN="test-token",
-        ),
-    )
-    monkeypatch.setattr(service.httpx, "AsyncClient", Client)  # type: ignore[attr-defined]
-
-    with pytest.raises(HTTPException) as exc_info:
-        await service.restart_livzon_feishu_gateway()
-
-    assert exc_info.value.status_code == 409
-    assert "未启用" in str(exc_info.value.detail)
 
 
-@pytest.mark.anyio
-async def test_restart_livzon_feishu_gateway_explains_old_hermes_version(
-    monkeypatch: Any,
-) -> None:
-    class Response:
-        status_code = 404
-        is_success = False
-
-    class Client:
-        def __init__(self: Any, *, timeout: Any) -> None:
-            pass
-
-        async def __aenter__(self: Any) -> Any:
-            return self
-
-        async def __aexit__(self: Any, *_args: Any) -> Any:
-            return None
-
-        async def post(self: Any, url: Any, *, headers: Any) -> Any:
-            return Response()
-
-    monkeypatch.setattr(
-        service,
-        "get_settings",
-        lambda: SimpleNamespace(
-            HERMES_INTERNAL_URL="http://hermes",
-            HERMES_INTERNAL_TOKEN="test-token",
-        ),
-    )
-    monkeypatch.setattr(service.httpx, "AsyncClient", Client)  # type: ignore[attr-defined]
-
-    with pytest.raises(HTTPException) as exc_info:
-        await service.restart_livzon_feishu_gateway()
-
-    assert exc_info.value.status_code == 503
-    assert "重新部署 Hermes" in str(exc_info.value.detail)
 
 
 @pytest.mark.anyio

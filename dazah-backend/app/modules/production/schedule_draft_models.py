@@ -16,6 +16,8 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.shared.base_model import BaseModel
 
+DRAFT_PRODUCT = "FA"
+
 
 class ScheduleDraftRecord(BaseModel):
     """排产草稿生成历史（按产品隔离，同参数去重）"""

@@ -38,7 +38,7 @@ async def test_card_form_submission_is_idempotent_and_writes_once(
         return {"result": {"record_id": "rec-1"}}
 
     monkeypatch.setattr(
-        AgentInteractionService, "_hermes_request", staticmethod(fake_hermes)
+        AgentInteractionService, "_retired_feishu_request", staticmethod(fake_hermes)
     )
     service = AgentInteractionService()
     template = await service.create_template(

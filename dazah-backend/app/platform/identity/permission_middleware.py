@@ -55,17 +55,8 @@ LOGIN_RATE_LIMIT = 60  # 代理共享 IP 时保留足够的正常登录容量
 LOGIN_RATE_WINDOW_SECONDS = 60
 ACCOUNT_LOGIN_RATE_LIMIT = 10
 ACCOUNT_LOGIN_RATE_WINDOW_SECONDS = 15 * 60
-# Agent-to-Agent endpoints authenticate with their own service token at the
-# endpoint boundary.  They must bypass the end-user JWT gate here; otherwise a
-# valid Hermes service token is mistaken for a browser JWT and rejected before
-# the endpoint can validate it.
-ROUTE_AUTH_PATH_PREFIXES = (
-    "/api/v1/agent/internal/",
-    "/api/v1/agent/tools/",
-    "/api/v1/agent/confirmations/",
-    "/api/v1/agent/llm/",
-)
-ROUTE_AUTH_EXACT_PATHS = ("/api/v1/agent/skills/resolve",)
+ROUTE_AUTH_PATH_PREFIXES: tuple[str, ...] = ()
+ROUTE_AUTH_EXACT_PATHS: tuple[str, ...] = ()
 
 
 def _matches_registered_route(request: Request) -> bool:

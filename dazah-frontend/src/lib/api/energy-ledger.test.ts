@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { QUALITY_LABELS, estimateUsage, formatAmount, ledgerRequest, reportQuery, resolveLedgerAction } from './energy-ledger'
+import { DAILY_USAGE_DATASET, QUALITY_LABELS, estimateUsage, formatAmount, ledgerRequest, reportQuery, resolveLedgerAction, workbookDatasetName } from './energy-ledger'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -9,6 +9,13 @@ describe('energy entry precision and draft submissions', () => {
     expect(QUALITY_LABELS.source_blank).toBe('原表空白')
     expect(QUALITY_LABELS.source_field_missing).toBe('本月缺少对应业务字段')
     expect(QUALITY_LABELS.source_formula_cycle).toBe('原表循环引用')
+    expect(QUALITY_LABELS.source_date_conflict).toBe('引用日期需核对')
+    expect(QUALITY_LABELS.negative_usage).toBe('用量为负，需核对')
+  })
+  it('resolves existing daily summary links to the daily usage report', () => {
+    expect(workbookDatasetName('日总量')).toBe(DAILY_USAGE_DATASET)
+    expect(workbookDatasetName('日用量')).toBe(DAILY_USAGE_DATASET)
+    expect(workbookDatasetName('电量')).toBe('电量')
   })
   it('labels missing data and a fully observed zero denominator distinctly', () => {
     expect(QUALITY_LABELS.missing_reading).toBe('待补数')

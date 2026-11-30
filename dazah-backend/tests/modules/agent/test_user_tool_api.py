@@ -1,74 +1,31 @@
-import uuid
+"""Verify that only the authenticated Web entry points remain."""
+
+from uuid import uuid4
 
 import pytest
-from httpx import AsyncClient
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+
+from app.core.database import get_db
+from app.modules.agent import api
 
 
-@pytest.mark.anyio
-@pytest.mark.parametrize(
-    ("method", "path", "payload"),
-    [
-        (
-            "POST",
-            "/api/v1/agent/tools/search",
-            {
-                "query": "time",
-                "subject": {
-                    "tenant_id": "test",
-                    "user_id": str(uuid.uuid4()),
-                    "source": "internal",
-                },
-            },
-        ),
-        pytest.param(
-            "GET",
-            f"/api/v1/agent/tools/agent.get_current_time"
-            f"?subject_user_id={uuid.uuid4()}"
-            f"&subject_tenant_id=test"
-            f"&trace_id={uuid.uuid4()}",
-            None,
-            id="describe-tool-without-credentials",
-        ),
-        (
-            "POST",
-            "/api/v1/agent/tools/execute",
-            {
-                "operation": "agent.get_current_time",
-                "subject": {
-                    "tenant_id": "test",
-                    "user_id": str(uuid.uuid4()),
-                    "source": "internal",
-                },
-            },
-        ),
-        ("GET", "/api/v1/agent/llm/models", None),
-        ("GET", "/api/v1/agent/automations", None),
-    ],
-)
-async def test_agent_http_endpoints_fail_closed_without_credentials(
-    client: AsyncClient,
-    method: str,
-    path: str,
-    payload: dict[str, object] | None,
-) -> None:
-    response = await client.request(method, path, json=payload)
-
-    assert response.status_code == 401
-
-
-@pytest.mark.anyio
-@pytest.mark.parametrize(
-    ("method", "path"),
-    [
-        ("POST", "/api/v1/agent/tools/execute/user"),
-        ("GET", "/api/v1/agent/tools"),
-    ],
-)
-async def test_removed_tool_endpoints_do_not_exist(
-    client: AsyncClient,
-    method: str,
-    path: str,
-) -> None:
-    response = await client.request(method, path)
-
-    assert response.status_code in {404, 405}
+@pytest.mark.asyncio
+async def test_runtime_routes_require_authentication_and_legacy_routes_are_absent():
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api/v1/agent")
+    app.dependency_overrides[get_db] = lambda: None
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        created = await client.post(
+            "/api/v1/agent/runs",
+            json={"message": "查询"},
+            headers={"Idempotency-Key": str(uuid4())},
+        )
+        assert created.status_code == 401
+        for path in (
+            "chat/stream", "tools/search", "tools/execute", "llm/chat/completions",
+        ):
+            removed = await client.post(f"/api/v1/agent/{path}", json={})
+            assert removed.status_code == 404

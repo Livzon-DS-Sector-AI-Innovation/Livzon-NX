@@ -1,12 +1,21 @@
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from cryptography.fernet import Fernet
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+AgentModelTask = Literal["planner", "reply", "summary", "vision"]
+AgentModelName = Annotated[
+    str,
+    Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$"),
+]
+AgentModelCandidates = Annotated[
+    list[AgentModelName | None], Field(min_length=1, max_length=3)
+]
 
 _WORKSPACE_ROOT = Path(__file__).resolve().parents[3]
 
@@ -267,34 +276,56 @@ class Settings(BaseSettings):
     MCP_ENABLED: bool = False
     MCP_AGENT_API_KEYS: str = ""
 
-    # Hermes 中枢 Agent
-    HERMES_AGENT_V2_URL: str = ""
-    HERMES_AGENT_TOKEN: str = ""
-    HERMES_INTERNAL_URL: str = ""
-    HERMES_INTERNAL_TOKEN: str = ""
+    # 中枢 Agent
+    AGENT_PROCUREMENT_PILOT: bool = False
+    AGENT_RUNTIME_OPEN_RUN_LIMIT: int = Field(default=13, ge=1, le=100)
+    AGENT_RUNTIME_CONCURRENT_RUN_LIMIT: int = Field(default=3, ge=1, le=20)
+    AGENT_RUNTIME_MAX_CLAIMS: int = Field(default=5, ge=1, le=20)
+    AGENT_RUNTIME_MAX_TOOL_CALLS: int = Field(default=30, ge=1, le=200)
+    AGENT_RUNTIME_EXECUTION_TIMEOUT_SECONDS: int = Field(default=300, ge=1, le=1800)
+    AGENT_RUNTIME_SANDBOX_ENABLED: bool = False
+    AGENT_RUNTIME_MODEL_ROUTES: dict[AgentModelTask, AgentModelCandidates] = Field(
+        default_factory=dict
+    )
+
+    @field_validator("AGENT_RUNTIME_MODEL_ROUTES")
+    @classmethod
+    def validate_agent_model_routes(
+        cls, routes: dict[AgentModelTask, AgentModelCandidates]
+    ) -> dict[AgentModelTask, AgentModelCandidates]:
+        if any(
+            len(candidates) != len(set(candidates)) for candidates in routes.values()
+        ):
+            raise ValueError("An Agent model route cannot repeat a candidate")
+        return routes
     AGENT_USER_MEMORY_MODE: Literal["auto", "explicit_only", "disabled"] = "auto"
     AGENT_USER_MEMORY_NOTICE_VERSION: int = 1
     LIVZON_FEISHU_ALLOWED_GROUPS: str = ""
-    AGENT_TOOL_TOKEN: str = ""
-    AGENT_LLM_PROXY_TOKEN: str = ""
     AGENT_INTERNAL_API_BASE_URL: str = "http://127.0.0.1:8000/api/v1"
     AGENT_INTERNAL_API_TOKEN: str = ""
     AGENT_WRITE_CONFIRM_TTL_SECONDS: int = 300
-    AGENT_HERMES_TIMEOUT_SECONDS: int = 210
     AGENT_INTERNAL_API_TIMEOUT_SECONDS: int = 120
 
-    @field_validator("HERMES_AGENT_V2_URL")
-    @classmethod
-    def require_agent_backend_v2_url(cls, value: str) -> str:
-        normalized = value.rstrip("/")
-        if normalized and not normalized.endswith("/v2/agent/runs"):
-            raise ValueError(
-                "HERMES_AGENT_V2_URL must target AgentBackend V2 (/v2/agent/runs)"
-            )
-        return normalized
 
     # API
     API_V1_PREFIX: str = "/api/v1"
+
+    @property
+    def agent_procurement_write_enabled(self) -> bool:
+        if (
+            self.is_production or not self.AGENT_PROCUREMENT_PILOT
+            or not self.TEST_DATABASE_URL
+        ):
+            return False
+        target = urlsplit(self.DATABASE_URL)
+        testing = urlsplit(self.TEST_DATABASE_URL)
+        return (
+            target.hostname == testing.hostname
+            and target.port == testing.port
+            and target.path == testing.path
+            and bool(testing.hostname)
+            and "test" in testing.path.lower().rsplit("/", 1)[-1]
+        )
 
     @property
     def is_production(self) -> bool:

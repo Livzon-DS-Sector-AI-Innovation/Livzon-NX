@@ -22,7 +22,12 @@ class MonthlySource:
 
 
 async def load_monthly_source(
-    db: AsyncSession, year: int, month: int, meters: list[MeterResponse]
+    db: AsyncSession,
+    year: int,
+    month: int,
+    meters: list[MeterResponse],
+    *,
+    for_report: bool = False,
 ) -> MonthlySource | None:
     period_text = f"{year:04}-{month:02}"
     batches = (
@@ -41,11 +46,15 @@ async def load_monthly_source(
     if len(batches) > 1000:
         raise AppException(422, "历史导入批次过多，请先核对原表月份")
     selected: MonthlySource | None = None
+    report_calculation = False
     for batch in batches:
         try:
             if source_period(batch.payload) != (year, month):
                 continue
             book = SourceWorkbook.from_payload(batch.payload, period=(year, month))
+            report_calculation = for_report and book.enable_report_calculation(
+                batch.payload
+            )
         except ValueError as exc:
             raise AppException(409, "原表日期或快照无效，请核对对应月份的文件") from exc
         if book.sheets:
@@ -78,20 +87,26 @@ async def load_monthly_source(
         )
     ).all()
     for reading in readings:
-        if (
-            reading.value is None
-            or reading.submitted_at is None
-            or reading.submitted_at < selected.created_at
-            or (
-                reading.source == "import"
-                and (reading.reading_date.year, reading.reading_date.month)
-                != (year, month)
-            )
+        within_month = (reading.reading_date.year, reading.reading_date.month) == (
+            year,
+            month,
+        )
+        if reading.value is None or reading.submitted_at is None:
+            continue
+        if report_calculation:
+            if not within_month and reading.reading_date != date(
+                year, month, monthrange(year, month)[1]
+            ) + timedelta(days=1):
+                continue
+        elif reading.submitted_at < selected.created_at or (
+            reading.source == "import" and not within_month
         ):
             continue
         definition = definitions[reading.point_id]
         if definition.source_column:
             field = find_field(selected.workbook.field_mappings, definition)
+            if report_calculation and (field is None or field["kind"] != "reading"):
+                continue
             try:
                 selected.workbook.set_reading(
                     str(field["source_sheet"]) if field else definition.source_sheet,
@@ -101,6 +116,13 @@ async def load_monthly_source(
                     reading.reading_date,
                     reading.value,
                     version=reading.version,
+                    exception=reading.exception,
+                    fill_only=report_calculation
+                    and not within_month
+                    and (
+                        reading.source == "import"
+                        or reading.submitted_at < selected.created_at
+                    ),
                 )
             except ValueError as exc:
                 raise AppException(

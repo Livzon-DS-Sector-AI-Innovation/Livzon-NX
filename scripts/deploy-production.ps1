@@ -169,9 +169,6 @@ function Build-Image([string]$Target, [string]$Image) {
 
 function Build-Images {
   $targets = @('backend', 'frontend')
-  if (-not $ReuseUnchangedFrom) {
-    $targets += 'hermes'
-  }
 
   if ($BuildContext) {
     Write-Step '使用自定义构建上下文，保留逐目标构建模式'
@@ -179,7 +176,6 @@ function Build-Images {
       $image = switch ($target) {
         'backend' { 'dazah/backend' }
         'frontend' { 'dazah/frontend' }
-        'hermes' { 'dazah/hermes-lite' }
         default { Fail "未知构建目标: $target" }
       }
       Build-Image $target $image
@@ -197,7 +193,6 @@ function Build-Images {
     $image = switch ($target) {
       'backend' { 'dazah/backend' }
       'frontend' { 'dazah/frontend' }
-      'hermes' { 'dazah/hermes-lite' }
       default { Fail "未知构建目标: $target" }
     }
     $bakeArguments += '--set'
@@ -244,9 +239,6 @@ function Prepare-Release {
     "dazah/backend:$Version"
     "dazah/frontend:$Version"
   )
-  if (-not $ReuseUnchangedFrom) {
-    $images += "dazah/hermes-lite:$Version"
-  }
   docker save @images -o $TarPath
   if ($LASTEXITCODE -ne 0) {
     Fail 'docker save 失败'
@@ -317,9 +309,7 @@ function Tag-Remote-UnchangedImages {
     return
   }
   Assert-Version $ReuseUnchangedFrom
-  Write-Step "复用未变化的 Hermes 镜像: $ReuseUnchangedFrom"
   $docker = if ($NoSudo) { 'docker' } else { 'sudo docker' }
-  Invoke-Ssh "$docker image inspect dazah/hermes-lite:$ReuseUnchangedFrom >/dev/null; $docker tag dazah/hermes-lite:$ReuseUnchangedFrom dazah/hermes-lite:$Version"
 }
 
 function Build-Action {

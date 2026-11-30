@@ -1,6 +1,7 @@
 from typing import Any, cast
 from uuid import UUID
 
+from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.modules.agent.tools import ToolContext, agent_tool
@@ -13,6 +14,7 @@ from app.modules.warehouse.schemas import (
     WarehouseFeishuTableResponse,
 )
 from app.modules.warehouse.service import WarehouseService
+from app.platform.identity.data_scope import current_page_key
 from app.platform.identity.page_policy import WAREHOUSE_MATERIAL_PAGE_ALIASES
 
 
@@ -133,6 +135,62 @@ def _record_data(data: WarehouseFeishuRawRecordData) -> dict[str, Any]:
     return data.model_dump(mode="json")
 
 
+class RawMaterialLookupInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    code: str = Field(min_length=1, max_length=64)
+
+
+class WarehouseRemarkInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    page_key: str = Field(min_length=1, max_length=100)
+    record_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,120}$")
+    remark: str = Field(min_length=1, max_length=400)
+
+
+@agent_tool(
+    name="warehouse.get_raw_material_stock",
+    summary="按物料编码查询原辅料库存",
+    input_model=RawMaterialLookupInput,
+    method="GET", path="/warehouse/raw-materials",
+    page_keys=("warehouse:materials:raw-summary",),
+    output_hint="按一个明确的原辅料编码精确查询库存；已知编码时优先使用。",
+)
+async def get_raw_material_stock(
+    context: ToolContext, data: RawMaterialLookupInput,
+) -> list[dict[str, Any]]:
+    items = await _warehouse_service(context).find_raw_materials(data.code, limit=21)
+    if len(items) > 20:
+        raise HTTPException(409, "同编码记录过多，请按台账页面进一步核对")
+    return [_raw_material(item) for item in items]
+
+
+@agent_tool(
+    name="warehouse.update_page_record_remark",
+    summary="修改仓储台账单条记录备注并同步飞书",
+    input_model=WarehouseRemarkInput,
+    write=True, runtime_write="external", workflow_allowed=False,
+    method="PUT", path="/warehouse/material-pages/{page_key}/records/{record_id}",
+    page_keys=tuple(WAREHOUSE_MATERIAL_PAGE_ALIASES),
+)
+async def update_page_record_remark(
+    context: ToolContext, data: WarehouseRemarkInput,
+) -> dict[str, str]:
+    binding = context.raw_request.execution_context
+    authorized_page = current_page_key.get() or binding.get("page_key")
+    if not isinstance(authorized_page, str) or (
+        WAREHOUSE_MATERIAL_PAGE_ALIASES.get(authorized_page) != data.page_key
+    ):
+        raise HTTPException(403, "台账别名与授权页面不一致")
+    result = await _warehouse_service(context).update_material_page_record(
+        data.page_key, data.record_id, {"备注": data.remark},
+    )
+    if result.get("record_id") != data.record_id:
+        raise HTTPException(502, "仓储系统未核实目标记录")
+    return {"id": data.record_id}
+
+
 @agent_tool(
     name="warehouse.list_page_records",
     summary="查询仓储原辅料、包材、五金及产品页面台账",
@@ -165,7 +223,7 @@ async def list_page_records(
     method="GET",
     path="/warehouse/raw-materials",
     page_keys=("warehouse:materials:raw-summary",),
-    output_hint="返回原辅料库存条目列表。",
+    output_hint="用于浏览原辅料总表。按明确编码查询时选择精确库存查询。",
 )
 async def list_raw_materials(
     context: ToolContext, _: BaseModel
@@ -180,7 +238,7 @@ async def list_raw_materials(
     method="GET",
     path="/warehouse/packaging-materials",
     page_keys=("warehouse:materials:packaging-summary",),
-    output_hint="返回包材库存条目列表。",
+    output_hint="用于浏览包材库存总表，只在用户询问包材库存时使用。",
 )
 async def list_packaging_materials(
     context: ToolContext, _: BaseModel
@@ -195,7 +253,7 @@ async def list_packaging_materials(
     method="GET",
     path="/warehouse/products",
     page_keys=("warehouse:product-inventory:product-summary",),
-    output_hint="返回产品库存条目列表。",
+    output_hint="用于浏览成品库存总表，不包含原辅料或包材。",
 )
 async def list_products(context: ToolContext, _: BaseModel) -> list[dict[str, Any]]:
     items = await _warehouse_service(context).list_products()

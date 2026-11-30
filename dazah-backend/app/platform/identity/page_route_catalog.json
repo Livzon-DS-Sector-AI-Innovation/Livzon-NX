@@ -13,8 +13,6 @@
     "/admin/tobacco-gift/records",
     "/auth/impersonation",
     "/energy",
-    "/energy/analysis",
-    "/energy/data-quality",
     "/energy/entry",
     "/energy/reports",
     "/energy/settings",

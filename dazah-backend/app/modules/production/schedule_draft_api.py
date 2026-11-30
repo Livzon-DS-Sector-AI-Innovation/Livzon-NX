@@ -24,6 +24,7 @@ from app.core.response import paginated_response, success_response
 from app.modules.production import fermentation_board_service as board
 from app.modules.production import schedule_draft_service as draft
 from app.modules.production import schedule_validation_service as validation
+from app.modules.production.schedule_draft_models import DRAFT_PRODUCT
 from app.platform.identity.deps import CurrentUser
 from app.shared.module_api import create_module_router
 from app.shared.module_registry import MODULES_BY_CODE
@@ -31,8 +32,6 @@ from app.shared.module_registry import MODULES_BY_CODE
 router = create_module_router(MODULES_BY_CODE["production"])
 
 BEIJING_TZ = timezone(timedelta(hours=8))
-# 排产校验/草稿当前仅支持 FA 产线
-DRAFT_PRODUCT = "FA"
 
 
 class TankBlockBody(BaseModel):
