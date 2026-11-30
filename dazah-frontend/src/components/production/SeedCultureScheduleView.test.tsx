@@ -26,7 +26,7 @@ const TASKS = [
   },
   {
     id: 't3', product_name: '美伐他汀', task_date: '2026-12-05',
-    task_type: 'inoculation', label: '发酵接种', batch_no: 'MV-26100', done: false,
+    task_type: 'inoculation', label: '种子罐接种', batch_no: 'MV-26100', done: false,
   },
 ]
 
@@ -61,7 +61,7 @@ describe('SeedCultureScheduleView', () => {
     const text = document.body.textContent || ''
     expect(text).toContain('配培养基')
     expect(text).toContain('传斜面')
-    expect(text).toContain('发酵接种')
+    expect(text).toContain('种子罐接种')
     expect(text).toContain('105')
     expect(text).toContain('从排产生成')
   })
