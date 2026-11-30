@@ -100,7 +100,7 @@ async def test_stream_hides_recommendation_json_and_completion_persists_options(
         yield {"type": "content", "text": raw[cut:cut + 7]}
         yield {"type": "content", "text": raw[cut + 7:]}
 
-    monkeypatch.setattr(worker.llm_client, "stream_chat", answer)
+    monkeypatch.setattr(worker, "llm_client", SimpleNamespace(stream_chat=answer))
     raw = await work.reply("帮我补货", [])
     assert raw == recommendation_reply(OPTIONS)
     publish.assert_awaited_once_with(SUMMARY + "\n\n")
@@ -137,7 +137,7 @@ async def test_planner_receives_current_request_and_authorized_clarification(
     monkeypatch,
 ):
     model = AsyncMock(return_value={"calls": []})
-    monkeypatch.setattr(worker.llm_client, "chat_json", model)
+    monkeypatch.setattr(worker, "llm_client", SimpleNamespace(chat_json=model))
     history = [
         {"role": "user", "content": "核对库存不足的原材料"},
         {"role": "assistant", "content": f"{SUMMARY}\n1. 保守补货：先补安全库存"},

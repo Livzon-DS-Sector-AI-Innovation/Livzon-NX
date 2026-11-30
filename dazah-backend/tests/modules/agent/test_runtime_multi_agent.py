@@ -166,7 +166,7 @@ async def test_parent_cannot_select_operation_outside_owner_catalog(monkeypatch)
             {"operation": "procurement.list_purchase_requests", "task": "forged"},
         ],
     })
-    monkeypatch.setattr(worker.llm_client, "chat_json", mock)
+    monkeypatch.setattr(worker, "llm_client", SimpleNamespace(chat_json=mock))
     parent = worker.Work(uuid4(), 1)
     selection = worker.ModelSelection(None, AsyncMock())
     with pytest.raises(RecoverableAgentError, match="tool_unavailable"):
@@ -180,7 +180,7 @@ async def test_planner_does_not_clarify_history_before_the_reply_stage(monkeypat
         "calls": [],
         "clarification": "请重新提供之前记录的编号。",
     })
-    monkeypatch.setattr(worker.llm_client, "chat_json", model)
+    monkeypatch.setattr(worker, "llm_client", SimpleNamespace(chat_json=model))
     parent = worker.Work(uuid4(), 1)
     plan = await parent._build_plan(
         "刚才的编号是什么？", [], worker.ModelSelection(None, AsyncMock()),
@@ -199,7 +199,7 @@ async def test_planner_distinguishes_preview_only_from_confirmed_followup(monkey
             "arguments": {"department": "合成培训组", "year": 2027, "month": 10},
         },
     })
-    monkeypatch.setattr(worker.llm_client, "chat_json", model)
+    monkeypatch.setattr(worker, "llm_client", SimpleNamespace(chat_json=model))
     parent = worker.Work(uuid4(), 1)
     message = "先给我看一下漏的跟踪行，我确认后你再补。"
     selection = worker.ModelSelection(None, AsyncMock())
@@ -223,7 +223,7 @@ async def test_planner_rejects_an_unauthorized_page_for_a_shared_tool(monkeypatc
     model = AsyncMock(return_value={
         "calls": [{"operation": operation, "task": "翻页", "page_key": other_page}],
     })
-    monkeypatch.setattr(worker.llm_client, "chat_json", model)
+    monkeypatch.setattr(worker, "llm_client", SimpleNamespace(chat_json=model))
     parent = worker.Work(uuid4(), 1)
     with pytest.raises(RecoverableAgentError, match="tool_denied"):
         await parent._build_plan(
@@ -256,7 +256,7 @@ async def test_planner_preserves_verified_query_for_page_and_filter_only_changes
         assert offered == ([aggregate] if preserve else [aggregate, contacts])
         return {"calls": [{"operation": aggregate if preserve else contacts}]}
 
-    monkeypatch.setattr(worker.llm_client, "chat_json", model)
+    monkeypatch.setattr(worker, "llm_client", SimpleNamespace(chat_json=model))
     plan = await worker.Work(uuid4(), 1)._build_plan(
         message,
         [{"operation": name, "page_keys": [page]} for name in (aggregate, contacts)],
@@ -283,9 +283,11 @@ async def test_explicit_same_source_filter_is_not_dropped_by_empty_plan(
     message = "再在同一来源只查 E2E-NO-RECORD，按 keyword 字段筛选。"
     if not allow_read:
         message += "不要调用工具。"
-    monkeypatch.setattr(worker.llm_client, "chat_json", AsyncMock(
-        return_value={"calls": []},
-    ))
+    monkeypatch.setattr(
+        worker,
+        "llm_client",
+        SimpleNamespace(chat_json=AsyncMock(return_value={"calls": []})),
+    )
     result = await worker.Work(uuid4(), 1)._build_plan(
         message, [{"operation": operation, "page_keys": [page]}],
         worker.ModelSelection(None, AsyncMock()), context=history,
@@ -303,7 +305,7 @@ async def test_child_model_cannot_change_assigned_operation_or_subject(
     monkeypatch, forged
 ):
     mock = AsyncMock(return_value={"arguments": {}, **forged})
-    monkeypatch.setattr(worker.llm_client, "chat_json", mock)
+    monkeypatch.setattr(worker, "llm_client", SimpleNamespace(chat_json=mock))
     parent = worker.Work(uuid4(), 1)
     spec = tool_registry.require("procurement.list_suppliers")
     with pytest.raises(ValidationError):
@@ -315,7 +317,7 @@ async def test_child_model_cannot_change_assigned_operation_or_subject(
 
 async def test_child_rejects_replacing_an_explicit_business_filter(monkeypatch):
     model = AsyncMock(return_value={"arguments": {"product_name": "E2E-NO-RECORD"}})
-    monkeypatch.setattr(worker.llm_client, "chat_json", model)
+    monkeypatch.setattr(worker, "llm_client", SimpleNamespace(chat_json=model))
     work = worker.Work(uuid4(), 1)
     spec = tool_registry.require("production.list_plans")
     candidate = Candidate(operation=spec.name, task="筛选生产排产计划")

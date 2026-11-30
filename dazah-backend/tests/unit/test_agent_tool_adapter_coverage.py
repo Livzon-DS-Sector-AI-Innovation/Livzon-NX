@@ -243,7 +243,19 @@ async def test_warehouse_agent_tool_adapters_cover_inventory_and_feishu_paths(
 async def test_procurement_read_agent_tool_adapters_cover_all_list_shapes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    source = SimpleNamespace(
+        id=uuid.uuid4(),
+        request_department="办公部门",
+        total_amount=100,
+        status=procurement_tools.PurchaseRequestStatus.rejected,
+        request_date=date(2026, 11, 30),
+        items=[],
+    )
+    office_review = AsyncMock(return_value=SimpleNamespace(
+        source=source, rejection="请核对数量", new_total=100, changes=[],
+    ))
     mocks = {
+        "review_office_revision": office_review,
         "list_invoice_recognition_records": AsyncMock(return_value=([], 0)),
         "list_suppliers": AsyncMock(return_value=([], 0, [])),
         "list_purchase_requests": AsyncMock(return_value=([], 0)),
@@ -271,8 +283,12 @@ async def test_procurement_read_agent_tool_adapters_cover_all_list_shapes(
             assert result == {
                 "data": [], "meta": {"page": 1, "page_size": 20, "total": 0},
             }
+        if spec.name == "procurement.review_rejected_office_purchase":
+            assert result["display_arguments"]["驳回意见"] == "请核对数量"
+            assert result["confirmation_arguments"] is None
         invoked.append(spec.name)
 
+    office_review.assert_awaited_once()
     assert set(invoked) == {
         "procurement.export_purchase_orders",
         "procurement.list_approval_queue",
@@ -283,5 +299,6 @@ async def test_procurement_read_agent_tool_adapters_cover_all_list_shapes(
         "procurement.list_purchase_orders",
         "procurement.list_purchase_requests",
         "procurement.list_suppliers",
+        "procurement.review_rejected_office_purchase",
     }
     assert any(mock.await_count for mock in mocks.values())

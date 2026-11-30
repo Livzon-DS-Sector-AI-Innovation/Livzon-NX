@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { streamAgentMessage } from "./agent"
-import { getAgentRunOverview, listAgentRuns } from "./agentRuntime"
+import { followAgentRun, getAgentRunOverview, listAgentExperiences, listAgentRuns } from "./agentRuntime"
 
 vi.mock("@/actions/agent-runtime", () => ({
   createAgentRun: vi.fn(async () => ({
@@ -112,4 +112,62 @@ describe("Web Agent durable stream", () => {
       message: expect.objectContaining({ content: "你好" }),
     }))
   })
+})
+
+it("reads the requested experience page and handles a denied request", async () => {
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({ items: [], has_more: true }))
+    .mockResolvedValueOnce(new Response(null, { status: 403 }))
+  vi.stubGlobal("fetch", request)
+  try {
+    const signal = new AbortController().signal
+    await expect(listAgentExperiences(2, signal)).resolves.toEqual({ items: [], has_more: true })
+    expect(request).toHaveBeenCalledWith("/api/v1/agent/experiences?limit=20&offset=40", {
+      cache: "no-store", signal,
+    })
+    await expect(listAgentExperiences(3)).rejects.toThrow()
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+const queuedRun = {
+  id: "run-1", session_id: "session-1", status: "queued", version: 1, sequence: 0,
+  result: null, fault_code: null,
+  created_at: "2026-11-30T00:00:00Z", updated_at: "2026-11-30T00:00:00Z",
+}
+
+it("handles a keepalive and snapshot before forwarding new events", async () => {
+  const run = queuedRun
+  const snapshot = 'id: 1\nevent: snapshot\ndata: {"id":"run-1"}\n\n'
+  const request = vi.fn()
+    .mockResolvedValueOnce(new Response(": ping\n\n" + snapshot + event("thinking", 2, {})))
+    .mockResolvedValueOnce(completedReply())
+  vi.stubGlobal("fetch", request)
+  try {
+    const onFrame = vi.fn()
+    const onPing = vi.fn()
+    await expect(followAgentRun(run, { onFrame, onPing })).resolves.toMatchObject({ status: "completed" })
+    expect(onPing).toHaveBeenCalledOnce()
+    expect(onFrame).toHaveBeenCalledExactlyOnceWith("thinking", {})
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it("bounds reconnection when a queued run stays open after repeated disconnects", async () => {
+  const run = queuedRun
+  let path: string | undefined
+  const request = vi.fn(async (url: string) => {
+    path = url
+    return url.endsWith("/events") ? new Response("") : Response.json(run)
+  })
+  vi.stubGlobal("fetch", request)
+  try {
+    await expect(followAgentRun(run, { onFrame: vi.fn() })).rejects.toThrow("连接已中断")
+    expect(request).toHaveBeenCalledTimes(8)
+    expect(path).toBe("/api/v1/agent/runs/run-1")
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })

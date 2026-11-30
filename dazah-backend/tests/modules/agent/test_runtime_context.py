@@ -68,7 +68,7 @@ async def test_summary_is_reused_and_extended_only_for_matching_source_and_scope
         return "synthetic prior context"
 
     model = AsyncMock(side_effect=summarize)
-    monkeypatch.setattr(context.llm_client, "chat", model)
+    monkeypatch.setattr(context, "llm_client", SimpleNamespace(chat=model))
     access = AsyncMock()
     scope = context.ContextScope("tenant-a", uuid4(), uuid4(), 4, 2, False)
     built = await context.prepare_reply_context(history, scope, check_access=access)
@@ -116,7 +116,7 @@ async def test_context_provider_failure_and_revoke_do_not_create_a_cache(
 ):
     scope = context.ContextScope("tenant-a", uuid4(), uuid4(), 4, 2, False)
     model = AsyncMock(side_effect=LLMProviderError("test unavailable"))
-    monkeypatch.setattr(context.llm_client, "chat", model)
+    monkeypatch.setattr(context, "llm_client", SimpleNamespace(chat=model))
     result = await context.prepare_reply_context(
         make_history(), scope, check_access=AsyncMock()
     )
@@ -248,7 +248,7 @@ async def test_runtime_follow_up_uses_same_history_for_planning_and_reply(
         {}, work.check_context_access, work.record_model_event,
     )
     summarize = AsyncMock(return_value="早期对话摘要")
-    monkeypatch.setattr(context.llm_client, "chat", summarize)
+    monkeypatch.setattr(context, "llm_client", SimpleNamespace(chat=summarize))
     if next_batch_page:
         arguments = {"page": 2}
         task = "用生产批次的数据源和范围读取第 2 页"
@@ -323,8 +323,11 @@ async def test_runtime_follow_up_uses_same_history_for_planning_and_reply(
             assert payload["evidence"] == []
         yield {"type": "content", "text": result}
 
-    monkeypatch.setattr(worker.llm_client, "chat_json", chat_json)
-    monkeypatch.setattr(worker.llm_client, "stream_chat", stream_chat)
+    monkeypatch.setattr(
+        worker,
+        "llm_client",
+        SimpleNamespace(chat_json=chat_json, stream_chat=stream_chat),
+    )
     graph = build_graph(
         plan=work.plan, read=work.execute_child, answer=work.reply,
         report_fault=work.report_fault, verify_recovery=work.verify_graph_recovery,

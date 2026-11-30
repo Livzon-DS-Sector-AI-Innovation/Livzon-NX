@@ -96,8 +96,9 @@ async def test_runtime_web_replays_and_resumes_owned_run(
     monkeypatch.setattr(maintenance, "finish_activity", AsyncMock())
     monkeypatch.setattr(AgentAccessScopeService, "get_current_scope", scope)
     monkeypatch.setattr(worker.AgentCapabilityViewService, "view", view)
-    monkeypatch.setattr(worker.llm_client, "chat_json", fail_model)
-    monkeypatch.setattr(worker.llm_client, "stream_chat", answer)
+    monkeypatch.setattr(
+        worker, "llm_client", SimpleNamespace(chat_json=fail_model, stream_chat=answer)
+    )
     execute_real_tool = worker.AgentService.execute_tool
     demo_product = f"runtime-demo-{owner_id}"
     worker_factory = async_sessionmaker(

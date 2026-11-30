@@ -157,3 +157,71 @@ it.each([false, true])('shows six independent plans and retains a failed send fo
   expect(actions.sendEnergyEntryCard).toHaveBeenLastCalledWith(payload)
   expect(document.body.textContent).toContain('填报卡片已加入发送队列')
 })
+
+async function clearRecipient(dataset: '蒸汽码' | '电量') {
+  const row = [...document.querySelectorAll('tr[data-row-key]')]
+    .find(item => item.getAttribute('data-row-key') === dataset)
+  const clear = row?.querySelector('.ant-select-clear')
+  expect(clear).toBeDefined()
+  await act(async () => clear?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })))
+}
+
+it('keeps an incomplete schedule unsaved and confirms discarding it before navigation', async () => {
+  await render()
+  await clearRecipient('电量')
+  expect(document.body.textContent).toContain('请为设置了发送时间的表选择收件人')
+  const save = [...document.querySelectorAll('button')].find(node => node.textContent === '保存填报计划')
+  expect(save?.disabled).toBe(true)
+  const unload = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(unload)
+  expect(unload.defaultPrevented).toBe(true)
+
+  const link = document.createElement('a')
+  link.href = '#energy-entry-card-heading'
+  document.body.append(link)
+  await act(async () => link.click())
+  expect(document.body.textContent).toContain('本次修改尚未保存')
+  await click('继续编辑')
+  expect(save?.disabled).toBe(true)
+  await act(async () => link.click())
+  await click('放弃并离开')
+  expect(document.body.textContent).not.toContain('请为设置了发送时间的表选择收件人')
+  expect(document.body.textContent).toContain('电量填报员')
+  expect(actions.saveEnergyEntryCardSettings).not.toHaveBeenCalled()
+})
+
+it('recovers from a schedule load error and retains the draft if saving fails', async () => {
+  const request = vi.mocked(ledgerRequest).getMockImplementation()!
+  let failed = false
+  vi.mocked(ledgerRequest).mockImplementation(async path => {
+    if (path === '/entry-card-settings' && !failed) {
+      failed = true
+      throw new Error('填报配置暂时不可用')
+    }
+    return request(path)
+  })
+  vi.mocked(actions.saveEnergyEntryCardSettings)
+    .mockResolvedValueOnce({ ok: false, message: '版本已更新，请重试' })
+    .mockResolvedValueOnce({
+      ok: true,
+      data: {
+        ...cards, version: 4,
+        schedules: cards.schedules.map(row => row.dataset === '蒸汽码'
+          ? { ...row, recipient_id: null } : row),
+      },
+    })
+  await render()
+  expect(document.body.textContent).toContain('填报配置暂时不可用')
+  await click('重试加载填报设置')
+  expect(document.body.textContent).toContain('蒸汽填报员')
+  await clearRecipient('蒸汽码')
+  await click('保存填报计划')
+  expect(document.body.textContent).toContain('版本已更新，请重试')
+  expect(document.body.textContent).toContain('重新载入已保存计划')
+  await click('保存填报计划')
+  expect(actions.saveEnergyEntryCardSettings).toHaveBeenLastCalledWith(expect.objectContaining({
+    version: 3,
+    schedules: expect.arrayContaining([expect.objectContaining({ dataset: '蒸汽码', recipient_id: null })]),
+  }))
+  expect(document.body.textContent).toContain('填报计划已保存')
+})
