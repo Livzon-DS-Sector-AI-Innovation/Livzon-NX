@@ -50,7 +50,6 @@ def upgrade() -> None:
             ["source_archive_id"],
             ["production.schedule_excel_archives.id"],
             name="fk_seed_sched_tasks_archive",
-            use_alter=True,
         ),
         sa.ForeignKeyConstraint(["created_by"], ["identity.users.id"]),
         sa.ForeignKeyConstraint(["updated_by"], ["identity.users.id"]),

@@ -136,7 +136,7 @@ describe('seed-culture schedule actions', () => {
   })
 
   it('fetches the seed schedule by product name', async () => {
-    const fetchMock = vi.fn(() =>
+    const fetchMock = vi.fn((_input: RequestInfo | URL) =>
       jsonResponse({
         code: 200,
         message: 'success',
@@ -173,8 +173,9 @@ describe('seed-culture schedule actions', () => {
   })
 
   it('patches task done state', async () => {
-    const fetchMock = vi.fn(() =>
-      jsonResponse({ code: 200, message: 'success', data: { done: true } }),
+    const fetchMock = vi.fn(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        jsonResponse({ code: 200, message: 'success', data: { done: true } }),
     )
     vi.stubGlobal('fetch', fetchMock)
 

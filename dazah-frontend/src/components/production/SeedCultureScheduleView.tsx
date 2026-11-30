@@ -44,7 +44,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
     // 未接入排产模板的品种不发请求（渲染占位提示）
     if (!SCHEDULE_ENABLED_PRODUCTS.includes(productName)) return
     void load()
-  }, [load, productName]) // eslint-disable-line react-hooks/set-state-in-effect
+  }, [load, productName])
 
   if (!SCHEDULE_ENABLED_PRODUCTS.includes(productName)) {
     return (

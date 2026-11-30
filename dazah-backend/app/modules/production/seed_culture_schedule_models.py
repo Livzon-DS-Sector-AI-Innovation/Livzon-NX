@@ -56,7 +56,7 @@ class SeedCultureScheduleTask(BaseModel):
         comment="完成勾选",
     )
     source_archive_id: Mapped[uuid.UUID | None] = mapped_column(
-        ForeignKey("production.schedule_excel_archives.id", use_alter=True),
+        ForeignKey("production.schedule_excel_archives.id"),
         nullable=True,
         comment="来源排产归档",
     )
