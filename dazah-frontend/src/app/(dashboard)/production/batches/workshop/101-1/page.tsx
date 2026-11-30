@@ -17,6 +17,7 @@ import {
 } from '@/actions/seed-culture'
 import type { PersonMonthlyRow, SeedCulturePerson, SeedCultureRecord } from '@/types/seed-culture'
 import SyncSettingsButton from '@/components/production/SyncSettingsButton'
+import SeedCultureScheduleView from '@/components/production/SeedCultureScheduleView'
 import { PRODUCTION_PAGE_KEYS, useProductionPermissions } from '@/components/production/useProductionPermissions'
 import dayjs from 'dayjs'
 
@@ -317,7 +318,7 @@ function SeedCultureLedger({ productName, label }: { productName: string; label:
   // 表格吸顶/悬浮滚动条的滚动容器：应用布局在 <main> 内部滚动（非 window）
   const tableWrapRef = useRef<HTMLDivElement | null>(null)
   // 台账 / 人员统计 视图切换（人员统计=月度绩效依据）
-  const [viewMode, setViewMode] = useState<'ledger' | 'stats'>('ledger')
+  const [viewMode, setViewMode] = useState<'ledger' | 'stats' | 'schedule'>('ledger')
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -499,15 +500,18 @@ function SeedCultureLedger({ productName, label }: { productName: string; label:
         </div>
         <Segmented
           value={viewMode}
-          onChange={(v) => setViewMode(v as 'ledger' | 'stats')}
+          onChange={(v) => setViewMode(v as 'ledger' | 'stats' | 'schedule')}
           options={[
             { label: '台账', value: 'ledger' },
             { label: '人员统计', value: 'stats' },
+            { label: '菌种排产', value: 'schedule' },
           ]}
         />
       </div>
       {viewMode === 'stats' ? (
         <PersonMonthlyStats productName={productName} />
+      ) : viewMode === 'schedule' ? (
+        <SeedCultureScheduleView productName={productName} />
       ) : (
       <>
       <Card
