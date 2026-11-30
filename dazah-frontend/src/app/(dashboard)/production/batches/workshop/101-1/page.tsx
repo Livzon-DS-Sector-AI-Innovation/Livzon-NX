@@ -534,7 +534,7 @@ function SeedCultureLedger({ productName, label }: { productName: string; label:
             columns={columns} dataSource={paginated} rowKey="id" loading={loading}
             // 固定表高内部滚动：表头始终可见，横向滚动条贴在可见行下缘
             // scroll.x 按列宽自动求和，避免写死值与列定义脱节
-            scroll={{ x: columns.reduce((s, c) => s + (c.width ?? 0), 0), y: 'calc(100vh - 205px)' }}
+            scroll={{ x: columns.reduce((s, c) => s + (Number(c.width) || 0), 0), y: 'calc(100vh - 205px)' }}
             pagination={{ current: page, pageSize, total: records.length, showSizeChanger: true,
               showTotal: t => `共 ${t} 条`, onChange: (p, ps) => { setPage(p); setPageSize(ps) } }} />
         </div>

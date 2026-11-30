@@ -240,7 +240,7 @@ export default function SyncSettingsButton({ productName, syncTarget = 'seed_cul
     <>
       <Space size={4}>
         {canSync && (
-          <Button size="small" icon={<SyncOutlined spin={autoSyncOn} />} onClick={open}>
+          <Button size="small" icon={<SyncOutlined spin={autoSyncOn} />} onClick={open} title="同步设置">
             飞书同步
           </Button>
         )}

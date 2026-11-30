@@ -396,7 +396,7 @@ describe('SyncSettingsButton 交互增补覆盖', () => {
     expect(bodyText()).toContain('上次同步')
   })
 
-it('关闭弹窗再重新打开并切换自动同步开关', async () => {
+it('关闭弹窗再重新打开；同步入口只保留单个带字按钮（自动同步开关已移除）', async () => {
   makeFetch(true)
   renderButton(true)
   await openModal()
@@ -409,12 +409,12 @@ it('关闭弹窗再重新打开并切换自动同步开关', async () => {
   const openBtn = Array.from(container.querySelectorAll('button')).find((b) => b.title === '同步设置')
   await act(async () => { openBtn?.click(); await new Promise((r) => setTimeout(r, 60)) })
   expect(bodyText()).toContain('飞书同步设置')
-  // 切换自动同步开关
-  const toggleBtn = Array.from(document.body.querySelectorAll('button')).find((b) => b.title === '开启自动同步') as HTMLButtonElement | undefined
-  if (toggleBtn) {
-    await act(async () => { toggleBtn.click(); await new Promise((r) => setTimeout(r, 60)) })
-    expect(Array.from(document.body.querySelectorAll('button')).some((b) => b.title?.startsWith('自动同步中'))).toBeTruthy()
-  }
+  // 页面上只有一个同步入口按钮（带文字），自动同步开关已移除
+  expect(Array.from(document.body.querySelectorAll('button')).some((b) => b.title === '开启自动同步')).toBe(false)
+  expect(Array.from(document.body.querySelectorAll('button')).some((b) => b.title?.startsWith('自动同步中'))).toBe(false)
+  const entryBtns = Array.from(container.querySelectorAll('button')).filter((b) => b.title === '同步设置')
+  expect(entryBtns).toHaveLength(1)
+  expect(entryBtns[0].textContent).toContain('飞书同步')
 })
 
 it('空值与非法链接输入不产出 Token 标签', async () => {
