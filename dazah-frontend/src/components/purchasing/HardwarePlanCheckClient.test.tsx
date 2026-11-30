@@ -274,9 +274,9 @@ describe('HardwarePlanCheckClient', () => {
     await flush()
 
     expect(document.body.textContent).toContain('仓储五金库存尚未同步')
-    // 失败原因常驻在容器里，不只是会消失的弹出提示
+    // 失败原因常驻在容器里（红色文字），不只是会消失的弹出提示
     expect(container.textContent).toContain('仓储五金库存尚未同步')
-    expect(container.querySelector('[role="alert"]')).not.toBeNull()
+    expect(container.querySelector('.text-\\[var\\(--color-error\\)\\]')).not.toBeNull()
     const retry = buttonWith('重新核对')
     expect(retry).toBeDefined()
     expect(buttonWith('下载核对结果')).toBeUndefined()

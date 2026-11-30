@@ -227,9 +227,7 @@ export function HardwarePlanCheckClient() {
         {file && !checking ? (
           <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
             {failureText ? (
-              <span className="text-[var(--color-error)]" role="alert">
-                {failureText}
-              </span>
+              <span className="text-[var(--color-error)]">{failureText}</span>
             ) : null}
             {result ? (
               <Button
