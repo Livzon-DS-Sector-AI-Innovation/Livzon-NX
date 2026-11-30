@@ -96,7 +96,8 @@ FIELD_MAPPING = {
 STRING_FIELDS = {k for k in FIELD_CANDIDATES if k not in TYPE_CONVERTERS}
 DATE_FIELDS = {"prepare_date", "shaker_start_date", "merge_time"}
 
-# 飞书成员类型字段：同步解析 open_id → 姓名+头像，入库为 JSONB 数组
+# 飞书成员类型字段：同步解析 open_id → 姓名+头像，入库为 JSONB 数组；
+# 通讯录无权查看的成员回退用表格自带的姓名/头像（见 _resolve_people）
 PERSON_FIELDS = {
     "prepare_operator",
     "sterilization_operator",
@@ -110,18 +111,36 @@ PERSON_FIELDS = {
 }
 
 
+def _extract_person_refs(field_value: Any) -> list[dict[str, Any]]:
+    """人员字段值 → [{open_id, name, avatar_url}]。
+
+    bitable records 的人员字段形如 [{"id": "ou_x", "name": "张三",
+    "avatar_url": "..."}]，表格自带姓名与头像；通讯录接口无权查看的成员
+    （如已离职）仍可据此展示。
+    """
+    if isinstance(field_value, dict):
+        entries: list[Any] = [field_value]
+    elif isinstance(field_value, list):
+        entries = field_value
+    else:
+        entries = []
+    refs: list[dict[str, Any]] = []
+    for entry in entries:
+        if not isinstance(entry, dict) or not entry.get("id"):
+            continue
+        refs.append(
+            {
+                "open_id": str(entry["id"]),
+                "name": str(entry.get("name") or "").strip(),
+                "avatar_url": entry.get("avatar_url") or None,
+            }
+        )
+    return refs
+
+
 def _extract_person_ids(field_value: Any) -> list[str]:
     """人员字段值 → open_id 列表（bitable records: [{"id": "ou_x"}]）。"""
-    if isinstance(field_value, dict):
-        open_id = field_value.get("id")
-        return [str(open_id)] if open_id else []
-    if isinstance(field_value, list):
-        return [
-            str(entry["id"])
-            for entry in field_value
-            if isinstance(entry, dict) and entry.get("id")
-        ]
-    return []
+    return [ref["open_id"] for ref in _extract_person_refs(field_value)]
 
 
 def _parse_date(v: Any) -> Any:
@@ -170,32 +189,40 @@ def _extract_number(field_value: Any) -> float | None:
 
 async def _resolve_people(
     client: ProductionFeishuClient,
-    open_ids: list[str],
+    refs: list[dict[str, Any]],
     cache: dict[str, dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """批量把飞书成员 open_id 解析为姓名+头像；失败保留 open_id。"""
+    """批量把飞书成员解析为姓名+头像。
+
+    通讯录接口优先（在职成员的当前资料）；接口查不到或无权查看时，
+    回退到多维表格人员字段自带的姓名与头像。两边都没有姓名才留空。
+    """
     people: list[dict[str, Any]] = []
-    for open_id in open_ids:
+    for ref in refs:
+        open_id = ref["open_id"]
         cached = cache.get(open_id)
-        if cached is not None:
-            people.append(dict(cached))
-            continue
-        info: dict[str, Any] = {"open_id": open_id, "name": "", "avatar_url": None}
-        try:
-            data = await client._request(
-                "GET",
-                f"/contact/v3/users/{open_id}",
-                params={"user_id_type": "open_id"},
-            )
-            user = data.get("user") or {}
-            info["name"] = str(user.get("name") or "")
-            avatar = user.get("avatar") or {}
-            info["avatar_url"] = (
-                avatar.get("avatar_240") or avatar.get("avatar_72") or None
-            )
-        except Exception:  # noqa: BLE001 —— 通讯录权限缺失等，降级保留 open_id
-            logger.warning("seed culture contact resolve failed: %s", open_id)
-        cache[open_id] = dict(info)
+        if cached is None:
+            cached = {"open_id": open_id, "name": "", "avatar_url": None}
+            try:
+                data = await client._request(
+                    "GET",
+                    f"/contact/v3/users/{open_id}",
+                    params={"user_id_type": "open_id"},
+                )
+                user = data.get("user") or {}
+                cached["name"] = str(user.get("name") or "")
+                avatar = user.get("avatar") or {}
+                cached["avatar_url"] = (
+                    avatar.get("avatar_240") or avatar.get("avatar_72") or None
+                )
+            except Exception:  # noqa: BLE001 —— 通讯录权限缺失等，降级用表格自带信息
+                logger.warning("seed culture contact resolve failed: %s", open_id)
+            cache[open_id] = dict(cached)
+        info = dict(cached)
+        if not info.get("name"):
+            info["name"] = ref.get("name") or ""
+        if not info.get("avatar_url"):
+            info["avatar_url"] = ref.get("avatar_url") or None
         people.append(info)
     return people
 
@@ -258,10 +285,10 @@ async def sync_seed_culture_to_table(
                         mapped[db_col] = _parse_date(date_value)
                 continue
             if db_col in PERSON_FIELDS:
-                open_ids = _extract_person_ids(raw)
-                if not open_ids:
+                refs = _extract_person_refs(raw)
+                if not refs:
                     continue
-                people = await _resolve_people(client, open_ids, person_cache)
+                people = await _resolve_people(client, refs, person_cache)
                 unresolved_people += sum(1 for p in people if not p.get("name"))
                 mapped[f"{db_col}_people"] = people
                 continue
