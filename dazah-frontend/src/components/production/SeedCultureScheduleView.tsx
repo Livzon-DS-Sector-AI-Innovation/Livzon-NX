@@ -40,7 +40,11 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
     }
   }, [productName, message])
 
-  useEffect(() => { void load() }, [load]) // eslint-disable-line react-hooks/set-state-in-effect
+  useEffect(() => {
+    // 未接入排产模板的品种不发请求（渲染占位提示）
+    if (!SCHEDULE_ENABLED_PRODUCTS.includes(productName)) return
+    void load()
+  }, [load, productName]) // eslint-disable-line react-hooks/set-state-in-effect
 
   if (!SCHEDULE_ENABLED_PRODUCTS.includes(productName)) {
     return (

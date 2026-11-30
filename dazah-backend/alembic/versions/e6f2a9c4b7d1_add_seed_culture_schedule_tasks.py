@@ -1,7 +1,7 @@
 """add_seed_culture_schedule_tasks
 
 Revision ID: e6f2a9c4b7d1
-Revises: c9d4e7f2a8b1
+Revises: 7e4db8c2a901
 Create Date: 2026-11-30 12:00:00.000000
 """
 
@@ -14,7 +14,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "e6f2a9c4b7d1"
-down_revision: str | None = "c9d4e7f2a8b1"
+down_revision: str | None = "7e4db8c2a901"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
