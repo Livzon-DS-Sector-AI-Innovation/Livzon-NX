@@ -8,6 +8,7 @@ import {
   fetchNewEmployeeTrainingCandidates,
   fetchOnboardingAttachmentContent,
   fetchTrainingDeptMappings,
+  fetchTrainingSessionDrafts,
   fetchTrainingSignInEmployees,
 } from './hr'
 
@@ -202,5 +203,41 @@ describe('hr employee stats client', () => {
     expect(String(vi.mocked(fetch).mock.calls[0][0])).toBe(
       '/api/v1/hr/employees/stats',
     )
+  })
+})
+
+describe('hr training session drafts client', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('requests the drafts endpoint with paging defaults and returns rows with total', async () => {
+    const drafts = [{ id: 'sess-1', trainee_count: 3, doc_types: ['教案'] }]
+    const request = vi
+      .fn()
+      .mockResolvedValue(
+        jsonResponse({ code: 200, message: 'ok', data: drafts, meta: { total: 17 } }),
+      )
+    vi.stubGlobal('fetch', request)
+
+    const result = await fetchTrainingSessionDrafts({ keyword: '发酵', page: 2 })
+
+    expect(result).toEqual({ data: drafts, total: 17 })
+    const url = new URL(request.mock.calls[0][0], 'http://localhost')
+    expect(url.pathname).toBe('/api/v1/hr/training-sessions/drafts')
+    expect(url.searchParams.get('keyword')).toBe('发酵')
+    expect(url.searchParams.get('page')).toBe('2')
+    expect(url.searchParams.get('page_size')).toBe('20')
+  })
+
+  it('omits an empty keyword and surfaces the failure message on non-2xx', async () => {
+    const request = vi.fn().mockResolvedValue(jsonResponse({}, 500))
+    vi.stubGlobal('fetch', request)
+
+    await expect(fetchTrainingSessionDrafts()).rejects.toThrow(
+      '获取培训资料历史列表失败',
+    )
+    const url = new URL(request.mock.calls[0][0], 'http://localhost')
+    expect(url.searchParams.get('keyword')).toBeNull()
+    expect(url.searchParams.get('page')).toBe('1')
+    expect(url.searchParams.get('page_size')).toBe('20')
   })
 })

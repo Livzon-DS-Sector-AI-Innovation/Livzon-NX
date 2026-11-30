@@ -49,7 +49,15 @@ class PositionTrainingListRepository:
         total_result = await self.session.execute(count_query)
         total = total_result.scalar() or 0
 
-        query = query.options(selectinload(PositionTrainingList.items))
+        # 列表只带未软删明细：batch_update 是"软删旧 + 新建"的全量替换，
+        # 不过滤会让软删行混进列表，明细数虚高、翻页出现空页
+        query = query.options(
+            selectinload(
+                PositionTrainingList.items.and_(
+                    PositionTrainingListItem.is_deleted.is_(False)
+                )
+            )
+        )
         query = query.order_by(PositionTrainingList.created_at.desc())
         query = query.offset((page - 1) * page_size).limit(page_size)
 

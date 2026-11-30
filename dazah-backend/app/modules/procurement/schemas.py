@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -900,4 +900,98 @@ class MaterialPriceFillPreviewApiResponse(BaseModel):
     code: int = Field(200, description="响应状态码")
     message: str = Field("success", description="响应消息")
     data: MaterialPriceFillPreview
+    meta: dict[str, Any] | None = None
+
+
+class HardwarePlanStockStatus(StrEnum):
+    """汇总项按物料编码核对库存后的结论。"""
+
+    ENOUGH = "enough"
+    PARTIAL = "partial"
+    NO_STOCK = "no_stock"
+    UNIT_MISMATCH = "unit_mismatch"
+    UNVERIFIED = "unverified"
+
+
+class HardwarePlanRecognizedBy(StrEnum):
+    """表格列标题的识别方式：规则命中，或规则认不出时由 AI 给出列位。"""
+
+    RULE = "rule"
+    AI = "ai"
+
+
+class HardwarePlanStockLocation(BaseModel):
+    """某库存地点对该物料编码的结存量合计。"""
+
+    location: str = Field(..., description="库存地点（车间/库房）")
+    quantity: Decimal = Field(..., description="结存量合计")
+    unit: str = Field("", description="库存计量单位")
+
+
+class HardwarePlanGroupRow(BaseModel):
+    """按物料编码（无编码时按物料描述与规格）汇总后的核对结果。"""
+
+    material_code: str = Field("", description="物料编码；整组都无编码时为空")
+    material_name: str = Field("", description="物料描述")
+    specs: list[str] = Field(default_factory=list, description="出现的规格型号")
+    unit: str = Field("", description="计划计量单位")
+    requested_quantity: Decimal | None = Field(
+        None, description="合计请购数量；有行缺数量时为空"
+    )
+    departments: list[str] = Field(
+        default_factory=list, description="申购部门（去重，按出现顺序）"
+    )
+    row_numbers: list[int] = Field(
+        default_factory=list, description="该组包含的原表行号"
+    )
+    stock_locations: list[HardwarePlanStockLocation] = Field(
+        default_factory=list, description="有结存的库存地点"
+    )
+    stock_total: Decimal | None = Field(
+        None, description="库存结存量合计；各地点单位不一致时为空"
+    )
+    stock_unit: str = Field("", description="库存计量单位；各地点单位不一致时为空")
+    stock_status: HardwarePlanStockStatus = Field(..., description="库存核对结论")
+    suggested_purchase: Decimal | None = Field(
+        None, description="建议采购数量：请购合计减去可用库存，不足则为 0"
+    )
+    stock_remark: str = Field(..., description="库存情况与建议采购说明")
+    matched_code: str | None = Field(None, description="实际比对的物料编码")
+    match_type: Literal["code", "name"] | None = Field(
+        None, description="比对依据：物料编码或物料描述；无法比对时为空"
+    )
+
+
+class HardwarePlanCheckResult(BaseModel):
+    """五金月计划库存核对结果：按物料编码汇总，附库存与建议采购数量。"""
+
+    file_name: str = Field(..., description="上传的文件名")
+    sheet_name: str = Field(..., description="核对的工作表")
+    title: str = Field("", description="表格标题")
+    period: str | None = Field(None, description="计划年月，如 2026-12")
+    recognized_by: HardwarePlanRecognizedBy = Field(
+        ..., description="列标题识别方式"
+    )
+    rows: list[HardwarePlanGroupRow] = Field(
+        default_factory=list, description="按物料编码汇总的核对结果"
+    )
+    total_rows: int = Field(0, description="原表明细行数")
+    group_count: int = Field(0, description="汇总后的物料项数")
+    enough_groups: int = Field(0, description="库存充足的项数")
+    partial_groups: int = Field(0, description="库存不足、需部分采购的项数")
+    no_stock_groups: int = Field(0, description="无库存的项数")
+    unit_mismatch_groups: int = Field(0, description="单位不一致、无法抵扣的项数")
+    unverified_groups: int = Field(0, description="无编码且未能按描述匹配的项数")
+    stock_synced_at: datetime | None = Field(
+        None, description="库存数据截至时间（各库存地点中最早的同步时间）"
+    )
+    unsynced_locations: list[str] = Field(
+        default_factory=list, description="尚未同步、未参与核对的库存地点"
+    )
+
+
+class HardwarePlanCheckApiResponse(BaseModel):
+    code: int = Field(200, description="响应状态码")
+    message: str = Field("success", description="响应消息")
+    data: HardwarePlanCheckResult
     meta: dict[str, Any] | None = None

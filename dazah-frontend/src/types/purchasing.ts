@@ -85,3 +85,14 @@ export type MaterialPriceFillPreview =
   components['schemas']['MaterialPriceFillPreview']
 export type MaterialPriceFillPreviewApiResponse =
   components['schemas']['MaterialPriceFillPreviewApiResponse']
+export type HardwarePlanStockStatus =
+  components['schemas']['HardwarePlanStockStatus']
+export type HardwarePlanRecognizedBy =
+  components['schemas']['HardwarePlanRecognizedBy']
+export type HardwarePlanStockLocation =
+  components['schemas']['HardwarePlanStockLocation']
+export type HardwarePlanGroupRow = components['schemas']['HardwarePlanGroupRow']
+export type HardwarePlanCheckResult =
+  components['schemas']['HardwarePlanCheckResult']
+export type HardwarePlanCheckApiResponse =
+  components['schemas']['HardwarePlanCheckApiResponse']

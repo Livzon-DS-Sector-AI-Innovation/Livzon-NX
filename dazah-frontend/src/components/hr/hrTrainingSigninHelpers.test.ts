@@ -8,6 +8,7 @@ import {
   matchTrainingType,
   resolveLedgerArchiveDept,
 } from './TrainingSignInTabsClient'
+import { formatTextbookTitle } from './trainingTextbookTitle'
 
 describe('TrainingSignInTabsClient helpers', () => {
   describe('matchTrainingType', () => {
@@ -49,6 +50,43 @@ describe('TrainingSignInTabsClient helpers', () => {
         { name: 'D' },
       ])
       expect(out).toBe('《A》（C1）、《B》（C2）等4份文件详见附件')
+    })
+    it('strips book-title marks the textbook name already carries (≤2 entries)', () => {
+      // 岗位培训清单"培训教材名称"原文自带《》，不得再包一层
+      const out = formatTopicForSignin([
+        { name: '《文件分类与编码管理程序》', code: 'SMP-QA-001/12' },
+        { name: '《文件控制管理程序》', resolvedCode: 'SMP-QA-002/11' },
+      ])
+      expect(out).toBe(
+        '《文件分类与编码管理程序》（SMP-QA-001/12）、《文件控制管理程序》（SMP-QA-002/11）',
+      )
+      expect(out).not.toContain('《《')
+      expect(out).not.toContain('》》')
+    })
+    it('strips book-title marks for names without codes and for >2 entries', () => {
+      expect(formatTopicForSignin([{ name: '《GMP指南》' }])).toBe('《GMP指南》')
+      const out = formatTopicForSignin([
+        { name: '《文件分类与编码管理程序》', code: 'SMP-QA-001/12' },
+        { name: '《文件控制管理程序》', code: 'SMP-QA-002/11' },
+        { name: '《记录管理程序》', code: 'SMP-QA-003/12' },
+        { name: '《状态标识管理程序》', code: 'SMP-QA-005/12' },
+        { name: '《电子文档管理程序》', code: 'SMP-QA-006/11' },
+      ])
+      expect(out).toBe(
+        '《文件分类与编码管理程序》（SMP-QA-001/12）、《文件控制管理程序》（SMP-QA-002/11）等5份文件详见附件',
+      )
+    })
+  })
+
+  describe('formatTextbookTitle', () => {
+    it('strips leading and trailing book-title marks, trims whitespace, keeps inner ones', () => {
+      expect(formatTextbookTitle('《文件分类与编码管理程序》', 'SMP-QA-001/12')).toBe(
+        '《文件分类与编码管理程序》（SMP-QA-001/12）',
+      )
+      expect(formatTextbookTitle('  《  设备操作规程 》  ')).toBe('《设备操作规程》')
+      expect(formatTextbookTitle('《《双层》》')).toBe('《双层》')
+      expect(formatTextbookTitle('关于《变更》的说明')).toBe('《关于《变更》的说明》')
+      expect(formatTextbookTitle('')).toBe('《》')
     })
   })
 

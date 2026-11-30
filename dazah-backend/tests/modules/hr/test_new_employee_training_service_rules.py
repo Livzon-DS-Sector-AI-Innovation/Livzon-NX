@@ -292,6 +292,69 @@ async def test_start_training_validates_selection_and_builds_session(
 
 
 @pytest.mark.anyio
+async def test_start_training_strips_book_title_marks_textbook_name_carries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """岗位培训清单的教材名原文自带《》时，topic 不得出现双层书名号."""
+    plan = _plan(
+        items=[
+            {
+                "id": "b1",
+                "level": "部门级",
+                "textbook_name": "《文件分类与编码管理程序》",
+                "textbook_code": "SMP-QA-001/12",
+                "assessment_method": "考试",
+                "sort_order": 0,
+            },
+            {
+                "id": "b2",
+                "level": "部门级",
+                "textbook_name": "《无菌操作》",
+                "textbook_code": None,
+                "assessment_method": "口试",
+                "sort_order": 1,
+            },
+        ]
+    )
+    repo: Any = SimpleNamespace(get_by_id=AsyncMock(return_value=plan))
+    instance = _service(repo)
+    monkeypatch.setattr(
+        training_dept_resolver,
+        "resolve_training_department",
+        AsyncMock(return_value="规范质量部"),
+    )
+
+    def add_session(value: object) -> None:
+        captured_holder["session"] = value
+
+    async def assign_session_id() -> None:
+        captured_holder["session"].id = uuid4()  # type: ignore[attr-defined]
+
+    captured_holder: dict[str, object] = {}
+    instance.session = SimpleNamespace(
+        add=add_session, flush=AsyncMock(side_effect=assign_session_id)
+    )
+    result = await instance.start_training(plan.id, ["b1", "b2"], uuid4())
+
+    assert result.topic == "《文件分类与编码管理程序》（SMP-QA-001/12）、《无菌操作》"
+    assert "《《" not in result.topic
+    assert "》》" not in result.topic
+
+
+@pytest.mark.anyio
+async def test_format_textbook_title_edge_cases() -> None:
+    assert module._format_textbook_title("  《 设备操作规程 》 ", "SOP-9") == (
+        "《设备操作规程》（SOP-9）"
+    )
+    assert module._format_textbook_title("《《双层》》", None) == "《双层》"
+    assert (
+        module._format_textbook_title("关于《变更》的说明", None)
+        == "《关于《变更》的说明》"
+    )
+    assert module._format_textbook_title(None, None) == "《》"
+
+
+@pytest.mark.anyio
 async def test_stats_and_available_trainees_map_results(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

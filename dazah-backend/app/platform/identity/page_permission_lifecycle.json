@@ -2215,6 +2215,12 @@
         }
       }
     },
+    "purchasing:hardware-plan": {
+      "status": "active",
+      "module_code": "procurement",
+      "route_path": "/purchasing/hardware-plan",
+      "actions": {}
+    },
     "purchasing:invoice-recognition": {
       "status": "active",
       "module_code": "procurement",

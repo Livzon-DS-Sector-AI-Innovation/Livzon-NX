@@ -437,6 +437,27 @@ export interface TrainingDocumentVM {
   updated_at?: string | null
 }
 
+/** 培训资料历史列表条目（找回资料） */
+export interface TrainingSessionDraftVM {
+  id: string
+  topic?: string | null
+  training_level?: string | null
+  department?: string | null
+  trainee_departments?: string[] | null
+  training_date?: string | null
+  time_start?: string | null
+  time_end?: string | null
+  instructor?: string | null
+  trainee_count: number
+  doc_types: string[]
+  has_sign_in: boolean
+  in_ledger: boolean
+  created_by?: string | null
+  created_by_name?: string | null
+  created_at?: string | null
+  updated_at?: string | null
+}
+
 export async function fetchTrainingSession(sessionId: string): Promise<TrainingSessionVM> {
   const res = await fetch(`/api/v1/hr/training-sessions/${sessionId}`, { cache: 'no-store' })
   if (!res.ok) throw new Error('获取培训会话失败')
@@ -456,6 +477,18 @@ export async function fetchTrainingDocument(docId: string): Promise<TrainingDocu
   if (!res.ok) throw new Error('获取培训资料失败')
   const json = await res.json()
   return json.data
+}
+
+/** 培训资料历史列表（找回资料）：非超管只返回本人创建的会话 */
+export async function fetchTrainingSessionDrafts(params?: { keyword?: string; page?: number; page_size?: number }) {
+  const search = new URLSearchParams()
+  if (params?.keyword) search.set('keyword', params.keyword)
+  search.set('page', String(params?.page ?? 1))
+  search.set('page_size', String(params?.page_size ?? 20))
+  const res = await fetch(`/api/v1/hr/training-sessions/drafts?${search.toString()}`, { cache: 'no-store' })
+  if (!res.ok) throw new Error('获取培训资料历史列表失败')
+  const json = await res.json()
+  return { data: (json.data ?? []) as TrainingSessionDraftVM[], total: (json.meta?.total ?? 0) as number }
 }
 
 /** 导出年度培训计划 Word 文档（公司级 APP2 模板 / 部门级 APP1 模板） */

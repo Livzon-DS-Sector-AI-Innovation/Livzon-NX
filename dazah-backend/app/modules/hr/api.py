@@ -23,9 +23,10 @@ from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.worksheet.worksheet import Worksheet
 from pydantic import BaseModel as _PydanticBaseModel
 from pydantic import Field
+from sqlalchemy import func, select
 from sqlalchemy import inspect as sa_inspect
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 from starlette.concurrency import run_in_threadpool
 
 from app.core.config import get_settings
@@ -194,6 +195,7 @@ from app.modules.hr.schemas import (
     TrainingNotifyInput,
     TrainingPersonnelConfigCreate,
     TrainingPersonnelConfigOut,
+    TrainingSessionDraftItem,
     TrainingSessionFromLedgerRequest,
     TrainingSessionOut,
     TrainingSessionUpsert,
@@ -5210,6 +5212,128 @@ async def _assert_ledger_session_access(
     )
     if not records:
         raise NotFoundException("培训会话不存在")
+
+
+@router.get(
+    "/training-sessions/drafts",
+    summary="培训资料历史列表（找回资料）",
+    response_model=ApiResponseEnvelope[list[TrainingSessionDraftItem]],
+)
+async def list_training_session_drafts(
+    keyword: str | None = Query(None, max_length=128, description="培训题目关键字"),
+    page_params: PageParams = Depends(),
+    db: AsyncSession = Depends(get_db),
+    current_user: CurrentUser = None,
+) -> JSONResponse:
+    """按创建人列出培训会话，供"新建培训资料"或刷新后找回未导入台账的资料。
+
+    归属：非超级管理员只返回本人创建的会话；超级管理员返回全部
+    （含 created_by 为空的历史行）。必须声明在 `/training-sessions/{session_id}`
+    之前，否则 "drafts" 会被当成 UUID 解析。
+    """
+    from app.platform.identity.models import User as IdentityUser
+
+    _require_user(current_user)
+    assert current_user is not None
+    is_super = await _is_super_admin_user(db, current_user)
+
+    conditions: list[ColumnElement[bool]] = [
+        TrainingSession.is_deleted.is_(False)
+    ]
+    if not is_super:
+        conditions.append(TrainingSession.created_by == current_user.id)
+    if keyword and keyword.strip():
+        conditions.append(TrainingSession.topic.ilike(f"%{keyword.strip()}%"))
+
+    total = await db.scalar(
+        select(func.count()).select_from(TrainingSession).where(*conditions)
+    )
+    rows = list(
+        (
+            await db.execute(
+                select(TrainingSession)
+                .where(*conditions)
+                .order_by(TrainingSession.updated_at.desc(), TrainingSession.id)
+                .offset((page_params.page - 1) * page_params.page_size)
+                .limit(page_params.page_size)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    items: list[TrainingSessionDraftItem] = []
+    if rows:
+        session_ids = [r.id for r in rows]
+        # 已保存的资料类型
+        doc_rows = (
+            await db.execute(
+                select(TrainingDocument.session_id, TrainingDocument.doc_type).where(
+                    TrainingDocument.session_id.in_(session_ids),
+                    TrainingDocument.is_deleted.is_(False),
+                )
+            )
+        ).all()
+        doc_types_by_session: dict[UUID, set[str]] = {}
+        for session_id, doc_type in doc_rows:
+            doc_types_by_session.setdefault(session_id, set()).add(doc_type)
+        # 已导入台账的会话
+        ledger_session_ids = set(
+            (
+                await db.execute(
+                    select(TrainingLedger.session_id).where(
+                        TrainingLedger.session_id.in_(session_ids),
+                        TrainingLedger.is_deleted.is_(False),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        creator_ids = {r.created_by for r in rows if r.created_by}
+        creator_names: dict[UUID, str] = {}
+        if creator_ids:
+            name_rows = (
+                await db.execute(
+                    select(IdentityUser.id, IdentityUser.name).where(
+                        IdentityUser.id.in_(creator_ids)
+                    )
+                )
+            ).all()
+            creator_names = {uid: name for uid, name in name_rows}
+
+        for r in rows:
+            doc_types = sorted(doc_types_by_session.get(r.id, set()))
+            items.append(
+                TrainingSessionDraftItem(
+                    id=r.id,
+                    topic=r.topic,
+                    training_level=r.training_level,
+                    department=r.department,
+                    trainee_departments=r.trainee_departments,
+                    training_date=r.training_date,
+                    time_start=r.time_start,
+                    time_end=r.time_end,
+                    instructor=r.instructor,
+                    trainee_count=len(r.employee_names or []),
+                    doc_types=doc_types,
+                    has_sign_in="sign_in" in doc_types,
+                    in_ledger=r.id in ledger_session_ids,
+                    created_by=r.created_by,
+                    created_by_name=creator_names.get(r.created_by)
+                    if r.created_by
+                    else None,
+                    created_at=r.created_at,
+                    updated_at=r.updated_at,
+                )
+            )
+
+    return paginated_response(
+        data=[item.model_dump(mode="json") for item in items],
+        total=total or 0,
+        page=page_params.page,
+        page_size=page_params.page_size,
+    )
 
 
 @router.get("/training-sessions/{session_id}", summary="培训会话详情")

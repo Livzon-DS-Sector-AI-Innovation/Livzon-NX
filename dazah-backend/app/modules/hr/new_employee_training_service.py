@@ -50,6 +50,12 @@ def _normalize_text(text: str | None) -> str:
     return re.sub(r"\s+", "", text)
 
 
+def _format_textbook_title(name: str | None, code: str | None) -> str:
+    """拼《教材名》（编号）。岗位培训清单的教材名原文可能自带《》，先剥首尾书名号再包一层。"""
+    clean = re.sub(r"^《+|》+$", "", (name or "").strip()).strip()
+    return f"《{clean}》（{code}）" if code else f"《{clean}》"
+
+
 class NewEmployeeTrainingService:
     def __init__(self, session: AsyncSession) -> None:
         self.repo = NewEmployeeTrainingRepository(session)
@@ -608,11 +614,10 @@ class NewEmployeeTrainingService:
             raise AppException(status_code=400, message="勾选的培训教材不存在")
 
         # topic 格式：《教材名》（编号）、《教材名》……
-        topic_parts = []
-        for item in selected:
-            name = item.get("textbook_name") or ""
-            code = item.get("textbook_code")
-            topic_parts.append(f"《{name}》（{code}）" if code else f"《{name}》")
+        topic_parts = [
+            _format_textbook_title(item.get("textbook_name"), item.get("textbook_code"))
+            for item in selected
+        ]
         topic = "、".join(topic_parts)
 
         # 解析培训部门：一级部门不在培训部门列表时回退二级部门（质量管理部→QA
