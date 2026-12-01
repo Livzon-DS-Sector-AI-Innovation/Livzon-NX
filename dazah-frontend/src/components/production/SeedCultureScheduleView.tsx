@@ -167,9 +167,10 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
       })
 
       // 行头列样式与列宽
-      ws.getColumn(1).width = 5.63
+      ws.getColumn(1).width = 6.33
       for (let day = 1; day <= daysInMonth; day++) {
-        ws.getColumn(day + 1).width = 5.63
+        // ExcelJS 宽度在 Excel 显示会缩水约 11%，写 6.33 实际显示约 5.63
+        ws.getColumn(day + 1).width = 6.33
         ws.getRow(2).getCell(day + 1).border = {
           top: { style: 'thin' }, left: { style: 'thin' },
           bottom: { style: 'thin' }, right: { style: 'thin' },
