@@ -174,9 +174,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
           value={dayjs(month)}
           onChange={(d) => { if (d) setMonth(d.format('YYYY-MM')) }}
         />
-        <Text type="secondary" style={{ fontSize: 12 }}>
-          本表由系统根据最新上传的发酵排产自动生成：从排产「种子罐」行提取各批次接种日期，按菌种规则倒推——传斜面 = 接种日期前 13 天，配培养基 = 传斜面前 1 天。发酵排产更新后，重新点「从排产生成」即可刷新。
-        </Text>
+
       </Space>
       <Table
         columns={dayColumns}
@@ -188,6 +186,9 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
         size="small"
         scroll={{ x: 'max-content' }}
       />
+      <Text type="secondary" style={{ fontSize: 12, marginTop: 12, display: 'block' }}>
+        注：本表由系统根据最新上传的发酵排产自动生成：从排产「种子罐」行提取各批次接种日期，按菌种规则倒推——传斜面 = 接种日期前 13 天，配培养基 = 传斜面前 1 天。发酵排产更新后，重新点「从排产生成」即可刷新。
+      </Text>
     </div>
   )
 }
