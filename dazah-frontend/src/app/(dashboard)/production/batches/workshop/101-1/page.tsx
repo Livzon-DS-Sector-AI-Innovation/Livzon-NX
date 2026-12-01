@@ -38,6 +38,7 @@ const PRODUCTS = [
   { key: 'phenylalanine', label: '苯丙氨酸' },
   { key: 'lovastatin', label: '洛伐他汀', productName: '洛伐他汀', active: true, ledger: false },
   { key: 'mevastatin', label: '美伐他汀', productName: '美伐他汀', active: true, ledger: false },
+  { key: 'mycophenolate', label: '霉酚酸', productName: '霉酚酸', active: true, ledger: false },
 ]
 
 // 飞书位表列定义（顺序照搬源表；kind 决定渲染与表单控件）
