@@ -177,7 +177,9 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
           top: { style: 'thin' }, left: { style: 'thin' },
           bottom: { style: 'thin' }, right: { style: 'thin' },
         }
-        ws.getRow(2).getCell(day + 1).alignment = { horizontal: 'center' }
+        ws.getRow(2).getCell(day + 1).alignment = {
+          horizontal: 'center', vertical: 'middle',
+        }
       }
 
       const buffer = await wb.xlsx.writeBuffer()
