@@ -102,7 +102,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
       ws.mergeCells(1, 1, 1, daysInMonth + 1)
       const titleCell = ws.getCell(1, 1)
       titleCell.value = scheduleTitle
-      titleCell.font = { bold: true, size: 14 }
+      titleCell.font = { size: 14 }
       titleCell.alignment = { horizontal: 'center', vertical: 'middle' }
       ws.getRow(1).height = 28
 
@@ -114,7 +114,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
       for (let day = 1; day <= daysInMonth; day++) {
         headerRow.getCell(day + 1).value = day
       }
-      headerRow.font = { bold: true }
+      headerRow.alignment = { horizontal: 'center', vertical: 'middle' }
       headerRow.height = rowHeights[0]
 
       // 数据行：配 / 传 / 种子罐 / 接种量
@@ -127,8 +127,8 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
       rowDefs.forEach((def, rowIndex) => {
         const row = ws.getRow(rowIndex + 3)
         row.height = rowHeights[rowIndex + 1]
+        row.alignment = { vertical: 'middle' }
         row.getCell(1).value = def.name
-        row.font = { bold: def.kind !== 'media' && def.kind !== 'transfer' }
         for (let day = 1; day <= daysInMonth; day++) {
           const dateStr = `${month}-${String(day).padStart(2, '0')}`
           const cell = calendar.get(dateStr)
@@ -146,13 +146,13 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
             target.alignment = { wrapText: true, vertical: 'middle' }
             if (cell.seed.some((s) => RED_SEED_BATCHES.has(s.batch))) {
               target.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8412F' } }
-              target.font = { color: { argb: 'FFFFFFFF' }, bold: true }
+              target.font = { color: { argb: 'FFFFFFFF' } }
             }
           } else if (def.kind === 'qty') {
             target.value = cell.quantities.join('/')
             const q = Number(cell.quantities[0])
             if (cell.quantities.length && q !== 440) {
-              target.font = { color: { argb: 'FFE8412F' }, bold: true }
+              target.font = { color: { argb: 'FFE8412F' } }
             }
           } else {
             const list = def.kind === 'media' ? cell.media : cell.transfer
