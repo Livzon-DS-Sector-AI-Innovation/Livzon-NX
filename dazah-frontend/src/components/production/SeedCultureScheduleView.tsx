@@ -126,7 +126,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
       ]
       rowDefs.forEach((def, rowIndex) => {
         const row = ws.getRow(rowIndex + 3)
-        row.height = rowHeights[rowIndex]
+        row.height = rowHeights[rowIndex + 1]
         row.getCell(1).value = def.name
         row.font = { bold: def.kind !== 'media' && def.kind !== 'transfer' }
         for (let day = 1; day <= daysInMonth; day++) {
