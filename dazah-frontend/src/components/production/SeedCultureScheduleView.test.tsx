@@ -146,8 +146,7 @@ describe('SeedCultureScheduleView', () => {
     actions.getSeedSchedule.mockResolvedValue({ code: 200, data: EXPORT_TASKS })
     const blobs: Blob[] = []
     let downloadName = ''
-    vi.spyOn(URL, 'createObjectURL').mockImplementation(
-      (blob: Blob | MediaSource) => {
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob: Blob) => {
       blobs.push(blob)
       return 'blob:mock'
     })
@@ -211,8 +210,8 @@ describe('SeedCultureScheduleView', () => {
 
     // 红底白字（MV-26005~008 系列）/ 红字（非 440 接种量）
     const fillPattern = (
-      ws!.getCell('U5').fill as { fgColor?: { argb?: string } } | undefined
-    )?.fgColor?.argb
+      ws!.getCell('U5').fill as ExcelJS.Fill
+    ).fgColor?.argb
     expect(fillPattern).toBe('FFE8412F')
     expect(ws!.getCell('U5').font?.color?.argb).toBe('FFFFFFFF')
     expect(ws!.getCell('O5').fill?.fgColor?.argb).not.toBe('FFE8412F')
