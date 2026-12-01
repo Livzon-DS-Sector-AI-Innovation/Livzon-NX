@@ -110,13 +110,8 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
       }
       headerRow.height = rowHeights[0]
 
-      // 数据行：配 / 传 / 种子罐 / 接种量
-      const rowDefs: { kind: string; name: string }[] = [
-        { kind: 'media', name: '配' },
-        { kind: 'transfer', name: '传' },
-        { kind: 'seed', name: '种子罐' },
-        { kind: 'qty', name: '接种量' },
-      ]
+      // 数据行：配 / 传（上） / 种子罐 / 接种量 —— 行头与页面保持一致
+      const rowDefs: { kind: string; name: string }[] = rowKinds
       rowDefs.forEach((def, rowIndex) => {
         const row = ws.getRow(rowIndex + 3)
         row.height = rowHeights[rowIndex + 1]
@@ -225,6 +220,14 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
     美伐他汀: '103发酵美伐计划',
     霉酚酸: 'MC菌种排产',
   }
+  // 底部生成规则注释：按品种说明各自的倒推规则（未单独配置的品种沿用斜面通用说明）
+  const RULE_NOTE_BY_PRODUCT: Record<string, string> = {
+    霉酚酸:
+      '本表由系统根据最新上传的发酵排产自动生成：从排产「一级种子罐」行提取各批次接种日期，按菌种规则倒推——上摇床 = 接种日期前 2 天；培养基两天一配，当天配、当天用一批、第二天用一批。发酵排产更新后，重新点「从排产生成」即可刷新。',
+  }
+  const RULE_NOTE_SLANT =
+    '本表由系统根据最新上传的发酵排产自动生成：从排产「种子罐」行提取各批次接种日期，按菌种规则倒推——传斜面 = 接种日期前 13 天，配培养基 = 传斜面前 1 天。发酵排产更新后，重新点「从排产生成」即可刷新。'
+  const ruleNote = RULE_NOTE_BY_PRODUCT[productName] ?? RULE_NOTE_SLANT
   const monthEnd = monthStart.endOf('month').format('YYYY年MM月DD日')
   const scheduleTitle = `${monthStart.format('YYYY年MM月DD日')}～${monthEnd}${
     titleByProduct[productName] ?? `${productName}菌种排产`
@@ -314,7 +317,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
         scroll={{ x: 'max-content' }}
       />
       <Text type="secondary" style={{ fontSize: 12, marginTop: 12, display: 'block' }}>
-        注：本表由系统根据最新上传的发酵排产自动生成：从排产「种子罐」行提取各批次接种日期，按菌种规则倒推——传斜面 = 接种日期前 13 天，配培养基 = 传斜面前 1 天。发酵排产更新后，重新点「从排产生成」即可刷新。
+        注：{ruleNote}
       </Text>
     </div>
   )
