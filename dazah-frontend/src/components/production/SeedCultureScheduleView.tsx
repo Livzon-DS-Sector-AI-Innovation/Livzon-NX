@@ -167,7 +167,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
       })
 
       // 行头列样式与列宽
-      ws.getColumn(1).width = 10
+      ws.getColumn(1).width = 5.63
       for (let day = 1; day <= daysInMonth; day++) {
         ws.getColumn(day + 1).width = 5.63
         ws.getRow(2).getCell(day + 1).border = {
