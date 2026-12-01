@@ -472,3 +472,49 @@ async def test_result_carries_file_and_period_metadata(
     assert result.period == "2026-12"
     assert result.recognized_by is HardwarePlanRecognizedBy.RULE
     assert result.unsynced_locations == ["仓库"]
+
+
+def test_department_stock_page_key_unmatched_departments() -> None:
+    """非车间且无地点词的部门、102 二车间（兽药制剂）→ 无子表页面键。"""
+    assert service.department_stock_page_key("采购部") is None
+    assert service.department_stock_page_key("102二车间（兽药制剂）") is None
+    # 正例保持：地点词与序号车间各命中一次
+    assert (
+        service.department_stock_page_key("污水处理站")
+        == "hardware-wastewater"
+    )
+    assert (
+        service.department_stock_page_key("201二车间")
+        == "hardware-201-2-workshop"
+    )
+
+
+def test_bucket_lots_skips_quantity_missing_lots() -> None:
+    """结存量解析失败的批次（quantity=None）不参与任何抵扣桶。"""
+    from app.modules.warehouse.public_api import HardwareStockLot
+
+    lots = [
+        HardwareStockLot(
+            page_key="hardware-201-1-workshop",
+            location="201-1车间",
+            material_code="HW-001",
+            quantity=None,
+            unit="个",
+            material_name="六角螺栓",
+            inbound_ms=None,
+        ),
+        HardwareStockLot(
+            page_key="hardware-201-1-workshop",
+            location="201-1车间",
+            material_code="HW-001",
+            quantity=Decimal("4"),
+            unit="个",
+            material_name="六角螺栓",
+            inbound_ms=int(time.time() * 1000) - 45 * 24 * 3600 * 1000,
+        ),
+    ]
+    buckets = service._bucket_lots(lots, "个", {"hardware-201-1-workshop"})
+    assert buckets.has_usable is True
+    assert sum(buckets.department_aged.values(), Decimal(0)) == Decimal("4")
+    assert buckets.plant_wide_aged == Decimal(0)
+    assert buckets.mismatch_total == Decimal(0)

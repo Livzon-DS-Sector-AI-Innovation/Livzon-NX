@@ -174,3 +174,207 @@ async def test_collect_person_avatar_bytes_empty_emails(monkeypatch) -> None:
         None, [{"fields": {"负责人": "纯文本无邮箱"}}]
     )
     assert result == {}
+
+
+# ---------------------------------------------------------------------------
+# 附件本地缓存（file_token 即字节内容键，缓存命中不再连飞书）
+# ---------------------------------------------------------------------------
+
+
+def _use_tmp_cache_dir(monkeypatch, tmp_path):
+    from app.modules.administration import export_service as es
+
+    cache_dir = tmp_path / "mirror-attachments"
+    monkeypatch.setattr(es, "ATTACHMENT_CACHE_DIR", cache_dir)
+    return cache_dir
+
+
+def test_cached_attachment_path_rejects_bad_tokens() -> None:
+    from app.modules.administration import export_service as es
+
+    assert es._cached_attachment_path("ab") is None  # 不足 6 位
+    assert es._cached_attachment_path("has/slash!!") is None  # 非法字符
+    assert es._cached_attachment_path("tok-abcdef") is not None
+
+
+def test_read_store_attachment_cache_roundtrip(tmp_path, monkeypatch) -> None:
+    import os
+
+    from app.modules.administration import export_service as es
+
+    cache_dir = _use_tmp_cache_dir(monkeypatch, tmp_path)
+    token = "tok-cache01"
+    assert es._read_cached_attachment(token) is None  # 未写入前未命中
+
+    es._store_attachment_cache(token, b"cached-bytes")
+    assert (cache_dir / f"{token}.bin").read_bytes() == b"cached-bytes"
+    assert not list(cache_dir.glob("*.tmp"))  # 原子替换后无残留
+    assert es._read_cached_attachment(token) == b"cached-bytes"
+
+    # 非法 token 静默跳过，不抛错不落盘
+    es._store_attachment_cache("bad!!", b"x")
+    assert not any(p.name.startswith("bad") for p in cache_dir.iterdir())
+
+    # 读失败（如文件被删竞争）静默返回 None
+    target = cache_dir / f"{token}.bin"
+    os.replace(target, cache_dir / "moved.bin")
+    assert es._read_cached_attachment(token) is None
+
+
+def test_store_attachment_cache_write_failure_is_silent(
+    tmp_path, monkeypatch
+) -> None:
+    from pathlib import Path
+
+    from app.modules.administration import export_service as es
+
+    _use_tmp_cache_dir(monkeypatch, tmp_path)
+
+    def _raise(self: Path, data):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_bytes", _raise)
+    es._store_attachment_cache("tok-write01", b"x")  # 不抛异常即通过
+
+
+async def test_download_attachment_bytes_uses_cache_first(
+    tmp_path, monkeypatch
+) -> None:
+
+    from app.modules.administration import export_service as es
+
+    _use_tmp_cache_dir(monkeypatch, tmp_path)
+    token = "tok-hit001"
+    es._store_attachment_cache(token, b"from-cache")
+
+    calls: list[str] = []
+
+    class _Client:
+        async def download_media_via_tmp_url(self, tmp_url: str):
+            calls.append("tmp")
+            return (b"from-network", "image/png", None)
+
+    item = {"file_token": token, "tmp_url": "https://open.feishu.cn/open-apis/x"}
+    result = await es._download_attachment_bytes(_Client(), item)
+    assert result == b"from-cache"
+    assert calls == []  # 命中缓存完全不连飞书
+
+
+async def test_download_attachment_bytes_caches_network_results(
+    tmp_path, monkeypatch
+) -> None:
+    from app.modules.administration import export_service as es
+
+    cache_dir = _use_tmp_cache_dir(monkeypatch, tmp_path)
+    token = "tok-net001"
+
+    class _Client:
+        async def download_media_via_tmp_url(self, tmp_url: str):
+            raise RuntimeError("tmp down")
+
+        async def download_media(self, file_token: str):
+            return (b"fresh-bytes", "image/png", None)
+
+    item = {
+        "file_token": token,
+        "tmp_url": "https://open.feishu.cn/open-apis/bad",
+    }
+    result = await es._download_attachment_bytes(_Client(), item)
+    assert result == b"fresh-bytes"
+    # 网络下载成功后落缓存，下一次调用直接命中
+    assert (cache_dir / f"{token}.bin").read_bytes() == b"fresh-bytes"
+    assert await es._download_attachment_bytes(_Client(), item) == b"fresh-bytes"
+
+    # 直下也失败 → None
+    class _DeadClient:
+        async def download_media_via_tmp_url(self, tmp_url: str):
+            raise RuntimeError("tmp down")
+
+        async def download_media(self, file_token: str):
+            raise RuntimeError("direct down")
+
+    item2 = {
+        "file_token": "tok-dead01",
+        "tmp_url": "https://open.feishu.cn/open-apis/bad",
+    }
+    assert await es._download_attachment_bytes(_DeadClient(), item2) is None
+
+
+def test_cleanup_attachment_cache_removes_only_expired(
+    tmp_path, monkeypatch
+) -> None:
+    import os
+    import time
+
+    from app.modules.administration import export_service as es
+
+    cache_dir = _use_tmp_cache_dir(monkeypatch, tmp_path)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    old_file = cache_dir / "old-file1.bin"
+    fresh_file = cache_dir / "fresh0001.bin"
+    keeper = cache_dir / "keep-me.txt"
+    old_file.write_bytes(b"old")
+    fresh_file.write_bytes(b"new")
+    keeper.write_bytes(b"keep")
+    expired_stamp = time.time() - (31 * 86400)
+    os.utime(old_file, (expired_stamp, expired_stamp))
+
+    removed = es.cleanup_attachment_cache(max_age_days=30)
+    assert removed == 1
+    assert not old_file.exists()
+    assert fresh_file.exists() and keeper.exists()
+    # 目录不存在 → 0
+    import shutil
+
+    shutil.rmtree(cache_dir)
+    assert es.cleanup_attachment_cache() == 0
+
+
+def test_export_binding_records_pdf_branch(monkeypatch) -> None:
+    """PDF 格式走 pymupdf 独立排版分支，不再经 xlsx→LibreOffice。"""
+    import asyncio
+    import uuid as uuid_mod
+
+    from app.modules.administration import export_service as es
+
+    captured: dict[str, object] = {}
+
+    def _fake_build(**kwargs):
+        captured.update(kwargs)
+        return b"%PDF-1.4 fake"
+
+    monkeypatch.setattr(
+        "app.modules.administration.pdf_export_service.build_records_pdf",
+        _fake_build,
+    )
+    page = {
+        "dataset": {"tab_label": "放置申请", "table": {"app_token": "app-x"}},
+        "fields": [{"field_id": "c1", "field_name": "列1"}],
+        "records": [{"record_id": "rec-1", "fields": {"列1": "纯文本值"}}],
+    }
+
+    class _FakeService:
+        async def page_records(self, **_kwargs):
+            return page
+
+        def client_for_resource(self, _app_token):
+            return None  # 无图片附件，不触达飞书
+
+    pdf_bytes, filename, mime = asyncio.run(
+        es.export_binding_records(
+            None,
+            _FakeService(),
+            page_key="seals",
+            binding_id=uuid_mod.uuid4(),
+            file_format="pdf",
+            columns=None,
+            filters=None,
+            sort_field=None,
+            sort_direction="desc",
+        )
+    )
+    assert pdf_bytes == b"%PDF-1.4 fake"
+    assert filename == "mirror-export.pdf"
+    assert mime == "application/pdf"
+    assert captured["title"] == "放置申请"
+    assert captured["records"] == page["records"]

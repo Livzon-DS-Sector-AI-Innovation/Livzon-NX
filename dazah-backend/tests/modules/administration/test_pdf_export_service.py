@@ -168,3 +168,179 @@ def test_pdf_thumbnails_stay_in_cell() -> None:
             seen.add(tuple(rect))
     assert len(seen) == 3
     assert all(width_height[2] - width_height[0] <= 44.1 for width_height in seen)
+
+
+# ---------------------------------------------------------------------------
+# 纯函数分支
+# ---------------------------------------------------------------------------
+
+
+def test_person_entries_variants() -> None:
+    from app.modules.administration.pdf_export_service import _person_entries
+
+    assert _person_entries("not-a-list") == []
+    assert _person_entries([]) == []
+    assert _person_entries([{"name": "缺邮箱"}, "裸文本"]) == []
+    assert _person_entries(
+        [{"email": "a@x.cn", "name": "甲"}, {"email": "b@x.cn"}]
+    ) == [("a@x.cn", "甲"), ("b@x.cn", "")]
+
+
+def test_image_names_variants() -> None:
+    from app.modules.administration.pdf_export_service import _image_names
+
+    assert _image_names("x") == []
+    assert _image_names([{"file_token": "t1", "type": "image/png"}]) == ["t1"]
+    assert _image_names([{"file_token": "t2", "name": "报告.pdf"}]) == []
+    assert _image_names([{"file_token": "t3", "name": "扫描件.JPG"}]) == ["t3"]
+    assert _image_names([{"name": "缺token.jpg"}]) == []
+
+
+def test_format_cell_branches() -> None:
+    from app.modules.administration.pdf_export_service import _format_cell
+
+    assert _format_cell(None) == ""
+    assert _format_cell(True) == "是"
+    assert _format_cell(False) == "否"
+    assert _format_cell(1.5) == "1.5"
+    assert _format_cell(42) == "42"
+    assert _format_cell("纯文本") == "纯文本"
+    # 13 位毫秒 → 东八区时间文本；整日时刻去掉 00:00:00 尾巴
+    midnight = 1750684800000  # 2025-06-24 00:00 UTC+8 前，无尾删
+    formatted = _format_cell(midnight)
+    assert formatted.startswith("2025-06-")
+    assert _format_cell(1782230400000).startswith("2026-06-24")
+    # 人员列：邮箱记录 → 姓名顿号连接
+    assert _format_cell([{"email": "a"}], persons=[("a", "甲"), ("b", "乙")]) == (
+        "甲、乙"
+    )
+    # 多选/文本片段列表
+    assert _format_cell([{"name": "选项A"}]) == "选项A"
+    assert _format_cell([{"text": "片段"}]) == "片段"
+    assert _format_cell([{"text": [{"text": "关"}, {"text": "于"}]}]) == "关于"
+    assert _format_cell(["裸字符串", 3, None]) == "裸字符串、3"
+    assert _format_cell([{"其他": 1}]) == ""
+    # 字典回退键序 text/name/value，再退 str()
+    assert _format_cell({"text": "甲"}) == "甲"
+    assert _format_cell({"name": "乙"}) == "乙"
+    assert _format_cell({"value": 7}) == "7"
+    assert _format_cell({"无": "匹配"}) == str({"无": "匹配"})
+
+
+def test_field_kind_inference() -> None:
+    from app.modules.administration.pdf_export_service import _field_kind
+
+    def records(fields: Any) -> list[dict[str, Any]]:
+        return [{"fields": fields}]
+
+    assert _field_kind("序号", records({"序号": 1})) == "index"
+    assert (
+        _field_kind(
+            "照片", records({"照片": [{"file_token": "t", "type": "image/jpeg"}]})
+        )
+        == "image"
+    )
+    assert _field_kind("人员", records({"人员": [{"email": "a@x.cn"}]})) == "person"
+    assert _field_kind("日期", records({"日期": 1782230400000})) == "date"
+    assert _field_kind("数量", records({"数量": 12})) == "number"
+    assert _field_kind("是否", records({"是否": "是"})) == "bool"
+    assert _field_kind("备注", records({"备注": "一句话"})) == "text"
+    assert _field_kind("备注", records({"备注": "很长的" * 30})) == "long"
+
+
+def test_pick_font_ascii_vs_cjk() -> None:
+    from app.modules.administration.pdf_export_service import _pick_font
+
+    assert _pick_font("abc-123") == "tiro"
+    assert _pick_font("中文字段") == "china-ss"
+    assert _pick_font("") == "china-ss"
+
+
+# ---------------------------------------------------------------------------
+# 端到端排版分支
+# ---------------------------------------------------------------------------
+
+
+def test_pdf_multipage_truncates_extra_persons_and_images() -> None:
+    """多行翻页、人员>2 与图片>3 的 +N 截断、头像与姓名同绘。"""
+    columns = [
+        ("放置日期", "放置日期"),
+        ("责任人", "责任人"),
+        ("物资照片", "物资照片"),
+        ("处理说明", "处理说明"),
+    ]
+    records: list[dict[str, Any]] = []
+    payloads: dict[tuple[str, str, str], bytes] = {}
+    for index in range(60):
+        people = [
+            {"email": f"user{j}@x.cn", "name": f"员{j}"} for j in range(3)
+        ]
+        photos = [
+            {
+                "file_token": f"token-{index}-{j}",
+                "type": "image/jpeg",
+                "name": f"p{j}.jpeg",
+            }
+            for j in range(5)
+        ]
+        records.append(
+            {
+                "record_id": f"rec-{index}",
+                "fields": {
+                    "放置日期": 1782230400000 + index * 86_400_000,
+                    "责任人": people,
+                    "物资照片": photos,
+                    "处理说明": "处理说明" * 40,
+                },
+            }
+        )
+        for j in range(5):
+            payloads[(f"rec-{index}", "物资照片", f"token-{index}-{j}")] = (
+                _png_bytes()
+            )
+    avatar = _png_bytes()
+    content = build_records_pdf(
+        title="废旧物资",
+        columns=columns,
+        records=records,
+        avatar_objects={f"user{j}@x.cn": (avatar, 24, 24) for j in range(3)},
+        attachment_payloads=payloads,
+    )
+    assert content[:5] == b"%PDF-"
+    opened = pymupdf.open(stream=content, filetype="pdf")
+    assert opened.page_count >= 2
+    text = "".join(page.get_text() for page in opened)
+    assert "+1" in text  # 人员 3 > 2 → 截断提示
+    assert "+2" in text  # 图片 5 > 3 → 截断提示
+    assert "员0" in text and "员1" in text  # 头像旁姓名
+
+
+def test_pdf_squeezes_long_column_when_rigid_columns_crowd() -> None:
+    """刚性列(多图)挤占页宽时，长文本列压到保底宽度而不是溢出。"""
+    image_columns = [(f"照片{j}", f"照片{j}") for j in range(8)]
+    columns = image_columns + [("处理说明", "处理说明")]
+    photos = [
+        {"file_token": f"token-{j}", "type": "image/jpeg", "name": f"p{j}.jpeg"}
+        for j in range(8)
+    ]
+    payloads = {
+        ("rec-0", f"照片{j}", f"token-{j}"): _png_bytes() for j in range(8)
+    }
+    records = [
+        {
+            "record_id": "rec-0",
+            "fields": {"处理说明": "挤压试验说明文本" * 10, **{
+                f"照片{j}": photos[j] for j in range(8)
+            }},
+        }
+    ]
+    content = build_records_pdf(
+        title="废旧物资",
+        columns=columns,
+        records=records,
+        avatar_objects={},
+        attachment_payloads=payloads,
+    )
+    opened = pymupdf.open(stream=content, filetype="pdf")
+    assert opened.page_count == 1
+    assert "处理说明" in opened[0].get_text().replace("\n", "")

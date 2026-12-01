@@ -286,3 +286,15 @@ async def test_rejects_more_codes_than_the_database_can_bind(
         await public_api.get_hardware_stock_lots_by_material_codes(
             db_session, material_codes=codes
         )
+
+
+def test_parse_inbound_ms_value_variants() -> None:
+    """入库日期单元格解析：空/非数/溢出 → None；数字与浮点文本可解析。"""
+    assert public_api._parse_inbound_ms(None) is None
+    assert public_api._parse_inbound_ms("") is None
+    assert public_api._parse_inbound_ms("   ") is None
+    assert public_api._parse_inbound_ms("1782230400000") == 1782230400000
+    assert public_api._parse_inbound_ms(" 1782230400000 ") == 1782230400000
+    assert public_api._parse_inbound_ms("1.7822304e12") == 1782230400000
+    assert public_api._parse_inbound_ms("abc") is None
+    assert public_api._parse_inbound_ms("1e999") is None  # OverflowError
