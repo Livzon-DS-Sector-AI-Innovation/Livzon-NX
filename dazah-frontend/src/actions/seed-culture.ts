@@ -64,6 +64,7 @@ export interface SeedScheduleTask {
   task_type: 'media' | 'transfer' | 'inoculation'
   label: string
   batch_no: string
+  quantity: number | null
   done: boolean
 }
 
@@ -77,14 +78,6 @@ export async function generateSeedSchedule(productName: string) {
     '/api/v1/production/seed-culture-schedule/generate',
     { method: 'POST', body: JSON.stringify({ product_name: productName }) },
   )
-  revalidatePath('/production/batches/workshop/101-1')
-  return res
-}
-
-export async function setSeedScheduleTaskDone(id: string, done: boolean) {
-  const res = await fetchApi<SeedScheduleTask>(`/api/v1/production/seed-culture-schedule/${id}`, {
-    method: 'PATCH', body: JSON.stringify({ done }),
-  })
   revalidatePath('/production/batches/workshop/101-1')
   return res
 }

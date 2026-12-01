@@ -10,23 +10,23 @@ import SeedCultureScheduleView from './SeedCultureScheduleView'
 const actions = vi.hoisted(() => ({
   getSeedSchedule: vi.fn(),
   generateSeedSchedule: vi.fn(),
-  setSeedScheduleTaskDone: vi.fn(),
 }))
 
 vi.mock('@/actions/seed-culture', () => actions)
 
 const TASKS = [
   {
-    id: 't1', product_name: '美伐他汀', task_date: '2026-11-25',
-    task_type: 'media', label: '配培养基', batch_no: '105', done: false,
+    id: 't1', product_name: '美伐他汀', task_date: '2026-12-01',
+    task_type: 'media', label: '配培养基', batch_no: '105/106', done: false,
   },
   {
-    id: 't2', product_name: '美伐他汀', task_date: '2026-11-26',
-    task_type: 'transfer', label: '传斜面', batch_no: '105', done: false,
+    id: 't2', product_name: '美伐他汀', task_date: '2026-12-02',
+    task_type: 'transfer', label: '传斜面', batch_no: '105/106', done: false,
   },
   {
-    id: 't3', product_name: '美伐他汀', task_date: '2026-11-30',
-    task_type: 'inoculation', label: '种子罐接种', batch_no: 'MV-26100', done: false,
+    id: 't3', product_name: '美伐他汀', task_date: '2026-12-14',
+    task_type: 'inoculation', label: '种子罐接种', batch_no: 'MV-26105/106',
+    quantity: 440, done: false,
   },
 ]
 
@@ -92,27 +92,6 @@ describe('SeedCultureScheduleView', () => {
     expect(text).toContain('配培养基')
   })
 
-  it('checking a task calls the done API and updates the row', async () => {
-    actions.getSeedSchedule.mockResolvedValue({ code: 200, data: TASKS })
-    actions.setSeedScheduleTaskDone.mockResolvedValue({
-      code: 200, data: { ...TASKS[0], done: true },
-    })
-    const mounted = mount()
-    root = mounted.root
-    container = mounted.container
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 60))
-    })
-    const checkbox = container.querySelector(
-      'input[type=checkbox]',
-    ) as HTMLInputElement
-    expect(checkbox).toBeTruthy()
-    await act(async () => {
-      checkbox.click()
-      await new Promise((r) => setTimeout(r, 60))
-    })
-    expect(actions.setSeedScheduleTaskDone).toHaveBeenCalledWith('t1', true)
-  })
 
   it('shows a placeholder for products without a template', async () => {
     actions.getSeedSchedule.mockResolvedValue({ code: 200, data: [] })

@@ -7,7 +7,7 @@
 import uuid
 from datetime import date
 
-from sqlalchemy import Boolean, Date, ForeignKey, Index, String, UniqueConstraint
+from sqlalchemy import Boolean, Date, Float, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.shared.base_model import BaseModel
@@ -47,6 +47,9 @@ class SeedCultureScheduleTask(BaseModel):
     )
     batch_no: Mapped[str] = mapped_column(
         String(64), nullable=False, comment="批次编号"
+    )
+    quantity: Mapped[float | None] = mapped_column(
+        Float, nullable=True, comment="接种量（种子罐接种行）"
     )
     done: Mapped[bool] = mapped_column(
         Boolean,

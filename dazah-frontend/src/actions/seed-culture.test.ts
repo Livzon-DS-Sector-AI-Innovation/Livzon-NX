@@ -18,7 +18,6 @@ import {
   getPersonMonthly,
   getSeedCultures,
   getSeedSchedule,
-  setSeedScheduleTaskDone,
   updateSeedCulture,
 } from './seed-culture'
 
@@ -172,17 +171,4 @@ describe('seed-culture schedule actions', () => {
     expect(String(fetchMock.mock.calls[0]?.[1]?.body)).toContain('美伐他汀')
   })
 
-  it('patches task done state', async () => {
-    const fetchMock = vi.fn(
-      (_input: RequestInfo | URL, init?: RequestInit) =>
-        jsonResponse({ code: 200, message: 'success', data: { done: true } }),
-    )
-    vi.stubGlobal('fetch', fetchMock)
-
-    const res = await setSeedScheduleTaskDone('t1', true)
-    expect(res.code).toBe(200)
-    const url = String(fetchMock.mock.calls[0]?.[0] ?? '')
-    expect(url).toContain('/api/v1/production/seed-culture-schedule/t1')
-    expect(String(fetchMock.mock.calls[0]?.[1]?.body)).toContain('"done":true')
-  })
 })

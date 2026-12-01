@@ -6,7 +6,6 @@
     种子罐接种 = D（锚点参考行）
 """
 
-import uuid
 from datetime import date, timedelta
 from typing import Any
 
@@ -99,19 +98,33 @@ class SeedCultureScheduleService:
             for anchor in block["anchors"]:
                 anchor_count += 1
                 inoculation_day = anchor["date"]
+                # 现场规则：传斜面 = 接种前 13 天；配培养基 = 传斜面前 1 天
                 transfer_day = inoculation_day - timedelta(days=culture_days)
                 media_day = transfer_day - timedelta(days=1)
+                quantity = anchor.get("quantity")
                 for batch in anchor["batches"]:
-                    add_row(media_day, TASK_MEDIA, "配培养基", batch)
+                    # 配/传行批次号 = 种子罐批号去 MV-26 前缀
+                    # （如 MV-26105/106 → 105/106）
+                    display_no = batch.removeprefix("MV-26")
                     add_row(
-                        transfer_day, TASK_TRANSFER, transfer_label, batch
+                        media_day, TASK_MEDIA, "配培养基", display_no
                     )
                     add_row(
-                        inoculation_day,
-                        TASK_INOCULATION,
-                        LABEL_INOCULATION,
-                        batch,
+                        transfer_day, TASK_TRANSFER, transfer_label, display_no
                     )
+                    task = SeedCultureScheduleTask(
+                        product_name=product_name,
+                        task_date=inoculation_day,
+                        task_type=TASK_INOCULATION,
+                        label=LABEL_INOCULATION,
+                        batch_no=batch,
+                        quantity=quantity,
+                        done=done_map.get(
+                            (inoculation_day, TASK_INOCULATION, batch), False
+                        ),
+                        source_archive_id=archive.id,
+                    )
+                    rows.append(task)
 
         # 去重（同日同类型同批次可能跨锚点重复）并排序
         seen: set[tuple[date, str, str]] = set()
@@ -147,15 +160,6 @@ class SeedCultureScheduleService:
             )
         )
         return list(result.scalars().all())
-
-    async def set_done(self, task_id: uuid.UUID, done: bool) -> SeedCultureScheduleTask:
-        task = await self.session.get(SeedCultureScheduleTask, task_id)
-        if task is None:
-            raise LookupError("任务不存在")
-        task.done = done
-        await self.session.commit()
-        await self.session.refresh(task)
-        return task
 
     @staticmethod
     def supported_products() -> list[str]:

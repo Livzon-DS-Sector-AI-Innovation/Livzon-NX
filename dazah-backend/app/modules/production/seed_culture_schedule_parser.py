@@ -21,12 +21,14 @@ PRODUCT_KEYWORDS = {
 }
 
 # 品种参数：传的形式 + 菌种培养天数（接种锚点往前推几天传，可按工艺校准）
+# culture_days = 传斜面到接种的间隔天数（现场规则：传斜面 = 接种前 13 天，
+# 配培养基 = 传斜面前 1 天）；配培养基日 = 接种前 14 天
 PRODUCT_TASK_PARAMS: dict[str, dict[str, Any]] = {
-    "美伐他汀": {"transfer_label": "传斜面", "culture_days": 4},
-    "洛伐他汀": {"transfer_label": "传斜面", "culture_days": 4},
-    "多拉菌素": {"transfer_label": "上摇床", "culture_days": 4},
-    "盐酸林可霉素": {"transfer_label": "上摇床", "culture_days": 4},
-    "苯丙氨酸": {"transfer_label": "上摇床", "culture_days": 4},
+    "美伐他汀": {"transfer_label": "传斜面", "culture_days": 13},
+    "洛伐他汀": {"transfer_label": "传斜面", "culture_days": 13},
+    "多拉菌素": {"transfer_label": "上摇床", "culture_days": 13},
+    "盐酸林可霉素": {"transfer_label": "上摇床", "culture_days": 13},
+    "苯丙氨酸": {"transfer_label": "上摇床", "culture_days": 13},
 }
 
 # 产品 → 排产归档 product_code
@@ -41,7 +43,7 @@ TASK_INOCULATION = "inoculation"  # 种子罐接种（锚点参考行）
 LABEL_MEDIA = "配培养基"
 LABEL_INOCULATION = "种子罐接种"
 
-# 种子罐批号：'MV-26009/010'（复合尾拆分见 _split_seed_batches）
+# 种子罐批号：'MV-26098/099'（双批号保持整体）
 SEED_BATCH_RE = re.compile(r"^(?:MV|LV|FA|DR)-\d{3,6}(?:/\d{1,6})?$")
 
 
@@ -56,22 +58,12 @@ def _resolve_product(title_tail: str) -> str:
     raise SeedScheduleParseError(f"排产模板品种暂未接入：{title_tail.strip()}")
 
 
-def _split_seed_batches(cell: Any) -> list[str]:
-    """种子罐单元格 → 批次列表：'MV-26009/010' → MV-26009、MV-26010。
-
-    复合尾按位数递进拆分（与发酵侧 _statin_split_batch 同口径）；
-    换行/空白先清洗。非批号文本忽略。
-    """
+def _cell_seed_batch(cell: Any) -> str | None:
+    """种子罐单元格 → 批次号（双批号保持整体，如 MV-26105/106）。"""
     text = re.sub(r"\s+", "", str(cell or ""))
     if not SEED_BATCH_RE.match(text):
-        return []
-    head, _, tail = text.partition("/")
-    batches = [head]
-    if tail:
-        # 复合尾即下一批次尾号：'MV-26098/099' → MV-26098、MV-26099
-        prefix = head[: len(head) - len(tail)]
-        batches.append(f"{prefix}{tail}")
-    return batches
+        return None
+    return text
 
 
 def _day_by_col(row: list[Any]) -> dict[int, int]:
@@ -142,6 +134,7 @@ def parse_seed_culture_schedule(
 
         day_by_col: dict[int, int] = {}
         seed_row: list[Any] | None = None
+        qty_row: list[Any] | None = None
         for row in segment:
             if not row:
                 continue
@@ -152,20 +145,36 @@ def parse_seed_culture_schedule(
                     continue
             if first == "种子罐" and seed_row is None:
                 seed_row = row
+            if first == "接种量" and qty_row is None:
+                qty_row = row
 
         anchors: list[dict[str, Any]] = []
         if seed_row is not None and day_by_col:
-            by_date: dict[date, list[str]] = {}
+            by_date: dict[date, dict[str, Any]] = {}
             for col_index, cell in enumerate(seed_row):
                 day = day_by_col.get(col_index)
                 if day is None:
                     continue
-                for batch in _split_seed_batches(cell):
-                    anchor_date = date(title["year"], title["month"], day)
-                    by_date.setdefault(anchor_date, []).append(batch)
+                batch = _cell_seed_batch(cell)
+                if batch is None:
+                    continue
+                anchor_date = date(title["year"], title["month"], day)
+                slot = by_date.setdefault(anchor_date, {"batches": []})
+                slot["batches"].append(batch)
+                if qty_row is not None and col_index < len(qty_row):
+                    q = str(qty_row[col_index] or "").strip()
+                    if q:
+                        try:
+                            slot["quantity"] = float(q)
+                        except (TypeError, ValueError):
+                            pass
             anchors = [
-                {"date": anchor_day, "batches": batches}
-                for anchor_day, batches in sorted(by_date.items())
+                {
+                    "date": anchor_day,
+                    "batches": slot["batches"],
+                    "quantity": slot.get("quantity"),
+                }
+                for anchor_day, slot in sorted(by_date.items())
             ]
 
         if anchors:

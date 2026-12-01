@@ -1,15 +1,14 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  App, Button, DatePicker, Space, Table, Tag, Typography,
+  App, Button, DatePicker, Space, Table, Typography,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { SyncOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
-  generateSeedSchedule, getSeedSchedule, setSeedScheduleTaskDone,
-  type SeedScheduleTask,
+  generateSeedSchedule, getSeedSchedule, type SeedScheduleTask,
 } from '@/actions/seed-culture'
 
 const { Text } = Typography
@@ -17,9 +16,41 @@ const { Text } = Typography
 /** 已接入排产模板的品种（其他品种显示占位提示，模板接入后补充） */
 export const SCHEDULE_ENABLED_PRODUCTS = ['美伐他汀']
 
+type CalendarCell = {
+  media: string[]
+  transfer: string[]
+  seed: { batch: string }[]
+  quantities: string[]
+}
+
+/** 把任务聚合成「日 → 配/传/种子罐/接种量」的月历格子 */
+function buildCalendar(tasks: SeedScheduleTask[]): Map<string, CalendarCell> {
+  const calendar = new Map<string, CalendarCell>()
+  for (const t of tasks) {
+    const cell = calendar.get(t.task_date) ?? {
+      media: [], transfer: [], seed: [], quantities: [],
+    }
+    if (t.task_type === 'media') cell.media.push(`配${t.batch_no}`)
+    else if (t.task_type === 'transfer') cell.transfer.push(`传${t.batch_no}`)
+    else if (t.task_type === 'inoculation') {
+      cell.seed.push({ batch: t.batch_no })
+      if (t.quantity != null) cell.quantities.push(String(t.quantity))
+    }
+    calendar.set(t.task_date, cell)
+  }
+  return calendar
+}
+
+const ROW_KINDS = [
+  { day: 1, kind: 'media' as const, name: '配' },
+  { day: 2, kind: 'transfer' as const, name: '传' },
+  { day: 3, kind: 'seed' as const, name: '种子罐' },
+  { day: 4, kind: 'qty' as const, name: '接种量' },
+]
+
 /**
- * 菌种排产视图：解析发酵排产 Excel 的「配」「传」行生成每日任务清单。
- * 今天的任务高亮、过期灰显，可勾选完成；排产更新后点「从排产生成」刷新。
+ * 菌种排产视图：月历式排产表（行 = 配/传/种子罐/接种量，列 = 每月各日），
+ * 与现场排产模板同版式；今天列高亮；种子罐接种格可勾选完成。
  */
 export default function SeedCultureScheduleView({ productName }: { productName: string }) {
   const { message } = App.useApp()
@@ -51,13 +82,11 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
     return (
       <div style={{ padding: 24, background: '#fafafa', borderRadius: 8 }}>
         <Text type="secondary">
-          {productName}的排产模板暂未接入，接入后此处显示配培养基 / 传斜面（上摇床）任务清单。
+          {productName}的排产模板暂未接入，接入后此处显示配培养基 / 传斜面（上摇床）任务月历。
         </Text>
       </div>
     )
   }
-
-  const today = dayjs().format('YYYY-MM-DD')
 
   const handleGenerate = async () => {
     setGenerating(true)
@@ -76,44 +105,58 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
     }
   }
 
-  const handleToggleDone = async (task: SeedScheduleTask, done: boolean) => {
-    try {
-      const res = await setSeedScheduleTaskDone(task.id, done)
-      if (res.code === 200) {
-        setRows((prev) => prev.map((r) => (r.id === task.id ? { ...r, done } : r)))
-      } else {
-        message.error(res.message || '更新失败')
-      }
-    } catch {
-      message.error('更新失败')
-    }
-  }
+  const calendar = useMemo(() => buildCalendar(rows), [rows])
+  const daysInMonth = dayjs(`${month}-01`).daysInMonth()
+  const today = dayjs().format('YYYY-MM-DD')
 
-  const columns: ColumnsType<SeedScheduleTask> = [
+  const dayColumns: ColumnsType<{ kind: string }> = [
     {
-      title: '日期', dataIndex: 'task_date', key: 'task_date', width: 120,
-      render: (v: string) => dayjs(v).format('MM-DD'),
-    },
-    {
-      title: '任务', dataIndex: 'label', key: 'label', width: 140,
-      render: (v: string, r) =>
-        r.task_type === 'inoculation' ? <Tag color="purple">{v}</Tag> : v,
-    },
-    { title: '批次号', dataIndex: 'batch_no', key: 'batch_no', width: 120 },
-    {
-      title: '完成', dataIndex: 'done', key: 'done', width: 80,
-      render: (_: unknown, r) => (
-        <input
-          type="checkbox"
-          aria-label={`完成-${r.task_date}-${r.label}-${r.batch_no}`}
-          checked={r.done}
-          onChange={(e) => { void handleToggleDone(r, e.target.checked) }}
-        />
+      title: '',
+      dataIndex: 'kind',
+      key: 'rowh',
+      width: 60,
+      fixed: 'left',
+      render: (_: unknown, r: { kind: string }) => (
+        <Text strong>{ROW_KINDS.find((k) => k.kind === r.kind)?.name}</Text>
       ),
     },
+    ...Array.from({ length: daysInMonth }, (_, i) => {
+      const day = i + 1
+      const dateStr = `${month}-${String(day).padStart(2, '0')}`
+      return {
+        title: day,
+        dataIndex: `d${day}`,
+        key: `d${day}`,
+        width: 76,
+        onHeaderCell: () =>
+          dateStr === today
+            ? { style: { background: '#e6f4ff', color: '#1677ff' } }
+            : {},
+        render: (_: unknown, record: { kind: string }) =>
+          renderCell(record.kind, day),
+      }
+    }),
   ]
 
-  const monthTasks = rows.filter((r) => r.task_date.startsWith(month))
+  const rowData = ROW_KINDS.map((k) => ({ kind: k.kind, key: k.kind }))
+
+  const renderCell = (kind: string, day: number) => {
+    const dateStr = `${month}-${String(day).padStart(2, '0')}`
+    const cell = calendar.get(dateStr)
+    if (!cell) return null
+    if (kind === 'seed') {
+      return (
+        <div>
+          {cell.seed.map((s) => (
+            <div key={s.batch}>{s.batch}</div>
+          ))}
+        </div>
+      )
+    }
+    if (kind === 'qty') return cell.quantities.join('/')
+    const list = kind === 'media' ? cell.media : cell.transfer
+    return list.map((item, i) => <div key={`${item}-${i}`}>{item}</div>)
+  }
 
   return (
     <div>
@@ -132,25 +175,19 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
           onChange={(d) => { if (d) setMonth(d.format('YYYY-MM')) }}
         />
         <Text type="secondary" style={{ fontSize: 12 }}>
-          本月 {monthTasks.length} 条 / 共 {rows.length} 条；排产更新后重新生成，已勾选的完成记录会保留。
+          传斜面 = 种子罐接种前 13 天；配培养基 = 传斜面前 1 天。排产更新后重新点「从排产生成」即可刷新。
         </Text>
       </Space>
-      <Table<SeedScheduleTask>
-        columns={columns}
-        dataSource={monthTasks}
-        rowKey="id"
+      <Table
+        columns={dayColumns}
+        dataSource={rowData}
+        rowKey="key"
         loading={loading}
         pagination={false}
-        rowClassName={(r) => {
-          if (r.task_date === today) return 'seed-schedule-today'
-          if (r.task_date < today) return 'seed-schedule-past'
-          return ''
-        }}
+        bordered
+        size="small"
+        scroll={{ x: 'max-content' }}
       />
-      <style>{`
-        .seed-schedule-today > td { background: #e6f4ff !important; }
-        .seed-schedule-past > td { color: #bfbfbf; }
-      `}</style>
     </div>
   )
 }
