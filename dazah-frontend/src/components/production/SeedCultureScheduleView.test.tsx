@@ -60,8 +60,8 @@ describe('SeedCultureScheduleView', () => {
     })
     const text = document.body.textContent || ''
     // 月历式：行头 + 单元格内的批次号
-    expect(text).toContain('配105/106')
-    expect(text).toContain('传105/106')
+    expect(text).toContain('105/106')
+    expect(text).toContain('传')
     expect(text).toContain('MV-26105/106')
     expect(text).toContain('440')
     expect(text).toContain('从排产生成')

@@ -30,8 +30,8 @@ function buildCalendar(tasks: SeedScheduleTask[]): Map<string, CalendarCell> {
     const cell = calendar.get(t.task_date) ?? {
       media: [], transfer: [], seed: [], quantities: [],
     }
-    if (t.task_type === 'media') cell.media.push(`配${t.batch_no}`)
-    else if (t.task_type === 'transfer') cell.transfer.push(`传${t.batch_no}`)
+    if (t.task_type === 'media') cell.media.push(t.batch_no)
+    else if (t.task_type === 'transfer') cell.transfer.push(t.batch_no)
     else if (t.task_type === 'inoculation') {
       cell.seed.push({ batch: t.batch_no })
       if (t.quantity != null) cell.quantities.push(String(t.quantity))
