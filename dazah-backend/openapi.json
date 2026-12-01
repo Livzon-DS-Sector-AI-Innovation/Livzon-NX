@@ -91730,23 +91730,6 @@
         "title": "TankBlockBody",
         "type": "object"
       },
-      "TaskPatchRequest": {
-        "properties": {
-          "done": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Done"
-          }
-        },
-        "title": "TaskPatchRequest",
-        "type": "object"
-      },
       "TeamCreate": {
         "properties": {
           "code": {
@@ -185938,76 +185921,6 @@
           }
         },
         "summary": "从最新排产归档生成菌种任务清单",
-        "tags": [
-          "生产管理",
-          "生产管理 - 种子培养"
-        ]
-      }
-    },
-    "/api/v1/production/seed-culture-schedule/{task_id}": {
-      "patch": {
-        "operationId": "patch_seed_schedule_task_api_v1_production_seed_culture_schedule__task_id__patch",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "task_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Task Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TaskPatchRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "title": "Response Patch Seed Schedule Task Api V1 Production Seed Culture Schedule  Task Id  Patch"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "勾选/取消完成",
         "tags": [
           "生产管理",
           "生产管理 - 种子培养"
