@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   App, Button, DatePicker, Space, Table, Typography,
 } from 'antd'
@@ -215,7 +215,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
     }
   }
 
-  const calendar = useMemo(() => buildCalendar(rows), [rows])
+  const calendar = buildCalendar(rows)
   const monthStart = dayjs(`${month}-01`)
   const daysInMonth = monthStart.daysInMonth()
   const today = dayjs().format('YYYY-MM-DD')
