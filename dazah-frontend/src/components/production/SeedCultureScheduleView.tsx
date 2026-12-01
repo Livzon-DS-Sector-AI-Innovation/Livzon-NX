@@ -107,12 +107,15 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
       ws.getRow(1).height = 28
 
       // 表头行：行头 + 日期
+      // 行高：日期表头 40、配 45、传 45、种子罐 55、接种量 30
+      const rowHeights = [40, 45, 45, 55, 30]
       const headerRow = ws.getRow(2)
       headerRow.getCell(1).value = ''
       for (let day = 1; day <= daysInMonth; day++) {
         headerRow.getCell(day + 1).value = day
       }
       headerRow.font = { bold: true }
+      headerRow.height = rowHeights[0]
 
       // 数据行：配 / 传 / 种子罐 / 接种量
       const rowDefs: { kind: string; name: string }[] = [
@@ -123,6 +126,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
       ]
       rowDefs.forEach((def, rowIndex) => {
         const row = ws.getRow(rowIndex + 3)
+        row.height = rowHeights[rowIndex]
         row.getCell(1).value = def.name
         row.font = { bold: def.kind !== 'media' && def.kind !== 'transfer' }
         for (let day = 1; day <= daysInMonth; day++) {
@@ -165,7 +169,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
       // 行头列样式与列宽
       ws.getColumn(1).width = 10
       for (let day = 1; day <= daysInMonth; day++) {
-        ws.getColumn(day + 1).width = 14
+        ws.getColumn(day + 1).width = 5
         ws.getRow(2).getCell(day + 1).border = {
           top: { style: 'thin' }, left: { style: 'thin' },
           bottom: { style: 'thin' }, right: { style: 'thin' },
