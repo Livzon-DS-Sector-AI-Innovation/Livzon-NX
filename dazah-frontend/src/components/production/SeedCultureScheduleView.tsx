@@ -107,8 +107,8 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
       ws.getRow(1).height = 28
 
       // 表头行：行头 + 日期
-      // 行高：日期表头 40、配 45、传 45、种子罐 55、接种量 30
-      const rowHeights = [40, 45, 45, 55, 30]
+      // 行高：日期表头 40、配 45、传 45、种子罐 60、接种量 30
+      const rowHeights = [40, 45, 45, 60, 30]
       const headerRow = ws.getRow(2)
       headerRow.getCell(1).value = ''
       for (let day = 1; day <= daysInMonth; day++) {
@@ -169,7 +169,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
       // 行头列样式与列宽
       ws.getColumn(1).width = 10
       for (let day = 1; day <= daysInMonth; day++) {
-        ws.getColumn(day + 1).width = 5
+        ws.getColumn(day + 1).width = 5.63
         ws.getRow(2).getCell(day + 1).border = {
           top: { style: 'thin' }, left: { style: 'thin' },
           bottom: { style: 'thin' }, right: { style: 'thin' },
