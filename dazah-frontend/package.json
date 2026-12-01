@@ -27,6 +27,7 @@
     "echarts": "^6.1.0",
     "echarts-for-react": "^3.0.6",
     "echarts-gl": "^2.1.0",
+    "exceljs": "^4.4.0",
     "html-to-image": "^1.11.13",
     "jszip": "^3.10.1",
     "mammoth": "^1.12.0",
@@ -54,7 +55,8 @@
       "postcss": "8.5.23",
       "sharp": "0.35.5",
       "source-map-js": "1.2.2",
-      "browserslist@<4.28.7": "4.28.7"
+      "browserslist@<4.28.7": "4.28.7",
+      "brace-expansion": "^1.1.18 || ^2.1.4"
     }
   },
   "devDependencies": {

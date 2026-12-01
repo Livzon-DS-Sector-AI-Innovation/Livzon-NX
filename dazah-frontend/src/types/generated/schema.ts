@@ -14808,23 +14808,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/production/seed-culture-schedule/{task_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** 勾选/取消完成 */
-        patch: operations["patch_seed_schedule_task_api_v1_production_seed_culture_schedule__task_id__patch"];
-        trace?: never;
-    };
     "/api/v1/production/seed-cultures": {
         parameters: {
             query?: never;
@@ -69390,11 +69373,6 @@ export interface components {
              */
             to_date: string;
         };
-        /** TaskPatchRequest */
-        TaskPatchRequest: {
-            /** Done */
-            done?: boolean | null;
-        };
         /** TeamCreate */
         TeamCreate: {
             /**
@@ -113676,43 +113654,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["GenerateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    patch_seed_schedule_task_api_v1_production_seed_culture_schedule__task_id__patch: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                task_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TaskPatchRequest"];
             };
         };
         responses: {

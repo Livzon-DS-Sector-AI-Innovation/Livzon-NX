@@ -1,7 +1,6 @@
 """菌种排产任务 API routes."""
 
 from typing import Any
-from uuid import UUID
 
 from fastapi import Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -33,16 +32,12 @@ def _task_out(task: SeedCultureScheduleTask) -> dict[str, Any]:
         "task_type": task.task_type,
         "label": task.label,
         "batch_no": task.batch_no,
-        "done": task.done,
+        "quantity": task.quantity,
     }
 
 
 class GenerateRequest(BaseModel):
     product_name: str
-
-
-class TaskPatchRequest(BaseModel):
-    done: bool | None = None
 
 
 @router.post(
@@ -69,18 +64,3 @@ async def list_seed_schedule(
 ) -> Any:
     tasks = await svc.list_tasks(product_name)
     return success_response([_task_out(t) for t in tasks])
-
-
-@router.patch("/seed-culture-schedule/{task_id}", summary="勾选/取消完成")
-async def patch_seed_schedule_task(
-    task_id: UUID,
-    payload: TaskPatchRequest,
-    svc: SeedCultureScheduleService = Depends(get_schedule_service),
-) -> Any:
-    if payload.done is None:
-        raise HTTPException(status_code=422, detail="done 不能为空")
-    try:
-        task = await svc.set_done(task_id, payload.done)
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return success_response(_task_out(task))

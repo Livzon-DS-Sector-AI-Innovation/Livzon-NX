@@ -584,7 +584,7 @@ test.describe('页面最小授权', () => {
     await expect(sidebar.getByRole('menuitem', { name: '标签复核', exact: true })).toHaveClass(/ant-menu-item-selected/)
     const root = page.locator('html')
     await root.evaluate((element) => element.setAttribute('data-test-navigation', 'same-document'))
-    await sidebar.getByText('批次管理', { exact: true }).hover()
+    await sidebar.getByText('车间管理', { exact: true }).hover()
     await page.getByRole('menuitem', { name: '102二车间', exact: true }).click()
 
     const content = page.getByRole('main')
