@@ -6,6 +6,17 @@ import { App } from 'antd'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearProductionAuthForTest, setProductionAdminForTest } from '@/test/production-auth'
 
+const navigation = vi.hoisted(() => ({
+  useSearchParams: () =>
+    new URLSearchParams(
+      (globalThis as Record<string, unknown> & { __seedUrlParams?: string })
+        .__seedUrlParams ?? '',
+    ),
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+}))
+
+vi.mock('next/navigation', () => navigation)
+
 const actions = vi.hoisted(() => ({
   getSeedCultures: vi.fn(),
   createSeedCulture: vi.fn(),
@@ -71,6 +82,7 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     container?.remove()
     clearProductionAuthForTest()
     vi.clearAllMocks()
+    delete (globalThis as Record<string, unknown>).__seedUrlParams
   })
 
   function setInputValue(el: HTMLInputElement, value: string) {
@@ -259,6 +271,9 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
   })
 
   it('switches to person monthly stats view with role columns', async () => {
+    // URL 参数驱动状态：初始化即落在人员统计视图
+    ;(globalThis as Record<string, unknown>).__seedUrlParams =
+      'product=lincomycin&view=stats'
     actions.getPersonMonthly.mockResolvedValue({
       code: 200,
       message: 'success',
@@ -287,15 +302,7 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 80))
     })
-    // 切到人员统计视图
-    const statsBtn = Array.from(activePane().querySelectorAll('.ant-segmented-item')).find(
-      (el) => el.textContent?.includes('人员统计'),
-    )
-    expect(statsBtn).toBeTruthy()
-    await act(async () => {
-      statsBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-      await new Promise((r) => setTimeout(r, 120))
-    })
+    // 切到人员统计视图：URL 参数初始化已直接落在人员统计视图
     await act(async () => {
       await new Promise((r) => setTimeout(r, 120))
     })
@@ -311,6 +318,8 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
   })
 
   it('exports person monthly stats to excel with workshop+product filename', async () => {
+    ;(globalThis as Record<string, unknown>).__seedUrlParams =
+      'product=lincomycin&view=stats'
     actions.getPersonMonthly.mockResolvedValue({
       code: 200,
       message: 'success',
@@ -336,14 +345,7 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 80))
     })
-    const statsBtn = Array.from(activePane().querySelectorAll('.ant-segmented-item')).find(
-      (el) => el.textContent?.includes('人员统计'),
-    )
-    expect(statsBtn).toBeTruthy()
-    await act(async () => {
-      statsBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-      await new Promise((r) => setTimeout(r, 120))
-    })
+    // URL 参数初始化已直接落在人员统计视图
     await act(async () => {
       await new Promise((r) => setTimeout(r, 120))
     })
