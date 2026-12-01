@@ -106,8 +106,18 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
   }
 
   const calendar = useMemo(() => buildCalendar(rows), [rows])
-  const daysInMonth = dayjs(`${month}-01`).daysInMonth()
+  const monthStart = dayjs(`${month}-01`)
+  const daysInMonth = monthStart.daysInMonth()
   const today = dayjs().format('YYYY-MM-DD')
+  // 表头标题与现场排产模板同款：起止日期 + 车间产品（如 103发酵美伐计划）
+  const shortName =
+    productName === '美伐他汀'
+      ? '美伐'
+      : productName === '洛伐他汀'
+        ? '洛伐'
+        : productName
+  const monthEnd = monthStart.endOf('month').format('YYYY年MM月DD日')
+  const scheduleTitle = `${monthStart.format('YYYY年MM月DD日')}～${monthEnd}103发酵${shortName}计划`
 
   const dayColumns: ColumnsType<{ kind: string }> = [
     {
@@ -176,6 +186,9 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
         />
 
       </Space>
+      <Text strong style={{ display: 'block', textAlign: 'center', marginBottom: 8, fontSize: 15 }}>
+        {scheduleTitle}
+      </Text>
       <Table
         columns={dayColumns}
         dataSource={rowData}
