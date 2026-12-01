@@ -10,14 +10,16 @@ from datetime import date
 from typing import Any
 
 # 标题：2026年11月01日～2026年11月30日103发酵美伐计划
+# 兼容两种标题：美伐型（带起止日期）与 MC 型（单月无结束日期）
 TITLE_RE = re.compile(
-    r"(\d{4})年(\d{1,2})月\d{1,2}日～\s*\d{4}年\d{1,2}月\d{1,2}日\s*(.+?)计划"
+    r"(\d{4})年(\d{1,2})月(?:\d{1,2}日～\s*\d{4}年\d{1,2}月\d{1,2}日)?\s*(.+?)计划"
 )
 
 # 品种关键词 → 产品名（新品种接入时补充）
 PRODUCT_KEYWORDS = {
     "美伐": "美伐他汀",
     "洛伐": "洛伐他汀",
+    "MC": "霉酚酸",
 }
 
 # 品种参数：传的形式 + 菌种培养天数（接种锚点往前推几天传，可按工艺校准）
@@ -26,6 +28,7 @@ PRODUCT_KEYWORDS = {
 PRODUCT_TASK_PARAMS: dict[str, dict[str, Any]] = {
     "美伐他汀": {"transfer_label": "传斜面", "culture_days": 13},
     "洛伐他汀": {"transfer_label": "传斜面", "culture_days": 13},
+    "霉酚酸": {"transfer_label": "上摇床", "culture_days": 2},
     "多拉菌素": {"transfer_label": "上摇床", "culture_days": 13},
     "盐酸林可霉素": {"transfer_label": "上摇床", "culture_days": 13},
     "苯丙氨酸": {"transfer_label": "上摇床", "culture_days": 13},
@@ -35,6 +38,7 @@ PRODUCT_TASK_PARAMS: dict[str, dict[str, Any]] = {
 PRODUCT_CODES: dict[str, str] = {
     "美伐他汀": "MV",
     "洛伐他汀": "LV",
+    "霉酚酸": "MC",
 }
 
 TASK_MEDIA = "media"  # 配培养基
@@ -44,7 +48,7 @@ LABEL_MEDIA = "配培养基"
 LABEL_INOCULATION = "种子罐接种"
 
 # 种子罐批号：'MV-26098/099'（双批号保持整体）
-SEED_BATCH_RE = re.compile(r"^(?:MV|LV|FA|DR)-\d{3,6}(?:/\d{1,6})?$")
+SEED_BATCH_RE = re.compile(r"^(?:MV|LV|FA|DR|MC)-\d{3,6}(?:/\d{1,6})?$")
 
 
 class SeedScheduleParseError(ValueError):
@@ -74,7 +78,7 @@ def _day_by_col(row: list[Any]) -> dict[int, int]:
     label_col: int | None = None
     for index in range(min(3, len(row))):
         cell = str(row[index]).strip() if row[index] is not None else ""
-        if "日期" in cell:
+        if "日期" in cell or "序号" in cell:
             label_col = index
             break
     if label_col is None:
@@ -143,7 +147,10 @@ def parse_seed_culture_schedule(
                 day_by_col = _day_by_col(row)
                 if day_by_col:
                     continue
-            if first == "种子罐" and seed_row is None:
+            if (
+                first in ("种子罐", "一级种子罐")
+                and seed_row is None
+            ):
                 seed_row = row
             if first == "接种量" and qty_row is None:
                 qty_row = row
