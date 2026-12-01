@@ -146,8 +146,8 @@ describe('SeedCultureScheduleView', () => {
     actions.getSeedSchedule.mockResolvedValue({ code: 200, data: EXPORT_TASKS })
     const blobs: Blob[] = []
     let downloadName = ''
-    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob: Blob) => {
-      blobs.push(blob)
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      blobs.push(blob as Blob)
       return 'blob:mock'
     })
     vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
@@ -209,12 +209,14 @@ describe('SeedCultureScheduleView', () => {
     expect(ws!.getCell('D3').value).toBeNull()
 
     // 红底白字（MV-26005~008 系列）/ 红字（非 440 接种量）
-    const fillPattern = (
-      ws!.getCell('U5').fill as ExcelJS.Fill
-    ).fgColor?.argb
-    expect(fillPattern).toBe('FFE8412F')
+    const u5fill = ws!.getCell('U5').fill
+    if (!u5fill || u5fill.type !== 'pattern') throw new Error('U5 应为 pattern 填充')
+    expect(u5fill.fgColor?.argb).toBe('FFE8412F')
     expect(ws!.getCell('U5').font?.color?.argb).toBe('FFFFFFFF')
-    expect(ws!.getCell('O5').fill?.fgColor?.argb).not.toBe('FFE8412F')
+    const o5fill = ws!.getCell('O5').fill
+    if (o5fill && o5fill.type === 'pattern') {
+      expect(o5fill.fgColor?.argb).not.toBe('FFE8412F')
+    }
     expect(ws!.getCell('U6').font?.color?.argb).toBe('FFE8412F')
     expect(ws!.getCell('O6').font?.color?.argb).not.toBe('FFE8412F')
 
