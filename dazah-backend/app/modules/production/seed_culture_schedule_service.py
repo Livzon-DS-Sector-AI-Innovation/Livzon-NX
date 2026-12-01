@@ -89,11 +89,17 @@ class SeedCultureScheduleService:
                 inoculation_day = anchor["date"]
                 # 现场规则：传斜面 = 接种前 13 天；配培养基 = 传斜面前 1 天
                 transfer_day = inoculation_day - timedelta(days=culture_days)
+                media_day = transfer_day - timedelta(days=1)
                 quantity = anchor.get("quantity")
                 for batch in anchor["batches"]:
                     # 配/传行批次号 = 种子罐批号去 MV-26 前缀
                     # （如 MV-26105/106 → 105/106）
                     display_no = batch.removeprefix("MV-26")
+                    # 每批配一次的品种在此生成配行；两天一配的品种在去重后按传行序列生成
+                    if media_every <= 1:
+                        add_row(
+                            media_day, TASK_MEDIA, "配培养基", display_no
+                        )
                     add_row(
                         transfer_day, TASK_TRANSFER, transfer_label, display_no
                     )

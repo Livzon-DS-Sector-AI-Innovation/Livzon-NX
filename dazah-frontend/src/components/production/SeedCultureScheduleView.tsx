@@ -44,13 +44,6 @@ function buildCalendar(tasks: SeedScheduleTask[]): Map<string, CalendarCell> {
 /** 红底标记的种子罐批次（对照现场排产模板） */
 const RED_SEED_BATCHES = new Set(['MV-26005', 'MV-26006', 'MV-26007', 'MV-26008'])
 
-const ROW_KINDS = [
-  { day: 1, kind: 'media' as const, name: '配' },
-  { day: 2, kind: 'transfer' as const, name: '传' },
-  { day: 3, kind: 'seed' as const, name: '种子罐' },
-  { day: 4, kind: 'qty' as const, name: '接种量' },
-]
-
 /**
  * 菌种排产视图：月历式排产表（行 = 配/传/种子罐/接种量，列 = 每月各日），
  * 与现场排产模板同版式；今天列高亮；种子罐接种格可勾选完成。
@@ -219,6 +212,14 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
   const monthStart = dayjs(`${month}-01`)
   const daysInMonth = monthStart.daysInMonth()
   const today = dayjs().format('YYYY-MM-DD')
+  // 传行行名按品种：霉酚酸走摇瓶（上摇床）用「上」，斜面品种用「传」
+  const transferRowName = productName === '霉酚酸' ? '上' : '传'
+  const rowKinds = [
+    { kind: 'media' as const, name: '配' },
+    { kind: 'transfer' as const, name: transferRowName },
+    { kind: 'seed' as const, name: '种子罐' },
+    { kind: 'qty' as const, name: '接种量' },
+  ]
   // 表头标题：美伐与现场模板同款；霉酚酸用通用格式
   const titleByProduct: Record<string, string> = {
     美伐他汀: '103发酵美伐计划',
@@ -237,7 +238,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
       width: 60,
       fixed: 'left',
       render: (_: unknown, r: { kind: string }) => (
-        <Text strong>{ROW_KINDS.find((k) => k.kind === r.kind)?.name}</Text>
+        <Text strong>{rowKinds.find((k) => k.kind === r.kind)?.name}</Text>
       ),
     },
     ...Array.from({ length: daysInMonth }, (_, i) => {
@@ -258,7 +259,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
     }),
   ]
 
-  const rowData = ROW_KINDS.map((k) => ({ kind: k.kind, key: k.kind }))
+  const rowData = rowKinds.map((k) => ({ kind: k.kind, key: k.kind }))
 
   const renderCell = (kind: string, day: number) => {
     const dateStr = `${month}-${String(day).padStart(2, '0')}`

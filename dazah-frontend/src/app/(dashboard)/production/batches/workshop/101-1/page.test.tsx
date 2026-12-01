@@ -112,18 +112,20 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     return pane as HTMLElement
   }
 
-  it('renders five fixed tabs; 多拉占位, 林可带台账', async () => {
+  it('renders six fixed tabs; 多拉占位, 林可带台账', async () => {
     act(() => {
       root.render(<App><SeedCulturePage /></App>)
     })
     await act(async () => {
       await new Promise((r) => setTimeout(r, 60))
     })
-    // 五个固定 Tab（不可配置）
+    // 六个固定 Tab（不可配置；霉酚酸为后接入品种，先只开放菌种排产）
     const tabs = Array.from(document.body.querySelectorAll('.ant-tabs-tab')).map(
       (t) => (t.textContent || '').trim(),
     )
-    expect(tabs).toEqual(['多拉菌素', '盐酸林可霉素', '苯丙氨酸', '洛伐他汀', '美伐他汀'])
+    expect(tabs).toEqual([
+      '多拉菌素', '盐酸林可霉素', '苯丙氨酸', '洛伐他汀', '美伐他汀', '霉酚酸',
+    ])
     // 默认激活多拉：按其飞书位表渲染台账（含多拉特有字段）
     expect(bodyText()).toContain('多拉菌素 — 菌种台账')
     expect(bodyText()).toContain('麦芽糊精/批号')

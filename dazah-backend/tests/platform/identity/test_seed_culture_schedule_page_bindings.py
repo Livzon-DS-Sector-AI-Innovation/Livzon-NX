@@ -1,4 +1,7 @@
-"""菌种排产 API 的页面权限绑定验收：三个端点必须登记到菌种车间页面。"""
+"""菌种排产 API 的页面权限绑定验收：清单/生成两个端点必须登记到菌种车间页面。
+
+勾选（PATCH）功能已按现场要求移除，对应绑定与端点一并下线。
+"""
 
 
 from app.platform.identity.page_policy import PAGE_API_BINDINGS
@@ -6,7 +9,6 @@ from app.platform.identity.page_policy import PAGE_API_BINDINGS
 EXPECTED = {
     ("GET", "/api/v1/production/seed-culture-schedule"),
     ("POST", "/api/v1/production/seed-culture-schedule/generate"),
-    ("PATCH", "/api/v1/production/seed-culture-schedule/{task_id}"),
 }
 
 
@@ -20,14 +22,14 @@ def _bindings() -> dict[tuple[str, str], list[object]]:
 
 
 def test_seed_schedule_routes_are_registered() -> None:
-    """生成/清单/打勾三个端点都完成页面权限登记。"""
+    """清单/生成两个端点都完成页面权限登记。"""
     found = _bindings()
     missing = EXPECTED - set(found)
     assert not missing, f"未登记的菌种排产端点: {sorted(missing)}"
 
 
 def test_seed_schedule_bindings_target_workshop_pages() -> None:
-    """绑定挂到菌种车间页（workshop-101-1 等），打勾/生成要求 operate。"""
+    """绑定挂到菌种车间页（workshop-101-1 等），生成要求 operate；无 PATCH 残留绑定。"""
     found = _bindings()
     for (method, path), bindings in found.items():
         page_keys = set()
@@ -42,9 +44,11 @@ def test_seed_schedule_bindings_target_workshop_pages() -> None:
         b for b in found[generate_key] if b.permission != "query"
     ]
     assert generate, "生成接口未要求 operate 权限"
-    patch_key = (
-        "PATCH",
-        "/api/v1/production/seed-culture-schedule/{task_id}",
-    )
-    patch = [b for b in found[patch_key] if b.permission != "query"]
-    assert patch, "打勾接口未要求 operate 权限"
+    # 勾选功能已移除：不得残留 PATCH 绑定（否则目录校验会报"接口已不存在"）
+    stale = [
+        (b.method, b.route_path)
+        for b in PAGE_API_BINDINGS
+        if b.route_path.startswith("/api/v1/production/seed-culture-schedule")
+        and b.method == "PATCH"
+    ]
+    assert not stale, f"残留的 PATCH 绑定: {stale}"

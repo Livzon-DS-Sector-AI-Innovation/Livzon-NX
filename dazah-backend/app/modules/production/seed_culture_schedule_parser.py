@@ -22,16 +22,16 @@ PRODUCT_KEYWORDS = {
     "MC": "霉酚酸",
 }
 
-# 品种参数：传的形式 + 菌种培养天数（接种锚点往前推几天传，可按工艺校准）
-# culture_days = 传斜面到接种的间隔天数（现场规则：传斜面 = 接种前 13 天，
-# 配培养基 = 传斜面前 1 天）；配培养基日 = 接种前 14 天
+# 品种参数：传的形式 + 传到接种的间隔天数（culture_days）+ 配培养基频率
+# （media_every = 每 N 个传日配一次，一次配的供 N 天用——MC 现场为两天一配；
+# 1 = 每批配一次，配日 = 传日前 1 天）
 PRODUCT_TASK_PARAMS: dict[str, dict[str, Any]] = {
-    "美伐他汀": {"transfer_label": "传斜面", "culture_days": 13},
-    "洛伐他汀": {"transfer_label": "传斜面", "culture_days": 13},
-    "霉酚酸": {"transfer_label": "上摇床", "culture_days": 2},
-    "多拉菌素": {"transfer_label": "上摇床", "culture_days": 13},
-    "盐酸林可霉素": {"transfer_label": "上摇床", "culture_days": 13},
-    "苯丙氨酸": {"transfer_label": "上摇床", "culture_days": 13},
+    "美伐他汀": {"transfer_label": "传斜面", "culture_days": 13, "media_every": 1},
+    "洛伐他汀": {"transfer_label": "传斜面", "culture_days": 13, "media_every": 1},
+    "霉酚酸": {"transfer_label": "上摇床", "culture_days": 2, "media_every": 2},
+    "多拉菌素": {"transfer_label": "上摇床", "culture_days": 4, "media_every": 1},
+    "盐酸林可霉素": {"transfer_label": "上摇床", "culture_days": 4, "media_every": 1},
+    "苯丙氨酸": {"transfer_label": "上摇床", "culture_days": 4, "media_every": 1},
 }
 
 # 产品 → 排产归档 product_code

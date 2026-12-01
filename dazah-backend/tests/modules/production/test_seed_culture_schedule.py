@@ -167,5 +167,100 @@ async def test_generate_backfill_rules_and_keeps_done() -> None:
         await engine.dispose()
 
 
-def test_supported_products_contains_mv() -> None:
-    assert "美伐他汀" in SeedCultureScheduleService.supported_products()
+# MC（霉酚酸）排产模板：单月标题、行首"序号"、种子罐分一级/二级（只取一级）
+JANUARY_MC_ROWS: list[list[Any]] = [
+    ["2026年01月MC放罐计划"],
+    ["序号", 1.0, 2.0, 3.0, 4.0],
+    ["一级种子罐", "MC-26001", "MC-26002", "MC-26003", "MC-26004"],
+    ["二级种子罐", "MC-25999", "MC-26000", "MC-26001", "MC-26002"],
+]
+
+
+def test_parse_mc_template_uses_first_stage_seed_row() -> None:
+    parsed = parse_seed_culture_schedule(JANUARY_MC_ROWS)
+    assert parsed["product_name"] == "霉酚酸"
+    assert parsed["products"] == ["霉酚酸"]
+    anchors = [
+        (a["date"].isoformat(), a["batches"])
+        for b in parsed["blocks"]
+        for a in b["anchors"]
+    ]
+    # 只取一级种子罐行，二级行不进锚点
+    assert anchors == [
+        ("2026-01-01", ["MC-26001"]),
+        ("2026-01-02", ["MC-26002"]),
+        ("2026-01-03", ["MC-26003"]),
+        ("2026-01-04", ["MC-26004"]),
+    ]
+
+
+async def test_generate_mc_media_every_two_days() -> None:
+    """MC 现场规则：上摇床 = 接种前 2 天；培养基两天一配（当天配、当天用一批、
+    第二天用一批），配行批号列出该次覆盖的两批。"""
+    engine = create_async_engine(
+        get_pytest_database_url(get_settings()),
+        poolclass=sa_pool.NullPool,
+    )
+    try:
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        async with factory() as session:
+            archive = ScheduleExcelArchive(
+                product_code="MC",
+                file_name="2026年01月MC生产计划.xlsx",
+                sheet_name="Sheet1",
+                original_path="demo",
+                rows=JANUARY_MC_ROWS,
+                merges=[],
+                col_widths=[],
+                row_count=len(JANUARY_MC_ROWS),
+                col_count=5,
+            )
+            session.add(archive)
+            await session.commit()
+
+            svc = SeedCultureScheduleService(session)
+            result = await svc.generate_from_archive("霉酚酸")
+            # 4 个接种锚点：4 上摇床 + 4 接种 + 2 配（两天一配）
+            assert result["created"] == 10
+            assert result["anchors"] == 4
+
+            tasks = await svc.list_tasks("霉酚酸")
+            by_type: dict[str, list[SeedCultureScheduleTask]] = {}
+            for task in tasks:
+                by_type.setdefault(task.task_type, []).append(task)
+
+            assert [
+                (t.task_date.isoformat(), t.label, t.batch_no)
+                for t in by_type["transfer"]
+            ] == [
+                ("2025-12-30", "上摇床", "MC-26001"),
+                ("2025-12-31", "上摇床", "MC-26002"),
+                ("2026-01-01", "上摇床", "MC-26003"),
+                ("2026-01-02", "上摇床", "MC-26004"),
+            ]
+            # 配行：隔天一次，批号为该次覆盖的两批（换行分隔）
+            assert [
+                (t.task_date.isoformat(), t.batch_no)
+                for t in by_type["media"]
+            ] == [
+                ("2025-12-30", "MC-26001" + chr(10) + "MC-26002"),
+                ("2026-01-01", "MC-26003" + chr(10) + "MC-26004"),
+            ]
+            # 接种行批号保持 MC 原样
+            assert [t.batch_no for t in by_type["inoculation"]] == [
+                "MC-26001",
+                "MC-26002",
+                "MC-26003",
+                "MC-26004",
+            ]
+
+            await session.execute(delete(SeedCultureScheduleTask))
+            await session.delete(archive)
+            await session.commit()
+    finally:
+        await engine.dispose()
+
+def test_supported_products_contains_mv_and_mc() -> None:
+    supported = SeedCultureScheduleService.supported_products()
+    assert "美伐他汀" in supported
+    assert "霉酚酸" in supported
