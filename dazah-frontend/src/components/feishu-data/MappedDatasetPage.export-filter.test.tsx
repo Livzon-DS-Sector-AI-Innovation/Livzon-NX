@@ -2,13 +2,12 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { ReactElement, ReactNode } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 const navigation = vi.hoisted(() => ({ replace: vi.fn() }))
 const mappedApi = vi.hoisted(() => ({
   fetchMappedPageData: vi.fn(),
   fetchMappedPageDataset: vi.fn(),
-  fetchMappedPageExport: vi.fn(),
   mappedAttachmentUrl: vi.fn(() => '/attachment'),
   fetchPersonAvatars: vi.fn(async () => ({})),
 }))
@@ -344,9 +343,27 @@ describe('MappedDatasetPage 多条件筛选', () => {
 describe('MappedDatasetPage 台账导出', () => {
   let downloads: Array<{ name: string | null; href: string | null }> = []
   let restoreObjectUrl: (() => void) | null = null
+  let exportAction: Mock<
+    (
+      moduleCode: string,
+      pageKey: string,
+      bindingId: string,
+      format: 'xlsx' | 'pdf',
+      params: {
+        columns?: string[]
+        filters?: Array<{ field_id: string; operator: string; value: string }>
+        sort_field?: string
+        sort_direction?: string
+      },
+    ) => Promise<{ base64: string; filename: string }>
+  >
 
   beforeEach(() => {
     downloads = []
+    exportAction = vi.fn(async () => ({
+      base64: Buffer.from('sheet').toString('base64'),
+      filename: 'mirror-export.xlsx',
+    }))
     const originalCreate = URL.createObjectURL
     const originalRevoke = URL.revokeObjectURL
     URL.createObjectURL = vi.fn(() => 'blob:ledger-export')
@@ -375,35 +392,32 @@ describe('MappedDatasetPage 台账导出', () => {
         title="仓储记录"
         initialPageData={pageData as never}
         enableExport
+        exportAction={exportAction}
       />,
     )
   }
 
   it('导出 Excel：按当前列与排序请求文件并触发浏览器下载', async () => {
-    const blob = new Blob(['sheet'], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    })
-    mappedApi.fetchMappedPageExport.mockResolvedValue(blob)
     renderExportable()
     await waitUntilLoaded()
 
     await click(buttonIn(container, '导出 Excel'))
 
     await until(() => downloads.length > 0, '未触发浏览器下载')
-    expect(mappedApi.fetchMappedPageExport).toHaveBeenCalledTimes(1)
-    expect(mappedApi.fetchMappedPageExport).toHaveBeenCalledWith(
+    expect(exportAction).toHaveBeenCalledTimes(1)
+    expect(exportAction).toHaveBeenCalledWith(
       'warehouse',
       'warehouse.records',
       'binding-1',
+      'xlsx',
       {
-        format: 'xlsx',
         columns: ['stamp_date', 'applicant', 'status'],
         filters: [],
         sort_field: 'stamp_date',
         sort_direction: 'desc',
       },
     )
-    expect(URL.createObjectURL).toHaveBeenCalledWith(blob)
+    expect(URL.createObjectURL).toHaveBeenCalled()
     expect(downloads[0]?.href).toBe('blob:ledger-export')
     expect(downloads[0]?.name).toMatch(/^仓储记录-\d{4}-\d{2}-\d{2}\.xlsx$/)
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:ledger-export')
@@ -411,19 +425,18 @@ describe('MappedDatasetPage 台账导出', () => {
   })
 
   it('导出 PDF：使用 PDF 格式与同名下载', async () => {
-    mappedApi.fetchMappedPageExport.mockResolvedValue(new Blob(['pdf'], { type: 'application/pdf' }))
     renderExportable()
     await waitUntilLoaded()
 
     await click(buttonIn(container, '导出 PDF'))
 
     await until(() => downloads.length > 0, '未触发浏览器下载')
-    expect(mappedApi.fetchMappedPageExport.mock.calls[0][3]).toMatchObject({ format: 'pdf' })
+    expect(exportAction.mock.calls[0][3]).toBe('pdf')
     expect(downloads[0]?.name).toMatch(/^仓储记录-\d{4}-\d{2}-\d{2}\.pdf$/)
   })
 
   it('导出失败：提示可读错误并复位按钮加载态', async () => {
-    mappedApi.fetchMappedPageExport.mockRejectedValue(new UserFacingError('导出服务暂不可用'))
+    exportAction.mockRejectedValue(new UserFacingError('导出服务暂不可用'))
     renderExportable()
     await waitUntilLoaded()
 
@@ -448,6 +461,6 @@ describe('MappedDatasetPage 台账导出', () => {
     )
     await waitUntilLoaded()
     expect(buttonIn(container, '导出')).toBeUndefined()
-    expect(mappedApi.fetchMappedPageExport).not.toHaveBeenCalled()
+    expect(exportAction).not.toHaveBeenCalled()
   })
 })

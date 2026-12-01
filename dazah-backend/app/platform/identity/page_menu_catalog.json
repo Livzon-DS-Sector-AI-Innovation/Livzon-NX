@@ -1943,17 +1943,8 @@
       },
       {
         "key": "material-price",
-        "name": "物料价格查询",
+        "name": "物料价格计划查询",
         "path": "/purchasing/material-price",
-        "icon": null,
-        "permission_code": null,
-        "disabled": false,
-        "children": null
-      },
-      {
-        "key": "hardware-plan",
-        "name": "五金计划库存核对",
-        "path": "/purchasing/hardware-plan",
         "icon": null,
         "permission_code": null,
         "disabled": false,

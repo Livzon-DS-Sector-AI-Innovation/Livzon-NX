@@ -1,17 +1,25 @@
 """五金月计划库存核对与结果导出.
 
 计划表按物料编码汇总（无编码时按物料描述+规格+单位）：同类物料不论几个部门申购都
-合并成一项，库存按各车间地点求和后抵扣请购数量，得出建议采购数量。库存只经
-warehouse.public_api 读取。导出保持原表格式不变，只在末尾追加「库存情况」
-「建议采购数量」两列。只读，不落库。
+合并成一项。库存抵扣口径（按批次入库日期分桶）：
+
+- 入库不足 1 个月的批次不参与抵扣（新到货）；
+- 入库 1~3 个月的批次只与本申报车间对齐：201-2 车间申报的只看 201-2 车间子表；
+- 入库超过 3 个月的批次当全厂总库存，所有车间一起抵扣。
+
+建议采购数量 = 合计请购 − 可抵扣库存。库存批次只经 warehouse.public_api 读取。
+导出保持原表格式不变，只在末尾追加「库存情况」「建议采购数量」两列。只读，不落库。
 """
 
 from __future__ import annotations
 
 import io
+import re
+import time
 from collections import OrderedDict, defaultdict
 from copy import copy
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Literal
 
@@ -37,15 +45,45 @@ from app.modules.procurement.schemas import (
     HardwarePlanStockStatus,
 )
 from app.modules.warehouse import public_api as warehouse_public_api
-from app.modules.warehouse.public_api import HardwareStockLocation as StockLocation
+from app.modules.warehouse.public_api import HardwareStockLot
 
 MatchType = Literal["code", "name"]
 
-NO_STOCK_REMARK = "无库存，建议按计划采购"
+# 库存批次按入库日期分桶：近 1 个月不参与；1~3 个月只抵本车间；超 3 个月当全厂总库存。
+_RECENT_MS = 30 * 24 * 60 * 60 * 1000
+_OLD_MS = 90 * 24 * 60 * 60 * 1000
+
+NO_STOCK_REMARK = "无库存"
 NOT_SYNCED_MESSAGE = "仓储五金库存尚未同步，请先在仓储模块完成五金库存同步"
 XLS_EXPORT_MESSAGE = "老版 .xls 无法原样导出，请用 Excel 另存为 .xlsx 后重新上传"
 REMARK_COLUMN_TITLE = "库存情况"
 SUGGEST_COLUMN_TITLE = "建议采购数量"
+
+# 申购部门 → 仓储五金子表页面键。102 车间不分一/二（102 二车间兽药制剂无对应子表）；
+# 污水处理/热动站/动力/研发中心/仓库按名称对齐。匹配不到的部门没有本车间子表。
+_WORKSHOP_PAGE_BY_CODE: dict[str, str] = {
+    "101-1": "hardware-101-1-workshop",
+    "101-2": "hardware-101-2-workshop",
+    "102": "hardware-102-workshop",
+    "103": "hardware-103-workshop",
+    "201-1": "hardware-201-1-workshop",
+    "201-2": "hardware-201-2-workshop",
+    "201-3": "hardware-201-3-workshop",
+    "202": "hardware-202-workshop",
+    "203": "hardware-203-workshop",
+    "203-3": "hardware-203-3-workshop",
+}
+_DEPARTMENT_SITE_PAGES: tuple[tuple[str, str], ...] = (
+    ("污水", "hardware-wastewater"),
+    ("热动", "hardware-thermal-station"),
+    ("动力", "hardware-power-department"),
+    ("研发", "hardware-rd-center"),
+    ("仓库", "hardware-warehouse"),
+)
+_WORKSHOP_CODE_PATTERN = re.compile(r"10[123]|20[1235]")
+_ORDINAL_BY_CHAR = {"一": 1, "二": 2, "三": 3}
+# 101/201 各有一/二/三三个子表；203 另有 203-3；102 只有一个子表（102 二车间无对应子表）
+_ORDINAL_SUFFIX_CODES = {"101", "201", "203"}
 
 
 @dataclass
@@ -68,10 +106,31 @@ def _group_key(item: HardwarePlanItem) -> str:
     return f"name:{item.material_name}|{item.spec}|{item.unit}"
 
 
+def department_stock_page_key(department: str) -> str | None:
+    """申报部门名 → 仓储五金子表页面键；匹配不到的部门返回 None。"""
+    for token, page_key in _DEPARTMENT_SITE_PAGES:
+        if token in department:
+            return page_key
+    code_match = _WORKSHOP_CODE_PATTERN.search(department)
+    if code_match is None:
+        return None
+    code = code_match.group(0)
+    ordinal = next(
+        (v for char, v in _ORDINAL_BY_CHAR.items() if char in department), None
+    )
+    if ordinal:
+        ordinal_key = f"{code}-{ordinal}" if code in _ORDINAL_SUFFIX_CODES else code
+        if code == "102" and ordinal == 2:
+            # 102 二车间（兽药制剂）没有对应子表
+            return None
+        return _WORKSHOP_PAGE_BY_CODE.get(ordinal_key)
+    return _WORKSHOP_PAGE_BY_CODE.get(code)
+
+
 async def check_hardware_plan(
     db: AsyncSession, *, content: bytes, extension: str, file_name: str
 ) -> HardwarePlanCheckResult:
-    """解析上传的五金计划，按物料编码汇总并核对库存，给出建议采购数量。"""
+    """解析上传的五金计划，按物料编码汇总并按口径核对库存，给出建议采购数量。"""
     table = await parse_hardware_plan(content, extension=extension)
     result, _remarks = await _check_table(db, table, file_name=file_name)
     return result
@@ -88,6 +147,8 @@ async def render_hardware_plan_workbook(
     table = await parse_hardware_plan(content, extension=extension)
     _result, remarks = await _check_table(db, table, file_name=file_name)
 
+    # 库存随时在变，文件名标注核对时点，避免不同批次导出的结论被误以为一致。
+    stamped = datetime.now(UTC).strftime("%Y%m%d_%H%M")
     workbook = load_workbook(io.BytesIO(content))
     try:
         worksheet = workbook[table.sheet_name]
@@ -107,7 +168,7 @@ async def render_hardware_plan_workbook(
         worksheet.column_dimensions[get_column_letter(suggest_column)].width = 14
         output = io.BytesIO()
         workbook.save(output)
-        return output.getvalue(), f"核对_{file_name}"
+        return output.getvalue(), f"核对_{stamped}_{file_name}"
     finally:
         workbook.close()
 
@@ -123,7 +184,7 @@ async def _check_table(
         if not item.material_code
         for candidate in _name_candidates(item)
     }
-    lookup = await warehouse_public_api.get_hardware_stock_by_material_codes(
+    lookup = await warehouse_public_api.get_hardware_stock_lots_by_material_codes(
         db, material_codes=codes, material_names=names
     )
     if lookup.synced_at is None:
@@ -131,12 +192,12 @@ async def _check_table(
             503, NOT_SYNCED_MESSAGE, ProcurementErrorCode.HARDWARE_STOCK_NOT_SYNCED
         )
 
-    stock_by_code: defaultdict[str, list[StockLocation]] = defaultdict(list)
-    for location in lookup.locations:
-        stock_by_code[location.material_code].append(location)
+    lots_by_code: defaultdict[str, list[HardwareStockLot]] = defaultdict(list)
+    for lot in lookup.lots:
+        lots_by_code[lot.material_code].append(lot)
 
     groups = [
-        _check_group(group, stock_by_code, lookup.codes_by_name)
+        _check_group(group, lots_by_code, lookup.codes_by_name)
         for group in _group_items(table.items)
     ]
     statuses = [group.stock_status for group in groups]
@@ -215,9 +276,93 @@ def _requested_quantity(group: _Group) -> Decimal | None:
     return sum(known, Decimal(0))
 
 
+def _department_page_keys(departments: list[str]) -> set[str]:
+    """组内各部门对应的本车间子表页面键（匹配不到的部门忽略）。"""
+    pages = set()
+    for department in departments:
+        page_key = department_stock_page_key(department)
+        if page_key:
+            pages.add(page_key)
+    return pages
+
+
+@dataclass(frozen=True)
+class _BucketedLots:
+    """按入库日期分桶后的某编码批次（单位一致的才参与抵扣）。"""
+
+    department_aged: dict[str, Decimal]
+    plant_wide_aged: Decimal
+    mismatch_total: Decimal
+    mismatch_unit: str
+    has_usable: bool
+
+
+def _bucket_lots(
+    lots: list[HardwareStockLot], plan_unit: str, department_pages: set[str]
+) -> _BucketedLots:
+    """把某编码的批次按入库日期与车间对齐分桶。
+
+    不足 1 个月的新到货不参与；1~3 个月的批次只与申报车间对齐；超过 3 个月的
+    批次当全厂总库存。单位与计划不一致的批次单独累计，不参与抵扣。
+    """
+    now_ms = int(time.time() * 1000)
+    department_aged: defaultdict[str, Decimal] = defaultdict(Decimal)
+    plant_wide_aged = Decimal(0)
+    mismatch_total = Decimal(0)
+    mismatch_unit = ""
+    has_usable = False
+
+    for lot in lots:
+        quantity = lot.quantity
+        if quantity is None:
+            continue
+        unit = lot.unit or ""
+        bucket = _inbound_bucket(lot.inbound_ms, now_ms)
+        if unit and unit != plan_unit:
+            # 单位不一致的库存单独累计，不计入任何抵扣桶。
+            if bucket != "recent":
+                mismatch_total += quantity
+                mismatch_unit = mismatch_unit or unit
+            continue
+        if bucket == "recent":
+            continue
+        if bucket == "aged":
+            plant_wide_aged += quantity
+            has_usable = True
+            continue
+        # 1~3 个月：只与申报车间对齐（入库日期缺失的批次保守按本车间中期货处理）。
+        if lot.page_key in department_pages:
+            department_aged[lot.location] += quantity
+            has_usable = True
+
+    return _BucketedLots(
+        department_aged=department_aged,
+        plant_wide_aged=plant_wide_aged,
+        mismatch_total=mismatch_total,
+        mismatch_unit=mismatch_unit,
+        has_usable=has_usable,
+    )
+
+
+def _inbound_bucket(
+    inbound_ms: int | None, now_ms: int
+) -> Literal["recent", "mid", "aged"]:
+    """按入库日期分桶：近 1 个月 recent（不参与）、1~3 个月 mid、超 3 个月 aged。
+
+    入库日期缺失的批次保守按 mid（本车间对齐）处理。
+    """
+    if inbound_ms is None:
+        return "mid"
+    if inbound_ms >= now_ms - _RECENT_MS:
+        return "recent"
+    if inbound_ms >= now_ms - _OLD_MS:
+        return "mid"
+    return "aged"
+
+
 def _check_group(
     group: _Group,
-    stock_by_code: defaultdict[str, list[StockLocation]],
+    lots_by_code: defaultdict[str, list[HardwareStockLot]],
     codes_by_name: dict[str, tuple[str, ...]],
 ) -> HardwarePlanGroupRow:
     candidates = _name_candidates(group.items[0])
@@ -227,13 +372,19 @@ def _check_group(
         code = _match_code_by_name(candidates, codes_by_name)
         if code is not None:
             match_type = "name"
-    locations = stock_by_code.get(code or "", [])
+    code_lots = lots_by_code.get(code or "", [])
     requested = _requested_quantity(group)
+    department_pages = _department_page_keys(group.departments)
+    buckets = _bucket_lots(code_lots, group.unit, department_pages)
     status, suggested, remark = _outcome(
-        locations, match_type, code, requested, group.unit
+        buckets,
+        match_type,
+        code,
+        requested,
+        group.unit,
+        group.departments,
     )
-    units = {location.unit for location in locations}
-    single_unit = next(iter(units)) if len(units) == 1 else ""
+    deductible = sum(buckets.department_aged.values(), Decimal(0))
     return HardwarePlanGroupRow(
         material_code=group.material_code,
         material_name=group.material_name,
@@ -244,18 +395,14 @@ def _check_group(
         row_numbers=[item.row_number for item in group.items],
         stock_locations=[
             HardwarePlanStockLocation(
-                location=location.location,
-                quantity=location.quantity,
-                unit=location.unit,
+                location=location,
+                quantity=quantity,
+                unit=group.unit,
             )
-            for location in locations
+            for location, quantity in sorted(buckets.department_aged.items())
         ],
-        stock_total=(
-            sum((location.quantity for location in locations), Decimal(0))
-            if single_unit
-            else None
-        ),
-        stock_unit=single_unit,
+        stock_total=deductible + buckets.plant_wide_aged if group.unit else None,
+        stock_unit=group.unit,
         stock_status=status,
         suggested_purchase=suggested,
         stock_remark=remark,
@@ -265,72 +412,74 @@ def _check_group(
 
 
 def _outcome(
-    locations: list[StockLocation],
+    buckets: _BucketedLots,
     match_type: MatchType | None,
     code: str | None,
     requested: Decimal | None,
     plan_unit: str,
+    plan_departments: list[str],
 ) -> tuple[HardwarePlanStockStatus, Decimal | None, str]:
     """得出核对结论、建议采购数量和说明文字。"""
     if match_type is None:
-        return (
-            HardwarePlanStockStatus.UNVERIFIED,
-            requested,
-            "未核对：无物料编码，建议按计划采购 "
-            f"{_format_amount(requested, plan_unit)}",
-        )
-    if not locations:
-        return (
-            HardwarePlanStockStatus.NO_STOCK,
-            requested,
-            f"{NO_STOCK_REMARK} {_format_amount(requested, plan_unit)}",
-        )
+        return HardwarePlanStockStatus.UNVERIFIED, requested, "未核对：无物料编码"
+    if not buckets.has_usable:
+        if buckets.mismatch_total > 0:
+            return (
+                HardwarePlanStockStatus.UNIT_MISMATCH,
+                requested,
+                "库存单位与计划单位不一致，无法抵扣，请人工核对",
+            )
+        return HardwarePlanStockStatus.NO_STOCK, requested, NO_STOCK_REMARK
 
-    details = _stock_details(locations)
-    stock_units = {location.unit for location in locations}
-    stock_unit = next(iter(stock_units)) if len(stock_units) == 1 else ""
-    match_note = f"，按物料描述匹配编码 {code}" if match_type == "name" and code else ""
-
-    # 库存单位与计划单位不一致（或库存单位本身不统一）时不能相减
-    if stock_unit != plan_unit:
-        return (
-            HardwarePlanStockStatus.UNIT_MISMATCH,
-            requested,
-            f"有库存：{details}（库存单位与计划单位不一致，无法抵扣，请人工核对）"
-            f"{match_note}；建议按计划采购 {_format_amount(requested, plan_unit)}",
-        )
-    stock_total = sum((location.quantity for location in locations), Decimal(0))
+    details = _bucket_details(buckets, plan_unit)
+    match_note = (
+        f"，按物料描述匹配编码 {code}" if match_type == "name" and code else ""
+    )
+    deductible = sum(buckets.department_aged.values(), Decimal(0))
+    deductible += buckets.plant_wide_aged
     if requested is None:
         return (
             HardwarePlanStockStatus.PARTIAL,
             None,
             f"有库存：{details}{match_note}；请购数量缺失，请人工核对建议采购量",
         )
-    needed = requested - stock_total
+    needed = requested - deductible
     if needed <= 0:
         return (
             HardwarePlanStockStatus.ENOUGH,
             Decimal(0),
             f"有库存：{details}{match_note}；库存充足，无需采购",
         )
+    if len(plan_departments) > 1:
+        # 导出写回的是原表逐行，本行请购只是其中一个部门；多部门合并抵扣时
+        # 必须写明全厂合计口径，否则按行核对会对不上数字。
+        return (
+            HardwarePlanStockStatus.PARTIAL,
+            needed,
+            f"有库存：{details}{match_note}；全厂合计请购 "
+            f"{_format_amount(requested, plan_unit)}，建议采购 "
+            f"{_format_amount(needed, plan_unit)}",
+        )
     return (
         HardwarePlanStockStatus.PARTIAL,
         needed,
-        f"有库存：{details}{match_note}；库存不足，建议采购 "
-        f"{_format_amount(needed, plan_unit)}",
+        f"有库存：{details}{match_note}；"
+        f"库存不足，建议采购 {_format_amount(needed, plan_unit)}",
     )
 
 
-def _stock_details(locations: list[StockLocation]) -> str:
-    """各库存地点的结存量，单位一致时附合计。"""
+def _bucket_details(buckets: _BucketedLots, plan_unit: str) -> str:
+    """可抵扣库存的构成：本车间 1~3 个月批次与全厂超 3 个月批次。"""
     details = "、".join(
-        f"{location.location} {_format_number(location.quantity)}{location.unit}"
-        for location in locations
+        f"{location} {_format_number(quantity)}{plan_unit}"
+        for location, quantity in sorted(buckets.department_aged.items())
     )
-    units = {location.unit for location in locations}
-    if len(units) == 1 and len(locations) > 1:
-        total = sum((location.quantity for location in locations), Decimal(0))
-        return f"{details}（合计 {_format_number(total)}{next(iter(units))}）"
+    if buckets.plant_wide_aged > 0:
+        aged = (
+            f"超3个月库存（全厂）合计 "
+            f"{_format_number(buckets.plant_wide_aged)}{plan_unit}"
+        )
+        details = f"{details}、{aged}" if details else aged
     return details
 
 

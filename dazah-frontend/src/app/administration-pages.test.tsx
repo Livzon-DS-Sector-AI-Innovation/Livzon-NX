@@ -32,6 +32,7 @@ vi.mock('@/actions/administration', () => ({
   createAdministrationFeishuRootAction: vi.fn(),
   deleteAdministrationFeishuRootAction: vi.fn(),
   discoverAdministrationFeishuRootAction: vi.fn(),
+  exportMirrorDatasetAction: vi.fn(),
   saveAdministrationFeishuConfigAction: vi.fn(),
   saveAdministrationPageBindingsAction: vi.fn(),
   syncAdministrationFeishuResourceAction: vi.fn(),

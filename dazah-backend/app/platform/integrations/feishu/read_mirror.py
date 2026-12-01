@@ -11,12 +11,12 @@ import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
 from redis.exceptions import RedisError
-from sqlalchemy import Numeric, cast, func, select, update
+from sqlalchemy import Numeric, and_, cast, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
@@ -29,9 +29,77 @@ from app.modules.warehouse.feishu_client import (
 logger = logging.getLogger(__name__)
 
 
-#: 数值型镜像字段类型（数字/日期/创建与修改时间），排序时按数值比较。
+#: 数值型镜像字段类型（数字/日期/创建与修改时间），排序与数值筛选按数值比较。
 _RECORD_NUMERIC_FIELD_TYPES = {2, 5, 1001, 1002}
+#: 日期型镜像字段类型：筛选值接受人类可读日期并按东八区当天区间比较。
+_RECORD_DATE_FIELD_TYPES = {5, 1001, 1002}
 _RECORD_FILTER_OPERATORS = frozenset({"contains", "eq", "ne", "gt", "gte", "lt", "lte"})
+_DATE_INPUT_FORMATS = (
+    "%Y-%m-%d %H:%M:%S",
+    "%Y-%m-%d %H:%M",
+    "%Y-%m-%d",
+    "%Y/%m/%d %H:%M:%S",
+    "%Y/%m/%d %H:%M",
+    "%Y/%m/%d",
+    "%Y年%m月%d日 %H:%M:%S",
+    "%Y年%m月%d日 %H:%M",
+    "%Y年%m月%d日",
+    "%Y%m%d",
+)
+_CST = timezone(timedelta(hours=8))
+
+
+def _parse_date_filter_value(value: str) -> tuple[int, bool]:
+    """把人类可读日期输入解析为 (毫秒时间戳, 是否仅日期)。
+
+    支持 2026-11-20 / 2026/11/20 / 2026年11月20日 / 20261120，可带时间；
+    纯数字按毫秒时间戳精确值处理。失败抛 400 业务异常。
+    """
+    stripped = value.strip()
+    if stripped.isdigit() and len(stripped) == 13:
+        number = int(stripped)
+        if 1e12 <= number < 1e14:
+            return number, False
+    for fmt in _DATE_INPUT_FORMATS:
+        try:
+            parsed = datetime.strptime(stripped, fmt).replace(tzinfo=_CST)
+        except ValueError:
+            continue
+        stamp = int(parsed.timestamp() * 1000)
+        return stamp, fmt.endswith("%d") and "%H" not in fmt
+    raise AppException(
+        message="日期筛选请选择或输入日期，例如 2026-11-20", status_code=400
+    )
+
+
+def _date_range_expression(
+    record_model: type[Any],
+    field_name: str,
+    operator: str,
+    value: str,
+) -> Any:
+    """日期字段筛选：毫秒时间戳按东八区当天/时刻区间比较。
+
+    仅日期输入（当天 00:00）按天语义：eq/contains=当天、gt=次日起、
+    gte=当日起、lt=当天前、lte=次日含当天；带时间的输入按该时刻精确比较。
+    """
+
+    column_expr = cast(record_model.raw_fields[field_name].astext, Numeric)
+    stamp, date_only = _parse_date_filter_value(value)
+    day_ms = 86_400_000
+    if operator in ("eq", "contains") and date_only:
+        return and_(column_expr >= stamp, column_expr < stamp + day_ms)
+    if operator in ("eq", "contains"):
+        return and_(column_expr >= stamp, column_expr < stamp + 60_000)
+    if operator == "gte":
+        return column_expr >= stamp
+    if operator == "gt":
+        return column_expr >= stamp + (day_ms if date_only else 1)
+    if operator == "lt":
+        return column_expr < stamp
+    if operator == "lte":
+        return column_expr < stamp + (day_ms if date_only else 1)
+    return column_expr != stamp
 
 
 def _record_order_expression(
@@ -65,15 +133,17 @@ def _record_filter_expression(
     if operator not in _RECORD_FILTER_OPERATORS:
         raise AppException(message="不支持的筛选操作符", status_code=400)
     text_expr = record_model.raw_fields[field_name].astext
-    if operator == "contains":
+    if operator == "contains" and field_type not in _RECORD_DATE_FIELD_TYPES:
         escaped = value.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
         return text_expr.ilike(f"%{escaped}%")
+    if field_type in _RECORD_DATE_FIELD_TYPES:
+        return _date_range_expression(record_model, field_name, operator, value)
     if field_type in _RECORD_NUMERIC_FIELD_TYPES:
         try:
             number = float(value)
         except ValueError as exc:
             raise AppException(
-                message="该字段为数值或日期类型，筛选值必须是数字", status_code=400
+                message="该字段为数值类型，筛选值必须是数字", status_code=400
             ) from exc
         column_expr = cast(text_expr, Numeric)
         if operator == "eq":

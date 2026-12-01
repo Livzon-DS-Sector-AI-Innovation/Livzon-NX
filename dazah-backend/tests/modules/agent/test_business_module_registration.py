@@ -223,11 +223,10 @@ async def test_module_coverage_http_projects_new_providers_and_rejects_non_admin
         ):
             assert modules[code]["state"] in {"partial", "integrated"}
             assert modules[code]["registered_count"] > 0
-        # 采购模块除「物料价格查询」「五金计划库存核对」外保持全量 agent 接入；
-        # 这两个页面不注册工具
+        # 采购「物料价格计划查询」页不注册工具，其余保持全量 agent 接入
         assert (
             modules["procurement"]["covered_pages"]
-            == modules["procurement"]["total_pages"] - 2
+            == modules["procurement"]["total_pages"] - 1
         )
         assert modules["production"]["state"] == "partial"
         assert modules["production"]["covered_pages"] == 22

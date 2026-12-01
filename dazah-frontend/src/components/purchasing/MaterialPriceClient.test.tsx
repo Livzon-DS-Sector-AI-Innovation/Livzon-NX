@@ -209,7 +209,7 @@ describe('MaterialPriceClient', () => {
     render(<MaterialPriceClient />)
     // 打开页面即空态，不请求数据
     expect(api.fetchMaterialPrices).not.toHaveBeenCalled()
-    expect(container.textContent).toContain('未找到匹配的物料价格记录')
+    expect(container.textContent).toContain('开始查询历史采购价')
 
     // 无条件点击刷新同样不请求
     const refreshTop = Array.from(container.querySelectorAll('button')).find(
@@ -295,6 +295,6 @@ describe('MaterialPriceClient', () => {
 
   it('shows empty state when no records', () => {
     render(<MaterialPriceClient initialRecords={[]} initialTotal={0} />)
-    expect(container.textContent).toContain('未找到匹配的物料价格记录')
+    expect(container.textContent).toContain('开始查询历史采购价')
   })
 })

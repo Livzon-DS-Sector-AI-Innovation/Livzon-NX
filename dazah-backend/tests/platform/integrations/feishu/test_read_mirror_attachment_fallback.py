@@ -164,3 +164,57 @@ def test_record_filter_rejects_unknown_operator() -> None:
         assert exc.status_code == 400
     else:
         raise AssertionError("expected AppException for unknown operator")
+
+
+def test_record_filter_date_input_builds_day_range() -> None:
+    """日期字段筛选：人类日期按东八区当天区间（≥当天0点 且 <次日0点）。"""
+    import sqlalchemy as sa
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    from app.platform.integrations.feishu.read_mirror import (
+        _record_filter_expression,
+    )
+
+    metadata = sa.MetaData()
+    table = sa.Table("mirror_record", metadata, sa.Column("raw_fields", JSONB))
+    for text_input in ("2026-11-20", "2026/11/20", "20261120", "2026年11月20日"):
+        expr = _record_filter_expression(table.c, "用印日期", 5, "eq", text_input)
+        compiled = str(expr).upper()
+        assert compiled.count(">=") == 1 and compiled.count("<") == 1, compiled
+        assert "NUMERIC" in compiled
+
+
+def test_record_filter_date_input_after_operator_covers_whole_day() -> None:
+    """gt 当天 = 次日0点起（含当天全部时刻之后）。"""
+    import sqlalchemy as sa
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    from app.platform.integrations.feishu.read_mirror import (
+        _record_filter_expression,
+    )
+
+    metadata = sa.MetaData()
+    table = sa.Table("mirror_record", metadata, sa.Column("raw_fields", JSONB))
+    expr = _record_filter_expression(table.c, "用印日期", 5, "gt", "2026-11-20")
+    compiled = str(expr).upper()
+    assert ">=" in compiled and "<" not in compiled
+
+
+def test_record_filter_date_invalid_input_rejected() -> None:
+    import sqlalchemy as sa
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    from app.core.exceptions import AppException
+    from app.platform.integrations.feishu.read_mirror import (
+        _record_filter_expression,
+    )
+
+    metadata = sa.MetaData()
+    table = sa.Table("mirror_record", metadata, sa.Column("raw_fields", JSONB))
+    try:
+        _record_filter_expression(table.c, "用印日期", 5, "contains", "昨天")
+    except AppException as exc:
+        assert exc.status_code == 400
+        assert "日期" in exc.message
+    else:
+        raise AssertionError("expected AppException for non-date input")

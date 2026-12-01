@@ -136,31 +136,3 @@ export interface MappedExportParams {
   sort_field?: string
   sort_direction?: string
 }
-
-/** 按当前筛选/排序导出全量记录（Excel/PDF，含图片与头像）。 */
-export async function fetchMappedPageExport(
-  moduleCode: string,
-  pageKey: string,
-  bindingId: string,
-  params: MappedExportParams,
-): Promise<Blob> {
-  const search = new URLSearchParams()
-  search.set('format', params.format)
-  if (params.columns?.length) search.set('columns', params.columns.join(','))
-  if (params.sort_field) search.set('sort_field', params.sort_field)
-  if (params.sort_direction) search.set('sort_direction', params.sort_direction)
-  for (const filter of params.filters || []) {
-    search.append('filter_field', filter.field_id)
-    search.append('filter_operator', filter.operator)
-    search.append('filter_value', filter.value)
-  }
-  const response = await fetch(
-    mappedUrl(moduleCode, `/page-data/${encodeURIComponent(pageKey)}/${encodeURIComponent(bindingId)}/export?${search.toString()}`),
-    { cache: 'no-store' },
-  )
-  if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as { message?: string } | null
-    throw new Error(body?.message || `导出失败（${response.status}）`)
-  }
-  return response.blob()
-}

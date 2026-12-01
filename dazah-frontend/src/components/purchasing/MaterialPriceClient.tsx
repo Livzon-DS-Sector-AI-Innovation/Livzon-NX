@@ -5,6 +5,7 @@ import {
   App,
   Button,
   Drawer,
+  Empty,
   Input,
   Segmented,
   Select,
@@ -131,6 +132,7 @@ export function MaterialPriceClient({
   const [detail, setDetail] = useState<MaterialPriceDetail | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
   const [detailLoading, setDetailLoading] = useState(false)
+  const [searched, setSearched] = useState(false)
 
   const loadRecords = async (nextPage = page) => {
     // 未输入关键词且未选筛选时不查询，页面保持空态
@@ -138,8 +140,10 @@ export function MaterialPriceClient({
       setRecords([])
       setTotal(0)
       setPage(1)
+      setSearched(false)
       return
     }
+    setSearched(true)
     setLoading(true)
     try {
       const response = await fetchMaterialPrices({
@@ -419,15 +423,18 @@ export function MaterialPriceClient({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="mb-2 text-[13px] text-[var(--color-stone)]">
-            采购管理 / 物料价格
-          </p>
-          <h1 className="mb-2 text-[22px] font-semibold text-[var(--color-charcoal)]">
-            物料价格查询
-          </h1>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <Segmented
+          value={mode}
+          onChange={(value) => {
+            setDetailOpen(false)
+            setMode(value as MaterialPriceMode)
+          }}
+          options={[
+            { label: '价格查询', value: 'query' },
+            { label: '表格补价', value: 'fill' },
+          ]}
+        />
         {mode === 'query' && (
           <Button
             icon={<ReloadOutlined />}
@@ -438,18 +445,6 @@ export function MaterialPriceClient({
           </Button>
         )}
       </div>
-
-      <Segmented
-        value={mode}
-        onChange={(value) => {
-          setDetailOpen(false)
-          setMode(value as MaterialPriceMode)
-        }}
-        options={[
-          { label: '价格查询', value: 'query' },
-          { label: '表格补价', value: 'fill' },
-        ]}
-      />
 
       {mode === 'fill' && <MaterialPriceFillPanel />}
 
@@ -517,7 +512,18 @@ export function MaterialPriceClient({
             showTotal: (value) => `共 ${value} 条`,
             onChange: (nextPage) => void loadRecords(nextPage),
           }}
-          locale={{ emptyText: '未找到匹配的物料价格记录' }}
+          locale={{
+            emptyText: (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description={
+                  searched
+                    ? '未找到匹配的物料价格记录'
+                    : '输入物料编码、名称或别名开始查询历史采购价'
+                }
+              />
+            ),
+          }}
           />
         </section>
       )}

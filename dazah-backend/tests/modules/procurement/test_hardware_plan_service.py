@@ -1,6 +1,11 @@
-"""五金月计划库存核对：按物料编码汇总、建议采购数量、单位不一致不抵扣。"""
+"""五金月计划库存核对：按物料编码汇总，按入库日期分桶抵扣，给出建议采购数量。
+
+抵扣口径（用户 2026-12-01 确认）：近 1 个月入库的批次不参与；1~3 个月的批次只与
+申报车间对齐；超 3 个月的批次当全厂总库存。无库存行不写字。
+"""
 
 import datetime
+import time
 from decimal import Decimal
 from typing import cast
 from unittest.mock import AsyncMock
@@ -20,13 +25,15 @@ from app.modules.procurement.hardware_plan_parser import (
 )
 from app.modules.procurement.schemas import (
     HardwarePlanCheckResult,
-    HardwarePlanGroupRow,
     HardwarePlanRecognizedBy,
     HardwarePlanStockStatus,
 )
-from app.modules.warehouse.public_api import HardwareStockLocation, HardwareStockLookup
+from app.modules.warehouse.public_api import (
+    HardwareStockLot,
+    HardwareStockLotLookup,
+)
 
-SYNCED_AT = datetime.datetime(2026, 11, 30, 0, 18, tzinfo=datetime.UTC)
+SYNCED_AT = datetime.datetime(2026, 12, 1, 0, 18, tzinfo=datetime.UTC)
 COLUMNS = (
     HardwarePlanColumn(key="c1", index=0, title="物料编码"),
     HardwarePlanColumn(key="c2", index=1, title="物料描述"),
@@ -37,6 +44,31 @@ NO_STOCK = HardwarePlanStockStatus.NO_STOCK
 UNIT_MISMATCH = HardwarePlanStockStatus.UNIT_MISMATCH
 UNVERIFIED = HardwarePlanStockStatus.UNVERIFIED
 
+NOW_MS = int(time.time() * 1000)
+DAY_MS = 24 * 60 * 60 * 1000
+
+
+def _lot(
+    code: str,
+    quantity: str,
+    *,
+    page_key: str = "hardware-201-2-workshop",
+    location: str = "201-2车间",
+    unit: str = "套",
+    days_ago: int | None = 60,
+    name: str = "",
+) -> HardwareStockLot:
+    inbound_ms = None if days_ago is None else NOW_MS - days_ago * DAY_MS
+    return HardwareStockLot(
+        page_key=page_key,
+        location=location,
+        material_code=code,
+        quantity=Decimal(quantity),
+        unit=unit,
+        material_name=name,
+        inbound_ms=inbound_ms,
+    )
+
 
 def _item(
     code: str,
@@ -44,7 +76,7 @@ def _item(
     *,
     spec: str = "",
     unit: str = "套",
-    department: str = "一车间",
+    department: str = "201二车间（MC）",
     row_number: int,
     quantity: str | None = "1",
 ) -> HardwarePlanItem:
@@ -60,28 +92,11 @@ def _item(
     )
 
 
-def _location(
-    code: str,
-    quantity: str,
-    *,
-    page_key: str = "hardware-summary",
-    location: str = "五金",
-    unit: str = "套",
-) -> HardwareStockLocation:
-    return HardwareStockLocation(
-        page_key=page_key,
-        location=location,
-        material_code=code,
-        quantity=Decimal(quantity),
-        unit=unit,
-    )
-
-
 def _install(
     monkeypatch: pytest.MonkeyPatch,
     items: list[HardwarePlanItem],
     *,
-    locations: tuple[HardwareStockLocation, ...] = (),
+    lots: tuple[HardwareStockLot, ...] = (),
     codes_by_name: dict[str, tuple[str, ...]] | None = None,
     synced_at: datetime.datetime | None = SYNCED_AT,
 ) -> AsyncMock:
@@ -95,8 +110,8 @@ def _install(
         recognized_by="rule",
     )
     monkeypatch.setattr(service, "parse_hardware_plan", AsyncMock(return_value=table))
-    lookup = HardwareStockLookup(
-        locations=locations,
+    lookup = HardwareStockLotLookup(
+        lots=lots,
         codes_by_name=codes_by_name or {},
         synced_at=synced_at,
         unsynced_pages=(),
@@ -105,7 +120,7 @@ def _install(
     stock = AsyncMock(return_value=lookup)
     monkeypatch.setattr(
         service.warehouse_public_api,
-        "get_hardware_stock_by_material_codes",
+        "get_hardware_stock_lots_by_material_codes",
         stock,
     )
     return stock
@@ -126,102 +141,177 @@ async def _check(
     )
 
 
-async def test_same_code_from_two_departments_groups_into_one(
+async def test_same_workshop_recent_stock_offsets_request(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """本车间 1~3 个月的批次正常抵扣。"""
     result = await _check(
         monkeypatch,
-        [
-            _item(
-                "51017215",
-                "钢卷尺,5m",
-                unit="把",
-                department="污水处理车间",
-                row_number=2,
-                quantity="5",
-            ),
-            _item(
-                "51017215",
-                "钢卷尺,5m",
-                unit="把",
-                department="动力科",
-                row_number=3,
-                quantity="5",
-            ),
-            _item("51015801", "机封,109-20", row_number=4, quantity="2"),
-        ],
-        locations=(_location("51017215", "20", unit="把"),),
-    )
-
-    assert result.total_rows == 3
-    assert result.group_count == 2
-    group = result.rows[0]
-    assert isinstance(group, HardwarePlanGroupRow)
-    assert group.material_code == "51017215"
-    assert group.requested_quantity == Decimal("10")
-    assert group.departments == ["污水处理车间", "动力科"]
-    assert group.row_numbers == [2, 3]
-    assert group.stock_total == Decimal("20")
-    # 库存 20 ≥ 请购 10：库存充足，建议采购 0
-    assert (group.stock_status, group.suggested_purchase) == (ENOUGH, Decimal("0"))
-    assert "库存充足" in group.stock_remark
-    assert "五金 20把" in group.stock_remark
-    assert result.enough_groups == 1
-    assert result.no_stock_groups == 1
-
-
-async def test_partial_stock_suggests_the_difference(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    result = await _check(
-        monkeypatch,
-        [
-            _item(
-                "51019228",
-                "机封,109-18",
-                department="污水处理车间",
-                row_number=2,
-                quantity="5",
-            ),
-        ],
-        locations=(
-            _location("51019228", "2"),
-            _location(
-                "51019228", "1", page_key="hardware-103-workshop", location="103车间"
-            ),
+        [_item("51019228", "机封,109-18", row_number=2, quantity="5")],
+        lots=(
+            _lot("51019228", "3", days_ago=60, name="机封,109-18"),
+            _lot("51019228", "2", days_ago=10),  # 近 1 个月：不参与
         ),
     )
 
     group = result.rows[0]
     assert (group.stock_status, group.suggested_purchase) == (PARTIAL, Decimal("2"))
     assert group.stock_total == Decimal("3")
-    assert "五金 2套、103车间 1套（合计 3套）" in group.stock_remark
-    assert "建议采购 2套" in group.stock_remark
-    assert result.partial_groups == 1
+    assert "201-2车间 3套" in group.stock_remark
+    assert "库存不足，建议采购 2套" in group.stock_remark
 
 
-async def test_no_stock_suggests_the_full_request(
+async def test_aged_stock_from_other_workshops_counts_plant_wide(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """超 3 个月的批次当全厂总库存：非本车间的也参与抵扣。"""
     result = await _check(
         monkeypatch,
-        [_item("51015801", "机封,109-20", row_number=2, quantity="3")],
+        [_item("51018210", "机封,109-30", row_number=2, quantity="5")],
+        lots=(
+            _lot(
+                "51018210",
+                "2",
+                page_key="hardware-103-workshop",
+                location="103车间",
+                days_ago=120,
+            ),
+            _lot(
+                "51018210",
+                "4",
+                page_key="hardware-others",
+                location="其它",
+                days_ago=150,
+            ),
+        ),
     )
 
     group = result.rows[0]
-    assert (group.stock_status, group.suggested_purchase) == (NO_STOCK, Decimal("3"))
-    assert group.stock_locations == []
-    assert group.stock_remark.startswith("无库存")
+    assert (group.stock_status, group.suggested_purchase) == (ENOUGH, Decimal("0"))
+    assert "超3个月库存（全厂）合计 6套" in group.stock_remark
+    assert "库存充足" in group.stock_remark
 
 
-async def test_plan_unit_different_from_stock_unit_is_not_offset(
+async def test_department_alignment_blocks_other_workshop_recent_stock(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """计划「套」库存「片」：不能相减，建议按原计划采购。"""
+    """201-2 申报的只对齐 201-2 子表：其它车间 1~3 个月的批次不参与。"""
+    result = await _check(
+        monkeypatch,
+        [
+            _item(
+                "51018209",
+                "机封,109-25",
+                department="201二车间（MC）",
+                row_number=2,
+                quantity="5",
+            ),
+        ],
+        lots=(
+            _lot(
+                "51018209",
+                "9",
+                page_key="hardware-103-workshop",
+                location="103车间",
+                days_ago=60,
+            ),
+        ),
+    )
+
+    group = result.rows[0]
+    # 唯一批次在其它车间且只有 1~3 个月：不参与抵扣 → 视同无库存
+    assert (group.stock_status, group.suggested_purchase) == (NO_STOCK, Decimal("5"))
+    assert group.stock_remark == "无库存"
+
+
+async def test_mixed_department_and_plant_wide_buckets_offset_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """多部门组：各部门的中期货 + 全厂老库存一起抵扣，备注写全厂合计口径。"""
+    result = await _check(
+        monkeypatch,
+        [
+            _item(
+                "51069308",
+                "隔膜垫,DN15卫生级",
+                unit="片",
+                department="101二车间",
+                row_number=2,
+                quantity="100",
+            ),
+            _item(
+                "51069308",
+                "隔膜垫,DN15卫生级",
+                unit="片",
+                department="103车间",
+                row_number=3,
+                quantity="200",
+            ),
+        ],
+        lots=(
+            _lot(
+                "51069308",
+                "80",
+                page_key="hardware-101-2-workshop",
+                location="101-2车间",
+                unit="片",
+                days_ago=45,
+            ),
+            _lot(
+                "51069308",
+                "60",
+                page_key="hardware-203-workshop",
+                location="203车间",
+                unit="片",
+                days_ago=120,
+            ),
+            _lot(
+                "51069308",
+                "30",
+                page_key="hardware-203-workshop",
+                location="203车间",
+                unit="片",
+                days_ago=10,
+            ),
+        ),
+    )
+
+    group = result.rows[0]
+    assert group.requested_quantity == Decimal("300")
+    assert (group.stock_status, group.suggested_purchase) == (PARTIAL, Decimal("160"))
+    # 101-2 车间的 1~3 个月批次对齐 101 二车间（80 片）；203 车间 60 片是超 3 个月
+    # 老库存，全厂通用；30 片是近 1 个月入库，不参与。300 − 140 = 160。
+    assert "101-2车间 80片" in group.stock_remark
+    assert "超3个月库存（全厂）合计 60片" in group.stock_remark
+    assert "全厂合计请购 300片" in group.stock_remark
+    assert "建议采购 160片" in group.stock_remark
+
+
+async def test_missing_inbound_date_counts_as_department_stock(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """入库日期缺失的批次保守按本车间中期货处理。"""
+    result = await _check(
+        monkeypatch,
+        [_item("51015533", "恒温磁力搅拌器", row_number=2, quantity="5")],
+        lots=(_lot("51015533", "2", days_ago=None),),
+    )
+
+    group = result.rows[0]
+    assert (group.stock_status, group.suggested_purchase) == (PARTIAL, Decimal("3"))
+    assert "201-2车间 2套" in group.stock_remark
+
+
+async def test_unit_mismatched_stock_is_never_offset(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     result = await _check(
         monkeypatch,
         [_item("51120044", "计量泵隔膜片", unit="套", row_number=2, quantity="2")],
-        locations=(_location("51120044", "8", unit="片"),),
+        lots=(
+            _lot("51120044", "8", unit="片", days_ago=60),
+            _lot("51120044", "5", unit="个", days_ago=120),
+        ),
     )
 
     group = result.rows[0]
@@ -233,28 +323,21 @@ async def test_plan_unit_different_from_stock_unit_is_not_offset(
     assert result.unit_mismatch_groups == 1
 
 
-async def test_stock_units_differing_between_locations_is_not_offset(
+async def test_unit_mismatched_stock_is_excluded_when_usable_stock_exists(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     result = await _check(
         monkeypatch,
-        [_item("51019228", "机封,109-18", row_number=2, quantity="4")],
-        locations=(
-            _location("51019228", "2", unit="套"),
-            _location(
-                "51019228",
-                "3",
-                page_key="hardware-others",
-                location="其它",
-                unit="个",
-            ),
+        [_item("51018211", "机封,109-35", row_number=2, quantity="10")],
+        lots=(
+            _lot("51018211", "7", days_ago=120),
+            _lot("51018211", "6", unit="个", days_ago=120),
         ),
     )
 
     group = result.rows[0]
-    assert group.stock_status == UNIT_MISMATCH
-    assert group.stock_total is None
-    assert group.suggested_purchase == Decimal("4")
+    assert (group.stock_status, group.suggested_purchase) == (PARTIAL, Decimal("3"))
+    assert "合计 7套" in group.stock_remark
 
 
 async def test_unverified_when_no_code_and_name_is_ambiguous(
@@ -268,8 +351,7 @@ async def test_unverified_when_no_code_and_name_is_ambiguous(
 
     group = result.rows[0]
     assert (group.stock_status, group.suggested_purchase) == (UNVERIFIED, Decimal("6"))
-    assert "未核对" in group.stock_remark
-    assert result.unverified_groups == 1
+    assert group.stock_remark == "未核对：无物料编码"
 
 
 async def test_unique_name_match_offsets_stock(
@@ -278,7 +360,7 @@ async def test_unique_name_match_offsets_stock(
     result = await _check(
         monkeypatch,
         [_item("", "无缝碳钢管", spec="∅60*5.5mm", row_number=2, quantity="10")],
-        locations=(_location("51000001", "4"),),
+        lots=(_lot("51000001", "4", days_ago=100),),
         codes_by_name={"无缝碳钢管,∅60*5.5mm": ("51000001",)},
     )
 
@@ -304,7 +386,7 @@ async def test_missing_quantity_in_a_row_blocks_the_sum(
                 quantity=None,
             ),
         ],
-        locations=(_location("51019228", "1"),),
+        lots=(_lot("51019228", "1", days_ago=60),),
     )
 
     group = result.rows[0]
@@ -332,7 +414,6 @@ async def test_warehouse_receives_codes_and_name_candidates(
 
     kwargs = stock.await_args.kwargs
     assert kwargs["material_codes"] == {"51019228"}
-    # 无编码行的说明候选：物料描述本身（无规格时不拼接）
     assert kwargs["material_names"] == {"柔性石墨环"}
 
 
@@ -367,10 +448,10 @@ async def test_result_carries_file_and_period_metadata(
     monkeypatch.setattr(service, "parse_hardware_plan", AsyncMock(return_value=table))
     monkeypatch.setattr(
         service.warehouse_public_api,
-        "get_hardware_stock_by_material_codes",
+        "get_hardware_stock_lots_by_material_codes",
         AsyncMock(
-            return_value=HardwareStockLookup(
-                locations=(),
+            return_value=HardwareStockLotLookup(
+                lots=(),
                 codes_by_name={},
                 synced_at=SYNCED_AT,
                 unsynced_pages=("hardware-warehouse",),
@@ -388,7 +469,6 @@ async def test_result_carries_file_and_period_metadata(
 
     assert result.file_name == "12月.xlsx"
     assert result.sheet_name == "五金"
-    assert result.title == "2026年12月各部门五金申购计划汇总"
     assert result.period == "2026-12"
     assert result.recognized_by is HardwarePlanRecognizedBy.RULE
     assert result.unsynced_locations == ["仓库"]

@@ -135,7 +135,6 @@
     "/purchasing/approval/[category]/[step]",
     "/purchasing/contract-generation/[category]",
     "/purchasing/contract-summary",
-    "/purchasing/hardware-plan",
     "/purchasing/invoice-recognition",
     "/purchasing/material-library",
     "/purchasing/material-price",

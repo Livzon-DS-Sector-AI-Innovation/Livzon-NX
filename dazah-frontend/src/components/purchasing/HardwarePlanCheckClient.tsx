@@ -3,7 +3,13 @@
 import { useState } from 'react'
 import { App, Button, Spin, Table, Tag, Upload } from 'antd'
 import type { TableProps, UploadProps } from 'antd'
-import { DownloadOutlined, ReloadOutlined } from '@ant-design/icons'
+import {
+  DownloadOutlined,
+  InboxOutlined,
+  ReloadOutlined,
+  TableOutlined,
+  UploadOutlined,
+} from '@ant-design/icons'
 import {
   checkHardwarePlanStock,
   downloadHardwarePlanResult,
@@ -216,6 +222,9 @@ export function HardwarePlanCheckClient() {
           disabled={checking || exporting}
           maxCount={1}
         >
+          <p className="ant-upload-drag-icon">
+            <InboxOutlined />
+          </p>
           <p className="ant-upload-text">
             {checking
               ? `正在核对「${file?.name ?? ''}」…`
@@ -223,7 +232,31 @@ export function HardwarePlanCheckClient() {
                 ? `${file.name}（点击或拖拽可重新选择）`
                 : '点击或拖拽五金月计划到此处'}
           </p>
+          {!file && !checking ? (
+            <p className="ant-upload-hint">支持 xlsx、xls 格式，不超过 20MB</p>
+          ) : null}
         </Dragger>
+        {!file && !checking && !failureText ? (
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            {[
+              { icon: <UploadOutlined />, title: '上传月计划' },
+              { icon: <TableOutlined />, title: '自动比对各车间库存' },
+              { icon: <DownloadOutlined />, title: '下载核对结果' },
+            ].map((step) => (
+              <div
+                key={step.title}
+                className="flex items-center gap-3 rounded-[10px] border border-[var(--color-hairline-soft)] bg-[var(--color-surface-soft)] px-4 py-3"
+              >
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary-soft)] text-[var(--color-primary)]">
+                  {step.icon}
+                </span>
+                <span className="text-[13px] text-[var(--color-steel)]">
+                  {step.title}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : null}
         {file && !checking ? (
           <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
             {failureText ? (

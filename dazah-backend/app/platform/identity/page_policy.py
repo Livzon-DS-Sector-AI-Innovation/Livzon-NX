@@ -1294,14 +1294,14 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
         (
             "POST",
             "/hardware-plan/check",
-            ("purchasing:hardware-plan",),
+            ("purchasing:material-price",),
             "query",
             None,
         ),
         (
             "POST",
             "/hardware-plan/result",
-            ("purchasing:hardware-plan",),
+            ("purchasing:material-price",),
             "query",
             None,
         ),

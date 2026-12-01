@@ -242,3 +242,59 @@ export async function importNoticeAction(
   revalidatePath(NOTICE_PATH)
   return result
 }
+
+export interface MirrorExportParams {
+  format: 'xlsx' | 'pdf'
+  columns?: string[]
+  filters?: Array<{ field_id: string; operator: string; value: string }>
+  sort_field?: string
+  sort_direction?: string
+}
+
+export interface MirrorExportResult {
+  base64: string
+  filename: string
+}
+
+/** 服务端导出镜像台账（Excel/PDF）：直连后端长请求，绕开前端代理链路。 */
+export async function exportMirrorDatasetAction(
+  moduleCode: string,
+  pageKey: string,
+  bindingId: string,
+  format: 'xlsx' | 'pdf',
+  params: Omit<MirrorExportParams, 'format'>,
+): Promise<MirrorExportResult> {
+  const authHeaders = await getAuthHeaders()
+  const search = new URLSearchParams()
+  search.set('format', format)
+  if (params.columns?.length) search.set('columns', params.columns.join(','))
+  if (params.sort_field) search.set('sort_field', params.sort_field)
+  if (params.sort_direction) search.set('sort_direction', params.sort_direction)
+  for (const filter of params.filters || []) {
+    search.append('filter_field', filter.field_id)
+    search.append('filter_operator', filter.operator)
+    search.append('filter_value', filter.value)
+  }
+  const response = await fetch(
+    serverApiUrl(
+      `/${moduleCode}/page-data/${encodeURIComponent(pageKey)}/${encodeURIComponent(bindingId)}/export?${search.toString()}`,
+    ),
+    {
+      headers: { ...authHeaders, 'X-Dazah-Page-Key': pageKey },
+      cache: 'no-store',
+      signal: AbortSignal.timeout(300_000),
+    },
+  )
+  if (!response.ok) {
+    const body = (await response.json().catch(() => null)) as { message?: string } | null
+    throw new Error(body?.message || `导出失败（${response.status}）`)
+  }
+  const buffer = await response.arrayBuffer()
+  const disposition = response.headers.get('content-disposition') || ''
+  const filenameMatch = disposition.match(/filename\*=UTF-8''([^;]+)/)
+  const filename = filenameMatch ? decodeURIComponent(filenameMatch[1]) : `export.${format}`
+  return {
+    base64: Buffer.from(buffer).toString('base64'),
+    filename,
+  }
+}

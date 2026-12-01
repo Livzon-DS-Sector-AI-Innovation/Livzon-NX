@@ -14,7 +14,7 @@ from app.modules.procurement.error_contract import (
     ProcurementErrorCode,
     ProcurementOperationError,
 )
-from app.modules.warehouse.public_api import HardwareStockLookup
+from app.modules.warehouse.public_api import HardwareStockLotLookup
 
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -53,8 +53,8 @@ def _workbook_bytes() -> bytes:
 def _install_table(monkeypatch: pytest.MonkeyPatch) -> None:
     """用真实解析器出表，只替换仓储库存查询（无库存场景）。"""
     async def fake_lookup(db, *, material_codes, material_names=()):
-        return HardwareStockLookup(
-            locations=(),
+        return HardwareStockLotLookup(
+            lots=(),
             codes_by_name={},
             synced_at=datetime(2026, 11, 30, 0, 18, tzinfo=UTC),
             unsynced_pages=(),
@@ -63,7 +63,7 @@ def _install_table(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(
         service.warehouse_public_api,
-        "get_hardware_stock_by_material_codes",
+        "get_hardware_stock_lots_by_material_codes",
         AsyncMock(side_effect=fake_lookup),
     )
 
@@ -81,10 +81,16 @@ async def test_export_appends_only_two_columns_and_keeps_the_rest(
         file_name="12月计划.xlsx",
     )
 
-    assert output_name == "核对_12月计划.xlsx"
-    original = openpyxl.load_workbook(io.BytesIO(content))
+    # 文件名带核对时间戳（库存随时在变，标注快照时点）
+    # 文件名格式：核对_YYYYMMDD_HHMM_原名（两段时间戳：日期_时分）
+    date_part, _, rest = output_name.removeprefix("核对_").partition("_")
+    time_part, _, original = rest.partition("_")
+    assert len(date_part) == 8 and date_part.isdigit()
+    assert len(time_part) == 4 and time_part.isdigit()
+    assert original == "12月计划.xlsx"
+    original_wb = openpyxl.load_workbook(io.BytesIO(content))
     exported = openpyxl.load_workbook(io.BytesIO(payload))
-    original_sheet = original["五金"]
+    original_sheet = original_wb["五金"]
     exported_sheet = exported["五金"]
 
     # 原表的每个单元格都保持原值；标题行只有两个新标题

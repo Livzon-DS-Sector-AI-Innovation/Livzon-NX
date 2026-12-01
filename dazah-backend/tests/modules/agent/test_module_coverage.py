@@ -92,7 +92,7 @@ async def test_module_coverage_http_inventory_disabled_and_admin_boundary(
         # Native energy replaces the legacy workspace and retires the four
         # history pages；设备模块 45 个 workshop-叶页面退役 + 作业票/证件 2 个
         # 新页面计入盘点总量；监护人名单页、五金计划库存核对页各 +1
-        assert data["total_pages"] == 281
+        assert data["total_pages"] == 280
         assert data["covered_pages"] == 230
         assert modules["hr"]["registered_count"] == 21
         assert modules["hr"]["covered_pages"] == 17
