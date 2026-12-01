@@ -15,17 +15,22 @@ const actions = vi.hoisted(() => ({
 
 vi.mock('@/actions/seed-culture', () => actions)
 
+// 组件默认展示当前月（dayjs().format('YYYY-MM')）的任务，夹具日期必须落在
+// 运行当月，否则跨月后（如 12 月跑 11 月夹具）列表为空；用每月都有的 05/06/08。
+// 与组件同为本地时区，避免 UTC 换日差。
+const now = new Date()
+const CURRENT_MONTH = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
 const TASKS = [
   {
-    id: 't1', product_name: '美伐他汀', task_date: '2026-11-25',
+    id: 't1', product_name: '美伐他汀', task_date: `${CURRENT_MONTH}-05`,
     task_type: 'media', label: '配培养基', batch_no: '105', done: false,
   },
   {
-    id: 't2', product_name: '美伐他汀', task_date: '2026-11-26',
+    id: 't2', product_name: '美伐他汀', task_date: `${CURRENT_MONTH}-06`,
     task_type: 'transfer', label: '传斜面', batch_no: '105', done: false,
   },
   {
-    id: 't3', product_name: '美伐他汀', task_date: '2026-11-30',
+    id: 't3', product_name: '美伐他汀', task_date: `${CURRENT_MONTH}-08`,
     task_type: 'inoculation', label: '种子罐接种', batch_no: 'MV-26100', done: false,
   },
 ]
