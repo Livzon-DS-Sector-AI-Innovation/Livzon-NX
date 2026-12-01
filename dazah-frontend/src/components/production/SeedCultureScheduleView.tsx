@@ -96,7 +96,6 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
       const ExcelJS = await import('exceljs')
       const wb = new ExcelJS.Workbook()
       const ws = wb.addWorksheet('菌种排产')
-      const lastColLetter = String.fromCharCode(65 + daysInMonth) // B 起 + 行头 A
 
       // 标题行：合并居中加粗
       ws.mergeCells(1, 1, 1, daysInMonth + 1)

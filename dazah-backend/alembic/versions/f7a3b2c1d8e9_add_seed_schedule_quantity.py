@@ -21,7 +21,12 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.add_column(
         "seed_culture_schedule_tasks",
-        sa.Column("quantity", sa.Float(), nullable=True, comment="接种量（种子罐接种行）"),
+        sa.Column(
+            "quantity",
+            sa.Float(),
+            nullable=True,
+            comment="接种量（种子罐接种行）",
+        ),
         schema="production",
     )
 
