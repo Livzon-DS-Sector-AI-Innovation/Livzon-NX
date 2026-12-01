@@ -112,9 +112,10 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
       const headerRow = ws.getRow(2)
       headerRow.getCell(1).value = ''
       for (let day = 1; day <= daysInMonth; day++) {
-        headerRow.getCell(day + 1).value = day
+        const hCell = headerRow.getCell(day + 1)
+        hCell.value = day
+        hCell.alignment = { horizontal: 'center', vertical: 'middle' }
       }
-      headerRow.alignment = { horizontal: 'center', vertical: 'middle' }
       headerRow.height = rowHeights[0]
 
       // 数据行：配 / 传 / 种子罐 / 接种量
@@ -127,7 +128,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
       rowDefs.forEach((def, rowIndex) => {
         const row = ws.getRow(rowIndex + 3)
         row.height = rowHeights[rowIndex + 1]
-        row.alignment = { vertical: 'middle' }
+        row.getCell(1).alignment = { vertical: 'middle' }
         row.getCell(1).value = def.name
         for (let day = 1; day <= daysInMonth; day++) {
           const dateStr = `${month}-${String(day).padStart(2, '0')}`
@@ -150,6 +151,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
             }
           } else if (def.kind === 'qty') {
             target.value = cell.quantities.join('/')
+            target.alignment = { vertical: 'middle' }
             const q = Number(cell.quantities[0])
             if (cell.quantities.length && q !== 440) {
               target.font = { color: { argb: 'FFE8412F' } }
