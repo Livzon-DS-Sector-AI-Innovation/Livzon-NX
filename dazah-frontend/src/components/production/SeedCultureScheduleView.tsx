@@ -14,7 +14,7 @@ import {
 const { Text } = Typography
 
 /** 已接入排产模板的品种（其他品种显示占位提示，模板接入后补充） */
-export const SCHEDULE_ENABLED_PRODUCTS = ['美伐他汀']
+export const SCHEDULE_ENABLED_PRODUCTS = ['美伐他汀', '霉酚酸']
 
 type CalendarCell = {
   media: string[]
@@ -189,7 +189,8 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `103发酵${shortName}计划_${month}.xlsx`
+      const fileBase = titleByProduct[productName] ?? `${productName}菌种排产`
+      a.download = `${fileBase}_${month}.xlsx`
       a.click()
       URL.revokeObjectURL(url)
       message.success('导出成功')
@@ -219,15 +220,15 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
   const monthStart = dayjs(`${month}-01`)
   const daysInMonth = monthStart.daysInMonth()
   const today = dayjs().format('YYYY-MM-DD')
-  // 表头标题与现场排产模板同款：起止日期 + 车间产品（如 103发酵美伐计划）
-  const shortName =
-    productName === '美伐他汀'
-      ? '美伐'
-      : productName === '洛伐他汀'
-        ? '洛伐'
-        : productName
+  // 表头标题：美伐与现场模板同款；霉酚酸用通用格式
+  const titleByProduct: Record<string, string> = {
+    美伐他汀: '103发酵美伐计划',
+    霉酚酸: 'MC菌种排产',
+  }
   const monthEnd = monthStart.endOf('month').format('YYYY年MM月DD日')
-  const scheduleTitle = `${monthStart.format('YYYY年MM月DD日')}～${monthEnd}103发酵${shortName}计划`
+  const scheduleTitle = `${monthStart.format('YYYY年MM月DD日')}～${monthEnd}${
+    titleByProduct[productName] ?? `${productName}菌种排产`
+  }`
 
   const dayColumns: ColumnsType<{ kind: string }> = [
     {
