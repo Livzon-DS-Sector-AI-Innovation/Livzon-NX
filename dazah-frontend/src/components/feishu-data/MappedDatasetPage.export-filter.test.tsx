@@ -2,13 +2,12 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { ReactElement, ReactNode } from 'react'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 
 const navigation = vi.hoisted(() => ({ replace: vi.fn() }))
 const mappedApi = vi.hoisted(() => ({
   fetchMappedPageData: vi.fn(),
   fetchMappedPageDataset: vi.fn(),
-  fetchMappedPageExport: vi.fn(),
   mappedAttachmentUrl: vi.fn(() => '/attachment'),
   fetchPersonAvatars: vi.fn(async () => ({})),
 }))
@@ -37,6 +36,7 @@ type SelectStubProps = {
 
 vi.mock('antd', async (importOriginal) => {
   const actual = await importOriginal<typeof import('antd')>()
+  const dayjs = (await import('dayjs')).default
   const { cloneElement, useState } = await import('react')
   return {
     ...actual,
@@ -73,6 +73,23 @@ vi.mock('antd', async (importOriginal) => {
           </option>
         ))}
       </select>
+    ),
+    // 日期筛选的 rc-picker 面板在 happy-dom 下无法交互；换成受控输入，
+    // 组件用到的 value(dayjs|null) / onChange(dayjs|null) 契约保持不变。
+    // 必须受控：非受控输入在重渲染 remount 后值追踪器重置，第二次输入不触发 onChange。
+    DatePicker: (props: { value?: unknown; onChange?: (date: unknown) => void }) => (
+      <input
+        data-testid="antd-date-picker"
+        value={
+          props.value
+            ? (props.value as { format: (f: string) => string }).format('YYYY-MM-DD')
+            : ''
+        }
+        onChange={(event) => {
+          const raw = event.target.value
+          props.onChange?.(raw ? dayjs(raw) : null)
+        }}
+      />
     ),
   }
 })
@@ -284,6 +301,50 @@ describe('MappedDatasetPage 多条件筛选', () => {
     expect(buttonIn(container, '筛选')?.textContent).toContain('（1）')
   })
 
+  it('日期字段筛选：专用操作符集合与日期选择器回填', async () => {
+    renderPage(
+      <MappedDatasetPage
+        pageKey="warehouse.records"
+        title="仓储记录"
+        initialPageData={pageData as never}
+      />,
+    )
+    await waitUntilLoaded()
+    await openFilterPanelAndAddCondition()
+
+    await selectOption(fieldSelect(), 'stamp_date')
+
+    // 日期字段的操作符为日期专用语义：无模糊"包含"，有"不早于"
+    const rowSelects = fieldSelect().closest('div')?.querySelectorAll('select') ?? []
+    const operator = rowSelects[1] as HTMLSelectElement
+    const optionValues = [...operator.options].map((option) => option.value)
+    expect(optionValues).toContain('gte')
+    expect(optionValues).not.toContain('contains')
+
+    await selectOption(operator, 'gte')
+    const datePicker = container.querySelector<HTMLInputElement>(
+      'input[data-testid="antd-date-picker"]',
+    )
+    expect(datePicker).toBeTruthy()
+    await typeInto(datePicker!, '2026-11-20')
+
+    await until(() => lastQuery()?.filters !== undefined, '日期筛选未进入查询')
+    expect(lastQuery()).toMatchObject({
+      filters: [{ field_id: 'stamp_date', operator: 'gte', value: '2026-11-20' }],
+      page: 1,
+    })
+
+    // 清空日期 → 条件不再生效（按钮不再显示生效条件数）；重渲染后需重新取输入框
+    const datePickerAfterRerender = container.querySelector<HTMLInputElement>(
+      'input[data-testid="antd-date-picker"]',
+    )
+    await typeInto(datePickerAfterRerender!, '')
+    await until(
+      () => !(buttonIn(container, '筛选')?.textContent ?? '').includes('（1）'),
+      '清空后日期筛选仍显示生效',
+    )
+  })
+
   it('删除条件后不再下发筛选', async () => {
     renderPage(
       <MappedDatasetPage
@@ -344,9 +405,27 @@ describe('MappedDatasetPage 多条件筛选', () => {
 describe('MappedDatasetPage 台账导出', () => {
   let downloads: Array<{ name: string | null; href: string | null }> = []
   let restoreObjectUrl: (() => void) | null = null
+  let exportAction: Mock<
+    (
+      moduleCode: string,
+      pageKey: string,
+      bindingId: string,
+      format: 'xlsx' | 'pdf',
+      params: {
+        columns?: string[]
+        filters?: Array<{ field_id: string; operator: string; value: string }>
+        sort_field?: string
+        sort_direction?: string
+      },
+    ) => Promise<{ base64: string; filename: string }>
+  >
 
   beforeEach(() => {
     downloads = []
+    exportAction = vi.fn(async () => ({
+      base64: Buffer.from('sheet').toString('base64'),
+      filename: 'mirror-export.xlsx',
+    }))
     const originalCreate = URL.createObjectURL
     const originalRevoke = URL.revokeObjectURL
     URL.createObjectURL = vi.fn(() => 'blob:ledger-export')
@@ -375,35 +454,32 @@ describe('MappedDatasetPage 台账导出', () => {
         title="仓储记录"
         initialPageData={pageData as never}
         enableExport
+        exportAction={exportAction}
       />,
     )
   }
 
   it('导出 Excel：按当前列与排序请求文件并触发浏览器下载', async () => {
-    const blob = new Blob(['sheet'], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    })
-    mappedApi.fetchMappedPageExport.mockResolvedValue(blob)
     renderExportable()
     await waitUntilLoaded()
 
     await click(buttonIn(container, '导出 Excel'))
 
     await until(() => downloads.length > 0, '未触发浏览器下载')
-    expect(mappedApi.fetchMappedPageExport).toHaveBeenCalledTimes(1)
-    expect(mappedApi.fetchMappedPageExport).toHaveBeenCalledWith(
+    expect(exportAction).toHaveBeenCalledTimes(1)
+    expect(exportAction).toHaveBeenCalledWith(
       'warehouse',
       'warehouse.records',
       'binding-1',
+      'xlsx',
       {
-        format: 'xlsx',
         columns: ['stamp_date', 'applicant', 'status'],
         filters: [],
         sort_field: 'stamp_date',
         sort_direction: 'desc',
       },
     )
-    expect(URL.createObjectURL).toHaveBeenCalledWith(blob)
+    expect(URL.createObjectURL).toHaveBeenCalled()
     expect(downloads[0]?.href).toBe('blob:ledger-export')
     expect(downloads[0]?.name).toMatch(/^仓储记录-\d{4}-\d{2}-\d{2}\.xlsx$/)
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:ledger-export')
@@ -411,19 +487,18 @@ describe('MappedDatasetPage 台账导出', () => {
   })
 
   it('导出 PDF：使用 PDF 格式与同名下载', async () => {
-    mappedApi.fetchMappedPageExport.mockResolvedValue(new Blob(['pdf'], { type: 'application/pdf' }))
     renderExportable()
     await waitUntilLoaded()
 
     await click(buttonIn(container, '导出 PDF'))
 
     await until(() => downloads.length > 0, '未触发浏览器下载')
-    expect(mappedApi.fetchMappedPageExport.mock.calls[0][3]).toMatchObject({ format: 'pdf' })
+    expect(exportAction.mock.calls[0][3]).toBe('pdf')
     expect(downloads[0]?.name).toMatch(/^仓储记录-\d{4}-\d{2}-\d{2}\.pdf$/)
   })
 
   it('导出失败：提示可读错误并复位按钮加载态', async () => {
-    mappedApi.fetchMappedPageExport.mockRejectedValue(new UserFacingError('导出服务暂不可用'))
+    exportAction.mockRejectedValue(new UserFacingError('导出服务暂不可用'))
     renderExportable()
     await waitUntilLoaded()
 
@@ -448,6 +523,6 @@ describe('MappedDatasetPage 台账导出', () => {
     )
     await waitUntilLoaded()
     expect(buttonIn(container, '导出')).toBeUndefined()
-    expect(mappedApi.fetchMappedPageExport).not.toHaveBeenCalled()
+    expect(exportAction).not.toHaveBeenCalled()
   })
 })

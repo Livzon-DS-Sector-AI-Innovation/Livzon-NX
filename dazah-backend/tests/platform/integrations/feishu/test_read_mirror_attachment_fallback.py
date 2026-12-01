@@ -164,3 +164,135 @@ def test_record_filter_rejects_unknown_operator() -> None:
         assert exc.status_code == 400
     else:
         raise AssertionError("expected AppException for unknown operator")
+
+
+def test_record_filter_date_input_builds_day_range() -> None:
+    """日期字段筛选：人类日期按东八区当天区间（≥当天0点 且 <次日0点）。"""
+    import sqlalchemy as sa
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    from app.platform.integrations.feishu.read_mirror import (
+        _record_filter_expression,
+    )
+
+    metadata = sa.MetaData()
+    table = sa.Table("mirror_record", metadata, sa.Column("raw_fields", JSONB))
+    for text_input in ("2026-11-20", "2026/11/20", "20261120", "2026年11月20日"):
+        expr = _record_filter_expression(table.c, "用印日期", 5, "eq", text_input)
+        compiled = str(expr).upper()
+        assert compiled.count(">=") == 1 and compiled.count("<") == 1, compiled
+        assert "NUMERIC" in compiled
+
+
+def test_record_filter_date_input_after_operator_covers_whole_day() -> None:
+    """gt 当天 = 次日0点起（含当天全部时刻之后）。"""
+    import sqlalchemy as sa
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    from app.platform.integrations.feishu.read_mirror import (
+        _record_filter_expression,
+    )
+
+    metadata = sa.MetaData()
+    table = sa.Table("mirror_record", metadata, sa.Column("raw_fields", JSONB))
+    expr = _record_filter_expression(table.c, "用印日期", 5, "gt", "2026-11-20")
+    compiled = str(expr).upper()
+    assert ">=" in compiled and "<" not in compiled
+
+
+def test_record_filter_date_invalid_input_rejected() -> None:
+    import sqlalchemy as sa
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    from app.core.exceptions import AppException
+    from app.platform.integrations.feishu.read_mirror import (
+        _record_filter_expression,
+    )
+
+    metadata = sa.MetaData()
+    table = sa.Table("mirror_record", metadata, sa.Column("raw_fields", JSONB))
+    try:
+        _record_filter_expression(table.c, "用印日期", 5, "contains", "昨天")
+    except AppException as exc:
+        assert exc.status_code == 400
+        assert "日期" in exc.message
+    else:
+        raise AssertionError("expected AppException for non-date input")
+
+
+def test_record_filter_date_accepts_13_digit_timestamp() -> None:
+    """13 位毫秒时间戳按精确时刻处理（eq 为 60 秒窗口，非整天区间）。"""
+    import sqlalchemy as sa
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    from app.platform.integrations.feishu.read_mirror import (
+        _parse_date_filter_value,
+        _record_filter_expression,
+    )
+
+    metadata = sa.MetaData()
+    table = sa.Table("mirror_record", metadata, sa.Column("raw_fields", JSONB))
+    stamp, date_only = _parse_date_filter_value("1782230400000")
+    assert date_only is False
+    expr = _record_filter_expression(table.c, "用印日期", 5, "eq", "1782230400000")
+    compiled = str(expr.compile(compile_kwargs={"literal_binds": True}))
+    assert "60000" in compiled  # 分钟窗口而非整天区间
+    assert "86400000" not in compiled
+
+
+def test_record_filter_date_comparison_operators() -> None:
+    """gte/gt/lt/lte/ne 各操作符按日界语义生成区间表达式。"""
+    import sqlalchemy as sa
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    from app.platform.integrations.feishu.read_mirror import (
+        _parse_date_filter_value,
+        _record_filter_expression,
+    )
+
+    metadata = sa.MetaData()
+    table = sa.Table("mirror_record", metadata, sa.Column("raw_fields", JSONB))
+
+    def _sql(operator: str, value: str) -> str:
+        expr = _record_filter_expression(table.c, "用印日期", 5, operator, value)
+        return str(expr.compile(compile_kwargs={"literal_binds": True}))
+
+    gte = _sql("gte", "2026-11-20")
+    assert gte.upper().count(">=") == 1 and "<" not in gte.upper()
+
+    # 带时刻的 gt：精确时刻 +1 毫秒起，不含整天偏移
+    gt_time = _sql("gt", "2026-11-20 10:30")
+    assert ">=" in gt_time.upper() and "<" not in gt_time.upper()
+    assert "86400000" not in gt_time
+
+    lt = _sql("lt", "2026-11-20")
+    assert lt.upper().count("<") == 1 and ">=" not in lt.upper()
+
+    # 不晚于当天 = < 次日 0 点（字面量为 当天0点 + 86400000）
+    stamp, _date_only = _parse_date_filter_value("2026-11-20")
+    lte = _sql("lte", "2026-11-20")
+    assert str(stamp + 86_400_000) in lte
+
+    ne = _sql("ne", "2026-11-20")
+    assert "!=" in ne
+
+
+def test_record_filter_numeric_field_rejects_non_number() -> None:
+    """数值字段（非日期）填非数字 → 400，提示口径为数值类型。"""
+    import sqlalchemy as sa
+    from sqlalchemy.dialects.postgresql import JSONB
+
+    from app.core.exceptions import AppException
+    from app.platform.integrations.feishu.read_mirror import (
+        _record_filter_expression,
+    )
+
+    metadata = sa.MetaData()
+    table = sa.Table("mirror_record", metadata, sa.Column("raw_fields", JSONB))
+    try:
+        _record_filter_expression(table.c, "数量", 2, "eq", "很多")
+    except AppException as exc:
+        assert exc.status_code == 400
+        assert "数值" in exc.message
+    else:
+        raise AssertionError("expected AppException for non-number on numeric field")

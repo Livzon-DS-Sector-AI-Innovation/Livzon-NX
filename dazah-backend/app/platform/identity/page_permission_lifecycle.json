@@ -2216,7 +2216,7 @@
       }
     },
     "purchasing:hardware-plan": {
-      "status": "active",
+      "status": "retired",
       "module_code": "procurement",
       "route_path": "/purchasing/hardware-plan",
       "actions": {}

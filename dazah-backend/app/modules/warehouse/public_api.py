@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import datetime
 import unicodedata
+from collections import defaultdict
 from collections.abc import Collection, Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import Numeric, and_, cast, select
+from sqlalchemy import Numeric, and_, cast, func, select
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import ColumnElement
@@ -27,13 +28,13 @@ from app.platform.identity.public_api import FeishuAppCredentials
 
 __all__ = [
     "HARDWARE_STOCK_PAGE_KEYS",
-    "HardwareStockLocation",
-    "HardwareStockLookup",
+    "HardwareStockLot",
+    "HardwareStockLotLookup",
     "get_active_feishu_credentials",
     "get_finished_inbound_batches",
     "get_finished_inbound_kg_total",
     "get_finished_inbound_summary",
-    "get_hardware_stock_by_material_codes",
+    "get_hardware_stock_lots_by_material_codes",
     "get_material_page_rows",
     "update_inbound_inspection_result",
 ]
@@ -49,28 +50,32 @@ HARDWARE_STOCK_CODE_FIELD = "物料编号"
 HARDWARE_STOCK_NAME_FIELD = "物料说明"
 HARDWARE_STOCK_QTY_FIELD = "结存量"
 HARDWARE_STOCK_UNIT_FIELD = "单位"
+# 批次入库日期字段：车间子表叫「日期」，中央「五金」汇总表叫「入库日期」。
+HARDWARE_STOCK_INBOUND_FIELDS = ("入库日期", "日期")
 # 数据库驱动的单条语句参数上限是 32767 个，留出地点快照等参数的余量。
 MAX_LOOKUP_CODES = 30000
 
 
 @dataclass(frozen=True)
-class HardwareStockLocation:
-    """某库存地点对一个物料编号的结存量合计；只保留合计大于 0 的组合。"""
+class HardwareStockLot:
+    """五金库存的一条批次台账行：入库日期用于按新旧分桶抵扣。"""
 
     page_key: str
     location: str
     material_code: str
-    quantity: Decimal
+    quantity: Decimal | None
     unit: str
+    material_name: str
+    inbound_ms: int | None
 
 
 @dataclass(frozen=True)
-class HardwareStockLookup:
-    """五金库存查询结果，供采购等模块做跨模块核对。"""
+class HardwareStockLotLookup:
+    """五金库存批次查询结果，供采购等模块做跨模块核对。"""
 
-    locations: tuple[HardwareStockLocation, ...]
+    lots: tuple[HardwareStockLot, ...]
     # 调用方传入的物料说明原文 → 库存里有正数结存批次的物料编号（候选）。
-    # 说明归一化后完全相同才算命中；实际结存量以 locations 为准。
+    # 说明归一化后完全相同才算命中；实际结存量以 lots 为准。
     codes_by_name: dict[str, tuple[str, ...]]
     # 已同步地点中最早的同步时间；没有任何地点有快照时为 None。
     synced_at: datetime.datetime | None
@@ -151,15 +156,6 @@ async def get_finished_inbound_batches(
     )
 
 
-@dataclass
-class _StockTotal:
-    """同一（地点, 物料编号）下各批次行的汇总中间量。"""
-
-    quantity: Decimal
-    names: set[str] = field(default_factory=set)
-    units: set[str] = field(default_factory=set)
-
-
 def _parse_stock_quantity(value: str | None) -> Decimal | None:
     """结存量单元格文本转 Decimal；空白、非数字或非有限值返回 None。"""
     if value is None:
@@ -214,51 +210,25 @@ async def _load_stock_rows(
     先按 page_snapshot_id 走索引圈定库存地点的行，再算 JSON 字段：否则数据库
     会对整张镜像表逐行求值「结存量」。
     """
+    inbound = func.coalesce(
+        *(
+            MaterialPageRow.cells[field].astext
+            for field in HARDWARE_STOCK_INBOUND_FIELDS
+        )
+    ).label("inbound")
     statement = select(
         MaterialPageRow.page_snapshot_id.label("snapshot_id"),
         MaterialPageRow.cells[HARDWARE_STOCK_CODE_FIELD].astext.label("code"),
         MaterialPageRow.cells[HARDWARE_STOCK_NAME_FIELD].astext.label("name"),
         MaterialPageRow.cells[HARDWARE_STOCK_QTY_FIELD].astext.label("qty"),
         MaterialPageRow.cells[HARDWARE_STOCK_UNIT_FIELD].astext.label("unit"),
+        inbound,
     ).where(
         MaterialPageRow.page_snapshot_id.in_(list(snapshot_ids)),
         MaterialPageRow.is_deleted.is_(False),
         condition,
     )
     return (await session.execute(statement)).mappings()
-
-
-def _accumulate(
-    rows: Iterable[RowMapping],
-    totals: dict[tuple[str, str], _StockTotal],
-    page_key_by_snapshot: dict[UUID, str],
-) -> None:
-    """把批次行累加到（页面键, 物料编号）上。"""
-    for row in rows:
-        code = str(row["code"] or "").strip()
-        quantity = _parse_stock_quantity(row["qty"])
-        page_key = page_key_by_snapshot.get(row["snapshot_id"])
-        if not code or quantity is None or page_key is None:
-            continue
-        total = totals.setdefault((page_key, code), _StockTotal(quantity=Decimal(0)))
-        total.quantity += quantity
-        name = str(row["name"] or "").strip()
-        unit = str(row["unit"] or "").strip()
-        if name:
-            total.names.add(_normalize_material_name(name))
-        if unit:
-            total.units.add(unit)
-
-
-def _names_by_code(
-    totals: dict[tuple[str, str], _StockTotal]
-) -> dict[str, set[str]]:
-    """有结存的物料编号 → 库存行里出现过的物料说明（已归一化）。"""
-    names: dict[str, set[str]] = {}
-    for (_page_key, code), total in totals.items():
-        if total.quantity > 0:
-            names.setdefault(code, set()).update(total.names)
-    return names
 
 
 def _codes_by_name(
@@ -276,31 +246,33 @@ def _codes_by_name(
     return matched
 
 
-async def get_hardware_stock_by_material_codes(
+async def get_hardware_stock_lots_by_material_codes(
     session: AsyncSession,
     *,
     material_codes: Collection[str],
     material_names: Collection[str] = (),
-) -> HardwareStockLookup:
-    """五金各库存地点按物料编号汇总的结存量（供采购五金计划核对等跨模块消费）。
+) -> HardwareStockLotLookup:
+    """五金各库存地点的批次台账（供采购五金计划核对等跨模块消费）。
 
-    只读 ``HARDWARE_STOCK_PAGE_KEYS`` 对应的镜像页，过滤已删除行，按（地点, 物料编号）
-    汇总各批次「结存量」，只保留合计大于 0 的组合。``material_names`` 非空时额外返回
-    "物料说明 → 有正数结存批次的物料编号"，供没有物料编码的计划行按说明兜底。
-    未建立快照、或快照缺少「物料编号」「结存量」字段的地点通过 ``unsynced_pages``
-    上报，调用方不得把它们当作无库存。
+    只读 ``HARDWARE_STOCK_PAGE_KEYS`` 对应的镜像页，过滤已删除行，按批次行原样
+    返回（含入库日期），由调用方按业务口径分桶抵扣。``material_names`` 非空时
+    额外返回"物料说明 → 有正数结存批次的物料编号"，供没有物料编码的计划行按
+    说明兜底。未建立快照、或快照缺少「物料编号」「结存量」字段的地点通过
+    ``unsynced_pages`` 上报，调用方不得把它们当作无库存。
     """
     codes = {code.strip() for code in material_codes if code and code.strip()}
     if len(codes) > MAX_LOOKUP_CODES:
         raise ValueError(f"物料编码一次最多查询 {MAX_LOOKUP_CODES} 个，请分批查询")
     raw_names = {name.strip() for name in material_names if name and name.strip()}
-    # 快照里缺「物料编号」或「结存量」的地点不能参与汇总，按未同步上报。
-    snapshots = {
+    # 快照里缺「物料编号」或「结存量」的地点不能参与核对，按未同步上报。
+    snapshots: dict[str, MaterialPageSnapshot] = {
         snapshot.page_key: snapshot
         for snapshot in (
             await session.execute(
                 select(MaterialPageSnapshot).where(
-                    MaterialPageSnapshot.page_key.in_(list(HARDWARE_STOCK_PAGE_KEYS)),
+                    MaterialPageSnapshot.page_key.in_(
+                        list(HARDWARE_STOCK_PAGE_KEYS)
+                    ),
                     MaterialPageSnapshot.is_deleted.is_(False),
                 )
             )
@@ -313,47 +285,41 @@ async def get_hardware_stock_by_material_codes(
     page_key_by_snapshot = {
         snapshot.id: snapshot.page_key for snapshot in snapshots.values()
     }
-    totals: dict[tuple[str, str], _StockTotal] = {}
+    lots: list[HardwareStockLot] = []
     codes_by_name: dict[str, tuple[str, ...]] = {}
     if snapshot_ids and codes:
         rows = await _load_stock_rows(session, snapshot_ids, _code_filter(codes))
-        _accumulate(rows, totals, page_key_by_snapshot)
+        lots.extend(_lot_from_row(row, snapshots, page_key_by_snapshot) for row in rows)
     if snapshot_ids and raw_names:
-        # 名称兜底只关心有结存的物料；按说明命中且不在请求编码里的物料，
-        # 再补取它的全部批次行，保证结存量合计与按编码查询同口径。
-        in_stock: dict[tuple[str, str], _StockTotal] = {}
-        rows = await _load_stock_rows(
+        # 名称兜底只关心有正数结存的物料；按说明命中且不在请求编码里的物料，
+        # 再补取它的全部批次行，保证批次口径与按编码查询一致。
+        positive_rows = await _load_stock_rows(
             session, snapshot_ids, _positive_balance_filter()
         )
-        _accumulate(rows, in_stock, page_key_by_snapshot)
-        codes_by_name = _codes_by_name(raw_names, _names_by_code(in_stock))
-    missing = {code for matched in codes_by_name.values() for code in matched} - codes
-    if snapshot_ids and missing:
-        rows = await _load_stock_rows(session, snapshot_ids, _code_filter(missing))
-        _accumulate(rows, totals, page_key_by_snapshot)
+        lot_names: defaultdict[str, set[str]] = defaultdict(set)
+        for row in positive_rows:
+            code = str(row["code"] or "").strip()
+            quantity = _parse_stock_quantity(row["qty"])
+            name = str(row["name"] or "").strip()
+            if code and quantity is not None and quantity > 0 and name:
+                lot_names[code].add(_normalize_material_name(name))
+        codes_by_name = _codes_by_name(raw_names, lot_names)
+        missing = {
+            code for matched in codes_by_name.values() for code in matched
+        } - codes
+        if missing:
+            rows = await _load_stock_rows(session, snapshot_ids, _code_filter(missing))
+            lots.extend(
+                _lot_from_row(row, snapshots, page_key_by_snapshot) for row in rows
+            )
 
-    order = {key: index for index, key in enumerate(HARDWARE_STOCK_PAGE_KEYS)}
-    wanted = codes | {code for matched in codes_by_name.values() for code in matched}
-    locations = tuple(
-        HardwareStockLocation(
-            page_key=page_key,
-            location=snapshots[page_key].page_title,
-            material_code=code,
-            quantity=total.quantity,
-            unit="/".join(sorted(total.units)),
-        )
-        for (page_key, code), total in sorted(
-            totals.items(), key=lambda item: (order[item[0][0]], item[0][1])
-        )
-        if total.quantity > 0 and code in wanted
-    )
     synced_at = (
         min(snapshot.last_synced_at for snapshot in snapshots.values())
         if snapshots
         else None
     )
-    return HardwareStockLookup(
-        locations=locations,
+    return HardwareStockLotLookup(
+        lots=tuple(sorted(lots, key=lambda lot: (lot.page_key, lot.material_code))),
         codes_by_name=codes_by_name,
         synced_at=synced_at,
         unsynced_pages=unsynced,
@@ -364,6 +330,39 @@ async def get_hardware_stock_by_material_codes(
             for key in unsynced
         ),
     )
+
+
+def _lot_from_row(
+    row: RowMapping,
+    snapshots: dict[str, MaterialPageSnapshot],
+    page_key_by_snapshot: dict[UUID, str],
+) -> HardwareStockLot:
+    code = str(row["code"] or "").strip()
+    snapshot_id: UUID = row["snapshot_id"]
+    page_key = page_key_by_snapshot.get(snapshot_id) or ""
+    snapshot = snapshots.get(page_key)
+    return HardwareStockLot(
+        page_key=page_key,
+        location=snapshot.page_title if snapshot else page_key,
+        material_code=code,
+        quantity=_parse_stock_quantity(row["qty"]),
+        unit=str(row["unit"] or "").strip(),
+        material_name=str(row["name"] or "").strip(),
+        inbound_ms=_parse_inbound_ms(row["inbound"]),
+    )
+
+
+def _parse_inbound_ms(value: Any) -> int | None:
+    """入库日期单元格转毫秒时间戳；JSONB 数字经 astext 是纯数字字符串。"""
+    if value is None:
+        return None
+    text = str(value).strip()
+    if not text:
+        return None
+    try:
+        return int(float(text))
+    except (ValueError, OverflowError):
+        return None
 
 
 async def get_material_page_rows(

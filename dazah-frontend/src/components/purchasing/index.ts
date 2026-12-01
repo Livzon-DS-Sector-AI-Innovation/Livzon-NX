@@ -12,6 +12,7 @@ export { ProcurementMaterialSourceSettingsClient } from './ProcurementMaterialSo
 export { MaterialLibraryClient } from './MaterialLibraryClient'
 export { MaterialPriceClient } from './MaterialPriceClient'
 export { MaterialPriceFillPanel } from './MaterialPriceFillPanel'
+export { MaterialPricePlanClient } from './MaterialPricePlanClient'
 export { HardwarePlanCheckClient } from './HardwarePlanCheckClient'
 export { PurchaseRequestImportButton } from './PurchaseRequestImportButton'
 export {

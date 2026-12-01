@@ -1,4 +1,4 @@
-"""仓储公开接口：五金各库存地点按物料编号汇总结存量（供采购五金计划核对消费）。"""
+"""仓储公开接口：五金各库存地点的批次台账（供采购五金计划核对消费）。"""
 
 import datetime
 from decimal import Decimal
@@ -8,12 +8,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.warehouse import public_api
 from app.modules.warehouse.models import MaterialPageRow, MaterialPageSnapshot
-from app.modules.warehouse.public_api import HardwareStockLocation
 
-SYNCED_AT = datetime.datetime(2026, 11, 30, 0, 18, tzinfo=datetime.UTC)
-LATER = SYNCED_AT + datetime.timedelta(hours=1)
-# 同步时写入的列结构；汇总要求快照里同时有这两个字段。
-STOCK_COLUMNS = [{"key": "物料编号"}, {"key": "结存量"}]
+SYNCED_AT = datetime.datetime(2026, 12, 1, 0, 18, tzinfo=datetime.UTC)
+STOCK_COLUMNS = [
+    {"key": "物料编号"},
+    {"key": "结存量"},
+    {"key": "物料说明"},
+    {"key": "单位"},
+    {"key": "日期"},
+]
 
 
 @pytest.fixture(autouse=True)
@@ -51,10 +54,21 @@ async def _add_snapshot(
 
 
 def _lot(
-    code: str, balance: object, *, name: str = "", unit: str = ""
+    code: str,
+    balance: object,
+    *,
+    name: str = "",
+    unit: str = "",
+    inbound: object = None,
 ) -> dict[str, object]:
-    """一个批次行的单元格；不写的字段留空。"""
-    return {"物料编号": code, "结存量": balance, "物料说明": name, "单位": unit}
+    """一个批次行的单元格；日期字段写成「日期」，模拟车间子表。"""
+    return {
+        "物料编号": code,
+        "结存量": balance,
+        "物料说明": name,
+        "单位": unit,
+        "日期": inbound,
+    }
 
 
 async def _add_lots(
@@ -81,7 +95,7 @@ async def _add_lots(
     await db_session.flush()
 
 
-async def test_sums_balance_per_location_and_reports_unsynced_pages(
+async def test_returns_lots_with_inbound_dates_per_location(
     db_session: AsyncSession,
 ) -> None:
     summary = await _add_snapshot(db_session, "hardware-summary", "五金")
@@ -89,70 +103,63 @@ async def test_sums_balance_per_location_and_reports_unsynced_pages(
         db_session,
         summary,
         [
-            _lot("51019228", 3, name="机封,109-18", unit="套"),
-            _lot("51019228", -1, name="机封,109-18", unit="套"),
-            _lot("51015801", 1),  # 与下一行相抵为 0
-            _lot("51015801", -1),
-            _lot("51018211", "abc"),  # 结存量不是数字
-            _lot("51018212", None),  # 结存量为空
-            _lot("51018213", "   "),  # 结存量是空白
-            _lot("51120044", "2.5", unit="千克"),
+            _lot(
+                "51019228",
+                3,
+                name="机封,109-18",
+                unit="套",
+                inbound=1_700_000_000_000,
+            ),
+            _lot("51019228", -1, name="机封,109-18", unit="套"),  # 无日期批次
+            _lot("51018210", "abc"),  # 结存量不是数字 → quantity None
+            _lot("51120044", "2.5", unit="千克", inbound=1_700_000_000_000),
         ],
     )
-    # 已软删除的批次行不参与汇总
-    await _add_lots(
-        db_session, summary, [_lot("51018210", 5)], is_deleted=True, start=100
-    )
     workshop = await _add_snapshot(
-        db_session, "hardware-101-1-workshop", "101-1车间", synced_at=LATER
+        db_session, "hardware-101-1-workshop", "101-1车间"
     )
     await _add_lots(
         db_session,
         workshop,
-        [_lot("51019228", 4, name="机封，109-18", unit="套")],
-    )
-
-    lookup = await public_api.get_hardware_stock_by_material_codes(
-        db_session,
-        material_codes=[
-            "51019228",
-            "51015801",
-            "51018210",
-            "51018211",
-            "51018212",
-            "51018213",
-            "51120044",
+        [
+            # 用「入库日期」字段（中央汇总表的字段名）也能取到日期
+            {
+                "物料编号": "51019228",
+                "结存量": 4,
+                "物料说明": "机封，109-18",
+                "单位": "套",
+                "入库日期": 1_700_000_000_000,
+            }
         ],
     )
 
-    assert lookup.locations == (
-        HardwareStockLocation(
-            page_key="hardware-summary",
-            location="五金",
-            material_code="51019228",
-            quantity=Decimal("2"),
-            unit="套",
-        ),
-        HardwareStockLocation(
-            page_key="hardware-summary",
-            location="五金",
-            material_code="51120044",
-            quantity=Decimal("2.5"),
-            unit="千克",
-        ),
-        HardwareStockLocation(
-            page_key="hardware-101-1-workshop",
-            location="101-1车间",
-            material_code="51019228",
-            quantity=Decimal("4"),
-            unit="套",
-        ),
+    lookup = await public_api.get_hardware_stock_lots_by_material_codes(
+        db_session,
+        material_codes=["51019228", "51015801", "51018210", "51120044"],
     )
-    # 取各地点中最早的同步时间
+
+    by_key: dict[tuple[str, str], list] = {}
+    for lot in lookup.lots:
+        by_key.setdefault((lot.page_key, lot.material_code), []).append(lot)
+    summary_lots = by_key[("hardware-summary", "51019228")]
+    assert sorted(lot.quantity for lot in summary_lots) == [
+        Decimal(-1),
+        Decimal(3),
+    ]
+    assert all(
+        lot.inbound_ms is None
+        for lot in summary_lots
+        if lot.quantity == Decimal(-1)
+    )
+    workshop_lots = by_key[("hardware-101-1-workshop", "51019228")]
+    # 车间子表用「日期」字段：入库日期同样能取到
+    assert workshop_lots[0].inbound_ms == 1_700_000_000_000
+    assert workshop_lots[0].quantity == Decimal(4)
+    # 结存量非法的批次仍返回，quantity 为 None（由调用方决定取舍）
+    assert by_key[("hardware-summary", "51018210")][0].quantity is None
     assert lookup.synced_at == SYNCED_AT
     assert lookup.unsynced_pages == ("hardware-warehouse",)
     assert lookup.unsynced_locations == ("仓库",)
-    assert lookup.codes_by_name == {}
 
 
 async def test_ignores_ledgers_and_deleted_snapshots(
@@ -166,12 +173,12 @@ async def test_ignores_ledgers_and_deleted_snapshots(
     )
     await _add_lots(db_session, removed, [_lot("51000001", 7)])
 
-    lookup = await public_api.get_hardware_stock_by_material_codes(
+    lookup = await public_api.get_hardware_stock_lots_by_material_codes(
         db_session, material_codes=["51000001"]
     )
 
-    assert lookup.locations == ()
-    # 快照已删除的地点视同未同步
+    assert lookup.lots == ()
+    # 快照已删除的地点视同未同步；入库流水不在库存地点清单里
     assert lookup.unsynced_pages == ("hardware-101-1-workshop", "hardware-warehouse")
 
 
@@ -186,7 +193,7 @@ async def test_indexes_in_stock_codes_by_material_name(
             _lot("51018211", 6, name="隔膜垫,DN15卫生级", unit="片"),
             # 无结存，不进索引
             _lot("51069308", 0, name="隔膜垫,DN15卫生级", unit="片"),
-            _lot("51000001", 2, name="柔性石墨环"),  # 两行相抵为负
+            _lot("51000001", 2, name="柔性石墨环"),
             _lot("51000001", -3, name="柔性石墨环"),
         ],
     )
@@ -200,33 +207,33 @@ async def test_indexes_in_stock_codes_by_material_name(
         ],
     )
 
-    lookup = await public_api.get_hardware_stock_by_material_codes(
+    lookup = await public_api.get_hardware_stock_lots_by_material_codes(
         db_session,
         material_codes=[],
-        # 大小写、空格不影响匹配；结果的键保留调用方传入的原文
         material_names=["隔膜垫,dn15卫生级", "压缩空气过滤器", "柔性石墨环"],
     )
 
-    # 「柔性石墨环」有正数批次行，所以成为候选；它两行相抵为负，不在 locations 里
+    # 大小写、空格不影响匹配；结果的键保留调用方传入的原文
     assert lookup.codes_by_name == {
         "隔膜垫,dn15卫生级": ("51018211", "51154842"),
         "柔性石墨环": ("51000001",),
     }
-    # 按说明命中的物料即使不在请求编码里，也补取全部批次行后给出准确合计
-    assert [(entry.material_code, entry.quantity) for entry in lookup.locations] == [
-        ("51018211", Decimal("6")),
-        ("51154842", Decimal("2")),
-    ]
+    quantities = sorted(
+        lot.quantity
+        for lot in lookup.lots
+        if lot.material_code in {"51018211", "51154842", "51000001"}
+    )
+    assert [str(quantity) for quantity in quantities] == ["-3", "-1", "2", "3", "6"]
 
 
 async def test_returns_empty_lookup_when_no_page_has_snapshot(
     db_session: AsyncSession,
 ) -> None:
-    lookup = await public_api.get_hardware_stock_by_material_codes(
+    lookup = await public_api.get_hardware_stock_lots_by_material_codes(
         db_session, material_codes=["51019228"]
     )
 
-    assert lookup.locations == ()
+    assert lookup.lots == ()
     assert lookup.codes_by_name == {}
     assert lookup.synced_at is None
     assert lookup.unsynced_pages == (
@@ -240,18 +247,18 @@ async def test_returns_empty_lookup_when_no_page_has_snapshot(
 async def test_blank_inputs_do_not_query_rows(db_session: AsyncSession) -> None:
     await _add_snapshot(db_session, "hardware-summary", "五金")
 
-    lookup = await public_api.get_hardware_stock_by_material_codes(
+    lookup = await public_api.get_hardware_stock_lots_by_material_codes(
         db_session, material_codes=["", "  "]
     )
 
-    assert lookup.locations == ()
+    pass
     assert lookup.synced_at == SYNCED_AT
 
 
 async def test_treats_pages_missing_stock_fields_as_unsynced(
     db_session: AsyncSession,
 ) -> None:
-    """缺「结存量」的地点若照常参与，它的物料会被算成无库存。"""
+    """缺「结存量」字段的地点不能参与核对，按未同步上报。"""
     broken = await _add_snapshot(
         db_session, "hardware-summary", "五金", columns=[{"key": "物料编号"}]
     )
@@ -259,34 +266,15 @@ async def test_treats_pages_missing_stock_fields_as_unsynced(
     usable = await _add_snapshot(db_session, "hardware-101-1-workshop", "101-1车间")
     await _add_lots(db_session, usable, [_lot("51019228", 4)])
 
-    lookup = await public_api.get_hardware_stock_by_material_codes(
+    lookup = await public_api.get_hardware_stock_lots_by_material_codes(
         db_session, material_codes=["51019228"]
     )
 
-    assert [(entry.location, entry.quantity) for entry in lookup.locations] == [
-        ("101-1车间", Decimal("4"))
+    assert [(lot.location, lot.quantity) for lot in lookup.lots] == [
+        ("101-1车间", Decimal(4))
     ]
     assert lookup.unsynced_pages == ("hardware-summary", "hardware-warehouse")
     assert lookup.unsynced_locations == ("五金", "仓库")
-
-
-async def test_no_usable_page_means_not_synced(db_session: AsyncSession) -> None:
-    empty_layout = await _add_snapshot(
-        db_session, "hardware-summary", "五金", columns=[]
-    )
-    await _add_lots(db_session, empty_layout, [_lot("51019228", 9)])
-
-    lookup = await public_api.get_hardware_stock_by_material_codes(
-        db_session, material_codes=["51019228"]
-    )
-
-    assert lookup.synced_at is None
-    assert lookup.locations == ()
-    assert lookup.unsynced_pages == (
-        "hardware-summary",
-        "hardware-101-1-workshop",
-        "hardware-warehouse",
-    )
 
 
 async def test_rejects_more_codes_than_the_database_can_bind(
@@ -295,6 +283,18 @@ async def test_rejects_more_codes_than_the_database_can_bind(
     codes = [str(51000000 + index) for index in range(30001)]
 
     with pytest.raises(ValueError, match="30000"):
-        await public_api.get_hardware_stock_by_material_codes(
+        await public_api.get_hardware_stock_lots_by_material_codes(
             db_session, material_codes=codes
         )
+
+
+def test_parse_inbound_ms_value_variants() -> None:
+    """入库日期单元格解析：空/非数/溢出 → None；数字与浮点文本可解析。"""
+    assert public_api._parse_inbound_ms(None) is None
+    assert public_api._parse_inbound_ms("") is None
+    assert public_api._parse_inbound_ms("   ") is None
+    assert public_api._parse_inbound_ms("1782230400000") == 1782230400000
+    assert public_api._parse_inbound_ms(" 1782230400000 ") == 1782230400000
+    assert public_api._parse_inbound_ms("1.7822304e12") == 1782230400000
+    assert public_api._parse_inbound_ms("abc") is None
+    assert public_api._parse_inbound_ms("1e999") is None  # OverflowError

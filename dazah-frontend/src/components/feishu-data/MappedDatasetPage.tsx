@@ -2,7 +2,8 @@
 
 import { UserOutlined, SettingOutlined } from '@ant-design/icons'
 import { PlusOutlined } from '@ant-design/icons'
-import { Avatar, Button, Card, Checkbox, Drawer, Dropdown, Empty, Image, Input, Select, Space, Table, Tabs, Typography, message } from 'antd'
+import { Avatar, Button, Card, Checkbox, DatePicker, Drawer, Dropdown, Empty, Image, Input, Select, Space, Table, Tabs, Typography, message } from 'antd'
+import dayjs from 'dayjs'
 import Alert from '@/components/shared/PlatformNotice'
 import type { ColumnsType as AntColumnsType } from 'antd/es/table'
 import { useQuery, QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -13,7 +14,6 @@ import { useEffect, useMemo, useState } from 'react'
 import {
   fetchMappedPageData,
   fetchMappedPageDataset,
-  fetchMappedPageExport,
   fetchPersonAvatars,
   mappedAttachmentUrl,
 } from '@/lib/api/mapped-feishu'
@@ -45,6 +45,22 @@ interface MappedDatasetPageProps {
   defaultSort?: { tabName: string; fieldName: string; direction: 'asc' | 'desc' }
   /** 按页签联动的新增入口：激活匹配页签时显示对应按钮（新窗口打开表单）。 */
   createForms?: Array<{ tabLabel: string; label: string; url: string }>
+  /**
+   * 服务端导出 action（Server Action 直连后端长请求，绕开前端代理链）。
+   * 返回 base64 与文件名，由组件触发浏览器下载。
+   */
+  exportAction?: (
+    moduleCode: string,
+    pageKey: string,
+    bindingId: string,
+    format: 'xlsx' | 'pdf',
+    params: {
+      columns?: string[]
+      filters?: Array<{ field_id: string; operator: string; value: string }>
+      sort_field?: string
+      sort_direction?: string
+    },
+  ) => Promise<{ base64: string; filename: string }>
 }
 
 interface PersonItem {
@@ -325,6 +341,7 @@ function MappedDatasetPageContent({
   enableExport = false,
   defaultSort,
   createForms,
+  exportAction,
 }: MappedDatasetPageProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -588,17 +605,19 @@ function MappedDatasetPageContent({
   }
 
   const runExport = (format: 'xlsx' | 'pdf') => {
-    if (!activeBinding) return
+    if (!activeBinding || !exportAction) return
     setExporting(format)
-    fetchMappedPageExport(moduleCode, pageKey, activeBinding.id, {
-      format,
+    exportAction(moduleCode, pageKey, activeBinding.id, format, {
       columns: displayFields.map((field) => field.field_id),
       filters: activeFilters,
-      sort_field: effectiveSortFieldId || dateField?.field_id,
-      sort_direction: effectiveSortFieldId ? effectiveSortDirection : 'desc',
+      sort_field: sortFieldId || dateField?.field_id,
+      sort_direction: sortFieldId ? sortDirection : 'desc',
     })
-      .then(async (blob) => {
-        const url = URL.createObjectURL(blob)
+      .then((result) => {
+        const binary = atob(result.base64)
+        const bytes = new Uint8Array(binary.length)
+        for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
+        const url = URL.createObjectURL(new Blob([bytes]))
         const anchor = document.createElement('a')
         anchor.href = url
         anchor.download = `${title}-${new Date().toISOString().slice(0, 10)}.${format}`
@@ -642,7 +661,10 @@ function MappedDatasetPageContent({
             dropdownRender={() => (
               <Card size="small" title="多条件筛选（同时满足）" className="w-[560px]">
                 <div className="flex flex-col gap-2">
-                  {filters.map((filter, index) => (
+                  {filters.map((filter, index) => {
+                    const filterField = fields.find((item) => item.field_id === filter.field_id)
+                    const isDateFilter = filterField ? DATE_FIELD_TYPES.has(fieldTypeId(filterField)) : false
+                    return (
                     <div key={index} className="flex items-center gap-2">
                       <Select
                         placeholder="筛选字段"
@@ -656,7 +678,14 @@ function MappedDatasetPageContent({
                       />
                       <Select
                         value={filter.operator}
-                        options={[
+                        options={isDateFilter ? [
+                          { label: '等于', value: 'eq' },
+                          { label: '不等于', value: 'ne' },
+                          { label: '晚于', value: 'gt' },
+                          { label: '不早于', value: 'gte' },
+                          { label: '早于', value: 'lt' },
+                          { label: '不晚于', value: 'lte' },
+                        ] : [
                           { label: '包含', value: 'contains' },
                           { label: '等于', value: 'eq' },
                           { label: '不等于', value: 'ne' },
@@ -671,16 +700,28 @@ function MappedDatasetPageContent({
                         }}
                         style={{ width: 104 }}
                       />
-                      <Input
-                        allowClear
-                        placeholder="筛选值"
-                        value={filter.value}
-                        onChange={(event) => {
-                          setFilters((current) => current.map((item, i) => (i === index ? { ...item, value: event.target.value } : item)))
-                          setPage(1)
-                        }}
-                        style={{ width: 150 }}
-                      />
+                      {isDateFilter ? (
+                        <DatePicker
+                          placeholder="选择日期"
+                          value={filter.value ? dayjs(filter.value) : null}
+                          onChange={(date) => {
+                            setFilters((current) => current.map((item, i) => (i === index ? { ...item, value: date ? date.format('YYYY-MM-DD') : '' } : item)))
+                            setPage(1)
+                          }}
+                          style={{ width: 150 }}
+                        />
+                      ) : (
+                        <Input
+                          allowClear
+                          placeholder="筛选值"
+                          value={filter.value}
+                          onChange={(event) => {
+                            setFilters((current) => current.map((item, i) => (i === index ? { ...item, value: event.target.value } : item)))
+                            setPage(1)
+                          }}
+                          style={{ width: 150 }}
+                        />
+                      )}
                       <Button
                         type="text"
                         danger
@@ -692,7 +733,8 @@ function MappedDatasetPageContent({
                         删除
                       </Button>
                     </div>
-                  ))}
+                    )
+                  })}
                   <Button
                     type="dashed"
                     onClick={() => setFilters((current) => [...current, { field_id: '', operator: 'contains', value: '' }])}
@@ -762,7 +804,7 @@ function MappedDatasetPageContent({
           <Button onClick={() => activeQuery.refetch()} loading={activeQuery.isFetching}>
             刷新本地数据
           </Button>
-          {enableExport && activeBinding ? <>
+          {enableExport && activeBinding && exportAction ? <>
             <Button
               loading={exporting === 'xlsx'}
               onClick={() => runExport('xlsx')}
