@@ -32,7 +32,7 @@ async def test_seed_schedule_task_table_exists(db_session: AsyncSession) -> None
         "task_type",
         "label",
         "batch_no",
-        "done",
+        "quantity",
         "source_archive_id",
     ):
         assert expected in rows, f"missing column {expected}"

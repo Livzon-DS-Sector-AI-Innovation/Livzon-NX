@@ -84,7 +84,7 @@ export const moduleMenus: ModuleMenu[] = [
       },
       {
         key: "batches",
-        label: "批次管理",
+        label: "车间管理",
         path: "",
         children: [
           { key: "workshop-101-1", label: "101一车间（菌种）", path: "/production/batches/workshop/101-1" },

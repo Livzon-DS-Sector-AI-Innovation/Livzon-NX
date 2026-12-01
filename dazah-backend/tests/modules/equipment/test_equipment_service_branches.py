@@ -671,8 +671,8 @@ async def test_cost_report_grouping_and_month_bounds(
     wo.spare_parts_cost = 100
     wo.labor_cost = 60
     wo.external_cost = 40
-    # 报表按 reported_at 过滤月份；固定进 2026-11，避免跨月后固定月份查询落空
-    wo.reported_at = datetime(2026, 11, 15, tzinfo=UTC)
+    # 固定报修时间到断言月份，避免跨月（如月初）运行时日期敏感失败
+    wo.reported_at = datetime(2026, 11, 15, 10, 0)
     await db_session.flush()
 
     by_equipment = await get_cost_report(db_session, month="2026-11")
@@ -689,8 +689,8 @@ async def test_cost_report_grouping_and_month_bounds(
     )
     assert any(b["label"] == "未分类" for b in by_fault["top"])
 
-    # group_by 校验发生在行循环内，须传有工单的月份（2026-11）才会触发拒绝
     with pytest.raises(AppException):
+        # 传上月（该月有造数工单），非法 group_by 才会走到校验分支
         await get_cost_report(db_session, group_by="unknown", month="2026-11")
 
     # 12 月跨年边界

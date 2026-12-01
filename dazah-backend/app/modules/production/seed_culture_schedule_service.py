@@ -6,7 +6,6 @@
     种子罐接种 = D（锚点参考行）
 """
 
-import uuid
 from datetime import date, timedelta
 from typing import Any
 
@@ -43,6 +42,7 @@ class SeedCultureScheduleService:
         params = PRODUCT_TASK_PARAMS[product_name]
         transfer_label = str(params["transfer_label"])
         culture_days = int(params["culture_days"])
+        media_every = int(params.get("media_every", 1))
 
         result = await self.session.execute(
             select(ScheduleExcelArchive)
@@ -60,16 +60,6 @@ class SeedCultureScheduleService:
             b for b in parsed["blocks"] if b["product_name"] == product_name
         ]
 
-        # 旧任务的勾选状态按 (date, type, batch) 保留
-        existing = await self.session.execute(
-            select(SeedCultureScheduleTask).where(
-                SeedCultureScheduleTask.product_name == product_name
-            )
-        )
-        done_map = {
-            (t.task_date, t.task_type, t.batch_no): t.done
-            for t in existing.scalars().all()
-        }
         await self.session.execute(
             delete(SeedCultureScheduleTask).where(
                 SeedCultureScheduleTask.product_name == product_name
@@ -81,7 +71,6 @@ class SeedCultureScheduleService:
         def add_row(
             task_date: date, task_type: str, label: str, batch_no: str
         ) -> None:
-            key = (task_date, task_type, batch_no)
             rows.append(
                 SeedCultureScheduleTask(
                     product_name=product_name,
@@ -89,7 +78,6 @@ class SeedCultureScheduleService:
                     task_type=task_type,
                     label=label,
                     batch_no=batch_no,
-                    done=done_map.get(key, False),
                     source_archive_id=archive.id,
                 )
             )
@@ -99,19 +87,32 @@ class SeedCultureScheduleService:
             for anchor in block["anchors"]:
                 anchor_count += 1
                 inoculation_day = anchor["date"]
+                # 现场规则：传斜面 = 接种前 13 天；配培养基 = 传斜面前 1 天
                 transfer_day = inoculation_day - timedelta(days=culture_days)
                 media_day = transfer_day - timedelta(days=1)
+                quantity = anchor.get("quantity")
                 for batch in anchor["batches"]:
-                    add_row(media_day, TASK_MEDIA, "配培养基", batch)
+                    # 配/传行批次号 = 种子罐批号去 MV-26 前缀
+                    # （如 MV-26105/106 → 105/106）
+                    display_no = batch.removeprefix("MV-26")
+                    # 每批配一次的品种在此生成配行；两天一配的品种在去重后按传行序列生成
+                    if media_every <= 1:
+                        add_row(
+                            media_day, TASK_MEDIA, "配培养基", display_no
+                        )
                     add_row(
-                        transfer_day, TASK_TRANSFER, transfer_label, batch
+                        transfer_day, TASK_TRANSFER, transfer_label, display_no
                     )
-                    add_row(
-                        inoculation_day,
-                        TASK_INOCULATION,
-                        LABEL_INOCULATION,
-                        batch,
+                    task = SeedCultureScheduleTask(
+                        product_name=product_name,
+                        task_date=inoculation_day,
+                        task_type=TASK_INOCULATION,
+                        label=LABEL_INOCULATION,
+                        batch_no=batch,
+                        quantity=quantity,
+                        source_archive_id=archive.id,
                     )
+                    rows.append(task)
 
         # 去重（同日同类型同批次可能跨锚点重复）并排序
         seen: set[tuple[date, str, str]] = set()
@@ -122,6 +123,31 @@ class SeedCultureScheduleService:
                 continue
             seen.add(key)
             unique_rows.append(row)
+
+        # 配培养基：两天一配（现场规则）——一次配的培养基当天用一批、
+        # 第二天用一批，故配行按传行序列每隔一天生成一次（配日 = 传日）；
+        # 配行批次号列出该次覆盖的全部批次（如 MC-26001、MC-26002）
+        if media_every > 1:
+            transfer_only = sorted(
+                (r for r in unique_rows if r.task_type == TASK_TRANSFER),
+                key=lambda r: (r.task_date, r.batch_no),
+            )
+            for index, tr in enumerate(transfer_only):
+                if index % media_every != 0:
+                    continue
+                covered = transfer_only[index : index + media_every]
+                display = chr(10).join(r.batch_no for r in covered)
+                unique_rows.append(
+                    SeedCultureScheduleTask(
+                        product_name=product_name,
+                        task_date=tr.task_date,
+                        task_type=TASK_MEDIA,
+                        label="配培养基",
+                        batch_no=display,
+                        source_archive_id=archive.id,
+                    )
+                )
+
         unique_rows.sort(
             key=lambda r: (r.task_date, r.task_type, r.batch_no)
         )
@@ -132,7 +158,6 @@ class SeedCultureScheduleService:
             "product_name": product_name,
             "archive_id": str(archive.id),
             "created": len(unique_rows),
-            "kept_done": sum(1 for row in unique_rows if row.done),
             "anchors": anchor_count,
         }
 
@@ -147,15 +172,6 @@ class SeedCultureScheduleService:
             )
         )
         return list(result.scalars().all())
-
-    async def set_done(self, task_id: uuid.UUID, done: bool) -> SeedCultureScheduleTask:
-        task = await self.session.get(SeedCultureScheduleTask, task_id)
-        if task is None:
-            raise LookupError("任务不存在")
-        task.done = done
-        await self.session.commit()
-        await self.session.refresh(task)
-        return task
 
     @staticmethod
     def supported_products() -> list[str]:

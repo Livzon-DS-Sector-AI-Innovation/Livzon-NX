@@ -3994,13 +3994,6 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "operate",
         scope_adapter="production.workshop",
     )
-    add(
-        "PATCH",
-        "/seed-culture-schedule/{task_id}",
-        batch_context,
-        "operate",
-        scope_adapter="production.workshop",
-    )
     add_many(
         "POST",
         simple_bases,
