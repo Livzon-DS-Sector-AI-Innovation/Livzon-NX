@@ -27,6 +27,7 @@
     "echarts": "^6.1.0",
     "echarts-for-react": "^3.0.6",
     "echarts-gl": "^2.1.0",
+    "exceljs": "^4.4.0",
     "html-to-image": "^1.11.13",
     "jszip": "^3.10.1",
     "mammoth": "^1.12.0",

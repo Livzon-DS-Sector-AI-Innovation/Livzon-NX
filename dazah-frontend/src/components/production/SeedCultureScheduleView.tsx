@@ -5,7 +5,7 @@ import {
   App, Button, DatePicker, Space, Table, Typography,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
-import { SyncOutlined } from '@ant-design/icons'
+import { DownloadOutlined, SyncOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import {
   generateSeedSchedule, getSeedSchedule, type SeedScheduleTask,
@@ -40,6 +40,9 @@ function buildCalendar(tasks: SeedScheduleTask[]): Map<string, CalendarCell> {
   }
   return calendar
 }
+
+/** 红底标记的种子罐批次（对照现场排产模板） */
+const RED_SEED_BATCHES = new Set(['MV-26005', 'MV-26006', 'MV-26007', 'MV-26008'])
 
 const ROW_KINDS = [
   { day: 1, kind: 'media' as const, name: '配' },
@@ -86,6 +89,104 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
         </Text>
       </div>
     )
+  }
+
+  const handleExport = async () => {
+    try {
+      const ExcelJS = await import('exceljs')
+      const wb = new ExcelJS.Workbook()
+      const ws = wb.addWorksheet('菌种排产')
+      const lastColLetter = String.fromCharCode(65 + daysInMonth) // B 起 + 行头 A
+
+      // 标题行：合并居中加粗
+      ws.mergeCells(1, 1, 1, daysInMonth + 1)
+      const titleCell = ws.getCell(1, 1)
+      titleCell.value = scheduleTitle
+      titleCell.font = { bold: true, size: 14 }
+      titleCell.alignment = { horizontal: 'center', vertical: 'middle' }
+      ws.getRow(1).height = 28
+
+      // 表头行：行头 + 日期
+      const headerRow = ws.getRow(2)
+      headerRow.getCell(1).value = ''
+      for (let day = 1; day <= daysInMonth; day++) {
+        headerRow.getCell(day + 1).value = day
+      }
+      headerRow.font = { bold: true }
+
+      // 数据行：配 / 传 / 种子罐 / 接种量
+      const rowDefs: { kind: string; name: string }[] = [
+        { kind: 'media', name: '配' },
+        { kind: 'transfer', name: '传' },
+        { kind: 'seed', name: '种子罐' },
+        { kind: 'qty', name: '接种量' },
+      ]
+      rowDefs.forEach((def, rowIndex) => {
+        const row = ws.getRow(rowIndex + 3)
+        row.getCell(1).value = def.name
+        row.font = { bold: def.kind !== 'media' && def.kind !== 'transfer' }
+        for (let day = 1; day <= daysInMonth; day++) {
+          const dateStr = `${month}-${String(day).padStart(2, '0')}`
+          const cell = calendar.get(dateStr)
+          const col = day + 1
+          const target = row.getCell(col)
+          if (!cell) {
+            target.border = {
+              top: { style: 'thin' }, left: { style: 'thin' },
+              bottom: { style: 'thin' }, right: { style: 'thin' },
+            }
+            continue
+          }
+          if (def.kind === 'seed') {
+            target.value = cell.seed.map((s) => s.batch).join('\n')
+            target.alignment = { wrapText: true, vertical: 'middle' }
+            if (cell.seed.some((s) => RED_SEED_BATCHES.has(s.batch))) {
+              target.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8412F' } }
+              target.font = { color: { argb: 'FFFFFFFF' }, bold: true }
+            }
+          } else if (def.kind === 'qty') {
+            target.value = cell.quantities.join('/')
+            const q = Number(cell.quantities[0])
+            if (cell.quantities.length && q !== 440) {
+              target.font = { color: { argb: 'FFE8412F' }, bold: true }
+            }
+          } else {
+            const list = def.kind === 'media' ? cell.media : cell.transfer
+            target.value = list.join('\n')
+            target.alignment = { wrapText: true, vertical: 'middle' }
+          }
+          target.border = {
+            top: { style: 'thin' }, left: { style: 'thin' },
+            bottom: { style: 'thin' }, right: { style: 'thin' },
+          }
+        }
+      })
+
+      // 行头列样式与列宽
+      ws.getColumn(1).width = 10
+      for (let day = 1; day <= daysInMonth; day++) {
+        ws.getColumn(day + 1).width = 14
+        ws.getRow(2).getCell(day + 1).border = {
+          top: { style: 'thin' }, left: { style: 'thin' },
+          bottom: { style: 'thin' }, right: { style: 'thin' },
+        }
+        ws.getRow(2).getCell(day + 1).alignment = { horizontal: 'center' }
+      }
+
+      const buffer = await wb.xlsx.writeBuffer()
+      const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `103发酵${shortName}计划_${month}.xlsx`
+      a.click()
+      URL.revokeObjectURL(url)
+      message.success('导出成功')
+    } catch {
+      message.error('导出失败')
+    }
   }
 
   const handleGenerate = async () => {
@@ -178,6 +279,9 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
           onClick={() => { void handleGenerate() }}
         >
           从排产生成
+        </Button>
+        <Button icon={<DownloadOutlined />} onClick={() => { void handleExport() }}>
+          导出Excel
         </Button>
         <DatePicker
           picker="month" allowClear={false} style={{ width: 120 }}

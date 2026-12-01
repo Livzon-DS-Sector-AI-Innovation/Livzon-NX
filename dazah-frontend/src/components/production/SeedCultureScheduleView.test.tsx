@@ -59,10 +59,11 @@ describe('SeedCultureScheduleView', () => {
       await new Promise((r) => setTimeout(r, 60))
     })
     const text = document.body.textContent || ''
-    expect(text).toContain('配培养基')
-    expect(text).toContain('传斜面')
-    expect(text).toContain('种子罐接种')
-    expect(text).toContain('105')
+    // 月历式：行头 + 单元格内的批次号
+    expect(text).toContain('配105/106')
+    expect(text).toContain('传105/106')
+    expect(text).toContain('MV-26105/106')
+    expect(text).toContain('440')
     expect(text).toContain('从排产生成')
   })
 
