@@ -33,7 +33,6 @@ def _task_out(task: SeedCultureScheduleTask) -> dict[str, Any]:
         "label": task.label,
         "batch_no": task.batch_no,
         "quantity": task.quantity,
-        "done": task.done,
     }
 
 

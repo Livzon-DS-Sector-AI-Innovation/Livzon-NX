@@ -59,16 +59,6 @@ class SeedCultureScheduleService:
             b for b in parsed["blocks"] if b["product_name"] == product_name
         ]
 
-        # 旧任务的勾选状态按 (date, type, batch) 保留
-        existing = await self.session.execute(
-            select(SeedCultureScheduleTask).where(
-                SeedCultureScheduleTask.product_name == product_name
-            )
-        )
-        done_map = {
-            (t.task_date, t.task_type, t.batch_no): t.done
-            for t in existing.scalars().all()
-        }
         await self.session.execute(
             delete(SeedCultureScheduleTask).where(
                 SeedCultureScheduleTask.product_name == product_name
@@ -80,7 +70,6 @@ class SeedCultureScheduleService:
         def add_row(
             task_date: date, task_type: str, label: str, batch_no: str
         ) -> None:
-            key = (task_date, task_type, batch_no)
             rows.append(
                 SeedCultureScheduleTask(
                     product_name=product_name,
@@ -88,7 +77,6 @@ class SeedCultureScheduleService:
                     task_type=task_type,
                     label=label,
                     batch_no=batch_no,
-                    done=done_map.get(key, False),
                     source_archive_id=archive.id,
                 )
             )
@@ -119,9 +107,6 @@ class SeedCultureScheduleService:
                         label=LABEL_INOCULATION,
                         batch_no=batch,
                         quantity=quantity,
-                        done=done_map.get(
-                            (inoculation_day, TASK_INOCULATION, batch), False
-                        ),
                         source_archive_id=archive.id,
                     )
                     rows.append(task)
@@ -145,7 +130,6 @@ class SeedCultureScheduleService:
             "product_name": product_name,
             "archive_id": str(archive.id),
             "created": len(unique_rows),
-            "kept_done": sum(1 for row in unique_rows if row.done),
             "anchors": anchor_count,
         }
 

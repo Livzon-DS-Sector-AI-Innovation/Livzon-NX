@@ -65,7 +65,6 @@ export interface SeedScheduleTask {
   label: string
   batch_no: string
   quantity: number | null
-  done: boolean
 }
 
 export async function getSeedSchedule(productName: string) {
