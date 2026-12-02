@@ -61,7 +61,8 @@ async def get_max_work_order_no(db: AsyncSession) -> str | None:
         select(WorkOrder.work_order_no)
         .where(
             WorkOrder.work_order_no.like(pattern),
-            WorkOrder.is_deleted == False,  # noqa: E712
+            # 软删工单同样占用号段：唯一索引是 (work_order_no, is_deleted)，
+            # 忽略软删记录会让号段复用，再次删除同号工单时撞唯一索引
         )
         .order_by(WorkOrder.work_order_no.desc())
         .limit(1)
