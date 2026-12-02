@@ -624,8 +624,8 @@ async def test_preview_and_download_only_use_prices_for_the_workbook_unit(
         "name_fuzzy",
     ]
     assert [Decimal(row["unit_price"]) for row in matched] == [
-        Decimal("90"),
-        Decimal("90"),
+        Decimal("101.7"),
+        Decimal("101.7"),
         Decimal("29"),
         Decimal("29"),
     ]
@@ -642,7 +642,7 @@ async def test_preview_and_download_only_use_prices_for_the_workbook_unit(
     assert download.headers["X-Filled-Count"] == "4"
     workbook = load_workbook(BytesIO(download.content))
     written = [cell.value for cell in workbook.active["D"][1:]]
-    assert written == [90, 90, 29, 29, None, 44]
+    assert written == [101.7, 101.7, 29, 29, None, 44]
     notes = workbook["匹配说明"]
     assert notes["I2"].value == notes["J2"].value == "盒"
     assert notes["I7"].value == "箱"

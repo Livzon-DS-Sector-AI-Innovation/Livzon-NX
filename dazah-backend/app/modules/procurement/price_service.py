@@ -253,7 +253,10 @@ def _year_summary(
         batch_count=len(records),
         min_price=with_history_vat(min(prices, default=None)),
         max_price=with_history_vat(max(prices, default=None)),
-        avg_price=with_history_vat(sum(prices) / len(prices) if prices else None),
+        avg_price=with_history_vat(
+            sum(prices, Decimal("0")) / len(prices) if prices else None,
+            scale=_PRICE_SCALE,
+        ),
         quantity=sum(record.quantity for record in records) if unit else None,
     )
 

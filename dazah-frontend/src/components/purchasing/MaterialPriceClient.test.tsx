@@ -349,9 +349,9 @@ describe('MaterialPriceClient', () => {
       material_name: '隔膜垫圈,不锈钢定制',
       batch_count: 0,
       has_suspicious: false,
-      avg_price: '0',
-      min_price: '0',
-      max_price: '0',
+      avg_price: null,
+      min_price: null,
+      max_price: null,
       live_latest_price: '88.50',
     }
     render(<MaterialPriceClient initialRecords={[liveOnly]} initialTotal={1} />)
@@ -364,13 +364,20 @@ describe('MaterialPriceClient', () => {
   })
 
   it('hides history sections in detail for live-only materials', async () => {
+    const liveOnlyDetail = {
+      ...detail,
+      years: [],
+      batches: [],
+      live_batches: [{ ...detail.live_batches[0], batch_no: 'B9' }],
+    }
     api.fetchMaterialPriceDetail.mockResolvedValue({
       code: 200,
       message: 'success',
-      data: { ...detail, years: [], batches: [] },
+      data: liveOnlyDetail,
     })
     render(<MaterialPriceClient initialRecords={[summary]} initialTotal={1} />)
-    const row = container.querySelector('tr[data-row-key="51069308"]')
+    const row = container.querySelector('tr[data-row-key]')
+    expect(row).not.toBeNull()
     await act(async () => {
       row?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
@@ -378,9 +385,9 @@ describe('MaterialPriceClient', () => {
       await Promise.resolve()
     })
     const text = document.body.textContent ?? ''
+    expect(text).toContain('仓储实时入库')
     expect(text).not.toContain('年度汇总')
     expect(text).not.toContain('价格明细')
-    expect(text).toContain('仓储实时入库')
   })
 
   it('点击分页按新页码重新请求', async () => {

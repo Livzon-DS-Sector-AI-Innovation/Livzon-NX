@@ -810,9 +810,15 @@ class MaterialPriceSummary(BaseModel):
     batch_count: int = Field(0, description="价格记录数")
     supplier_count: int = Field(0, description="供应商数")
     latest_year: int = Field(..., description="最近年度")
-    min_price: Decimal | None = Field(..., description="历史最低单价（含税），单位缺失时为空")
-    max_price: Decimal | None = Field(..., description="历史最高单价（含税），单位缺失时为空")
-    avg_price: Decimal | None = Field(..., description="历史平均单价（含税），单位缺失时为空")
+    min_price: Decimal | None = Field(
+        ..., description="历史最低单价（含税），单位缺失时为空"
+    )
+    max_price: Decimal | None = Field(
+        ..., description="历史最高单价（含税），单位缺失时为空"
+    )
+    avg_price: Decimal | None = Field(
+        ..., description="历史平均单价（含税），单位缺失时为空"
+    )
     has_suspicious: bool = Field(False, description="是否含疑单位异常价格")
     live_batch_count: int = Field(0, description="相同单位的仓储实时入库记录数")
     live_latest_price: Decimal | None = Field(
@@ -857,9 +863,15 @@ class MaterialPriceYear(BaseModel):
     data_year: int = Field(..., description="数据年度")
     unit: str = Field("", description="该组记录的单位")
     batch_count: int = Field(0, description="记录数")
-    min_price: Decimal | None = Field(..., description="年度最低单价（含税），单位缺失时为空")
-    max_price: Decimal | None = Field(..., description="年度最高单价（含税），单位缺失时为空")
-    avg_price: Decimal | None = Field(..., description="年度平均单价（含税），单位缺失时为空")
+    min_price: Decimal | None = Field(
+        ..., description="年度最低单价（含税），单位缺失时为空"
+    )
+    max_price: Decimal | None = Field(
+        ..., description="年度最高单价（含税），单位缺失时为空"
+    )
+    avg_price: Decimal | None = Field(
+        ..., description="年度平均单价（含税），单位缺失时为空"
+    )
     quantity: Decimal | None = Field(..., description="年度采购数量，单位缺失时为空")
 
 

@@ -253,7 +253,7 @@ async def test_search_merges_history_and_live_only_materials():
     assert history.avg_price == Decimal("59.9352")
     live_only = rows[1]
     assert live_only.batch_count == 0
-    assert live_only.avg_price == Decimal("0")
+    assert live_only.avg_price is None
     assert live_only.live_batch_count == 1
     assert live_only.live_latest_price == Decimal("88.00")
     assert live_only.latest_year == 2026
@@ -397,8 +397,8 @@ async def test_material_price_apis_keep_units_separate(
         (row,) = payload["data"]
         summaries[row["unit"]] = row
     assert set(summaries) == {"片", "盒", ""}
-    assert Decimal(summaries["片"]["avg_price"]) == Decimal("20")
-    assert Decimal(summaries["盒"]["avg_price"]) == Decimal("200")
+    assert Decimal(summaries["片"]["avg_price"]) == Decimal("22.6")
+    assert Decimal(summaries["盒"]["avg_price"]) == Decimal("226")
     assert summaries[""]["avg_price"] is None
     assert Decimal(summaries["片"]["live_latest_price"]) == Decimal("36")
     assert Decimal(summaries["盒"]["live_latest_price"]) == Decimal("210")
@@ -411,7 +411,7 @@ async def test_material_price_apis_keep_units_separate(
     assert len(detail["live_batches"]) == 3
     yearly = {(row["data_year"], row["unit"]): row for row in detail["years"]}
     assert set(yearly) == {(2024, "片"), (2025, "片"), (2025, "盒"), (2025, "")}
-    assert Decimal(yearly[2025, "片"]["avg_price"]) == Decimal("25")
+    assert Decimal(yearly[2025, "片"]["avg_price"]) == Decimal("28.25")
     assert Decimal(yearly[2025, "片"]["quantity"]) == Decimal("7")
     assert Decimal(yearly[2025, "盒"]["quantity"]) == Decimal("1")
     assert yearly[2025, ""]["avg_price"] is None
