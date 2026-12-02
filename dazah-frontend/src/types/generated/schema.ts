@@ -369,6 +369,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/administration/page-data/{page_key}/{binding_id}/record/{record_id}/attachments/{field_id}/{file_token}/thumb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 下载记录附件缩略图
+         * @description 表格缩略小图（长边 256 JPEG，非图片回退原图），归属校验同原图端点。
+         */
+        get: operations["download_read_attachment_thumbnail_api_v1_administration_page_data__page_key___binding_id__record__record_id__attachments__field_id___file_token__thumb_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/administration/page-data/{page_key}/{binding_id}/records": {
         parameters: {
             query?: never;
@@ -29980,6 +30000,23 @@ export interface paths {
         };
         /** 下载仓储页面附件 */
         get: operations["download_warehouse_attachment_api_v1_warehouse_page_data__page_key___binding_id__record__record_id__attachments__field_id___file_token__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/warehouse/page-data/{page_key}/{binding_id}/record/{record_id}/attachments/{field_id}/{file_token}/thumb": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 下载仓储页面附件缩略图 */
+        get: operations["download_warehouse_attachment_thumbnail_api_v1_warehouse_page_data__page_key___binding_id__record__record_id__attachments__field_id___file_token__thumb_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -77116,6 +77153,43 @@ export interface operations {
         };
     };
     download_read_attachment_api_v1_administration_page_data__page_key___binding_id__record__record_id__attachments__field_id___file_token__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page_key: string;
+                binding_id: string;
+                record_id: string;
+                field_id: string;
+                file_token: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_read_attachment_thumbnail_api_v1_administration_page_data__page_key___binding_id__record__record_id__attachments__field_id___file_token__thumb_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -153277,6 +153351,43 @@ export interface operations {
         };
     };
     download_warehouse_attachment_api_v1_warehouse_page_data__page_key___binding_id__record__record_id__attachments__field_id___file_token__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page_key: string;
+                binding_id: string;
+                record_id: string;
+                field_id: string;
+                file_token: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_warehouse_attachment_thumbnail_api_v1_warehouse_page_data__page_key___binding_id__record__record_id__attachments__field_id___file_token__thumb_get: {
         parameters: {
             query?: never;
             header?: never;

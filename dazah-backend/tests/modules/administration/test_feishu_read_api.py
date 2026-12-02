@@ -400,3 +400,45 @@ async def test_person_avatars_rejects_cross_page_context(
         headers={"X-Dazah-Page-Key": "admin:seals"},
     )
     assert resp.status_code == 403
+
+
+async def test_attachment_thumb_endpoint_returns_immutable_thumbnail(
+    client: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """缩略图端点：页面上下文一致时返回小图与不可变缓存头。"""
+    from app.modules.administration import feishu_read_api as api_module
+
+    class _FakeService:
+        async def download_attachment_thumbnail(self, **kwargs):
+            assert kwargs["page_key"] == "admin:tobacco-gift:records"
+            assert kwargs["record_id"] == "rec-1"
+            return b"\xff\xd8\xffthumbnail", "image/jpeg"
+
+    async def _fake_build(_db):
+        return _FakeService()
+
+    monkeypatch.setattr(api_module, "build_read_mirror_service", _fake_build)
+    binding_id = "b0000000-0000-0000-0000-000000000000"
+    resp = await client.get(
+        f"{API}/page-data/admin:tobacco-gift:records/{binding_id}"
+        "/record/rec-1/attachments/fld1/tok1/thumb",
+        headers={"X-Dazah-Page-Key": "admin:tobacco-gift:records"},
+    )
+    assert resp.status_code == 200
+    assert resp.content.startswith(b"\xff\xd8\xff")
+    assert "immutable" in resp.headers["cache-control"]
+
+
+async def test_attachment_thumb_endpoint_rejects_cross_page_context(
+    viewer_client: Any,
+    clean_feishu_config: None,
+) -> None:
+    """仅授权物品清单的用户拿印章页上下文请求缩略图 → 403。"""
+    binding_id = "b0000000-0000-0000-0000-000000000000"
+    resp = await viewer_client.get(
+        f"{API}/page-data/admin:seals/{binding_id}"
+        "/record/rec-1/attachments/fld1/tok1/thumb",
+        headers={"X-Dazah-Page-Key": "admin:seals"},
+    )
+    assert resp.status_code == 403

@@ -438,8 +438,48 @@ async def download_read_attachment(
         content=content,
         media_type=content_type,
         headers={
-            "Cache-Control": "no-store",
+            # 飞书 file_token 不变即字节不变：允许浏览器长缓存，
+            # 翻页/刷新不再逐张回源（镜像附件页面慢的根因之一）
+            "Cache-Control": "private, max-age=86400, immutable",
             "Content-Disposition": "attachment",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.get(
+    "/page-data/{page_key}/{binding_id}/record/{record_id}"
+    "/attachments/{field_id}/{file_token}/thumb",
+    summary="下载记录附件缩略图",
+)
+async def download_read_attachment_thumbnail(
+    page_key: str,
+    binding_id: uuid.UUID,
+    record_id: str,
+    field_id: str,
+    file_token: str,
+    db: AsyncSession = Depends(get_db),
+    _current_user: CurrentUser | None = Depends(get_current_user),
+) -> Response:
+    """表格缩略小图（长边 256 JPEG，非图片回退原图），归属校验同原图端点。"""
+    _validate_page_key(page_key)
+    _require_page_context(page_key)
+    service = await build_read_mirror_service(db)
+    try:
+        content, content_type = await service.download_attachment_thumbnail(
+            page_key=page_key,
+            binding_id=binding_id,
+            record_id=record_id,
+            field_id=field_id,
+            file_token=file_token,
+        )
+    except (RuntimeError, httpx.HTTPError) as exc:
+        raise _translate_upstream_error(exc) from exc
+    return Response(
+        content=content,
+        media_type=content_type,
+        headers={
+            "Cache-Control": "private, max-age=86400, immutable",
             "X-Content-Type-Options": "nosniff",
         },
     )

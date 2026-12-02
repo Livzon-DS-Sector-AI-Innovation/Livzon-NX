@@ -8,6 +8,7 @@ const mappedApi = vi.hoisted(() => ({
   fetchMappedPageData: vi.fn(),
   fetchMappedPageDataset: vi.fn(),
   mappedAttachmentUrl: vi.fn(() => '/attachment'),
+  mappedAttachmentThumbUrl: vi.fn(() => '/attachment/thumb'),
   fetchPersonAvatars: vi.fn(async () => ({})),
 }))
 
@@ -81,7 +82,8 @@ it('opens full record details from a row click with attachment preview', async (
   // 字段详情含人员姓名与附件预览/下载
   expect(drawer?.textContent).toContain('常晶晶')
   const previewImage = document.body.querySelector('.ant-drawer-content-wrapper img')
-  expect(previewImage?.getAttribute('src')).toBe('/attachment')
+  // 表格/抽屉加载缩略小图,点击预览才拉原图
+  expect(previewImage?.getAttribute('src')).toBe('/attachment/thumb')
   const downloadLink = [...document.body.querySelectorAll('.ant-drawer-content-wrapper a')]
     .find((link) => link.textContent?.includes('photo_1782284929497.JPEG'))
   expect(downloadLink?.getAttribute('href')).toBe('/attachment')
@@ -193,9 +195,9 @@ it('puts the date column first, wraps long text, thumbnails in attachment cells'
     .find((cell) => cell.textContent === '用印内容（标题）')
   expect(titleHeader?.className).not.toContain('ant-table-cell-ellipsis')
   expect(container.textContent).toContain('关于宁夏隆鼎电力服务协议及后续维护保养事宜的用印申请')
-  // 单元格内直接渲染附件缩略图
+  // 单元格内直接渲染附件缩略图（表格用缩略小图）
   const thumb = container.querySelector('.ant-table-row .ant-image img')
-  expect(thumb?.getAttribute('src')).toBe('/attachment')
+  expect(thumb?.getAttribute('src')).toBe('/attachment/thumb')
   // 主查询未带排序字段时，自动按日期字段补一次倒序查询
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
   const sortCalls = mappedApi.fetchMappedPageDataset.mock.calls

@@ -391,3 +391,43 @@ def get_attachment_cache() -> AttachmentCache:
             ttl_seconds=settings.QUALITY_ATTACHMENT_CACHE_TTL_SECONDS,
         )
     return _attachment_cache
+
+
+#: 缩略图缓存变体名（key_suffix），表格缩略图与原图分开缓存
+THUMB_SUFFIX = "thumb"
+#: 表格缩略图长边上限（px）——页面 96px 显示尺寸的 2 倍余量
+THUMB_MAX_EDGE = 256
+
+
+def guess_mime(content: bytes) -> str:
+    """按文件头推断附件 MIME（缓存命中时响应头仍需正确）。"""
+    if content.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if content.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if content.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if len(content) >= 12 and content[:4] == b"RIFF" and content[8:12] == b"WEBP":
+        return "image/webp"
+    if content.startswith(b"%PDF"):
+        return "application/pdf"
+    return "application/octet-stream"
+
+
+def shrink_image(content: bytes, max_edge: int = THUMB_MAX_EDGE) -> bytes | None:
+    """把图片压成长边 max_edge 的 JPEG；非图片或压图失败返回 None。
+
+    同步 CPU 操作，调用方用 to_thread 包裹避免阻塞事件循环。
+    """
+    try:
+        from io import BytesIO
+
+        from PIL import Image
+
+        with Image.open(BytesIO(content)) as image:
+            image.thumbnail((max_edge, max_edge))
+            buffer = BytesIO()
+            image.convert("RGB").save(buffer, format="JPEG", quality=75)
+            return buffer.getvalue()
+    except Exception:
+        return None

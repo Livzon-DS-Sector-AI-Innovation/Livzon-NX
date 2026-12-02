@@ -113842,6 +113842,100 @@
         ]
       }
     },
+    "/api/v1/administration/page-data/{page_key}/{binding_id}/record/{record_id}/attachments/{field_id}/{file_token}/thumb": {
+      "get": {
+        "description": "表格缩略小图（长边 256 JPEG，非图片回退原图），归属校验同原图端点。",
+        "operationId": "download_read_attachment_thumbnail_api_v1_administration_page_data__page_key___binding_id__record__record_id__attachments__field_id___file_token__thumb_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_key",
+            "required": true,
+            "schema": {
+              "title": "Page Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "binding_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Binding Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "field_id",
+            "required": true,
+            "schema": {
+              "title": "Field Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_token",
+            "required": true,
+            "schema": {
+              "title": "File Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "下载记录附件缩略图",
+        "tags": [
+          "行政管理"
+        ]
+      }
+    },
     "/api/v1/administration/page-data/{page_key}/{binding_id}/records": {
       "get": {
         "operationId": "get_read_page_records_api_v1_administration_page_data__page_key___binding_id__records_get",
@@ -265568,6 +265662,101 @@
           }
         },
         "summary": "下载仓储页面附件",
+        "tags": [
+          "仓储管理"
+        ]
+      }
+    },
+    "/api/v1/warehouse/page-data/{page_key}/{binding_id}/record/{record_id}/attachments/{field_id}/{file_token}/thumb": {
+      "get": {
+        "operationId": "download_warehouse_attachment_thumbnail_api_v1_warehouse_page_data__page_key___binding_id__record__record_id__attachments__field_id___file_token__thumb_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "page_key",
+            "required": true,
+            "schema": {
+              "title": "Page Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "binding_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Binding Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "field_id",
+            "required": true,
+            "schema": {
+              "title": "Field Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_token",
+            "required": true,
+            "schema": {
+              "title": "File Token",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Download Warehouse Attachment Thumbnail Api V1 Warehouse Page Data  Page Key   Binding Id  Record  Record Id  Attachments  Field Id   File Token  Thumb Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "下载仓储页面附件缩略图",
         "tags": [
           "仓储管理"
         ]
