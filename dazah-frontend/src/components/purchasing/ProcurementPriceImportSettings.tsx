@@ -225,10 +225,6 @@ export function ProcurementPriceImportSettings() {
 
   const handleImport = async () => {
     if (!file || !preview) return
-    if (missingYear) {
-      message.error('请先为未识别年度的工作表选择年度')
-      return
-    }
     setImporting(true)
     try {
       const formData = new FormData()

@@ -234,17 +234,66 @@ describe('ProcurementPriceImportSettings', () => {
 
   it('reports preview failure through message', async () => {
     actions.previewPriceHistoryImport.mockResolvedValue({
-      ok: true,
-      data: {
-        code: 422,
-        message: '未能从表格中识别出价格数据，请检查表头',
-        data: null,
-        meta: null,
-      },
+      ok: false,
+      message: '未能从表格中识别出价格数据，请检查表头',
+      reference: undefined,
     })
     render()
     triggerUpload(buildFile('坏表.xlsx'))
     await flush()
     expect(container.textContent).not.toContain('确认导入')
+  })
+
+  it('reports preview rejection through message', async () => {
+    actions.previewPriceHistoryImport.mockRejectedValue(new Error('network'))
+    render()
+    triggerUpload(buildFile('断网.xlsx'))
+    await flush()
+    expect(container.textContent).not.toContain('确认导入')
+  })
+
+  it('rejects non-spreadsheet uploads before previewing', async () => {
+    render()
+    triggerUpload(buildFile('说明.csv'))
+    await flush()
+    expect(actions.previewPriceHistoryImport).not.toHaveBeenCalled()
+
+    const oversize = new File([new Uint8Array(26 * 1024 * 1024)], '大表.xlsx')
+    triggerUpload(oversize)
+    await flush()
+    expect(actions.previewPriceHistoryImport).not.toHaveBeenCalled()
+  })
+
+  it('reports import failure through message', async () => {
+    actions.previewPriceHistoryImport.mockResolvedValue({
+      ok: true,
+      data: previewResponse,
+    })
+    actions.importPriceHistory.mockResolvedValue({
+      ok: false,
+      message: '历史价格导入失败：AI 服务尚未配置',
+    })
+    render()
+    triggerUpload(buildFile())
+    await flush()
+    clickButton('确认导入')
+    await flush()
+    expect(actions.importPriceHistory).toHaveBeenCalledTimes(1)
+    expect(container.textContent).not.toContain('已导入')
+  })
+
+  it('reports import rejection through message', async () => {
+    actions.previewPriceHistoryImport.mockResolvedValue({
+      ok: true,
+      data: previewResponse,
+    })
+    actions.importPriceHistory.mockRejectedValue(new Error('network'))
+    render()
+    triggerUpload(buildFile())
+    await flush()
+    clickButton('确认导入')
+    await flush()
+    expect(actions.importPriceHistory).toHaveBeenCalledTimes(1)
+    expect(container.textContent).not.toContain('已导入')
   })
 })
