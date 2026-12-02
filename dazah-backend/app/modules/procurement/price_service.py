@@ -8,7 +8,6 @@
 """
 
 from collections import defaultdict
-from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from uuid import NAMESPACE_URL, uuid5
 
@@ -116,16 +115,6 @@ def _live_keyword_matches(keyword: str, record: LivePriceRecord) -> bool:
     return folded in record.material_code.casefold() or folded in name
 
 
-def _latest_live_record(
-    code: str, latest: dict[str, dict[str, LivePriceRecord]]
-) -> LivePriceRecord | None:
-    """跨单位取该编码最新的台账记录（台账-only 物料用于展示）。"""
-    candidates = list(latest.get(code, {}).values())
-    if not candidates:
-        return None
-    return max(candidates, key=lambda item: item.data_date or date.min)
-
-
 def _live_only_summary(
     record: LivePriceRecord, batch_count: int
 ) -> MaterialPriceSummary:
@@ -206,7 +195,8 @@ async def _search_keyword_with_live(
     page: int,
     page_size: int,
 ) -> tuple[list[MaterialPriceSummary], int]:
-    matched_codes = set(await repository.search_matched_codes(keyword=keyword))
+    # 历史层聚合键是（物料编码, 计价单位），合并与分页都按该组合键进行
+    matched_pairs = set(await repository.search_matched_pairs(keyword=keyword))
     # 台账侧行级收窄依赖镜像原文，全半角标点对不上时会在 SQL 层漏行，
     # 因此全量读取后在内存按编号/名称复核
     live_hits = [
@@ -214,32 +204,43 @@ async def _search_keyword_with_live(
         for record in await list_live_prices(db)
         if _live_keyword_matches(keyword, record)
     ]
-    live_hit_codes = {record.material_code for record in live_hits}
-    all_codes = sorted(matched_codes | live_hit_codes)
-    total = len(all_codes)
+    latest_all, _counts_all = latest_live_prices_by_unit(live_hits)
+    live_pairs = {
+        (code, unit)
+        for code, units in latest_all.items()
+        for unit in units
+    }
+    all_pairs = sorted(matched_pairs | live_pairs)
+    total = len(all_pairs)
     start = (page - 1) * page_size
-    page_codes = set(all_codes[start : start + page_size])
-    if not page_codes:
+    page_pairs = set(all_pairs[start : start + page_size])
+    if not page_pairs:
         return [], total
 
+    page_codes = {code for code, _unit in page_pairs}
     rows, _ = await repository.search(keyword=keyword, material_codes=page_codes)
-    summaries = [MaterialPriceSummary.model_validate(row) for row in rows]
-    _apply_history_vat(summaries)
+    summaries_by_pair: dict[tuple[str, str], MaterialPriceSummary] = {}
+    for row in rows:
+        summary = MaterialPriceSummary.model_validate(row)
+        _apply_history_vat([summary])
+        summaries_by_pair[(summary.material_code, summary.unit)] = summary
     latest, counts = latest_live_prices_by_unit(
         await list_live_prices(db, material_codes=page_codes)
     )
-    for summary in summaries:
+    for summary in summaries_by_pair.values():
         _attach_live(summary, latest, counts)
-    for code in sorted(page_codes - matched_codes):
-        record = _latest_live_record(code, latest)
+    for pair in sorted(page_pairs - matched_pairs):
+        code, unit = pair
+        record = latest.get(code, {}).get(unit)
         if record is not None:
-            count = sum(
-                value
-                for (hit_code, _unit), value in counts.items()
-                if hit_code == code
+            summaries_by_pair[pair] = _live_only_summary(
+                record, counts.get(pair, 0)
             )
-            summaries.append(_live_only_summary(record, count))
-    summaries.sort(key=lambda summary: summary.material_code)
+    summaries = [
+        summaries_by_pair[pair]
+        for pair in sorted(page_pairs)
+        if pair in summaries_by_pair
+    ]
     return summaries, total
 
 

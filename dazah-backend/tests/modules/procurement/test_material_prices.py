@@ -111,11 +111,11 @@ class FakePriceRepository:
         }
         return ([summary], 1) if rows else ([], 0)
 
-    async def search_matched_codes(self, **kwargs):
+    async def search_matched_pairs(self, **kwargs):
         keyword = kwargs.get("keyword")
         return sorted(
             {
-                row.material_code
+                (row.material_code, row.unit)
                 for row in self.records
                 if self._matches(row, keyword=keyword, material_codes=None)
             }
