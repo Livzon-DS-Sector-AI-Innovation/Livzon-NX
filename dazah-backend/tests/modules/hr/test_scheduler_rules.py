@@ -212,12 +212,15 @@ async def test_offboarding_find_due_applies_trigger_and_daily_dedup(
     )
     record: Any = SimpleNamespace(id=uuid4())
     session: Any = SimpleNamespace(
-        execute=AsyncMock(side_effect=[_Result([config]), _Result([record])])
+        execute=AsyncMock(side_effect=[_Result([config]), None, _Result([record])])
     )
     monkeypatch.setattr(redis, "cache_get", AsyncMock(return_value=None))
     due = await scheduler.OffboardingReminderGenerator().find_due(session)
     assert due[0]["records"] == [record]
     assert due[0]["recipient_open_ids"] == ["ou1", "ou2"]
+    assert "pg_advisory_xact_lock" in str(session.execute.await_args_list[1].args[0])
+    scan = str(session.execute.await_args.args[0])
+    assert "feishu_delete_pending IS false" in scan
 
     monkeypatch.setattr(redis, "cache_get", AsyncMock(return_value="done"))
     session.execute = AsyncMock(return_value=_Result([config]))

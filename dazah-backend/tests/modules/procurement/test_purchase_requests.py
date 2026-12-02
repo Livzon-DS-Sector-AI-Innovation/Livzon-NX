@@ -1,4 +1,6 @@
 import uuid
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from io import BytesIO
@@ -16,12 +18,19 @@ from app.modules.procurement.schemas import (
     PurchaseRequestCategory,
     PurchaseRequestCreate,
     PurchaseRequestItemInput,
+    PurchaseRequestResponse,
     PurchaseRequestStatus,
     PurchaseRequestUpdate,
 )
+from app.platform.identity.data_scope import current_page_actor
+from app.platform.identity.models import User
 
 
 class FakeDb:
+    @asynccontextmanager
+    async def begin_nested(self: Any) -> AsyncIterator[None]:
+        yield
+
     async def flush(self: Any) -> None:
         return None
 
@@ -57,11 +66,11 @@ class FakePurchaseRequestRepository:
     async def get(self: Any, request_id: Any) -> Any:
         return self.requests.get(request_id)
 
-    async def find_by_import_duplicate_key(self: Any, duplicate_key: Any) -> Any:
-        for request in self.requests.values():
-            if request.import_duplicate_key == duplicate_key and not request.is_deleted:
-                return request
-        return None
+    async def lock_and_check_import_duplicate(self: Any, duplicate_key: str) -> bool:
+        return any(
+            request.import_duplicate_key == duplicate_key and not request.is_deleted
+            for request in self.requests.values()
+        )
 
     async def get_for_update(self: Any, request_id: Any) -> Any:
         return self.requests.get(request_id)
@@ -71,6 +80,15 @@ class FakePurchaseRequestRepository:
 
     async def list_approvals(self: Any, request_id: Any) -> Any:
         return list(self.approvals.get(request_id, []))
+
+    async def list_page_children(self: Any, requests: Any) -> Any:
+        return (
+            {str(request.id): self.items.get(request.id, []) for request in requests},
+            {
+                str(request.id): self.approvals.get(request.id, [])
+                for request in requests
+            },
+        )
 
     async def list_requests(
         self: Any,
@@ -146,10 +164,12 @@ class FakePurchaseRequestRepository:
 
         rows.sort(
             key=lambda row: (
+                row[0].request_department,
                 row[0].request_date,
                 row[0].category,
-                row[0].request_department,
+                row[0].id,
                 row[1].sequence,
+                row[1].id,
             )
         )
         total = len(rows)
@@ -243,22 +263,38 @@ def _create_approval_payload(
     return payload
 
 
+@contextmanager
+def _as_approver(name: str) -> Iterator[None]:
+    actor = User(
+        id=uuid.uuid5(uuid.NAMESPACE_URL, f"purchase-approval-test:{name}"),
+        name=name,
+        role="admin",
+    )
+    token = current_page_actor.set(actor)
+    try:
+        yield
+    finally:
+        current_page_actor.reset(token)
+
+
 async def _approve_role(
     request_id: uuid.UUID,
     approval_role: PurchaseApprovalRole,
     *,
     approver_name: str | None = None,
-) -> None:
-    await procurement_service.approve_purchase_request(
-        cast(Any, FakeDb)(),
-        request_id,
-        PurchaseApprovalRequest(
-            approval_role=approval_role,
-            approver_name=approver_name or approval_role.value,
-            opinion="同意",
-            result=PurchaseApprovalResult.approved,
-        ),
-    )
+) -> PurchaseRequestResponse:
+    request = FakePurchaseRequestRepository.requests[request_id]
+    with _as_approver(approver_name or approval_role.value):
+        return await procurement_service.approve_purchase_request(
+            cast(Any, FakeDb)(),
+            request_id,
+            PurchaseApprovalRequest(
+                approval_role=approval_role,
+                opinion="同意",
+                result=PurchaseApprovalResult.approved,
+                expected_status_updated_at=request.status_updated_at,
+            ),
+        )
 
 
 async def _approve_request(request_id: uuid.UUID) -> None:
@@ -319,6 +355,7 @@ async def test_purchase_request_amount_and_hardware_approval_flow() -> None:
             approver_name="总经理",
             opinion="同意",
             result=PurchaseApprovalResult.approved,
+            expected_status_updated_at=request.status_updated_at,
         ),
     )
     assert approved.status == PurchaseRequestStatus.approved
@@ -446,6 +483,7 @@ async def test_purchase_request_rejects_approval_role_outside_category_workflow(
                 approver_name="安全员",
                 opinion="同意",
                 result=PurchaseApprovalResult.approved,
+                expected_status_updated_at=None,
             ),
         )
 
@@ -465,15 +503,10 @@ async def test_electrical_co_signing_requires_two_current_round_approvals() -> N
     await procurement_service.submit_purchase_request(cast(Any, FakeDb)(), created.id)
     await _approve_role(created.id, PurchaseApprovalRole.hardware_warehouse)
 
-    first_approval = await procurement_service.approve_purchase_request(
-        cast(Any, FakeDb)(),
+    first_approval = await _approve_role(
         created.id,
-        PurchaseApprovalRequest(
-            approval_role=PurchaseApprovalRole.equipment_power,
-            approver_name="何学斌",
-            opinion="同意",
-            result=PurchaseApprovalResult.approved,
-        ),
+        PurchaseApprovalRole.equipment_power,
+        approver_name="何学斌",
     )
     assert first_approval.status == PurchaseRequestStatus.pending_equipment_power
     pending, pending_total = await procurement_service.list_purchase_requests(
@@ -485,15 +518,10 @@ async def test_electrical_co_signing_requires_two_current_round_approvals() -> N
     assert pending_total == 1
     assert pending[0].id == created.id
 
-    second_approval = await procurement_service.approve_purchase_request(
-        cast(Any, FakeDb)(),
+    second_approval = await _approve_role(
         created.id,
-        PurchaseApprovalRequest(
-            approval_role=PurchaseApprovalRole.equipment_power,
-            approver_name="安伟",
-            opinion="同意",
-            result=PurchaseApprovalResult.approved,
-        ),
+        PurchaseApprovalRole.equipment_power,
+        approver_name="安伟",
     )
     assert second_approval.status == PurchaseRequestStatus.pending_department_head
     assert [approval.approver_name for approval in second_approval.approvals] == [
@@ -513,22 +541,23 @@ async def test_electrical_co_signing_rejection_and_resubmission_isolates_history
     )
     await procurement_service.submit_purchase_request(cast(Any, FakeDb)(), created.id)
     await _approve_role(created.id, PurchaseApprovalRole.hardware_warehouse)
-    await _approve_role(
+    signed = await _approve_role(
         created.id,
         PurchaseApprovalRole.equipment_power,
         approver_name="何学斌",
     )
 
-    rejected = await procurement_service.reject_purchase_request(
-        cast(Any, FakeDb)(),
-        created.id,
-        PurchaseApprovalRequest(
-            approval_role=PurchaseApprovalRole.equipment_power,
-            approver_name="安伟",
-            opinion="参数需要补充",
-            result=PurchaseApprovalResult.rejected,
-        ),
-    )
+    with _as_approver("安伟"):
+        rejected = await procurement_service.reject_purchase_request(
+            cast(Any, FakeDb)(),
+            created.id,
+            PurchaseApprovalRequest(
+                approval_role=PurchaseApprovalRole.equipment_power,
+                opinion="参数需要补充",
+                result=PurchaseApprovalResult.rejected,
+                expected_status_updated_at=signed.status_updated_at,
+            ),
+        )
     assert rejected.status == PurchaseRequestStatus.rejected
     assert rejected.rejected_step == PurchaseApprovalRole.equipment_power
 
@@ -539,29 +568,19 @@ async def test_electrical_co_signing_rejection_and_resubmission_isolates_history
     assert resubmitted.status == PurchaseRequestStatus.pending_hardware_warehouse
     await _approve_role(created.id, PurchaseApprovalRole.hardware_warehouse)
 
-    first_new_round_approval = await procurement_service.approve_purchase_request(
-        cast(Any, FakeDb)(),
+    first_new_round_approval = await _approve_role(
         created.id,
-        PurchaseApprovalRequest(
-            approval_role=PurchaseApprovalRole.equipment_power,
-            approver_name="安伟",
-            opinion="同意",
-            result=PurchaseApprovalResult.approved,
-        ),
+        PurchaseApprovalRole.equipment_power,
+        approver_name="何学斌",
     )
     assert (
         first_new_round_approval.status == PurchaseRequestStatus.pending_equipment_power
     )
 
-    second_new_round_approval = await procurement_service.approve_purchase_request(
-        cast(Any, FakeDb)(),
+    second_new_round_approval = await _approve_role(
         created.id,
-        PurchaseApprovalRequest(
-            approval_role=PurchaseApprovalRole.equipment_power,
-            approver_name="何学斌",
-            opinion="同意",
-            result=PurchaseApprovalResult.approved,
-        ),
+        PurchaseApprovalRole.equipment_power,
+        approver_name="安伟",
     )
     assert (
         second_new_round_approval.status
@@ -571,13 +590,45 @@ async def test_electrical_co_signing_rejection_and_resubmission_isolates_history
 
 
 @pytest.mark.anyio
+async def test_electrical_co_signing_requires_an_account_for_both_outcomes() -> None:
+    db = cast(Any, FakeDb)()
+    created = await procurement_service.create_purchase_request(
+        db, _create_approval_payload(PurchaseRequestCategory.electrical)
+    )
+    await procurement_service.submit_purchase_request(db, created.id)
+    pending = await _approve_role(created.id, PurchaseApprovalRole.hardware_warehouse)
+
+    for review, result in (
+        (procurement_service.approve_purchase_request, PurchaseApprovalResult.approved),
+        (procurement_service.reject_purchase_request, PurchaseApprovalResult.rejected),
+    ):
+        with pytest.raises(procurement_service.ProcurementOperationError) as error:
+            await review(
+                db,
+                created.id,
+                PurchaseApprovalRequest(
+                    approval_role=PurchaseApprovalRole.equipment_power,
+                    approver_name="只有姓名",
+                    opinion="测试意见",
+                    result=result,
+                    expected_status_updated_at=pending.status_updated_at,
+                ),
+            )
+        assert error.value.status == 403
+
+    assert len(FakePurchaseRequestRepository.approvals[created.id]) == 1
+    request = FakePurchaseRequestRepository.requests[created.id]
+    assert request.status == PurchaseRequestStatus.pending_equipment_power
+
+
+@pytest.mark.anyio
 async def test_purchase_request_reject_persists_approval_record() -> None:
     created = await procurement_service.create_purchase_request(
         cast(Any, FakeDb)(),
         _create_payload(),
     )
     await procurement_service.submit_purchase_request(cast(Any, FakeDb)(), created.id)
-    await _approve_role(created.id, PurchaseApprovalRole.hardware_warehouse)
+    pending = await _approve_role(created.id, PurchaseApprovalRole.hardware_warehouse)
 
     rejected = await procurement_service.reject_purchase_request(
         cast(Any, FakeDb)(),
@@ -587,6 +638,7 @@ async def test_purchase_request_reject_persists_approval_record() -> None:
             approver_name="部门负责人",
             opinion="用途不清",
             result=PurchaseApprovalResult.rejected,
+            expected_status_updated_at=pending.status_updated_at,
         ),
     )
 
@@ -604,15 +656,8 @@ async def test_purchase_request_role_approval_views() -> None:
     )
     await procurement_service.submit_purchase_request(cast(Any, FakeDb)(), created.id)
     await _approve_role(created.id, PurchaseApprovalRole.hardware_warehouse)
-    await procurement_service.approve_purchase_request(
-        cast(Any, FakeDb)(),
-        created.id,
-        PurchaseApprovalRequest(
-            approval_role=PurchaseApprovalRole.department_head,
-            approver_name="部门负责人",
-            opinion="同意",
-            result=PurchaseApprovalResult.approved,
-        ),
+    await _approve_role(
+        created.id, PurchaseApprovalRole.department_head, approver_name="部门负责人"
     )
 
     (
@@ -651,7 +696,7 @@ async def test_purchase_request_role_rejected_view() -> None:
         _create_payload(),
     )
     await procurement_service.submit_purchase_request(cast(Any, FakeDb)(), created.id)
-    await _approve_role(created.id, PurchaseApprovalRole.hardware_warehouse)
+    pending = await _approve_role(created.id, PurchaseApprovalRole.hardware_warehouse)
     await procurement_service.reject_purchase_request(
         cast(Any, FakeDb)(),
         created.id,
@@ -660,6 +705,7 @@ async def test_purchase_request_role_rejected_view() -> None:
             approver_name="部门负责人",
             opinion="用途不清",
             result=PurchaseApprovalResult.rejected,
+            expected_status_updated_at=pending.status_updated_at,
         ),
     )
 
@@ -821,10 +867,15 @@ async def test_purchase_order_xlsx_export_uses_reference_layout() -> None:
         "申购人：郭娇",
     ]
     assert worksheet["A7"].value == "合计"
-    assert worksheet["K7"].value == "=SUM(K6:K6)"
+    assert worksheet["J6"].number_format == "0.00##"
+    assert worksheet["K7"].value == (
+        "=SUMPRODUCT(ROUND(IF(ISNUMBER(K6:K6),K6:K6,0)*100,0))/100"
+    )
     assert worksheet["A8"].value == "申购部门：103车间"
     assert worksheet["A12"].value == "总计"
-    assert worksheet["K12"].value == "=SUM(K7,K11)"
+    assert worksheet["K12"].value == (
+        '=SUMPRODUCT(--(A4:A11="合计"),ROUND(IF(ISNUMBER(K4:K11),K4:K11,0)*100,0))/100'
+    )
     assert worksheet["A13"].value.startswith(" 总经理：")
     assert "A13:L13" in merged_ranges
     assert worksheet.column_dimensions["A"].width == 12
@@ -1069,47 +1120,3 @@ async def test_submit_purchase_request_rejects_total_amount_mismatch() -> None:
 
     request = FakePurchaseRequestRepository.requests[created.id]
     assert request.status == PurchaseRequestStatus.draft
-
-
-
-def test_count_current_round_approvals_ignores_same_timestamp_ambiguity() -> None:
-    """同刻时间戳下，会签计数基于审批记录顺序而非时间比较。"""
-    from datetime import UTC, datetime
-
-    from app.modules.procurement.models import PurchaseRequestApproval
-    from app.modules.procurement.service import _count_current_round_approvals
-
-    same_time = datetime.now(UTC)
-
-    def make(role: str, result: str) -> PurchaseRequestApproval:
-        return PurchaseRequestApproval(
-            purchase_request_id="req-1",
-            approval_role=role,
-            result=result,
-            opinion="",
-            approver_name="tester",
-            approval_time=same_time,
-        )
-
-    approvals = [
-        make(PurchaseApprovalRole.hardware_warehouse.value, PurchaseApprovalResult.approved.value),  # noqa: E501
-        make(PurchaseApprovalRole.equipment_power.value, PurchaseApprovalResult.approved.value),  # noqa: E501
-        make(PurchaseApprovalRole.equipment_power.value, PurchaseApprovalResult.rejected.value),  # noqa: E501
-        make(PurchaseApprovalRole.hardware_warehouse.value, PurchaseApprovalResult.approved.value),  # noqa: E501
-    ]
-    # 最近驳回后的 hardware_warehouse 审批只有 1 条（同刻也不受时间比较影响）
-    assert (
-        _count_current_round_approvals(
-            approvals,
-            approval_role=PurchaseApprovalRole.hardware_warehouse,
-        )
-        == 1
-    )
-    # 最近驳回后的 equipment_power 审批为 0（驳回后无人通过）
-    assert (
-        _count_current_round_approvals(
-            approvals,
-            approval_role=PurchaseApprovalRole.equipment_power,
-        )
-        == 0
-    )

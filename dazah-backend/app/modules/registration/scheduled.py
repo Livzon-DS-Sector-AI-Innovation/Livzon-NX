@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.registration.service.certificate import (
+    CertificateReminderBatch,
     find_due_certificate_reminder_batches,
     send_certificate_reminder_batch,
 )
@@ -21,8 +22,10 @@ class CertificateReminderGenerator(TaskGenerator):
         timezone="Asia/Shanghai",
     )
 
-    async def find_due(self, session: Any) -> Any:
+    async def find_due(self, session: AsyncSession) -> list[CertificateReminderBatch]:
         return await find_due_certificate_reminder_batches(session)
 
-    async def execute_one(self, session: Any, item: Any) -> None:
+    async def execute_one(
+        self, session: AsyncSession, item: CertificateReminderBatch
+    ) -> None:
         await send_certificate_reminder_batch(session, item)

@@ -2,15 +2,21 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Sequence
+from dataclasses import dataclass
+from itertools import batched
 from typing import Any
+from uuid import UUID
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.regulatory_tracker import repository as repo
 from app.modules.regulatory_tracker.crawler.types import CrawledRegulationRecord
-from app.modules.regulatory_tracker.models.regulatory_document import RegulatoryDocument
+from app.modules.regulatory_tracker.schemas.tracker_page import (
+    TrackerSummaryBackfillCursor,
+    TrackerSummaryBackfillResult,
+)
 from app.modules.regulatory_tracker.services.content_summary_service import (
     fetch_detail_payload,
     generate_short_summary,
@@ -19,97 +25,165 @@ from app.modules.regulatory_tracker.services.tracker_sync_service import (
     TrackerSyncService,
 )
 
+_CHUNK_SIZE = 20
+SUMMARY_BACKFILL_TIMEOUT_SECONDS = 30 * 60
+# Leave time for the last prepared chunk to acquire locks and commit.
+_PREPARATION_SECONDS = SUMMARY_BACKFILL_TIMEOUT_SECONDS - 60
+_DEFAULT_SITES = ("fda", "ema", "edqm", "eurlex", "ich", "who")
+
+
+@dataclass(frozen=True, slots=True)
+class _Snapshot:
+    cursor: TrackerSummaryBackfillCursor
+    source_document_id: str
+    version: repo.DocumentContentVersion
+    content: dict[str, Any]
+
+
+async def _read_snapshots(
+    db: AsyncSession,
+    source_site_codes: Sequence[str],
+    cursor: TrackerSummaryBackfillCursor | None,
+    limit: int,
+) -> list[_Snapshot]:
+    after = None
+    if cursor is not None:
+        after = (cursor.publish_date, cursor.created_at, cursor.document_id)
+    documents = await repo.list_documents_for_summary_backfill(
+        db, site_codes=source_site_codes, after=after, limit=limit,
+    )
+    snapshots = [
+        _Snapshot(
+            cursor=TrackerSummaryBackfillCursor(
+                publish_date=row.publish_date,
+                created_at=row.created_at,
+                document_id=row.id,
+            ),
+            source_document_id=row.document_id,
+            version=repo.document_content_version(row),
+            content=repo.document_content_fields(row),
+        )
+        for row in documents
+    ]
+    await db.commit()
+    return snapshots
+
+
+async def _prepare_update(snapshot: _Snapshot) -> dict[str, Any]:
+    content = snapshot.content
+    raw_data = dict(content["raw_data"] or {})
+    if not raw_data.get("detail_content") and content["source_url"]:
+        detail_payload = await fetch_detail_payload(
+            content["source_url"],
+            fallback_title=content["title"],
+        )
+        if detail_payload:
+            raw_data.update(
+                (key, value)
+                for key, value in detail_payload.items()
+                if not raw_data.get(key)
+            )
+
+    derived_summary = await generate_short_summary(
+        title=content["title"],
+        raw_data=raw_data,
+        existing_summary=content["summary_text"],
+    )
+    if not derived_summary:
+        derived_summary = TrackerSyncService._derive_summary_text(
+            CrawledRegulationRecord(
+                source_site=content["source_site_code"] or "",
+                document_id=snapshot.source_document_id,
+                title=content["title"],
+                original_url=content["source_url"] or content["original_url"] or "",
+                publish_date=content["publish_date"],
+                effective_date=content["effective_date"],
+                version=content["version_text"] or "",
+                summary=content["summary_text"],
+                raw_data=raw_data,
+            ),
+            raw_data,
+            content["source_site_name"] or content["source_site_code"] or "",
+        )
+
+    update_data: dict[str, Any] = {}
+    if derived_summary and derived_summary != content["summary_text"]:
+        update_data["summary_text"] = derived_summary
+    if raw_data != (content["raw_data"] or {}):
+        update_data["raw_data"] = raw_data
+    return update_data
+
+
+async def _write_chunk(
+    db: AsyncSession,
+    updates: list[tuple[UUID, repo.DocumentContentVersion, dict[str, Any]]],
+) -> int:
+    if not updates:
+        return 0
+    saved = 0
+    try:
+        await repo.lock_ingestion(db)
+        for doc_id, version, update_data in updates:
+            row = await repo.update_document(
+                db,
+                doc_id,
+                update_data,
+                content_version=version,
+                reset_analysis=True,
+            )
+            saved += row is not None
+        await db.commit()
+    except (Exception, asyncio.CancelledError):
+        await db.rollback()
+        raise
+    return saved
+
 
 async def backfill_document_summaries(
     db: AsyncSession,
     *,
     limit: int = 200,
+    cursor: TrackerSummaryBackfillCursor | None = None,
     source_site_codes: Sequence[str] | None = None,
-) -> dict[str, int]:
-    """Backfill existing summary_text values using detail-page content."""
-    effective_site_codes = tuple(
-        source_site_codes or ("fda", "ema", "edqm", "eurlex", "ich", "who")
+) -> TrackerSummaryBackfillResult:
+    """Commit prepared chunks and return the position of the last processed document."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + _PREPARATION_SECONDS
+    snapshots = await _read_snapshots(
+        db, source_site_codes or _DEFAULT_SITES, cursor, limit + 1
     )
-    query = select(RegulatoryDocument).where(
-        RegulatoryDocument.is_deleted == False,  # noqa: E712
-        RegulatoryDocument.source_site_code.in_(effective_site_codes),
-    )
+    result = TrackerSummaryBackfillResult(checked=0, updated=0, unchanged=0, skipped=0)
+    for chunk in batched(snapshots[:limit], _CHUNK_SIZE):
+        if loop.time() >= deadline:
+            result.deadline_reached = True
+            break
+        updates: list[tuple[UUID, repo.DocumentContentVersion, dict[str, Any]]] = []
+        processed = 0
+        prepare = asyncio.timeout_at(deadline)
+        try:
+            async with prepare:
+                for snapshot in chunk:
+                    update = await _prepare_update(snapshot)
+                    if update:
+                        updates.append(
+                            (snapshot.cursor.document_id, snapshot.version, update)
+                        )
+                    processed += 1
+        except TimeoutError:
+            if not prepare.expired():
+                raise
+            result.deadline_reached = True
 
-    query = query.order_by(
-        RegulatoryDocument.publish_date.desc().nullslast(),
-        RegulatoryDocument.created_at.desc(),
-    ).limit(limit)
+        saved = await _write_chunk(db, updates)
+        result.checked += processed
+        result.updated += saved
+        result.unchanged += processed - len(updates)
+        result.skipped += len(updates) - saved
+        if result.deadline_reached:
+            break
 
-    result = await db.execute(query)
-    documents = list(result.scalars().all())
-
-    stats = {
-        "checked": len(documents),
-        "updated": 0,
-        "unchanged": 0,
-        "skipped": 0,
-    }
-
-    for document in documents:
-        raw_data = dict(document.raw_data or {})
-        if not raw_data.get("detail_content") and document.source_url:
-            detail_payload = await fetch_detail_payload(
-                document.source_url,
-                fallback_title=document.title,
-            )
-            if detail_payload:
-                raw_data.update(detail_payload)
-
-        derived_summary = await generate_short_summary(
-            title=document.title,
-            raw_data=raw_data,
-            existing_summary=document.summary_text,
+    if len(snapshots) > result.checked:
+        result.next_cursor = (
+            snapshots[result.checked - 1].cursor if result.checked else cursor
         )
-        if not derived_summary:
-            derived_summary = TrackerSyncService._derive_summary_text(
-                CrawledRegulationRecord(
-                    source_site=document.source_site_code or "",
-                    document_id=document.document_id,
-                    title=document.title,
-                    original_url=document.source_url or document.original_url or "",
-                    publish_date=document.publish_date,
-                    effective_date=document.effective_date,
-                    version=document.version_text,
-                    summary=document.summary_text,
-                    raw_data=raw_data,
-                ),
-                raw_data,
-                document.source_site_name or document.source_site_code or "",
-            )
-
-        update_data: dict[str, Any] = {}
-        if derived_summary and derived_summary != document.summary_text:
-            update_data["summary_text"] = derived_summary
-        if raw_data != (document.raw_data or {}):
-            update_data["raw_data"] = raw_data
-
-        if update_data:
-            payload = {
-                "title": document.title,
-                "publish_date": document.publish_date,
-                "status_text": document.status_text,
-                "classification": document.classification,
-                "source_site_code": document.source_site_code,
-                "source_site_name": document.source_site_name,
-                "source_url": document.source_url,
-                "version_text": document.version_text,
-                "effective_date": document.effective_date,
-                "summary_text": update_data.get("summary_text", document.summary_text),
-                "filter_status": document.filter_status,
-                "filter_reason": document.filter_reason,
-                "original_url": document.original_url,
-                "raw_data": raw_data,
-            }
-            update_data["content_hash"] = repo.build_document_content_hash(payload)
-            await repo.update_document(db, document.id, update_data)
-            stats["updated"] += 1
-        else:
-            stats["unchanged"] += 1
-
-    await db.commit()
-    return stats
+    return result

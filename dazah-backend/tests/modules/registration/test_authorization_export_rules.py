@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace as _SimpleNamespace
@@ -16,6 +17,7 @@ from app.modules.registration.schemas import (
     AuthorizationLedgerUpdateRead,
 )
 from app.modules.registration.service import authorization_export as export
+from app.modules.registration.service import authorization_sources
 
 SimpleNamespace: Any = _SimpleNamespace
 
@@ -68,27 +70,20 @@ def _save_table(path: Path, columns: int, rows: int = 2) -> None:
     document.save(path)  # type: ignore[arg-type]
 
 
-def test_file_name_and_value_helpers_cover_all_conventions(tmp_path: Path) -> None:
-    root = tmp_path / "sources"
-    detail = root / "产品A授权客户明细"
-    detail.mkdir(parents=True)
-    fda = root / f"Product{export.FDA_SUFFIX}.docx"
-    ledger = root / "授权书台帐-产品A-美国.doc"
-    nested = detail / "授权-客户-欧盟.docx"
-    assert export._extract_product_name(fda, root) == "Product"
-    assert export._extract_product_name(ledger, root) == "产品A"
-    assert export._extract_product_name(nested, root) == "产品A"
-    assert export._extract_product_name(root / "plain.docx", root) == "plain"
-    assert export._extract_market_name(fda) == "FDA"
-    assert export._extract_market_name(ledger) == "美国"
-    assert export._extract_market_name(nested) == "欧盟"
-    assert export._extract_market_name(root / "plain.docx") is None
-    assert export._should_skip_source_file(root / "~$temp.docx") is True
+def _template_file(path: Path) -> authorization_sources.AuthorizationSourceFile:
+    source = authorization_sources.inspect_authorization_source_file(
+        path, path.parent.resolve()
+    )
+    assert source is not None
+    return source
+
+
+def test_export_name_and_value_helpers() -> None:
+    fda = Path(f"Product{authorization_sources.FDA_SUFFIX}.docx")
     assert export._normalize_match_text(" A  B ") == "ab"
     assert export._normalize_line_value(None) == "-"
     assert export._normalize_line_value(" x ") == "x"
     assert export._build_fda_download_name("产品A", fda).endswith(".docx")
-    assert export._build_market_download_name("产品A", "美国", ledger).endswith(".docx")
 
 
 def test_template_resolution_finds_matches_and_reports_missing(
@@ -96,21 +91,25 @@ def test_template_resolution_finds_matches_and_reports_missing(
 ) -> None:
     root = tmp_path / "sources"
     root.mkdir()
-    fda = root / f"Product A{export.FDA_SUFFIX}.docx"
+    fda = root / f"Product A{authorization_sources.FDA_SUFFIX}.docx"
     fda.write_bytes(b"x")
     market = root / "授权书台帐-产品A-美国.docx"
     market.write_bytes(b"x")
     (root / "~$ignored.docx").write_bytes(b"x")
-    monkeypatch.setattr(export, "_get_authorization_source_dir", lambda: root)
-    assert export.resolve_fda_template("ProductA") == fda
-    assert export.resolve_market_template("产品A", "美国") == market
+    monkeypatch.setattr(
+        authorization_sources, "get_authorization_source_dir", lambda: root
+    )
+    assert export.resolve_fda_template("ProductA").source_path == fda
+    assert export.resolve_market_template("产品A", "美国").source_path == market
     with pytest.raises(AppException, match="未配置 FDA"):
         export.resolve_fda_template("missing")
     with pytest.raises(AppException, match="未找到对应"):
         export.resolve_market_template("产品A", "欧盟")
 
     monkeypatch.setattr(
-        export, "_get_authorization_source_dir", lambda: tmp_path / "missing"
+        authorization_sources,
+        "get_authorization_source_dir",
+        lambda: tmp_path / "missing",
     )
     with pytest.raises(NotFoundException):
         export.resolve_fda_template("x")
@@ -219,17 +218,46 @@ def test_prepare_artifacts_copy_docx_and_reject_unconvertible_doc(
     monkeypatch.setattr(export, "_get_upload_dir", lambda: upload)
     template = tmp_path / "template.docx"
     template.write_bytes(b"docx")
-    artifact = export._prepare_market_export_artifact(template, "产品A", "美国")
+    source = _template_file(template)
+    artifact = export._prepare_export_artifact(source, "市场授权-产品A-美国.docx")
     assert artifact.file_path.read_bytes() == b"docx"
-    copied = export._copy_to_temp(template, "copy.docx")
-    assert copied.file_path.exists()
+    assert artifact.download_name == "市场授权-产品A-美国.docx"
 
     legacy = tmp_path / "template.doc"
     legacy.write_bytes(b"doc")
     monkeypatch.setattr(export, "_convert_doc_with_soffice", lambda *_args: False)
     monkeypatch.setattr(export, "_convert_doc_with_word", lambda *_args: False)
     with pytest.raises(AppException, match="无法归一化"):
-        export._prepare_market_export_artifact(legacy, "产品A", "美国")
+        export._prepare_export_artifact(
+            _template_file(legacy), "市场授权-产品A-美国.docx", convert_legacy_doc=True,
+        )
+
+
+def test_market_legacy_converter_only_reads_staged_template(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    upload = tmp_path / "uploads"
+    upload.mkdir()
+    legacy = tmp_path / "template.doc"
+    legacy.write_bytes(b"original")
+    selected = _template_file(legacy)
+    monkeypatch.setattr(export, "_get_upload_dir", lambda: upload)
+
+    def convert(source: Path, output: Path) -> bool:
+        legacy.write_bytes(b"replacement")
+        assert source.parent == output.parent
+        assert source.suffix == ".doc"
+        assert source.read_bytes() == b"original"
+        _save_table(output, 9, rows=3)
+        return True
+
+    monkeypatch.setattr(export, "convert_authorization_doc_to_docx", convert)
+    artifact = export._prepare_export_artifact(
+        selected, "市场授权-产品A-美国.docx", convert_legacy_doc=True,
+    )
+    assert len(Document(str(artifact.file_path)).tables[0].columns) == 9
+    assert list(artifact.temp_dir.iterdir()) == [artifact.file_path]
+    assert legacy.read_bytes() == b"replacement"
 
 
 @pytest.mark.parametrize("columns", [6, 7])
@@ -240,7 +268,9 @@ def test_render_fda_export_supports_six_and_seven_column_templates(
     _save_table(template, columns)
     upload = tmp_path / "uploads"
     upload.mkdir()
-    monkeypatch.setattr(export, "resolve_fda_template", lambda _product: template)
+    monkeypatch.setattr(
+        export, "resolve_fda_template", lambda _product: _template_file(template)
+    )
     monkeypatch.setattr(export, "_get_upload_dir", lambda: upload)
     record = AuthorizationFdaRecord(
         sequence=1,
@@ -257,6 +287,88 @@ def test_render_fda_export_supports_six_and_seven_column_templates(
     assert "公司" in [cell.text for cell in document.tables[0].rows[1].cells]
 
 
+@pytest.mark.parametrize("family", ["fda", "market"])
+def test_authorization_export_cleans_partial_template_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, family: str,
+) -> None:
+    template = tmp_path / "template.docx"
+    template.write_bytes(b"source template")
+    upload = tmp_path / "uploads"
+    upload.mkdir()
+    monkeypatch.setattr(export, "_get_upload_dir", lambda: upload)
+    source = _template_file(template)
+    monkeypatch.setattr(export, "resolve_fda_template", lambda _product: source)
+    monkeypatch.setattr(export, "resolve_market_template", lambda *_args: source)
+
+    open_path = Path.open
+
+    def fail_output(path: Path, mode: str, *args: Any, **kwargs: Any) -> Any:
+        if mode == "wb" and path.is_relative_to(upload):
+            with open_path(path, mode) as output:
+                output.write(b"partial output")
+            raise OSError("synthetic staging failure")
+        return open_path(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", fail_output)
+    with pytest.raises(OSError, match="synthetic staging failure"):
+        if family == "fda":
+            export.render_fda_export(product_name="产品A", records=[])
+        else:
+            export.render_market_export(
+                product_name="产品A", market_name="美国", records=[],
+            )
+    assert list(upload.iterdir()) == []
+
+
+def test_template_modified_during_staging_is_discarded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    template = tmp_path / "template.docx"
+    template.write_bytes(b"source template")
+    upload = tmp_path / "uploads"
+    upload.mkdir()
+    selected = _template_file(template)
+    monkeypatch.setattr(export, "_get_upload_dir", lambda: upload)
+    open_path = Path.open
+
+    def update_at_output_open(path: Path, mode: str, *args: Any, **kwargs: Any) -> Any:
+        if mode == "wb" and path.is_relative_to(upload):
+            with open_path(template, "ab") as source:
+                source.write(b"updated")
+        return open_path(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", update_at_output_open)
+    with pytest.raises(AppException, match="授权模板暂不可用") as error:
+        export._prepare_export_artifact(selected, "FDA 授权.docx")
+    assert error.value.status_code == 503
+    assert template.read_bytes() == b"source templateupdated"
+    assert list(upload.iterdir()) == []
+
+
+def test_template_replaced_with_same_size_and_mtime_is_discarded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    template = tmp_path / "template.docx"
+    template.write_bytes(b"first version")
+    upload = tmp_path / "uploads"
+    upload.mkdir()
+    selected = _template_file(template)
+    monkeypatch.setattr(export, "_get_upload_dir", lambda: upload)
+
+    replacement = tmp_path / "replacement.docx"
+    replacement.write_bytes(b"other version")
+    modified_ns = selected.snapshot.modified_ns
+    os.utime(replacement, ns=(modified_ns, modified_ns))
+    replacement.replace(template)
+    assert template.stat().st_size == selected.snapshot.size_bytes
+    assert template.stat().st_mtime_ns == selected.snapshot.modified_ns
+
+    with pytest.raises(AppException, match="授权模板暂不可用") as error:
+        export._prepare_export_artifact(selected, "FDA 授权.docx")
+    assert error.value.status_code == 503
+    assert list(upload.iterdir()) == []
+
+
 def test_render_market_export_adds_update_rows_and_synthesized_merges(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -264,7 +376,9 @@ def test_render_market_export_adds_update_rows_and_synthesized_merges(
     _save_table(template, 9, rows=3)
     upload = tmp_path / "uploads"
     upload.mkdir()
-    monkeypatch.setattr(export, "resolve_market_template", lambda *_args: template)
+    monkeypatch.setattr(
+        export, "resolve_market_template", lambda *_args: _template_file(template)
+    )
     monkeypatch.setattr(export, "_get_upload_dir", lambda: upload)
     record = _main_record(
         _update(1, "2026.01.01", "张三", "首次"),

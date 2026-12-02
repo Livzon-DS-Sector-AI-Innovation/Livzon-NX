@@ -4239,7 +4239,12 @@
       "status": "active",
       "module_code": "registration",
       "route_path": "/registration/regulation",
-      "actions": {}
+      "actions": {
+        "sync_config": {
+          "status": "active",
+          "category": "integration_admin"
+        }
+      }
     },
     "safety:emergency-accident:fire-equipment-inspection": {
       "status": "active",

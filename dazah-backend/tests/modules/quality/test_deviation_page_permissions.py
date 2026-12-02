@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
+import httpx
 import pytest
 from fastapi import Depends, FastAPI, HTTPException
 from httpx import ASGITransport, AsyncClient
@@ -10,12 +11,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.modules.agent.schemas import AgentToolExecuteRequest, AgentTrustedSubject
 from app.modules.agent.tool_registration import ensure_agent_tools_registered
-from app.modules.agent.tools import tool_registry
+from app.modules.agent.tools import ToolExecutor, tool_registry
 from app.modules.quality.api import quality_deviation as api
 from app.modules.quality.models import CAPA, Deviation
 from app.modules.quality.page_access import DEVIATION_LEDGER_PAGE, deviation_page_scope
-from app.modules.quality.service import person_directory
+from app.modules.quality.service import person_directory, quality_feishu_sync
 from app.modules.quality.service import quality_deviation as service
 from app.platform.audit.models import AuditLog
 from app.platform.identity.data_scope import (
@@ -80,6 +82,109 @@ def _app(db, user, monkeypatch, grant):
     )
     app.dependency_overrides[get_current_user] = lambda: user
     return app
+
+
+@pytest.mark.asyncio
+async def test_agent_deviation_report_sources_respect_department_scope(
+    db_session, monkeypatch
+):
+    suffix = uuid4().hex[:10]
+    own = Department(name=f"本部-{suffix}", feishu_department_id=f"own-{suffix}")
+    other = Department(name=f"外部-{suffix}", feishu_department_id=f"other-{suffix}")
+    own_record = Deviation(
+        deviation_code=f"DEV-own-{suffix}", department=own.name, title="本部偏差"
+    )
+    other_record = Deviation(
+        deviation_code=f"DEV-other-{suffix}", department=other.name, title="外部偏差"
+    )
+    deleted_record = Deviation(
+        deviation_code=f"DEV-deleted-{suffix}",
+        department=own.name,
+        title="已删除偏差",
+        is_deleted=True,
+    )
+    db_session.add_all([own, other, own_record, other_record, deleted_record])
+    await db_session.flush()
+
+    ensure_agent_tools_registered()
+    executor = ToolExecutor()
+    operation = "quality.list_deviation_report_records"
+    spec = tool_registry.require(operation)
+    actor = User(id=uuid4(), role="user", department=own.name)
+    grant = SimpleNamespace(
+        page_key=spec.page_keys[0],
+        data_scope=PageDataScopeInput(
+            scope_type="departments", department_ids=[own.feishu_department_id]
+        ),
+        visible_sections=(),
+    )
+    monkeypatch.setattr(
+        executor, "_resolve_tool_page_grant", AsyncMock(return_value=grant)
+    )
+
+    async def list_reports(page=1):
+        request = AgentToolExecuteRequest(
+            operation=operation,
+            params={"page": page, "page_size": 1},
+            subject=AgentTrustedSubject(
+                tenant_id="demo", user_id=actor.id, source="web"
+            ),
+        )
+        response = await executor._invoke_tool(
+            db_session,
+            spec=spec,
+            request=request,
+            validated=spec.input_model.model_validate(request.params),
+            session_id=None,
+            user_id=actor.id,
+            user=actor,
+            agent_service=None,
+        )
+        return response.data
+
+    entity = SimpleNamespace(table_id="reports", field_mappings={})
+    runtime = SimpleNamespace(
+        is_enabled=lambda: True,
+        get_entity_config=lambda *_args, **_kwargs: entity,
+    )
+    sync = quality_feishu_sync.feishu_sync
+    monkeypatch.setattr(sync, "_resolve_runtime", AsyncMock(return_value=runtime))
+    search = AsyncMock()
+    monkeypatch.setattr(sync, "search_records", search)
+
+    for outage in (None, httpx.ConnectError("飞书暂不可用")):
+        search.return_value = []
+        search.side_effect = outage
+        local = await list_reports()
+        assert local["total"] == 1
+        assert local["items"][0]["id"] == str(own_record.id)
+
+    foreign_report = {
+        "record_id": "out-of-scope",
+        "fields": {"部门": other.name, "偏差编号": other_record.deviation_code},
+    }
+    search.side_effect = None
+    search.return_value = [foreign_report]
+    assert await list_reports() == {"items": [], "total": 0, "page": 1, "page_size": 1}
+
+    search.return_value = [
+        foreign_report,
+        {
+            "record_id": "in-scope",
+            "fields": {"部门": own.name, "偏差编号": other_record.deviation_code},
+        },
+    ]
+    remote = await list_reports()
+    assert remote["total"] == 1
+    assert remote["items"][0]["id"] == "in-scope"
+    assert remote["items"][0]["deviation_id"] is None
+    assert (await list_reports(page=2))["items"] == []
+    search.reset_mock()
+    grant.data_scope = PageDataScopeInput(scope_type="not_applicable")
+    with pytest.raises(HTTPException) as denied:
+        await list_reports()
+    assert denied.value.status_code == 403
+    search.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -152,6 +257,8 @@ async def test_ledger_http_scope_crud_export_and_audit(db_session, monkeypatch):
         )
         render = Mock(return_value=b"test-docx")
         monkeypatch.setattr(api, "generate_deviation_ledger_export_docx", render)
+        submit_job = AsyncMock()
+        monkeypatch.setattr("app.core.jobs.submit_job", submit_job)
         app = _app(db, actor, monkeypatch, _grant([own_id]))
         base = "/api/v1/quality/deviations"
         async with AsyncClient(
@@ -183,6 +290,11 @@ async def test_ledger_http_scope_crud_export_and_audit(db_session, monkeypatch):
                 assert (
                     await client.get(f"{base}/{row.id}/related-capas")
                 ).status_code == 403
+                for action in ("submit", "submit-investigation", "resubmit"):
+                    denied = await client.post(f"{base}/{row.id}/{action}", json={})
+                    assert denied.status_code == 403, denied.text
+            assert other.status == unowned.status == "draft"
+            submit_job.assert_not_awaited()
             for suffix_path in ("", "/export"):
                 assert (
                     await client.get(
@@ -555,9 +667,7 @@ async def test_reporter_options_are_scoped_minimal_and_create_revalidates(
 
             row = await db.get(Deviation, UUID(result.json()["data"]["id"]))
             assert row.discoverer == "王报告" and row.department == dept.name
-            external.get_person_options.side_effect = RuntimeError(
-                "hidden credentials"
-            )
+            external.get_person_options.side_effect = RuntimeError("hidden credentials")
             result = await client.get(base + "/reporter-options")
             assert result.status_code == 503
             assert "hidden credentials" not in result.text

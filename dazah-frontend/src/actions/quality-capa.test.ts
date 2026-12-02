@@ -12,7 +12,11 @@ vi.mock('./quality-shared', async (importOriginal) => ({
   actionFetch: mocks.actionFetch,
 }))
 
-import { addExecutionTrack, batchDeleteCapas, confirmCapaImport, deleteExecutionTrack, previewCapaImport, submitEvaluation, updateCapa } from './quality-capa'
+import {
+  addExecutionTrack, batchDeleteCapas, confirmCapaImport, createCapaPlanTrack,
+  deleteCapaPlanTrack, deleteExecutionTrack, previewCapaImport, submitEvaluation,
+  syncCapaPlanTrackToFeishu, syncCapaPlanTracksFromFeishu, updateCapa, updateCapaPlanTrack,
+} from './quality-capa'
 import { qualityImportErrorMessages } from './quality-shared'
 
 describe('quality CAPA server actions', () => {
@@ -50,6 +54,56 @@ describe('quality CAPA server actions', () => {
     expect(mocks.actionFetch).toHaveBeenCalledWith(
       'http://backend.test/api/v1/quality/capas/batch-delete',
       { method: 'POST', body: JSON.stringify({ ids: ['capa-1', 'capa-2'] }) },
+    )
+  })
+
+  it('creates, updates and deletes plans through the local tracking endpoints', async () => {
+    await createCapaPlanTrack({ capa_code: 'CAPA-1', plan_content: '新计划' })
+    await updateCapaPlanTrack('plan-1', { plan_content: '修改计划' })
+    await deleteCapaPlanTrack('plan-1')
+
+    expect(mocks.actionFetch.mock.calls.map(([url, request]) => [url, request.method])).toEqual([
+      ['http://backend.test/api/v1/quality/capa-plan-tracks', 'POST'],
+      ['http://backend.test/api/v1/quality/capa-plan-tracks/plan-1', 'PUT'],
+      ['http://backend.test/api/v1/quality/capa-plan-tracks/plan-1', 'DELETE'],
+    ])
+  })
+
+  it('returns the CAPA plan pull receipt and supports older receipt counts', async () => {
+    mocks.actionFetch.mockResolvedValueOnce({ synced: 3, failed: 1 })
+    expect(await syncCapaPlanTracksFromFeishu()).toEqual({
+      ok: true,
+      data: {
+        synced: 3, failed: 1, conflicts: 0, skipped_deleted: 0,
+        skipped_unchanged: 0, skipped_unversioned: 0,
+      },
+    })
+    expect(mocks.actionFetch).toHaveBeenCalledWith(
+      'http://backend.test/api/v1/quality/capa-plan-tracks/sync-from-feishu',
+      { method: 'POST', redirect: 'error' },
+      {},
+    )
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/quality/capas/plans')
+  })
+
+  it('reports a missing CAPA plan pull receipt as an uncertain result', async () => {
+    mocks.actionFetch.mockResolvedValueOnce(undefined)
+    expect(await syncCapaPlanTracksFromFeishu()).toMatchObject({ ok: false })
+    expect(mocks.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('requires a receipt before reporting a confirmed CAPA plan write', async () => {
+    mocks.actionFetch.mockResolvedValueOnce({ record_id: 'rec-plan' })
+    expect(await syncCapaPlanTrackToFeishu('plan')).toMatchObject({ ok: false })
+    expect(mocks.revalidatePath).not.toHaveBeenCalled()
+
+    const receipt = { record_id: 'rec-plan', table_id: 'tbl-plan' }
+    mocks.actionFetch.mockResolvedValueOnce(receipt)
+    expect(await syncCapaPlanTrackToFeishu('plan')).toEqual({ ok: true, data: receipt })
+    expect(mocks.actionFetch).toHaveBeenLastCalledWith(
+      'http://backend.test/api/v1/quality/feishu-sync/capa-plan-tracks/plan',
+      { method: 'POST', redirect: 'error' },
+      {},
     )
   })
 

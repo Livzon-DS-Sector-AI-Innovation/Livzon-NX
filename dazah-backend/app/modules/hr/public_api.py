@@ -1,11 +1,14 @@
 """HR module public API for cross-module consumption."""
 
+import logging
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.hr.repository import EmployeeRepository
+
+logger = logging.getLogger(__name__)
 
 # Valid filter keys accepted by EmployeeRepository.list_employees / _apply_filters
 _VALID_FILTER_KEYS = {
@@ -346,3 +349,132 @@ async def get_active_avatar_map_by_name(session: AsyncSession) -> dict[str, str]
         .group_by(HrFeishuMember.name)
     )
     return {name: url for name, url in result.all() if url}
+
+
+async def list_active_feishu_contacts(
+    session: AsyncSession,
+    *,
+    keyword: str | None = None,
+    limit: int,
+    departments: list[str] | None = None,
+    department_keywords: tuple[str, ...] = (),
+) -> list[dict[str, str | None]] | None:
+    """Return contact options, or None when the local directory has no members."""
+    from app.modules.hr.models import HrFeishuMember
+
+    normalized = (keyword or "").strip()
+    normalized_departments = [
+        str(item).strip() for item in (departments or []) if str(item).strip()
+    ]
+    query = (
+        select(
+            HrFeishuMember.open_id,
+            HrFeishuMember.name,
+            func.min(HrFeishuMember.department).label("department"),
+            func.min(HrFeishuMember.job_title).label("job_title"),
+            func.min(HrFeishuMember.email).label("email"),
+            func.min(HrFeishuMember.mobile).label("mobile"),
+            func.min(HrFeishuMember.enterprise_email).label("enterprise_email"),
+            func.min(HrFeishuMember.avatar_url).label("avatar_url"),
+        )
+        .where(
+            HrFeishuMember.is_deleted.is_(False),
+            HrFeishuMember.status == "1",
+            HrFeishuMember.open_id != "",
+            HrFeishuMember.name != "",
+        )
+        .group_by(HrFeishuMember.open_id, HrFeishuMember.name)
+        .order_by(HrFeishuMember.name)
+        .limit(limit)
+    )
+    if normalized:
+        query = query.where(HrFeishuMember.name.ilike(f"%{normalized}%"))
+    if normalized_departments:
+        query = query.where(HrFeishuMember.department.in_(normalized_departments))
+    if department_keywords:
+        # Filter before aggregation so a person's other department cannot win min().
+        query = query.where(
+            or_(
+                *(
+                    HrFeishuMember.department.contains(item)
+                    for item in department_keywords
+                )
+            )
+        )
+    rows = (await session.execute(query)).all()
+    if not rows:
+        has_members = select(
+            select(HrFeishuMember.id)
+            .where(HrFeishuMember.is_deleted.is_(False))
+            .exists()
+        )
+        if not (await session.execute(has_members)).scalar_one():
+            return None
+    return [
+        {
+            "open_id": row.open_id,
+            "name": row.name,
+            "department": row.department,
+            "job_title": row.job_title,
+            "email": row.email,
+            "mobile": row.mobile,
+            "enterprise_email": row.enterprise_email,
+            "avatar_url": row.avatar_url,
+        }
+        for row in rows
+    ]
+
+
+async def get_cached_feishu_avatars_by_name(
+    session: AsyncSession, names: set[str]
+) -> dict[str, str]:
+    """Fill avatars for saved records, including names outside the active directory."""
+    if not names:
+        return {}
+
+    from app.modules.hr.models import HrFeishuMember
+
+    rows = (
+        await session.execute(select(HrFeishuMember.name, HrFeishuMember.avatar_url))
+    ).all()
+    avatars: dict[str, str] = {}
+    for row in rows:
+        name = row.name.strip()
+        avatar = (row.avatar_url or "").strip()
+        if name in names and avatar:
+            avatars.setdefault(name, avatar)
+    return avatars
+
+
+async def lookup_feishu_contact_union_ids(
+    session: AsyncSession, open_ids: list[str]
+) -> dict[str, str] | None:
+    """Resolve HR contact IDs, or return None when the HR app is unconfigured."""
+    if not open_ids:
+        return {}
+
+    from app.modules.hr.feishu_settings_service import (
+        HrFeishuNotConfigured,
+        get_hr_feishu_app_credentials,
+    )
+    from app.platform.integrations.feishu.contact import get_user_union_id
+
+    try:
+        app_id, app_secret = await get_hr_feishu_app_credentials(
+            session, purpose="contact"
+        )
+    except HrFeishuNotConfigured:
+        return None
+
+    result: dict[str, str] = {}
+    for open_id in open_ids:
+        try:
+            union_id = await get_user_union_id(
+                open_id, app_id=app_id, app_secret=app_secret
+            )
+        except Exception as exc:
+            logger.warning("人事飞书成员身份查询失败（%s）", type(exc).__name__)
+            continue
+        if union_id:
+            result[open_id] = union_id
+    return result

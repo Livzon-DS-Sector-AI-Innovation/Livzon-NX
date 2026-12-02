@@ -65,7 +65,7 @@ describe('local login route', () => {
       body: new URLSearchParams({
         username: 'local-user',
         password: 'test-password',
-        next: '/production',
+        next: '/quality/./capas?tab=list#top',
       }),
     })
 
@@ -73,7 +73,7 @@ describe('local login route', () => {
 
     expect(response.status).toBe(303)
     expect(response.headers.get('location')).toBe(
-      'https://factory.test/login/complete?next=%2Fproduction',
+      'https://factory.test/login/complete?next=%2Fquality%2Fcapas%3Ftab%3Dlist%23top',
     )
     expect(response.headers.get('set-cookie')).toMatch(/;\s*Secure/i)
   })

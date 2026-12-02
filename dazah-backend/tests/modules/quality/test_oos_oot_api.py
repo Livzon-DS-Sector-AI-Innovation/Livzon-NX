@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from datetime import date
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
+from uuid import UUID
 
 import pytest
-from httpx import AsyncClient
+from httpx import AsyncClient, ReadTimeout
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.quality.models.oos_oot import (
@@ -17,10 +19,12 @@ from app.modules.quality.models.oos_oot import (
     OotLimitProduct,
 )
 from app.modules.quality.service import oos_oot_feishu, quality_feishu_settings
+from app.modules.quality.service import quality_feishu_sync as feishu_service
 from app.modules.quality.service.quality_feishu_sync import (
     QualityFeishuEntityRuntimeConfig,
     QualityFeishuRuntimeConfig,
 )
+from app.platform.integrations.feishu.client import FeishuApiError
 
 
 @pytest.fixture(autouse=True)
@@ -195,3 +199,99 @@ async def test_oos_oot_feishu_entities_are_push_only_and_single_record_can_be_pu
     assert pushed.json()["data"]["entity_code"] == "oot_ledger"
     assert pushed.json()["data"]["record_id"] == "rec_oot_001"
     upsert.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_oot_push_stops_when_feishu_lookup_cannot_confirm_the_target(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    created = await client.post(
+        "/api/v1/quality/oos-oot/records",
+        json={"record_code": "OOT-LOOKUP-001", "record_type": "OOT", "title": "趋势"},
+    )
+    assert created.status_code == 200
+    record_id = created.json()["data"]["id"]
+    runtime = QualityFeishuRuntimeConfig(
+        app_id="test-app",
+        app_secret="synthetic",
+        is_app_enabled=True,
+        legacy_app_token=None,
+        entities={
+            "oot_ledger": QualityFeishuEntityRuntimeConfig(
+                app_token="test-base",
+                table_id="test-table",
+                is_enabled=True,
+                enable_push_to_feishu=True,
+                enable_pull_from_feishu=False,
+                field_mappings={"调查编号": "编号"},
+            ),
+        },
+    )
+    lookup = AsyncMock(side_effect=ReadTimeout("synthetic provider diagnostic"))
+    remote = SimpleNamespace(
+        list_fields=AsyncMock(return_value=[{"field_name": "编号", "type": 1}]),
+        search_records=lookup,
+        search_records_page=lookup,
+        create_record=AsyncMock(return_value={"record_id": "rec-unexpected"}),
+        update_record=AsyncMock(),
+    )
+    monkeypatch.setattr(feishu_service, "BitableClient", lambda **_: remote)
+    monkeypatch.setattr(
+        oos_oot_feishu.feishu_sync, "_resolve_runtime", AsyncMock(return_value=runtime)
+    )
+    pushed = await client.post(
+        f"/api/v1/quality/oos-oot/records/{record_id}/sync-to-feishu"
+    )
+    assert pushed.status_code == 502
+    assert "synthetic provider diagnostic" not in pushed.text
+    remote.create_record.assert_not_awaited()
+    remote.update_record.assert_not_awaited()
+
+    path = f"/api/v1/quality/oos-oot/records/{record_id}/sync-to-feishu"
+    lookup.side_effect = None
+    lookup.return_value = {"items": [], "total": None, "has_more": False}
+    assert (await client.post(path)).status_code == 502
+
+    record = {"record_id": "rec-original", "fields": {"编号": "OOT-LOOKUP-001"}}
+    lookup.return_value = {
+        "items": [record, {**record, "record_id": "rec-duplicate"}],
+        "total": 2,
+        "has_more": False,
+    }
+    assert (await client.post(path)).status_code == 409
+    lookup.return_value = {
+        "items": [{"record_id": "rec-wrong", "fields": {"编号": "OTHER"}}],
+        "total": 1,
+        "has_more": False,
+    }
+    assert (await client.post(path)).status_code == 409
+    remote.create_record.assert_not_awaited()
+    remote.update_record.assert_not_awaited()
+
+    lookup.return_value = {"items": [], "total": 0, "has_more": False}
+    remote.create_record.side_effect = [
+        ReadTimeout("response lost"),
+        FeishuApiError(1255006, "provider detail"),
+    ]
+    assert (await client.post(path)).status_code == 502
+    assert (await client.post(path)).status_code == 409
+    first, second = remote.create_record.await_args_list
+    assert first == second
+    assert first.kwargs["retry"] is False
+    assert UUID(first.kwargs["client_token"]).version == 4
+
+    lookup.return_value = {"items": [record], "total": 1, "has_more": False}
+    remote.update_record.return_value = {"record_id": "rec-original"}
+    retried = await client.post(path)
+    assert retried.status_code == 200
+    assert retried.json()["data"]["record_id"] == "rec-original"
+    remote.update_record.assert_awaited_once_with(
+        "test-table",
+        "rec-original",
+        {"编号": "OOT-LOOKUP-001"},
+        user_id_type="open_id",
+        retry=False,
+    )
+    assert remote.create_record.await_count == 2
+    remote.update_record.return_value = {"record_id": "rec-wrong"}
+    assert (await client.post(path)).status_code == 502

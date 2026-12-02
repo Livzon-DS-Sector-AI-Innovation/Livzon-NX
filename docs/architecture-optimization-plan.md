@@ -22,7 +22,7 @@
 
 ### 试点选择与改动范围
 
-选定任务名为 `quality.feishu_read_daily_sync`。质量模块拥有镜像数据，飞书是读取源，本地写入包括镜像、同步状态与运行记录。结果可用固定飞书样本重放并核对，且已有按模块和资源 ID 加锁的同步方法，手工同步也调用该方法。相比通知和签署，该任务的验收无需模拟撤回已发送消息或撤销签署。[任务定义](../dazah-backend/app/platform/integrations/feishu/read_scheduler.py) · [镜像同步](../dazah-backend/app/platform/integrations/feishu/read_mirror.py) · [手工同步入口](../dazah-backend/app/modules/quality/api/read_mirror.py)
+选定任务名为 `quality.feishu_read_daily_sync`。质量模块拥有镜像数据，飞书是读取源，本地写入包括镜像、同步状态与运行记录。结果可用固定飞书样本重放并核对，且已有按模块和资源 ID 加锁的同步方法，手工同步也调用该方法。相比通知和签署，该任务的验收无需模拟撤回已发送消息或撤销签署。[任务定义](../dazah-backend/app/modules/quality/read_mirror.py) · [镜像同步](../dazah-backend/app/platform/integrations/feishu/read_mirror.py) · [手工同步入口](../dazah-backend/app/modules/quality/api/read_mirror.py)
 
 1. **保留现有业务语义。** 生成器每 15 分钟检查一次，上海时间 02:00 前跳过，按 UTC 日期和最近完整同步时间判断到期。这两个时间口径应分别测试。配置缺失时执行函数可直接返回，成功判据须取自资源完成时间及运行记录。
 2. **分离注册和启动。** 复用现有后端镜像、数据库、Redis、配置加载和 SchedulerEngine。新增只注册该生成器的 worker 入口，支持维护模式、优雅退出和资源释放。API 在原模式继续注册全部现有任务，在 worker 模式仅移出该生成器。手工同步继续经原 API 鉴权。开发 Compose 先接入；交付 Compose 和发布就绪检查随受控切换适配。若引入运行模式环境变量，同步根目录两份环境示例，默认沿用 API 模式。

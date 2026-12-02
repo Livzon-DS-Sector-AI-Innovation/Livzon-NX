@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sqlalchemy import select
 
 from app.core.database import async_session_factory
+from app.modules.regulatory_tracker import repository as repo
 from app.modules.regulatory_tracker.models import DataChannel, DataSource
 
 # Import identity models first to resolve FK references
@@ -21,6 +22,7 @@ async def seed_regulatory_tracker() -> Any:
     """Seed initial data for regulatory tracker."""
 
     async with async_session_factory() as session:
+        await repo.lock_ingestion(session)
         # Check if already seeded
         result = await session.execute(
             select(DataSource).where(DataSource.code == "CDE")

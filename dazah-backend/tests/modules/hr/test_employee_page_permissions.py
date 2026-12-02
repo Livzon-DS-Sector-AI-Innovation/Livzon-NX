@@ -13,6 +13,7 @@ from sqlalchemy.dialects import postgresql
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.modules.hr import api
+from app.modules.hr.feishu.bitable import feishu_table_key
 from app.modules.hr.models import Employee
 from app.modules.hr.page_access import (
     EMPLOYEE_PAGE_KEY,
@@ -223,9 +224,14 @@ async def test_employee_http_crud_stats_and_sync_share_real_department_scope(
     await db_session.flush()
     grant = _grant([own_id])
     _publish_fixture(monkeypatch, grant)
+    monkeypatch.setattr(db_session, "commit", db_session.flush)
     service = EmployeeService(db_session)
+    own.feishu_source_key = feishu_table_key("test-app", "test-roster")
     external = SimpleNamespace(
-        create=AsyncMock(return_value="test-created"), delete=AsyncMock()
+        create=AsyncMock(return_value="test-created"),
+        delete=AsyncMock(),
+        client=SimpleNamespace(app_token="test-app"),
+        table_id="test-roster",
     )
     monkeypatch.setattr(service, "_get_bitable", AsyncMock(return_value=external))
     monkeypatch.setattr(
@@ -351,6 +357,7 @@ async def test_employee_http_crud_stats_and_sync_share_real_department_scope(
         assert (await client.post(f"{base}/{own.id}/sync-to-feishu")).status_code == 200
         assert (await client.delete(f"{base}/{own.id}")).status_code == 200
         assert own.is_deleted
+        external.delete.assert_awaited_once_with("test-r1")
         assert not other.is_deleted and other.position == "操作工"
         # The reviewed employee query catalog includes max-seq.
         assert (await client.get(base + "/max-seq")).status_code == 200

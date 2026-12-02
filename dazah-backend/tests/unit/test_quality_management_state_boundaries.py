@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from app.core.exceptions import AppException, NotFoundException
 from app.modules.quality.schemas import (
     CreateCapaRequest,
     CreateChangeRequest,
@@ -17,9 +18,10 @@ from app.modules.quality.schemas import (
     UpdateChangeRequest,
     UpdateDeviationRequest,
 )
+from app.modules.quality.service import quality_capa as capa_service
+from app.modules.quality.service import quality_change as change_service
 from app.modules.quality.service import quality_deviation as deviation_service
 from app.modules.quality.service import quality_feishu_pages
-from app.modules.quality.service import quality_management as service
 
 SimpleNamespace: Any = _SimpleNamespace
 
@@ -27,6 +29,9 @@ SimpleNamespace: Any = _SimpleNamespace
 class _ScalarResult:
     def __init__(self: Any, value: object) -> None:
         self.value = value
+
+    def scalar_one(self: Any) -> object:
+        return self.value
 
     def scalar_one_or_none(self: Any) -> object:
         return self.value
@@ -115,7 +120,7 @@ async def test_deviation_investigation_and_review_state_machine() -> None:
         description="完成根因调查",
         investigation_records=[{"root_cause": "密封件磨损"}],
     )
-    assert await service.submit_investigation(
+    assert await deviation_service.submit_investigation(
         db,
         deviation_id,
         investigation,
@@ -131,7 +136,7 @@ async def test_deviation_investigation_and_review_state_machine() -> None:
         reason_category=None,
         deviation_level=None,
     )
-    assert await service.submit_review(
+    assert await deviation_service.submit_review(
         db,
         deviation_id,
         rejected,
@@ -140,7 +145,7 @@ async def test_deviation_investigation_and_review_state_machine() -> None:
     assert deviation.status == "returned"
     assert deviation.returned_step == "dept_head_review"
 
-    assert await service.resubmit_deviation(
+    assert await deviation_service.resubmit_deviation(
         db,
         deviation_id,
         "investigator",
@@ -156,7 +161,7 @@ async def test_deviation_investigation_and_review_state_machine() -> None:
         reason_category="设备",
         deviation_level=None,
     )
-    await service.submit_review(db, deviation_id, approved, "qa")
+    await deviation_service.submit_review(db, deviation_id, approved, "qa")
     assert deviation.status == "pending_qa_head_review"
     assert deviation.root_cause_category == "设备"
 
@@ -168,12 +173,12 @@ async def test_deviation_investigation_and_review_state_machine() -> None:
         reason_category=None,
         deviation_level="major",
     )
-    await service.submit_review(db, deviation_id, head_approved, "qa-head")
+    await deviation_service.submit_review(db, deviation_id, head_approved, "qa-head")
     assert deviation.level == "major"
     assert deviation.status == "pending_quality_head_review"
 
     deviation.status = "pending_final_code"
-    assert await service.submit_final_code(
+    assert await deviation_service.submit_final_code(
         db,
         deviation_id,
         " FINAL-001 ",
@@ -198,15 +203,15 @@ async def test_deviation_state_machine_rejects_invalid_boundaries() -> None:
     )
     db = _db(deviation)
 
-    with pytest.raises(ValueError, match="待调查"):
-        await service.submit_investigation(
+    with pytest.raises(AppException, match="待调查"):
+        await deviation_service.submit_investigation(
             db,
             deviation_id,
             SubmitInvestigationRequest.model_construct(),
             "user",
         )
-    with pytest.raises(ValueError, match="不在审核流程"):
-        await service.submit_review(
+    with pytest.raises(AppException, match="不在审核流程"):
+        await deviation_service.submit_review(
             db,
             deviation_id,
             SubmitReviewRequest.model_construct(
@@ -216,10 +221,10 @@ async def test_deviation_state_machine_rejects_invalid_boundaries() -> None:
             ),
             "user",
         )
-    with pytest.raises(ValueError, match="退回状态"):
-        await service.resubmit_deviation(db, deviation_id, "user")
-    with pytest.raises(ValueError, match="不允许提交最终编号"):
-        await service.submit_final_code(db, deviation_id, "X", "user")
+    with pytest.raises(AppException, match="退回状态"):
+        await deviation_service.resubmit_deviation(db, deviation_id, "user")
+    with pytest.raises(AppException, match="不允许提交最终编号"):
+        await deviation_service.submit_final_code(db, deviation_id, "X", "user")
 
     db.execute.return_value = _ScalarResult(None)
     from app.core.exceptions import NotFoundException
@@ -229,28 +234,22 @@ async def test_deviation_state_machine_rejects_invalid_boundaries() -> None:
 
 
 @pytest.mark.anyio
-async def test_change_create_update_delete_and_best_effort_feishu(
+async def test_change_create_update_and_best_effort_feishu(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     db = _db(None)
     monkeypatch.setattr(
-        service,
+        change_service,
         "generate_next_change_code",
         AsyncMock(return_value="BG-2607001"),
     )
     monkeypatch.setattr(
-        service.repository.quality_management,  # type: ignore[attr-defined]
-        "exists_by_change_code",
-        AsyncMock(return_value=False),
+        change_service.repository,
+        "get_change_by_code_include_deleted",
+        AsyncMock(return_value=None),
     )
     sync: Any = AsyncMock(side_effect=RuntimeError("feishu unavailable"))
-    delete_sync: Any = AsyncMock(side_effect=RuntimeError("feishu unavailable"))
     monkeypatch.setattr(quality_feishu_pages, "sync_change_to_feishu", sync)
-    monkeypatch.setattr(
-        quality_feishu_pages,
-        "delete_change_from_feishu",
-        delete_sync,
-    )
 
     create = CreateChangeRequest.model_construct(
         serial_number="1",
@@ -265,7 +264,9 @@ async def test_change_create_update_delete_and_best_effort_feishu(
         execution_date=None,
         closure_date=None,
     )
-    created = await service.create_change(db, create, "user")
+    created = await change_service.create_change(
+        db, create, "user", sync_to_feishu=True
+    )
     assert created["code"] == "BG-2607001"
     change = db.add.call_args.args[0]
     assert change.change_code == "BG-2607001"
@@ -276,17 +277,17 @@ async def test_change_create_update_delete_and_best_effort_feishu(
         change_code=" BG-2607002 ",
         change_content="更新后的变更内容",
     )
-    assert await service.update_change(
+    assert await change_service.update_change(
         db,
         change.id,
         update,
         "user",
+        sync_to_feishu=True,
     ) == {"success": True}
     assert change.change_code == "BG-2607002"
 
-    assert await service.delete_change(db, change.id) == {"success": True}
-    assert change.is_deleted is True
-    delete_sync.assert_awaited_once_with(db, "BG-2607002")
+    assert sync.await_count == 2
+    assert sync.await_args.kwargs["previous_code"] == "BG-2607001"
 
 
 @pytest.mark.anyio
@@ -296,8 +297,8 @@ async def test_change_duplicate_and_code_sequence_boundaries(
     db = _db(None)
     exists: Any = AsyncMock(return_value=True)
     monkeypatch.setattr(
-        service.repository.quality_management,  # type: ignore[attr-defined]
-        "exists_by_change_code",
+        change_service.repository,
+        "get_change_by_code_include_deleted",
         exists,
     )
     create = CreateChangeRequest.model_construct(
@@ -313,11 +314,11 @@ async def test_change_duplicate_and_code_sequence_boundaries(
         execution_date=None,
         closure_date=None,
     )
-    with pytest.raises(ValueError, match="已存在"):
-        await service.create_change(db, create, "user")
+    with pytest.raises(AppException, match="已存在"):
+        await change_service.create_change(db, create, "user", sync_to_feishu=True)
 
     monkeypatch.setattr(
-        service.repository.quality_management,  # type: ignore[attr-defined]
+        change_service,
         "list_change_codes_by_prefix",
         AsyncMock(
             return_value=[
@@ -327,7 +328,7 @@ async def test_change_duplicate_and_code_sequence_boundaries(
             ]
         ),
     )
-    code = await service.generate_next_change_code(db)
+    code = await change_service.generate_next_change_code(db)
     assert code.endswith("010")
 
 
@@ -351,7 +352,9 @@ async def test_capa_create_update_delete_and_commit_rollback(
         expected_completion_date="2026-08-01T00:00:00+00:00",
         reporter="李四",
     )
-    created = await service.create_capa(db, create, "user")
+    db.execute.side_effect = lambda *_: _ScalarResult(db.add.call_args.args[0])
+    created = await capa_service.create_capa(db, create, "user")
+    db.execute.side_effect = None
     capa = db.add.call_args.args[0]
     assert created["id"] == str(capa.id)
     assert capa.status == "draft"
@@ -363,7 +366,7 @@ async def test_capa_create_update_delete_and_commit_rollback(
         capa_items=[{"action": "更换"}],  # type: ignore[list-item]
         status="in_progress",
     )
-    assert await service.update_capa(
+    assert await capa_service.update_capa(
         db,
         capa.id,
         update,
@@ -371,12 +374,15 @@ async def test_capa_create_update_delete_and_commit_rollback(
     ) == {"success": True}
     assert capa.expected_completion_date.isoformat().startswith("2026-08-02")
 
-    assert await service.delete_capa(db, capa.id) == {"success": True}
+    audit = AsyncMock()
+    monkeypatch.setattr(capa_service, "record_audit_log", audit)
+    assert await capa_service.delete_capa(db, capa.id) == {"success": True}
+    audit.assert_awaited_once()
     assert capa.is_deleted is True
 
     db.commit.side_effect = RuntimeError("database unavailable")
     with pytest.raises(RuntimeError, match="database unavailable"):
-        await service.delete_capa(db, capa.id)
+        await capa_service.delete_capa(db, capa.id)
     db.rollback.assert_awaited()
 
 
@@ -412,21 +418,26 @@ async def test_deviation_workflow_batch_and_auto_fill(
     db: Any = SimpleNamespace(
         get=AsyncMock(return_value=deviation),
         flush=AsyncMock(),
+        commit=AsyncMock(),
     )
 
     submit = AsyncMock()
     monkeypatch.setattr("app.core.jobs.submit_job", submit)
-    assert await service.submit_for_review(
+    monkeypatch.setattr(
+        deviation_service,
+        "get_deviations_for_update",
+        AsyncMock(return_value=[deviation]),
+    )
+    assert await deviation_service.submit_for_review(
         db,
         deviation_id,
         str(user_id),
     ) == {"success": True}
     assert deviation.status == "pending_ai_analysis"
-    submit.assert_awaited_once_with(
-        service._trigger_ai_analysis, deviation_id=deviation_id, user_id=str(user_id)
-    )
+    submit.assert_awaited_once()
+    db.commit.assert_awaited_once()
 
-    assert await service.complete_ai_analysis(
+    assert await deviation_service.complete_ai_analysis(
         db,
         deviation_id,
         {"risk": "high"},
@@ -440,7 +451,7 @@ async def test_deviation_workflow_batch_and_auto_fill(
         "preliminary_cause_analysis": "AI 根因",
         "capa_suggestions": "AI CAPA 建议",
     }
-    filled = await service.auto_fill_from_deviation(db, deviation_id)
+    filled = await capa_service.auto_fill_from_deviation(db, deviation_id)
     assert filled["non_conformity_description"] == "调查偏差描述"
     assert filled["root_cause_analysis"] == "调查根因"
     assert filled["capa_content"] == "1. 更换密封件\n2. 复核压差"
@@ -456,7 +467,7 @@ async def test_deviation_workflow_batch_and_auto_fill(
         return deviation
 
     db.get.side_effect = _get
-    batch = await service.batch_update_status(
+    batch = await deviation_service.batch_update_status(
         db,
         [deviation_id, missing_id, failing_id],
         "closed",
@@ -490,7 +501,7 @@ async def test_department_confirmation_create_update_and_queries() -> None:
         production_status="stopped",
         deviation_status="open",
     )
-    assert await service.confirm_production_status(
+    assert await deviation_service.confirm_production_status(
         db,
         data,
         "system",
@@ -501,7 +512,7 @@ async def test_department_confirmation_create_update_and_queries() -> None:
     db.execute.return_value = SimpleNamespace(
         scalar_one_or_none=lambda: None,
     )
-    await service.confirm_production_status(db, data, "system")
+    await deviation_service.confirm_production_status(db, data, "system")
     db.add.assert_called_once()
 
     def _person_row(open_id: str, name: str, department: str) -> Any:
@@ -526,11 +537,11 @@ async def test_department_confirmation_create_update_and_queries() -> None:
             ]
         ),
     ]
-    assert await service.get_stopped_departments(db, "2026-W30") == [
+    assert await deviation_service.get_stopped_departments(db, "2026-W30") == [
         "生产部",
         "工程部",
     ]
-    assert await service.get_capa_departments(db) == ["生产部", "质量部"]
+    assert await capa_service.get_capa_departments(db) == ["生产部", "质量部"]
 
 
 @pytest.mark.anyio
@@ -541,6 +552,7 @@ async def test_capa_full_workflow_and_execution_tracks() -> None:
     capa: Any = SimpleNamespace(
         id=capa_id,
         is_deleted=False,
+        department="质量部",
         status="draft",
         returned_step=None,
         deviation_id=None,
@@ -565,7 +577,7 @@ async def test_capa_full_workflow_and_execution_tracks() -> None:
 
     db: Any = SimpleNamespace(get=AsyncMock(side_effect=_get), flush=AsyncMock())
 
-    assert await service.link_deviation(
+    assert await capa_service.link_deviation(
         db,
         capa_id,
         deviation_id,
@@ -574,9 +586,9 @@ async def test_capa_full_workflow_and_execution_tracks() -> None:
     assert capa.deviation_id == deviation_id
     assert capa.source_code == "DEV-001"
 
-    await service.complete_part(db, capa_id, "a", str(user_id))
-    await service.complete_part(db, capa_id, "b", "system")
-    assert await service.submit_capa(
+    await capa_service.complete_part(db, capa_id, "a", str(user_id))
+    await capa_service.complete_part(db, capa_id, "b", "system")
+    assert await capa_service.submit_capa(
         db,
         capa_id,
         str(user_id),
@@ -589,7 +601,7 @@ async def test_capa_full_workflow_and_execution_tracks() -> None:
         result="approved",
         opinion="通过",
     )
-    await service.confirm_dept_head(db, capa_id, approved, str(user_id))
+    await capa_service.confirm_dept_head(db, capa_id, approved, str(user_id))
     assert capa.status == "pending_qa_approval"
 
     rejected: Any = SimpleNamespace(
@@ -598,11 +610,11 @@ async def test_capa_full_workflow_and_execution_tracks() -> None:
         result="rejected",
         opinion="退回",
     )
-    await service.confirm_dept_head(db, capa_id, rejected, str(user_id))
+    await capa_service.confirm_dept_head(db, capa_id, rejected, str(user_id))
     assert capa.status == "returned"
     assert capa.returned_step == "dept_head_confirm"
 
-    await service.resubmit_capa(db, capa_id, str(user_id))
+    await capa_service.resubmit_capa(db, capa_id, str(user_id))
     assert capa.status == "draft"
 
     qa_approved: Any = SimpleNamespace(
@@ -610,7 +622,7 @@ async def test_capa_full_workflow_and_execution_tracks() -> None:
         result="approved",
         opinion="QA通过",
     )
-    await service.approve_capa(db, capa_id, qa_approved, str(user_id))
+    await capa_service.approve_capa(db, capa_id, qa_approved, str(user_id))
     assert capa.status == "pending_q_head_approval"
 
     head_approved: Any = SimpleNamespace(
@@ -618,10 +630,10 @@ async def test_capa_full_workflow_and_execution_tracks() -> None:
         result="approved",
         opinion="质量负责人通过",
     )
-    await service.approve_capa(db, capa_id, head_approved, str(user_id))
+    await capa_service.approve_capa(db, capa_id, head_approved, str(user_id))
     assert capa.status == "executing"
 
-    await service.add_execution_track(
+    await capa_service.add_execution_track(
         db,
         capa_id,
         {
@@ -632,7 +644,7 @@ async def test_capa_full_workflow_and_execution_tracks() -> None:
         str(user_id),
     )
     assert capa.execution_tracks[0]["execution_status"] == "completed"
-    assert await service.delete_execution_track(
+    assert await capa_service.delete_execution_track(
         db,
         capa_id,
         0,
@@ -640,15 +652,15 @@ async def test_capa_full_workflow_and_execution_tracks() -> None:
     ) == {"success": True}
     assert capa.execution_tracks == []
 
-    with pytest.raises(ValueError, match="索引无效"):
-        await service.delete_execution_track(
+    with pytest.raises(AppException, match="索引无效"):
+        await capa_service.delete_execution_track(
             db,
             capa_id,
             0,
             str(user_id),
         )
 
-    assert await service.confirm_execution(
+    assert await capa_service.confirm_execution(
         db,
         capa_id,
         str(user_id),
@@ -662,7 +674,7 @@ async def test_capa_full_workflow_and_execution_tracks() -> None:
         evaluation_confirm_date="2026-07-30T08:00:00Z",
         closure_date="2026-07-31T08:00:00Z",
     )
-    assert await service.submit_evaluation(
+    assert await capa_service.submit_evaluation(
         db,
         capa_id,
         evaluation,
@@ -678,19 +690,20 @@ async def test_capa_workflow_rejects_missing_and_invalid_states() -> None:
     capa: Any = SimpleNamespace(
         id=capa_id,
         is_deleted=False,
+        department="质量部",
         status="closed",
         returned_step=None,
     )
     db: Any = SimpleNamespace(get=AsyncMock(return_value=capa), flush=AsyncMock())
 
-    with pytest.raises(ValueError, match="草稿状态"):
-        await service.submit_capa(db, capa_id, "system")
-    with pytest.raises(ValueError, match="已退回状态"):
-        await service.resubmit_capa(db, capa_id, "system")
-    with pytest.raises(ValueError, match="执行中状态"):
-        await service.confirm_execution(db, capa_id, "system")
-    with pytest.raises(ValueError, match="待效果评价状态"):
-        await service.submit_evaluation(
+    with pytest.raises(AppException, match="草稿状态"):
+        await capa_service.submit_capa(db, capa_id, "system")
+    with pytest.raises(AppException, match="已退回状态"):
+        await capa_service.resubmit_capa(db, capa_id, "system")
+    with pytest.raises(AppException, match="执行中状态"):
+        await capa_service.confirm_execution(db, capa_id, "system")
+    with pytest.raises(AppException, match="待效果评价状态"):
+        await capa_service.submit_evaluation(
             db,
             capa_id,
             SimpleNamespace(
@@ -704,5 +717,5 @@ async def test_capa_workflow_rejects_missing_and_invalid_states() -> None:
         )
 
     db.get.return_value = None
-    with pytest.raises(ValueError, match="CAPA不存在"):
-        await service.submit_capa(db, capa_id, "system")
+    with pytest.raises(NotFoundException, match="CAPA不存在"):
+        await capa_service.submit_capa(db, capa_id, "system")

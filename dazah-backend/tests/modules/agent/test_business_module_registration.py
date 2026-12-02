@@ -264,7 +264,13 @@ async def test_module_coverage_http_projects_new_providers_and_rejects_non_admin
         assert modules["hr"]["covered_pages"] == 17
         assert modules["hr"]["total_pages"] == 17
         assert modules["hr"]["coverage_percent"] == 100.0
-        assert modules["hr"]["registered_count"] == 21
+        assert modules["hr"]["registered_count"] == 22
+        offboarding = next(
+            page
+            for page in modules["hr"]["pages"]
+            if page["page_key"] == "hr:offboarding"
+        )
+        assert offboarding["enabled_count"] == 2
         assert all(page["enabled_count"] > 0 for page in modules["hr"]["pages"])
         assert payload["covered_pages"] == 230
         actor.role = "user"

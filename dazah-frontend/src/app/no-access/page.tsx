@@ -1,11 +1,14 @@
 import { redirect } from 'next/navigation'
-import { getCurrentUser } from '@/actions/auth'
+import { IdentityUnavailable } from '@/components/auth/IdentityUnavailable'
+import { getCurrentSession } from '@/lib/auth'
 import { getFirstAuthorizedModulePath, NO_AUTHORIZED_PAGE_PATH } from '@/lib/menu-config'
 import { AntdProvider } from '@/components/AntdProvider'
 import { ImpersonationBanner } from '@/components/auth/ImpersonationBanner'
+import { LogoutForm } from '@/components/auth/LogoutForm'
 
 export default async function NoAccessPage() {
-  const user = await getCurrentUser()
+  const { user, status } = await getCurrentSession()
+  if (status === 'unavailable') return <IdentityUnavailable />
   if (!user) redirect('/login')
   const landingPath = getFirstAuthorizedModulePath(user)
   if (landingPath !== NO_AUTHORIZED_PAGE_PATH) redirect(landingPath)
@@ -26,9 +29,10 @@ export default async function NoAccessPage() {
               重新检查权限
             </button>
           </form>
-          {!user.impersonation && <a href="/auth/logout" className="rounded-[var(--rounded-sm)] border border-[var(--color-hairline)] px-4 py-2 text-[14px] text-[var(--color-charcoal)]">
-            退出登录
-          </a>}
+          {!user.impersonation && <LogoutForm
+            buttonClassName="rounded-[var(--rounded-sm)] border border-[var(--color-hairline)] px-4 py-2 text-[14px] text-[var(--color-charcoal)]"
+            label="退出登录"
+          />}
         </div>
       </section>
     </main>

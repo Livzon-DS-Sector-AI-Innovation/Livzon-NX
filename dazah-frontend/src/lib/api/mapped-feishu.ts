@@ -114,6 +114,21 @@ export function mappedAttachmentUrl(
   )
 }
 
+/** 表格缩略小图（长边 256 JPEG）；点击预览/下载仍走原图 mappedAttachmentUrl。 */
+export function mappedAttachmentThumbUrl(
+  moduleCode: string,
+  pageKey: string,
+  bindingId: string,
+  recordId: string,
+  fieldId: string,
+  fileToken: string,
+): string {
+  return mappedUrl(
+    moduleCode,
+    `/page-data/${encodeURIComponent(pageKey)}/${bindingId}/record/${encodeURIComponent(recordId)}/attachments/${encodeURIComponent(fieldId)}/${encodeURIComponent(fileToken)}/thumb`,
+  )
+}
+
 /** 批量解析镜像人员头像（按企业邮箱），返回 {email: avatar_url}。 */
 export async function fetchPersonAvatars(
   moduleCode: string,

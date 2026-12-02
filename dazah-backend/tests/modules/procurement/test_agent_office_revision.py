@@ -49,11 +49,12 @@ async def rejected_office_request(db):
             ),
         ],
     ))
-    await submit_purchase_request(db, request.id)
+    submitted = await submit_purchase_request(db, request.id)
     return await reject_purchase_request(db, request.id, PurchaseApprovalRequest(
         approval_role=get_purchase_approval_workflow(request.category)[0],
         result=PurchaseApprovalResult.rejected, approver_name="测试审批人",
         opinion="请核对打印纸数量",
+        expected_status_updated_at=submitted.status_updated_at,
     ))
 
 

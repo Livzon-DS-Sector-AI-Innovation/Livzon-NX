@@ -116,7 +116,7 @@ export class HrListReadError extends UserFacingError {
   }
 }
 
-async function readHrList<T extends { data: unknown[]; meta?: { total: number } }>(
+async function readHrList<T extends { data: unknown[]; meta?: { total: number } | null }>(
   url: string, fallback: string, options = hrSettingsRequestOptions(),
 ): Promise<T> {
   const response = await fetch(url, options)
@@ -345,7 +345,9 @@ export async function fetchOffboardingRecords(
   searchParams.set('page', String(params?.page || 1))
   searchParams.set('page_size', String(params?.page_size || 20))
 
-  return readHrList(`/api/v1/hr/offboarding-records?${searchParams.toString()}`, '离职记录加载失败，请稍后重试')
+  return readHrList<OffboardingRecordListResponse>(
+    `/api/v1/hr/offboarding-records?${searchParams.toString()}`, '离职记录加载失败，请稍后重试',
+  )
 }
 
 export async function fetchOnboardingRecords(

@@ -21,7 +21,8 @@ afterEach(() => {
 })
 
 const approval = {
-  approval_role: 'department_head', approver_name: '测试审批人', opinion: '同意', result: 'approved',
+  approval_role: 'department_head', opinion: '同意', result: 'approved',
+  expected_status_updated_at: '2026-08-12T10:00:00.123456Z',
 } as const
 
 it.each([
@@ -31,6 +32,9 @@ it.each([
   [() => submitPurchaseRequest('req-1'), 422, 'PROCUREMENT_SUBMIT_ITEMS_MISSING', '请至少添加一条采购明细后重新提交'],
   [() => submitPurchaseRequest('req-1'), 422, 'PROCUREMENT_SUBMIT_AMOUNT_MISMATCH', '明细金额与数量乘以单价不一致，请核对后重新提交'],
   [() => approvePurchaseRequest('req-1', approval), 409, null, '数据已发生变化，请刷新后重试'],
+  [() => approvePurchaseRequest('req-1', { ...approval, approval_role: 'equipment_power' }), 409, 'PROCUREMENT_APPROVAL_ALREADY_SIGNED', '你已完成本轮会签，请由另一名有审批权限的人员处理'],
+  [() => approvePurchaseRequest('req-1', approval), 409, 'PROCUREMENT_APPROVAL_STALE', '采购申请已变更，本次审批未保存，请关闭弹窗并刷新后重新核对'],
+  [() => rejectPurchaseRequest('req-1', { ...approval, result: 'rejected' }), 409, 'PROCUREMENT_APPROVAL_STALE', '采购申请已变更，本次审批未保存，请关闭弹窗并刷新后重新核对'],
   [() => rejectPurchaseRequest('req-1', { ...approval, result: 'rejected' }), 401, null, '登录已失效，请重新登录'],
   [() => batchImportHistoricalDeviations(new FormData()), 400, 'QUALITY_HISTORICAL_DEVIATION_BATCH_LIMIT', '本次附件数量过多，请分批导入'],
   [() => batchImportHistoricalDeviations(new FormData()), 400, 'UNKNOWN', '请求内容有误，请检查后重试'],

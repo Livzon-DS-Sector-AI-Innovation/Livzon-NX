@@ -11,7 +11,7 @@ import DashboardLayout from '@/app/(dashboard)/layout'
 import DashboardNotFound from '@/app/(dashboard)/not-found'
 import PageAccessNoticePage from '@/app/(dashboard)/page-access-notice/[...originalPath]/page'
 
-const session = vi.hoisted(() => ({ pathname: '/purchasing/supplier', segment: 'purchasing', noticeMarker: '', user: null as User | null }))
+const session = vi.hoisted(() => ({ pathname: '/purchasing/supplier', segment: 'purchasing', noticeMarker: '', user: null as User | null, unavailable: false }))
 vi.mock('next/navigation', () => ({
   usePathname: () => session.pathname,
   useSelectedLayoutSegment: () => session.segment,
@@ -23,7 +23,9 @@ vi.mock('next/headers', () => ({ headers: async () => new Headers({
   'X-Dazah-Page-Path': session.pathname,
   [PAGE_ACCESS_NOTICE_HEADER]: session.noticeMarker,
 }) }))
-vi.mock('@/actions/auth', () => ({ getCurrentUser: async () => session.user }))
+vi.mock('@/lib/auth', () => ({
+  getCurrentSession: async () => ({ status: session.unavailable ? 'unavailable' : session.user ? 'authenticated' : 'anonymous', user: session.user }),
+}))
 vi.mock('@/components/AntdProvider', () => ({ AntdProvider: ({ children }: { children: ReactNode }) => children }))
 vi.mock('@/components/agent/AgentFloatingEntry', () => ({ AgentFloatingEntry: () => null }))
 vi.mock('@/components/feishu-data', () => ({ MappedMenuPageGate: ({ children }: { children: ReactNode }) => (
@@ -57,6 +59,16 @@ describe('application shell permission boundary', () => {
     session.pathname = '/purchasing/supplier'
     session.segment = 'purchasing'
     session.noticeMarker = ''
+    session.unavailable = false
+    session.user = null
+  })
+
+  it('renders a retry instead of redirecting or exposing protected content when identity is unavailable', async () => {
+    session.unavailable = true
+    const html = renderToStaticMarkup(await DashboardLayout({ children: <p>需要授权的工作区数据</p> }))
+    expect(html).toContain('暂时无法验证登录状态，请重试。')
+    expect(html).toContain('重新验证')
+    expect(html).not.toContain('需要授权的工作区数据')
   })
   it('gives the protected permission workbench the full viewport', () => {
     session.pathname = '/system/roles/test-role/page-permissions'

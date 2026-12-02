@@ -1,10 +1,11 @@
 // Validation Audit — client-side API calls (relative paths, proxied by Next.js)
 
 import type {
+  ValidationAuditDetailResult,
   ValidationAuditTaskListResponse,
-  ValidationAuditTaskResponse,
   ValidationAuditTaskListParams,
 } from '@/types/validation-audit'
+import { getUserErrorMessage, UserFacingError } from '@/lib/user-error'
 
 const BASE = '/api/v1/registration/validation-audit'
 
@@ -25,41 +26,10 @@ export async function fetchValidationAuditTasks(
   return res.json()
 }
 
-export async function fetchValidationAuditTaskById(
-  id: string
-): Promise<ValidationAuditTaskResponse> {
-  const res = await fetch(`${BASE}/tasks/${id}`, {
+export async function fetchValidationAuditDetail(taskId: string): Promise<ValidationAuditDetailResult> {
+  const res = await fetch(`${BASE}/tasks/${encodeURIComponent(taskId)}/detail`, {
     cache: 'no-store',
   })
-  if (!res.ok) throw new Error('获取审核任务详情失败')
-  return res.json()
-}
-
-export async function fetchValidationAuditFiles(taskId: string) {
-  const res = await fetch(`${BASE}/tasks/${taskId}/files`, {
-    cache: 'no-store',
-  })
-  if (!res.ok) throw new Error('获取文件列表失败')
-  return res.json()
-}
-
-export async function fetchValidationAuditIssues(
-  taskId: string,
-  issueType?: string
-) {
-  const params = new URLSearchParams()
-  if (issueType) params.set('issue_type', issueType)
-  const res = await fetch(`${BASE}/tasks/${taskId}/issues?${params.toString()}`, {
-    cache: 'no-store',
-  })
-  if (!res.ok) throw new Error('获取问题列表失败')
-  return res.json()
-}
-
-export async function fetchValidationAuditReport(taskId: string) {
-  const res = await fetch(`${BASE}/tasks/${taskId}/report`, {
-    cache: 'no-store',
-  })
-  if (!res.ok) throw new Error('获取审核报告失败')
+  if (!res.ok) throw new UserFacingError(getUserErrorMessage(undefined, '暂时无法刷新审核详情，请稍后重试', res.status))
   return res.json()
 }

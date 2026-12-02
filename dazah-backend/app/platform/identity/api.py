@@ -1,7 +1,7 @@
 import logging
 from datetime import datetime
 from typing import Any
-from urllib.parse import parse_qs, urlencode, urlsplit
+from urllib.parse import urlencode
 from uuid import UUID
 
 from fastapi import (
@@ -112,14 +112,9 @@ def _login_error_redirect(
 ) -> RedirectResponse:
     params = {"error": error}
     if next_path is not None:
-        from app.platform.identity.service import sanitize_oauth_next_path
+        from app.platform.identity.service import resolve_oauth_login_target
 
-        retry_target = sanitize_oauth_next_path(next_path)
-        parsed = urlsplit(retry_target)
-        if parsed.path == "/login/complete":
-            retry_target = sanitize_oauth_next_path(
-                parse_qs(parsed.query).get("next", [None])[0]
-            )
+        _, retry_target = resolve_oauth_login_target(next_path)
         params["next"] = retry_target
     return RedirectResponse(
         url=f"{settings.FRONTEND_URL}/login?{urlencode(params)}",
@@ -246,11 +241,11 @@ async def auth_callback(
 ) -> RedirectResponse:
     """Handle the OAuth callback from Feishu.
 
-    Exchanges code for tokens, upserts user, generates JWT, then redirects
-    to the frontend with the token as a query parameter.
+    Establishes the application session in a cookie and redirects to the frontend.
     """
     from app.platform.identity.service import (
         handle_oauth_callback,
+        resolve_oauth_login_target,
         validate_state_token,
     )
 
@@ -283,8 +278,9 @@ async def auth_callback(
         response = _login_error_redirect(settings, "callback_failed", next_path)
     else:
         request.state.audit_user_id = user.id
+        oauth_next, _ = resolve_oauth_login_target(next_path)
         response = RedirectResponse(
-            url=f"{settings.FRONTEND_URL}{next_path or '/production'}",
+            url=f"{settings.FRONTEND_URL}{oauth_next}",
             status_code=302,
         )
         response.set_cookie(

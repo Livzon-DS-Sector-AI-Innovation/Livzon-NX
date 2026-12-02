@@ -10,9 +10,6 @@ from app.modules.registration.repository.authorization import (
 from app.modules.registration.repository.certificate import (
     RegistrationCertificateRepository,
 )
-from app.modules.registration.repository.declaration_progress import (
-    RegistrationDeclarationProgressRepository,
-)
 from app.modules.registration.repository.declaration_progress_workbook import (
     RegistrationDeclarationProgressWorkbookRepository,
 )
@@ -30,7 +27,6 @@ __all__ = [
     "AuthorizationLetterRepository",
     "ReferenceStandardRepository",
     "RegistrationCertificateRepository",
-    "RegistrationDeclarationProgressRepository",
     "RegistrationDeclarationProgressWorkbookRepository",
     "RegistrationFeeRepository",
     "RegistrationKnowledgeRepository",

@@ -223,6 +223,13 @@ describe('page permission menu boundary', () => {
     expect(getPostLoginPath({ role: 'admin' }, target)).toBe('/production')
   })
 
+  it.each(['/.//reports', '/%6Cogin', '/%61pi/v1', '/reports/%FF'])(
+    'keeps the administrator fallback for an invalid normalized target %j',
+    target => {
+      expect(getPostLoginPath({ role: 'admin' }, target)).toBe('/production')
+    },
+  )
+
   it('keeps retired CPV routes out of the quality permission menu', () => {
     const quality = moduleMenus.find((menu) => menu.key === 'quality')
     expect(JSON.stringify(quality)).not.toContain('/quality/cpv')

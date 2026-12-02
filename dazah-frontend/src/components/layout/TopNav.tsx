@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation"
 import { useEffect, useState, type ReactNode } from "react"
 import { Avatar } from "antd"
 import { LoadingOutlined, UserOutlined } from "@ant-design/icons"
+import { LogoutForm } from "@/components/auth/LogoutForm"
 import type { ModuleMenu } from "@/lib/menu-config"
 import { ModuleIcon } from "@/components/icons"
 import type { User } from "@/types/user"
@@ -104,13 +105,11 @@ export function TopNav({ user, modules, impersonationNotice }: TopNavProps) {
           {!impersonationNotice && <span className="text-[13px] text-[var(--color-ink)] hidden md:inline">
             {displayName}
           </span>}
-          {!user.impersonation && <Link
-            href="/auth/logout"
-            prefetch={false}
-            className="top-nav-exit hidden md:inline-flex"
-          >
-            退出
-          </Link>}
+          {!user.impersonation && <LogoutForm
+            className="hidden md:block"
+            buttonClassName="top-nav-exit inline-flex"
+            label="退出"
+          />}
         </div>
       </div>
     </header>

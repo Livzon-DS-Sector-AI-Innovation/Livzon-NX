@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import date, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
@@ -8,12 +9,24 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 from openpyxl import Workbook, load_workbook
+from sqlalchemy import delete, func, null, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import get_db
 from app.core.exceptions import AppException
-from app.modules.registration.models import RegistrationCertificateEntry
+from app.modules.registration.api.certificates import router as certificate_router
+from app.modules.registration.models import (
+    RegistrationCertificateEntry,
+    RegistrationCertificateReminderNotification,
+)
+from app.modules.registration.scheduled import CertificateReminderGenerator
 from app.modules.registration.service import certificate
 from app.modules.registration.service.certificate import CertificateWorkbookService
+from app.platform.identity.deps import get_current_user
+from app.platform.identity.models import User
 
 
 def _entry(**overrides: object) -> RegistrationCertificateEntry:
@@ -46,8 +59,6 @@ def test_certificate_normalization_mapping_and_summary_helpers() -> None:
     assert certificate._normalize_text(" a\r\n b ") == "a\nb"
     assert certificate._normalize_text(date(2026, 1, 2)) == "2026.01.02"
     assert certificate._preserve_text(datetime(2026, 1, 2)) == "2026.01.02"
-    assert certificate._slugify("Certificate Number") == "certificate_number"
-    assert len(certificate._slugify("证书编号")) == 12
     assert certificate._normalize_optional(" - ") is None
     assert certificate._normalize_optional(" 有效 ") == "有效"
     assert certificate._preserve_optional(" ") == " "
@@ -216,23 +227,29 @@ def _patch_certificate_send_chain(
         "resolve_feishu_notification_recipient",
         AsyncMock(return_value=resolved),
     )
-    send_mock = AsyncMock(return_value=True)
+    send_mock = AsyncMock(return_value="om_mock")
     monkeypatch.setattr(
         certificate,
-        "send_user_card",
+        "send_user_card_with_message_id",
         send_mock,
     )
+    monkeypatch.setattr(certificate, "send_user_card", AsyncMock(return_value=True))
     return send_mock
 
 
 def _reminder_service(*, setting: SimpleNamespace | None, entries: list) -> tuple:
     session = SimpleNamespace(commit=AsyncMock(), flush=AsyncMock())
     repo = SimpleNamespace(
+        serialize_write=AsyncMock(),
         get_reminder_setting=AsyncMock(return_value=setting),
         list_entries=AsyncMock(return_value=entries),
-        reminder_notification_exists=AsyncMock(return_value=False),
+        list_active_reminder_expiries=AsyncMock(return_value=[]),
         create_reminder_notifications=AsyncMock(),
     )
+    def recorded_claims(_dispatch):
+        return repo.create_reminder_notifications.await_args.args[0]
+
+    repo.list_unconfirmed_reminders = AsyncMock(side_effect=recorded_claims)
     service = CertificateWorkbookService(session)
     service.repository = repo
     service.ensure_seeded = AsyncMock()
@@ -275,8 +292,8 @@ async def test_certificate_reminder_find_due_and_send_success(
     batches = await service.find_due_reminder_batch()
     assert len(batches) == 1
     batch = batches[0]
-    assert batch["recipient_open_id"] == "qa"
-    assert batch["entries"] == [due_entry]
+    assert batch.recipient_open_id == "qa"
+    assert batch.entry_ids == (due_entry.id,)
 
     await service.send_due_reminder_batch(batch)
     send_mock.assert_awaited_once()
@@ -285,57 +302,351 @@ async def test_certificate_reminder_find_due_and_send_success(
     assert kwargs["receive_id_type"] == "user_id"
     assert kwargs["app_id"] == "cli_app"
     repo.create_reminder_notifications.assert_awaited_once()
-    assert len(repo.create_reminder_notifications.await_args.args[0]) == 1
-    service.session.commit.assert_awaited_once()  # type: ignore[attr-defined]
+    claim, = repo.create_reminder_notifications.await_args.args[0]
+    assert kwargs["request_uuid"] == str(claim.dispatch_id)
+    assert claim.message_id == "om_mock"
+    assert claim.notified_at is not None
+    assert service.session.commit.await_count == 2  # type: ignore[attr-defined]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "change", ("archive", "disabled", "delivered", "recipient", "expiry", "period")
+)
+async def test_certificate_reminder_revalidates_queued_batch(
+    change: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    setting = _reminder_setting()
+    entry = _entry(expiry_date=(date.today() + timedelta(days=10)).isoformat())
+    service, repo = _reminder_service(setting=setting, entries=[entry])
+    send = _patch_certificate_send_chain(
+        monkeypatch, credentials=("mock-app", "mock-secret"), resolved=("qa", "user_id")
+    )
+    batch = (await service.find_due_reminder_batch())[0]
+    if change == "archive":
+        repo.list_entries.return_value = []
+    elif change == "disabled":
+        setting.is_enabled = False
+    elif change == "recipient":
+        setting.recipient_open_id = "qa-new"
+    elif change == "expiry":
+        entry.expiry_date = (date.today() + timedelta(days=120)).isoformat()
+    elif change == "period":
+        setting.reminder_days = 5
+    else:
+        repo.list_active_reminder_expiries.return_value = [
+            (entry.id, entry.expiry_date)
+        ]
+
+    await service.send_due_reminder_batch(batch)
+    send.assert_not_awaited()
+    repo.create_reminder_notifications.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_certificate_reminder_concurrent_replay_observes_committed_receipt(
+    mirror_session_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = _entry(expiry_date=(date.today() + timedelta(days=10)).isoformat())
+    setting = _reminder_setting()
+    setting.recipient_open_id = f"synthetic-{uuid4()}"
+    monkeypatch.setattr(
+        certificate.RegistrationCertificateRepository,
+        "get_reminder_setting",
+        AsyncMock(return_value=setting),
+    )
+    send = _patch_certificate_send_chain(
+        monkeypatch, credentials=("mock-app", "mock-secret"), resolved=("qa", "user_id")
+    )
+    send_started = asyncio.Event()
+    continue_send = asyncio.Event()
+    sender_pid = None
+
+    async def send_when_released(**_kwargs):
+        nonlocal sender_pid
+        sender_pid = await first.scalar(select(func.pg_backend_pid()))
+        send_started.set()
+        await continue_send.wait()
+        return "om_parallel"
+
+    send.side_effect = send_when_released
+    async with mirror_session_factory() as session:
+        session.add(entry)
+        await session.commit()
+
+    batch = certificate.CertificateReminderBatch(
+        setting.recipient_open_id, setting.reminder_days, (entry.id,)
+    )
+    generator = CertificateReminderGenerator()
+    notification = RegistrationCertificateReminderNotification
+    try:
+        async with (
+            mirror_session_factory() as first,
+            mirror_session_factory() as second,
+            mirror_session_factory() as observer,
+        ):
+            second_pid = await second.scalar(select(func.pg_backend_pid()))
+            async with asyncio.timeout(10), asyncio.TaskGroup() as requests:
+                requests.create_task(generator.execute_one(first, batch))
+                try:
+                    await send_started.wait()
+                    replay = requests.create_task(generator.execute_one(second, batch))
+                    blockers = []
+                    while sender_pid not in blockers and not replay.done():
+                        blockers = await observer.scalar(
+                            select(func.pg_blocking_pids(second_pid))
+                        )
+                        await asyncio.sleep(0.01)
+                    assert sender_pid in blockers
+                finally:
+                    continue_send.set()
+            send.assert_awaited_once()
+            receipts = await observer.scalars(
+                select(notification).where(notification.entry_id == entry.id)
+            )
+            receipt = receipts.one()
+            assert receipt.message_id == "om_parallel"
+            assert receipt.notified_at is not None
+    finally:
+        async with mirror_session_factory() as session:
+            await session.execute(
+                delete(notification).where(notification.entry_id == entry.id)
+            )
+            await session.execute(
+                delete(RegistrationCertificateEntry).where(
+                    RegistrationCertificateEntry.id == entry.id
+                )
+            )
+            await session.commit()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("snapshot", "confirmed", "expected_sends"),
+    [
+        ("previous", True, 1),
+        ("previous", False, 1),
+        ("current", True, 0),
+        ("current", False, 0),
+        ("unknown", True, 0),
+    ],
+)
+async def test_certificate_reminder_claim_belongs_to_the_expiry_date(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    snapshot: str,
+    confirmed: bool,
+    expected_sends: int,
+) -> None:
+    today = date.today()
+    expires_on = today + timedelta(days=10)
+    entry = _entry(expiry_date=expires_on.isoformat())
+    setting = _reminder_setting()
+    setting.recipient_open_id = f"synthetic-{uuid4()}"
+    monkeypatch.setattr(
+        certificate.RegistrationCertificateRepository,
+        "get_reminder_setting",
+        AsyncMock(return_value=setting),
+    )
+    send = _patch_certificate_send_chain(
+        monkeypatch, credentials=("mock-app", "mock-secret"), resolved=("qa", "user_id")
+    )
+    batch = certificate.CertificateReminderBatch(
+        setting.recipient_open_id, setting.reminder_days, (entry.id,)
+    )
+    notice = RegistrationCertificateReminderNotification
+    previous = notice(
+        entry_id=entry.id,
+        recipient_open_id=setting.recipient_open_id,
+        reminder_days=setting.reminder_days,
+        expiry_date={
+            "previous": (today - timedelta(days=10)).isoformat(),
+            "current": f"{expires_on.year}/{expires_on.month}/{expires_on.day}",
+            "unknown": None,
+        }[snapshot],
+        dispatch_id=uuid4(),
+        notified_at=func.now() if confirmed else null(),
+    )
+
+    async with AsyncSession(
+        bind=await db_session.connection(),
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    ) as session:
+        session.add_all([entry, previous])
+        await session.flush()
+        generator = CertificateReminderGenerator()
+        monkeypatch.setattr(CertificateWorkbookService, "ensure_seeded", AsyncMock())
+        due = await generator.find_due(session)
+        assert any(entry.id in item.entry_ids for item in due) == bool(expected_sends)
+        initial_count = sum(len(item.entry_ids) for item in due)
+
+        app = FastAPI()
+        app.include_router(certificate_router)
+        app.dependency_overrides[get_db] = lambda: session
+        app.dependency_overrides[get_current_user] = lambda: User(id=uuid4())
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            before = await client.get("/reminder-settings")
+            assert before.status_code == 200
+            assert before.json()["data"]["pending_count"] == initial_count
+            await generator.execute_one(session, batch)
+            await generator.execute_one(session, batch)
+            after = await client.get("/reminder-settings")
+            assert after.status_code == 200
+            assert after.json()["data"]["pending_count"] == (
+                initial_count - expected_sends
+            )
+        assert send.await_count == expected_sends
+        receipts = (
+            await session.scalars(select(notice).where(notice.entry_id == entry.id))
+        ).all()
+        assert len(receipts) == 1 + expected_sends
+        await session.refresh(previous)
+        assert previous.cancelled_at is None
+        assert (previous.notified_at is not None) is confirmed
+        if expected_sends:
+            current = next(receipt for receipt in receipts if receipt.id != previous.id)
+            assert current.expiry_date == expires_on.strftime("%Y.%m.%d")
+            assert current.notified_at is not None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change_day", [False, True])
+async def test_certificate_reminder_revalidates_expiry_after_claim(
+    change_day: bool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    expires_on = date.today() + timedelta(days=10)
+    original = _entry(expiry_date=expires_on.isoformat())
+    current_expiry = expires_on + timedelta(days=int(change_day))
+    current = _entry(id=original.id, expiry_date=current_expiry.strftime("%Y/%m/%d"))
+    service, repo = _reminder_service(setting=_reminder_setting(), entries=[original])
+    send = _patch_certificate_send_chain(
+        monkeypatch, credentials=("mock-app", "mock-secret"), resolved=("qa", "user_id")
+    )
+    batch = (await service.find_due_reminder_batch())[0]
+    repo.list_entries.side_effect = [[original], [current]]
+
+    await service.send_due_reminder_batch(batch)
+
+    claim, = repo.create_reminder_notifications.await_args.args[0]
+    assert claim.expiry_date == expires_on.strftime("%Y.%m.%d")
+    assert (claim.cancelled_at is not None) is change_day
+    assert send.await_count == int(not change_day)
+
+
+@pytest.mark.asyncio
+async def test_certificate_reminder_never_replays_after_receipt_commit_fails(
+    mirror_session_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry = _entry(expiry_date=(date.today() + timedelta(days=10)).isoformat())
+    setting = _reminder_setting()
+    setting.recipient_open_id = f"synthetic-{uuid4()}"
+    monkeypatch.setattr(
+        certificate.RegistrationCertificateRepository,
+        "get_reminder_setting",
+        AsyncMock(return_value=setting),
+    )
+    sent = _patch_certificate_send_chain(
+        monkeypatch, credentials=("mock-app", "mock-secret"), resolved=("qa", "user_id")
+    )
+    async with mirror_session_factory() as session:
+        session.add(entry)
+        await session.commit()
+
+    batch = certificate.CertificateReminderBatch(
+        setting.recipient_open_id, setting.reminder_days, (entry.id,)
+    )
+    generator = CertificateReminderGenerator()
+    notice = RegistrationCertificateReminderNotification
+    try:
+        async with mirror_session_factory() as session:
+            commit = session.commit
+
+            async def fail_receipt_commit() -> None:
+                if sent.await_count:
+                    raise RuntimeError("receipt commit interrupted")
+                await commit()
+
+            monkeypatch.setattr(session, "commit", fail_receipt_commit)
+            with pytest.raises(RuntimeError, match="receipt commit interrupted"):
+                await generator.execute_one(session, batch)
+
+        async with mirror_session_factory() as session:
+            await generator.execute_one(session, batch)
+            sent.assert_awaited_once()
+            records = await session.scalars(
+                select(notice).where(notice.entry_id == entry.id)
+            )
+            attempt = records.one()
+            assert attempt.notified_at is None
+            assert attempt.message_id is None
+            assert str(attempt.dispatch_id) == sent.await_args.kwargs["request_uuid"]
+    finally:
+        async with mirror_session_factory() as session:
+            await session.execute(delete(notice).where(notice.entry_id == entry.id))
+            await session.execute(
+                delete(RegistrationCertificateEntry).where(
+                    RegistrationCertificateEntry.id == entry.id
+                )
+            )
+            await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_certificate_archive_between_claim_and_send_cancels_claim(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entry = _entry(expiry_date=date.today().isoformat())
+    service, repo = _reminder_service(setting=_reminder_setting(), entries=[entry])
+    sent = _patch_certificate_send_chain(
+        monkeypatch, credentials=("mock-app", "mock-secret"), resolved=("qa", "user_id")
+    )
+    batch = (await service.find_due_reminder_batch())[0]
+    repo.list_entries.side_effect = [[entry], []]
+
+    await service.send_due_reminder_batch(batch)
+
+    sent.assert_not_awaited()
+    claim, = repo.create_reminder_notifications.await_args.args[0]
+    assert claim.cancelled_at is not None
+    assert service.session.commit.await_count == 2  # type: ignore[attr-defined]
 
 
 @pytest.mark.asyncio
 async def test_certificate_reminder_send_skips_without_credentials(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service, repo = _reminder_service(
-        setting=_reminder_setting(), entries=[_entry()]
-    )
-    _patch_certificate_send_chain(
+    entry = _entry(expiry_date=date.today().isoformat())
+    service, repo = _reminder_service(setting=_reminder_setting(), entries=[entry])
+    sent = _patch_certificate_send_chain(
         monkeypatch, credentials=("", ""), resolved=None
     )
-    await service.send_due_reminder_batch(
-        {
-            "recipient_open_id": "qa",
-            "recipient_name": "QA",
-            "reminder_days": 90,
-            "entries": [_entry()],
-        }
-    )
-    repo.create_reminder_notifications.assert_not_awaited()
+    batch = (await service.find_due_reminder_batch())[0]
+    await service.send_due_reminder_batch(batch)
+    sent.assert_not_awaited()
+    claim, = repo.create_reminder_notifications.await_args.args[0]
+    assert claim.cancelled_at is not None
 
 
 @pytest.mark.asyncio
 async def test_certificate_reminder_send_failure_does_not_mark_sent(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    service, repo = _reminder_service(
-        setting=_reminder_setting(), entries=[_entry()]
-    )
-    _patch_certificate_send_chain(
+    entry = _entry(expiry_date=date.today().isoformat())
+    service, repo = _reminder_service(setting=_reminder_setting(), entries=[entry])
+    sent = _patch_certificate_send_chain(
         monkeypatch,
         credentials=("cli_app", "secret"),
         resolved=("zhangqizhi01", "user_id"),
     )
-    from unittest.mock import AsyncMock as _AsyncMock
-
-    monkeypatch.setattr(
-        certificate, "send_user_card", _AsyncMock(return_value=False)
-    )
-    await service.send_due_reminder_batch(
-        {
-            "recipient_open_id": "qa",
-            "recipient_name": "QA",
-            "reminder_days": 90,
-            "entries": [_entry()],
-        }
-    )
-    repo.create_reminder_notifications.assert_not_awaited()
+    sent.return_value = None
+    batch = (await service.find_due_reminder_batch())[0]
+    await service.send_due_reminder_batch(batch)
+    claim, = repo.create_reminder_notifications.await_args.args[0]
+    assert claim.message_id is None
+    assert claim.cancelled_at is None
 
 
 @pytest.mark.asyncio
@@ -382,11 +693,13 @@ async def test_certificate_reminder_test_notification_paths(
     repo.create_reminder_notifications.assert_not_awaited()
 
     # 成功 → 不写发送记录（测试不影响幂等）
-    send_mock = _patch_certificate_send_chain(
+    _patch_certificate_send_chain(
         monkeypatch,
         credentials=("cli_app", "secret"),
         resolved=("zhangqizhi01", "user_id"),
     )
+    send_mock = AsyncMock(return_value=True)
+    monkeypatch.setattr(certificate, "send_user_card", send_mock)
     result = await service.send_test_notification(
         recipient_open_id="qa",
         header_template="测试开头 {count}",
@@ -418,15 +731,15 @@ async def test_certificate_service_dashboard_crud_import_and_export_paths(
         commit=AsyncMock(), rollback=AsyncMock(), flush=AsyncMock()
     )
     repo = SimpleNamespace(
-        count_entries=AsyncMock(return_value=1),
+        serialize_write=AsyncMock(),
+        has_stored_records=AsyncMock(return_value=True),
         list_entries=AsyncMock(return_value=[entry]),
         get_next_source_sequence=AsyncMock(return_value=8),
         create_entry=AsyncMock(return_value=entry),
         get_by_id=AsyncMock(return_value=entry),
         update_entry=AsyncMock(return_value=entry),
         soft_delete=AsyncMock(),
-        soft_delete_many=AsyncMock(return_value=1),
-        create_entries=AsyncMock(return_value=[entry]),
+        replace_all_entries=AsyncMock(return_value=1),
     )
     service = CertificateWorkbookService(session)
     service.repository = repo
@@ -488,11 +801,12 @@ async def test_certificate_reminder_settings_and_recipient_fallbacks(
         commit=AsyncMock(), rollback=AsyncMock(), flush=AsyncMock()
     )
     repo = SimpleNamespace(
-        count_entries=AsyncMock(return_value=1),
+        serialize_write=AsyncMock(),
+        has_stored_records=AsyncMock(return_value=True),
         get_reminder_setting=AsyncMock(return_value=None),
         save_reminder_setting=AsyncMock(),
         list_entries=AsyncMock(return_value=[]),
-        reminder_notification_exists=AsyncMock(return_value=True),
+        list_active_reminder_expiries=AsyncMock(return_value=[]),
     )
     service = CertificateWorkbookService(session)
     service.repository = repo
@@ -575,10 +889,10 @@ async def test_certificate_empty_db_and_missing_file_degrades_gracefully(
         commit=AsyncMock(), rollback=AsyncMock(), flush=AsyncMock()
     )
     repo = SimpleNamespace(
-        count_entries=AsyncMock(return_value=0),
+        serialize_write=AsyncMock(),
+        has_stored_records=AsyncMock(return_value=False),
         list_entries=AsyncMock(return_value=[]),
-        soft_delete_many=AsyncMock(return_value=0),
-        create_entries=AsyncMock(return_value=[]),
+        replace_all_entries=AsyncMock(return_value=0),
         get_reminder_setting=AsyncMock(return_value=None),
     )
     service = CertificateWorkbookService(session)

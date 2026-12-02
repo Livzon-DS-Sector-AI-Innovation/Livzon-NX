@@ -1,12 +1,14 @@
 """HR business ORM models live here."""
 
 from datetime import date, datetime
-from typing import Any
+from enum import StrEnum
+from typing import Any, NotRequired, TypedDict
 from uuid import UUID
 
 from sqlalchemy import (
     JSON,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
@@ -110,6 +112,18 @@ class Employee(BaseModel):
         Index("ix_employees_department", "department"),
         Index("ix_employees_status", "status"),
         Index("ix_employees_feishu_record_id", "feishu_record_id"),
+        Index(
+            "ix_employees_feishu_retired_record_key",
+            "feishu_retired_record_key",
+            postgresql_where=text(
+                "is_deleted AND feishu_retired_record_key IS NOT NULL"
+            ),
+        ),
+        Index(
+            "ix_hr_employee_pending_feishu_retirement",
+            "id",
+            postgresql_where=text("is_deleted AND feishu_retirement_pending"),
+        ),
         # 软删除员工不再占用工号：仅未删除行要求工号唯一（离职同工号再入职）
         Index(
             "uq_employees_employee_number_active",
@@ -383,9 +397,43 @@ class Employee(BaseModel):
     feishu_record_id: Mapped[str | None] = mapped_column(
         String(32), nullable=True, comment="飞书多维表格 record_id"
     )
+    feishu_source_key: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, comment="已确认的员工名册来源摘要"
+    )
     feishu_synced_at: Mapped[date | None] = mapped_column(
         Date, nullable=True, comment="上次飞书同步时间"
     )
+    feishu_retired_record_key: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, comment="已移除员工档案所属飞书表与记录标识摘要"
+    )
+    feishu_retirement_pending: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
+    feishu_retirement_source_key: Mapped[str | None] = mapped_column(String(64))
+
+
+class OffboardingCreateAttempt(TypedDict):
+    lookup: list[str]
+    identity_key: str
+    payload_key: str
+
+
+class MaterialsTarget(TypedDict):
+    recipient_key: str
+    dispatch_key: NotRequired[str]
+
+
+class OffboardingOrigin(StrEnum):
+    LEGACY = "legacy"
+    LOCAL = "local"
+    FEISHU = "feishu"
+    CONTACT_EVENT = "contact_event"
+
+
+class OffboardingWriteIssue(StrEnum):
+    FIELD_CHANGED = "field_changed"
+    MISSING_BASELINE = "missing_baseline"
+    TARGET_MISSING = "target_missing"
 
 
 class OffboardingRecord(BaseModel):
@@ -396,6 +444,63 @@ class OffboardingRecord(BaseModel):
         Index("ix_offboarding_employee_id", "employee_id"),
         Index("ix_offboarding_date", "offboarding_date"),
         Index("ix_offboarding_feishu_record_id", "feishu_record_id"),
+        Index(
+            "ix_hr_offboarding_pending_feishu",
+            "id",
+            postgresql_where=text("feishu_write_pending AND NOT is_deleted"),
+        ),
+        Index(
+            "ix_hr_offboarding_pending_materials",
+            "id",
+            postgresql_where=text("materials_delivery_pending AND NOT is_deleted"),
+        ),
+        Index(
+            "ix_hr_offboarding_pending_delete",
+            "id",
+            postgresql_where=text("feishu_delete_pending"),
+        ),
+        CheckConstraint(
+            "NOT feishu_delete_pending OR "
+            "(NOT is_deleted AND NOT feishu_delete_confirmed "
+            "AND feishu_record_id IS NOT NULL AND feishu_write_source_key IS NOT NULL "
+            "AND COALESCE(feishu_create_attempt, 'null'::jsonb) = 'null'::jsonb)",
+            name="ck_hr_offboarding_pending_delete_target",
+        ),
+        CheckConstraint(
+            "feishu_delete_keeper_id IS NULL OR "
+            "((feishu_delete_pending OR feishu_delete_confirmed) "
+            "AND feishu_delete_keeper_id <> id)",
+            name="ck_hr_offboarding_delete_keeper",
+        ),
+        CheckConstraint(
+            "record_origin IN ('legacy', 'local', 'feishu', 'contact_event') "
+            "AND (NOT feishu_created_by_dazah OR "
+            "(feishu_record_id IS NOT NULL AND feishu_write_source_key IS NOT NULL)) "
+            "AND (NOT feishu_delete_pending OR feishu_delete_keeper_id IS NULL OR "
+            "(record_origin = 'contact_event' AND feishu_created_by_dazah))",
+            name="ck_hr_offboarding_origin",
+        ),
+        CheckConstraint(
+            "feishu_update_fields IS NULL OR (feishu_write_pending "
+            "AND feishu_record_id IS NOT NULL "
+            "AND jsonb_typeof(feishu_update_fields) = 'object' "
+            "AND feishu_update_fields <> '{}'::jsonb)",
+            name="ck_hr_offboarding_pending_update_fields",
+        ),
+        CheckConstraint(
+            "feishu_update_baseline IS NULL OR (feishu_update_fields IS NOT NULL "
+            "AND jsonb_typeof(feishu_update_baseline) = 'object' "
+            "AND feishu_update_baseline <> '{}'::jsonb "
+            "AND NOT jsonb_path_exists(feishu_update_baseline, "
+            "'$.* ? (@.type() != \"string\")'))",
+            name="ck_hr_offboarding_update_baseline",
+        ),
+        CheckConstraint(
+            "feishu_write_issue IS NULL OR (feishu_update_fields IS NOT NULL "
+            "AND feishu_write_issue IN "
+            "('field_changed', 'missing_baseline', 'target_missing'))",
+            name="ck_hr_offboarding_write_issue",
+        ),
         {"schema": "hr"},
     )
 
@@ -637,6 +742,14 @@ class OffboardingRecord(BaseModel):
     materials_sent_at: Mapped[datetime | None] = mapped_column(
         DateTime, nullable=True, comment="离职材料发送时间"
     )
+    materials_delivery_pending: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
+    materials_delivery_target: Mapped[MaterialsTarget | None] = mapped_column(JSONB)
+    materials_delivery_attempted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
+    materials_message_id: Mapped[str | None] = mapped_column(String(128))
     reminder_sent: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -652,6 +765,9 @@ class OffboardingRecord(BaseModel):
     )
 
     # ─── Feishu sync metadata ───
+    record_origin: Mapped[str] = mapped_column(
+        String(16), default=OffboardingOrigin.LEGACY, server_default="legacy"
+    )
     feishu_record_id: Mapped[str | None] = mapped_column(
         String(32), nullable=True, comment="飞书多维表格 record_id"
     )
@@ -659,7 +775,47 @@ class OffboardingRecord(BaseModel):
         Date, nullable=True, comment="上次飞书同步时间"
     )
 
+    feishu_write_pending: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
+    feishu_update_fields: Mapped[dict[str, str | int | None] | None] = mapped_column(
+        JSONB(none_as_null=True)
+    )
+    feishu_update_baseline: Mapped[dict[str, str] | None] = mapped_column(
+        JSONB(none_as_null=True)
+    )
+    feishu_write_issue: Mapped[str | None] = mapped_column(String(24))
+    feishu_write_source_key: Mapped[str | None] = mapped_column(String(64))
+    feishu_created_by_dazah: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
+    feishu_delete_confirmed: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
+    feishu_delete_pending: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
+    feishu_delete_keeper_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("hr.offboarding_records.id", name="fk_hr_offboarding_delete_keeper"),
+        nullable=True,
+    )
+    feishu_create_attempt: Mapped[OffboardingCreateAttempt | None] = mapped_column(
+        JSONB
+    )
+
     employee: Mapped["Employee"] = relationship("Employee", lazy="select")
+
+    @property
+    def can_auto_dedup(self) -> bool:
+        return self.record_origin == OffboardingOrigin.CONTACT_EVENT and (
+            not self.feishu_record_id or self.feishu_created_by_dazah
+        )
+
+    def clear_feishu_write(self) -> None:
+        self.feishu_write_pending = False
+        self.feishu_update_fields = None
+        self.feishu_update_baseline = None
+        self.feishu_write_issue = None
 
 
 class PositionTransferRecord(BaseModel):
@@ -1412,6 +1568,13 @@ class ContractManagement(BaseModel):
     __table_args__ = (
         Index("ix_contract_management_employee_number", "employee_number"),
         Index("ix_contract_management_dept_level1", "dept_level1"),
+        Index(
+            "ix_contract_management_feishu_deleted_record_key",
+            "feishu_deleted_record_key",
+            postgresql_where=text(
+                "is_deleted AND feishu_deleted_record_key IS NOT NULL"
+            ),
+        ),
         {"schema": "hr"},
     )
 
@@ -1534,6 +1697,9 @@ class ContractManagement(BaseModel):
     feishu_synced_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, comment="上次飞书同步时间"
     )
+    feishu_deleted_record_key: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, comment="显式删除已确认的飞书表与记录标识摘要"
+    )
 
 
 class HrFeishuMember(BaseModel):
@@ -1587,6 +1753,38 @@ class HrFeishuMember(BaseModel):
         nullable=False,
         comment="最后同步时间",
     )
+
+
+class HrFeishuOffboardingEvent(BaseModel):
+    """Durable employee departure observed in a complete contact snapshot."""
+
+    __tablename__ = "feishu_offboarding_events"
+    __table_args__ = (
+        UniqueConstraint(
+            "contact_open_id", "occurred_at", name="uq_hr_feishu_offboard_transition"
+        ),
+        CheckConstraint(
+            "account_status IN ('2', '4')", name="ck_hr_feishu_offboard_status"
+        ),
+        CheckConstraint(
+            "state IN ('pending', 'completed', 'cancelled')",
+            name="ck_hr_feishu_offboard_state",
+        ),
+        Index(
+            "ix_hr_feishu_offboard_pending",
+            "occurred_at",
+            "id",
+            postgresql_where=text("state = 'pending'"),
+        ),
+        {"schema": "hr"},
+    )
+
+    contact_open_id: Mapped[str] = mapped_column(String(64))
+    employee_id: Mapped[UUID] = mapped_column(ForeignKey("hr.employees.id"))
+    employee_number: Mapped[str] = mapped_column(String(64))
+    account_status: Mapped[str] = mapped_column(String(1))
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    state: Mapped[str] = mapped_column(String(12), server_default="pending")
 
 
 # ═══════════════════════════════════════════════════════════════

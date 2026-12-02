@@ -242,7 +242,7 @@ async def test_statistics_does_not_swallow_unexpected_errors(
 async def test_upcoming_detail_aggregates_years_and_paginates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    upcoming_deadline = (date.today() + timedelta(days=30)).isoformat()
+    upcoming_deadline = date.today() + timedelta(days=30)
     captured: list[dict[str, object]] = []
 
     async def fake_list(db: object, **kwargs: object) -> dict[str, object]:

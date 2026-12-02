@@ -9,11 +9,11 @@ import {
   RegistrationChartCard,
   type RegistrationChartDatum,
 } from '@/components/registration'
-import type { AuthorizationFdaRecord, AuthorizationLedgerRecord } from '@/types/registration'
+import type { AuthorizationFdaRecord, AuthorizationLedgerMainRecord } from '@/types/registration'
 
 interface AuthorizationLetterDashboardProps {
-  filteredFdaRecords: AuthorizationFdaRecord[]
-  filteredLedgerRecords: AuthorizationLedgerRecord[]
+  filteredFdaRecords: AuthorizationFdaRecord[] | null
+  filteredLedgerRecords: AuthorizationLedgerMainRecord[] | null
 }
 
 function buildCountMap(items: Array<string | null | undefined>, fallbackLabel: string): Map<string, number> {
@@ -43,7 +43,7 @@ function buildFdaProductChartData(records: AuthorizationFdaRecord[]): Registrati
   return toSortedChartData(buildCountMap(records.map((item) => item.product_name), '未命名产品'))
 }
 
-function buildLedgerProductChartData(records: AuthorizationLedgerRecord[]): RegistrationChartDatum[] {
+function buildLedgerProductChartData(records: AuthorizationLedgerMainRecord[]): RegistrationChartDatum[] {
   return toSortedChartData(buildCountMap(records.map((item) => item.product_name), '未命名产品'))
 }
 
@@ -56,7 +56,7 @@ function buildFdaStatusChartData(records: AuthorizationFdaRecord[]): Registratio
   )
 }
 
-function buildLedgerStatusChartData(records: AuthorizationLedgerRecord[]): RegistrationChartDatum[] {
+function buildLedgerStatusChartData(records: AuthorizationLedgerMainRecord[]): RegistrationChartDatum[] {
   return toSortedChartData(buildCountMap(records.map((item) => item.status), '未设置'))
 }
 
@@ -65,45 +65,47 @@ export default function AuthorizationLetterDashboard({
   filteredLedgerRecords,
 }: AuthorizationLetterDashboardProps) {
   const fdaProductData = useMemo(
-    () => buildFdaProductChartData(filteredFdaRecords),
+    () => buildFdaProductChartData(filteredFdaRecords ?? []),
     [filteredFdaRecords]
   )
   const ledgerProductData = useMemo(
-    () => buildLedgerProductChartData(filteredLedgerRecords),
+    () => buildLedgerProductChartData(filteredLedgerRecords ?? []),
     [filteredLedgerRecords]
   )
   const fdaStatusData = useMemo(
-    () => buildFdaStatusChartData(filteredFdaRecords),
+    () => buildFdaStatusChartData(filteredFdaRecords ?? []),
     [filteredFdaRecords]
   )
   const ledgerStatusData = useMemo(
-    () => buildLedgerStatusChartData(filteredLedgerRecords),
+    () => buildLedgerStatusChartData(filteredLedgerRecords ?? []),
     [filteredLedgerRecords]
   )
 
   const fdaProductSubtitle = useMemo(() => {
-    return `当前筛选下共 ${filteredFdaRecords.length} 条 FDA 授权，覆盖 ${fdaProductData.length} 个产品`
-  }, [fdaProductData.length, filteredFdaRecords.length])
+    return `当前筛选下共 ${filteredFdaRecords?.length ?? 0} 条 FDA 授权，覆盖 ${fdaProductData.length} 个产品`
+  }, [fdaProductData.length, filteredFdaRecords?.length])
 
   const ledgerProductSubtitle = useMemo(() => {
-    return `当前筛选下共 ${filteredLedgerRecords.length} 条市场授权主记录，覆盖 ${ledgerProductData.length} 个产品`
-  }, [filteredLedgerRecords.length, ledgerProductData.length])
+    return `当前筛选下共 ${filteredLedgerRecords?.length ?? 0} 条市场授权主记录，覆盖 ${ledgerProductData.length} 个产品`
+  }, [filteredLedgerRecords?.length, ledgerProductData.length])
 
   const fdaStatusSubtitle = useMemo(() => {
-    const submittedCount = filteredFdaRecords.filter((item) => item.submission_date).length
-    const pendingCount = filteredFdaRecords.length - submittedCount
+    const submittedCount = filteredFdaRecords?.filter((item) => item.submission_date).length ?? 0
+    const pendingCount = (filteredFdaRecords?.length ?? 0) - submittedCount
     return `已递交 ${submittedCount} 条，未递交 ${pendingCount} 条`
   }, [filteredFdaRecords])
 
   const ledgerStatusSubtitle = useMemo(() => {
-    const submittedCount = filteredLedgerRecords.filter((item) => item.status === '已递交').length
-    const pendingCount = filteredLedgerRecords.filter((item) => item.status === '未递交').length
+    const submittedCount = filteredLedgerRecords?.filter((item) => item.status === '已递交').length ?? 0
+    const pendingCount = filteredLedgerRecords?.filter((item) => item.status === '未递交').length ?? 0
     return `已递交 ${submittedCount} 条，未递交 ${pendingCount} 条`
   }, [filteredLedgerRecords])
 
+  if (!filteredFdaRecords && !filteredLedgerRecords) return null
+
   return (
     <Row gutter={[16, 16]}>
-      <Col xs={24} xl={12}>
+      {filteredFdaRecords && <Col xs={24} xl={12}>
         <RegistrationChartCard
           title="FDA 各产品授权分布"
           subtitle={fdaProductSubtitle}
@@ -111,8 +113,8 @@ export default function AuthorizationLetterDashboard({
           hasData={fdaProductData.length > 0}
           height={280}
         />
-      </Col>
-      <Col xs={24} xl={12}>
+      </Col>}
+      {filteredLedgerRecords && <Col xs={24} xl={12}>
         <RegistrationChartCard
           title="市场授权各产品分布"
           subtitle={ledgerProductSubtitle}
@@ -120,8 +122,8 @@ export default function AuthorizationLetterDashboard({
           hasData={ledgerProductData.length > 0}
           height={280}
         />
-      </Col>
-      <Col xs={24} xl={12}>
+      </Col>}
+      {filteredFdaRecords && <Col xs={24} xl={12}>
         <RegistrationChartCard
           title="FDA 状态分布"
           subtitle={fdaStatusSubtitle}
@@ -129,8 +131,8 @@ export default function AuthorizationLetterDashboard({
           hasData={fdaStatusData.length > 0}
           height={260}
         />
-      </Col>
-      <Col xs={24} xl={12}>
+      </Col>}
+      {filteredLedgerRecords && <Col xs={24} xl={12}>
         <RegistrationChartCard
           title="市场授权状态分布"
           subtitle={ledgerStatusSubtitle}
@@ -138,7 +140,7 @@ export default function AuthorizationLetterDashboard({
           hasData={ledgerStatusData.length > 0}
           height={260}
         />
-      </Col>
+      </Col>}
     </Row>
   )
 }

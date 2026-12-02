@@ -3,10 +3,14 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import Depends, Query
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.response import paginated_response, success_response
+from app.core.secrets import decrypt_secret
+from app.modules.production.production_feishu_client import ProductionFeishuClient
+from app.modules.production.production_feishu_models import ProductionFeishuConfig
 from app.modules.production.shift_handover_schemas import (
     ShiftHandoverCreate,
     ShiftHandoverResponse,
@@ -52,12 +56,6 @@ async def search_users(
     q: str = Query("", description="搜索关键词"),
     session: AsyncSession = Depends(get_db),
 ) -> Any:
-    from sqlalchemy import select
-
-    from app.core.secrets import decrypt_secret
-    from app.modules.production.production_feishu_client import ProductionFeishuClient
-    from app.modules.production.production_feishu_models import ProductionFeishuConfig
-
     try:
         result = await session.execute(
             select(ProductionFeishuConfig)
@@ -73,24 +71,7 @@ async def search_users(
 
         secret = decrypt_secret(config.encrypted_app_secret)
         client = ProductionFeishuClient(config.app_id, secret, config.bitable_app_token)
-        token = await client._get_token()
-
-        import httpx
-
-        from app.platform.integrations.feishu.utils import OPEN_API_BASE_URL
-
-        async with httpx.AsyncClient(base_url=OPEN_API_BASE_URL, timeout=30) as h:
-            resp = await h.get(
-                "/contact/v3/users",
-                headers={"Authorization": f"Bearer {token}"},
-                params={"page_size": 100, "department_id_type": "open_department_id"},
-            )
-            data = resp.json()
-
-        if data.get("code") != 0:
-            return success_response([], message=f"通讯录访问失败: {data.get('msg')}")
-
-        items = data.get("data", {}).get("items", [])
+        items = await client.list_contact_users()
         q_lower = q.lower()
         result_users = [
             {
@@ -103,8 +84,8 @@ async def search_users(
             or q_lower in (u.get("en_name") or "").lower()
         ][:20]
         return success_response(result_users)
-    except Exception as e:
-        return success_response([], message=f"搜索失败: {e}")
+    except Exception:
+        return success_response([], message="飞书通讯录搜索失败")
 
 
 @router.get("/shift-handovers/positions", summary="获取所有岗位列表")

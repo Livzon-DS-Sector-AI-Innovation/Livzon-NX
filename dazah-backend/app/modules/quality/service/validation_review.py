@@ -1471,8 +1471,7 @@ async def reconcile_orphaned_reviews(db: AsyncSession) -> int:
     """启动对账：processing 但后台 job 已死的记录翻为 failed。
 
     服务重启/进程被杀会留下永久 processing 的孤儿记录（job 与心跳随
-    进程消失，无任何收尾）；与 procurement 的 reset_interrupted_syncs
-    同一模式。返回翻失败的记录数。
+    进程消失，无任何收尾）。返回翻失败的记录数。
     """
     result = await db.execute(
         select(ValidationReviewRecord).where(

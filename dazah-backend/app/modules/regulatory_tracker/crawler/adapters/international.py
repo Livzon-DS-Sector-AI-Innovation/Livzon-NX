@@ -4,24 +4,26 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import logging
 import re
 from datetime import date, datetime, timedelta
 from typing import Any
 from urllib.parse import urljoin
 
 import httpx
-from lxml import html  # type: ignore[import-untyped]
+from lxml import etree, html  # type: ignore[import-untyped]
 
+from app.modules.regulatory_tracker.crawler.listing_http import fetch_page
 from app.modules.regulatory_tracker.crawler.types import (
+    BaseRegulationCrawlerAdapter,
     CrawledRegulationRecord,
     EmptyRegulationCrawlerAdapter,
+    SiteListing,
+    SiteListingError,
+    SiteListingIssue,
 )
 from app.modules.regulatory_tracker.services.content_summary_service import (
     fetch_detail_payload,
 )
-
-logger = logging.getLogger(__name__)
 
 DEFAULT_HTTP_HEADERS = {
     "User-Agent": (
@@ -34,109 +36,61 @@ DEFAULT_HTTP_HEADERS = {
 DEFAULT_HTTP_TIMEOUT = 20.0
 
 
-async def _fetch_with_retry(
-    url: str, *, max_retries: int = 3, delay: float = 1.0
-) -> httpx.Response | None:
-    """带429重试的HTTP GET请求。"""
-    for attempt in range(max_retries):
-        try:
-            async with httpx.AsyncClient(
-                follow_redirects=True,
-                headers=DEFAULT_HTTP_HEADERS,
-                timeout=DEFAULT_HTTP_TIMEOUT,
-            ) as client:
-                response = await client.get(url)
-                if response.status_code == 429:
-                    wait = 2 ** (attempt + 1)
-                    logger.warning(
-                        "429 Too Many Requests for %s, retry in %ds (attempt %d/%d)",
-                        url,
-                        wait,
-                        attempt + 1,
-                        max_retries,
-                    )
-                    await asyncio.sleep(wait)
-                    continue
-                return response
-        except httpx.HTTPError as exc:
-            if attempt < max_retries - 1:
-                logger.warning(
-                    "HTTP error for %s: %s, retrying (attempt %d/%d)",
-                    url,
-                    exc,
-                    attempt + 1,
-                    max_retries,
-                )
-                await asyncio.sleep(delay)
-                continue
-            logger.warning("HTTP error for %s: %s", url, exc)
-            return None
-    return None
+def _http_client() -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        follow_redirects=True,
+        headers=DEFAULT_HTTP_HEADERS,
+        timeout=DEFAULT_HTTP_TIMEOUT,
+    )
 
 
-class _JsonCrawlerAdapter(EmptyRegulationCrawlerAdapter):
-    async def _fetch_json(self, url: str, *, max_retries: int = 3) -> Any:
-        for attempt in range(max_retries):
+def _listing_entries(payload: object, key: str) -> list[dict[str, Any]]:
+    entries = payload.get(key) if isinstance(payload, dict) else None
+    if not isinstance(entries, list):
+        raise SiteListingError(SiteListingIssue.INVALID_RESPONSE)
+    rows = [item for item in entries if isinstance(item, dict)]
+    if entries and not rows:
+        raise SiteListingError(SiteListingIssue.INVALID_RESPONSE)
+    return rows
+
+
+class _JsonCrawlerAdapter(BaseRegulationCrawlerAdapter):
+    async def _fetch_json(self, url: str) -> object:
+        async with _http_client() as client:
+            response = await fetch_page(client, url, site_code=self.site_code)
             try:
-                async with httpx.AsyncClient(
-                    follow_redirects=True,
-                    headers=DEFAULT_HTTP_HEADERS,
-                    timeout=DEFAULT_HTTP_TIMEOUT,
-                ) as client:
-                    response = await client.get(url)
-                    if response.status_code == 429:
-                        wait = 2 ** (attempt + 1)  # 2s, 4s, 8s
-                        logger.warning(
-                            "429 Too Many Requests for %s, "
-                "retrying in %ds (attempt %d/%d)",
-                            url,
-                            wait,
-                            attempt + 1,
-                            max_retries,
-                        )
-                        await asyncio.sleep(wait)
-                        continue
-                    response.raise_for_status()
-                    return response.json()
-            except httpx.HTTPStatusError:
-                raise
-            except httpx.HTTPError as exc:
-                if attempt < max_retries - 1:
-                    logger.warning(
-                        "HTTP error for %s: %s, retrying (attempt %d/%d)",
-                        url,
-                        exc,
-                        attempt + 1,
-                        max_retries,
-                    )
-                    await asyncio.sleep(1)
-                    continue
-                raise
-        return None
+                return response.json()
+            except ValueError as exc:
+                raise SiteListingError(SiteListingIssue.INVALID_RESPONSE) from exc
 
 
-class FdaCrawlerAdapter(EmptyRegulationCrawlerAdapter):
+class FdaCrawlerAdapter(BaseRegulationCrawlerAdapter):
     site_code = "fda"
     site_name = "U.S. Food and Drug Administration"
     search_url = (
         "https://www.fda.gov/regulatory-information/search-fda-guidance-documents"
     )
 
-    async def fetch_recent_documents(self) -> list[CrawledRegulationRecord]:
-        response = await _fetch_with_retry(self.search_url)
-        if response is None or response.status_code >= 400:
-            logger.warning("Failed to fetch %s guidance search page", self.site_code)
-            return []
-
-        return self._parse_search_page(response.text)
+    async def fetch_recent_documents(self) -> SiteListing:
+        async with _http_client() as client:
+            response = await fetch_page(
+                client, self.search_url, site_code=self.site_code,
+            )
+        if not response.text.strip():
+            raise SiteListingError(SiteListingIssue.INVALID_RESPONSE)
+        try:
+            return SiteListing(self._parse_search_page(response.text))
+        except etree.ParserError as exc:
+            raise SiteListingError(SiteListingIssue.INVALID_RESPONSE) from exc
 
     def _parse_search_page(self, page_html: str) -> list[CrawledRegulationRecord]:
         document = html.fromstring(page_html)
-        records: list[CrawledRegulationRecord] = []
+        tables = document.xpath("//table[.//th[contains(., 'Issue Date')]]")
+        if not tables:
+            raise SiteListingError(SiteListingIssue.INVALID_RESPONSE)
 
-        for row in document.xpath(
-            "//table[.//th[contains(., 'Issue Date')]]//tbody/tr"
-        ):
+        records: list[CrawledRegulationRecord] = []
+        for row in (row for table in tables for row in table.xpath("./tbody/tr")):
             cells = row.xpath("./td")
             if len(cells) < 6:
                 continue
@@ -243,16 +197,12 @@ class EmaCrawlerAdapter(_JsonCrawlerAdapter):
     # 只处理最近窗口内的条目，窗口外不再抓取
     candidate_window_days = 30
 
-    async def fetch_recent_documents(self) -> list[CrawledRegulationRecord]:
+    async def fetch_recent_documents(self) -> SiteListing:
         payload = await self._fetch_json(self.general_report_url)
-        if not payload:
-            return []
         records: list[CrawledRegulationRecord] = []
 
         cutoff = date.today() - timedelta(days=self.candidate_window_days)
-        for item in payload.get("data", []):
-            if not isinstance(item, dict):
-                continue
+        for item in _listing_entries(payload, "data"):
             if not self._is_relevant_item(item):
                 continue
 
@@ -307,7 +257,7 @@ class EmaCrawlerAdapter(_JsonCrawlerAdapter):
                 )
             )
 
-        return records
+        return SiteListing(records)
 
     @classmethod
     def _is_relevant_item(cls, item: dict[str, Any]) -> bool:
@@ -363,15 +313,11 @@ class IchCrawlerAdapter(_JsonCrawlerAdapter):
     news_api_url = "https://admin.ich.org/api/v1/nodes?bundle=news&limit=100&sort=date:DESC,created:desc"
     public_base_url = "https://www.ich.org"
 
-    async def fetch_recent_documents(self) -> list[CrawledRegulationRecord]:
+    async def fetch_recent_documents(self) -> SiteListing:
         payload = await self._fetch_json(self.news_api_url)
-        if not payload:
-            return []
         records: list[CrawledRegulationRecord] = []
 
-        for item in payload.get("items", []):
-            if not isinstance(item, dict):
-                continue
+        for item in _listing_entries(payload, "items"):
 
             bundle_info = item.get("bundleInfo")
             if not isinstance(bundle_info, dict):
@@ -427,7 +373,7 @@ class IchCrawlerAdapter(_JsonCrawlerAdapter):
                 )
             )
 
-        return records
+        return SiteListing(records)
 
     @staticmethod
     def _is_relevant_item(title: str, summary: str | None) -> bool:

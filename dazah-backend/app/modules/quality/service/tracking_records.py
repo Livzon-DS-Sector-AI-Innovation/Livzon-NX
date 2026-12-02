@@ -24,20 +24,11 @@ from app.modules.quality.schemas import (
     UpdateCapaPlanTrackRequest,
     UpdateDeviationInvestigationPushRecordRequest,
 )
+from app.modules.quality.service.quality_common import _build_page_result
+from app.platform.audit.service import record_audit_log
 from app.platform.identity.data_scope import DepartmentScope, current_page_actor
 
 logger = logging.getLogger(__name__)
-
-
-def _build_page_result(
-    items: list[dict[str, Any]], total: int, page: int, page_size: int
-) -> dict[str, Any]:
-    return {
-        "items": items,
-        "total": total,
-        "page": page,
-        "page_size": page_size,
-    }
 
 
 def _serialize_capa_plan_track_items(items: list[Any]) -> list[dict[str, Any]]:
@@ -812,6 +803,7 @@ async def create_capa_plan_track(
     payload["capa_id"] = capa.id
     payload["capa_code"] = capa.capa_code
     payload["plan_content"] = data.plan_content or ""
+    payload["feishu_create_request"] = {}
     if payload.get("department"):
         await assert_quality_record_department(db, payload["department"])
     payload.pop("department_head", None)
@@ -837,11 +829,12 @@ async def update_capa_plan_track(
     data: UpdateCapaPlanTrackRequest,
     user_id: str,
 ) -> dict[str, str]:
-    track = await repository.get_capa_plan_track_by_id(db, track_id)
+    track = await repository.get_capa_plan_track_by_id(db, track_id, for_update=True)
     if not track:
         raise NotFoundException(resource="CAPA计划跟踪", resource_id=str(track_id))
     await _assert_capa_plan_track_department(db, track.capa_id)
 
+    previous_capa_id = track.capa_id
     payload = data.model_dump(exclude_unset=True)
     if "capa_code" in payload:
         new_code = (payload.pop("capa_code") or "").strip()
@@ -861,26 +854,49 @@ async def update_capa_plan_track(
     payload.pop("department_head_confirmed", None)
     if payload.get("plan_content") is None:
         payload.pop("plan_content", None)
-    await repository.update_capa_plan_track(db, track, payload)
+    changed = track.capa_id != previous_capa_id or any(
+        getattr(track, key) != value for key, value in payload.items()
+    )
+    if changed:
+        if track.feishu_sync_status != "conflict" and not track.feishu_create_request:
+            payload["feishu_sync_status"] = "pending"
+            payload["feishu_last_sync_error"] = None
+        await repository.update_capa_plan_track(db, track, payload)
     await db.commit()
     result = await repository.get_capa_plan_track_by_id(db, track.id)
     if not result:
         raise AppException(message=f"Failed to re-fetch CAPA plan track {track.id}")
     from app.modules.quality.service import quality_feishu_sync as feishu_sync_service
 
-    await feishu_sync_service.auto_sync_capa_plan_track_after_write(db, track.id)
+    if changed or track.feishu_sync_status in {"pending", "failed"}:
+        await feishu_sync_service.auto_sync_capa_plan_track_after_write(db, track.id)
     return _cap_plan_track_to_detail(result).model_dump(mode="json")
 
 
 async def delete_capa_plan_track(
     db: AsyncSession,
     track_id: uuid.UUID,
+    *,
+    actor_user_id: uuid.UUID | None = None,
 ) -> None:
-    track = await repository.get_capa_plan_track_by_id(db, track_id)
+    track = await repository.get_capa_plan_track_by_id(db, track_id, for_update=True)
     if not track:
         raise NotFoundException(resource="CAPA计划跟踪", resource_id=str(track_id))
     await _assert_capa_plan_track_department(db, track.capa_id)
-    await repository.delete_capa_plan_track(db, track_id)
+    if actor_user_id is not None:
+        track.updated_by = actor_user_id
+    await repository.delete_capa_plan_track(db, track)
+    await record_audit_log(
+        db,
+        action="capa_plan_track_deleted",
+        user_id=actor_user_id,
+        resource_type="quality.capa_plan_track",
+        resource_id=track_id,
+        new_value={"is_deleted": True},
+        extra={"feishu_record_id": track.feishu_base_record_id}
+        if track.feishu_base_record_id
+        else None,
+    )
     await db.commit()
 
 

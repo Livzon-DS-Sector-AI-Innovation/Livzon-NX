@@ -4,14 +4,11 @@ import binascii
 import logging
 import re
 import uuid
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote
 
-import httpx
 from fastapi import HTTPException, status
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -25,12 +22,6 @@ from app.core.llm import (
     LLMRateLimitError,
     llm_client,
 )
-from app.modules.procurement.contract_generator import (
-    TEMPLATE_DIR,
-    TEMPLATE_FILES,
-    get_contract_template_metadata,
-)
-from app.modules.procurement.schemas import ContractCategory
 from app.platform.identity.models import User
 
 from .attachment_service import AgentAttachmentService
@@ -64,7 +55,6 @@ from .schemas import (
     AgentToolExecuteResponse,
     AgentTrustedSubject,
     AgentWorkflowCreate,
-    AgentWorkflowOut,
     AgentWorkflowRunOut,
     AgentWorkflowUpdate,
 )
@@ -213,174 +203,6 @@ def _has_valid_image_signature(extension: str, data: bytes) -> bool:
     return False
 
 
-@dataclass(frozen=True)
-class OperationSpec:
-    method: str
-    path: str
-    write: bool = False
-    risk_level: str = "medium"
-    summary: str = ""
-    input_schema: dict[str, Any] | None = None
-    output_hint: str = ""
-
-
-OPERATION_WHITELIST: dict[str, OperationSpec] = {
-    "analytics.aggregate": OperationSpec(
-        "TOOL",
-        "/agent/analytics/aggregate",
-        summary="通用业务数据聚合统计",
-        input_schema={
-            "body": {
-                "dataset": "数据集名称，例如 procurement.suppliers",
-                "metrics": "聚合指标列表，支持 count/count_distinct/sum/avg/min/max",
-                "group_by": "分组字段列表，例如 manufacturer_name",
-                "filters": (
-                    "过滤条件列表，支持 eq/ne/contains/not_empty/is_empty/gte/lte"
-                ),
-                "order_by": "按 metric 或 group_by 字段排序",
-                "limit": "返回分组数量，默认 20，最大 200",
-            }
-        },
-        output_hint="用于全量计数、去重计数、TopN、分布统计等场景，避免逐页读取全量明细。",
-    ),
-    "warehouse.list_raw_materials": OperationSpec(
-        "GET", "/warehouse/raw-materials", summary="查询原辅料库存"
-    ),
-    "warehouse.list_packaging_materials": OperationSpec(
-        "GET", "/warehouse/packaging-materials", summary="查询包材库存"
-    ),
-    "warehouse.list_products": OperationSpec(
-        "GET", "/warehouse/products", summary="查询产品库存"
-    ),
-    "warehouse.list_feishu_tables": OperationSpec(
-        "GET", "/warehouse/feishu/tables", summary="查询仓储飞书表目录"
-    ),
-    "warehouse.get_feishu_table_records": OperationSpec(
-        "GET",
-        "/warehouse/feishu/tables/{table_id}/records",
-        summary="查询飞书表本地记录",
-    ),
-    "warehouse.get_feishu_ws_status": OperationSpec(
-        "GET", "/warehouse/feishu/ws/status", summary="查询仓储飞书 WebSocket 状态"
-    ),
-    "warehouse.sync_feishu_table": OperationSpec(
-        "POST",
-        "/warehouse/feishu/tables/{table_id}/sync",
-        True,
-        "medium",
-        "同步仓储飞书表",
-    ),
-    "warehouse.restart_feishu_ws": OperationSpec(
-        "POST", "/warehouse/feishu/ws/restart", True, "high", "重启仓储飞书 WebSocket"
-    ),
-    "procurement.list_invoice_records": OperationSpec(
-        "GET", "/procurement/invoices/recognition-records", summary="查询发票识别记录"
-    ),
-    "procurement.list_suppliers": OperationSpec(
-        "GET",
-        "/procurement/suppliers",
-        summary="查询供应商清单",
-        input_schema={
-            "params": {
-                "keyword": "跨供应商、物料、厂家、品类和原始字段关键词",
-                "supplier_name": "供应商名称模糊查询",
-                "material_name": "物料名称模糊查询",
-                "purchase_category": "采购品类名称精确查询",
-                "page": "页码，默认 1",
-                "page_size": "每页条数，默认 20，最大 100",
-            }
-        },
-        output_hint="返回供应商代码、供应商名称、物料、厂家、品类和导入原始字段。",
-    ),
-    "procurement.list_purchase_requests": OperationSpec(
-        "GET", "/procurement/purchase-requests", summary="查询采购申请"
-    ),
-    "procurement.get_purchase_request": OperationSpec(
-        "GET", "/procurement/purchase-requests/{request_id}", summary="查看采购申请详情"
-    ),
-    "procurement.create_purchase_request": OperationSpec(
-        "POST", "/procurement/purchase-requests", True, "medium", "创建采购申请"
-    ),
-    "procurement.update_purchase_request": OperationSpec(
-        "PUT",
-        "/procurement/purchase-requests/{request_id}",
-        True,
-        "medium",
-        "更新采购申请",
-    ),
-    "procurement.submit_purchase_request": OperationSpec(
-        "POST",
-        "/procurement/purchase-requests/{request_id}/submit",
-        True,
-        "medium",
-        "提交采购申请",
-    ),
-    "procurement.approve_purchase_request": OperationSpec(
-        "POST",
-        "/procurement/purchase-requests/{request_id}/approve",
-        True,
-        "high",
-        "审批通过采购申请",
-    ),
-    "procurement.reject_purchase_request": OperationSpec(
-        "POST",
-        "/procurement/purchase-requests/{request_id}/reject",
-        True,
-        "high",
-        "驳回采购申请",
-    ),
-    "procurement.list_purchase_orders": OperationSpec(
-        "GET", "/procurement/purchase-orders", summary="查询采购订单"
-    ),
-    "procurement.export_purchase_orders": OperationSpec(
-        "GET", "/procurement/purchase-orders/export", summary="导出采购订单"
-    ),
-    "procurement.list_contract_templates": OperationSpec(
-        "GET", "/procurement/contracts/templates", summary="查询四类合同模板字段"
-    ),
-    "procurement.get_contract_template": OperationSpec(
-        "GET", "/procurement/contracts/templates/{category}", summary="查询合同模板"
-    ),
-    "procurement.generate_contract": OperationSpec(
-        "POST", "/procurement/contracts/generate", True, "medium", "生成采购合同"
-    ),
-    "agent.list_workflow_capabilities": OperationSpec(
-        "GET", "/agent/workflow-capabilities", summary="查询可编排业务能力"
-    ),
-    "agent.create_workflow": OperationSpec(
-        "POST", "/agent/workflows", True, "medium", "创建助手工作流"
-    ),
-    "agent.list_workflows": OperationSpec(
-        "GET", "/agent/workflows", summary="查询我的助手工作流"
-    ),
-    "agent.get_workflow": OperationSpec(
-        "GET", "/agent/workflows/{workflow_id}", summary="查看助手工作流详情"
-    ),
-    "agent.update_workflow": OperationSpec(
-        "PUT", "/agent/workflows/{workflow_id}", True, "medium", "修改助手工作流"
-    ),
-    "agent.set_workflow_enabled": OperationSpec(
-        "POST",
-        "/agent/workflows/{workflow_id}/enabled",
-        True,
-        "medium",
-        "启停助手工作流",
-    ),
-    "agent.run_workflow": OperationSpec(
-        "POST", "/agent/workflows/{workflow_id}/run", True, "medium", "运行助手工作流"
-    ),
-    "agent.cancel_workflow_run": OperationSpec(
-        "POST",
-        "/agent/workflow-runs/{run_id}/cancel",
-        True,
-        "medium",
-        "取消助手工作流运行",
-    ),
-    "agent.get_workflow_run": OperationSpec(
-        "GET", "/agent/workflow-runs/{run_id}", summary="查看助手工作流运行状态"
-    ),
-}
-
 HUMAN_DECISION_REQUIRED_MESSAGE = (
     "抱歉，我不能代你完成审批决定、批准、驳回、拒绝或关键连接重启等"
     "需要最终责任判断的高风险操作。"
@@ -478,10 +300,6 @@ class AgentService:
             ),
             access_scope_service=self.access_scope_service,
         )
-
-
-    def _internal_api_timeout_seconds(self) -> int:
-        return int(getattr(self.settings, "AGENT_INTERNAL_API_TIMEOUT_SECONDS", 120))
 
     async def list_skills(self, db: AsyncSession) -> list[AgentSkillOut]:
         return [self._skill_out(skill) for skill in await self.repo.list_skills(db)]
@@ -1271,230 +1089,6 @@ class AgentService:
             )
         return confirmation
 
-
-
-
-
-
-
-
-    async def _perform_operation(
-        self,
-        operation: str,
-        spec: OperationSpec,
-        params: dict[str, Any],
-        body: dict[str, Any] | None,
-        *,
-        db: AsyncSession | None = None,
-        session_id: uuid.UUID | None = None,
-        user_id: uuid.UUID | None = None,
-    ) -> Any:
-        local_result = await self._perform_local_operation(
-            operation,
-            params,
-            body,
-            db=db,
-            session_id=session_id,
-            user_id=user_id,
-        )
-        if local_result is not None:
-            return local_result
-
-        base_url = self.settings.AGENT_INTERNAL_API_BASE_URL.rstrip("/")
-        path = self._format_path(spec.path, params)
-        api_prefix = self.settings.API_V1_PREFIX.rstrip("/")
-        if (
-            api_prefix
-            and base_url.endswith(api_prefix)
-            and path.startswith(api_prefix + "/")
-        ):
-            path = path[len(api_prefix) :]
-        query_params = {
-            key: value
-            for key, value in params.items()
-            if "{" + key + "}" not in spec.path
-        }
-        headers: dict[str, str] = {}
-        if self.settings.AGENT_INTERNAL_API_TOKEN:
-            headers["Authorization"] = (
-                f"Bearer {self.settings.AGENT_INTERNAL_API_TOKEN}"
-            )
-        async with httpx.AsyncClient(
-            base_url=base_url,
-            timeout=self._internal_api_timeout_seconds(),
-            headers=headers,
-        ) as client:
-            response = await client.request(
-                spec.method, path, params=query_params, json=body
-            )
-            if response.status_code >= 400:
-                raise HTTPException(response.status_code, response.text[:1000])
-            content_type = response.headers.get("content-type", "")
-            if "application/json" in content_type:
-                return response.json()
-            content = response.content
-            result = {
-                "content_type": content_type,
-                "content_disposition": response.headers.get("content-disposition"),
-                "size": len(content),
-                "operation": operation,
-            }
-            if operation == "procurement.generate_contract":
-                content_disposition = response.headers.get("content-disposition")
-                result["artifact"] = {
-                    "kind": "file",
-                    "filename": self._download_filename(content_disposition)
-                    or "采购合同.docx",
-                    "content_type": content_type
-                    or (
-                        "application/vnd.openxmlformats-officedocument."
-                        "wordprocessingml.document"
-                    ),
-                    "base64": base64.b64encode(content).decode("ascii"),
-                    "size": len(content),
-                }
-            return result
-
-    async def _perform_local_operation(
-        self,
-        operation: str,
-        params: dict[str, Any],
-        body: dict[str, Any] | None = None,
-        *,
-        db: AsyncSession | None = None,
-        session_id: uuid.UUID | None = None,
-        user_id: uuid.UUID | None = None,
-    ) -> Any:
-        if operation == "procurement.list_contract_templates":
-            return {
-                "templates": [
-                    self._contract_template_info(category)
-                    for category in ContractCategory
-                ],
-                "generate_operation": "procurement.generate_contract",
-                "template_lookup_operation": "procurement.get_contract_template",
-            }
-        if operation == "procurement.get_contract_template":
-            category = self._normalize_contract_category(params.get("category"))
-            if not category:
-                raise HTTPException(
-                    status.HTTP_400_BAD_REQUEST,
-                    "Missing required contract template category",
-                )
-            try:
-                return self._contract_template_info(ContractCategory(str(category)))
-            except ValueError as exc:
-                raise HTTPException(
-                    status.HTTP_400_BAD_REQUEST,
-                    f"Unsupported contract template category: {category}",
-                ) from exc
-        if operation == "agent.list_workflow_capabilities":
-            return self._workflow_capabilities()
-        if operation == "agent.create_workflow":
-            self._require_local_db(db)
-            assert db is not None
-            request = AgentWorkflowCreate.model_validate(body or params)
-            workflow = await self._create_workflow_from_request(
-                db,
-                request=request,
-                user_id=user_id,
-                session_id=session_id,
-            )
-            return {"workflow": self._workflow_out(workflow).model_dump(mode="json")}
-        if operation == "agent.list_workflows":
-            self._require_local_db(db)
-            assert db is not None
-            workflows = await self.repo.list_workflows(db, user_id=user_id)
-            return {
-                "workflows": [
-                    self._workflow_out(workflow).model_dump(mode="json")
-                    for workflow in workflows
-                ]
-            }
-        if operation == "agent.get_workflow":
-            self._require_local_db(db)
-            assert db is not None
-            workflow = await self._get_user_workflow(db, params, user_id=user_id)
-            return {"workflow": self._workflow_out(workflow).model_dump(mode="json")}
-        if operation == "agent.set_workflow_enabled":
-            self._require_local_db(db)
-            assert db is not None
-            workflow = await self._get_user_workflow(db, params, user_id=user_id)
-            enabled = bool((body or params).get("enabled"))
-            workflow.status = "enabled" if enabled else "disabled"
-            workflow.updated_by = user_id
-            await db.flush()
-            workflow = await self._refetch_workflow(db, workflow)
-            return {"workflow": self._workflow_out(workflow).model_dump(mode="json")}
-        if operation == "agent.run_workflow":
-            self._require_local_db(db)
-            assert db is not None
-            workflow = await self._get_user_workflow(db, params, user_id=user_id)
-            run = await self._start_workflow_run(
-                db,
-                workflow=workflow,
-                user_id=user_id,
-                session_id=session_id,
-            )
-            return run
-        if operation == "agent.cancel_workflow_run":
-            self._require_local_db(db)
-            assert db is not None
-            workflow_run = await self._get_user_workflow_run(
-                db, params, user_id=user_id
-            )
-            if workflow_run.status in {"succeeded", "failed", "cancelled"}:
-                return {
-                    "run": self._workflow_run_out(workflow_run).model_dump(mode="json")
-                }
-            workflow_run.status = "cancelled"
-            workflow_run.finished_at = datetime.now(UTC)
-            workflow_run.updated_by = user_id
-            await db.flush()
-            workflow_run = await self._refetch_workflow_run(db, workflow_run)
-            return {"run": self._workflow_run_out(workflow_run).model_dump(mode="json")}
-        if operation == "agent.get_workflow_run":
-            self._require_local_db(db)
-            assert db is not None
-            workflow_run = await self._get_user_workflow_run(
-                db, params, user_id=user_id
-            )
-            return {"run": self._workflow_run_out(workflow_run).model_dump(mode="json")}
-        return None
-
-    def _workflow_capabilities(self) -> dict[str, Any]:
-        capabilities = []
-        for spec in tool_registry.list():
-            if spec.name.startswith("agent."):
-                continue
-            capabilities.append(
-                {
-                    "operation": spec.name,
-                    "summary": spec.summary or spec.name,
-                    "method": spec.method,
-                    "path": spec.path,
-                    "write": spec.write,
-                    "risk_level": spec.risk_level,
-                    "workflow_allowed": spec.workflow_allowed
-                    and not spec.human_decision_required,
-                    "input_schema": spec.input_schema or {},
-                    "output_hint": spec.output_hint
-                    or (
-                        "写操作会暂停工作流并生成确认卡"
-                        if spec.write
-                        else "查询操作可在工作流中自动执行"
-                    ),
-                }
-            )
-        return {
-            "capabilities": capabilities,
-            "workflow_operations": [
-                spec.name
-                for spec in tool_registry.list()
-                if spec.name.startswith("agent.")
-            ],
-        }
-
     async def _create_workflow_from_request(
         self,
         db: AsyncSession,
@@ -1638,23 +1232,6 @@ class AgentService:
         if workflow is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Agent workflow not found")
         return workflow
-
-    async def _get_user_workflow_run(
-        self,
-        db: AsyncSession,
-        params: dict[str, Any],
-        *,
-        user_id: uuid.UUID | None,
-    ) -> AgentWorkflowRun:
-        run_id = self._uuid_or_none(params.get("run_id") or params.get("id"))
-        if run_id is None:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Missing run_id")
-        run = await self.repo.get_workflow_run(db, run_id, user_id=user_id)
-        if run is None:
-            raise HTTPException(
-                status.HTTP_404_NOT_FOUND, "Agent workflow run not found"
-            )
-        return run
 
     async def _start_workflow_run(
         self,
@@ -1899,35 +1476,6 @@ class AgentService:
         )
         return result.scalar_one()
 
-    def _contract_template_info(self, category: ContractCategory) -> dict[str, Any]:
-        metadata = get_contract_template_metadata(category)
-        template_file = TEMPLATE_FILES[category]
-        template_path = TEMPLATE_DIR / template_file
-        fields = [field.model_dump(mode="json") for field in metadata.fields]
-        required_fields = [field["name"] for field in fields if field.get("required")]
-        return {
-            "category": metadata.category.value,
-            "label": metadata.label,
-            "template": {
-                "file": template_file,
-                "exists": template_path.exists(),
-                "size": template_path.stat().st_size if template_path.exists() else 0,
-            },
-            "fields": fields,
-            "required_fields": required_fields,
-            "item_required_fields": ["name", "quantity", "unit_price"],
-            "generate_required_fields": [
-                "category",
-                "contract_number",
-                "contract_date",
-                "items",
-            ],
-            "notes": (
-                "生成合同时必须至少提供一条 items 明细；items 每条至少需要 "
-                "name、quantity、unit_price。seller 字段可逐项补充，未提供时为空。"
-            ),
-        }
-
     async def _resolve_user_id(
         self,
         db: AsyncSession,
@@ -1942,48 +1490,6 @@ class AgentService:
             if session:
                 return session.user_id
         return None
-
-
-
-
-    def _format_path(self, path: str, params: dict[str, Any]) -> str:
-        formatted = path
-        for key, value in params.items():
-            formatted = formatted.replace("{" + key + "}", str(value))
-        if "{" in formatted or "}" in formatted:
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST, "Missing required operation path parameter"
-            )
-        return self.settings.API_V1_PREFIX.rstrip("/") + formatted
-
-    @staticmethod
-    def _path_param_names(path: str) -> list[str]:
-        names: list[str] = []
-        for part in path.split("{")[1:]:
-            name = part.split("}", 1)[0].strip()
-            if name:
-                names.append(name)
-        return names
-
-    @staticmethod
-    def _download_filename(content_disposition: str | None) -> str | None:
-        if not content_disposition:
-            return None
-        lower = content_disposition.lower()
-        marker = "filename*=utf-8''"
-        if marker in lower:
-            start = lower.index(marker) + len(marker)
-            encoded = content_disposition[start:].split(";", 1)[0].strip().strip('"')
-            return unquote(encoded)
-        filename_marker = "filename="
-        if filename_marker not in lower:
-            return None
-        start = lower.index(filename_marker) + len(filename_marker)
-        return content_disposition[start:].split(";", 1)[0].strip().strip('"') or None
-
-    @staticmethod
-    def _requires_human_decision(spec: OperationSpec) -> bool:
-        return spec.write and spec.risk_level == "high"
 
     @staticmethod
     def _is_human_decision_required_message(message: str) -> bool:
@@ -2505,14 +2011,6 @@ class AgentService:
         return normalized
 
     @staticmethod
-    def _require_local_db(db: AsyncSession | None) -> None:
-        if db is None:
-            raise HTTPException(
-                status.HTTP_500_INTERNAL_SERVER_ERROR,
-                "Local Agent operation requires database session",
-            )
-
-    @staticmethod
     def _normalize_string_list(values: list[Any]) -> list[str]:
         result: list[str] = []
         seen: set[str] = set()
@@ -2564,26 +2062,6 @@ class AgentService:
             version=skill.version,
             created_at=skill.created_at,
             updated_at=skill.updated_at,
-        )
-
-    @staticmethod
-    def _workflow_out(workflow: AgentWorkflow) -> AgentWorkflowOut:
-        return AgentWorkflowOut(
-            id=workflow.id,
-            user_id=workflow.user_id,
-            session_id=workflow.session_id,
-            name=workflow.name,
-            description=workflow.description,
-            status=workflow.status,
-            trigger_phrases=workflow.trigger_phrases or [],
-            steps=workflow.steps or [],
-            source_skill=workflow.source_skill,
-            source_request=workflow.source_request,
-            last_run_id=workflow.last_run_id,
-            last_run_status=workflow.last_run_status,
-            last_run_at=workflow.last_run_at,
-            created_at=workflow.created_at,
-            updated_at=workflow.updated_at,
         )
 
     @staticmethod

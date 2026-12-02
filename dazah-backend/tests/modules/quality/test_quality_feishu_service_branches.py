@@ -85,14 +85,15 @@ async def test_deviation_report_create_update_delete_uses_shared_entity_pipeline
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     contact = {"name": "张三", "department": "质量部"}
-    management = SimpleNamespace(
-        _generate_monthly_deviation_code=AsyncMock(return_value="PC-260801"),
-    )
     sync = SimpleNamespace(
         _resolve_contact_bitable_user_value=AsyncMock(return_value=[{"id": "ou-1"}]),
         _to_ms_timestamp=pages.feishu_sync_service._to_ms_timestamp,
     )
-    monkeypatch.setattr(pages, "quality_management_service", management)
+    monkeypatch.setattr(
+        pages.deviation_service,
+        "_generate_monthly_deviation_code",
+        AsyncMock(return_value="PC-2608001"),
+    )
     monkeypatch.setattr(pages, "feishu_sync_service", sync)
     monkeypatch.setattr(
         person_directory,
@@ -103,7 +104,7 @@ async def test_deviation_report_create_update_delete_uses_shared_entity_pipeline
     get_report = AsyncMock(
         return_value={
             "record_id": "report-1",
-            "deviation_code": "PC-260801",
+            "deviation_code": "PC-2608001",
             "description": "偏差内容",
             "products": ["产品A"],
             "batch_numbers": "批次1",
@@ -174,15 +175,16 @@ async def test_deviation_report_create_update_delete_uses_shared_entity_pipeline
 @pytest.mark.usefixtures("uncached_validation_ledger")
 async def test_validation_listing_handles_missing_base_and_filters_dates(
     monkeypatch: pytest.MonkeyPatch,
+    validation_source,
 ) -> None:
     monkeypatch.setattr(
         pages,
         "_resolve_runtime_entity",
-        AsyncMock(return_value=(SimpleNamespace(), SimpleNamespace(id="tbl"))),
+        AsyncMock(return_value=validation_source),
     )
     monkeypatch.setattr(
-        pages,
-        "_search_entity_records",
+        pages.feishu_sync_service.feishu_sync,
+        "search_records",
         AsyncMock(
             return_value=[
                 {
@@ -209,9 +211,9 @@ async def test_validation_listing_handles_missing_base_and_filters_dates(
         status="进行中",
         department="质量部",
         keyword="方案A",
-        planned_end_date_from="2026-01-01",
-        planned_end_date_to="2026-03-01",
-        drafted_at_from="2025-01-01",
+        planned_end_date_from=date(2026, 1, 1),
+        planned_end_date_to=date(2026, 3, 1),
+        drafted_at_from=date(2025, 1, 1),
         page=1,
         page_size=20,
     )

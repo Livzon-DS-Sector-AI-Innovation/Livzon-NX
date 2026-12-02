@@ -50,7 +50,8 @@ async def test_execute_one_dispatches_sync_by_target(monkeypatch: Any) -> None:
     """执行时按配置分发到同步逻辑。"""
     config = SimpleNamespace(id=uuid.uuid4())
     session = MagicMock()
-    session.get = AsyncMock(return_value=config)
+    session.scalar = AsyncMock(return_value=config)
+    session.commit = AsyncMock()
 
     called: dict[str, Any] = {}
 
@@ -63,12 +64,13 @@ async def test_execute_one_dispatches_sync_by_target(monkeypatch: Any) -> None:
     await ProductionPlanFeishuSyncGenerator().execute_one(session, str(config.id))
 
     assert called["config_id"] == config.id
+    session.commit.assert_awaited_once()
 
 
 async def test_execute_one_skips_missing_config(monkeypatch: Any) -> None:
     """配置已被删除时静默跳过，不触发同步。"""
     session = MagicMock()
-    session.get = AsyncMock(return_value=None)
+    session.scalar = AsyncMock(return_value=None)
 
     async def fail_sync(cfg: Any, sess: Any) -> dict[str, Any]:
         raise AssertionError("配置不存在时不应触发同步")

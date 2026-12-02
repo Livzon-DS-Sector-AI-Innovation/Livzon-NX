@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from hashlib import sha256
 from typing import Any
 from urllib.parse import urlparse
 
-from sqlalchemy import false, select
-from sqlalchemy.exc import OperationalError, ProgrammingError
+from sqlalchemy import select
+from sqlalchemy.exc import OperationalError, ProgrammingError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.exceptions import AppException, NotFoundException
+from app.core.exceptions import AppException, ForbiddenException, NotFoundException
 from app.core.llm.encryption import decrypt_api_key
 from app.core.llm.exceptions import LLMConfigError
 from app.modules.quality import repository
@@ -26,6 +29,12 @@ from app.modules.quality.models import (
     QualityFeishuAppSettings,
     QualityFeishuEntitySetting,
 )
+from app.modules.quality.page_access import (
+    assert_quality_record_department,
+    quality_record_page_scope,
+)
+from app.modules.quality.schemas.tracking_records import CapaPlanTrackPullResult
+from app.modules.quality.service.feishu_record_writing import write_feishu_record
 from app.modules.quality.service.quality_feishu_material_groups import (
     MATERIAL_ENTITY_CODES,
 )
@@ -557,6 +566,38 @@ def _get_mapped_field_value(
     return fields.get(_resolve_remote_field_name(entity, system_field))
 
 
+async def _prepare_feishu_write_fields(
+    client: BitableClient,
+    table_id: str,
+    entity: QualityFeishuEntityRuntimeConfig,
+    fields: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]]]:
+    try:
+        remote_fields = await client.list_fields(table_id)
+    except Exception as exc:
+        logger.warning("Feishu write field lookup failed: %s", type(exc).__name__)
+        raise AppException(
+            message="暂时无法核对飞书表字段，请稍后重试", status_code=502
+        ) from None
+    remote_field_map = {
+        str(item.get("field_name")).strip(): item
+        for item in remote_fields
+        if item.get("field_name")
+    }
+    mapped_fields = {
+        field_name: coerced_value
+        for field_name, value in _map_push_fields(entity, fields).items()
+        if field_name in remote_field_map
+        for coerced_value in [
+            _coerce_remote_field_value(remote_field_map[field_name], value)
+        ]
+        if coerced_value is not SKIP_REMOTE_FIELD
+    }
+    if not mapped_fields:
+        raise AppException(message="飞书表没有可写入的提交字段", status_code=409)
+    return mapped_fields, remote_field_map
+
+
 def _escape_feishu_filter_value(value: str) -> str:
     return value.replace("\\", "\\\\").replace('"', '\\"')
 
@@ -564,23 +605,167 @@ def _escape_feishu_filter_value(value: str) -> str:
 def _build_search_filter(
     entity: QualityFeishuEntityRuntimeConfig | None,
     conditions: list[tuple[str, str]],
-    available_fields: set[str] | None = None,
 ) -> str | None:
     expressions: list[str] = []
     for system_field, value in conditions:
         remote_field = _resolve_remote_field_name(entity, system_field)
-        if available_fields is not None and remote_field not in available_fields:
-            continue
         expressions.append(
             f'CurrentValue.[{remote_field}] = "{_escape_feishu_filter_value(value)}"'
         )
     return " && ".join(expressions) or None
 
 
+def _write_key_value(value: Any) -> str | None:
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return _normalize_text(value)
+
+
+async def _find_unique_write_target(
+    client: BitableClient,
+    table_id: str,
+    entity: QualityFeishuEntityRuntimeConfig,
+    conditions: list[tuple[str, str]],
+    remote_fields: dict[str, dict[str, Any]],
+    user_id_type: str,
+) -> str | None:
+    match_fields = {
+        _resolve_remote_field_name(entity, field): str(value)
+        for field, value in conditions
+    }
+    if len(match_fields) != len(conditions) or any(
+        field not in remote_fields or not value.strip()
+        for field, value in match_fields.items()
+    ):
+        raise AppException(
+            message="飞书表缺少完整的记录定位条件，请核对映射", status_code=409
+        )
+    try:
+        page = await client.search_records_page(
+            table_id,
+            filter_str=_build_search_filter(entity, conditions),
+            page_size=2,
+            user_id_type=user_id_type,
+        )
+    except Exception as exc:
+        logger.warning("Feishu write target lookup failed: %s", type(exc).__name__)
+        raise AppException(
+            message="暂时无法核对飞书记录，请稍后重试", status_code=502
+        ) from None
+    records = page["items"]
+    if page["has_more"] or len(records) > 1:
+        raise AppException(message="匹配到多条飞书记录，请核对数据", status_code=409)
+    if page["total"] != len(records):
+        raise AppException(
+            message="飞书记录查找结果不完整，请稍后重试", status_code=502
+        )
+    if not records:
+        return None
+    record = records[0]
+    record_id, fields = record.get("record_id"), record.get("fields")
+    if (
+        not isinstance(record_id, str)
+        or not record_id.strip()
+        or not isinstance(fields, dict)
+    ):
+        raise AppException(
+            message="飞书记录标识或定位字段缺失，请核对数据", status_code=502
+        )
+    for field, expected in match_fields.items():
+        if _write_key_value(fields.get(field)) != expected.strip():
+            raise AppException(message="飞书返回的记录与查找条件不符", status_code=409)
+    return record_id
+
+
 def _get_record_modified_at(record: dict[str, Any]) -> datetime | None:
     return _parse_feishu_datetime(
         record.get("last_modified_time") or record.get("created_time")
     )
+
+
+def _capa_plan_record_version(record: dict[str, Any]) -> datetime | None:
+    value = record.get("last_modified_time")
+    if isinstance(value, bool):
+        return None
+    try:
+        return _parse_feishu_datetime(value)
+    except (OSError, OverflowError, ValueError):
+        return None
+
+
+def _capa_plan_applied_version(track: CapaPlanTrack) -> datetime | None:
+    version = _to_utc_datetime(track.feishu_source_updated_at)
+    # Older writes copied the local acknowledgement time into the source column.
+    return version if version != _to_utc_datetime(track.feishu_synced_at) else None
+
+
+def _capa_plan_create_source(entity: QualityFeishuEntityRuntimeConfig) -> str:
+    identity = [entity.app_token, _require_table_id(entity)]
+    return sha256(json.dumps(identity).encode()).hexdigest()
+
+
+def _capa_plan_local_fields(track: CapaPlanTrack) -> dict[str, Any]:
+    return {
+        "capa_id": str(track.capa_id),
+        "capa_code": track.capa_code,
+        "plan_content": track.plan_content,
+        "due_date": _to_ms_timestamp(track.due_date),
+        "owner_name": track.owner_name,
+        "department": track.department,
+        "progress": track.progress,
+        "reminder_status": track.reminder_status,
+    }
+
+
+class _CapaPlanSourceConflict(AppException):
+    def __init__(
+        self,
+        message: str,
+        table_id: str,
+        record_id: str,
+        source_updated_at: datetime | None = None,
+    ) -> None:
+        super().__init__(message=message, status_code=409)
+        self.table_id = table_id
+        self.record_id = record_id
+        self.source_updated_at = source_updated_at
+
+
+async def _verify_capa_plan_update_source(
+    track: CapaPlanTrack, client: BitableClient, table_id: str, record_id: str
+) -> None:
+    if not track.feishu_base_record_id:
+        raise _CapaPlanSourceConflict(
+            "找到同名飞书计划，请核对字段后确认回写", table_id, record_id
+        )
+    applied = _capa_plan_applied_version(track)
+    if applied is None:
+        raise AppException(
+            message="缺少已确认的飞书版本，请核对后回写", status_code=409
+        )
+    try:
+        remote = await client.get_record(
+            table_id, record_id, automatic_fields=True, retry=False
+        )
+    except Exception as exc:
+        logger.warning("CAPA plan Feishu version read failed: %s", type(exc).__name__)
+        raise AppException(
+            message="飞书版本读取失败，计划等待回写", status_code=502
+        ) from None
+    if remote.get("record_id") != record_id:
+        raise AppException(message="飞书返回的记录标识与回写目标不符", status_code=502)
+    observed = _capa_plan_record_version(remote)
+    if observed is None or observed < applied:
+        raise AppException(
+            message="飞书未返回可确认的当前版本，请稍后重试", status_code=409
+        )
+    if observed > applied:
+        raise _CapaPlanSourceConflict(
+            "飞书计划在上次同步后已修改，请核对后确认回写",
+            table_id,
+            record_id,
+            observed,
+        )
 
 
 def _to_utc_datetime(value: datetime | None) -> datetime | None:
@@ -758,8 +943,37 @@ class QualityFeishuSync:
         fields: dict[str, Any],
         *,
         search_conditions: list[tuple[str, str]] | None = None,
+        previous_search_conditions: list[tuple[str, str]] | None = None,
         user_id_type: str | None = None,
     ) -> tuple[str, str]:
+        receipt = await self._upsert_record_with_receipt(
+            db,
+            entity_code,
+            table_id,
+            record_id,
+            fields,
+            search_conditions=search_conditions,
+            previous_search_conditions=previous_search_conditions,
+            user_id_type=user_id_type,
+        )
+        if receipt is None:
+            raise AppException(message="飞书同步已由其他请求处理", status_code=409)
+        return receipt.record_id, receipt.table_id
+
+    async def _upsert_record_with_receipt(
+        self,
+        db: AsyncSession,
+        entity_code: str,
+        table_id: str | None,
+        record_id: str | None,
+        fields: dict[str, Any],
+        *,
+        search_conditions: list[tuple[str, str]] | None = None,
+        previous_search_conditions: list[tuple[str, str]] | None = None,
+        user_id_type: str | None = None,
+        capa_plan: CapaPlanTrack | None = None,
+        automatic: bool = False,
+    ) -> FeishuRecordWriteReceipt | None:
         runtime = await self._resolve_runtime(db, entity_code=entity_code)
         entity = runtime.get_entity_config(entity_code, direction="push")
         if not runtime.is_enabled() or not entity or not entity.app_token:
@@ -768,83 +982,201 @@ class QualityFeishuSync:
                 status_code=400,
             )
         resolved_table_id = _require_table_id(entity)
+        if table_id and table_id != resolved_table_id:
+            raise AppException(
+                message="关联记录属于其他飞书表，请先核对配置", status_code=409
+            )
         client = BitableClient(
             app_token=entity.app_token,
             app_id=runtime.app_id,
             app_secret=runtime.app_secret,
         )
+        is_capa_plan = entity_code == "capa_plan_track"
+        source_key = _capa_plan_create_source(entity) if is_capa_plan else ""
+        app_key = (
+            sha256((runtime.app_id or "").encode()).hexdigest() if is_capa_plan else ""
+        )
+        if capa_plan is not None and capa_plan.feishu_create_request:
+            return await self._replay_capa_plan_create(
+                db,
+                capa_plan,
+                client,
+                resolved_table_id,
+                source_key,
+                app_key,
+            )
+        if (
+            capa_plan is not None
+            and not record_id
+            and (
+                await repository.has_unconfirmed_capa_plan_creation(
+                    db,
+                    source_key,
+                    capa_plan.capa_code,
+                    capa_plan.plan_content,
+                )
+            )
+        ):
+            raise AppException(
+                message="同名CAPA计划已提交新建，请先核对原始请求", status_code=409
+            )
         effective_user_id_type = user_id_type or (
             "union_id" if fields_need_union_user_id(fields) else "open_id"
         )
-        remote_fields = await client.list_fields(resolved_table_id)
-        remote_field_names = {
-            str(item.get("field_name")).strip()
-            for item in remote_fields
-            if item.get("field_name")
-        }
-        remote_field_map = {
-            str(item.get("field_name")).strip(): item
-            for item in remote_fields
-            if item.get("field_name")
-        }
-        mapped_fields = {
-            field_name: coerced_value
-            for field_name, value in _map_push_fields(entity, fields).items()
-            if field_name in remote_field_names
-            for coerced_value in [
-                _coerce_remote_field_value(remote_field_map[field_name], value)
-            ]
-            if coerced_value is not SKIP_REMOTE_FIELD
-        }
+        mapped_fields, remote_field_map = await _prepare_feishu_write_fields(
+            client, resolved_table_id, entity, fields
+        )
+
+        if not record_id and search_conditions:
+            record_id = await _find_unique_write_target(
+                client,
+                resolved_table_id,
+                entity,
+                search_conditions,
+                remote_field_map,
+                effective_user_id_type,
+            )
+            if previous_search_conditions:
+                previous_id = await _find_unique_write_target(
+                    client,
+                    resolved_table_id,
+                    entity,
+                    previous_search_conditions,
+                    remote_field_map,
+                    effective_user_id_type,
+                )
+                if record_id and previous_id and record_id != previous_id:
+                    raise AppException(
+                        message="改号前后的编号分别匹配不同飞书记录，请核对数据",
+                        status_code=409,
+                    )
+                record_id = record_id or previous_id
+            if (
+                is_capa_plan
+                and record_id
+                and await repository.lock_capa_plan_track_by_feishu_id(db, record_id)
+                is not None
+            ):
+                raise AppException(
+                    message="飞书计划已有本地关联，请核对记录", status_code=409
+                )
+
+        for field, value in search_conditions or ():
+            remote_field = _resolve_remote_field_name(entity, field)
+            if (
+                not record_id
+                or previous_search_conditions
+                or remote_field in mapped_fields
+            ) and _write_key_value(mapped_fields.get(remote_field)) != str(
+                value
+            ).strip():
+                raise AppException(
+                    message="飞书写入的定位字段缺失或不匹配", status_code=409
+                )
 
         if record_id:
-            record = await client.update_record(
+            if capa_plan is not None and automatic:
+                await _verify_capa_plan_update_source(
+                    capa_plan, client, resolved_table_id, record_id
+                )
+            record = await write_feishu_record(
+                client,
                 resolved_table_id,
-                record_id,
                 mapped_fields,
-                user_id_type=effective_user_id_type,
+                effective_user_id_type,
+                record_id=record_id,
             )
-            return str(record.get("record_id") or record_id), resolved_table_id
+            return FeishuRecordWriteReceipt(record_id, resolved_table_id, record)
 
-        search_filter = _build_search_filter(
-            entity,
-            search_conditions or [],
-            available_fields=remote_field_names,
-        )
-        if search_filter:
-            try:
-                records = await client.search_records(
+        if not is_capa_plan:
+            client_token = None
+            if search_conditions:
+                identity = [
+                    runtime.app_id,
+                    entity.app_token,
                     resolved_table_id,
-                    filter_str=search_filter,
-                )
-            except Exception as exc:  # noqa: BLE001
-                logger.warning(
-                    (
-                        "Feishu search failed for %s with filter "
-                        "%s, fallback to create: %s"
-                    ),
                     entity_code,
-                    search_filter,
-                    exc,
-                )
-                records = []
-            if records:
-                existing_id = records[0].get("record_id")
-                if existing_id:
-                    record = await client.update_record(
-                        resolved_table_id,
-                        existing_id,
-                        mapped_fields,
-                        user_id_type=effective_user_id_type,
-                    )
-                    return str(
-                        record.get("record_id") or existing_id
-                    ), resolved_table_id
+                    sorted(
+                        (field, str(value))
+                        for field, value in (
+                            previous_search_conditions or search_conditions
+                        )
+                    ),
+                ]
+                digest = sha256(json.dumps(identity).encode()).digest()
+                client_token = str(uuid.UUID(bytes=digest[:16], version=4))
+            record = await write_feishu_record(
+                client,
+                resolved_table_id,
+                mapped_fields,
+                effective_user_id_type,
+                client_token=client_token,
+            )
+            return FeishuRecordWriteReceipt(
+                record["record_id"], resolved_table_id, record
+            )
 
-        record = await client.create_record(
-            resolved_table_id, mapped_fields, user_id_type=effective_user_id_type
+        if capa_plan is None or capa_plan.feishu_create_request is None:
+            raise AppException(
+                message="缺少历史CAPA新建请求，请先核对飞书记录", status_code=409
+            )
+        local_fields = _capa_plan_local_fields(capa_plan)
+        capa_plan.feishu_create_request = {
+            "source_key": source_key,
+            "app_key": app_key,
+            "fields": mapped_fields,
+            "user_id_type": effective_user_id_type,
+            "local_fields": local_fields,
+        }
+        capa_plan.feishu_sync_status = "pending"
+        capa_plan.feishu_last_sync_error = None
+        plan_id = capa_plan.id
+        await db.commit()
+        capa_plan, _ = await _lock_capa_plan_for_sync(db, plan_id)
+        if (
+            capa_plan.feishu_base_record_id
+            or not capa_plan.feishu_create_request
+            or (automatic and capa_plan.feishu_sync_status != "pending")
+        ):
+            return None
+        return await self._replay_capa_plan_create(
+            db, capa_plan, client, resolved_table_id, source_key, app_key
         )
-        return str(record.get("record_id", "")), resolved_table_id
+
+    async def _replay_capa_plan_create(
+        self,
+        db: AsyncSession,
+        plan: CapaPlanTrack,
+        client: BitableClient,
+        table_id: str,
+        source_key: str,
+        app_key: str,
+    ) -> FeishuRecordWriteReceipt:
+        request = plan.feishu_create_request
+        if (
+            request is None
+            or request.get("source_key") != source_key
+            or request.get("app_key") != app_key
+        ):
+            raise AppException(
+                message="飞书CAPA新建请求来源已变化，请核对同步配置", status_code=409
+            )
+        record = await write_feishu_record(
+            client,
+            table_id,
+            request["fields"],
+            request["user_id_type"],
+            client_token=str(plan.id),
+        )
+        record_id = record["record_id"]
+        if (
+            await repository.lock_capa_plan_track_by_feishu_id(db, record_id)
+            is not None
+        ):
+            raise AppException(
+                message="飞书返回的记录已关联其他CAPA计划", status_code=409
+            )
+        return FeishuRecordWriteReceipt(record_id, table_id, record)
 
     async def search_records(
         self,
@@ -856,8 +1188,10 @@ class QualityFeishuSync:
         filter_conditions: list[tuple[str, str]] | None = None,
         field_names: list[str] | None = None,
         user_id_type: str = "open_id",
+        runtime: QualityFeishuRuntimeConfig | None = None,
     ) -> list[dict[str, Any]]:
-        runtime = await self._resolve_runtime(db, entity_code=entity_code)
+        if runtime is None:
+            runtime = await self._resolve_runtime(db, entity_code=entity_code)
         entity = runtime.get_entity_config(entity_code, direction="pull")
         if not runtime.is_enabled() or not entity or not entity.app_token:
             return []
@@ -879,6 +1213,13 @@ class QualityFeishuSync:
         )
 
 
+@dataclass(frozen=True)
+class FeishuRecordWriteReceipt:
+    record_id: str
+    table_id: str
+    record: dict[str, Any]
+
+
 feishu_sync = QualityFeishuSync()
 
 
@@ -898,7 +1239,11 @@ async def _mark_sync_success(
     model.feishu_last_sync_error = None
     model.feishu_last_sync_direction = direction
     model.feishu_synced_at = synced_at
-    model.feishu_source_updated_at = source_updated_at or synced_at
+    model.feishu_source_updated_at = (
+        source_updated_at
+        if isinstance(model, CapaPlanTrack)
+        else source_updated_at or synced_at
+    )
     await db.commit()
 
 
@@ -907,7 +1252,8 @@ async def _mark_sync_failed(
     model: SyncModel,
     exc: Exception,
 ) -> None:
-    model.feishu_sync_status = "failed"
+    if not isinstance(model, CapaPlanTrack) or model.feishu_sync_status != "conflict":
+        model.feishu_sync_status = "failed"
     model.feishu_last_sync_error = str(exc)
     await db.commit()
 
@@ -920,13 +1266,17 @@ async def _mark_sync_conflict(
     record_id: str | None,
     source_updated_at: datetime | None,
     direction: str,
+    message: str | None = None,
 ) -> None:
     model.feishu_base_table_id = table_id or model.feishu_base_table_id
     model.feishu_base_record_id = record_id or model.feishu_base_record_id
     model.feishu_sync_status = "conflict"
     model.feishu_last_sync_direction = direction
-    model.feishu_last_sync_error = _build_conflict_message(source_updated_at)
-    model.feishu_source_updated_at = source_updated_at or model.feishu_source_updated_at
+    model.feishu_last_sync_error = message or _build_conflict_message(source_updated_at)
+    if not isinstance(model, CapaPlanTrack):
+        model.feishu_source_updated_at = (
+            source_updated_at or model.feishu_source_updated_at
+        )
     await db.commit()
 
 
@@ -936,7 +1286,7 @@ async def _run_best_effort_sync(
     entity_code: str,
     entity_label: str,
     entity_id: uuid.UUID,
-    sync_coro: Any,
+    sync_call: Callable[[], Awaitable[Any]],
 ) -> None:
     runtime = await feishu_sync._resolve_runtime(db)
     if not runtime.is_enabled() or not runtime.get_entity_config(
@@ -944,7 +1294,7 @@ async def _run_best_effort_sync(
     ):
         return
     try:
-        await sync_coro
+        await sync_call()
     except Exception as exc:  # noqa: BLE001
         logger.warning(
             "Failed to auto sync %s %s to Feishu Base: %s",
@@ -1009,7 +1359,7 @@ async def sync_deviation_investigation_push_record_to_feishu(
         next_record_id, table_id = await feishu_sync._upsert_record(
             db,
             "deviation_investigation_push_record",
-            None,
+            record.feishu_base_table_id if record.feishu_base_record_id else None,
             record.feishu_base_record_id,
             fields,
             search_conditions=[
@@ -1038,77 +1388,196 @@ async def auto_sync_deviation_investigation_push_record_after_write(
         entity_code="deviation_investigation_push_record",
         entity_label="deviation_investigation_push_record",
         entity_id=record_id,
-        sync_coro=sync_deviation_investigation_push_record_to_feishu(db, record_id),
+        sync_call=lambda: sync_deviation_investigation_push_record_to_feishu(
+            db, record_id
+        ),
     )
+
+
+async def _lock_capa_plan_for_sync(
+    db: AsyncSession, track_id: uuid.UUID
+) -> tuple[CapaPlanTrack, CAPA]:
+    track = await repository.get_capa_plan_track_by_id(db, track_id, for_update=True)
+    if not track:
+        raise NotFoundException(resource="CAPA计划跟踪")
+    capa = await repository.get_capa_by_id(db, track.capa_id)
+    if capa is None:
+        raise NotFoundException(resource="CAPA")
+    await assert_quality_record_department(db, capa.department)
+    return track, capa
+
+
+async def _build_capa_plan_push_fields(
+    db: AsyncSession, track: CapaPlanTrack, capa: CAPA
+) -> dict[str, Any]:
+    department = track.department or capa.department
+    owner = await _resolve_contact_bitable_user_value(
+        db, track.owner_name, department=department
+    )
+    if track.owner_name and not owner:
+        raise AppException(
+            message="责任人无法唯一匹配，请重新选择责任人", status_code=400
+        )
+    return {
+        "CAPA编号": track.capa_code,
+        "计划内容": track.plan_content,
+        "预计完成时间": _to_ms_timestamp(track.due_date),
+        "责任人": owner,
+        "部门": track.department,
+        "进度": {
+            "pending": "未开始",
+            "待开始": "未开始",
+            "in_progress": "正在进行",
+            "进行中": "正在进行",
+            "completed": "已完成",
+            "完成": "已完成",
+        }.get(track.progress or "", track.progress or ""),
+        "提醒状态": {
+            "pending": "未提醒",
+            "待提醒": "未提醒",
+            "reminded": "已提醒",
+            "confirmed": "已确认",
+        }.get(track.reminder_status, track.reminder_status),
+        "关联CAPA编号": track.capa_code,
+    }
 
 
 async def sync_capa_plan_track_to_feishu(
     db: AsyncSession,
     track_id: uuid.UUID,
-) -> dict[str, Any]:
-    track = await repository.get_capa_plan_track_by_id(db, track_id)
-    if not track:
-        raise NotFoundException(resource="CAPA计划跟踪")
+    *,
+    automatic: bool = False,
+) -> dict[str, Any] | None:
+    track, capa = await _lock_capa_plan_for_sync(db, track_id)
+    if automatic and (
+        track.feishu_create_request
+        or track.feishu_sync_status in {"conflict", "synced"}
+    ):
+        await db.commit()
+        return None
     try:
-        capa = await repository.get_capa_by_id(db, track.capa_id)
-        department = track.department or (capa.department if capa else None)
-        owner = await _resolve_contact_bitable_user_value(
-            db, track.owner_name, department=department
-        )
-        if track.owner_name and not owner:
-            raise AppException(
-                message="责任人无法唯一匹配，请重新选择责任人", status_code=400
+        if not track.feishu_base_record_id and not track.feishu_create_request:
+            # This writer already holds the selected plan lock. Locking its
+            # siblings here would reverse the lock order for concurrent writers.
+            candidates = await repository.find_unlinked_capa_plan_tracks(
+                db, track.capa_id, track.plan_content
             )
-        fields = {
-            "CAPA编号": track.capa_code,
-            "计划内容": track.plan_content,
-            # 台账表只有“预计完成时间”列（“完成时间”列不存在，写入会被静默过滤）
-            "预计完成时间": _to_ms_timestamp(track.due_date),
-            "责任人": owner,
-            "部门": track.department,
-            "进度": {
-                "pending": "未开始", "待开始": "未开始",
-                "in_progress": "正在进行", "进行中": "正在进行",
-                "completed": "已完成", "完成": "已完成",
-            }.get(track.progress or "", track.progress or ""),
-            "提醒状态": {
-                "pending": "未提醒", "待提醒": "未提醒",
-                "reminded": "已提醒", "confirmed": "已确认",
-            }.get(track.reminder_status, track.reminder_status),
-            "关联CAPA编号": track.capa_code,
-        }
-        next_record_id, table_id = await feishu_sync._upsert_record(
+            if len(candidates) > 1:
+                raise AppException(
+                    message="存在多个未关联的同名CAPA计划，请先核对记录",
+                    status_code=409,
+                )
+        fields = (
+            {}
+            if track.feishu_create_request
+            else await _build_capa_plan_push_fields(db, track, capa)
+        )
+        receipt = await feishu_sync._upsert_record_with_receipt(
             db,
             "capa_plan_track",
-            None,
+            track.feishu_base_table_id if track.feishu_base_record_id else None,
             track.feishu_base_record_id,
             fields,
             search_conditions=[
                 ("CAPA编号", track.capa_code),
                 ("计划内容", track.plan_content),
             ],
+            capa_plan=track,
+            automatic=automatic,
         )
-        await _refresh_capa_plan_derived_fields(db, track, next_record_id)
-        await _mark_sync_success(
+        if receipt is None:
+            await db.commit()
+            return None
+        if not receipt.record_id or (
+            track.feishu_base_record_id
+            and receipt.record_id != track.feishu_base_record_id
+        ):
+            raise AppException(
+                message="飞书未确认记录标识，请核对回写结果", status_code=502
+            )
+    except _CapaPlanSourceConflict as exc:
+        await _mark_sync_conflict(
             db,
             track,
-            table_id=table_id,
-            record_id=next_record_id,
+            table_id=exc.table_id,
+            record_id=exc.record_id,
+            source_updated_at=exc.source_updated_at,
             direction="system_to_base",
+            message=exc.message,
         )
-        return {"record_id": next_record_id, "table_id": table_id}
-    except Exception as exc:
+        return None
+    except (NotFoundException, ForbiddenException):
+        await db.rollback()
+        raise
+    except AppException as exc:
         await _mark_sync_failed(db, track, exc)
         raise
+    except SQLAlchemyError:
+        await db.rollback()
+        raise
+    except Exception as exc:
+        logger.warning("CAPA plan Feishu write failed: %s", type(exc).__name__)
+        error = AppException(
+            message="飞书回写结果待核对，请先核对记录", status_code=502
+        )
+        await _mark_sync_failed(db, track, error)
+        raise error from None
+
+    source_version = _capa_plan_record_version(receipt.record)
+    if source_version is not None:
+        previous_version = _capa_plan_applied_version(track)
+        if previous_version is not None and source_version < previous_version:
+            source_version = None
+    if track.feishu_create_request:
+        original_fields = track.feishu_create_request["local_fields"]
+        track.feishu_create_request = None
+        if original_fields != _capa_plan_local_fields(track):
+            track.feishu_source_updated_at = source_version
+            await _mark_sync_conflict(
+                db,
+                track,
+                table_id=receipt.table_id,
+                record_id=receipt.record_id,
+                source_updated_at=source_version,
+                direction="system_to_base",
+                message="已确认飞书原始计划，本地另有编辑，请核对后确认回写",
+            )
+            return None
+    try:
+        await _refresh_capa_plan_derived_fields(
+            db,
+            track,
+            receipt.record_id,
+            receipt.table_id,
+            minimum_version=source_version,
+        )
+    except Exception as exc:
+        logger.warning(
+            "CAPA plan Feishu derived fields unavailable: %s", type(exc).__name__
+        )
+    await _mark_sync_success(
+        db,
+        track,
+        table_id=receipt.table_id,
+        record_id=receipt.record_id,
+        direction="system_to_base",
+        source_updated_at=source_version,
+    )
+    return {"record_id": receipt.record_id, "table_id": receipt.table_id}
 
 
 async def _refresh_capa_plan_derived_fields(
-    db: AsyncSession, track: CapaPlanTrack, record_id: str
+    db: AsyncSession,
+    track: CapaPlanTrack,
+    record_id: str,
+    table_id: str,
+    *,
+    minimum_version: datetime | None = None,
 ) -> None:
     """Read lookup/automation values after a save; never write them from the form."""
     runtime = await feishu_sync._resolve_runtime(db)
     entity = runtime.get_entity_config("capa_plan_track", direction="pull")
-    if not entity or not entity.app_token:
+    if not entity or not entity.app_token or entity.table_id != table_id:
         return
     client = BitableClient(
         app_token=entity.app_token, app_id=runtime.app_id, app_secret=runtime.app_secret
@@ -1122,11 +1591,13 @@ async def _refresh_capa_plan_derived_fields(
             _require_table_id(entity),
             filter_info={
                 "conjunction": "and",
-                "conditions": [{
-                    "field_name": _resolve_remote_field_name(entity, "CAPA编号"),
-                    "operator": "is",
-                    "value": [track.capa_code],
-                }],
+                "conditions": [
+                    {
+                        "field_name": _resolve_remote_field_name(entity, "CAPA编号"),
+                        "operator": "is",
+                        "value": [track.capa_code],
+                    }
+                ],
             },
             automatic_fields=True,
             page_token=page_token,
@@ -1140,6 +1611,9 @@ async def _refresh_capa_plan_derived_fields(
             break
         page_token = page["page_token"]
     if not record:
+        return
+    version = _capa_plan_record_version(record)
+    if minimum_version is not None and (version is None or version < minimum_version):
         return
     fields = record.get("fields") or {}
     head_field = _resolve_remote_field_name(entity, "部门负责人")
@@ -1164,7 +1638,7 @@ async def auto_sync_capa_plan_track_after_write(
         entity_code="capa_plan_track",
         entity_label="capa_plan_track",
         entity_id=track_id,
-        sync_coro=sync_capa_plan_track_to_feishu(db, track_id),
+        sync_call=lambda: sync_capa_plan_track_to_feishu(db, track_id, automatic=True),
     )
 
 
@@ -1284,6 +1758,245 @@ async def _sync_deviation_investigation_push_records_from_feishu(
     return synced, failed, conflicts
 
 
+def _capa_plan_pull_fields(
+    entity: QualityFeishuEntityRuntimeConfig, fields: dict[str, Any]
+) -> dict[str, Any]:
+    updates: dict[str, Any] = {}
+    for attribute, label in (
+        ("owner_name", "责任人"),
+        ("department", "部门"),
+        ("department_head", "部门负责人"),
+        ("progress", "进度"),
+        ("reminder_status", "提醒状态"),
+    ):
+        value = _normalize_text(_get_mapped_field_value(entity, fields, label))
+        if value is not None:
+            updates[attribute] = value
+    for attribute, label in (
+        ("owner_confirmed", "责任人确认"),
+        ("department_head_confirmed", "部门负责人确认"),
+    ):
+        checked = _normalize_bool_from_yes_no(
+            _get_mapped_field_value(entity, fields, label)
+        )
+        if checked is not None:
+            updates[attribute] = checked
+    due_date = _parse_feishu_datetime(
+        _get_mapped_field_value(entity, fields, "预计完成时间")
+        or _get_mapped_field_value(entity, fields, "完成时间")
+    )
+    if due_date is not None:
+        updates["due_date"] = due_date.date()
+    return updates
+
+
+async def _pull_capa_plan_tracks(
+    db: AsyncSession,
+    runtime: QualityFeishuRuntimeConfig,
+    entity: QualityFeishuEntityRuntimeConfig,
+    *,
+    create_missing_parent: bool,
+) -> CapaPlanTrackPullResult:
+    scope = await quality_record_page_scope(db)
+    if scope is not None and not scope.is_all:
+        raise ForbiddenException(message="批量同步CAPA计划跟踪需要全部数据范围")
+
+    table_id = _require_table_id(entity)
+    source_key = _capa_plan_create_source(entity)
+    try:
+        records = await feishu_sync.search_records(
+            db, "capa_plan_track", runtime=runtime
+        )
+    except Exception as error:
+        logger.warning("CAPA plan Feishu read failed: %s", type(error).__name__)
+        raise AppException(
+            message="飞书CAPA计划跟踪暂不可读取", status_code=502
+        ) from None
+
+    result = CapaPlanTrackPullResult()
+    for record in records:
+        record_id = record.get("record_id")
+        if not isinstance(record_id, str) or not record_id:
+            result.failed += 1
+            continue
+        try:
+            track = await repository.lock_capa_plan_track_by_feishu_id(db, record_id)
+            if track is not None and track.feishu_base_table_id not in (
+                None,
+                "",
+                table_id,
+            ):
+                result.conflicts += 1
+                await db.rollback()
+                continue
+            if track is not None and track.is_deleted:
+                result.skipped_deleted += 1
+                await db.rollback()
+                continue
+
+            source_version = _capa_plan_record_version(record)
+            previous_version = None
+            local_pending = False
+            if track is not None:
+                if track.feishu_sync_status == "conflict":
+                    result.conflicts += 1
+                    await db.rollback()
+                    continue
+                previous_version = _capa_plan_applied_version(track)
+                if (
+                    source_version is not None
+                    and previous_version is not None
+                    and source_version <= previous_version
+                ):
+                    result.skipped_unchanged += 1
+                    await db.rollback()
+                    continue
+                local_pending = track.feishu_sync_status in {"pending", "failed"} or (
+                    _has_local_changes_since_last_sync(track)
+                )
+                if (
+                    source_version is None
+                    and track.feishu_synced_at
+                    and not local_pending
+                ):
+                    result.skipped_unversioned += 1
+                    await db.rollback()
+                    continue
+
+            fields = record.get("fields") or {}
+            capa_code = _normalize_text(
+                _get_mapped_field_value(entity, fields, "CAPA编号")
+            )
+            plan_content = _normalize_text(
+                _get_mapped_field_value(entity, fields, "计划内容")
+            )
+            if not capa_code or not plan_content:
+                result.failed += 1
+                await db.rollback()
+                continue
+
+            adopting_local = False
+            if track is not None:
+                capa = await repository.get_capa_by_id(db, track.capa_id)
+                if capa is None or capa.capa_code != capa_code:
+                    result.conflicts += 1
+                    await db.rollback()
+                    continue
+            else:
+                if await repository.has_unconfirmed_capa_plan_creation(
+                    db, source_key, capa_code, plan_content
+                ):
+                    result.conflicts += 1
+                    await db.rollback()
+                    continue
+                capa = await repository.get_capa_by_code(
+                    db, capa_code, include_deleted=True
+                )
+                if capa is None and create_missing_parent:
+                    capa = await repository.create_capa(
+                        db,
+                        {"capa_code": capa_code, "title": capa_code, "status": "draft"},
+                    )
+                if capa is None or capa.is_deleted:
+                    result.failed += 1
+                    await db.rollback()
+                    continue
+                candidates = await repository.find_unlinked_capa_plan_tracks(
+                    db, capa.id, plan_content, for_update=True
+                )
+                if len(candidates) > 1 or (
+                    candidates and candidates[0].feishu_create_request
+                ):
+                    result.conflicts += 1
+                    await db.rollback()
+                    continue
+                adopting_local = bool(candidates)
+                track = (
+                    candidates[0]
+                    if candidates
+                    else await repository.create_capa_plan_track(
+                        db,
+                        {
+                            "capa_id": capa.id,
+                            "capa_code": capa.capa_code,
+                            "plan_content": plan_content,
+                        },
+                    )
+                )
+
+            updates = _capa_plan_pull_fields(entity, fields)
+            message = None
+            if local_pending and source_version is None:
+                message = "本地计划待回写，飞书未提供修改时间，请核对同步版本"
+            elif local_pending and previous_version is None:
+                message = "本地计划待回写，缺少已确认的飞书版本，请核对同步记录"
+            elif adopting_local:
+                message = "本地计划尚未确认回写，请核对关联的飞书记录"
+            elif track.feishu_synced_at is not None and previous_version is None:
+                shared_fields_changed = any(
+                    getattr(track, name) != updates[name]
+                    for name in (
+                        "owner_name",
+                        "department",
+                        "progress",
+                        "reminder_status",
+                        "due_date",
+                    )
+                    if name in updates
+                )
+                if shared_fields_changed:
+                    message = "历史同步缺少已确认的飞书版本，请核对字段差异"
+                else:
+                    result.skipped_unversioned += 1
+                    await db.rollback()
+                    continue
+
+            if local_pending or message is not None:
+                await _mark_sync_conflict(
+                    db,
+                    track,
+                    table_id=table_id,
+                    record_id=record_id,
+                    source_updated_at=source_version,
+                    direction="base_to_system",
+                    message=message,
+                )
+                result.conflicts += 1
+                continue
+
+            for attribute, value in updates.items():
+                setattr(track, attribute, value)
+            await _mark_sync_success(
+                db,
+                track,
+                table_id=table_id,
+                record_id=record_id,
+                direction="base_to_system",
+                source_updated_at=source_version,
+            )
+            result.synced += 1
+        except Exception as error:
+            await db.rollback()
+            logger.warning("CAPA plan Feishu pull row failed: %s", type(error).__name__)
+            result.failed += 1
+
+    return result
+
+
+async def sync_capa_plan_tracks_from_feishu(
+    db: AsyncSession,
+) -> CapaPlanTrackPullResult:
+    runtime = await feishu_sync._resolve_runtime(
+        db, entity_code="capa_plan_track", ensure_defaults=True
+    )
+    entity = runtime.get_entity_config("capa_plan_track", direction="pull")
+    if not runtime.is_enabled() or entity is None:
+        raise AppException(message="CAPA计划跟踪飞书 Base 回拉未启用", status_code=503)
+    return await _pull_capa_plan_tracks(
+        db, runtime, entity, create_missing_parent=False
+    )
+
+
 async def pull_quality_records_from_feishu(
     db: AsyncSession,
     entity_code: str | None = None,
@@ -1339,149 +2052,13 @@ async def pull_quality_records_from_feishu(
     if entity_code == "deviation_report_record" and not report_record_entity:
         raise AppException(message="报告记录飞书 Base 回拉未启用")
 
-
-    plan_records = (
-        await feishu_sync.search_records(
-            db,
-            "capa_plan_track",
-            None,
+    if plan_entity and entity_code in (None, "capa_plan_track"):
+        plan_result = await _pull_capa_plan_tracks(
+            db, runtime, plan_entity, create_missing_parent=True
         )
-        if plan_entity and entity_code in (None, "capa_plan_track")
-        else []
-    )
-    for record in plan_records:
-        if plan_entity is None:
-            continue
-        fields = record.get("fields", {})
-        source_updated_at = _get_record_modified_at(record)
-        capa_code = _normalize_text(
-            _get_mapped_field_value(plan_entity, fields, "CAPA编号")
-        )
-        plan_content = _normalize_text(
-            _get_mapped_field_value(plan_entity, fields, "计划内容")
-        )
-        if not capa_code or not plan_content:
-            failed += 1
-            continue
-
-        plan_result = await db.execute(
-            select(CapaPlanTrack).where(
-                CapaPlanTrack.is_deleted.is_(False),
-                (
-                    (CapaPlanTrack.feishu_base_record_id == record.get("record_id"))
-                    if record.get("record_id")
-                    else false()
-                )
-                | (
-                    (CapaPlanTrack.capa_code == capa_code)
-                    & (CapaPlanTrack.plan_content == plan_content)
-                ),
-            )
-        )
-        track: CapaPlanTrack | None = plan_result.scalar_one_or_none()
-        if not track:
-            capa = await repository.get_capa_by_code(db, capa_code)
-            if not capa:
-                capa = await repository.create_capa(
-                    db,
-                    {
-                        "capa_code": capa_code,
-                        "title": capa_code,
-                        "status": "draft",
-                    },
-                )
-            due_date = _parse_feishu_datetime(
-                _get_mapped_field_value(plan_entity, fields, "完成时间")
-                or _get_mapped_field_value(plan_entity, fields, "预计完成时间")
-            )
-            track = await repository.create_capa_plan_track(
-                db,
-                {
-                    "capa_id": capa.id,
-                    "capa_code": capa.capa_code,
-                    "plan_content": plan_content,
-                    "due_date": due_date.date() if due_date else None,
-                    "owner_name": _normalize_text(
-                        _get_mapped_field_value(plan_entity, fields, "责任人")
-                    ),
-                    "department": _normalize_text(
-                        _get_mapped_field_value(plan_entity, fields, "部门")
-                    ),
-                    "owner_confirmed": _normalize_bool_from_yes_no(
-                        _get_mapped_field_value(plan_entity, fields, "责任人确认")
-                    )
-                    or False,
-                    "department_head": _normalize_text(
-                        _get_mapped_field_value(plan_entity, fields, "部门负责人")
-                    ),
-                    "department_head_confirmed": _normalize_bool_from_yes_no(
-                        _get_mapped_field_value(plan_entity, fields, "部门负责人确认")
-                    )
-                    or False,
-                    "progress": _normalize_text(
-                        _get_mapped_field_value(plan_entity, fields, "进度")
-                    ),
-                    "reminder_status": _normalize_text(
-                        _get_mapped_field_value(plan_entity, fields, "提醒状态")
-                    )
-                    or "pending",
-                },
-            )
-        if _should_mark_conflict(track, source_updated_at):
-            await _mark_sync_conflict(
-                db,
-                track,
-                table_id=_require_table_id(plan_entity),
-                record_id=record.get("record_id"),
-                source_updated_at=source_updated_at,
-                direction="base_to_system",
-            )
-            conflicts += 1
-            continue
-
-        track.department = _normalize_text(
-            _get_mapped_field_value(plan_entity, fields, "部门")
-        )
-        track.owner_name = (
-            _normalize_text(_get_mapped_field_value(plan_entity, fields, "责任人"))
-            or track.owner_name
-        )
-        owner_confirmed = _normalize_bool_from_yes_no(
-            _get_mapped_field_value(plan_entity, fields, "责任人确认")
-        )
-        if owner_confirmed is not None:
-            track.owner_confirmed = owner_confirmed
-        track.department_head = (
-            _normalize_text(_get_mapped_field_value(plan_entity, fields, "部门负责人"))
-            or track.department_head
-        )
-        dept_head_confirmed = _normalize_bool_from_yes_no(
-            _get_mapped_field_value(plan_entity, fields, "部门负责人确认")
-        )
-        if dept_head_confirmed is not None:
-            track.department_head_confirmed = dept_head_confirmed
-        track.progress = (
-            _normalize_text(_get_mapped_field_value(plan_entity, fields, "进度"))
-            or track.progress
-        )
-        track.reminder_status = (
-            _normalize_text(_get_mapped_field_value(plan_entity, fields, "提醒状态"))
-            or track.reminder_status
-        )
-        due_date = _parse_feishu_datetime(
-            _get_mapped_field_value(plan_entity, fields, "完成时间")
-            or _get_mapped_field_value(plan_entity, fields, "预计完成时间")
-        )
-        track.due_date = due_date.date() if due_date else track.due_date
-        await _mark_sync_success(
-            db,
-            track,
-            table_id=_require_table_id(plan_entity),
-            record_id=record.get("record_id", ""),
-            direction="base_to_system",
-            source_updated_at=source_updated_at,
-        )
-        synced += 1
+        synced += plan_result.synced
+        failed += plan_result.failed
+        conflicts += plan_result.conflicts
 
     deviation_report_records = (
         await feishu_sync.search_records(

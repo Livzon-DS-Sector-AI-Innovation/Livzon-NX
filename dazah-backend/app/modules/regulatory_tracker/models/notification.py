@@ -5,14 +5,16 @@ from datetime import date, datetime
 
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
+    ForeignKey,
     Index,
     Integer,
     String,
     Text,
-    UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -80,16 +82,60 @@ class RegulatoryTrackerNotificationSetting(BaseModel):
     )
 
 
+class RegulatoryTrackerNotificationDispatch(BaseModel):
+    """一个固定内容、固定接收目标的飞书通知批次。"""
+
+    __tablename__ = "notification_dispatches"
+    __table_args__ = (
+        CheckConstraint(
+            "message_id IS NULL OR review_reason IS NULL OR reviewed_at IS NOT NULL",
+            name="ck_regulatory_notification_dispatch_outcome",
+        ),
+        CheckConstraint(
+            "(reviewed_at IS NULL AND review_note IS NULL "
+            "AND reviewer_name IS NULL) OR "
+            "(reviewed_at IS NOT NULL AND review_note IS NOT NULL "
+            "AND reviewer_name IS NOT NULL AND updated_by IS NOT NULL "
+            "AND review_reason IS NOT NULL)",
+            name="ck_regulatory_notification_dispatch_review",
+        ),
+        Index(
+            "ix_regulatory_notification_dispatch_pending",
+            "created_at",
+            postgresql_where=text(
+                "message_id IS NULL AND review_reason IS NULL AND NOT is_deleted"
+            ),
+        ),
+        {"schema": "regulatory_tracker"},
+    )
+
+    recipient_open_id: Mapped[str] = mapped_column(String(255))
+    destination_key: Mapped[str] = mapped_column(String(64))
+    card_title: Mapped[str] = mapped_column(String(255))
+    card_content: Mapped[str] = mapped_column(Text)
+    message_id: Mapped[str | None] = mapped_column(String(128))
+    review_reason: Mapped[str | None] = mapped_column(String(48))
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reviewer_name: Mapped[str | None] = mapped_column(String(100))
+    review_note: Mapped[str | None] = mapped_column(String(500))
+
+
 class RegulatoryTrackerNotificationRecord(BaseModel):
     """法规更新推送发送记录。"""
 
     __tablename__ = "notification_records"
     __table_args__ = (
-        UniqueConstraint(
+        CheckConstraint(
+            "released_at IS NULL OR notified_at IS NULL",
+            name="ck_regulatory_notification_record_notified_or_released",
+        ),
+        Index(
+            "uq_regulatory_tracker_notification_record",
             "document_id",
             "recipient_open_id",
             "content_hash",
-            name="uq_regulatory_tracker_notification_record",
+            unique=True,
+            postgresql_where=text("released_at IS NULL"),
         ),
         Index(
             "ix_regulatory_tracker_notification_records_document_id",
@@ -99,6 +145,7 @@ class RegulatoryTrackerNotificationRecord(BaseModel):
             "ix_regulatory_tracker_notification_records_notified_at",
             "notified_at",
         ),
+        Index("ix_regulatory_notification_records_dispatch_id", "dispatch_id"),
         {"schema": "regulatory_tracker"},
     )
 
@@ -154,9 +201,15 @@ class RegulatoryTrackerNotificationRecord(BaseModel):
         server_default="daily_auto_sync",
         comment="触发类型",
     )
-    notified_at: Mapped[datetime] = mapped_column(
+    dispatch_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey(
+            "regulatory_tracker.notification_dispatches.id",
+            name="fk_regulatory_notification_records_dispatch",
+        ),
+    )
+    notified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
-        nullable=False,
         server_default=func.now(),
         comment="发送时间",
     )
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

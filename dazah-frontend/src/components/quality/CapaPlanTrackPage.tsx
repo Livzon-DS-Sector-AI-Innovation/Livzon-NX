@@ -10,11 +10,17 @@ import type { ColumnsType } from 'antd/es/table'
 import { SyncOutlined } from '@ant-design/icons'
 import dayjs, { Dayjs } from 'dayjs'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { createCapaPlanTrack as createCapaPlanTrackAction, deleteCapaPlanTrack as deleteCapaPlanTrackAction, updateCapaPlanTrack as updateCapaPlanTrackAction } from '@/actions/quality-capa'
-import { syncCapaPlanTracksFromFeishu } from '@/actions/quality-capa'
-import { fetchCapaPlanTracks } from '@/lib/api/client/quality'
+import {
+  createCapaPlanTrack as createCapaPlanTrackAction,
+  deleteCapaPlanTrack as deleteCapaPlanTrackAction,
+  syncCapaPlanTrackToFeishu,
+  syncCapaPlanTracksFromFeishu,
+  updateCapaPlanTrack as updateCapaPlanTrackAction,
+} from '@/actions/quality-capa'
+import { fetchCapaPlanTracks, fetchQualityPersonDirectory } from '@/lib/api/client/quality'
+import { usePagePermissions } from '@/hooks/usePagePermissions'
+import { getActionErrorMessage, unwrapServerActionResult } from '@/lib/server-action-result'
 
-import { fetchQualityPersonDirectory } from '@/lib/api/client/quality'
 import { PersonCell } from './PersonCell'
 import { qualityTokens } from './themeTokens'
 import { progressMeta, reminderMeta, PROGRESS_OPTIONS, REMINDER_OPTIONS } from './capaPlanTrackLabels'
@@ -39,12 +45,13 @@ export function CapaPlanTrackPage() {
   const { message } = App.useApp()
   const queryClient = useQueryClient()
   const searchParams = useSearchParams()
+  const { canDelete, canSync } = usePagePermissions('quality:capas:capa-plans')
   const [capaCodeFilter, setCapaCodeFilter] = useState(searchParams.get('capa_code') ?? '')
   const [saving, setSaving] = useState(false)
   const [pulling, setPulling] = useState(false)
   const [open, setOpen] = useState(false)
   const [editingRecord, setEditingRecord] = useState<CapaPlanTrackItem | null>(null)
-  const [detailRecord, setDetailRecord] = useState<CapaPlanTrackItem | null>(null)
+  const [detailRecordId, setDetailRecordId] = useState<string | null>(null)
   const [form] = Form.useForm<PlanTrackFormValues>()
   const selectedDepartment = Form.useWatch('department', form)
 
@@ -83,6 +90,7 @@ export function CapaPlanTrackPage() {
   }, [error, message])
 
   const items = data?.items ?? []
+  const detailRecord = items.find(record => record.id === detailRecordId)
   const departmentOptions = Array.from(new Set([
     ...contacts.map(item => item.department), ...items.map(item => item.department),
   ].filter((value): value is string => Boolean(value)))).map(value => ({ label: value, value }))
@@ -187,20 +195,20 @@ export function CapaPlanTrackPage() {
         reminder_status: values.reminder_status ?? 'pending',
       }
       setSaving(true)
-      if (editingRecord) {
-        const result = await updateCapaPlanTrackAction(editingRecord.id, payload)
-        if (result && typeof result === 'object' && 'feishu_sync_status' in result && result.feishu_sync_status === 'failed') {
-          message.warning('计划已保存，但飞书同步失败，请在详情中查看同步状态后重试')
-        } else {
-          message.success('CAPA计划跟踪已更新')
-        }
+      const result = editingRecord
+        ? await updateCapaPlanTrackAction(editingRecord.id, payload)
+        : await createCapaPlanTrackAction(payload)
+      const status = result && typeof result === 'object' && 'feishu_sync_status' in result
+        ? result.feishu_sync_status
+        : undefined
+      if (status === 'conflict') {
+        message.warning('本地计划已保存，请在详情中核对飞书同步冲突')
+      } else if (status === 'failed') {
+        message.warning(editingRecord
+          ? '计划已保存，但飞书同步失败，请在详情中查看同步状态后重试'
+          : '计划已创建，但飞书同步失败，请在详情中查看同步状态后重试')
       } else {
-        const result = await createCapaPlanTrackAction(payload)
-        if (result && typeof result === 'object' && 'feishu_sync_status' in result && result.feishu_sync_status === 'failed') {
-          message.warning('计划已创建，但飞书同步失败，请在详情中查看同步状态后重试')
-        } else {
-          message.success('CAPA计划跟踪已创建')
-        }
+        message.success(editingRecord ? 'CAPA计划跟踪已更新' : 'CAPA计划跟踪已创建')
       }
       setOpen(false)
       queryClient.invalidateQueries({ queryKey: ['quality-capa-plan'] })
@@ -213,25 +221,51 @@ export function CapaPlanTrackPage() {
   }, [editingRecord, form, queryClient, message])
 
   const handleDelete = useCallback(async (recordId: string) => {
+    if (!canDelete) return
     try {
       await deleteCapaPlanTrackAction(recordId)
-      message.success('CAPA计划跟踪已删除')
+      message.success('本地CAPA计划跟踪已删除')
       queryClient.invalidateQueries({ queryKey: ['quality-capa-plan'] })
     } catch (error: unknown) {
       message.error(getErrorMessage(error, '删除CAPA计划跟踪失败'))
     }
-  }, [queryClient, message])
+  }, [canDelete, queryClient, message])
 
   const handlePullFromFeishu = async () => {
+    if (!canSync) return
     setPulling(true)
     try {
-      const result = await syncCapaPlanTracksFromFeishu()
-      message.success(`从飞书拉取完成：成功 ${result.synced ?? 0} 条，失败 ${result.failed ?? 0} 条`)
+      const result = unwrapServerActionResult(await syncCapaPlanTracksFromFeishu())
+      const counts = [
+        `同步 ${result.synced} 条`,
+        `失败 ${result.failed} 条`,
+        `冲突 ${result.conflicts} 条`,
+        `跳过本地已删除 ${result.skipped_deleted} 条`,
+        result.skipped_unchanged ? `跳过旧版或重复记录 ${result.skipped_unchanged} 条` : '',
+        result.skipped_unversioned ? `跳过无法核对版本的记录 ${result.skipped_unversioned} 条` : '',
+      ].filter(Boolean).join('，')
+      if (result.failed || result.conflicts || result.skipped_unversioned) {
+        message.warning(`拉取完成。${counts}`)
+      } else {
+        message.success(`拉取完成。${counts}`)
+      }
       queryClient.invalidateQueries({ queryKey: ['quality-capa-plan'] })
     } catch (err) {
-      message.error(getErrorMessage(err, '从飞书拉取失败'))
+      message.error(getActionErrorMessage(err, '拉取CAPA计划跟踪'))
     } finally {
       setPulling(false)
+    }
+  }
+
+  const handlePushToFeishu = async (recordId: string) => {
+    if (!canSync) return
+    try {
+      unwrapServerActionResult(await syncCapaPlanTrackToFeishu(recordId))
+      message.success('CAPA计划已回写飞书')
+    } catch (error) {
+      message.error(getActionErrorMessage(error, '回写CAPA计划跟踪'))
+    } finally {
+      queryClient.invalidateQueries({ queryKey: ['quality-capa-plan'] })
     }
   }
 
@@ -243,7 +277,7 @@ export function CapaPlanTrackPage() {
       </div>
       <Space style={{ marginBottom: 16 }} wrap>
         <Button type="primary" onClick={openCreate}>新增计划跟踪</Button>
-        <Button icon={<SyncOutlined />} loading={pulling} onClick={() => void handlePullFromFeishu()}>拉取飞书</Button>
+        {canSync && <Button icon={<SyncOutlined />} loading={pulling} onClick={() => void handlePullFromFeishu()}>拉取飞书</Button>}
         <Link href="/quality/capas/ledger"><Button>查看CAPA台账</Button></Link>
       </Space>
       {capaCodeFilter ? (
@@ -262,11 +296,17 @@ export function CapaPlanTrackPage() {
             width: 200,
             render: (_, record) => (
               <Space>
-                <Button type="link" onClick={() => setDetailRecord(record)}>详情</Button>
+                <Button type="link" onClick={() => setDetailRecordId(record.id)}>详情</Button>
                 <Button type="link" onClick={() => openEdit(record)}>编辑</Button>
-                <Popconfirm title="确认删除？" onConfirm={() => void handleDelete(record.id)}>
-                  <Button type="link" danger>删除</Button>
-                </Popconfirm>
+                {canDelete && (
+                  <Popconfirm
+                    title="删除本地CAPA计划跟踪？"
+                    description={record.feishu_base_record_id ? '关联飞书记录继续保留，后续拉取将跳过该记录。' : undefined}
+                    onConfirm={() => handleDelete(record.id)}
+                  >
+                    <Button type="link" danger>删除</Button>
+                  </Popconfirm>
+                )}
               </Space>
             ),
           },
@@ -275,7 +315,21 @@ export function CapaPlanTrackPage() {
         pagination={false}
         scroll={{ x: columns.reduce((sum, column) => sum + Number(column.width || 160), 180) }}
       />
-      <Drawer title="CAPA计划跟踪详情" open={Boolean(detailRecord)} onClose={() => setDetailRecord(null)} size="large">
+      <Drawer
+        title="CAPA计划跟踪详情"
+        open={Boolean(detailRecord)}
+        onClose={() => setDetailRecordId(null)}
+        size="large"
+        extra={canSync && detailRecord && detailRecord.feishu_sync_status !== 'synced' && (
+          <Popconfirm
+            title="以本地计划回写飞书？"
+            description="本地计划的字段值会写入对应的飞书字段。"
+            onConfirm={() => handlePushToFeishu(detailRecord.id)}
+          >
+            <Button icon={<SyncOutlined />}>回写飞书</Button>
+          </Popconfirm>
+        )}
+      >
         {detailRecord && <Descriptions column={1} bordered items={[
           { key: 'capa_code', label: 'CAPA编号', children: detailRecord.capa_code },
           { key: 'plan_content', label: '计划内容', children: <div style={{ whiteSpace: 'pre-line' }}>{detailRecord.plan_content}</div> },
@@ -288,7 +342,7 @@ export function CapaPlanTrackPage() {
           { key: 'progress', label: '进度', children: progressMeta(detailRecord.progress).label },
           { key: 'reminder_status', label: '提醒状态', children: reminderMeta(detailRecord.reminder_status).label },
           { key: 'linked_capa', label: '关联CAPA编号', children: <Link href={`/quality/capas/${detailRecord.capa_id}`}>{detailRecord.linked_capa_code || detailRecord.capa_code}</Link> },
-          { key: 'sync', label: '飞书同步状态', children: detailRecord.feishu_sync_status === 'failed' ? '同步失败' : detailRecord.feishu_sync_status === 'synced' ? '已同步' : '待同步' },
+          { key: 'sync', label: '飞书同步状态', children: detailRecord.feishu_sync_status === 'conflict' ? '同步冲突' : detailRecord.feishu_sync_status === 'failed' ? '同步失败' : detailRecord.feishu_sync_status === 'synced' ? '已同步' : '待同步' },
           { key: 'error', label: '同步说明', children: detailRecord.feishu_last_sync_error || '-' },
         ]} />}
       </Drawer>

@@ -465,7 +465,11 @@ async def sync_instrument_page(
 
     # 维护保养记录：填写了维护日期的行自动置完成并生成下一期任务
     # （单条失败仅记日志不影响同步）
-    if entity_code == "qc_instr_maintenance" and records:
+    if (
+        entity_code == "qc_instr_maintenance"
+        and entity.enable_push_to_feishu
+        and records
+    ):
         try:
             from app.modules.quality.service.maintenance_schedule import (
                 maybe_spawn_next_maintenance,
@@ -478,7 +482,9 @@ async def sync_instrument_page(
                 logger.info("maintenance next-task spawned rows=%d", spawned)
         except Exception as exc:  # noqa: BLE001
             logger.warning(
-                "maintenance next-task spawn skipped (%s): %s", entity_code, exc
+                "maintenance next-task spawn skipped (%s): %s",
+                entity_code,
+                type(exc).__name__,
             )
 
     now = datetime.now(UTC)

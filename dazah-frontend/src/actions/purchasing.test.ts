@@ -23,6 +23,7 @@ import {
   checkHardwarePlanStock,
   deletePurchaseRequest,
   downloadHardwarePlanResult,
+  generateMaterialPriceFill,
   importPurchaseRequestTable,
   saveProcurementMaterialSource,
   syncProcurementMaterialSource,
@@ -40,10 +41,28 @@ function jsonResponse(body: unknown, status = 200) {
   })
 }
 
-describe('procurement material source actions', () => {
+describe('procurement actions', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.clearAllMocks()
+  })
+
+  it('keeps the server workbook type and attachment name when generating prices', async () => {
+    const contentType = 'application/vnd.ms-excel.sheet.macroEnabled.12'
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('workbook', {
+      headers: {
+        'content-type': contentType,
+        'content-disposition': `attachment; filename*=utf-8''${encodeURIComponent('补价_申购表.xlsm')}`,
+        'x-filled-count': '2',
+      },
+    })))
+
+    await expect(generateMaterialPriceFill(new FormData())).resolves.toMatchObject({
+      ok: true,
+      filename: '补价_申购表.xlsm',
+      contentType,
+      filledCount: 2,
+    })
   })
 
   it('tests and saves the material source through authenticated backend calls', async () => {

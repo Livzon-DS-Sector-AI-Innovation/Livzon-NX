@@ -155,6 +155,7 @@ async def test_capa_state_machine_and_deviation_autofill(
     deviation = SimpleNamespace(
         id=uuid4(),
         deviation_code="PC-2608001",
+        department="质量部",
         is_deleted=False,
         title="偏差标题",
         description="原始描述",

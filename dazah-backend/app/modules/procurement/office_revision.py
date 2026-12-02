@@ -1,6 +1,6 @@
 """Review and correct quantities on a rejected office purchase request."""
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from hashlib import sha256
 from uuid import UUID
 
@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .error_contract import ProcurementOperationError
 from .repository import PurchaseRequestRepository
+from .request_amounts import calculate_purchase_line_amount, normalize_purchase_amount
 from .schemas import (
     PurchaseApprovalResult,
     PurchaseRequestCategory,
@@ -16,9 +17,7 @@ from .schemas import (
     PurchaseRequestResponse,
     PurchaseRequestStatus,
 )
-from .service import _calculate_line_amount, get_purchase_request
-
-MAX_REQUEST_AMOUNT = Decimal("9999999999999999.99")
+from .service import get_purchase_request
 
 
 class OfficeQuantityEdit(BaseModel):
@@ -83,11 +82,9 @@ def _quantity_change(
     item: PurchaseRequestItemResponse, quantity: Decimal,
 ) -> OfficeQuantityChange:
     try:
-        amount = _calculate_line_amount(quantity, item.unit_price)
-    except InvalidOperation as exc:
-        raise ProcurementOperationError(422, "变更后的明细金额超出允许范围") from exc
-    if amount > MAX_REQUEST_AMOUNT:
-        raise ProcurementOperationError(422, "变更后的明细金额超出允许范围")
+        amount = calculate_purchase_line_amount(quantity, item.unit_price)
+    except ValueError as exc:
+        raise ProcurementOperationError(422, f"变更后的{exc}") from exc
     return OfficeQuantityChange(
         id=item.id, sequence=item.sequence, product_name=item.product_name,
         unit=item.unit,
@@ -125,8 +122,10 @@ async def review_office_revision(
     total = sum(
         (amounts.get(item.id, item.total_amount) for item in source.items), Decimal("0")
     ) if changes else source.total_amount
-    if total > MAX_REQUEST_AMOUNT:
-        raise ProcurementOperationError(422, "变更后的申请金额超出允许范围")
+    try:
+        total = normalize_purchase_amount(total, "变更后的申请金额")
+    except ValueError as exc:
+        raise ProcurementOperationError(422, str(exc)) from exc
     return OfficeRevisionReview(
         source=source, rejection=rejection, changes=changes, new_total=total,
     )

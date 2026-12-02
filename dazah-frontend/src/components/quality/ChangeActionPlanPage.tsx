@@ -6,9 +6,12 @@ import { App, Button, Space } from 'antd'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createChangeActionPlan, deleteChangeActionPlan, syncChangeActionPlanToFeishu, syncChangeActionPlansFromFeishu, updateChangeActionPlan } from '@/actions/quality-change'
 import { fetchChangeActionPlans } from '@/lib/api/client/quality'
+import { usePagePermissions } from '@/hooks/usePagePermissions'
+import { getActionErrorMessage, unwrapServerActionResult } from '@/lib/server-action-result'
 import { ChangeActionPlanTable } from './ChangeActionPlanTable'
 
 import type { ChangeActionPlanListItem } from '@/types/quality'
+import type { components } from '@/types/generated/schema'
 import { ChangeActionPlanEditModal } from './ChangeActionPlanEditModal'
 
 function getErrorMessage(error: unknown, fallback: string): string {
@@ -18,10 +21,23 @@ function getErrorMessage(error: unknown, fallback: string): string {
   return fallback
 }
 
+const deletionFeedback = {
+  not_linked: { level: 'success', text: '变更计划已删除' },
+  deleted: { level: 'success', text: '本地变更计划和飞书记录已删除' },
+  already_absent: { level: 'success', text: '本地变更计划已删除，飞书记录已不存在' },
+  not_configured: { level: 'warning', text: '本地变更计划已删除，飞书删除配置未启用，请核对关联记录' },
+  failed: { level: 'warning', text: '本地变更计划已删除，飞书删除失败，请核对关联记录' },
+  unknown: { level: 'warning', text: '本地变更计划已删除，飞书删除结果待核对' },
+} satisfies Record<components['schemas']['ChangeActionPlanDeleteResult']['feishu_status'], {
+  level: 'success' | 'warning'
+  text: string
+}>
+
 export function ChangeActionPlanPage() {
   const { message, modal } = App.useApp()
   const queryClient = useQueryClient()
   const searchParams = useSearchParams()
+  const { canDelete } = usePagePermissions('quality:change:change-action-plans')
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
   const [filters, setFilters] = useState({
@@ -62,12 +78,15 @@ export function ChangeActionPlanPage() {
     async (values: Record<string, unknown>) => {
       try {
         setSaving(true)
-        if (editingRecord) {
-          await updateChangeActionPlan(editingRecord.id, values)
-          message.success('变更计划已更新，人员字段请在飞书多维表维护后再同步回系统')
+        const saved = editingRecord
+          ? await updateChangeActionPlan(editingRecord.id, values)
+          : await createChangeActionPlan(values)
+        if (saved?.sync_status === 'synced') {
+          message.success(editingRecord ? '变更计划已更新' : '变更计划已创建')
+        } else if (saved) {
+          message.warning(`本地变更计划已保存。${saved.sync_error || '飞书回写待处理。'}`)
         } else {
-          await createChangeActionPlan(values)
-          message.success('变更计划已创建')
+          message.warning('保存结果待核对，请刷新计划台账')
         }
         setEditorOpen(false)
         queryClient.invalidateQueries({ queryKey: ['quality-change-plan'] })
@@ -83,8 +102,12 @@ export function ChangeActionPlanPage() {
   const handleSyncAll = useCallback(async () => {
     try {
       const result = await syncChangeActionPlansFromFeishu()
-      if (result.failed > 0) {
-        message.warning(`同步完成：成功 ${result.synced} 条，失败 ${result.failed} 条。失败记录详见后端日志与飞书数据。`)
+      const stale = result.skipped_stale ? `，跳过未更新的快照 ${result.skipped_stale} 条` : ''
+      if (result.failed > 0 || result.skipped_pending > 0) {
+        const pending = result.skipped_pending ? `，保留本地待回写计划 ${result.skipped_pending} 条` : ''
+        message.warning(`同步完成。成功 ${result.synced} 条，失败 ${result.failed} 条${pending}${stale}。`)
+      } else if (stale) {
+        message.success(`同步完成。成功 ${result.synced} 条${stale}。`)
       } else {
         message.success(`同步完成：成功 ${result.synced} 条。飞书多维表中的总负责人/部门负责人已按最新结果回写系统。`)
       }
@@ -97,11 +120,12 @@ export function ChangeActionPlanPage() {
   const handleSyncSingle = useCallback(
     async (record: ChangeActionPlanListItem) => {
       try {
-        await syncChangeActionPlanToFeishu(record.id)
+        unwrapServerActionResult(await syncChangeActionPlanToFeishu(record.id))
         message.success('已回写飞书')
-        queryClient.invalidateQueries({ queryKey: ['quality-change-plan'] })
       } catch (error: unknown) {
-        message.error(getErrorMessage(error, '回写飞书失败'))
+        message.error(getActionErrorMessage(error, '回写变更计划'))
+      } finally {
+        void queryClient.invalidateQueries({ queryKey: ['quality-change-plan'] })
       }
     },
     [message, queryClient]
@@ -109,24 +133,26 @@ export function ChangeActionPlanPage() {
 
   const handleDelete = useCallback(
     (record: ChangeActionPlanListItem) => {
+      if (!canDelete) return
       modal.confirm({
         title: '确认删除',
-        content: `确定要删除变更计划 "${record.project_name}" 吗？`,
+        content: `将从本地台账删除变更计划“${record.project_name}”，随后尝试清理关联飞书记录。`,
         okText: '删除',
         okType: 'danger',
         cancelText: '取消',
         onOk: async () => {
           try {
-            await deleteChangeActionPlan(record.id)
-            message.success('变更计划已删除')
-            queryClient.invalidateQueries({ queryKey: ['quality-change-plan'] })
+            const result = unwrapServerActionResult(await deleteChangeActionPlan(record.id))
+            const feedback = deletionFeedback[result.feishu_status]
+            message[feedback.level](feedback.text)
+            void queryClient.invalidateQueries({ queryKey: ['quality-change-plan'] })
           } catch (error: unknown) {
-            message.error(getErrorMessage(error, '删除变更计划失败'))
+            message.error(getActionErrorMessage(error, '删除变更计划'))
           }
         },
       })
     },
-    [message, modal, queryClient]
+    [canDelete, message, modal, queryClient]
   )
 
   return (
@@ -161,7 +187,7 @@ export function ChangeActionPlanPage() {
           setEditorOpen(true)
         }}
         onSyncSingle={handleSyncSingle}
-        onDelete={handleDelete}
+        onDelete={canDelete ? handleDelete : undefined}
       />
 
       <ChangeActionPlanEditModal

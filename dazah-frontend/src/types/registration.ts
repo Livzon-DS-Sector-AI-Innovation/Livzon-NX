@@ -2,9 +2,7 @@
 //
 // NOTE: API 输入类型（Create/Update）从 @/types/generated/schema 导入（见下方）。
 // API 响应类型也由 @/types/generated/schema 导入，与后端 OpenAPI spec 自动同步。
-// 仅有少数辅助类型（AuthorizationLedgerOverview）以及两个 Form 参数类型
-// （AuthorizationLetterCreateInput、AuthorizationLedgerEntryInput）仍手写，
-// 因为后端未在 OpenAPI spec 中导出这些 schema。
+// AuthorizationLetterCreateInput 对应表单上传字段，保留独立定义。
 //
 // 后端 Pydantic 模型中部分本应必填的数组/对象字段被标记为 Optional，
 // 导致 OpenAPI spec 中这些字段带 `?`。前端既有代码假定它们始终存在，
@@ -63,24 +61,6 @@ export interface AuthorizationLetterCreateInput {
   remarks?: string | null
 }
 
-// AuthorizationLedgerEntryInput - legacy type used in frontend forms
-// Backend uses AuthorizationLedgerMainCreate + AuthorizationLedgerUpdateCreate
-export interface AuthorizationLedgerEntryInput {
-  product_name: string
-  market_name?: string | null
-  source_sequence?: string | null
-  authorization_file_name: string
-  quality_standard?: string | null
-  company_name?: string | null
-  country?: string | null
-  customer_code?: string | null
-  purpose?: string | null
-  authorization_date?: string | null
-  handler?: string | null
-  status?: string | null
-  remarks?: string | null
-}
-
 // ── Response types from generated schema ─────────────────────────────────
 // 与后端 OpenAPI spec 自动同步。对后端标记为 Optional 但前端按必填使用的
 // 字段，使用 Required<...> 去可选；对嵌套响应类型引用使用 Omit + 交集替换
@@ -92,23 +72,9 @@ export type ProductInfo = components['schemas']['ProductInfo']
 export type AuthorizationOverview = components['schemas']['AuthorizationOverview']
 export type AuthorizationFdaRecord = components['schemas']['AuthorizationFdaRecord']
 export type AuthorizationLedgerUpdateRecord = components['schemas']['AuthorizationLedgerUpdateRead']
-// AuthorizationLedgerRecord 对应后端 AuthorizationLedgerMainRead；
-// 使用 Required 确保 updates 字段按必填使用（前端既有逻辑依赖其存在）。
-export type AuthorizationLedgerRecord = Required<components['schemas']['AuthorizationLedgerMainRead']>
+export type AuthorizationLedgerMainRecord = components['schemas']['AuthorizationLedgerMainRead']
 export type AuthorizationProductDetail = components['schemas']['AuthorizationProductDetail']
 export type AuthorizationLetter = components['schemas']['AuthorizationLetterResponse']
-
-// AuthorizationLedgerOverview 后端未在 OpenAPI spec 中导出，暂时手写
-// TODO: 后端补全 OpenAPI 响应 schema 后，运行 `pnpm generate:api` 重新生成并替换为引用
-
-export interface AuthorizationLedgerOverview {
-  total_main_records: number
-  total_update_records: number
-  total_products: number
-  total_markets: number
-  submitted_main_records: number
-  pending_main_records: number
-}
 
 // ── Certificate types ────────────────────────────────────────────────────
 

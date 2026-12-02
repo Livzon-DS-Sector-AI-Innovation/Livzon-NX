@@ -5,7 +5,7 @@ import { getServerApiBaseUrl } from '@/lib/server-api'
 import { getModuleByKey, getPageKeyByPath, getAuthorizedPageMenus, getAuthorizedDirectoryEntryPath, expandEquipmentPagePermissions } from '@/lib/menu-config'
 import type { SubMenuItem } from '@/lib/menu-config'
 import { EQUIPMENT_CONSOLE_MODULE_HEADER, getQueryableEquipmentTabs, isEquipmentModule } from '@/lib/equipment-page-permissions'
-import type { User } from '@/types/user'
+import { readServerIdentitySession } from '@/lib/server-identity-session'
 import { isSystemAdministrator, isSystemSettingsPath } from '@/lib/administrator-role'
 import { getEffectiveToken, IMPERSONATION_COOKIE, IMPERSONATION_RECOVERY_PATH, IMPERSONATION_SETTINGS_RECOVERY_REASON } from '@/lib/impersonation'
 import { MENU_PAGE_UNAVAILABLE, PAGE_ACCESS_NOTICE_HEADER, PAGE_ACCESS_NOTICE_PATH, PAGE_NOT_FOUND, QUERY_PERMISSION_REQUIRED } from '@/lib/page-access-notice'
@@ -114,35 +114,18 @@ export async function proxy(request: NextRequest) {
     const login = new URL('/login', request.url)
     login.searchParams.set('next', request.nextUrl.pathname + request.nextUrl.search)
     const token = getEffectiveToken(request.cookies)
-    if (!token) {
+    const session = await readServerIdentitySession(token ? { Authorization: `Bearer ${token}` } : {})
+    if (session.status === 'anonymous') {
       if (simulation && !safeNavigation) return denied('模拟登录已失效，请返回管理员身份。', 401)
       return NextResponse.redirect(simulation ? recovery : login)
     }
-
-    let user: User | undefined
-    try {
-      const response = await fetch(`${getServerApiBaseUrl()}/api/v1/identity/me`, {
-        headers: { Authorization: `Bearer ${token}` },
-        cache: 'no-store',
-        signal: AbortSignal.timeout(10000),
-      })
-      if (response.status === 401) {
-        if (simulation) {
-          return safeNavigation
-            ? NextResponse.redirect(recovery)
-            : denied('模拟登录已失效，请返回管理员身份。', 401)
-        }
-        return NextResponse.redirect(login)
+    if (session.status === 'unavailable') {
+      if (simulation && safeNavigation && (session.upstreamStatus == null || session.upstreamStatus === 503)) {
+        return NextResponse.redirect(recovery)
       }
-      if (response.status === 503 && simulation && safeNavigation) return NextResponse.redirect(recovery)
-      if (!response.ok) return denied('暂时无法验证页面权限，请稍后重试。', 503)
-      const payload = await response.json() as { data?: User }
-      user = payload.data
-      if (!user) return denied('无法获取当前用户的页面权限。', 503)
-    } catch {
-      if (simulation && safeNavigation) return NextResponse.redirect(recovery)
       return denied('暂时无法验证页面权限，请稍后重试。', 503)
     }
+    const { user } = session
     if (isSystemSettingsPath(request.nextUrl.pathname)) {
       if (isSystemAdministrator(user)) return NextResponse.next({ request: { headers: requestHeaders } })
       if (simulation && safeNavigation) {

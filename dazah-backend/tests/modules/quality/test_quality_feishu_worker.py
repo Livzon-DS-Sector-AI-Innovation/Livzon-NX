@@ -17,13 +17,13 @@ from app.core import maintenance
 from app.core.database import get_db
 from app.core.exceptions import AppException
 from app.modules.quality.api import read_mirror as quality_api
-from app.modules.quality.api.read_mirror import MODELS
 from app.modules.quality.models import (
     QualityFeishuReadField,
     QualityFeishuReadRecord,
     QualityFeishuReadResource,
     QualityFeishuReadSyncRun,
 )
+from app.modules.quality.read_mirror import QUALITY_MODELS
 from app.platform.identity import deps, page_policy
 from app.platform.identity.page_permissions import PagePermissionService
 from app.platform.identity.schemas import EffectivePageGrantOut, PageDataScopeInput
@@ -139,7 +139,11 @@ def mirror(
     db: AsyncSession, sample: FeishuSample, monkeypatch: pytest.MonkeyPatch
 ) -> ModuleFeishuReadMirrorService:
     service = ModuleFeishuReadMirrorService(
-        db, module_code="quality", app_id="fake", app_secret="fake", models=MODELS
+        db,
+        module_code="quality",
+        app_id="fake",
+        app_secret="fake",
+        models=QUALITY_MODELS,
     )
     monkeypatch.setattr(service, "_client", lambda _app_token: sample)
     return service

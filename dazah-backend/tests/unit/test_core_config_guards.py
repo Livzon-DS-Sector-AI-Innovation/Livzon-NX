@@ -25,6 +25,18 @@ def test_safe_production_configuration_passes() -> None:
     _settings().check()
 
 
+def test_retired_agent_http_settings_are_ignored() -> None:
+    legacy = {
+        "AGENT_INTERNAL_API_BASE_URL": "https://unused.example.test",
+        "AGENT_INTERNAL_API_TOKEN": "synthetic",
+        "AGENT_INTERNAL_API_TIMEOUT_SECONDS": 120,
+    }
+    settings = _settings(**legacy)
+
+    assert legacy.keys().isdisjoint(settings.model_dump())
+    settings.check()
+
+
 def test_production_rejects_placeholder_secret_key() -> None:
     with pytest.raises(RuntimeError, match="SECRET_KEY"):
         _settings(SECRET_KEY="change-me-in-production").check()

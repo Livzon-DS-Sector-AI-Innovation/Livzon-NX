@@ -14,6 +14,10 @@ from datetime import date, datetime
 from typing import Any
 
 from app.modules.hr.feishu.bitable import BitableClient, _to_ms_timestamp
+from app.platform.integrations.feishu.fields import (
+    extract_multi_select,
+    extract_number,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -49,28 +53,6 @@ def _extract_text(value: Any) -> str:
     return str(value) if value is not None else ""
 
 
-def _extract_number(value: Any) -> int | float | None:
-    """Extract number from Feishu number/array format."""
-    if isinstance(value, (int, float)):
-        return value
-    if isinstance(value, dict) and "value" in value:
-        v = value["value"]
-        if isinstance(v, list) and len(v) > 0:
-            return v[0] if isinstance(v[0], (int, float)) else None
-    if isinstance(value, list) and len(value) > 0:
-        return value[0] if isinstance(value[0], (int, float)) else None
-    return None
-
-
-def _extract_multi_select(value: Any) -> list[str]:
-    """Extract multi-select options."""
-    if isinstance(value, list):
-        return [str(v) for v in value]
-    if value is None:
-        return []
-    return [str(value)]
-
-
 def _extract_email(value: Any) -> str:
     """Extract email from Feishu URL format."""
     if isinstance(value, dict):
@@ -84,7 +66,7 @@ def _extract_email(value: Any) -> str:
 
 
 def _extract_int(value: Any) -> int | None:
-    number = _extract_number(value)
+    number = extract_number(value)
     return int(number) if number is not None else None
 
 
@@ -256,8 +238,8 @@ class OnboardingRecord:
         self._contract_end_4 = fields.get("第四次合同终止时间")
 
         # Formula / computed (read-only)
-        self.age = _extract_number(fields.get("年龄"))
-        self.work_years = _extract_number(fields.get("工作年限"))
+        self.age = extract_number(fields.get("年龄"))
+        self.work_years = extract_number(fields.get("工作年限"))
         self.factory_tenure = _extract_text(fields.get("厂龄"))
         self.company_tenure = _extract_text(fields.get("司龄"))
         self.hire_month = _extract_text(fields.get("入职月份"))
@@ -299,7 +281,7 @@ class OnboardingRecord:
         self.transfer_history: str = _extract_text(
             fields.get("异动（含曾经工作部门、岗位)")
         )
-        self.remarks: list[str] = _extract_multi_select(fields.get("备注"))
+        self.remarks: list[str] = extract_multi_select(fields.get("备注"))
 
     @classmethod
     def from_api(

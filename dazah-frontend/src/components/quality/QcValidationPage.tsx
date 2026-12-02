@@ -23,13 +23,13 @@ import {
 } from '@/actions/quality-validation-qc'
 import { QcValidationDetailDrawer, QC_LIST_FIELD_ORDER } from './QcValidationDetailDrawer'
 import { QcValidationFormModal } from './QcValidationFormModal'
-import { FeishuAttachmentPreviewModal } from './FeishuAttachmentPreviewModal'
+import { FeishuAttachmentPreviewModal } from '@/components/shared/FeishuAttachmentPreviewModal'
 import {
-  renderFeishuValue,
+  renderQualityFeishuValue,
   type FeishuAttachmentUrlBuilder,
   type FeishuAttachmentPreviewContext,
   type RenderFeishuValueOptions,
-} from './inspection/renderFeishuValue'
+} from './renderQualityFeishuValue'
 import { TableEmptyState } from './TableEmptyState'
 
 const QC_YEARS = [2026, 2027, 2028]
@@ -196,7 +196,7 @@ export function QcValidationPage() {
           const cell =
             fieldName === '方案名称' ? (
               <a onClick={() => openDetail(record)} style={{ whiteSpace: 'normal', wordBreak: 'break-all' }}>
-                {renderFeishuValue(record[fieldName], record, undefined, message, {
+                {renderQualityFeishuValue(record[fieldName], record, undefined, message, {
                   uiType: meta?.ui_type,
                   attachmentUrlBuilder: qcAttachmentUrlBuilder(year),
                   onAttachmentPreview: handleAttachmentPreview,
@@ -204,7 +204,7 @@ export function QcValidationPage() {
               </a>
             ) : (
               <div style={{ whiteSpace: 'normal', wordBreak: 'break-all' }}>
-                {renderFeishuValue(record[fieldName], record, undefined, message, {
+                {renderQualityFeishuValue(record[fieldName], record, undefined, message, {
                   uiType: meta?.ui_type,
                   attachmentUrlBuilder: qcAttachmentUrlBuilder(year),
                   onAttachmentPreview: handleAttachmentPreview,

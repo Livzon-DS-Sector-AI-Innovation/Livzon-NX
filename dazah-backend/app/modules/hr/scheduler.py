@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.modules.hr.feishu import notification as feishu_notification
 from app.modules.hr.models import HrReminderConfig, OffboardingRecord
+from app.modules.hr.repository import OffboardingRecordRepository
 from app.platform.scheduler.registry import ScheduleConfig, ScheduleStrategy
 from app.platform.scheduler.registry import TaskGenerator as SchedulerTaskGenerator
 
@@ -121,6 +122,7 @@ class OffboardingReminderGenerator(SchedulerTaskGenerator):
         if not should_trigger:
             return []
 
+        await OffboardingRecordRepository(session).lock_feishu_sync()
         # 3. 查找需要提醒的离职记录：创建超过 notify_hours（默认24h/1天）
         #    且在职状态尚未变为离职
         threshold_time = now - timedelta(hours=notify_hours)
@@ -132,6 +134,7 @@ class OffboardingReminderGenerator(SchedulerTaskGenerator):
                         OffboardingRecord.status != "离职",
                         OffboardingRecord.reminder_sent.is_(False),
                         OffboardingRecord.is_deleted.is_(False),
+                        OffboardingRecord.feishu_delete_pending.is_(False),
                     )
                 )
             )

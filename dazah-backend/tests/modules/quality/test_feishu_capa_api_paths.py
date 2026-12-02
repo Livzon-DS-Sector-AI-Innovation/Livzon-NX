@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from fastapi import HTTPException
 
 from app.core.exceptions import AppException
 from app.modules.quality.api import feishu_capa as api
@@ -13,10 +14,6 @@ from app.modules.quality.api import feishu_capa as api
 
 def _page() -> dict[str, object]:
     return {"items": [], "page": 1, "page_size": 50, "total": 0}
-
-
-def _request() -> SimpleNamespace:
-    return SimpleNamespace(model_dump=Mock(return_value={"name": "value"}))
 
 
 @pytest.mark.anyio
@@ -32,18 +29,6 @@ async def test_feishu_capa_plan_track_api_success_paths(
         "get_capa_plan_track_record",
         AsyncMock(return_value={"record_id": "track-1"}),
     )
-    monkeypatch.setattr(
-        api,
-        "create_capa_plan_track_record",
-        AsyncMock(return_value={"record_id": "track-1"}),
-    )
-    monkeypatch.setattr(
-        api,
-        "update_capa_plan_track_record",
-        AsyncMock(return_value={"record_id": "track-1"}),
-    )
-    monkeypatch.setattr(api, "delete_capa_plan_track_record", AsyncMock())
-
     assert (
         await api.api_list_capa_plan_tracks(
             keyword="计划", page=2, page_size=10, current_user=user, db=db
@@ -51,19 +36,6 @@ async def test_feishu_capa_plan_track_api_success_paths(
     ).status_code == 200
     assert (
         await api.api_get_capa_plan_track_record("track-1", current_user=user, db=db)
-    ).status_code == 200
-    assert (
-        await api.api_create_capa_plan_track_record(
-            _request(), current_user=user, db=db
-        )
-    ).status_code == 200
-    assert (
-        await api.api_update_capa_plan_track_record(
-            "track-1", _request(), current_user=user, db=db
-        )
-    ).status_code == 200
-    assert (
-        await api.api_delete_capa_plan_track_record("track-1", current_user=user, db=db)
     ).status_code == 200
 
 
@@ -79,21 +51,6 @@ async def test_feishu_capa_plan_track_api_maps_provider_failures(
         (
             api.api_get_capa_plan_track_record,
             "get_capa_plan_track_record",
-            {"record_id": "t1"},
-        ),
-        (
-            api.api_create_capa_plan_track_record,
-            "create_capa_plan_track_record",
-            {"data": _request()},
-        ),
-        (
-            api.api_update_capa_plan_track_record,
-            "update_capa_plan_track_record",
-            {"record_id": "t1", "data": _request()},
-        ),
-        (
-            api.api_delete_capa_plan_track_record,
-            "delete_capa_plan_track_record",
             {"record_id": "t1"},
         ),
     ]
@@ -113,3 +70,10 @@ async def test_feishu_capa_plan_track_api_maps_provider_failures(
         with pytest.raises(AppException) as exc_info:
             await endpoint(current_user=user, db=db, **kwargs)
         assert exc_info.value.status_code == 409
+
+        monkeypatch.setattr(
+            api, service_name, AsyncMock(side_effect=HTTPException(403, "scope"))
+        )
+        with pytest.raises(HTTPException) as denied:
+            await endpoint(current_user=user, db=db, **kwargs)
+        assert denied.value.status_code == 403

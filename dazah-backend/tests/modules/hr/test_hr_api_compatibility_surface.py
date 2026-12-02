@@ -47,11 +47,14 @@ async def test_hr_legacy_and_migrated_list_routes_delegate_with_scope(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user = _user()
-    db = SimpleNamespace()
+    db = SimpleNamespace(commit=AsyncMock())
     scope = AsyncMock(return_value={"质量部"})
     monkeypatch.setattr(api, "_resolve_visible_scope", scope)
     monkeypatch.setattr(api, "_assert_dept_in_scope", AsyncMock(return_value=None))
     monkeypatch.setattr(api, "_assert_employee_page_access", AsyncMock())
+    monkeypatch.setattr(
+        api, "employee_page_scope", AsyncMock(return_value=SimpleNamespace(is_all=True))
+    )
     _patch_response_helpers(monkeypatch)
 
     employee_service = SimpleNamespace(
@@ -148,25 +151,30 @@ async def test_hr_legacy_and_migrated_list_routes_delegate_with_scope(
     offboarding_service = SimpleNamespace(
         list_records=AsyncMock(return_value=([], 0)),
         sync_from_feishu=AsyncMock(
-            return_value={"created": 0, "updated": 0, "deleted": 0, "failed": 0}
+            return_value={
+                "created": 0, "updated": 0, "deleted": 0, "failed": 0, "total": 0,
+                "skipped": 0, "row_failed": 0, "dedup_deleted": 0, "dedup_pending": 0,
+                "reconciliation": "empty_snapshot",
+            }
         ),
-        delete_record=AsyncMock(),
+        delete_record=AsyncMock(return_value="deleted"),
     )
     assert (
         await api.list_offboarding_records(
             employee_id=None,
             keyword=None,
             page_params=_page(),
-            db=db,
             service=offboarding_service,
             current_user=user,
         )
     )["data"] == []
-    assert (
+    result = (
         await api.sync_offboarding_from_feishu(
             service=offboarding_service, current_user=user
         )
-    )["data"]["failed"] == 0
+    )
+    assert result["data"]["reconciliation"] == "empty_snapshot"
+    assert "飞书表为空" in result["message"]
     await api.delete_offboarding_record(
         record_id=uuid4(), service=offboarding_service, current_user=user
     )

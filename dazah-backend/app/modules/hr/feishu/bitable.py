@@ -1,12 +1,50 @@
 """Feishu Bitable (多维表格) CRUD operations."""
 
+import json
 import logging
 from datetime import UTC, date, datetime
+from hashlib import sha256
 from typing import Any, cast
 
+from app.core.exceptions import AppException
 from app.modules.hr.feishu.client import FeishuClient
+from app.platform.integrations.feishu.client import FeishuApiError
 
 logger = logging.getLogger(__name__)
+
+
+def feishu_record_key(app_token: str | None, table_id: str, record_id: str) -> str:
+    return sha256(json.dumps([app_token, table_id, record_id]).encode()).hexdigest()
+
+
+def feishu_table_key(app_token: str | None, table_id: str) -> str:
+    return sha256(json.dumps([app_token, table_id]).encode()).hexdigest()
+
+
+def feishu_scoped_record_key(source_key: str, record_id: str) -> str:
+    return sha256(json.dumps([source_key, record_id]).encode()).hexdigest()
+
+
+async def confirm_bitable_delete(
+    client: "BitableClient", table_id: str, record_id: str,
+) -> None:
+    try:
+        receipt = await client.delete_record(table_id, record_id)
+    except FeishuApiError as exc:
+        if exc.code == 1254043:
+            return
+        logger.warning("Feishu Bitable delete unconfirmed: code=%s", exc.code)
+    except Exception as exc:
+        logger.warning("Feishu Bitable delete unconfirmed: %s", type(exc).__name__)
+    else:
+        if (
+            isinstance(receipt, dict)
+            and receipt.get("record_id") == record_id
+            and receipt.get("deleted") is True
+        ):
+            return
+        logger.warning("Feishu Bitable delete returned an invalid receipt")
+    raise AppException(status_code=502, message="飞书记录删除结果待核对")
 
 
 def _to_ms_timestamp(value: date | datetime | str | None) -> int | str:
@@ -55,15 +93,16 @@ class BitableClient:
         return f"{base}{suffix}"
 
     async def create_record(
-        self, table_id: str, fields: dict[str, Any]
+        self, table_id: str, fields: dict[str, Any], *, client_token: str | None = None
     ) -> dict[str, Any]:
-        """Create a single record."""
+        """Create a single record with one transport attempt."""
         if not self.app_token or not table_id:
             raise RuntimeError("Bitable app_token or table_id not configured")
         data = await self.client.request(
             "POST",
             self._path(table_id, "/records"),
             json={"fields": fields},
+            params={"client_token": client_token} if client_token else None,
         )
         record = data.get("record", {})
         return cast(dict[str, Any], record if isinstance(record, dict) else {})
@@ -82,14 +121,44 @@ class BitableClient:
         record = data.get("record", {})
         return cast(dict[str, Any], record if isinstance(record, dict) else {})
 
-    async def delete_record(self, table_id: str, record_id: str) -> None:
+    async def delete_record(self, table_id: str, record_id: str) -> dict[str, Any]:
         """Delete a single record."""
         if not self.app_token or not table_id:
             raise RuntimeError("Bitable app_token or table_id not configured")
-        await self.client.request(
+        return await self.client.request(
             "DELETE",
             self._path(table_id, f"/records/{record_id}"),
         )
+
+    async def get_record(self, table_id: str, record_id: str) -> dict[str, Any] | None:
+        """Read the exact record, distinguishing explicit absence from a bad reply."""
+        if not self.app_token or not table_id or not record_id:
+            raise RuntimeError(
+                "Bitable app_token, table_id or record_id not configured"
+            )
+        try:
+            data = await self.client.request(
+                "GET",
+                self._path(table_id, f"/records/{record_id}"),
+            )
+        except FeishuApiError as exc:
+            if exc.code == 1254043:
+                return None
+            logger.warning("Feishu Bitable record read unconfirmed: code=%s", exc.code)
+        except Exception as exc:
+            logger.warning(
+                "Feishu Bitable record read unconfirmed: %s", type(exc).__name__
+            )
+        else:
+            record = data.get("record") if isinstance(data, dict) else None
+            if (
+                isinstance(record, dict)
+                and record.get("record_id") == record_id
+                and isinstance(record.get("fields"), dict)
+            ):
+                return record
+            logger.warning("Feishu Bitable record read returned an invalid receipt")
+        raise AppException(status_code=502, message="飞书记录读取结果待核对")
 
     async def upload_file(
         self,
@@ -143,53 +212,16 @@ class BitableClient:
         filter_obj: dict[str, Any] | None = None,
         page_size: int = 500,
     ) -> list[dict[str, Any]]:
-        """Search records with optional filter. Handles pagination automatically.
-
-        Args:
-            filter_str: 旧版字符串 filter（已废弃，飞书新版API不支持）
-            filter_obj: 新版对象 filter {conjunction, conditions}
-
-        Note:
-            无过滤条件时改用 GET /records 列表接口全量拉取——飞书
-            records/search 接口在无 filter 时最多只返回 500 条，
-            has_more/page_token 会无限循环返回同一批数据（实测验证），
-            无法通过翻页拿到 500 条之后的记录。
-        """
-        if not self.app_token or not table_id:
-            raise RuntimeError("Bitable app_token or table_id not configured")
-        if not filter_obj and not filter_str:
-            # 全量拉取：走 list 接口（翻页正常，无 500 条上限）
-            return await self.list_all_records(table_id, page_size=page_size)
-        all_items: list[dict[str, Any]] = []
-        page_token: str | None = None
-        seen_record_ids: set[str] = set()
-        body: dict[str, Any] = {}
+        """Search and validate all pages of matching records."""
         if filter_obj:
-            body["filter"] = filter_obj
-        elif filter_str:
-            body["filter"] = filter_str
-        while True:
-            body["page_size"] = min(page_size, 500)
-            if page_token:
-                body["page_token"] = page_token
-            data = await self.client.request(
-                "POST",
-                self._path(table_id, "/records/search"),
-                json=body,
+            return await self._read_record_pages(
+                table_id, page_size=page_size, filter_obj=filter_obj
             )
-            # 飞书空表时 items 可能为 null，需防御
-            items = data.get("items") or []
-            new_items = [r for r in items if r.get("record_id") not in seen_record_ids]
-            for r in new_items:
-                seen_record_ids.add(r.get("record_id"))
-            all_items.extend(new_items)
-            has_more = data.get("has_more", False)
-            page_token = data.get("page_token", None)
-            if not has_more or not page_token:
-                break
-            if not new_items:
-                break
-        return all_items
+        if filter_str:
+            return await self._read_record_pages(
+                table_id, page_size=page_size, query={"filter": filter_str}
+            )
+        return await self.list_all_records(table_id, page_size=page_size)
 
     async def list_all_records(
         self,
@@ -199,95 +231,76 @@ class BitableClient:
         field_names: list[str] | None = None,
         automatic_fields: bool | None = None,
     ) -> list[dict[str, Any]]:
-        """List all records via GET /records with pagination.
+        """Use the GET list endpoint for an unfiltered snapshot."""
+        query: dict[str, Any] = {}
+        if field_names:
+            query["field_names"] = field_names
+        if automatic_fields is not None:
+            query["automatic_fields"] = automatic_fields
+        return await self._read_record_pages(table_id, page_size=page_size, query=query)
 
-        全量拉取必须走列表接口：飞书 records/search 在无过滤条件时
-        只返回前 500 条且翻页循环（page_token 恒为 pageToken:500），
-        而 GET /records 的 page_token 翻页正常（实测 1021 条分 3 页取全）。
-        """
+    async def _read_record_pages(
+        self,
+        table_id: str,
+        *,
+        page_size: int,
+        query: dict[str, Any] | None = None,
+        filter_obj: dict[str, Any] | None = None,
+    ) -> list[dict[str, Any]]:
         if not self.app_token or not table_id:
             raise RuntimeError("Bitable app_token or table_id not configured")
+        method = "POST" if filter_obj is not None else "GET"
+        path = self._path(
+            table_id, "/records/search" if filter_obj is not None else "/records"
+        )
+        body = {"filter": filter_obj} if filter_obj is not None else None
         all_items: list[dict[str, Any]] = []
         page_token: str | None = None
         seen_record_ids: set[str] = set()
+        seen_tokens: set[str] = set()
+        expected_total: int | None = None
         while True:
-            params: dict[str, Any] = {"page_size": min(page_size, 500)}
+            params = {**(query or {}), "page_size": min(page_size, 500)}
             if page_token:
                 params["page_token"] = page_token
-            if field_names:
-                params["field_names"] = field_names
-            if automatic_fields is not None:
-                params["automatic_fields"] = automatic_fields
-            data = await self.client.request(
-                "GET",
-                self._path(table_id, "/records"),
-                params=params,
-            )
-            # 飞书空表时 items 可能为 null，需防御
-            items = data.get("items") or []
-            new_items = [r for r in items if r.get("record_id") not in seen_record_ids]
-            for r in new_items:
-                seen_record_ids.add(r.get("record_id"))
-            all_items.extend(new_items)
-            has_more = data.get("has_more", False)
-            page_token = data.get("page_token", None)
-            if not has_more or not page_token:
-                break
-            if not new_items:
-                break
-        return all_items
-
-
-class FeishuBitableSync:
-    """员工档案飞书表删除联动（只认人事 DB 配置的绑定与凭证）。
-
-    部门台账镜像推送已随通讯录方案下线，方法与 env 表 id 一并移除；
-    app_token/employee_table 由 ``service._resolve_feishu_sync_session``
-    从 DB 解析后传入，缺失时调用方直接跳过推送。
-    """
-
-    def __init__(
-        self,
-        *,
-        app_token: str,
-        app_id: str | None = None,
-        app_secret: str | None = None,
-        employee_table: str,
-    ) -> None:
-        self.bitable = BitableClient(
-            app_token=app_token, app_id=app_id, app_secret=app_secret
-        )
-        self.employee_table = employee_table
-
-    # ─── Employee ───
-
-    async def sync_employee_deleted(self, employee_number: str) -> None:
-        if not self.bitable.app_token or not self.employee_table:
-            return
-        record_id = await self._find_employee_record(employee_number)
-        if record_id:
-            try:
-                await self.bitable.delete_record(self.employee_table, record_id)
-                logger.info("Employee deleted from Feishu: %s", employee_number)
-            except Exception as e:
-                logger.error("Failed to delete employee from Feishu: %s", e)
-                raise
-
-    async def _find_employee_record(self, employee_number: str | None) -> str | None:
-        if not employee_number:
-            return None
-        # 新版 filter_obj（旧版 filter_str 已被飞书废弃，会返回 400）
-        items = await self.bitable.search_records(
-            self.employee_table,
-            filter_obj={
-                "conjunction": "and",
-                "conditions": [
-                    {
-                        "field_name": "工号",
-                        "operator": "is",
-                        "value": [employee_number],
-                    }
-                ],
-            },
-        )
-        return items[0].get("record_id") if items else None
+            data = await self.client.request(method, path, params=params, json=body)
+            total = data.get("total")
+            if (
+                type(total) is not int
+                or total < 0
+                or (expected_total is not None and total != expected_total)
+            ):
+                raise AppException(
+                    status_code=502, message="飞书记录分页总数无效或发生变化"
+                )
+            expected_total = total
+            items = data.get("items")
+            if items is None and total == 0:
+                items = []
+            if not isinstance(items, list):
+                raise AppException(status_code=502, message="飞书记录分页缺少记录列表")
+            for item in items:
+                record_id = item.get("record_id") if isinstance(item, dict) else None
+                if not isinstance(record_id, str) or not record_id.strip():
+                    raise AppException(
+                        status_code=502, message="飞书分页记录缺少有效标识"
+                    )
+                if record_id in seen_record_ids:
+                    raise AppException(status_code=502, message="飞书分页返回重复记录")
+                seen_record_ids.add(record_id)
+                all_items.append(item)
+            has_more = data.get("has_more")
+            if has_more is False and len(all_items) == total:
+                return all_items
+            next_token = data.get("page_token")
+            if (
+                has_more is not True
+                or not isinstance(next_token, str)
+                or not next_token.strip()
+                or next_token in seen_tokens
+                or len(all_items) >= total
+                or not items
+            ):
+                raise AppException(status_code=502, message="飞书记录分页不完整")
+            seen_tokens.add(next_token)
+            page_token = next_token

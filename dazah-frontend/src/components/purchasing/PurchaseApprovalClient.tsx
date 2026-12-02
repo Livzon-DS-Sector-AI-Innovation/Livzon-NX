@@ -27,6 +27,7 @@ import {
   rejectPurchaseRequest,
 } from '@/actions/purchasing'
 import { fetchPurchaseRequests } from '@/lib/api/purchasing'
+import { formatMoney, formatUnitPrice } from '@/lib/purchasing/decimal'
 import type {
   PurchaseApprovalRole,
   PurchaseApprovalView,
@@ -39,7 +40,6 @@ import {
   approvalRoleRequiredApprovals,
   approvalViewLabels,
   approvalViews,
-  formatMoney,
   purchaseCategoryLabels,
   purchaseStatusColors,
   purchaseStatusLabels,
@@ -55,7 +55,6 @@ type PurchaseApprovalClientProps = {
 }
 
 type ApprovalFormValues = {
-  approver_name: string
   opinion: string
 }
 
@@ -135,7 +134,6 @@ export function PurchaseApprovalClient({
     setReviewResult(result)
     form.resetFields()
     form.setFieldsValue({
-      approver_name: isCoSigningRole ? '' : roleLabel,
       opinion: result === 'approved' ? '同意' : '',
     })
   }
@@ -147,9 +145,9 @@ export function PurchaseApprovalClient({
     try {
       const payload = {
         approval_role: approvalRole,
-        approver_name: values.approver_name,
         opinion: values.opinion ?? '',
         result: reviewResult,
+        expected_status_updated_at: reviewRecord.status_updated_at ?? null,
       }
       const response = unwrapServerActionResult(
         reviewResult === 'approved'
@@ -299,14 +297,16 @@ export function PurchaseApprovalClient({
       dataIndex: 'unit_price',
       key: 'unit_price',
       width: 110,
-      render: (value) => formatMoney(value),
+      ellipsis: true,
+      render: formatUnitPrice,
     },
     {
       title: '总额（元）',
       dataIndex: 'total_amount',
       key: 'total_amount',
       width: 110,
-      render: (value) => formatMoney(value),
+      ellipsis: true,
+      render: formatMoney,
     },
     { title: '备注', dataIndex: 'remarks', key: 'remarks', width: 180 },
   ]
@@ -457,13 +457,6 @@ export function PurchaseApprovalClient({
               {approvalRoleHints[approvalRole]}
             </div>
           )}
-          <Form.Item
-            name="approver_name"
-            label="审批人姓名"
-            rules={[{ required: true, message: '请输入审批人姓名' }]}
-          >
-            <Input />
-          </Form.Item>
           <Form.Item
             name="opinion"
             label="审批意见"

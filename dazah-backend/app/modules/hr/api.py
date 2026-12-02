@@ -25,6 +25,7 @@ from pydantic import BaseModel as _PydanticBaseModel
 from pydantic import Field
 from sqlalchemy import func, select
 from sqlalchemy import inspect as sa_inspect
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 from starlette.concurrency import run_in_threadpool
@@ -151,9 +152,12 @@ from app.modules.hr.schemas import (
     JobPostingUpdate,
     MarkLedgerImportedRequest,
     MarkTrainingContentUsedRequest,
+    OffboardingDeleteResult,
     OffboardingRecordCreate,
     OffboardingRecordResponse,
     OffboardingRecordUpdate,
+    OffboardingSyncResult,
+    OffboardingWriteReview,
     OnboardingEvaluationInput,
     OnboardingResponse,
     OnboardingUpdate,
@@ -224,7 +228,10 @@ from app.modules.hr.training_attachment_document_generator import (
     generate_training_attachment,
 )
 from app.modules.hr.training_evaluation_api import router as training_evaluation_router
-from app.platform.identity.data_scope import current_page_key
+from app.platform.identity.data_scope import (
+    current_page_key,
+    resolve_user_department_scope,
+)
 from app.shared.module_api import create_module_router
 from app.shared.module_registry import MODULES_BY_CODE
 from app.shared.schemas import ApiResponseEnvelope, PageParams
@@ -400,10 +407,14 @@ def get_department_service(
     return DepartmentService(session)
 
 
-def get_offboarding_service(
+async def get_offboarding_service(
     session: AsyncSession = Depends(get_db),
+    current_user: CurrentUser = None,
 ) -> OffboardingRecordService:
-    return OffboardingRecordService(session)
+    _require_user(current_user)
+    assert current_user is not None
+    scope = await resolve_user_department_scope(session, current_user)
+    return OffboardingRecordService(session, department_scope=scope)
 
 
 async def get_onboarding_service(
@@ -444,13 +455,18 @@ async def get_onboarding_service(
 
 async def get_departure_service(
     session: AsyncSession = Depends(get_db),
+    current_user: CurrentUser = None,
 ) -> DepartureRecordService:
+    _require_user(current_user)
+    assert current_user is not None
+    scope = await resolve_user_department_scope(session, current_user)
     try:
         app_id, app_secret = await get_hr_feishu_app_credentials(session)
     except HrFeishuNotConfigured:
-        return DepartureRecordService(session)
+        return DepartureRecordService(session, department_scope=scope)
     return DepartureRecordService(
-        session, feishu_app_id=app_id, feishu_app_secret=app_secret
+        session, feishu_app_id=app_id, feishu_app_secret=app_secret,
+        department_scope=scope,
     )
 
 
@@ -549,9 +565,18 @@ async def list_employees(
         page_size=page_params.page_size,
         dept_alias_set=alias_set,
     )
-    data = [
-        EmployeeResponse.model_validate(e).model_dump(mode="json") for e in employees
-    ]
+    items = [EmployeeResponse.model_validate(employee) for employee in employees]
+    source_key = (
+        await service.get_feishu_source_key()
+        if any(item.feishu_record_id for item in items)
+        else None
+    )
+    data = []
+    for employee, item in zip(employees, items, strict=True):
+        if not source_key or employee.feishu_source_key != source_key:
+            item.feishu_record_id = None
+            item.feishu_synced_at = None
+        data.append(item.model_dump(mode="json"))
     return paginated_response(
         data=data,
         page=page_params.page,
@@ -1324,20 +1349,7 @@ async def create_employee_public(
     employee.status = "在职"
     result = await emp_repo.create(employee)
 
-    # 同步到飞书
-    sync_status = "success"
-    try:
-        bitable = await service._get_bitable()
-        rid = await bitable.create(service._to_bitable_fields(result))
-        if rid:
-            result.feishu_record_id = rid
-            result.feishu_synced_at = date.today()
-            await emp_repo.update(result)
-    except Exception:
-        # 员工已创建、仅飞书同步失败：不回滚建档，异常详情只进日志，
-        # 不把原始异常文本暴露给调用方
-        logger.exception("public 建档后的飞书同步失败")
-        sync_status = "failed"
+    sync_status = await service.sync_saved_employee(result)
 
     return success_response(
         data=EmployeeResponse.model_validate(result).model_dump(mode="json"),
@@ -1353,9 +1365,18 @@ async def sync_employees_from_feishu(
     current_user: CurrentUser = None,
 ) -> Any:
     """手动触发：从飞书多维表格拉取全部员工数据并 upsert 到本地 PG。"""
+    from app.platform.identity.data_scope import resolve_user_department_scope
+
     _require_user(current_user)
     await _assert_employee_page_access(service.session, current_user)
+    scope = await employee_page_scope(service.session)
+    if scope is None:
+        assert current_user is not None
+        scope = await resolve_user_department_scope(service.session, current_user)
+    if not scope.is_all:
+        raise AppException(status_code=403, message="全量同步需要全部部门数据范围")
     stats = await service.sync_from_feishu()
+    await service.session.commit()
     msg = (
         f"同步完成：新增 {stats['created']} 条，"
         f"更新 {stats['updated']} 条，"
@@ -1440,7 +1461,16 @@ async def delete_employee(
 ) -> Any:
     _require_user(current_user)
     await _assert_employee_page_access(service.session, current_user)
-    sync_status = await service.delete_employee(employee_id)
+    try:
+        sync_status = await service.delete_employee(employee_id)
+        await service.session.commit()
+    except SQLAlchemyError:
+        await service.session.rollback()
+        raise AppException(
+            status_code=503,
+            message="本地员工删除结果待核对，请刷新员工台账",
+            detail={"error_code": "employee_delete_unconfirmed"},
+        ) from None
     return success_response(
         message="员工删除成功", meta={"feishu_sync_status": sync_status}
     )
@@ -2046,27 +2076,25 @@ async def delete_team(
 # ─── OffboardingRecord Routes ───
 
 
-@router.get("/offboarding-records", summary="离职记录列表")
+@router.get(
+    "/offboarding-records", summary="离职记录列表",
+    response_model=ApiResponseEnvelope[list[OffboardingRecordResponse]],
+)
 async def list_offboarding_records(
     employee_id: UUID | None = Query(None, description="员工ID筛选"),
     keyword: str | None = Query(None, description="姓名或工号关键词"),
     page_params: PageParams = Depends(),
-    db: AsyncSession = Depends(get_db),
     service: OffboardingRecordService = Depends(get_offboarding_service),
     current_user: CurrentUser = None,
 ) -> Any:
-    alias_set = await _resolve_visible_scope(db, current_user)
+    _require_user(current_user)
     records, total = await service.list_records(
         employee_id=employee_id,
         keyword=keyword,
         page=page_params.page,
         page_size=page_params.page_size,
-        dept_alias_set=alias_set,
     )
-    data = [
-        OffboardingRecordResponse.model_validate(r).model_dump(mode="json")
-        for r in records
-    ]
+    data = [service.record_payload(record) for record in records]
     return paginated_response(
         data=data,
         page=page_params.page,
@@ -2104,7 +2132,10 @@ async def create_offboarding_record(
     )
 
 
-@router.get("/offboarding-records/{record_id}", summary="离职记录详情")
+@router.get(
+    "/offboarding-records/{record_id}", summary="离职记录详情",
+    response_model=ApiResponseEnvelope[OffboardingRecordResponse],
+)
 async def get_offboarding_record(
     record_id: UUID,
     service: OffboardingRecordService = Depends(get_offboarding_service),
@@ -2113,11 +2144,14 @@ async def get_offboarding_record(
     _require_user(current_user)
     record = await service.get_record(record_id)
     return success_response(
-        data=OffboardingRecordResponse.model_validate(record).model_dump(mode="json"),
+        data=service.record_payload(record),
     )
 
 
-@router.put("/offboarding-records/{record_id}", summary="更新离职记录")
+@router.put(
+    "/offboarding-records/{record_id}", summary="更新离职记录",
+    response_model=ApiResponseEnvelope[OffboardingRecordResponse],
+)
 async def update_offboarding_record(
     record_id: UUID,
     payload: OffboardingRecordUpdate,
@@ -2127,20 +2161,55 @@ async def update_offboarding_record(
     _require_user(current_user)
     record = await service.update_record(record_id, payload)
     return success_response(
-        data=OffboardingRecordResponse.model_validate(record).model_dump(mode="json"),
+        data=service.record_payload(record),
         message="离职记录更新成功",
     )
 
 
-@router.delete("/offboarding-records/{record_id}", summary="删除离职记录")
+@router.post(
+    "/offboarding-records/{record_id}/feishu-write-review",
+    summary="核对离职台账飞书待写任务",
+    response_model=ApiResponseEnvelope[OffboardingRecordResponse],
+    responses={409: hr_error_response(
+        HrBusinessErrorCode.HR_OFFBOARDING_REVIEW_STALE,
+        HrBusinessErrorCode.HR_OFFBOARDING_WRITE_NOT_CONFIRMED,
+    )},
+)
+async def review_offboarding_feishu_write(
+    record_id: UUID,
+    payload: OffboardingWriteReview,
+    service: OffboardingRecordService = Depends(get_offboarding_service),
+    current_user: CurrentUser = None,
+) -> Any:
+    _require_user(current_user)
+    assert current_user is not None
+    record = await service.review_feishu_write(
+        record_id, payload, actor_id=current_user.id
+    )
+    return success_response(data=service.record_payload(record))
+
+
+@router.delete(
+    "/offboarding-records/{record_id}", summary="删除离职记录",
+    response_model=ApiResponseEnvelope[OffboardingDeleteResult],
+    responses={202: {
+        "model": ApiResponseEnvelope[OffboardingDeleteResult],
+        "description": "删除已登记，等待飞书确认",
+    }},
+)
 async def delete_offboarding_record(
     record_id: UUID,
     service: OffboardingRecordService = Depends(get_offboarding_service),
     current_user: CurrentUser = None,
 ) -> Any:
     _require_user(current_user)
-    await service.delete_record(record_id)
-    return success_response(message="离职记录删除成功")
+    assert current_user is not None
+    state = await service.delete_record(record_id, actor_id=current_user.id)
+    if state == "pending":
+        return success_response(
+            data={"state": state}, message="删除已登记，等待飞书确认", status_code=202,
+        )
+    return success_response(data={"state": state}, message="离职记录删除成功")
 
 
 @router.post("/offboarding-records/{record_id}/certificate", summary="生成离职证明")
@@ -2164,26 +2233,37 @@ async def generate_offboarding_certificate(
     )
 
 
-@router.post("/offboarding-records/sync-from-feishu", summary="从飞书同步离职管理数据")
+@router.post(
+    "/offboarding-records/sync-from-feishu", summary="从飞书同步离职管理数据",
+    response_model=ApiResponseEnvelope[OffboardingSyncResult],
+)
 async def sync_offboarding_from_feishu(
     service: OffboardingRecordService = Depends(get_offboarding_service),
     current_user: CurrentUser = None,
 ) -> Any:
-    """手动触发：从飞书多维表格拉取全部离职记录并 upsert 到本地 PG。
-    飞书中不存在的本地记录会被软删除（严格同步）。"""
+    """从已启用拉取的飞书离职表同步本地台账。完整快照按表来源核对缺失记录，
+    空表和有失败行的快照保留本地记录。去重仅处理可核对的同一次离职。"""
     _require_user(current_user)
     stats = await service.sync_from_feishu()
-    msg = (
-        f"同步完成：新增 {stats['created']} 条，"
-        f"更新 {stats['updated']} 条，"
-        f"删除 {stats['deleted']} 条，"
-        f"失败 {stats['failed']} 条"
-    )
-    if stats.get("dedup_deleted"):
-        msg += f"，去重删除 {stats['dedup_deleted']} 条"
+    summary = [f"新增 {stats['created']} 条，更新 {stats['updated']} 条"]
+    reconciliation = stats["reconciliation"]
+    if reconciliation == "empty_snapshot":
+        summary.append("飞书表为空，已保留本地记录")
+    elif reconciliation == "invalid_rows":
+        summary.append(f"{stats['row_failed']} 条导入失败，已跳过缺失归档和自动去重")
+    elif reconciliation == "unverified_rows":
+        summary.append("本轮无可核对的离职记录，已跳过缺失归档和自动去重")
+    else:
+        summary.append(
+            f"缺失归档 {stats['deleted']} 条，去重 {stats['dedup_deleted']} 条"
+        )
+    if stats["skipped"]:
+        summary.append(f"跳过受保护记录 {stats['skipped']} 条")
+    if stats["dedup_pending"]:
+        summary.append(f"本轮去重仍待确认 {stats['dedup_pending']} 条")
     return success_response(
         data=stats,
-        message=msg,
+        message="，".join(summary),
     )
 
 
@@ -6651,12 +6731,10 @@ async def list_departure_records_compat(
     sort_by: str = Query("offboarding_date"),
     sort_order: str = Query("desc"),
     page_params: PageParams = Depends(),
-    db: AsyncSession = Depends(get_db),
     service: DepartureRecordService = Depends(get_departure_service),
     current_user: CurrentUser = None,
 ) -> Any:
     _require_user(current_user)
-    scope = await _assert_dept_in_scope(db, current_user, department)
     records, total = await service.list_records(
         department=department,
         offboarding_type=offboarding_type,
@@ -6665,7 +6743,6 @@ async def list_departure_records_compat(
         sort_order=sort_order,
         page=page_params.page,
         page_size=page_params.page_size,
-        dept_alias_set=scope,
     )
     return paginated_response(
         data=[_legacy_record_payload(record) for record in records],
@@ -6683,7 +6760,6 @@ async def create_departure_record_compat(
     current_user: CurrentUser = None,
 ) -> Any:
     await _assert_hr_write(db, current_user)
-    await _assert_dept_in_scope(db, current_user, payload.department)
     record = await service.create_record(payload)
     await db.commit()
     return success_response(
@@ -6691,6 +6767,16 @@ async def create_departure_record_compat(
         message="离职台账记录创建成功",
         status_code=201,
     )
+
+
+@router.get("/departure-records/sync-status", summary="老厂离职台账同步状态")
+async def departure_sync_status_compat(
+    service: DepartureRecordService = Depends(get_departure_service),
+    current_user: CurrentUser = None,
+) -> Any:
+    _require_user(current_user)
+    status = await service.get_sync_status()
+    return success_response(data=status.model_dump(mode="json"))
 
 
 @router.get("/departure-records/{record_id}", summary="离职台账记录详情")
@@ -6713,8 +6799,6 @@ async def update_departure_record_compat(
     current_user: CurrentUser = None,
 ) -> Any:
     await _assert_hr_write(db, current_user)
-    if payload.department:
-        await _assert_dept_in_scope(db, current_user, payload.department)
     record = await service.update_record(record_id, payload)
     await db.commit()
     return success_response(
@@ -6731,8 +6815,6 @@ async def delete_departure_record_compat(
     current_user: CurrentUser = None,
 ) -> Any:
     await _assert_hr_write(db, current_user)
-    record = await service.get_record(record_id)
-    await _assert_dept_in_scope(db, current_user, getattr(record, "department", None))
     await service.delete_record(record_id)
     await db.commit()
     return success_response(message="离职台账记录删除成功")
@@ -6748,16 +6830,6 @@ async def sync_departure_records_compat(
     stats = await service.sync_from_feishu()
     await db.commit()
     return success_response(data=stats, message="老厂离职台账同步完成")
-
-
-@router.get("/departure-records/sync-status", summary="老厂离职台账同步状态")
-async def departure_sync_status_compat(
-    service: DepartureRecordService = Depends(get_departure_service),
-    current_user: CurrentUser = None,
-) -> Any:
-    _require_user(current_user)
-    status = await service.get_sync_status()
-    return success_response(data=status.model_dump(mode="json"))
 
 
 @router.get("/new/employees", summary="新厂员工列表")
@@ -6825,19 +6897,16 @@ async def list_new_departure_records_compat(
     offboarding_type: str | None = Query(None),
     keyword: str | None = Query(None),
     page_params: PageParams = Depends(),
-    db: AsyncSession = Depends(get_db),
     service: DepartureRecordService = Depends(get_departure_service),
     current_user: CurrentUser = None,
 ) -> Any:
     _require_user(current_user)
-    scope = await _assert_dept_in_scope(db, current_user, department)
     records, total = await service.list_records(
         department=department,
         offboarding_type=offboarding_type,
         keyword=keyword,
         page=page_params.page,
         page_size=page_params.page_size,
-        dept_alias_set=scope,
     )
     return paginated_response(
         data=[_legacy_record_payload(record) for record in records],
@@ -6853,19 +6922,16 @@ async def list_new_offboarding_records_compat(
     offboarding_type: str | None = Query(None),
     keyword: str | None = Query(None),
     page_params: PageParams = Depends(),
-    db: AsyncSession = Depends(get_db),
     service: DepartureRecordService = Depends(get_departure_service),
     current_user: CurrentUser = None,
 ) -> Any:
     _require_user(current_user)
-    scope = await _assert_dept_in_scope(db, current_user, department)
     records, total = await service.list_records(
         department=department,
         offboarding_type=offboarding_type,
         keyword=keyword,
         page=page_params.page,
         page_size=page_params.page_size,
-        dept_alias_set=scope,
     )
     return paginated_response(
         data=[_legacy_record_payload(record) for record in records],

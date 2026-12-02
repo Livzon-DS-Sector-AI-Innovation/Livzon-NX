@@ -1,10 +1,12 @@
 """Validation Audit database queries."""
 
-from typing import Any
+from typing import Any, cast
 from uuid import UUID
 
-from sqlalchemy import asc, delete, desc, func, select
+from sqlalchemy import Table, asc, desc, func, select, update
+from sqlalchemy.dialects.postgresql import aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.selectable import CTE, ScalarSelect, Select, Subquery
 
 from app.modules.registration.models.validation_audit import (
     ValidationAuditFile,
@@ -14,19 +16,107 @@ from app.modules.registration.models.validation_audit import (
     ValidationAuditTask,
 )
 
+_LATEST_REPORT_ORDER = (
+    ValidationAuditReport.version.desc(),
+    ValidationAuditReport.created_at.desc(),
+    ValidationAuditReport.id.desc(),
+)
+
+
+def _live_reports(task_id: UUID) -> Select[tuple[ValidationAuditReport]]:
+    return select(ValidationAuditReport).where(
+        ValidationAuditReport.task_id == task_id,
+        ValidationAuditReport.is_deleted.is_(False),
+    )
+
+
+def _latest_report(task_id: UUID) -> Select[tuple[ValidationAuditReport]]:
+    return _live_reports(task_id).order_by(*_LATEST_REPORT_ORDER).limit(1)
+
+
+def _recorded_report_id(latest: CTE | Subquery) -> ScalarSelect[Any]:
+    return select(latest.c.id).where(latest.c.issues_recorded).scalar_subquery()
+
+
+type AuditDetailRow = tuple[
+    ValidationAuditTask,
+    list[dict[str, Any]] | None,
+    list[dict[str, Any]] | None,
+    dict[str, Any] | None,
+]
+
 
 class ValidationAuditTaskRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def get_by_id(self, task_id: UUID) -> ValidationAuditTask | None:
+    async def get_by_id(
+        self, task_id: UUID, *, for_update: bool = False
+    ) -> ValidationAuditTask | None:
+        statement = select(ValidationAuditTask).where(
+            ValidationAuditTask.id == task_id,
+            ValidationAuditTask.is_deleted.is_(False),
+        )
+        if for_update:
+            statement = statement.with_for_update().execution_options(
+                populate_existing=True
+            )
+        result = await self.session.execute(statement)
+        return result.scalar_one_or_none()
+
+    async def get_detail(self, task_id: UUID) -> AuditDetailRow | None:
+        # One PostgreSQL statement sees one committed snapshot without locking the task.
+        file_table = cast(Table, ValidationAuditFile.__table__)
+        issue_table = cast(Table, ValidationAuditIssue.__table__)
+        latest = _latest_report(task_id).cte()
+        files = (
+            select(
+                func.jsonb_agg(
+                    aggregate_order_by(
+                        file_table.table_valued(),
+                        ValidationAuditFile.created_at,
+                        ValidationAuditFile.id,
+                    )
+                )
+            )
+            .select_from(ValidationAuditFile)
+            .where(
+                ValidationAuditFile.task_id == task_id,
+                ValidationAuditFile.is_deleted.is_(False),
+            )
+            .scalar_subquery()
+        )
+        issues = (
+            select(
+                func.jsonb_agg(
+                    aggregate_order_by(
+                        issue_table.table_valued(),
+                        ValidationAuditIssue.issue_no,
+                    )
+                )
+            )
+            .select_from(ValidationAuditIssue)
+            .where(
+                ValidationAuditIssue.task_id == task_id,
+                ValidationAuditIssue.is_deleted.is_(False),
+                ValidationAuditIssue.report_id.is_not_distinct_from(
+                    _recorded_report_id(latest)
+                ),
+            )
+            .scalar_subquery()
+        )
+        report = (
+            select(func.to_jsonb(latest.table_valued()))
+            .select_from(latest)
+            .scalar_subquery()
+        )
         result = await self.session.execute(
-            select(ValidationAuditTask).where(
+            select(ValidationAuditTask, files, issues, report).where(
                 ValidationAuditTask.id == task_id,
                 ValidationAuditTask.is_deleted.is_(False),
             )
         )
-        return result.scalar_one_or_none()
+        return result.tuples().one_or_none()
 
     async def list_tasks(
         self,
@@ -96,37 +186,13 @@ class ValidationAuditTaskRepository:
     async def soft_delete(self, task: ValidationAuditTask) -> None:
         """级联软删除：任务 + 关联文件 + 问题 + 报告"""
         task.is_deleted = True
-
-        # Soft delete related files
-        result = await self.session.execute(
-            select(ValidationAuditFile).where(
-                ValidationAuditFile.task_id == task.id,
-                ValidationAuditFile.is_deleted.is_(False),
+        for model in (ValidationAuditFile, ValidationAuditIssue, ValidationAuditReport):
+            await self.session.execute(
+                update(model)
+                .where(model.task_id == task.id, model.is_deleted.is_(False))
+                .values(is_deleted=True)
+                .execution_options(synchronize_session="evaluate")
             )
-        )
-        for file in result.scalars().all():
-            file.is_deleted = True
-
-        # Soft delete related issues
-        result = await self.session.execute(
-            select(ValidationAuditIssue).where(
-                ValidationAuditIssue.task_id == task.id,
-                ValidationAuditIssue.is_deleted.is_(False),
-            )
-        )
-        for issue in result.scalars().all():
-            issue.is_deleted = True
-
-        # Soft delete related reports
-        result = await self.session.execute(
-            select(ValidationAuditReport).where(
-                ValidationAuditReport.task_id == task.id,
-                ValidationAuditReport.is_deleted.is_(False),
-            )
-        )
-        for report in result.scalars().all():
-            report.is_deleted = True
-
         await self.session.flush()
 
 
@@ -150,11 +216,13 @@ class ValidationAuditFileRepository:
                 ValidationAuditFile.task_id == task_id,
                 ValidationAuditFile.is_deleted.is_(False),
             )
-            .order_by(ValidationAuditFile.created_at)
+            .order_by(ValidationAuditFile.created_at, ValidationAuditFile.id)
         )
         return list(result.scalars().all())
 
     async def create(self, file: ValidationAuditFile) -> ValidationAuditFile:
+        # Separate uploads within one batch even though now() is transaction-scoped.
+        file.created_at = func.clock_timestamp()
         self.session.add(file)
         await self.session.flush()
         result = await self.session.execute(
@@ -192,58 +260,47 @@ class ValidationAuditIssueRepository:
         task_id: UUID,
         *,
         issue_type: str | None = None,
+        report_id: UUID | None = None,
     ) -> list[ValidationAuditIssue]:
         stmt = select(ValidationAuditIssue).where(
             ValidationAuditIssue.task_id == task_id,
             ValidationAuditIssue.is_deleted.is_(False),
         )
+        if report_id is None:
+            latest = _latest_report(task_id).subquery()
+            stmt = stmt.where(
+                ValidationAuditIssue.report_id.is_not_distinct_from(
+                    _recorded_report_id(latest)
+                )
+            )
+        else:
+            stmt = stmt.where(ValidationAuditIssue.report_id == report_id)
         if issue_type:
             stmt = stmt.where(ValidationAuditIssue.issue_type == issue_type)
         stmt = stmt.order_by(ValidationAuditIssue.issue_no)
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
-    async def delete_by_task_id(self, task_id: UUID) -> None:
-        """硬删该任务全部问题记录（含已软删行），供重新审核幂等重建使用。"""
-        await self.session.execute(
-            delete(ValidationAuditIssue).where(
-                ValidationAuditIssue.task_id == task_id
-            )
-        )
-
-    async def create_batch(
-        self, issues: list[ValidationAuditIssue]
-    ) -> list[ValidationAuditIssue]:
+    async def create_batch(self, issues: list[ValidationAuditIssue]) -> None:
         self.session.add_all(issues)
         await self.session.flush()
-        if not issues:
-            return []
-        task_id = issues[0].task_id
-        result = await self.session.execute(
-            select(ValidationAuditIssue)
-            .where(
-                ValidationAuditIssue.task_id == task_id,
-                ValidationAuditIssue.is_deleted.is_(False),
-            )
-            .order_by(ValidationAuditIssue.issue_no)
-        )
-        return list(result.scalars().all())
 
 
 class ValidationAuditReportRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def get_by_task_id(self, task_id: UUID) -> ValidationAuditReport | None:
-        result = await self.session.execute(
-            select(ValidationAuditReport)
-            .where(
-                ValidationAuditReport.task_id == task_id,
-                ValidationAuditReport.is_deleted.is_(False),
+    async def get_by_task_id(
+        self, task_id: UUID, *, report_id: UUID | None = None
+    ) -> ValidationAuditReport | None:
+        if report_id is not None:
+            statement = _live_reports(task_id).where(
+                ValidationAuditReport.id == report_id
             )
-            .order_by(ValidationAuditReport.version.desc())
-        )
-        return result.scalars().first()
+        else:
+            statement = _latest_report(task_id)
+        result = await self.session.execute(statement)
+        return result.scalar_one_or_none()
 
     async def create(self, report: ValidationAuditReport) -> ValidationAuditReport:
         self.session.add(report)

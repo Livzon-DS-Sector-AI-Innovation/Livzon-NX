@@ -26,7 +26,7 @@ import {
 import { fetchProductQualityStandards } from '@/lib/api/client/quality'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createProductQualityStandardAction, updateProductQualityStandardAction, deleteProductQualityStandardAction, pullProductQualityStandardsAction } from '@/actions/quality'
-import { buildResizableColumns, ResizableHeaderCell } from './ResizableTableHeader'
+import { buildResizableColumns, ResizableHeaderCell } from '@/components/shared/ResizableTableHeader'
 
 const { Title } = Typography
 const { TextArea } = Input

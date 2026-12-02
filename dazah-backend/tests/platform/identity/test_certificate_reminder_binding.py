@@ -45,3 +45,14 @@ def test_reminder_settings_mutations_stay_settings_only():
 
 def test_reminder_recipients_get_stays_settings_only():
     assert _binding_pages("GET", _REMINDER_RECIPIENTS) == (_SETTINGS_PAGE_KEY,)
+
+
+def test_reminder_dispatches_require_settings_query_and_sensitive_review_grant():
+    path = "/api/v1/registration/certificate-management/reminder-dispatches"
+    listing = api_binding_for_route("GET", path)
+    review = api_binding_for_route("POST", f"{path}/{{dispatch_id}}/review")
+    assert listing is not None
+    assert review is not None
+    assert listing.page_keys == review.page_keys == (_SETTINGS_PAGE_KEY,)
+    assert (listing.permission, listing.sensitive_action) == ("query", None)
+    assert (review.permission, review.sensitive_action) == ("operate", "sync_config")

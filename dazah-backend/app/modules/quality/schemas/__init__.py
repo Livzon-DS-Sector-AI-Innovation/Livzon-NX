@@ -20,6 +20,7 @@ from app.modules.quality.schemas.capa import (
     UpdateCapaRequest,
 )
 from app.modules.quality.schemas.change_action_plan import (
+    ChangeActionPlanDeleteResult,
     ChangeActionPlanDetail,
     ChangeActionPlanListItem,
     ChangeActionPlanPersonOption,
@@ -96,10 +97,6 @@ from app.modules.quality.schemas.deviations import (
     SubmitInvestigationRequest,
     SubmitReviewRequest,
     UpdateDeviationRequest,
-)
-from app.modules.quality.schemas.feishu_capa import (
-    FeishuCapaPlanTrackCreateRequest,
-    FeishuCapaPlanTrackUpdateRequest,
 )
 from app.modules.quality.schemas.feishu_settings import (
     QualityFeishuAppSettingsDetail,
@@ -228,6 +225,7 @@ __all__ = [
     "CreateChangeActionPlanRequest",
     "UpdateChangeActionPlanRequest",
     "ChangeActionPlanSyncResult",
+    "ChangeActionPlanDeleteResult",
     "ChangeActionPlanReminderRunResult",
     "ChangeActionPlanReminderConfirmResult",
     "DeviationInvestigationPushRecordListItem",
@@ -310,8 +308,6 @@ __all__ = [
     "QualityFeishuSettingsTestResult",
     "QualityFeishuTableOption",
     # Feishu CAPA
-    "FeishuCapaPlanTrackCreateRequest",
-    "FeishuCapaPlanTrackUpdateRequest",
     # Inspection Dashboard
     "InspectionDashboardData",
     "InspectionDashboardResponse",

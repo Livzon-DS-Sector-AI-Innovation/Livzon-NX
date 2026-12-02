@@ -21,10 +21,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
 from app.core.secrets import decrypt_secret, encrypt_secret
-from app.modules.warehouse.feishu_client import (
-    WarehouseFeishuClient,
-    parse_feishu_root_token,
-)
 from app.modules.warehouse.feishu_fields import (
     FIELD_PERSON_TYPES,
     build_feishu_cell_value,
@@ -83,9 +79,18 @@ from app.modules.warehouse.schemas import (
     WarehouseRecordFieldValue,
 )
 from app.platform.identity.data_scope import DepartmentScope, current_page_key
+from app.platform.integrations.feishu.attachment_cache import (
+    THUMB_SUFFIX,
+    shrink_image,
+)
 from app.platform.integrations.feishu.bitable import BitableClient
+from app.platform.integrations.feishu.bitable_sync_client import BitableSyncClient
 from app.platform.integrations.feishu.client import FeishuClient
-from app.platform.integrations.feishu.utils import extract_wiki_node_token
+from app.platform.integrations.feishu.read_mirror import mirror_attachment_cache
+from app.platform.integrations.feishu.utils import (
+    extract_wiki_node_token,
+    parse_feishu_root_token,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -3654,8 +3659,8 @@ class WarehouseService:
 
     def _build_feishu_client(
         self, config: Any, app_token: str
-    ) -> WarehouseFeishuClient:
-        return WarehouseFeishuClient(
+    ) -> BitableSyncClient:
+        return BitableSyncClient(
             app_id=config.app_id,
             app_secret=decrypt_secret(config.encrypted_app_secret),
             app_token=app_token,
@@ -4301,7 +4306,7 @@ class WarehouseService:
             return WarehouseFeishuConnectivityResult(ok=False, steps=steps)
 
         try:
-            client = WarehouseFeishuClient(
+            client = BitableSyncClient(
                 app_id=app_id,
                 app_secret=app_secret,
                 app_token="",
@@ -4755,9 +4760,44 @@ class WarehouseService:
                 status_code=502, message="附件下载失败，请稍后重试"
             ) from exc
 
+    async def download_page_attachment_thumbnail(
+        self,
+        page_key: str,
+        binding_id: UUID,
+        record_id: str,
+        field_id: str,
+        file_token: str,
+    ) -> tuple[bytes, str]:
+        """表格缩略小图（长边 256 JPEG，非图片回退原图）。
+
+        缩略图独立缓存（键含仓储绑定，命中不出网）；原图沿用原链路。
+        """
+        cache = mirror_attachment_cache()
+        entity_code = f"warehouse:{binding_id}"
+        cached = await cache.get(
+            entity_code, record_id, file_token, key_suffix=THUMB_SUFFIX
+        )
+        if cached is not None:
+            return cached[0], cached[1]
+        content, media_type, _disposition = await self.download_page_attachment(
+            page_key, binding_id, record_id, field_id, file_token
+        )
+        thumb = await asyncio.to_thread(shrink_image, content)
+        if thumb is None:
+            return content, media_type
+        await cache.set(
+            entity_code,
+            record_id,
+            file_token,
+            thumb,
+            "image/jpeg",
+            file_token,
+            key_suffix=THUMB_SUFFIX,
+        )
+        return thumb, "image/jpeg"
+
     async def aggregate_page_dataset(self, query: Any) -> Any:
         from app.modules.warehouse.schemas import WarehouseAnalyticsResponse
-
         page_key = await self._page_key_for_binding(query.binding_id)
         dataset = await self.get_page_dataset(
             page_key, query.binding_id, page=1, page_size=1000

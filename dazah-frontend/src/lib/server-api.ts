@@ -12,8 +12,3 @@ export function getServerApiBaseUrl(): string {
 export function serverApiUrl(path: string): string {
   return `${getServerApiBaseUrl()}${apiV1(path)}`
 }
-
-export function getBackendFallbackUrls(): string[] {
-  // Keep the existing caller contract, but never replay credentials to other hosts.
-  return [getServerApiBaseUrl()]
-}

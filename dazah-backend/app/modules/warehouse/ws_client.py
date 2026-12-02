@@ -10,9 +10,9 @@ from lark_oapi.api.drive.v1 import (  # type: ignore[import-untyped]
 )
 
 from app.core.database import async_session_factory
-from app.modules.warehouse.feishu_client import WarehouseFeishuClient
 from app.modules.warehouse.schemas import WarehouseFeishuWsStatus
 from app.modules.warehouse.service import WarehouseService
+from app.platform.integrations.feishu.bitable_sync_client import BitableSyncClient
 from app.platform.integrations.feishu.ws_client import start_ws_client, stop_ws_client
 
 logger = logging.getLogger(__name__)
@@ -171,7 +171,7 @@ async def restart_ws_with_config(
 
     try:
         for app_token in app_tokens.values():
-            client = WarehouseFeishuClient(
+            client = BitableSyncClient(
                 app_id=app_id,
                 app_secret=app_secret,
                 app_token=app_token,

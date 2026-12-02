@@ -1,4 +1,5 @@
 import { getAuthHeaders } from '@/lib/auth'
+import type { components } from '@/types/generated/schema'
 
 const API_BASE_URL =
   process.env.API_BASE_URL ||
@@ -81,24 +82,12 @@ export interface RegulatoryTrackerDetail extends RegulatoryTrackerListItem {
   ai_analyzed_at?: string | null
 }
 
-export interface RegulatoryTrackerNotificationRecipientOption {
-  open_id: string
-  name: string
-  department?: string | null
-  enterprise_email?: string | null
-}
-
-export interface RegulatoryTrackerNotificationSetting {
-  is_enabled: boolean
-  recent_days: number
-  recipient_open_id?: string | null
-  recipient_name?: string | null
-  recipient_department?: string | null
-  schedule_time: string
-  pending_count: number
-  header_template?: string | null
-  footer_template?: string | null
-}
+type RegulatoryTrackerNotificationRecipientOption =
+  components['schemas']['RegulatoryTrackerNotificationRecipientRead']
+type RegulatoryTrackerNotificationSetting =
+  components['schemas']['RegulatoryTrackerNotificationSettingRead']
+type RegulatoryTrackerNotificationStatus =
+  components['schemas']['RegulatoryTrackerNotificationStatusRead']
 
 interface TrackerLedgerPageRead {
   items: RegulatoryTrackerListItem[]
@@ -200,5 +189,11 @@ export async function fetchRegulatoryTrackerNotificationRecipientsServer(): Prom
 > {
   return serverFetch<RegulatoryTrackerNotificationRecipientOption[]>(
     '/api/v1/regulatory-documents/notification-recipients'
+  )
+}
+
+export async function fetchRegulatoryTrackerNotificationStatusServer(): Promise<RegulatoryTrackerNotificationStatus> {
+  return serverFetch<RegulatoryTrackerNotificationStatus>(
+    '/api/v1/regulatory-documents/notification-status'
   )
 }

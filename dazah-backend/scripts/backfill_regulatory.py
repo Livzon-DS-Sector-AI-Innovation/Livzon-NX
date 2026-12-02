@@ -2,22 +2,24 @@
 
 使用方法：
     python scripts/backfill_regulatory.py
+    python scripts/backfill_regulatory.py --start-page 4 --end-page 6
 
 前置条件：
     1. 数据库已迁移：alembic upgrade head
     2. 种子数据已初始化：python scripts/seed_regulatory_tracker.py
 """
 
+import argparse
 import asyncio
 import logging
 import os
 import sys
-from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.core.database import async_session_factory
 from app.modules.regulatory_tracker import repository as repo
+from app.modules.regulatory_tracker.crawler.types import CdeListingOptions
 from app.modules.regulatory_tracker.services.sync_service import run_sync_job
 from app.platform.identity.models import User  # noqa: F401
 
@@ -28,8 +30,22 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-async def backfill() -> Any:
-    """同步前 3 页历史数据。"""
+def parse_options(argv: list[str] | None = None) -> CdeListingOptions:
+    parser = argparse.ArgumentParser(description="回填指定范围的 CDE 历史法规")
+    parser.add_argument("--start-page", type=int, default=1, help="起始页，默认 1")
+    parser.add_argument(
+        "--end-page", type=int, default=3, help="结束页，默认 3，包含此页",
+    )
+    parser.add_argument("--headed", action="store_true", help="显示浏览器窗口")
+    args = parser.parse_args(argv)
+    try:
+        return CdeListingOptions(args.start_page, args.end_page, not args.headed)
+    except ValueError as exc:
+        parser.error(str(exc))
+
+
+async def backfill(options: CdeListingOptions = CdeListingOptions(end_page=3)) -> bool:
+    """同步指定页范围内符合筛选规则的历史数据。"""
     logger.info("=" * 60)
     logger.info("开始初始化法规追踪历史数据")
     logger.info("=" * 60)
@@ -64,19 +80,17 @@ async def backfill() -> Any:
                 return False
 
         # 执行同步
-        logger.info("开始同步前 3 页数据...")
+        logger.info("开始同步 CDE 第 %s–%s 页", options.start_page, options.end_page)
         result = await run_sync_job(
             db=db,
             source=source,
             channel=channel,
             job_type="backfill",
-            start_page=1,
-            end_page=3,
-            headless=True,
+            cde_options=options,
         )
 
         logger.info("=" * 60)
-        logger.info("初始化完成")
+        logger.info("回填任务结束")
         logger.info("=" * 60)
         logger.info(f"状态: {result['status']}")
         logger.info(f"检查: {result['checked']} 条")
@@ -89,5 +103,5 @@ async def backfill() -> Any:
 
 
 if __name__ == "__main__":
-    success = asyncio.run(backfill())
+    success = asyncio.run(backfill(parse_options()))
     sys.exit(0 if success else 1)

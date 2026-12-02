@@ -15,7 +15,7 @@ for (const token of ['restricted', 'page-denied']) {
     await expect(page.getByRole('heading', { name: '账号已登录，暂未分配可访问的业务页面' })).toBeVisible()
     await expect(page.getByText('请联系管理员为你分配模块和页面权限。授权完成后，可重新检查权限进入系统。')).toBeVisible()
     await page.setViewportSize({ width: 375, height: 812 })
-    await expect(page.getByRole('link', { name: '退出登录' })).toBeVisible()
+    await expect(page.getByRole('button', { name: '退出登录' })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     await context.addCookies([{ name: 'auth_token', value: 'page-query', url: 'http://127.0.0.1:3200' }])
     await page.getByRole('button', { name: '重新检查权限' }).click()

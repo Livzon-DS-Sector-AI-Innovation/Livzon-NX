@@ -5,9 +5,12 @@
 """
 
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 
 import pytest
 
+from app.core.exceptions import AppException
+from app.modules.hr import public_api as hr_public_api
 from app.modules.hr.models import HrFeishuMember
 from app.modules.quality.service import person_directory
 
@@ -44,11 +47,14 @@ def _run_options(options: list[dict]) -> list[dict]:
 async def test_get_person_options_dedupes_by_open_id_and_filters_resigned(
     db_session,
 ) -> None:
+    deleted = _member("3", "已删除", "质量部")
+    deleted.is_deleted = True
     db_session.add_all(
         [
             _member("1", "张三", "质量部"),
             _member("1", "张三", "生产部"),
             _member("2", "李四", "生产部", status="2"),
+            deleted,
         ]
     )
     await db_session.commit()
@@ -56,6 +62,19 @@ async def test_get_person_options_dedupes_by_open_id_and_filters_resigned(
     options = _run_options(await person_directory.get_person_options(db_session))
     assert [item["open_id"] for item in options] == [f"ou_{run_id}_1"]
     assert options[0]["department"] in ("质量部", "生产部")
+
+
+@pytest.mark.asyncio
+async def test_missing_directory_is_distinct_from_an_empty_contact_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    query = AsyncMock(side_effect=[[], None])
+    monkeypatch.setattr(hr_public_api, "list_active_feishu_contacts", query)
+    db = AsyncMock()
+
+    assert await person_directory.get_person_options(db, keyword="无匹配") == []
+    with pytest.raises(AppException, match="飞书联系人尚未同步"):
+        await person_directory.get_person_options(db, keyword="无匹配")
 
 
 @pytest.mark.anyio

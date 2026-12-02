@@ -187,7 +187,7 @@ async def _maybe_spawn_maintenance_next(
 
         async with async_session_factory() as spawn_db:
             runtime, entity = await _resolve_runtime_entity(
-                spawn_db, entity_code, direction="pull"
+                spawn_db, entity_code, direction="push"
             )
             client = BitableClient(
                 app_token=entity.app_token,
@@ -196,18 +196,18 @@ async def _maybe_spawn_maintenance_next(
             )
             table_id = fs._require_table_id(entity)
             record = await client.get_record(table_id, record_id)
-            if not record or not record.get("record_id"):
+            if not record or record.get("record_id") != record_id:
                 return
             created = await spawn_next_for_fields(
                 spawn_db, client, table_id, record_id, record.get("fields") or {}
             )
-            if created:
-                # 生成的下一期任务立即写穿镜像，页面无需等下一轮同步
-                await _sync_single_record_to_mirror(entity_code, created[0])
+        if created:
+            # 先释放补期锁，再把已确认的新任务写入镜像。
+            await _sync_single_record_to_mirror(entity_code, created[0])
     except AppException as exc:
-        logger.info("maintenance spawn skipped: %s", exc)
+        logger.info("maintenance spawn skipped: %s", exc.detail)
     except Exception as exc:
-        logger.warning("maintenance spawn failed: %s", exc)
+        logger.warning("maintenance spawn failed: %s", type(exc).__name__)
 
 
 async def _sync_single_record_to_mirror(

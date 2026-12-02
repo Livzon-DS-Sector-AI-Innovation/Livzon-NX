@@ -143,9 +143,16 @@ async def test_nonempty_responses_use_business_schemas(
         **fields,
     )
     query = AsyncMock(return_value=([row], 1))
-    monkeypatch.setattr(
-        tools, dependency, lambda db: SimpleNamespace(**{method: query})
-    )
+    if dependency == "OffboardingRecordService":
+        row.employee = None
+        row.feishu_record_id = None
+        row.feishu_delete_pending = False
+        row.feishu_write_pending = False
+        monkeypatch.setattr(tools.OffboardingRecordService, method, query)
+    else:
+        monkeypatch.setattr(
+            tools, dependency, lambda db: SimpleNamespace(**{method: query})
+        )
     result = await getattr(tools, handler)(
         SimpleNamespace(db=object(), user=object()), getattr(tools, model)()
     )
@@ -173,8 +180,8 @@ async def test_completed_queries_preserve_scope_and_pagination(
     query = AsyncMock(return_value=([], 12))
     constructor_args = []
 
-    def service(*args):
-        constructor_args.append(args)
+    def service(*args, **kwargs):
+        constructor_args.append((args, kwargs))
         return SimpleNamespace(**{method: query})
 
     monkeypatch.setattr(tools, dependency, service)
@@ -183,10 +190,18 @@ async def test_completed_queries_preserve_scope_and_pagination(
     )
     assert result == {"data": [], "meta": {"page": 2, "page_size": 3, "total": 12}}
     resolver.assert_awaited_once_with(db, actor)
-    assert query.await_args.kwargs["dept_alias_set"] == scope
+    if dependency == "OffboardingRecordService":
+        expected_scope = (
+            None if scope is None else DepartmentScope(department_names=scope)
+        )
+        assert constructor_args == [((db,), {"department_scope": expected_scope})]
+        assert "dept_alias_set" not in query.await_args.kwargs
+    else:
+        assert query.await_args.kwargs["dept_alias_set"] == scope
+        expected_args = () if dependency == "OnboardingService" else (db,)
+        assert constructor_args == [(expected_args, {})]
     assert query.await_args.kwargs["page"] == 2
     assert query.await_args.kwargs["page_size"] == 3
-    assert constructor_args == ([()] if dependency == "OnboardingService" else [(db,)])
 
 
 @pytest.mark.asyncio

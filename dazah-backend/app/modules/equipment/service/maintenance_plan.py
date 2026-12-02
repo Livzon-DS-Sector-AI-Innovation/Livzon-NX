@@ -16,6 +16,7 @@ from app.modules.equipment.schemas import (
     MaintenancePlanCreate,
     MaintenancePlanUpdate,
 )
+from app.modules.equipment.service.schedule_dates import add_months
 
 logger = logging.getLogger(__name__)
 
@@ -33,35 +34,10 @@ def _calculate_next_maintenance_date(
     elif frequency_unit == "周":
         return last_date + timedelta(weeks=frequency)
     elif frequency_unit == "月":
-        return _add_months(last_date, frequency)
+        return add_months(last_date, frequency)
     elif frequency_unit == "年":
-        return _add_months(last_date, frequency * 12)
+        return add_months(last_date, frequency * 12)
     return last_date
-
-
-def _add_months(d: date_type, months: int) -> date_type:
-    """日期加N个月"""
-    month = d.month - 1 + months
-    year = d.year + month // 12
-    month = month % 12 + 1
-    day = min(
-        d.day,
-        [
-            31,
-            29 if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) else 28,
-            31,
-            30,
-            31,
-            30,
-            31,
-            31,
-            30,
-            31,
-            30,
-            31,
-        ][month - 1],
-    )
-    return date_type(year, month, day)
 
 
 async def create_maintenance_plan(

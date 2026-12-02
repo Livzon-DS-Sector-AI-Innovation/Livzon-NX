@@ -10,9 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.exceptions import NotFoundException
 from app.core.response import paginated_response, success_response
 from app.core.upload_security import read_upload_secure
+from app.modules.registration.api._common import (
+    DOCX_MEDIA_TYPE,
+    TemporaryExportResponse,
+    generated_document_responses,
+)
 from app.modules.registration.service import ReferenceStandardService
 from app.shared.schemas import PageParams
 
@@ -125,24 +129,18 @@ async def get_reference_standard(
     return success_response(data=record.model_dump(mode="json"))
 
 
-@router.get("/{record_id}/download", summary="下载生成的说明表文件")
+@router.get(
+    "/{record_id}/download",
+    summary="下载生成的说明表文件",
+    response_class=FileResponse,
+    responses=generated_document_responses(DOCX_MEDIA_TYPE),
+)
 async def download_reference_standard(
     record_id: UUID,
     service: ReferenceStandardService = Depends(get_service),
-) -> Any:
-    record_model = await service.repo.get_by_id(record_id)
-    if not record_model:
-        raise NotFoundException("对照物质说明表记录", str(record_id))
-
-    file_path = service.get_output_file_path(record_model)
-    if not file_path.exists():
-        raise NotFoundException("说明表文件")
-
-    return FileResponse(
-        path=str(file_path),
-        filename=record_model.output_file_name,
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    )
+) -> FileResponse:
+    artifact = await service.download_record(record_id)
+    return TemporaryExportResponse.from_document(artifact, media_type=DOCX_MEDIA_TYPE)
 
 
 @router.delete("/{record_id}", summary="删除对照物质说明表记录")

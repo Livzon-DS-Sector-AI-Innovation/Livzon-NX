@@ -3,7 +3,6 @@ from types import SimpleNamespace as _SimpleNamespace
 from typing import Any
 
 import pytest
-from fastapi import HTTPException
 
 from app.modules.agent.service import AgentService
 from app.modules.procurement.agent_tools import (
@@ -22,7 +21,7 @@ def service() -> AgentService:
     )
 
 
-def test_payload_and_path_helpers(service: AgentService) -> None:
+def test_unwrap_payload_preserves_outer_fields(service: AgentService) -> None:
     assert service._unwrap_payload(None, {"name": "params"}) == {"name": "params"}
     assert service._unwrap_payload(
         {"payload": {"name": "nested"}, "keep": True},
@@ -31,36 +30,6 @@ def test_payload_and_path_helpers(service: AgentService) -> None:
     assert service._unwrap_payload({"payload": "not-a-mapping"}, {}) == {
         "payload": "not-a-mapping"
     }
-
-    assert service._format_path("/items/{item_id}", {"item_id": 7}) == (
-        "/api/v1/items/7"
-    )
-    with pytest.raises(HTTPException, match="Missing required"):
-        service._format_path("/items/{item_id}", {})
-
-    assert service._path_param_names("/a/{first}/b/{ second }") == [
-        "first",
-        "second",
-    ]
-    assert service._path_param_names("/a/{}/b") == []
-
-
-@pytest.mark.parametrize(
-    ("header", "expected"),
-    [
-        (None, None),
-        ("attachment", None),
-        ("attachment; filename=", None),
-        ("attachment; filename=report.xlsx", "report.xlsx"),
-        ('attachment; filename="report.xlsx"; size=1', "report.xlsx"),
-        ("attachment; filename*=UTF-8''%E6%8A%A5%E5%91%8A.xlsx", "报告.xlsx"),
-    ],
-)
-def test_download_filename(
-    header: str | None,
-    expected: str | None,
-) -> None:
-    assert AgentService._download_filename(header) == expected
 
 
 @pytest.mark.parametrize(
@@ -400,7 +369,7 @@ def test_normalize_urgent_purchase_request_item_categories(
     ]
 
 
-def test_misc_normalizers_and_local_db_guard() -> None:
+def test_misc_normalizers() -> None:
     assert AgentService._normalize_string_list([" alpha ", "", "alpha", 2, None]) == [
         "alpha",
         "2",
@@ -410,10 +379,6 @@ def test_misc_normalizers_and_local_db_guard() -> None:
     assert AgentService._normalize_match_text(" A B ") == "ab"
     assert AgentService._is_sample_contract_request("demo contract")
     assert not AgentService._is_sample_contract_request("production contract")
-
-    AgentService._require_local_db(SimpleNamespace())
-    with pytest.raises(HTTPException, match="database session"):
-        AgentService._require_local_db(None)
 
 
 def test_request_validation_reports_missing_and_invalid_business_fields(

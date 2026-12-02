@@ -59,6 +59,6 @@ Provider 的当前清单以 `dazah-backend/app/shared/module_registry.py` 为准
    migration 和受影响测试；需要 Agent 能力才声明 `agent_tools_module`。
    端点或 Schema 改动按根规范运行 `scripts/generate-api.ps1`。
 
-现有飞书只读镜像及部分跨模块直接导入尚未满足上述边界。修改这些路径时先核对
+现有部分跨模块直接导入尚未满足上述边界。修改这些路径时先核对
 调用关系；迁移仅限当前任务必要或用户明确要求的范围，不因发现历史耦合而
 顺手重构其他模块，不把历史耦合复制到新功能。

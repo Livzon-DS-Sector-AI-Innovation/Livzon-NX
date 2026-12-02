@@ -139,6 +139,8 @@ class FeishuWsClient:
         name: str = "feishu-ws",
         card_action_handler: CardActionHandler | None = None,
         other_event_dispatcher: OtherEventDispatcher | None = None,
+        keep_reconnecting: bool = False,
+        acknowledge_after_dispatch: bool = False,
     ) -> None:
         self.name = name
         self._card_action_handler = card_action_handler
@@ -147,11 +149,19 @@ class FeishuWsClient:
         )
         self._stop: asyncio.Event | None = None
         self._task: asyncio.Task[None] | None = None
+        self._connected = False
+        self._keep_reconnecting = keep_reconnecting
+        self._acknowledge_after_dispatch = acknowledge_after_dispatch
+        self.last_error: str | None = None
         self._ping_interval: int = 90
 
     @property
     def running(self) -> bool:
         return self._task is not None and not self._task.done()
+
+    @property
+    def connected(self) -> bool:
+        return self._connected
 
     def start(self, app_id: str, app_secret: str) -> None:
         """启动长连接（非阻塞，在当前 event loop 中运行）。"""
@@ -159,6 +169,7 @@ class FeishuWsClient:
             logger.warning("[%s] 飞书 APP_ID/APP_SECRET 未配置，跳过", self.name)
             return
         self._stop = asyncio.Event()
+        self.last_error = None
         self._task = asyncio.create_task(self._run_ws(app_id, app_secret))
         logger.info("[%s] 飞书 WebSocket 长连接已启动", self.name)
 
@@ -181,32 +192,30 @@ class FeishuWsClient:
                 WS_ENDPOINT_URL,
                 json={"AppID": app_id, "AppSecret": app_secret},
             )
-            if resp.status_code == 200:
-                data = resp.json()
-                if data.get("code") == 0:
-                    url = data.get("data", {}).get("URL", "")
-                    q = parse_qs(urlparse(url).query)
-                    service_id_str = q.get("service_id", ["0"])[0]
-                    service_id = int(service_id_str) if service_id_str else 0
-                    client_config = data.get("data", {}).get("ClientConfig", {})
-                    if isinstance(client_config, dict):
-                        interval = client_config.get("PingInterval", 0)
-                        if interval > 0:
-                            self._ping_interval = interval
-                    logger.info(
-                        "[%s] 飞书 WS URL 获取成功, service_id=%s, ping=%s",
-                        self.name,
-                        service_id,
-                        self._ping_interval,
-                    )
-                    return url, service_id
-                logger.error(
-                    "[%s] 飞书 WS URL 获取失败: code=%s msg=%s",
-                    self.name,
-                    data.get("code"),
-                    data.get("msg"),
-                )
-        return None, 0
+        if resp.status_code != 200:
+            return None, 0
+        body = resp.json()
+        if not isinstance(body, dict) or body.get("code") != 0:
+            code = body.get("code") if isinstance(body, dict) else None
+            logger.warning(
+                "[%s] 飞书 WS 端点请求失败，code=%s",
+                self.name,
+                code if type(code) is int else None,
+            )
+            return None, 0
+        data = body.get("data")
+        if not isinstance(data, dict) or not isinstance(url := data.get("URL"), str):
+            return None, 0
+        location = urlparse(url)
+        if location.scheme != "wss" or not location.hostname:
+            return None, 0
+        service_id = int(parse_qs(location.query).get("service_id", ["0"])[0])
+        client_config = data.get("ClientConfig")
+        if isinstance(client_config, dict):
+            interval = client_config.get("PingInterval")
+            if type(interval) is int and interval > 0:
+                self._ping_interval = interval
+        return url, service_id
 
     def _build_ping_frame(self, service_id: int) -> bytes:
         from lark_oapi.ws.const import HEADER_TYPE  # type: ignore[import-untyped]
@@ -294,8 +303,17 @@ class FeishuWsClient:
                                     card_json.encode("utf-8")
                                 ).decode("ascii"),
                             }
+                    elif self._acknowledge_after_dispatch:
+                        # Allow a durable receipt to commit inside Feishu's ACK window.
+                        try:
+                            async with asyncio.timeout(2.5):
+                                await self._other_event_dispatcher(event_type, event)
+                        except Exception as exc:
+                            logger.warning(
+                                "[%s] 飞书事件未受理：%s", self.name, type(exc).__name__
+                            )
+                            resp = {"code": 500}
                     else:
-                        # 异步分发其他事件
                         asyncio.create_task(
                             self._other_event_dispatcher(event_type, event)
                         )
@@ -309,62 +327,68 @@ class FeishuWsClient:
             logger.exception("[%s] 飞书帧处理失败", self.name)
 
     async def _run_ws(self, app_id: str, app_secret: str) -> None:
-        """主 WebSocket 连接循环。"""
+        """Connect and back off after consecutive handshake failures."""
         attempt = 0
         while self._stop is not None and not self._stop.is_set():
+            backoff = 5
             try:
                 ws_url, service_id = await self._get_ws_url(app_id, app_secret)
                 if not ws_url:
                     attempt += 1
+                    backoff = 10
+                    self.last_error = "飞书 WS 端点不可用"
                     logger.warning(
-                        "[%s] 飞书 WS URL 获取失败 (%d/3)",
-                        self.name,
-                        attempt,
+                        "[%s] 飞书 WS URL 获取失败 (%d/3)", self.name, attempt
                     )
-                    await asyncio.sleep(10)
-                    continue
-
-                ssl_context = ssl.create_default_context()
-                async with websockets.connect(
-                    ws_url,
-                    ssl=ssl_context,
-                    max_size=2**23,
-                    ping_interval=None,
-                    ping_timeout=None,
-                    close_timeout=5,
-                ) as ws:
-                    logger.info(
-                        "[%s] 飞书 WS 已连接 (service_id=%s)",
-                        self.name,
-                        service_id,
-                    )
-                    attempt = 0
-
-                    ping_task = asyncio.create_task(self._ping_loop(ws, service_id))
-                    try:
-                        while self._stop is not None and not self._stop.is_set():
-                            try:
-                                msg = await asyncio.wait_for(ws.recv(), timeout=180)
-                            except TimeoutError:
-                                continue
-                            if isinstance(msg, bytes):
-                                await self._handle_frame(ws, msg)
-                    finally:
-                        ping_task.cancel()
+                else:
+                    async with websockets.connect(
+                        ws_url,
+                        ssl=ssl.create_default_context(),
+                        max_size=2**23,
+                        ping_interval=None,
+                        ping_timeout=None,
+                        close_timeout=5,
+                    ) as ws:
+                        self._connected = True
+                        self.last_error = None
+                        attempt = 0
+                        try:
+                            await self._receive(ws, service_id)
+                        finally:
+                            self._connected = False
             except asyncio.CancelledError:
                 break
-            except websockets.exceptions.ConnectionClosed as e:
+            except Exception as exc:
                 attempt += 1
-                logger.warning("[%s] 飞书 WS 断开: %s (%d/3)", self.name, e, attempt)
-            except Exception:
-                attempt += 1
-                logger.exception("[%s] 飞书 WS 异常 (%d/3)", self.name, attempt)
+                self.last_error = f"飞书 WS 连接失败（{type(exc).__name__}）"
+                logger.warning(
+                    "[%s] 飞书 WS 连接失败：%s (%d/3)",
+                    self.name,
+                    type(exc).__name__,
+                    attempt,
+                )
 
-            if attempt >= 3:
+            if attempt >= 3 and not self._keep_reconnecting:
                 logger.error("[%s] 飞书 WS 连续失败 3 次，停止重连", self.name)
                 break
             if attempt > 0:
-                await asyncio.sleep(5)
+                if self._keep_reconnecting:
+                    backoff = min(backoff * 2 ** min(attempt - 1, 4), 60)
+                await asyncio.sleep(backoff)
+
+    async def _receive(self, ws: Any, service_id: int) -> None:
+        ping_task = asyncio.create_task(self._ping_loop(ws, service_id))
+        try:
+            while self._stop is not None and not self._stop.is_set():
+                try:
+                    message = await asyncio.wait_for(ws.recv(), timeout=180)
+                except TimeoutError:
+                    continue
+                if isinstance(message, bytes):
+                    await self._handle_frame(ws, message)
+        finally:
+            ping_task.cancel()
+            await asyncio.gather(ping_task, return_exceptions=True)
 
 
 async def _default_other_event_dispatcher(

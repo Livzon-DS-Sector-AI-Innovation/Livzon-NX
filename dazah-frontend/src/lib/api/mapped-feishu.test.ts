@@ -8,6 +8,7 @@ vi.mock('@/lib/server-api', () => ({
 
 import {
   fetchPersonAvatars,
+  mappedAttachmentThumbUrl,
   mappedAttachmentUrl,
 } from './mapped-feishu'
 
@@ -69,5 +70,32 @@ describe('mapped-feishu 领域 API', () => {
         'seals%3Amain/bind-1/record/rec%2F001' +
         '/attachments/%E7%85%A7%E7%89%87/tok%231',
     )
+  })
+
+  it('mappedAttachmentThumbUrl 指向原图路径的 /thumb 变体且同样编码', () => {
+    const thumb = mappedAttachmentThumbUrl(
+      'administration',
+      'seals:main',
+      'bind-1',
+      'rec/001',
+      '照片',
+      'tok#1',
+    )
+    expect(thumb).toBe(
+      'http://backend.test:8000/api/v1/administration/page-data/' +
+        'seals%3Amain/bind-1/record/rec%2F001' +
+        '/attachments/%E7%85%A7%E7%89%87/tok%231/thumb',
+    )
+    // 原图 URL 是缩略图 URL 的前缀（预览大图与表格小图同源不同变体）
+    expect(
+      mappedAttachmentUrl(
+        'administration',
+        'seals:main',
+        'bind-1',
+        'rec/001',
+        '照片',
+        'tok#1',
+      ),
+    ).toBe(thumb.replace(/\/thumb$/, ''))
   })
 })

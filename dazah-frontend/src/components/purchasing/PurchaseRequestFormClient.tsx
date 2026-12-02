@@ -41,9 +41,13 @@ import type {
   PurchaseRequestResponse,
 } from '@/types/purchasing'
 import {
-  calculateLineAmount,
-  defaultPurchaseRequestItem,
   formatMoney,
+  formatPurchaseItemsTotal,
+  formatPurchaseLineTotal,
+  formatUnitPrice,
+} from '@/lib/purchasing/decimal'
+import {
+  defaultPurchaseRequestItem,
   purchaseStatusColors,
   purchaseStatusLabels,
   usesMaterialFields,
@@ -147,11 +151,7 @@ function StandardPurchaseRequestFormClient({
   const materialFields = usesMaterialFields(category)
 
   const totalAmount = useMemo(
-    () =>
-      watchedItems.reduce(
-        (sum, item) => sum + calculateLineAmount(item?.quantity, item?.unit_price),
-        0
-      ),
+    () => formatPurchaseItemsTotal(watchedItems),
     [watchedItems]
   )
 
@@ -382,14 +382,16 @@ function StandardPurchaseRequestFormClient({
       dataIndex: 'unit_price',
       key: 'unit_price',
       width: 110,
-      render: (value) => formatMoney(value),
+      ellipsis: true,
+      render: formatUnitPrice,
     },
     {
       title: '总额（元）',
       dataIndex: 'total_amount',
       key: 'total_amount',
       width: 110,
-      render: (value) => formatMoney(value),
+      ellipsis: true,
+      render: formatMoney,
     },
     { title: '备注', dataIndex: 'remarks', key: 'remarks', width: 180 },
   ]
@@ -658,7 +660,7 @@ function StandardPurchaseRequestFormClient({
                         rules={[{ required: true, message: '请输入数量' }]}
                         className="mb-0"
                       >
-                        <InputNumber className="w-full" min={0} precision={4} />
+                        <InputNumber<string> stringMode className="w-full" min="0" precision={4} />
                       </Form.Item>
                     ),
                   },
@@ -686,7 +688,7 @@ function StandardPurchaseRequestFormClient({
                         rules={[{ required: true, message: '请输入单价' }]}
                         className="mb-0"
                       >
-                        <InputNumber className="w-full" min={0} precision={4} />
+                        <InputNumber<string> stringMode className="w-full" min="0" precision={4} />
                       </Form.Item>
                     ),
                   },
@@ -695,10 +697,10 @@ function StandardPurchaseRequestFormClient({
                     key: 'total_amount',
                     width: 120,
                     render: (_, row) => {
-                      const item = watchedItems[row.name]
+                      const amount = formatPurchaseLineTotal(watchedItems[row.name])
                       return (
-                        <span className="font-medium text-[var(--color-charcoal)]">
-                          {formatMoney(calculateLineAmount(item?.quantity, item?.unit_price))}
+                        <span className="block truncate font-medium text-[var(--color-charcoal)]" title={amount}>
+                          {amount}
                         </span>
                       )
                     },
@@ -749,7 +751,7 @@ function StandardPurchaseRequestFormClient({
                             <span className="font-semibold">合计</span>
                           </Table.Summary.Cell>
                           <Table.Summary.Cell index={materialFields ? 10 : 9}>
-                            <span className="font-semibold">{formatMoney(totalAmount)}</span>
+                            <span className="block truncate font-semibold" title={totalAmount}>{totalAmount}</span>
                           </Table.Summary.Cell>
                           <Table.Summary.Cell index={materialFields ? 11 : 10} colSpan={2} />
                         </Table.Summary.Row>

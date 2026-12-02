@@ -102,7 +102,7 @@ async def list_attachment_reviews(
 ) -> JSONResponse:
     _require_user(current_user)
     items = await service.list_attachment_reviews(
-        db, deviation_id, capa_id, attachment_url
+        db, deviation_id, capa_id, attachment_url, actor=current_user
     )
     return success_response(data=items)
 
@@ -118,7 +118,9 @@ async def create_attachment_review(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     user_id = _current_user_id(_require_user(current_user))
-    result = await service.create_attachment_review(db, data, user_id)
+    result = await service.create_attachment_review(
+        db, data, user_id, actor=current_user
+    )
     return success_response(data=result)
 
 
@@ -133,7 +135,7 @@ async def delete_attachment_review(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
-    await service.delete_attachment_review(db, review_id)
+    await service.delete_attachment_review(db, review_id, actor=current_user)
     return success_response(data={"success": True})
 
 

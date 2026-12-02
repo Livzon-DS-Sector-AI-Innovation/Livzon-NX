@@ -16,7 +16,6 @@ vi.mock('next/headers', () => ({
 vi.mock('@/lib/auth', () => ({ getAuthHeaders: deps.getAuthHeaders }))
 vi.mock('@/lib/server-api', () => ({
   getServerApiBaseUrl: () => 'http://backend.test',
-  getBackendFallbackUrls: () => [],
 }))
 
 function okResponse(data: unknown = {}) {

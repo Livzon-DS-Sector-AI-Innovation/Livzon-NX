@@ -1,5 +1,7 @@
 """Unit and API tests for material price queries."""
 
+from dataclasses import replace
+from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
 from uuid import uuid4
@@ -7,9 +9,12 @@ from uuid import uuid4
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.modules.procurement import api, price_service
+from app.modules.procurement.models import MaterialPriceRecord
+from app.modules.procurement.repository import MaterialPriceRepository
 from app.modules.procurement.schemas import (
     MaterialPriceDetail,
     MaterialPriceSummary,
@@ -145,10 +150,10 @@ def fake_price_repository(monkeypatch):
 
 
 @pytest.fixture
-async def price_http():
+async def price_http(db_session: AsyncSession):
     test_app = FastAPI()
     test_app.include_router(api.router, prefix="/api/v1/procurement")
-    test_app.dependency_overrides[get_db] = lambda: None
+    test_app.dependency_overrides[get_db] = lambda: db_session
     async with AsyncClient(
         transport=ASGITransport(app=test_app), base_url="http://test"
     ) as client:
@@ -230,6 +235,85 @@ async def test_material_prices_api_lists_and_returns_detail(price_http):
     payload = detail.json()["data"]
     assert payload["material_code"] == "51069308"
     assert len(payload["years"]) == 2
+
+
+@pytest.mark.anyio
+async def test_material_price_apis_keep_units_separate(
+    price_http: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        price_service, "MaterialPriceRepository", MaterialPriceRepository
+    )
+    code = "51069308"
+    for unit, year, price, quantity in [
+        ("片", 2024, "10", "2"),
+        ("片", 2025, "20", "3"),
+        (" 片 ", 2025, "30", "4"),
+        ("盒", 2025, "200", "1"),
+        ("", 2025, "800", "9"),
+    ]:
+        db_session.add(
+            MaterialPriceRecord(
+                material_code=code,
+                material_name="单位分组回归物料",
+                unit=unit,
+                data_year=year,
+                unit_price=Decimal(price),
+                quantity=Decimal(quantity),
+                row_key=uuid4().hex,
+            )
+        )
+    await db_session.flush()
+
+    original_live = price_service.list_live_prices
+
+    async def mixed_live_prices(db, *, material_codes):
+        (piece,) = await original_live(db, material_codes=material_codes)
+        return [
+            replace(
+                piece, unit="盒", unit_price=Decimal("210"), data_date=date(2026, 11, 1)
+            ),
+            piece,
+            replace(
+                piece, unit="", unit_price=Decimal("900"), data_date=date(2026, 12, 1)
+            ),
+        ]
+
+    monkeypatch.setattr(price_service, "list_live_prices", mixed_live_prices)
+    base = "/api/v1/procurement/material-prices"
+
+    summaries = {}
+    for page in range(1, 4):
+        response = await price_http.get(
+            base, params={"keyword": code, "page": page, "page_size": 1}
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["meta"]["total"] == 3
+        (row,) = payload["data"]
+        summaries[row["unit"]] = row
+    assert set(summaries) == {"片", "盒", ""}
+    assert Decimal(summaries["片"]["avg_price"]) == Decimal("20")
+    assert Decimal(summaries["盒"]["avg_price"]) == Decimal("200")
+    assert summaries[""]["avg_price"] is None
+    assert Decimal(summaries["片"]["live_latest_price"]) == Decimal("36")
+    assert Decimal(summaries["盒"]["live_latest_price"]) == Decimal("210")
+    assert summaries[""]["live_latest_price"] is None
+
+    response = await price_http.get(f"{base}/{code}")
+    assert response.status_code == 200
+    detail = response.json()["data"]
+    assert len(detail["batches"]) == 5
+    assert len(detail["live_batches"]) == 3
+    yearly = {(row["data_year"], row["unit"]): row for row in detail["years"]}
+    assert set(yearly) == {(2024, "片"), (2025, "片"), (2025, "盒"), (2025, "")}
+    assert Decimal(yearly[2025, "片"]["avg_price"]) == Decimal("25")
+    assert Decimal(yearly[2025, "片"]["quantity"]) == Decimal("7")
+    assert Decimal(yearly[2025, "盒"]["quantity"]) == Decimal("1")
+    assert yearly[2025, ""]["avg_price"] is None
+    assert yearly[2025, ""]["quantity"] is None
 
 
 @pytest.mark.anyio

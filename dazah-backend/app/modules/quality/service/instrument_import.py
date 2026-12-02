@@ -17,6 +17,7 @@ from openpyxl import load_workbook
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
+from app.modules.quality.service.feishu_record_writing import FeishuWriteOutcomeUnknown
 from app.modules.quality.service.inspection_feishu_crud import (
     create_inspection_feishu_record,
     update_inspection_feishu_record,
@@ -354,6 +355,7 @@ async def confirm_instrument_import(
     failed = 0
     created = 0
     updated = 0
+    needs_reconciliation = False
     error_details: list[dict[str, Any]] = []
 
     for row in parsed["rows"]:
@@ -381,6 +383,8 @@ async def confirm_instrument_import(
             success += 1
         except Exception as exc:  # noqa: BLE001 - 逐行容错，不中断整批
             failed += 1
+            if isinstance(exc, FeishuWriteOutcomeUnknown):
+                needs_reconciliation = True
             message = getattr(exc, "message", None) or str(exc)
             error_details.append(
                 {"row_number": row["row_number"], "message": message[:200]}
@@ -390,7 +394,7 @@ async def confirm_instrument_import(
             )
 
     synced = 0
-    if success:
+    if success or needs_reconciliation:
         try:
             result = await sync_instrument_page(db, ENTITY, incremental=False)
             synced = int(result.get("synced") or 0)

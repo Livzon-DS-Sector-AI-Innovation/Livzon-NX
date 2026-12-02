@@ -2,27 +2,37 @@
 
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { App } from 'antd'
+import { App, ConfigProvider, theme } from 'antd'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const registrationActions = vi.hoisted(() => ({
   updateCertificateReminderSettings: vi.fn(),
   testCertificateReminderSettings: vi.fn(),
+  fetchCertificateReminderDispatches: vi.fn(),
+  reviewCertificateReminderDispatch: vi.fn(),
 }))
 
 const regulatoryActions = vi.hoisted(() => ({
   testRegulatoryTrackerNotificationSettings: vi.fn(),
+  saveRegulatoryTrackerNotificationSettings: vi.fn(),
+  fetchRegulatoryNotificationDispatches: vi.fn(),
+  reviewRegulatoryNotificationDispatch: vi.fn(),
 }))
 
 const regulatoryClient = vi.hoisted(() => ({
   fetchRegulatoryTrackerNotificationRecipientsClient: vi.fn(),
-  updateRegulatoryTrackerNotificationSettingsClient: vi.fn(),
+  fetchRegulatoryTrackerNotificationSettingsClient: vi.fn(),
 }))
 
-const nextNavigation = vi.hoisted(() => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
-}))
+const nextNavigation = vi.hoisted(() => {
+  const refresh = vi.fn()
+  return {
+    refresh,
+    useRouter: () => ({ refresh, push: vi.fn() }),
+    usePathname: () => '/registration/settings',
+  }
+})
 
 vi.mock('@/actions/registration', () => registrationActions)
 vi.mock('@/actions/regulatory-tracker', () => regulatoryActions)
@@ -30,6 +40,7 @@ vi.mock('@/lib/api/client/regulatoryTracker', () => regulatoryClient)
 vi.mock('next/navigation', () => nextNavigation)
 
 import { RegistrationSettingsPage } from './RegistrationSettingsPage'
+import { useAuthStore } from '@/stores/auth'
 
 const REMINDER_SETTINGS = {
   is_enabled: true,
@@ -45,6 +56,23 @@ const REMINDER_SETTINGS = {
 const REMINDER_RECIPIENTS = [
   { open_id: 'ou_zqz', name: '张起智', department: 'QA部', enterprise_email: null },
 ]
+
+const REVIEW_DISPATCH = {
+  dispatch_id: 'f55ce95f-ee1e-46ff-976b-15eaaccb7416', recipient_name: '核对测试通知人',
+  attempted_at: '2026-11-30T08:00:00Z', record_count: 2,
+}
+
+const REGULATORY_DISPATCH = {
+  ...REVIEW_DISPATCH,
+  dispatch_id: '655ce95f-ee1e-46ff-976b-15eaaccb7416',
+  card_title: '法规跟踪更新提醒',
+  card_content: '测试法规的原始卡片正文',
+  review_reason: 'retry_window_expired',
+  reviewed_at: null,
+  reviewer_name: null,
+  review_note: null,
+  message_id: null,
+}
 
 const NOTIFICATION_SETTINGS = {
   is_enabled: true,
@@ -69,6 +97,7 @@ describe('RegistrationSettingsPage', () => {
   let container: HTMLElement
 
   beforeEach(() => {
+    useAuthStore.getState().setUser({ id: 'operator', name: '核对人员', role: 'admin' })
     registrationActions.updateCertificateReminderSettings.mockResolvedValue({
       ...REMINDER_SETTINGS,
     })
@@ -81,13 +110,16 @@ describe('RegistrationSettingsPage', () => {
       REMINDER_RECIPIENTS,
     )
     regulatoryActions.testRegulatoryTrackerNotificationSettings.mockResolvedValue({
-      sent: true,
-      recipient_name: '张起智',
-      detail: '测试消息已发送至 张起智',
+      ok: true, data: {
+        sent: true,
+        recipient_name: '张起智',
+        detail: '测试消息已发送至 张起智',
+      },
     })
-    regulatoryClient.updateRegulatoryTrackerNotificationSettingsClient.mockResolvedValue({
-      ...NOTIFICATION_SETTINGS,
+    regulatoryActions.saveRegulatoryTrackerNotificationSettings.mockResolvedValue({
+      ok: true, data: NOTIFICATION_SETTINGS,
     })
+    regulatoryClient.fetchRegulatoryTrackerNotificationSettingsClient.mockResolvedValue(NOTIFICATION_SETTINGS)
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -95,6 +127,7 @@ describe('RegistrationSettingsPage', () => {
 
   afterEach(() => {
     act(() => root.unmount())
+    useAuthStore.getState().clearUser()
     container.remove()
     document.body
       .querySelectorAll('.ant-modal-root, .ant-select-dropdown, .ant-message')
@@ -102,18 +135,22 @@ describe('RegistrationSettingsPage', () => {
     vi.clearAllMocks()
   })
 
-  async function renderPage() {
+  async function renderPage(
+    mode: 'light' | 'dark' = 'light', settings: typeof NOTIFICATION_SETTINGS | null = NOTIFICATION_SETTINGS,
+  ) {
     act(() => {
       root.render(
         <QueryClientProvider client={makeQueryClient()}>
-          <App>
-            <RegistrationSettingsPage
-              reminderSettings={{ ...REMINDER_SETTINGS }}
-              reminderRecipients={REMINDER_RECIPIENTS}
-              notificationSettings={{ ...NOTIFICATION_SETTINGS }}
-              notificationRecipients={REMINDER_RECIPIENTS}
-            />
-          </App>
+          <ConfigProvider theme={{ algorithm: mode === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm }}>
+            <App>
+              <RegistrationSettingsPage
+                reminderSettings={{ ...REMINDER_SETTINGS }}
+                reminderRecipients={REMINDER_RECIPIENTS}
+                notificationSettings={settings}
+                notificationRecipients={REMINDER_RECIPIENTS}
+              />
+            </App>
+          </ConfigProvider>
         </QueryClientProvider>,
       )
     })
@@ -129,7 +166,30 @@ describe('RegistrationSettingsPage', () => {
     return matches[index]
   }
 
+  async function waitForReviewUI(check: () => void) {
+    await vi.waitFor(async () => {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+      check()
+    })
+  }
+
+  function dialogButton(text: string) {
+    return Array.from(document.querySelectorAll<HTMLButtonElement>('[role=dialog] button'))
+      .find((button) => button.textContent?.trim() === text)
+  }
+
+  async function confirmRegulatoryTestSend() {
+    await act(async () => findButton('测试发送', 1)?.click())
+    const confirm = () => Array.from(document.querySelectorAll<HTMLButtonElement>('.ant-popconfirm button'))
+      .find((button) => button.textContent?.trim() === '确认试发')
+    await waitForReviewUI(() => expect(confirm()).toBeDefined())
+    await act(async () => confirm()?.click())
+  }
+
   it('renders both notification cards with configured values', async () => {
+    useAuthStore.getState().clearUser()
     await renderPage()
     const text = container.textContent || ''
     expect(text).toContain('注册设置')
@@ -141,6 +201,132 @@ describe('RegistrationSettingsPage', () => {
     expect(text).toContain('命中 2 条待推送更新')
     expect(text).toContain('当前通知人：张起智 / QA部')
     expect(text).toContain('消息模板（开头语 / 结尾语）')
+    expect(findButton('发送核对')).toBeUndefined()
+  })
+
+  it.each(['light', 'dark'] as const)('shows pending batches without review controls in %s mode for query grants', async (mode) => {
+    useAuthStore.getState().setUser({
+      id: 'reader', name: '只读人员', page_permissions: [{
+        page_key: 'registration:registration-settings', permissions: ['access', 'query'],
+        module_code: 'registration', source: 'user',
+        sensitive_actions: [], data_scope: { scope_type: 'not_applicable' },
+      }],
+    })
+    registrationActions.fetchCertificateReminderDispatches.mockResolvedValue({
+      ok: true, data: { total: 1, items: [REVIEW_DISPATCH] },
+    })
+
+    await renderPage(mode)
+    expect(findButton('发送核对')).toBeDefined()
+    await act(async () => findButton('发送核对')?.click())
+    await waitForReviewUI(() => expect(document.body.textContent).toContain(REVIEW_DISPATCH.dispatch_id))
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('核对测试通知人')
+    expect(document.querySelector('[role=dialog]')?.textContent).not.toContain('操作')
+    expect(registrationActions.fetchCertificateReminderDispatches).toHaveBeenCalledWith(1)
+  })
+
+  it('requires evidence for a review and refreshes pending batches after saving', async () => {
+    useAuthStore.getState().setUser({ id: 'operator', name: '核对人员', role: 'admin' })
+    registrationActions.fetchCertificateReminderDispatches
+      .mockResolvedValueOnce({ ok: true, data: { total: 1, items: [REVIEW_DISPATCH] } })
+      .mockResolvedValue({ ok: true, data: { total: 0, items: [] } })
+    registrationActions.reviewCertificateReminderDispatch.mockResolvedValue({ ok: true, data: {} })
+
+    await renderPage()
+    await act(async () => findButton('发送核对')?.click())
+    await waitForReviewUI(() => expect(dialogButton('核对')).toBeDefined())
+    await act(async () => dialogButton('核对')?.click())
+    await act(async () => document.querySelector<HTMLInputElement>('input[value="not_sent"]')?.click())
+    const submitLabel = '确认未发送，允许后续调度'
+    expect(dialogButton(submitLabel)).toBeDefined()
+    await act(async () => dialogButton(submitLabel)?.click())
+    expect(registrationActions.reviewCertificateReminderDispatch).not.toHaveBeenCalled()
+    const notes = document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea')
+    expect(notes).toBeTruthy()
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(notes, '已核对飞书，未发出')
+      notes?.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => dialogButton(submitLabel)?.click())
+    await waitForReviewUI(() => expect(document.querySelector('[role=dialog]')?.textContent).toContain('暂无待核对批次'))
+    expect(registrationActions.reviewCertificateReminderDispatch).toHaveBeenCalledWith(
+      REVIEW_DISPATCH.dispatch_id, { outcome: 'not_sent', note: '已核对飞书，未发出' },
+    )
+    expect(nextNavigation.refresh).toHaveBeenCalledOnce()
+  })
+
+  it.each(['light', 'dark'] as const)('shows the regulatory notice and read-only details in %s mode', async (mode) => {
+    useAuthStore.getState().setUser({
+      id: 'reader', name: '只读人员', page_permissions: [{
+        page_key: 'registration:registration-settings', permissions: ['access', 'query'],
+        module_code: 'registration', source: 'user',
+        sensitive_actions: [], data_scope: { scope_type: 'not_applicable' },
+      }],
+    })
+    regulatoryActions.fetchRegulatoryNotificationDispatches.mockResolvedValue({
+      ok: true, data: { total: 1, items: [REGULATORY_DISPATCH] },
+    })
+
+    await renderPage(mode)
+    await act(async () => findButton('法规发送核对')?.click())
+    await waitForReviewUI(() => expect(dialogButton('查看')).toBeDefined())
+    await act(async () => dialogButton('查看')?.click())
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('测试法规的原始卡片正文')
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('发送恢复窗口已结束')
+    expect(dialogButton('确认已发送')).toBeUndefined()
+    expect(regulatoryActions.fetchRegulatoryNotificationDispatches).toHaveBeenCalledWith(1, 'pending')
+  })
+
+  it('keeps failed review input, then refreshes the count and shows the committed history', async () => {
+    useAuthStore.getState().setUser({ id: 'operator', name: '核对人员', role: 'admin' })
+    regulatoryActions.fetchRegulatoryNotificationDispatches
+      .mockResolvedValueOnce({ ok: true, data: { total: 1, items: [REGULATORY_DISPATCH] } })
+      .mockImplementation((_page: number, status: string) => Promise.resolve({
+        ok: true,
+        data: status === 'reviewed' ? {
+          total: 1,
+          items: [{
+            ...REGULATORY_DISPATCH, reviewed_at: '2026-11-30T10:59:00Z',
+            reviewer_name: '核对人员', review_note: '已核对飞书，未发出',
+          }],
+        } : { total: 0, items: [] },
+      }))
+    regulatoryActions.reviewRegulatoryNotificationDispatch
+      .mockResolvedValueOnce({ ok: false, message: '操作未完成' })
+      .mockResolvedValueOnce({ ok: true, data: { pending_count: 1 } })
+
+    await renderPage()
+    await act(async () => findButton('法规发送核对')?.click())
+    await waitForReviewUI(() => expect(dialogButton('核对')).toBeDefined())
+    await act(async () => dialogButton('核对')?.click())
+    await act(async () => document.querySelector<HTMLInputElement>('input[value="not_sent"]')?.click())
+    const notes = document.querySelector<HTMLTextAreaElement>('[role=dialog] textarea')
+    expect(notes).toBeTruthy()
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')?.set?.call(notes, '已核对飞书，未发出')
+      notes?.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    const submit = '确认未发送，允许后续调度'
+    await act(async () => dialogButton(submit)?.click())
+    await waitForReviewUI(() => expect(document.body.textContent).toContain('操作未完成'))
+    expect(notes?.value).toBe('已核对飞书，未发出')
+
+    await act(async () => dialogButton(submit)?.click())
+    await waitForReviewUI(() => expect(container.textContent).toContain('命中 1 条待推送更新'))
+    expect(regulatoryActions.reviewRegulatoryNotificationDispatch).toHaveBeenLastCalledWith(
+      REGULATORY_DISPATCH.dispatch_id, { outcome: 'not_sent', note: '已核对飞书，未发出' },
+    )
+    await waitForReviewUI(() => expect(document.querySelector('[role=dialog]')?.textContent).toContain('暂无待核对批次'))
+    const historyTab = Array.from(document.querySelectorAll<HTMLLabelElement>('[role=dialog] label'))
+      .find((label) => label.textContent?.trim() === '核对记录')
+      ?.querySelector<HTMLInputElement>('input')
+    expect(historyTab).toBeTruthy()
+    await act(async () => historyTab?.click())
+    await waitForReviewUI(() => expect(dialogButton('查看')).toBeDefined())
+    await act(async () => dialogButton('查看')?.click())
+    expect(document.querySelector('[role=dialog]')?.textContent).toContain('核对依据：已核对飞书，未发出')
+    expect(regulatoryActions.fetchRegulatoryNotificationDispatches).toHaveBeenCalledWith(1, 'reviewed')
+    expect(nextNavigation.refresh).not.toHaveBeenCalled()
   })
 
   it('saves certificate reminder settings with template draft values', async () => {
@@ -184,12 +370,7 @@ describe('RegistrationSettingsPage', () => {
 
   it('sends regulation push test message with saved template', async () => {
     await renderPage()
-    const testButton = findButton('测试发送', 1)
-    expect(testButton).toBeTruthy()
-    await act(async () => {
-      testButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-      await new Promise((resolve) => setTimeout(resolve, 60))
-    })
+    await confirmRegulatoryTestSend()
     expect(
       regulatoryActions.testRegulatoryTrackerNotificationSettings,
     ).toHaveBeenCalledWith({
@@ -208,7 +389,7 @@ describe('RegistrationSettingsPage', () => {
       await new Promise((resolve) => setTimeout(resolve, 60))
     })
     expect(
-      regulatoryClient.updateRegulatoryTrackerNotificationSettingsClient,
+      regulatoryActions.saveRegulatoryTrackerNotificationSettings,
     ).toHaveBeenCalledWith(
       expect.objectContaining({
         is_enabled: true,
@@ -222,18 +403,13 @@ describe('RegistrationSettingsPage', () => {
 
   it('surfaces test-send failure detail as warning', async () => {
     regulatoryActions.testRegulatoryTrackerNotificationSettings.mockResolvedValue(
-      {
-        sent: false,
-        recipient_name: '张起智',
+      { ok: true, data: {
+        sent: false, recipient_name: '张起智',
         detail: '质量模块飞书应用未配置或已停用，无法发送测试消息',
-      },
+      } },
     )
     await renderPage()
-    const testButton = findButton('测试发送', 1)
-    await act(async () => {
-      testButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-      await new Promise((resolve) => setTimeout(resolve, 60))
-    })
+    await confirmRegulatoryTestSend()
     expect(document.body.textContent).toContain(
       '质量模块飞书应用未配置或已停用，无法发送测试消息',
     )
@@ -264,8 +440,8 @@ describe('RegistrationSettingsPage', () => {
 
   it('shows regulation save failure', async () => {
     await renderPage()
-    regulatoryClient.updateRegulatoryTrackerNotificationSettingsClient.mockRejectedValue(
-      new Error('法规服务超时'),
+    regulatoryActions.saveRegulatoryTrackerNotificationSettings.mockResolvedValue(
+      { ok: false, message: '法规服务超时' },
     )
     const saveButton = findButton('保存设置', 1)
     await act(async () => {
@@ -273,5 +449,19 @@ describe('RegistrationSettingsPage', () => {
       await new Promise((resolve) => setTimeout(resolve, 60))
     })
     expect(document.body.textContent).toContain('法规服务超时')
+  })
+
+  it('keeps the regulatory configuration closed until a failed initial read is retried', async () => {
+    await renderPage('light', null)
+    expect(container.textContent).toContain('法规通知配置暂不可用')
+    expect(findButton('保存设置', 1)).toBeUndefined()
+    expect(findButton('法规发送核对')).toBeDefined()
+    const retry = Array.from(container.querySelectorAll('button'))
+      .find((button) => button.textContent?.replace(/\s/g, '') === '重试')
+    expect(retry).toBeDefined()
+    await act(async () => retry?.click())
+    await waitForReviewUI(() => expect(findButton('保存设置', 1)).toBeDefined())
+    expect(regulatoryClient.fetchRegulatoryTrackerNotificationSettingsClient).toHaveBeenCalledOnce()
+    expect(container.textContent).toContain('命中 2 条待推送更新')
   })
 })

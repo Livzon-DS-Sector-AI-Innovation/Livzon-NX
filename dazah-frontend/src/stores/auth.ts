@@ -6,6 +6,7 @@ import type { User } from '@/types/user'
 export interface AuthUser {
   id: string
   name: string
+  department?: User['department']
   role?: string
   roles?: string[]
   permissions?: string[]

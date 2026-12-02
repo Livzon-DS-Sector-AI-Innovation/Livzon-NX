@@ -2,8 +2,8 @@
 
 import { useState } from 'react'
 import { App } from 'antd'
-import { FeishuAttachmentPreviewModal } from './FeishuAttachmentPreviewModal'
-import { renderFeishuValue } from './inspection/renderFeishuValue'
+import { FeishuAttachmentPreviewModal } from '@/components/shared/FeishuAttachmentPreviewModal'
+import { renderQualityFeishuValue } from './renderQualityFeishuValue'
 
 export function QualityRecordAttachments({
   recordId, attachments, basePath,
@@ -18,7 +18,7 @@ export function QualityRecordAttachments({
     `${basePath}/${encodeURIComponent(id)}/attachments/${encodeURIComponent(token)}/content`
 
   return <>
-    {renderFeishuValue(attachments, { record_id: recordId }, 'oos_oot_report_record', message, {
+    {renderQualityFeishuValue(attachments, { record_id: recordId }, 'oos_oot_report_record', message, {
       uiType: 'Attachment',
       attachmentUrlBuilder: attachmentUrl,
       onAttachmentPreview: ({ attachment }) => {

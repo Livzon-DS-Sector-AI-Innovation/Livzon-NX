@@ -123,6 +123,8 @@ async def test_capa_owner_is_written_as_member_not_name(monkeypatch):
         progress="未开始",
         reminder_status="pending",
         feishu_base_record_id="rec",
+        feishu_base_table_id="table",
+        feishu_create_request=None,
     )
     monkeypatch.setattr(
         sync.repository, "get_capa_plan_track_by_id", AsyncMock(return_value=track)
@@ -134,8 +136,8 @@ async def test_capa_owner_is_written_as_member_not_name(monkeypatch):
     )
     resolve = AsyncMock(return_value=[{"id": "on_owner"}])
     monkeypatch.setattr(sync, "_resolve_contact_bitable_user_value", resolve)
-    write = AsyncMock(return_value=("rec", "table"))
-    monkeypatch.setattr(sync.feishu_sync, "_upsert_record", write)
+    write = AsyncMock(return_value=sync.FeishuRecordWriteReceipt("rec", "table", {}))
+    monkeypatch.setattr(sync.feishu_sync, "_upsert_record_with_receipt", write)
     monkeypatch.setattr(sync, "_mark_sync_success", AsyncMock())
     monkeypatch.setattr(sync, "_refresh_capa_plan_derived_fields", AsyncMock())
     await sync.sync_capa_plan_track_to_feishu(SimpleNamespace(), "track")

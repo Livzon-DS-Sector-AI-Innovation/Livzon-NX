@@ -7,13 +7,18 @@ open_id 是应用维度标识、跨应用不可关联；邮箱在全租户稳定
 from __future__ import annotations
 
 import uuid
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.hr.models import HrFeishuMember
-from app.modules.hr.public_api import get_avatar_urls_by_emails
+from app.modules.hr.public_api import (
+    get_avatar_urls_by_emails,
+    get_cached_feishu_avatars_by_name,
+)
 
 
 def _member(
@@ -72,3 +77,23 @@ async def test_active_avatar_map_groups_by_name(db_session: AsyncSession) -> Non
     result = await get_active_avatar_map_by_name(db_session)
     assert result == {"张三": "https://avatar/z1"}
     assert "李四" not in result
+
+
+@pytest.mark.asyncio
+async def test_saved_record_avatar_lookup_limits_fields_and_names() -> None:
+    rows = [
+        SimpleNamespace(name="张三", avatar_url="  "),
+        SimpleNamespace(name=" 张三 ", avatar_url=" https://avatar/first "),
+        SimpleNamespace(name="张三", avatar_url="https://avatar/duplicate"),
+        SimpleNamespace(name="李四", avatar_url="https://avatar/other"),
+    ]
+    session = AsyncMock(spec=AsyncSession)
+    session.execute.return_value = SimpleNamespace(all=lambda: rows)
+
+    assert await get_cached_feishu_avatars_by_name(session, set()) == {}
+    session.execute.assert_not_called()
+    assert await get_cached_feishu_avatars_by_name(session, {"张三"}) == {
+        "张三": "https://avatar/first"
+    }
+    query = session.execute.await_args.args[0]
+    assert list(query.selected_columns.keys()) == ["name", "avatar_url"]

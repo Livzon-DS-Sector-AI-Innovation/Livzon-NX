@@ -37,6 +37,13 @@ async def test_logout_revokes_existing_jwt(db_session: AsyncSession) -> None:
             transport=ASGITransport(app=app), base_url="http://test"
         ) as client:
             headers = {"Authorization": f"Bearer {token}"}
+            legacy = await client.get("/api/v1/identity/auth/logout", headers=headers)
+            assert legacy.status_code == 302
+            assert legacy.headers["location"].endswith("/auth/logout")
+            assert "set-cookie" not in legacy.headers
+            await db_session.refresh(user)
+            assert user.session_version == 0
+
             first = await client.post(
                 "/api/v1/identity/auth/session/logout", headers=headers
             )

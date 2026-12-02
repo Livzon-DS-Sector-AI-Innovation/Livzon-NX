@@ -1,7 +1,6 @@
-import logging
 import uuid
 from datetime import date, datetime
-from pathlib import Path, PureWindowsPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 from uuid import UUID
 
@@ -18,12 +17,14 @@ from app.modules.production.label_verification_schemas import (
     LabelVerificationUpdate,
 )
 from app.modules.production.label_verification_service import LabelVerificationService
+from app.modules.production.label_verification_video_service import (
+    LabelVerificationVideoService,
+)
 from app.shared.module_api import create_module_router
 from app.shared.module_registry import MODULES_BY_CODE
 from app.shared.schemas import PageParams
 
-logger = logging.getLogger(__name__)
-
+LABEL_VIDEO_DIRECTORY = "label-verification"
 LABEL_VIDEO_EXTENSIONS = {".mp4", ".mov", ".avi", ".mkv", ".webm"}
 
 
@@ -145,14 +146,25 @@ async def delete_label_verification(
 
 
 def resolve_upload_path(upload_dir: str, file_key: str) -> Path:
-    """Resolve a client-provided file key strictly inside ``upload_dir``."""
-    # Windows drive/UNC/rooted keys must be rejected on Linux hosts as well.
-    if PureWindowsPath(file_key).anchor:
+    """Resolve a label video key returned by upload or its legacy basename."""
+    key = PurePosixPath(file_key.replace("\\", "/"))
+    if (
+        PureWindowsPath(file_key).anchor
+        or key.parts not in ((key.name,), (LABEL_VIDEO_DIRECTORY, key.name))
+        or ":" in key.name
+        or key.suffix.lower() not in LABEL_VIDEO_EXTENSIONS
+    ):
         raise HTTPException(status_code=400, detail="文件路径非法")
     root = Path(upload_dir).resolve()
-    candidate = (root / file_key).resolve()
-    if not candidate.is_relative_to(root):
+    directory = root / LABEL_VIDEO_DIRECTORY
+    try:
+        candidate = (directory / key.name).resolve()
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="文件路径非法") from exc
+    if candidate != directory / key.name:
         raise HTTPException(status_code=400, detail="文件路径非法")
+    if not candidate.is_file():
+        raise HTTPException(status_code=404, detail="视频文件不存在")
     return candidate
 
 
@@ -166,14 +178,10 @@ async def upload_label_verification_video(
 ) -> Any:
     """上传视频文件，返回文件 key 和文件名"""
     settings = get_settings()
-    filename = validate_upload_metadata(
-        file, allowed_extensions=LABEL_VIDEO_EXTENSIONS
-    )
+    filename = validate_upload_metadata(file, allowed_extensions=LABEL_VIDEO_EXTENSIONS)
     suffix = Path(filename).suffix.lower()
-    stored_name = (
-        f"video_{int(datetime.now().timestamp())}_{uuid.uuid4().hex}{suffix}"
-    )
-    destination = Path(settings.UPLOAD_DIR) / "label-verification" / stored_name
+    stored_name = f"video_{int(datetime.now().timestamp())}_{uuid.uuid4().hex}{suffix}"
+    destination = Path(settings.UPLOAD_DIR) / LABEL_VIDEO_DIRECTORY / stored_name
     _, file_size = await stream_upload_to_path(
         file,
         destination,
@@ -182,7 +190,7 @@ async def upload_label_verification_video(
         what="视频文件",
     )
 
-    file_key = f"label-verification/{stored_name}"
+    file_key = f"{LABEL_VIDEO_DIRECTORY}/{stored_name}"
     return success_response(
         data={
             "file_key": file_key,
@@ -203,81 +211,9 @@ async def analyze_label_verification_video(
     service: LabelVerificationService = Depends(get_label_verification_service),
 ) -> Any:
     """分析视频中的标签信息，返回 AI 识别结果"""
-    from app.core.llm import llm_client
-    from app.modules.production.label_verification_video_service import (
-        LabelVerificationVideoService,
-    )
-
-    settings = get_settings()
-    video_path = resolve_upload_path(settings.UPLOAD_DIR, file_key)
-
-    if not video_path.is_file():
-        raise HTTPException(status_code=404, detail="视频文件不存在")
-
-    # 提取视频帧
-    video_service = LabelVerificationVideoService(settings.UPLOAD_DIR)
-    frames = video_service.extract_frames(str(video_path), fps=fps, max_frames=20)
-
-    if not frames:
-        raise HTTPException(status_code=400, detail="无法从视频中提取帧")
-
-    # 使用统一的 LLM 客户端（视觉模型）
-
-    # 构建提示词
-    prompt = """请仔细分析这张图片中的标签信息，提取以下内容并以 JSON 格式返回：
-{
-  "batch_number": "批号",
-  "product_name": "产品名称",
-  "production_date": "生产日期 (YYYY-MM-DD)",
-  "expiry_date": "有效期至 (YYYY-MM-DD)",
-  "total_barrels": 总桶数 (数字),
-  "standard_barrels": 整桶数 (数字),
-  "remainder_barrel": 零头桶数 (0或1),
-  "standard_weight": 整桶重量 (数字，单位kg),
-  "remainder_weight": 零头重量 (数字，单位kg),
-  "total_weight": 总重量 (数字，单位kg),
-  "confidence": 识别置信度 (0-100),
-  "notes": "备注说明"
-}
-
-如果某些信息无法识别，请将其设为 null。请确保返回有效的 JSON。"""
-
-    # 使用第一帧和最后一帧进行分析
-    images_to_analyze = [frames[0]]
-    if len(frames) > 1:
-        images_to_analyze.append(frames[-1])
-
-    result = await llm_client.chat_vision(prompt, images_to_analyze)
-
-    # 解析 JSON 结果
-    import json
-
-    try:
-        # 清理可能的 markdown 格式
-        cleaned = result.strip()
-        if cleaned.startswith("```"):
-            cleaned = cleaned.split("\n", 1)[1] if "\n" in cleaned else cleaned[3:]
-        if cleaned.endswith("```"):
-            cleaned = cleaned[:-3]
-        cleaned = cleaned.strip()
-
-        ai_result = json.loads(cleaned)
-    except json.JSONDecodeError:
-        ai_result = {"raw_response": result, "error": "JSON 解析失败"}
-
-        return {
-            "code": 200,
-            "message": "视频分析完成",
-            "data": {
-                "frames_extracted": len(frames),
-                "fps_used": fps,
-                "ai_result": ai_result,
-            },
-        }
-
-    except Exception as e:
-        logger.error(f"视频分析失败: {e}")
-        raise HTTPException(status_code=500, detail=f"视频分析失败: {str(e)}")
+    video_path = resolve_upload_path(get_settings().UPLOAD_DIR, file_key)
+    result = await LabelVerificationVideoService().analyze_video(str(video_path), fps)
+    return success_response(data=result, message="视频分析完成")
 
 
 # ─── 自动对比接口 ───
@@ -311,63 +247,8 @@ async def auto_compare_video(
     自动分析视频中的标签信息，与表单数据逐项对比，返回 8 项核对结论。
     如果识别不全，会自动降低帧率重新分析。
     """
-    import os
-
-    from app.core.config import get_settings
-    from app.core.llm import llm_client
-    from app.modules.production.label_verification_video_service import (
-        LabelVerificationVideoService,
+    video_path = resolve_upload_path(get_settings().UPLOAD_DIR, payload.video_file_key)
+    result = await LabelVerificationVideoService().analyze_and_compare(
+        str(video_path), payload.model_dump(exclude={"video_file_key"})
     )
-
-    settings = get_settings()
-
-    # 拼接视频路径
-    video_path = os.path.join(settings.UPLOAD_DIR, payload.video_file_key)
-    if not os.path.exists(video_path):
-        # 尝试 label-verification 子目录
-        video_path = os.path.join(
-            settings.UPLOAD_DIR,
-            "label-verification",
-            os.path.basename(payload.video_file_key),
-        )
-        if not os.path.exists(video_path):
-            raise HTTPException(status_code=404, detail="视频文件不存在")
-
-    # 构建表单数据
-    form_data = {
-        "batch_number": payload.batch_number,
-        "product_name": payload.product_name,
-        "production_date": payload.production_date,
-        "expiry_date": payload.expiry_date,
-        "total_barrels": payload.total_barrels,
-        "standard_barrels": payload.standard_barrels,
-        "remainder_barrel": payload.remainder_barrel,
-        "standard_weight": payload.standard_weight,
-        "remainder_weight": payload.remainder_weight,
-        "total_weight": payload.total_weight,
-    }
-
-    # 初始化 AI 服务（使用视觉模型）
-    os.getenv("AI_API_KEY", "")
-    os.getenv("AI_BASE_URL", "https://api.openai.com/v1")
-    os.getenv("AI_VISION_MODEL", "gpt-4o")
-
-    # 使用统一的 LLM 客户端（视觉模型）
-
-    # 执行自动对比
-    video_service = LabelVerificationVideoService(settings.UPLOAD_DIR)
-
-    try:
-        result = await video_service.analyze_and_compare(
-            video_path=video_path,
-            form_data=form_data,
-            ai_service=llm_client,
-        )
-    except Exception as e:
-        logger.error(f"自动对比失败: {e}")
-        raise HTTPException(status_code=500, detail=f"视频分析失败: {str(e)}")
-
-    return success_response(
-        data=result,
-        message="自动对比完成",
-    )
+    return success_response(data=result, message="自动对比完成")

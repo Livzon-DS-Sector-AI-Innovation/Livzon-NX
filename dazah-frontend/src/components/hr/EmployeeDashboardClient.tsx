@@ -4,15 +4,12 @@ import { useState } from 'react'
 import { Button, Card, Space, Spin } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
 import { QrcodeOutlined, ReloadOutlined } from '@ant-design/icons'
-import {
-  QueryClient,
-  QueryClientProvider,
-  useQuery,
-} from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { fetchEmployeeStats } from '@/lib/api/client/hr'
 import type { EmployeeStats } from '@/types/hr'
 import EmployeeDashboardView from './EmployeeDashboardView'
 import EmployeeQrCode from './EmployeeQrCode'
+import { HrQueryProvider } from './HrQueryProvider'
 
 function EmployeeDashboardInner() {
   const [qrOpen, setQrOpen] = useState(false)
@@ -58,22 +55,9 @@ function EmployeeDashboardInner() {
 }
 
 export default function EmployeeDashboardClient() {
-  // 看板数据分钟级变化，自建 QueryClient 隔离缓存并支持轮询刷新
-  const [queryClient] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            staleTime: 30 * 1000,
-            retry: 1,
-            refetchOnWindowFocus: false,
-          },
-        },
-      }),
-  )
   return (
-    <QueryClientProvider client={queryClient}>
+    <HrQueryProvider>
       <EmployeeDashboardInner />
-    </QueryClientProvider>
+    </HrQueryProvider>
   )
 }

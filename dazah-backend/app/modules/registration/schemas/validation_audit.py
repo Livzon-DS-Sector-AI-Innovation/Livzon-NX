@@ -2,10 +2,10 @@
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 # ── 枚举 ──────────────────────────────────────────────────
 
@@ -55,6 +55,7 @@ class ValidationAuditErrorCode(StrEnum):
     NO_FILES = "VALIDATION_AUDIT_NO_FILES"
     FILE_UNREADABLE = "VALIDATION_AUDIT_FILE_UNREADABLE"
     NO_PARSED_FILES = "VALIDATION_AUDIT_NO_PARSED_FILES"
+    REQUIRED_FILES = "VALIDATION_AUDIT_REQUIRED_FILES"
     CROSS_FILES_REQUIRED = "VALIDATION_AUDIT_CROSS_FILES_REQUIRED"
 
 
@@ -174,6 +175,7 @@ class ValidationAuditFileListItem(BaseModel):
     file_size: int
     parse_status: str
     created_at: datetime
+    selected_for_audit: bool
 
 
 # ── Issue ─────────────────────────────────────────────────
@@ -186,6 +188,7 @@ class ValidationAuditIssueResponse(BaseModel):
 
     id: UUID
     task_id: UUID
+    report_id: UUID | None = None
     file_id: UUID | None = None
     issue_no: str
     dimension: str
@@ -201,6 +204,13 @@ class ValidationAuditIssueResponse(BaseModel):
 # ── Report ────────────────────────────────────────────────
 
 
+class ValidationAuditReportSourceFile(BaseModel):
+    file_id: UUID
+    file_type: FileType
+    original_filename: str = Field(min_length=1, max_length=500)
+    parsed_text_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class ValidationAuditReportResponse(BaseModel):
     """审核报告详情"""
 
@@ -210,8 +220,17 @@ class ValidationAuditReportResponse(BaseModel):
     task_id: UUID
     report_title: str
     report_markdown: str | None = None
+    source_files: list[ValidationAuditReportSourceFile] | None
     version: int
+    issues_recorded: bool
     created_at: datetime
+
+
+class ValidationAuditDetailResponse(BaseModel):
+    task: ValidationAuditTaskResponse
+    files: list[ValidationAuditFileListItem]
+    issues: list[ValidationAuditIssueResponse]
+    report: ValidationAuditReportResponse | None
 
 
 # ── Knowledge Base ────────────────────────────────────────
@@ -237,25 +256,58 @@ class ValidationAuditKnowledgeBaseResponse(BaseModel):
 # ── Audit Result (AI 返回结构) ────────────────────────────
 
 
+class AuditStandardItem(BaseModel):
+    dimension: str = Field(min_length=1, max_length=100)
+    check_item: str = Field(min_length=1, max_length=200)
+    standard: str = Field(min_length=1, max_length=8000)
+    conditions: str | None = Field(default=None, max_length=8000)
+
+
+class AuditGoldenStandard(BaseModel):
+    summary: str = Field(max_length=16000)
+    method_name: str | None = Field(default=None, max_length=300)
+    product_name: str | None = Field(default=None, max_length=200)
+    items: list[AuditStandardItem] = Field(max_length=1000)
+
+
+class AuditGoldenStandardResult(BaseModel):
+    golden_standard: AuditGoldenStandard
+
+
+AuditIssueText = Annotated[str, StringConstraints(pattern=r"^[^\x00]*$")]
+
+
 class AuditIssueItem(BaseModel):
     """AI 审核返回的单个问题"""
 
-    issue_no: str = Field(..., description="问题编号")
-    dimension: str = Field(..., description="所属维度")
-    check_item: str = Field(..., description="检查项")
-    description: str = Field(..., description="问题描述")
-    suggestion: str | None = Field(None, description="修改建议")
+    issue_no: AuditIssueText = Field(
+        min_length=1, max_length=20, description="问题编号"
+    )
+    dimension: AuditIssueText = Field(
+        min_length=1, max_length=100, description="所属维度"
+    )
+    check_item: AuditIssueText = Field(
+        min_length=1, max_length=200, description="检查项"
+    )
+    description: AuditIssueText = Field(
+        min_length=1, max_length=16000, description="问题描述"
+    )
+    suggestion: AuditIssueText | None = Field(
+        None, max_length=16000, description="修改建议"
+    )
     issue_type: IssueType = Field(..., description="问题类型")
-    page_no: int | None = Field(None, description="所在页码")
-    evidence_text: str | None = Field(None, description="证据原文")
+    page_no: int | None = Field(None, ge=1, le=2_147_483_647, description="所在页码")
+    evidence_text: AuditIssueText | None = Field(
+        None, max_length=16000, description="证据原文"
+    )
 
 
 class AuditResult(BaseModel):
     """AI 审核返回的完整结果"""
 
     conclusion: TaskConclusion = Field(..., description="审核结论")
-    risk_level: str = Field(..., description="风险等级: high/medium/low")
-    compliant_count: int = Field(0, description="合规项数")
-    non_compliant_count: int = Field(0, description="不合规项数")
-    issues: list[AuditIssueItem] = Field(default_factory=list, description="问题列表")
-    summary: str = Field("", description="审核总结")
+    risk_level: Literal["high", "medium", "low"] = Field(description="风险等级")
+    compliant_count: int = Field(ge=0, le=2_147_483_647, description="合规项数")
+    non_compliant_count: int = Field(ge=0, le=2_147_483_647, description="不合规项数")
+    issues: list[AuditIssueItem] = Field(max_length=1000, description="问题列表")
+    summary: str = Field(max_length=16000, description="审核总结")

@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import asyncio
 from copy import copy
+from io import BytesIO
 from pathlib import Path
 
 import pytest
+from fastapi import UploadFile
 from httpx import AsyncClient
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Alignment, Border, Font, Side
+from sqlalchemy import func, select
 
 from app.modules.registration.service import certificate as certificate_service
 
@@ -166,22 +170,12 @@ def patch_certificate_workbook_path(
     )
 
 
-async def reset_certificate_entries(client: AsyncClient) -> None:
-    """通过 API 软删除现有证书记录。
-
-    必须使用与后续写操作相同的 client 会话：client 与 db_session fixture 是两个
-    独立连接，跨连接批量 UPDATE 会持有行锁导致服务端写入阻塞（死锁）。
-    """
-    response = await client.get("/api/v1/registration/certificate-management/workbook")
-    if response.status_code == 404:
-        return
-    assert response.status_code == 200
-    for sheet in response.json()["data"]["sheets"]:
-        for row in sheet["rows"]:
-            delete_response = await client.delete(
-                f"/api/v1/registration/certificate-management/entries/{row['id']}"
-            )
-            assert delete_response.status_code == 200
+async def import_certificate_fixture(client: AsyncClient, workbook_path: Path) -> None:
+    response = await client.post(
+        "/api/v1/registration/certificate-management/workbook/import",
+        files={"file": (workbook_path.name, workbook_path.read_bytes())},
+    )
+    assert response.status_code == 200, response.text
 
 
 @pytest.mark.asyncio
@@ -190,7 +184,6 @@ async def test_get_certificate_workbook_detail_returns_all_named_sheets(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    await reset_certificate_entries(client)
     workbook_path = tmp_path / "certificate-seed.xlsx"
     build_certificate_workbook_fixture(
         workbook_path,
@@ -228,6 +221,7 @@ async def test_get_certificate_workbook_detail_returns_all_named_sheets(
         },
     )
     patch_certificate_workbook_path(monkeypatch, workbook_path)
+    await import_certificate_fixture(client, workbook_path)
 
     response = await client.get("/api/v1/registration/certificate-management/workbook")
 
@@ -245,12 +239,146 @@ async def test_get_certificate_workbook_detail_returns_all_named_sheets(
 
 
 @pytest.mark.asyncio
+async def test_certificate_import_rejects_unknown_sheet_and_export_omits_legacy_tab(
+    client: AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    template = tmp_path / "configured.xlsx"
+    patch_certificate_workbook_path(monkeypatch, template)
+    original = tmp_path / "original.xlsx"
+    build_certificate_workbook_fixture(original, {})
+    invalid = tmp_path / "invalid.xlsx"
+    workbook = load_workbook(original)
+    extra = workbook.create_sheet("未登记的子表")
+    extra["A1"] = "=1+1"
+    workbook.save(invalid)
+    workbook.close()
+
+    base = "/api/v1/registration/certificate-management/workbook"
+    response = await client.post(
+        f"{base}/import", files={"file": (invalid.name, invalid.read_bytes())}
+    )
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == {
+        "error_code": "REGISTRATION_WORKBOOK_TEMPLATE_MISMATCH"
+    }
+    assert not template.exists()
+
+    accepted = await client.post(
+        f"{base}/import", files={"file": (original.name, original.read_bytes())}
+    )
+    assert accepted.status_code == 200, accepted.text
+    template.write_bytes(invalid.read_bytes())
+    response = await client.get(f"{base}/export")
+    assert response.status_code == 200, response.text
+    exported = load_workbook(BytesIO(response.content))
+    try:
+        assert exported.sheetnames == list(SHEET_HEADERS)
+    finally:
+        exported.close()
+
+
+@pytest.mark.asyncio
+async def test_archived_certificate_workbook_stays_empty(
+    client: AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "certificates.xlsx"
+    build_certificate_workbook_fixture(path, {"国外注册": [[1, "待归档证书", "C-1"]]})
+    patch_certificate_workbook_path(monkeypatch, path)
+    base = "/api/v1/registration/certificate-management"
+    response = await client.post(
+        f"{base}/workbook/import", files={"file": (path.name, path.read_bytes())}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["data"]["imported_record_count"] == 1
+    before = await client.get(f"{base}/sheets/international-registration")
+    assert before.status_code == 200
+    row = before.json()["data"]["rows"][0]
+    assert (await client.delete(f"{base}/entries/{row['id']}")).status_code == 200
+
+    after = await client.get(f"{base}/workbook")
+    assert after.status_code == 200
+    assert all(not sheet["rows"] for sheet in after.json()["data"]["sheets"])
+
+
+@pytest.mark.asyncio
+async def test_certificate_create_allocates_sequence_after_pending_import(
+    mirror_session_factory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    template = tmp_path / "certificates.xlsx"
+    upload = tmp_path / "replacement.xlsx"
+    build_certificate_workbook_fixture(template, {"国外注册": [[1, "原证书", "C-1"]]})
+    build_certificate_workbook_fixture(upload, {"国外注册": [[8, "导入证书", "C-8"]]})
+    patch_certificate_workbook_path(monkeypatch, template)
+    async with mirror_session_factory() as session:
+        service = certificate_service.CertificateWorkbookService(session)
+        with template.open("rb") as workbook:
+            await service.import_workbook(UploadFile(workbook, filename=template.name))
+
+    replacing = asyncio.Event()
+    allocating = asyncio.Event()
+    resume_import = asyncio.Event()
+    async with (
+        mirror_session_factory() as import_session,
+        mirror_session_factory() as create_session,
+        mirror_session_factory() as observer,
+    ):
+        importer = certificate_service.CertificateWorkbookService(import_session)
+        editor = certificate_service.CertificateWorkbookService(create_session)
+        importer_pid = await import_session.scalar(select(func.pg_backend_pid()))
+        editor_pid = await create_session.scalar(select(func.pg_backend_pid()))
+        commit = import_session.commit
+        next_sequence = editor.repository.get_next_source_sequence
+
+        async def pause_commit() -> None:
+            replacing.set()
+            await resume_import.wait()
+            await commit()
+
+        async def observe_sequence(sheet_key: str) -> int:
+            sequence = await next_sequence(sheet_key)
+            allocating.set()
+            return sequence
+
+        monkeypatch.setattr(import_session, "commit", pause_commit)
+        monkeypatch.setattr(
+            editor.repository, "get_next_source_sequence", observe_sequence
+        )
+        async with asyncio.timeout(10), asyncio.TaskGroup() as tasks:
+            with upload.open("rb") as workbook:
+                imported = tasks.create_task(
+                    importer.import_workbook(UploadFile(workbook, filename=upload.name))
+                )
+                try:
+                    await replacing.wait()
+                    created = tasks.create_task(
+                        editor.create_entry(
+                            certificate_service.CertificateEntryCreate(
+                                sheet_key="international-registration",
+                                certificate_name="网页新增证书",
+                            )
+                        )
+                    )
+                    while not allocating.is_set() and not created.done():
+                        blockers = await observer.scalar(
+                            select(func.pg_blocking_pids(editor_pid))
+                        )
+                        if importer_pid in blockers:
+                            break
+                        await asyncio.sleep(0.01)
+                finally:
+                    resume_import.set()
+                await imported
+
+        assert imported.result().replaced_record_count == 1
+        assert created.result().source_sequence == 9
+
+
+@pytest.mark.asyncio
 async def test_import_certificate_workbook_overwrites_all_entries(
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    await reset_certificate_entries(client)
     seed_path = tmp_path / "seed.xlsx"
     build_certificate_workbook_fixture(
         seed_path,
@@ -272,6 +400,7 @@ async def test_import_certificate_workbook_overwrites_all_entries(
         },
     )
     patch_certificate_workbook_path(monkeypatch, seed_path)
+    await import_certificate_fixture(client, seed_path)
 
     initial_response = await client.get(
         "/api/v1/registration/certificate-management/workbook"
@@ -319,6 +448,23 @@ async def test_import_certificate_workbook_overwrites_all_entries(
         },
     )
 
+    repository = certificate_service.RegistrationCertificateRepository
+    replace_entries = repository.replace_all_entries
+
+    async def fail_after_replace(repo, entries):
+        await replace_entries(repo, entries)
+        raise RuntimeError("certificate replacement interrupted")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(repository, "replace_all_entries", fail_after_replace)
+        with pytest.raises(RuntimeError, match="certificate replacement interrupted"):
+            await import_certificate_fixture(client, import_path)
+
+    rolled_back = await client.get(
+        "/api/v1/registration/certificate-management/workbook"
+    )
+    assert rolled_back.json()["data"] == initial_response.json()["data"]
+
     with import_path.open("rb") as handle:
         response = await client.post(
             "/api/v1/registration/certificate-management/workbook/import",
@@ -360,7 +506,6 @@ async def test_import_certificate_workbook_rolls_back_on_invalid_header(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    await reset_certificate_entries(client)
     seed_path = tmp_path / "seed.xlsx"
     build_certificate_workbook_fixture(
         seed_path,
@@ -382,6 +527,7 @@ async def test_import_certificate_workbook_rolls_back_on_invalid_header(
         },
     )
     patch_certificate_workbook_path(monkeypatch, seed_path)
+    await import_certificate_fixture(client, seed_path)
 
     initial_response = await client.get(
         "/api/v1/registration/certificate-management/workbook"
@@ -454,7 +600,6 @@ async def test_import_certificate_workbook_ignores_sequence_only_placeholder_row
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    await reset_certificate_entries(client)
     seed_path = tmp_path / "seed.xlsx"
     build_certificate_workbook_fixture(seed_path, {})
     patch_certificate_workbook_path(monkeypatch, seed_path)
@@ -534,7 +679,6 @@ async def test_import_certificate_workbook_preserves_distinct_rows(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    await reset_certificate_entries(client)
     seed_path = tmp_path / "seed.xlsx"
     build_certificate_workbook_fixture(seed_path, {})
     patch_certificate_workbook_path(monkeypatch, seed_path)
@@ -635,7 +779,6 @@ async def test_import_certificate_workbook_preserves_raw_cell_whitespace(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    await reset_certificate_entries(client)
     seed_path = tmp_path / "seed.xlsx"
     build_certificate_workbook_fixture(seed_path, {})
     patch_certificate_workbook_path(monkeypatch, seed_path)
@@ -720,7 +863,6 @@ async def test_export_certificate_workbook_returns_xlsx(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    await reset_certificate_entries(client)
     template_path = tmp_path / "certificate-template.xlsx"
     build_certificate_export_template_fixture(template_path)
     patch_certificate_workbook_path(monkeypatch, template_path)
@@ -742,7 +884,6 @@ async def test_create_certificate_entry_auto_increments_sequence(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    await reset_certificate_entries(client)
     workbook_path = tmp_path / "certificate-seed.xlsx"
     build_certificate_workbook_fixture(
         workbook_path,
@@ -780,6 +921,7 @@ async def test_create_certificate_entry_auto_increments_sequence(
         },
     )
     patch_certificate_workbook_path(monkeypatch, workbook_path)
+    await import_certificate_fixture(client, workbook_path)
 
     response = await client.post(
         "/api/v1/registration/certificate-management/entries",

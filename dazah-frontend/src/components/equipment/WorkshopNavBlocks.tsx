@@ -1,28 +1,10 @@
 'use client'
 
-// 设备工作台顶部的车间切换块（复刻生产模块产线块样式）：
-// 数据以 URL query ?workshop= 为准（服务端取数、可分享），store 跨页记忆
-// 上次选择——无参数进入时自动补上；切换车间保留当前 ?module= 功能模块；
-// 非管理员按当前模块授权的 visible_sections 过滤车间。
-// 功能模块由左侧菜单切换（/equipment?module=），切换时沿用当前车间。
-// 车间清单来自车间注册表接口（车间管理页维护），失败回落内置常量。
-
 import { useEffect } from 'react'
+import Link from 'next/link'
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
-import { Col, Row, Typography } from 'antd'
 import { ApartmentOutlined } from '@ant-design/icons'
-import { useAuthStore } from '@/stores/auth'
-import { useEquipmentWorkshops } from '@/lib/equipment-workshop-registry'
-import {
-  restoreEquipmentWorkshopContext,
-  useEquipmentWorkshopStore,
-} from '@/stores/equipment-workshop'
-import {
-  hasEquipmentWorkshopAccess,
-  type EquipmentPageKey,
-} from '@/lib/equipment-page-permissions'
-
-const { Text } = Typography
+import type { WorkshopSummary } from '@/types/equipment-workshops'
 
 // 车间专属色（与生产产线块同一套调色板；未列出的新车间用默认色）
 const WORKSHOP_COLORS: Record<string, string> = {
@@ -37,8 +19,7 @@ const WORKSHOP_COLORS: Record<string, string> = {
   '203': '#d4b106',
 }
 const DEFAULT_WORKSHOP_COLOR = '#5667a3'
-// 默认车间（与设备工作台页面的服务端兜底一致）
-const DEFAULT_WORKSHOP_CODE = '201-1'
+const WORKSHOP_STORAGE_KEY = 'dazah.equipment.workshop-context'
 
 /** 车间名含括号后缀时拆成两行：201二车间（MC） → 201二车间 / （MC） */
 function splitWorkshopName(name: string): [string, string | null] {
@@ -48,68 +29,58 @@ function splitWorkshopName(name: string): [string, string | null] {
 }
 
 interface WorkshopNavBlocksProps {
-  /** 当前功能页 key，用于按授权过滤不可见车间 */
-  pageKey: EquipmentPageKey
+  workshops: readonly WorkshopSummary[]
+  selectedCode?: string
+  restoreSelection?: boolean
 }
 
-export function WorkshopNavBlocks({ pageKey }: WorkshopNavBlocksProps) {
+function workshopHref(pathname: string, query: string, code: string): string {
+  const params = new URLSearchParams(query)
+  params.set('workshop', code)
+  return `${pathname}?${params}`
+}
+
+export function WorkshopNavBlocks({ workshops, selectedCode, restoreSelection }: WorkshopNavBlocksProps) {
   const router = useRouter()
   const pathname = usePathname()
-  const searchParams = useSearchParams()
-  const workshopCode = useEquipmentWorkshopStore((s) => s.workshopCode)
-  const setWorkshopCode = useEquipmentWorkshopStore((s) => s.setWorkshopCode)
-  const user = useAuthStore((s) => s.user)
-  const workshops = useEquipmentWorkshops()
+  const query = useSearchParams().toString()
 
+  // A saved choice is only applied when it is present in the authorized snapshot.
   useEffect(() => {
-    restoreEquipmentWorkshopContext()
-  }, [])
-
-  const urlWorkshop = searchParams.get('workshop')
-  // 切换车间时保留当前功能模块（统一工作台 ?module= 参数）
-  const moduleQuery = searchParams.get('module')
-  const moduleSuffix = moduleQuery ? `&module=${encodeURIComponent(moduleQuery)}` : ''
-
-  // 无参数进入：沿用上次选择的车间；记忆车间在当前模块不可见时退到默认车间
-  // （默认也不可见则取首个可见车间），保证页面内容与高亮的车间块一致
-  useEffect(() => {
-    if (urlWorkshop) return
-    const codes = workshops
-      .filter((ws) => hasEquipmentWorkshopAccess(user, pageKey, ws.code))
-      .map((ws) => ws.code)
-    if (codes.length === 0) return
-    const saved = useEquipmentWorkshopStore.getState().workshopCode
-    const target = codes.includes(saved)
-      ? saved
-      : codes.includes(DEFAULT_WORKSHOP_CODE)
-        ? DEFAULT_WORKSHOP_CODE
-        : codes[0]
-    if (target !== DEFAULT_WORKSHOP_CODE) {
-      router.replace(`${pathname}?workshop=${encodeURIComponent(target)}${moduleSuffix}`, { scroll: false })
+    if (!restoreSelection) return
+    try {
+      const saved = window.localStorage.getItem(WORKSHOP_STORAGE_KEY)
+      if (saved && saved !== selectedCode && workshops.some(({ code }) => code === saved)) {
+        router.replace(workshopHref(pathname, query, saved), { scroll: false })
+      }
+    } catch {
+      // Use the server selection when browser storage is unavailable.
     }
-  }, [urlWorkshop, pathname, router, moduleSuffix, workshops, user, pageKey])
-
-  const visible = workshops.filter((ws) =>
-    hasEquipmentWorkshopAccess(user, pageKey, ws.code),
-  )
-  const active = urlWorkshop ?? workshopCode
+  }, [pathname, query, restoreSelection, router, selectedCode, workshops])
 
   return (
-    <Row gutter={[8, 8]} style={{ marginBottom: 6 }}>
-      {visible.map((ws) => {
-        const isActive = active === ws.code
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
+      {workshops.map((ws) => {
+        const isActive = selectedCode === ws.code
         const [primaryName, suffixName] = splitWorkshopName(ws.name)
         return (
           // 弹性等宽：宽屏一行铺满，窄屏按 112px 基准自然换行
-          <Col key={ws.code} flex="1 1 112px">
-            <div
+          <div key={ws.code} style={{ flex: '1 1 112px', minWidth: 0 }}>
+            <Link
+              href={workshopHref(pathname, query, ws.code)}
+              prefetch={false}
+              scroll={false}
               title={`切换到 ${ws.name}`}
-              onClick={() => {
-                setWorkshopCode(ws.code)
-                router.push(`${pathname}?workshop=${encodeURIComponent(ws.code)}${moduleSuffix}`, { scroll: false })
+              aria-current={isActive ? 'location' : undefined}
+              onNavigate={() => {
+                try {
+                  window.localStorage.setItem(WORKSHOP_STORAGE_KEY, ws.code)
+                } catch {
+                  // The URL still carries the current choice.
+                }
               }}
               data-testid={`workshop-block:${ws.code}`}
-              className="flex items-center justify-center gap-1.5 rounded-lg border bg-white cursor-pointer transition-colors"
+              className="flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border text-[var(--color-charcoal)] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-primary)]"
               style={{
                 height: 44,
                 padding: '0 4px',
@@ -118,15 +89,14 @@ export function WorkshopNavBlocks({ pageKey }: WorkshopNavBlocksProps) {
                   ? 'var(--color-primary)'
                   : 'var(--color-hairline)',
                 backgroundColor: isActive
-                  ? 'var(--color-primary-soft, #f0f7ff)'
-                  : undefined,
+                  ? 'var(--color-primary-soft)'
+                  : 'var(--color-canvas)',
               }}
             >
               <ApartmentOutlined
                 style={{ color: WORKSHOP_COLORS[ws.code] ?? DEFAULT_WORKSHOP_COLOR, fontSize: 15, flexShrink: 0 }}
               />
-              <Text
-                strong
+              <strong
                 style={{
                   fontSize: 12,
                   lineHeight: '15px',
@@ -153,11 +123,11 @@ export function WorkshopNavBlocks({ pageKey }: WorkshopNavBlocksProps) {
                     {suffixName}
                   </span>
                 )}
-              </Text>
-            </div>
-          </Col>
+              </strong>
+            </Link>
+          </div>
         )
       })}
-    </Row>
+    </div>
   )
 }

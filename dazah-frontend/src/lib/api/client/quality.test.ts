@@ -7,6 +7,7 @@ import {
   searchQualityPersonOptions,
   fetchValidationFormLinks,
   fetchValidationPersonOptions,
+  fetchFeishuValidations,
   fetchAnomalyDashboard,
   fetchAnomalyReportFields,
   fetchAnomalyReportRecords,
@@ -27,6 +28,28 @@ function jsonResponse(body: unknown, status = 200) {
     headers: { 'content-type': 'application/json' },
   })
 }
+
+describe('annual validation ledger', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('reads the selected annual snapshot through the list endpoint', async () => {
+    const rows = [{ record_id: 'val-2026', title: '年度设备确认' }]
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ data: rows, meta: { total: 1 } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(fetchFeishuValidations({ year: 2026, keyword: '', status: null })).resolves.toEqual({ items: rows, total: 1 })
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/v1/quality/feishu/validations?year=2026')
+  })
+
+  it('reports invalid date ranges from the ledger endpoint', async () => {
+    const message = '起草时间的开始日期不能晚于结束日期'
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ message }, 422)))
+    await expect(fetchFeishuValidations({
+      drafted_at_from: '2026-03-01',
+      drafted_at_to: '2026-02-01',
+    })).rejects.toThrow(message)
+  })
+})
 
 describe('quality settings recipient search', () => {
   afterEach(() => vi.unstubAllGlobals())

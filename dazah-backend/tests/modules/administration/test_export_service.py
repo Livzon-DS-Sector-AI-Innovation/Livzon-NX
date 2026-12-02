@@ -1,14 +1,22 @@
 """镜像台账导出服务测试（工作簿构建与文本格式化，不依赖数据库）。"""
 
 import io
+import threading
+import uuid
 import zipfile
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
+import pytest
 from openpyxl import load_workbook
 
+from app.core.exceptions import AppException
+from app.modules.administration import pdf_export_service
 from app.modules.administration.export_service import (
     _build_workbook,
     _format_display_text,
+    export_binding_records,
 )
 
 
@@ -22,6 +30,54 @@ def test_format_display_text_cases() -> None:
     assert _format_display_text(rich) == "关于换行"
     assert _format_display_text({"text": "合同章"}) == "合同章"
     assert _format_display_text(None) == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pdf", [b"%PDF-converted", b""])
+async def test_pdf_export_runs_outside_event_loop_and_checks_output(
+    monkeypatch: pytest.MonkeyPatch, pdf: bytes
+) -> None:
+    page = {
+        "dataset": {"tab_label": "行政台账"},
+        "fields": [{"field_id": "field-1", "field_name": "事项"}],
+        "records": [{"record_id": "record-1", "fields": {"事项": "示例记录"}}],
+    }
+    service = SimpleNamespace(
+        page_records=AsyncMock(return_value=page),
+        client_for_resource=lambda _app_token: object(),
+    )
+    event_loop_thread = threading.get_ident()
+    renders: list[str] = []
+
+    def render(**data: Any) -> bytes:
+        assert threading.get_ident() != event_loop_thread
+        assert data["records"] == page["records"]
+        renders.append(data["title"])
+        return pdf
+
+    monkeypatch.setattr(pdf_export_service, "build_records_pdf", render)
+    options = {
+        "page_key": "administration:mirror",
+        "binding_id": uuid.uuid4(),
+        "file_format": "pdf",
+        "columns": ["field-1"],
+        "filters": [],
+        "sort_field": None,
+        "sort_direction": "asc",
+    }
+    session: Any = object()
+    if pdf:
+        assert await export_binding_records(session, service, **options) == (
+            pdf,
+            "mirror-export.pdf",
+            "application/pdf",
+        )
+    else:
+        with pytest.raises(AppException) as error:
+            await export_binding_records(session, service, **options)
+        assert error.value.status_code == 502
+        assert error.value.message == "PDF 转换失败，请改用 Excel 导出"
+    assert renders == ["行政台账"]
 
 
 def _png_bytes() -> bytes:
@@ -177,115 +233,93 @@ async def test_collect_person_avatar_bytes_empty_emails(monkeypatch) -> None:
 
 
 # ---------------------------------------------------------------------------
-# 附件本地缓存（file_token 即字节内容键，缓存命中不再连飞书）
+# 附件镜像缓存（平台层统一：页面预览/导出/同步预热共用一份）
 # ---------------------------------------------------------------------------
 
 
-def _use_tmp_cache_dir(monkeypatch, tmp_path):
-    from app.modules.administration import export_service as es
+def _use_tmp_cache(monkeypatch, tmp_path):
+    from app.platform.integrations.feishu import read_mirror as rm
+    from app.platform.integrations.feishu.attachment_cache import AttachmentCache
 
-    cache_dir = tmp_path / "mirror-attachments"
-    monkeypatch.setattr(es, "ATTACHMENT_CACHE_DIR", cache_dir)
-    return cache_dir
-
-
-def test_cached_attachment_path_rejects_bad_tokens() -> None:
-    from app.modules.administration import export_service as es
-
-    assert es._cached_attachment_path("ab") is None  # 不足 6 位
-    assert es._cached_attachment_path("has/slash!!") is None  # 非法字符
-    assert es._cached_attachment_path("tok-abcdef") is not None
-
-
-def test_read_store_attachment_cache_roundtrip(tmp_path, monkeypatch) -> None:
-    import os
-
-    from app.modules.administration import export_service as es
-
-    cache_dir = _use_tmp_cache_dir(monkeypatch, tmp_path)
-    token = "tok-cache01"
-    assert es._read_cached_attachment(token) is None  # 未写入前未命中
-
-    es._store_attachment_cache(token, b"cached-bytes")
-    assert (cache_dir / f"{token}.bin").read_bytes() == b"cached-bytes"
-    assert not list(cache_dir.glob("*.tmp"))  # 原子替换后无残留
-    assert es._read_cached_attachment(token) == b"cached-bytes"
-
-    # 非法 token 静默跳过，不抛错不落盘
-    es._store_attachment_cache("bad!!", b"x")
-    assert not any(p.name.startswith("bad") for p in cache_dir.iterdir())
-
-    # 读失败（如文件被删竞争）静默返回 None
-    target = cache_dir / f"{token}.bin"
-    os.replace(target, cache_dir / "moved.bin")
-    assert es._read_cached_attachment(token) is None
+    cache = AttachmentCache(
+        enabled=True,
+        cache_dir=str(tmp_path / "mirror-attachments"),
+        max_memory_mb=1,
+        max_disk_mb=10,
+        ttl_seconds=3600,
+    )
+    monkeypatch.setattr(rm, "_mirror_cache", cache)
+    return cache
 
 
-def test_store_attachment_cache_write_failure_is_silent(
+async def test_cache_roundtrip_across_instances(tmp_path) -> None:
+    """写缓存后用新实例（模拟容器重启）仍能从磁盘命中。"""
+    from app.platform.integrations.feishu.attachment_cache import AttachmentCache
+
+    cache_dir = str(tmp_path / "mirror-attachments")
+    first = AttachmentCache(
+        enabled=True,
+        cache_dir=cache_dir,
+        max_memory_mb=1,
+        max_disk_mb=10,
+        ttl_seconds=3600,
+    )
+    await first.set(
+        "ent-1", "rec-1", "tok-round01", b"persisted", "image/png", "tok-round01"
+    )
+    second = AttachmentCache(
+        enabled=True,
+        cache_dir=cache_dir,
+        max_memory_mb=1,
+        max_disk_mb=10,
+        ttl_seconds=3600,
+    )
+    hit = await second.get("ent-1", "rec-1", "tok-round01")
+    assert hit is not None
+    assert hit[0] == b"persisted"
+    assert hit[1] == "image/png"
+
+
+async def test_download_attachment_bytes_uses_shared_cache(
     tmp_path, monkeypatch
 ) -> None:
-    from pathlib import Path
-
+    """首次回源写缓存；第二次调用（模拟页面/导出）完全不出网。"""
     from app.modules.administration import export_service as es
 
-    _use_tmp_cache_dir(monkeypatch, tmp_path)
-
-    def _raise(self: Path, data):
-        raise OSError("disk full")
-
-    monkeypatch.setattr(Path, "write_bytes", _raise)
-    es._store_attachment_cache("tok-write01", b"x")  # 不抛异常即通过
-
-
-async def test_download_attachment_bytes_uses_cache_first(
-    tmp_path, monkeypatch
-) -> None:
-
-    from app.modules.administration import export_service as es
-
-    _use_tmp_cache_dir(monkeypatch, tmp_path)
-    token = "tok-hit001"
-    es._store_attachment_cache(token, b"from-cache")
-
+    _use_tmp_cache(monkeypatch, tmp_path)
     calls: list[str] = []
 
     class _Client:
         async def download_media_via_tmp_url(self, tmp_url: str):
             calls.append("tmp")
-            return (b"from-network", "image/png", None)
-
-    item = {"file_token": token, "tmp_url": "https://open.feishu.cn/open-apis/x"}
-    result = await es._download_attachment_bytes(_Client(), item)
-    assert result == b"from-cache"
-    assert calls == []  # 命中缓存完全不连飞书
-
-
-async def test_download_attachment_bytes_caches_network_results(
-    tmp_path, monkeypatch
-) -> None:
-    from app.modules.administration import export_service as es
-
-    cache_dir = _use_tmp_cache_dir(monkeypatch, tmp_path)
-    token = "tok-net001"
-
-    class _Client:
-        async def download_media_via_tmp_url(self, tmp_url: str):
-            raise RuntimeError("tmp down")
-
-        async def download_media(self, file_token: str):
             return (b"fresh-bytes", "image/png", None)
 
     item = {
-        "file_token": token,
-        "tmp_url": "https://open.feishu.cn/open-apis/bad",
+        "file_token": "tok-share01",
+        "tmp_url": "https://open.feishu.cn/open-apis/x",
     }
-    result = await es._download_attachment_bytes(_Client(), item)
-    assert result == b"fresh-bytes"
-    # 网络下载成功后落缓存，下一次调用直接命中
-    assert (cache_dir / f"{token}.bin").read_bytes() == b"fresh-bytes"
-    assert await es._download_attachment_bytes(_Client(), item) == b"fresh-bytes"
+    first = await es._download_attachment_bytes(
+        _Client(), item, entity_code="ent", record_id="rec-1"
+    )
+    assert first == b"fresh-bytes"
+    assert calls == ["tmp"]
+    second = await es._download_attachment_bytes(
+        _Client(), item, entity_code="ent", record_id="rec-1"
+    )
+    assert second == b"fresh-bytes"
+    assert calls == ["tmp"]  # 第二次命中缓存不出网
 
-    # 直下也失败 → None
+
+async def test_download_attachment_bytes_network_failure_raises(
+    tmp_path, monkeypatch
+) -> None:
+    """带缓存上下文时回源失败异常穿透（由导出 gather 捕获记日志）。"""
+    import pytest
+
+    from app.modules.administration import export_service as es
+
+    _use_tmp_cache(monkeypatch, tmp_path)
+
     class _DeadClient:
         async def download_media_via_tmp_url(self, tmp_url: str):
             raise RuntimeError("tmp down")
@@ -293,41 +327,36 @@ async def test_download_attachment_bytes_caches_network_results(
         async def download_media(self, file_token: str):
             raise RuntimeError("direct down")
 
-    item2 = {
+    item = {
         "file_token": "tok-dead01",
         "tmp_url": "https://open.feishu.cn/open-apis/bad",
     }
-    assert await es._download_attachment_bytes(_DeadClient(), item2) is None
+    with pytest.raises(RuntimeError):
+        await es._download_attachment_bytes(
+            _DeadClient(), item, entity_code="ent", record_id="rec-1"
+        )
 
 
-def test_cleanup_attachment_cache_removes_only_expired(
+async def test_export_attachment_cache_key_matches_page_side(
     tmp_path, monkeypatch
 ) -> None:
-    import os
-    import time
-
+    """导出写入的缓存键与页面预览（resource id + record id）完全一致。"""
     from app.modules.administration import export_service as es
 
-    cache_dir = _use_tmp_cache_dir(monkeypatch, tmp_path)
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    old_file = cache_dir / "old-file1.bin"
-    fresh_file = cache_dir / "fresh0001.bin"
-    keeper = cache_dir / "keep-me.txt"
-    old_file.write_bytes(b"old")
-    fresh_file.write_bytes(b"new")
-    keeper.write_bytes(b"keep")
-    expired_stamp = time.time() - (31 * 86400)
-    os.utime(old_file, (expired_stamp, expired_stamp))
+    cache = _use_tmp_cache(monkeypatch, tmp_path)
 
-    removed = es.cleanup_attachment_cache(max_age_days=30)
-    assert removed == 1
-    assert not old_file.exists()
-    assert fresh_file.exists() and keeper.exists()
-    # 目录不存在 → 0
-    import shutil
+    class _Client:
+        async def download_media_via_tmp_url(self, tmp_url: str):
+            return (b"shared", "image/png", None)
 
-    shutil.rmtree(cache_dir)
-    assert es.cleanup_attachment_cache() == 0
+    await es._download_attachment_bytes(
+        _Client(),
+        {"file_token": "tok-same001", "tmp_url": "https://open.feishu.cn/open-apis/x"},
+        entity_code="resource-1",
+        record_id="rec-9",
+    )
+    hit = await cache.get("resource-1", "rec-9", "tok-same001")
+    assert hit is not None and hit[0] == b"shared"
 
 
 def test_export_binding_records_pdf_branch(monkeypatch) -> None:

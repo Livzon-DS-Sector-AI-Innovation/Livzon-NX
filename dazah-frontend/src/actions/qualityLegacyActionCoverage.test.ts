@@ -19,6 +19,7 @@ import * as deviationActions from './quality-deviation'
 type AsyncAction = (...args: never[]) => Promise<unknown>
 
 function argsFor(name: string, arity: number): unknown[] {
+  if (name === 'deleteChangeActionPlan' || name === 'syncChangeActionPlanToFeishu') return ['c520204c-a49e-41bb-a513-dd78dabf381f']
   const form = new FormData()
   if (name.includes('Import')) {
     return [form, false, false, 'technical'].slice(0, arity)
@@ -46,11 +47,34 @@ describe('quality legacy action compatibility coverage', () => {
   afterEach(() => vi.clearAllMocks())
 
   it('executes the complete CAPA action surface through the shared service', async () => {
+    expect(Object.keys(capaActions).sort()).toEqual([
+      'addExecutionTrack',
+      'analyzeCapaAi',
+      'approveCapa',
+      'batchDeleteCapas',
+      'completeCapaPart',
+      'confirmCapaImport',
+      'confirmDeptHead',
+      'confirmExecution',
+      'createCapa',
+      'createCapaPlanTrack',
+      'deleteCapa',
+      'deleteCapaPlanTrack',
+      'deleteExecutionTrack',
+      'previewCapaImport',
+      'resubmitCapa',
+      'submitCapa',
+      'submitEvaluation',
+      'syncCapaPlanTrackToFeishu',
+      'syncCapaPlanTracksFromFeishu',
+      'updateCapa',
+      'updateCapaPlanTrack',
+    ])
     const count = await invokeAll(capaActions)
-
-    // 飞书 CAPA 台账退休后 legacy action 面减少一个（#111 收尾）
-    expect(count).toBeGreaterThanOrEqual(24)
     expect(mocks.actionFetch.mock.calls.length).toBeGreaterThanOrEqual(count)
+    expect(mocks.actionFetch.mock.calls.map(([url]) => url)).not.toEqual(
+      expect.arrayContaining([expect.stringContaining('/quality/feishu/capa-plan-tracks')]),
+    )
     expect(mocks.revalidatePath).toHaveBeenCalled()
   })
 

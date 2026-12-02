@@ -16,7 +16,7 @@ async def test_list_report_records_adds_record_id_alias(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        service.quality_management_service,  # type: ignore[attr-defined]
+        service.deviation_service,
         "get_deviation_report_record_list",
         AsyncMock(
             return_value={

@@ -54,6 +54,7 @@ from app.modules.quality.schemas import (
     UpdateCapaRequest,
 )
 from app.modules.quality.schemas.import_error import QUALITY_IMPORT_ERROR_RESPONSES
+from app.modules.quality.schemas.tracking_records import CapaPlanTrackPullResult
 from app.modules.quality.service import quality_import_export as ie_service
 from app.modules.quality.service.capa_ledger_export import (
     generate_capa_ledger_export_docx,
@@ -166,13 +167,13 @@ async def delete_capa_plan_track(
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser = None,
 ) -> JSONResponse:
-    _require_user(current_user)
+    actor_id = _require_user(current_user)
     await _assert_quality_edit_scope(
         db,
         current_user,
         scope_permission=QUALITY_QA_SCOPE_PERMISSIONS["system_qa"],
     )
-    await service.delete_capa_plan_track(db, track_id)
+    await service.delete_capa_plan_track(db, track_id, actor_user_id=actor_id)
     return success_response(message="删除成功")
 
 
@@ -579,16 +580,16 @@ async def submit_capa_evaluation(
 @router.post(
     "/capa-plan-tracks/sync-from-feishu",
     summary="从飞书同步CAPA计划跟踪",
-    response_model=ApiResponseEnvelope[dict[str, Any]],
+    response_model=ApiResponseEnvelope[CapaPlanTrackPullResult],
 )
 async def sync_capa_plan_tracks_from_feishu(
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser = None,
-) -> Any:
+) -> ApiResponseEnvelope[CapaPlanTrackPullResult]:
     _require_user(current_user)
     await _require_full_capa_page_scope(db, current_user)
-    result = await service.quality_feishu_pages.sync_capa_plan_tracks_from_feishu(db)
-    return success_response(data=result)
+    result = await service.sync_capa_plan_tracks_from_feishu(db)
+    return ApiResponseEnvelope(data=result)
 
 
 @router.post(

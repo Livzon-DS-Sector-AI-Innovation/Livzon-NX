@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useCallback, useEffect, type JSX } from 'react'
+import { useState, useCallback, useEffect, useRef, type JSX } from 'react'
 import {
   Button, Space, Tag, App, Card, Descriptions, Upload, Select, Empty,
   Typography,
@@ -11,11 +11,13 @@ import {
   FilePdfOutlined, FileWordOutlined, DownloadOutlined,
 } from '@ant-design/icons'
 import { useRouter } from 'next/navigation'
+import { downloadBytes } from '@/lib/download'
 import { getSafeListReturnHref } from '@/lib/list-url-state'
 import { getActionErrorMessage, unwrapServerActionResult } from '@/lib/server-action-result'
+import { getUserErrorMessage } from '@/lib/user-error'
 import { summarizeUpload } from './upload-feedback'
 import type {
-  ValidationAuditTask, ValidationAuditFileListItem, ValidationAuditIssue,
+  ValidationAuditDetailResult, ValidationAuditTask, ValidationAuditFileListItem, ValidationAuditIssue,
   ValidationAuditReport, IssueType,
 } from '@/types/validation-audit'
 import {
@@ -23,16 +25,12 @@ import {
   ISSUE_TYPE_LABELS, PARSE_STATUS_LABELS,
 } from '@/types/validation-audit'
 import {
+  exportValidationAuditReport,
   uploadValidationAuditFiles,
   parseValidationAuditFiles,
   runValidationAudit,
 } from '@/actions/validation-audit'
-import {
-  fetchValidationAuditTaskById,
-  fetchValidationAuditFiles,
-  fetchValidationAuditIssues,
-  fetchValidationAuditReport,
-} from '@/lib/api/validation-audit'
+import { fetchValidationAuditDetail } from '@/lib/api/validation-audit'
 
 const { Text } = Typography
 
@@ -57,49 +55,40 @@ export default function ValidationAuditDetailClient({
     '/registration/validation-audit',
   ) || '/registration/validation-audit'
 
-  const [task, setTask] = useState<ValidationAuditTask>(serverTask)
-  const [files, setFiles] = useState<ValidationAuditFileListItem[]>(initialFiles)
-  const [issues, setIssues] = useState<ValidationAuditIssue[]>(initialIssues)
-  const [report, setReport] = useState<ValidationAuditReport | null>(initialReport)
+  const [{ task, files, issues, report }, setDetail] = useState<ValidationAuditDetailResult['data']>({
+    task: serverTask, files: initialFiles, issues: initialIssues, report: initialReport,
+  })
+  const refreshSequence = useRef(0)
   const [issueFilter, setIssueFilter] = useState<string>('all')
   const [uploading, setUploading] = useState(false)
   const [parsing, setParsing] = useState(false)
   const [auditing, setAuditing] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const [loading, setLoading] = useState(false)
 
-  // Fetch fresh data from backend — fixes stale Server Component cache
   const refreshData = useCallback(async () => {
+    const sequence = ++refreshSequence.current
     setLoading(true)
     try {
-      const [taskRes, filesRes, issuesRes] = await Promise.all([
-        fetchValidationAuditTaskById(task.id),
-        fetchValidationAuditFiles(task.id),
-        fetchValidationAuditIssues(task.id),
-      ])
-      if (taskRes?.data) setTask(taskRes.data)
-      if (filesRes?.data) setFiles(filesRes.data)
-      if (issuesRes?.data) setIssues(issuesRes.data)
-
-      // Report may not exist yet
-      try {
-        const reportRes = await fetchValidationAuditReport(task.id)
-        if (reportRes?.data) setReport(reportRes.data)
-      } catch {
-        // Report not generated yet, keep current state
+      const response = await fetchValidationAuditDetail(task.id)
+      if (sequence === refreshSequence.current) setDetail(response.data)
+    } catch (error) {
+      if (sequence === refreshSequence.current) {
+        message.error(getUserErrorMessage(error, '暂时无法刷新审核详情，请稍后重试'))
       }
-    } catch (err) {
-      console.error('Failed to refresh data:', err)
     } finally {
-      setLoading(false)
+      if (sequence === refreshSequence.current) setLoading(false)
     }
-  }, [task.id])
+  }, [message, task.id])
 
-  // Fetch fresh data on mount to fix stale initial data from Server Component
   useEffect(() => {
     queueMicrotask(refreshData)
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [refreshData])
 
   const statusCfg = STATUS_LABELS[task.status as keyof typeof STATUS_LABELS]
+  const mode = task.audit_mode
+  const modeLabel = mode === 'protocol' || mode === 'report' || mode === 'protocol_report'
+    ? AUDIT_MODE_LABELS[mode] : mode
   const conclusionCfg = task.conclusion
     ? CONCLUSION_LABELS[task.conclusion as keyof typeof CONCLUSION_LABELS]
     : null
@@ -111,9 +100,7 @@ export default function ValidationAuditDetailClient({
   const [uploadFileList, setUploadFileList] = useState<any[]>([])
   // 联合审核模式下补传文件需明确类型（后端按该类型解析与审核）；
   // 单模式任务的类型由任务模式唯一确定，不展示选择器。
-  const [uploadFileType, setUploadFileType] = useState<'protocol' | 'report'>(
-    task.audit_mode === 'report' ? 'report' : 'protocol'
-  )
+  const [uploadFileType, setUploadFileType] = useState<'protocol' | 'report'>('protocol')
 
   const handleUpload = async () => {
     if (uploadFileList.length === 0) {
@@ -126,7 +113,7 @@ export default function ValidationAuditDetailClient({
       const originFile = file.originFileObj || file
       formData.append('files', originFile)
     }
-    formData.append('file_type', uploadFileType)
+    formData.append('file_type', task.audit_mode === 'protocol_report' ? uploadFileType : task.audit_mode)
 
     setUploading(true)
     try {
@@ -149,10 +136,10 @@ export default function ValidationAuditDetailClient({
     try {
       unwrapServerActionResult(await parseValidationAuditFiles(task.id))
       message.success('文件解析完成')
-      await refreshData()
     } catch (error) {
       message.error(getActionErrorMessage(error, '审核文件解析'))
     } finally {
+      await refreshData()
       setParsing(false)
     }
   }
@@ -162,25 +149,42 @@ export default function ValidationAuditDetailClient({
     try {
       unwrapServerActionResult(await runValidationAudit(task.id))
       message.success('审核完成')
-      await refreshData()
     } catch (error) {
       message.error(getActionErrorMessage(error, '验证审核执行'))
     } finally {
+      await refreshData()
       setAuditing(false)
     }
   }
 
+  const handleExport = async () => {
+    if (!report) return
+    setExporting(true)
+    try {
+      const { bytes, filename } = unwrapServerActionResult(await exportValidationAuditReport(task.id, report.id))
+      downloadBytes(bytes, filename)
+    } catch (error) {
+      message.error(getUserErrorMessage(error, '报告导出未完成，请稍后重试'))
+    } finally {
+      setExporting(false)
+    }
+  }
+
   // Workflow conditions based on CURRENT state (not stale initial state)
-  const canUpload = ['draft', 'uploaded'].includes(task.status)
-  const canParse = files.some(f => f.parse_status === 'pending') && ['draft', 'uploaded'].includes(task.status)
-  const canAudit = files.length > 0 && files.every(f => f.parse_status === 'completed') && ['uploaded', 'completed', 'failed'].includes(task.status)
+  const selectedFiles = files.filter(file => file.selected_for_audit)
+  const requiredFileCount = task.audit_mode === 'protocol_report' ? 2 : 1
+  const selectedFilesReady = selectedFiles.length === requiredFileCount
+    && selectedFiles.every(file => file.parse_status === 'completed')
+  const canUpload = ['draft', 'uploaded', 'completed', 'failed'].includes(task.status)
+  const canParse = files.some(f => f.parse_status === 'pending' || f.parse_status === 'failed')
+    && canUpload
+  const canAudit = selectedFilesReady && ['uploaded', 'completed', 'failed'].includes(task.status)
 
   // Determine workflow step
   const workflowStep = task.status === 'draft' ? 0
-    : (task.status === 'uploaded' || task.status === 'parsing') ? (files.every(f => f.parse_status === 'completed') && files.length > 0 ? 2 : 1)
+    : (task.status === 'uploaded' || task.status === 'parsing' || task.status === 'failed') ? (selectedFilesReady ? 2 : 1)
     : task.status === 'auditing' ? 2
     : task.status === 'completed' ? 3
-    : task.status === 'failed' ? 2
     : 0
 
   const getFileIcon = (filename: string) => {
@@ -214,7 +218,7 @@ export default function ValidationAuditDetailClient({
             <Space>
               {statusCfg && <Tag color={statusCfg.color}>{statusCfg.label}</Tag>}
               {conclusionCfg && <Tag color={conclusionCfg.color}>{conclusionCfg.label}</Tag>}
-              <Tag>{AUDIT_MODE_LABELS[task.audit_mode]}</Tag>
+            <Tag>{modeLabel}</Tag>
               {loading && <Tag icon={<LoadingOutlined />} color="processing">同步中</Tag>}
             </Space>
           </div>
@@ -381,8 +385,9 @@ export default function ValidationAuditDetailClient({
             {report && (
               <Button
                 icon={<DownloadOutlined />}
+                loading={exporting}
                 style={{ borderRadius: 8 }}
-                onClick={() => window.open(`/api/v1/registration/validation-audit/tasks/${task.id}/export`, '_blank')}
+                onClick={handleExport}
               >
                 导出报告
               </Button>
@@ -422,6 +427,7 @@ export default function ValidationAuditDetailClient({
                       </div>
                       <div className="text-[11px] text-[var(--color-stone)]">
                         {formatFileSize(file.file_size)} · {file.file_type}
+                        {file.selected_for_audit && ' · 下次审核使用'}
                       </div>
                     </div>
                   </div>
@@ -535,6 +541,20 @@ export default function ValidationAuditDetailClient({
                 <h2 className="text-[16px] font-semibold text-[var(--color-charcoal)] mb-4">
                   {report.report_title}
                 </h2>
+                <div className="mb-4">
+                  {report.source_files ? (
+                    <>
+                      <Text type="secondary">审核所用文件</Text>
+                      <ul className="mt-1 space-y-1">
+                        {report.source_files.map(file => (
+                          <li key={file.file_id} className="break-words text-[13px] text-[var(--color-charcoal)]">
+                            {file.file_type === 'protocol' ? '验证方案' : file.file_type === 'report' ? '验证报告' : '附件'} · {file.original_filename}
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  ) : <Text type="secondary">该版本未记录审核所用文件</Text>}
+                </div>
                 {report.report_markdown && (
                   <MarkdownContent content={report.report_markdown} />
                 )}

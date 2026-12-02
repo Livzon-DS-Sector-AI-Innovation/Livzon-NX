@@ -4,6 +4,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace as _SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import pytest
@@ -389,6 +390,39 @@ async def test_feishu_login_redirects_and_sets_state_cookie() -> None:
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        ("/.//reports", "/production"),
+        ("/%61pi/v1", "/production"),
+        ("/login/complete?next=%2Flogin", "/login/complete?next=%2Fproduction"),
+        ("/energy/entry?task=sample#details", "/energy/entry?task=sample#details"),
+    ],
+)
+async def test_feishu_login_signs_only_validated_targets(
+    monkeypatch: pytest.MonkeyPatch, target: str, expected: str,
+) -> None:
+    from app.platform.identity import service
+
+    monkeypatch.setattr(service, "get_settings", make_settings)
+    monkeypatch.setitem(app.dependency_overrides, get_settings, make_settings)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test",
+    ) as client:
+        response = await client.get(
+            "/api/v1/identity/auth/login",
+            params={"next": target}, follow_redirects=False,
+        )
+    assert response.status_code == 302
+    state = parse_qs(urlsplit(response.headers["location"]).query)["state"][0]
+    payload = service.validate_state_token(
+        state, response.cookies["feishu_oauth_state"],
+    )
+    assert payload is not None
+    assert payload["next"] == expected
+
+
+@pytest.mark.anyio
 async def test_production_http_login_keeps_oauth_state_cookie_usable() -> None:
     settings = make_settings()
     settings.is_production = True
@@ -484,6 +518,48 @@ async def test_feishu_callback_success_redirects_token(monkeypatch: Any) -> None
     assert response.headers["location"] == "http://localhost:3000/warehouse"
     assert "auth_token=jwt-token" in response.headers["set-cookie"]
     assert "token=" not in response.headers["location"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("oauth_error", [None, "access_denied"])
+async def test_feishu_callback_revalidates_old_state_targets(
+    monkeypatch: pytest.MonkeyPatch, oauth_error: str | None,
+) -> None:
+    from fastapi import FastAPI
+
+    from app.platform.identity import api, service
+
+    monkeypatch.setattr(service, "validate_state_token", lambda *_args: {
+        "next": "/login/complete?next=%2Flogin",
+    })
+    callback = AsyncMock(return_value=(SimpleNamespace(id=uuid4()), "fixture-token"))
+    monkeypatch.setattr(service, "handle_oauth_callback", callback)
+    oauth_app = FastAPI()
+    oauth_app.include_router(api.auth_router, prefix="/api/v1/identity")
+    oauth_app.dependency_overrides[get_settings] = make_settings
+    oauth_app.dependency_overrides[get_db] = fake_get_db
+    params = {"code": "fixture", "state": "old-fixture"}
+    if oauth_error:
+        params["error"] = oauth_error
+    async with AsyncClient(
+        transport=ASGITransport(app=oauth_app), base_url="http://test",
+    ) as client:
+        response = await client.get(
+            "/api/v1/identity/auth/callback", params=params, follow_redirects=False,
+        )
+    assert response.status_code == 302
+    location = urlsplit(response.headers["location"])
+    query = parse_qs(location.query)
+    assert query["next"] == ["/production"]
+    if oauth_error:
+        assert location.path == "/login"
+        assert query["error"] == [oauth_error]
+        assert not response.cookies.get("auth_token")
+        callback.assert_not_awaited()
+    else:
+        assert location.path == "/login/complete"
+        assert response.cookies.get("auth_token") == "fixture-token"
+        callback.assert_awaited_once()
 
 
 @pytest.mark.anyio

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.quality.models.change_control import ChangeControl
 from app.modules.quality.repository.quality_management import (
     create_change_action_plan,
+    get_change_action_plan_by_match_fields,
     get_change_action_plans,
     update_change_action_plan,
 )
@@ -64,6 +65,10 @@ async def _prepare_change_action_plan_tables(db_session: AsyncSession) -> Any:
                 feishu_record_id VARCHAR(100) NULL,
                 sync_status VARCHAR(20) NOT NULL DEFAULT 'pending',
                 sync_error TEXT NULL,
+                pending_feishu_fields VARCHAR(64)[] NULL,
+                feishu_create_fields JSONB NULL,
+                feishu_source_key VARCHAR(64) NULL,
+                feishu_source_updated_at TIMESTAMPTZ NULL,
                 last_synced_at TIMESTAMPTZ NULL,
                 reminder_enabled BOOLEAN NOT NULL DEFAULT TRUE,
                 reminder_status VARCHAR(20) NOT NULL DEFAULT 'pending',
@@ -126,6 +131,7 @@ async def test_change_action_plan_repository_roundtrip(
             "related_work": "补充验证方案和培训",
             "owner_name": "张三",
             "status": "推进中",
+            "feishu_record_id": "",
             "sync_status": "pending",
         },
     )
@@ -144,12 +150,28 @@ async def test_change_action_plan_repository_roundtrip(
     assert items[0].reminder_enabled is True
     assert items[0].reminder_status == "pending"
 
+    matching_fields = {
+        "change_code": "BG-PLAN-001",
+        "project_name": "灭菌柜验证",
+        "related_work": "补充验证方案和培训",
+    }
+    assert (
+        await get_change_action_plan_by_match_fields(db_session, **matching_fields)
+    ) is plan
+
     updated = await update_change_action_plan(
         db_session,
         plan,
-        {"status": "已完成", "deadline_date": date(2026, 7, 15)},
+        {
+            "status": "已完成",
+            "deadline_date": date(2026, 7, 15),
+            "feishu_record_id": "rec-linked",
+        },
     )
     await db_session.commit()
 
     assert updated.status == "已完成"
     assert updated.deadline_date == date(2026, 7, 15)
+    assert (
+        await get_change_action_plan_by_match_fields(db_session, **matching_fields)
+    ) is None

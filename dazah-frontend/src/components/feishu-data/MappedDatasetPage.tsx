@@ -15,6 +15,7 @@ import {
   fetchMappedPageData,
   fetchMappedPageDataset,
   fetchPersonAvatars,
+  mappedAttachmentThumbUrl,
   mappedAttachmentUrl,
 } from '@/lib/api/mapped-feishu'
 import { getUserErrorMessage } from '@/lib/user-error'
@@ -220,7 +221,8 @@ function AttachmentThumbStrip({
         {images.slice(0, 3).map((item) => (
           <Image
             key={item.token}
-            src={mappedAttachmentUrl(moduleCode, pageKey, bindingId, recordId, fieldId, item.token)}
+            src={mappedAttachmentThumbUrl(moduleCode, pageKey, bindingId, recordId, fieldId, item.token)}
+            preview={{ src: mappedAttachmentUrl(moduleCode, pageKey, bindingId, recordId, fieldId, item.token) }}
             alt={item.name}
             width={36}
             height={36}
@@ -292,7 +294,8 @@ function RecordFieldValue({
               {attachments.filter(isImageAttachment).map((item) => (
                 <Image
                   key={item.token}
-                  src={mappedAttachmentUrl(moduleCode, pageKey, bindingId, recordId, fieldId, item.token)}
+                  src={mappedAttachmentThumbUrl(moduleCode, pageKey, bindingId, recordId, fieldId, item.token)}
+                  preview={{ src: mappedAttachmentUrl(moduleCode, pageKey, bindingId, recordId, fieldId, item.token) }}
                   alt={item.name}
                   width={96}
                   height={96}

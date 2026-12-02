@@ -38,6 +38,7 @@ from app.modules.quality.api.deps import (
 )
 from app.modules.quality.api.uploads import read_word_import
 from app.modules.quality.schemas import (
+    ChangeActionPlanDeleteResult,
     ChangeActionPlanDetail,
     ChangeActionPlanListItem,
     ChangeActionPlanPersonOption,
@@ -225,12 +226,8 @@ async def sync_change_action_plans_from_feishu(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     user_id = _current_user_id(_require_user(current_user))
-    await _require_full_change_page_scope(db, current_user)
-    try:
-        result = await service.sync_change_action_plans_from_feishu(db, user_id)
-        return success_response(data=result.model_dump())
-    except RuntimeError as e:
-        raise AppException(message=str(e))
+    result = await service.sync_change_action_plans_from_feishu(db, user_id)
+    return success_response(data=result.model_dump())
 
 
 @router.get(
@@ -351,27 +348,29 @@ async def confirm_change_action_plan_reminder_page(
 @router.delete(
     "/change-action-plans/{plan_id}",
     summary="删除变更计划",
-    response_model=ApiResponseEnvelope[dict[str, Any]],
+    response_model=ApiResponseEnvelope[ChangeActionPlanDeleteResult],
 )
 async def delete_change_action_plan(
     plan_id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser = None,
-) -> JSONResponse:
-    _require_user(current_user)
+) -> ApiResponseEnvelope[ChangeActionPlanDeleteResult]:
+    actor_id = _require_user(current_user)
     await _assert_quality_edit_scope(
         db,
         current_user,
         scope_permission=QUALITY_QA_SCOPE_PERMISSIONS["change_qa"],
     )
-    result = await service.delete_change_action_plan_record(db, plan_id)
-    return success_response(data=result)
+    result = await service.delete_change_action_plan_record(
+        db, plan_id, actor_user_id=actor_id
+    )
+    return ApiResponseEnvelope(data=result)
 
 
 @router.post(
     "/change-action-plans/{plan_id}/sync-to-feishu",
     summary="同步变更计划到飞书",
-    response_model=ApiResponseEnvelope[dict[str, Any]],
+    response_model=ApiResponseEnvelope[ChangeActionPlanDetail],
 )
 async def sync_change_action_plan_to_feishu(
     plan_id: uuid.UUID,

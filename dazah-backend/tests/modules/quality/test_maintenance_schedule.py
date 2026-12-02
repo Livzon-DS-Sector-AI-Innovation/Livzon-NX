@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from app.modules.quality.service import maintenance_schedule as schedule
+from app.platform.integrations.feishu.client import FeishuApiError
 
 pytestmark = pytest.mark.anyio
 
@@ -41,24 +42,37 @@ def _install_cycle(
 
     monkeypatch.setattr(schedule, "_load_page", fake_load_page)
 
+    async def fake_lock(db: Any, source_key: str) -> None:
+        assert db is None
+
+    monkeypatch.setattr(schedule.repo, "lock_maintenance_generation", fake_lock)
+
 
 class _Client:
+    app_token = "test-base"
+
     def __init__(self) -> None:
         self.created: list[dict[str, Any]] = []
         self.completed: list[tuple[str, dict[str, Any]]] = []
         self.searched: list[str] = []
         self.search_results: dict[str, list[dict[str, Any]]] = {}
 
-    async def search_records(self, table_id, *, filter_str=None, **kwargs):
+    async def search_records_page(self, table_id, *, filter_str=None, **kwargs):
         code = filter_str.split('"')[1]
         self.searched.append(code)
-        return self.search_results.get(code, [])
+        records = self.search_results.get(code, [])
+        return {
+            "items": records,
+            "total": len(records),
+            "has_more": False,
+            "page_token": None,
+        }
 
     async def update_record(self, table_id, record_id, fields, **kwargs):
         self.completed.append((record_id, fields))
         return {"record_id": record_id}
 
-    async def create_record(self, table_id, fields, *, user_id_type="open_id"):
+    async def create_record(self, table_id, fields, **kwargs):
         self.created.append(fields)
         return {"record_id": f"rec-new-{len(self.created)}"}
 
@@ -280,11 +294,11 @@ async def test_maybe_spawn_tolerates_single_failure(
     class _FlakyClient(_Client):
         calls = 0
 
-        async def create_record(self, table_id, fields, *, user_id_type="open_id"):
+        async def create_record(self, table_id, fields, **kwargs):
             _FlakyClient.calls += 1
             if _FlakyClient.calls == 1:
-                raise RuntimeError("feishu down")
-            return await super().create_record(table_id, fields)
+                raise FeishuApiError(1254066, "synthetic rejected user")
+            return await super().create_record(table_id, fields, **kwargs)
 
     client = _FlakyClient()
     records = [

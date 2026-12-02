@@ -367,6 +367,31 @@ describe('user operation audit tab', () => {
     expect(host.textContent).toContain('log-123')
   })
 
+  it('shows deletion attempts and unresolved receipts with the Feishu record ID', async () => {
+    const entry = {
+      category: 'feishu',
+      actor_name: '质量审计员',
+      resource_type: 'quality.feishu.validation_master_plan_2026',
+      created_at: '2026-09-22T08:00:00Z',
+    }
+    api.fetchGeneralAuditLogs.mockResolvedValue({
+      items: [
+        { ...entry, id: 'attempt-1', action: 'feishu_record_delete_requested',
+          summary: { status: 'requested', feishu_record_id: 'rec-audit' } },
+        { ...entry, id: 'result-1', action: 'feishu_record_delete_result',
+          summary: { status: 'unknown', feishu_record_id: 'rec-audit' } },
+      ],
+      page: 1, page_size: 20, total: 2,
+    })
+    await act(async () => root.render(createElement(App, null, createElement(GeneralAuditLogClient, { category: 'feishu' }))))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    expect(host.textContent).toContain('发起飞书记录删除')
+    expect(host.textContent).toContain('已发起')
+    expect(host.textContent).toContain('记录飞书删除结果')
+    expect(host.textContent).toContain('待核对')
+    expect(host.textContent).toContain('rec-audit')
+  })
+
   it('shows a retry action when loading fails', async () => {
     api.fetchGeneralAuditLogs.mockRejectedValue(new Error('审计服务不可用'))
     await act(async () => {

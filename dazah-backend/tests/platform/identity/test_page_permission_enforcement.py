@@ -515,6 +515,14 @@ def test_quality_shared_read_routes_cover_sibling_pages():
     )
     assert delete_binding is not None
     assert delete_binding.page_keys == ("quality:validation:validation-plans",)
+    assert delete_binding.permission == "operate"
+    assert delete_binding.sensitive_action == "delete"
+    update_binding = page_policy.api_binding_for_route(
+        "PUT", "/api/v1/quality/feishu/validations/{record_id}"
+    )
+    assert update_binding is not None
+    assert update_binding.page_keys == delete_binding.page_keys
+    assert update_binding.permission == "operate"
 
 
 def test_deviation_report_attachment_routes_require_report_page_query():

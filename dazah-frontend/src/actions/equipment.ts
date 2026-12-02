@@ -1,12 +1,15 @@
 'use server'
 
-import { getServerApiBaseUrl } from '@/lib/server-api'
+import { getServerApiBaseUrl, serverApiUrl } from '@/lib/server-api'
 import { revalidatePath } from 'next/cache'
 import { getAuthHeaders } from '@/lib/auth'
 import { ActionRequestError, requireActionResponse, serverActionResult } from '@/lib/server-action-result'
 import { getUserErrorMessage, uncertainWriteMessage, UserFacingError } from '@/lib/user-error'
+import {
+  EQUIPMENT_DEPARTMENTS_PATH, equipmentLedgerPath, equipmentStatisticsPath,
+  readEquipmentDepartments, readEquipmentLedger, readEquipmentStatistics, type EquipmentLedgerFilters,
+} from '@/lib/api/equipment-ledger'
 import type { components } from '@/types/generated/schema'
-import type { InspectionFeishuWorkshopSummary } from '@/types/inspection-feishu'
 import type {
   EquipmentImportArchive,
   EquipmentImportArchiveSummary,
@@ -457,59 +460,22 @@ export async function fetchLocationTree(): Promise<any> {
   return json.data || []
 }
 
-export async function fetchEquipments(filters: any = {}): Promise<any> {
-  const params = new URLSearchParams()
-  if (filters.workshop) params.append('workshop', filters.workshop)
-  if (filters.category_id) params.append('category_id', filters.category_id)
-  if (filters.location_id) params.append('location_id', filters.location_id)
-  if (filters.department_id) params.append('department_id', filters.department_id)
-  if (filters.status) params.append('status', filters.status)
-  if (filters.keyword) params.append('keyword', filters.keyword)
-  params.append('page', String(filters.page || 1))
-  params.append('page_size', String(filters.page_size || 20))
-
-  const res = await equipmentQueryFetch(`${API_BASE_URL}/api/v1/equipment/equipments?${params.toString()}`)
-  if (!res.ok) return { items: [], total: 0, page: 1, page_size: 20 }
-  const json = await res.json()
-  return {
-    items: json.data || [],
-    total: json.meta?.total || 0,
-    page: json.meta?.page || 1,
-    page_size: json.meta?.page_size || 20,
-  }
-}
-
-export async function fetchEquipmentStatistics(workshop?: string): Promise<any> {
-  const qs = workshop ? `?workshop=${encodeURIComponent(workshop)}` : ''
-  const res = await fetch(`${API_BASE_URL}/api/v1/equipment/equipments/statistics${qs}`, {
-    cache: 'no-store',
-    headers: await getAuthHeaders(),
+async function fetchLedgerResource(path: string): Promise<Response> {
+  return fetch(serverApiUrl(path), {
+    cache: 'no-store', redirect: 'error', headers: await getAuthHeaders(), signal: AbortSignal.timeout(10_000),
   })
-  if (!res.ok) return { total: 0, by_status: {}, by_category: {}, by_location: {} }
-  const json = await res.json()
-  return json.data
 }
 
-/** 各已启用镜像车间的今日巡检进度（设备汇总页）；失败降级为空列表 */
-export async function fetchInspectionTodaySummaries(): Promise<InspectionFeishuWorkshopSummary[]> {
-  try {
-    const res = await fetch(
-      `${API_BASE_URL}/api/v1/equipment/inspection/feishu/today-summaries`,
-      { cache: 'no-store', headers: await getAuthHeaders() },
-    )
-    if (!res.ok) return []
-    const json = await res.json()
-    return Array.isArray(json.data) ? json.data : []
-  } catch {
-    return []
-  }
+export async function fetchEquipments(filters: EquipmentLedgerFilters = {}) {
+  return readEquipmentLedger(await fetchLedgerResource(equipmentLedgerPath(filters)))
 }
 
-export async function fetchDepartments(): Promise<any[]> {
-  const res = await equipmentQueryFetch(`${API_BASE_URL}/api/v1/equipment/departments`)
-  if (!res.ok) return []
-  const json = await res.json()
-  return json.data || []
+export async function fetchEquipmentStatistics(workshop?: string) {
+  return readEquipmentStatistics(await fetchLedgerResource(equipmentStatisticsPath(workshop)))
+}
+
+export async function fetchDepartments() {
+  return readEquipmentDepartments(await fetchLedgerResource(EQUIPMENT_DEPARTMENTS_PATH))
 }
 
 export async function fetchWorkOrders(filters: any = {}): Promise<any> {
@@ -564,20 +530,6 @@ export async function fetchEfficiencyStatistics(
   if (!res.ok) return null
   const json = await res.json()
   return json.data as EfficiencyStatistics
-}
-
-/** 启用车间清单（效能卡车间下拉数据源）；失败降级为空（仅剩全工厂） */
-export async function fetchEnabledWorkshops(): Promise<
-  { code: string; name: string }[]
-> {
-  const res = await fetch(`${API_BASE_URL}/api/v1/equipment/workshops`, {
-    cache: 'no-store',
-    headers: await getAuthHeaders(),
-  })
-  if (!res.ok) return []
-  const json = await res.json()
-  const list = (json.data || []) as { code: string; name: string }[]
-  return list.map((w) => ({ code: w.code, name: w.name }))
 }
 
 export async function fetchFailureCodes(type: 'symptoms' | 'causes' | 'actions'): Promise<any[]> {

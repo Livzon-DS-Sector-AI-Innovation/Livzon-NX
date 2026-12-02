@@ -7,6 +7,7 @@ from typing import Any, cast
 import httpx
 
 from app.modules.hr.feishu.auth import FeishuAuth
+from app.platform.integrations.feishu.client import FeishuApiError
 
 logger = logging.getLogger(__name__)
 
@@ -192,9 +193,13 @@ class FeishuClient:
         data = resp.json()
 
         if data.get("code") != 0:
-            raise RuntimeError(
+            diagnostic = (
                 f"Feishu API error: code={data.get('code')}, msg={data.get('msg')}, "
                 f"path={path}"
             )
+            code = data.get("code")
+            if type(code) is int:
+                raise FeishuApiError(code, diagnostic)
+            raise RuntimeError(diagnostic)
         payload = data.get("data", {})
         return cast(dict[str, Any], payload if isinstance(payload, dict) else {})

@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy.exc import IntegrityError
 
-from app.core.exceptions import DuplicateException, NotFoundException
+from app.core.exceptions import AppException, DuplicateException, NotFoundException
 from app.modules.hr import service as hr_service
 
 SimpleNamespace: Any = _SimpleNamespace
@@ -46,6 +46,7 @@ def _employee(**overrides: Any) -> Any:
         "phone": None,
         "feishu_open_id": None,
         "feishu_record_id": None,
+        "feishu_source_key": None,
         "created_at": datetime.utcnow(),
     }
     for field in (
@@ -147,6 +148,8 @@ def test_hr_feishu_parsers_cover_types_dates_and_cleanup() -> Any:
 async def test_employee_crud_duplicate_and_feishu_failures(monkeypatch: Any) -> Any:
     repo: Any = AsyncMock()
     bitable: Any = AsyncMock()
+    bitable.client.app_token = "test-app"
+    bitable.table_id = "test-table"
     feishu: Any = AsyncMock()
     service = _bare(
         hr_service.EmployeeService, repo=repo, bitable=bitable, feishu=feishu
@@ -176,7 +179,7 @@ async def test_employee_crud_duplicate_and_feishu_failures(monkeypatch: Any) -> 
     created = _employee()
     repo.get_by_employee_number.return_value = None
     repo.create.return_value = created
-    bitable.create.return_value = "rec-1"
+    bitable.sync_record.return_value = ("rec-1", True)
     assert (
         await service.create_employee(
             cast(Any, Dump)(
@@ -205,7 +208,7 @@ async def test_employee_crud_duplicate_and_feishu_failures(monkeypatch: Any) -> 
     monkeypatch.setattr(
         service,
         "_sync_single_to_feishu",
-        AsyncMock(side_effect=RuntimeError("offline")),
+        AsyncMock(side_effect=AppException(status_code=502, message="飞书不可用")),
     )
     assert (
         await service.update_employee(employee_id, cast(Any, Dump)(position="主管"))
@@ -214,14 +217,20 @@ async def test_employee_crud_duplicate_and_feishu_failures(monkeypatch: Any) -> 
     assert created.position == "主管"
 
     created.feishu_record_id = "rec-delete"
+    created.feishu_source_key = hr_service.feishu_table_key("test-app", "test-table")
     bitable.delete.side_effect = RuntimeError("offline")
-    await service.delete_employee(employee_id)
-    repo.soft_delete.assert_awaited_once_with(created)
+    repo.feishu_record_has_other_owner.return_value = False
+    repo.retired_feishu_records.return_value = []
+    with pytest.raises(AppException) as unconfirmed:
+        await service.delete_employee(employee_id)
+    assert unconfirmed.value.status_code == 502
+    repo.soft_delete.assert_not_awaited()
 
     created.feishu_record_id = None
+    bitable.find_by_employee_number.return_value = None
     bitable.delete.side_effect = None
-    feishu.sync_employee_deleted.side_effect = RuntimeError("offline")
-    await service.delete_employee(employee_id)
+    assert await service.delete_employee(employee_id) == "not_linked"
+    repo.soft_delete.assert_awaited_once_with(created)
 
     repo.list_employees.return_value = ([created], 1)
     assert (
@@ -288,7 +297,7 @@ async def test_employee_approval_notification_and_sync_paths(monkeypatch: Any) -
     monkeypatch.setattr(
         service,
         "_sync_single_to_feishu",
-        AsyncMock(side_effect=RuntimeError("offline")),
+        AsyncMock(side_effect=AppException(status_code=502, message="飞书不可用")),
     )
     assert await service.approve_employee("E001") is pending
     assert pending.status == "在职"
@@ -326,8 +335,6 @@ async def test_employee_approval_notification_and_sync_paths(monkeypatch: Any) -
             content="内容",
         )
     )
-    # sync_from_feishu 的 legacy bitable 分支以“无 session”为路由条件
-    del service.session
     assert result["sent"] == 0
     assert result["failed"] == 3
     assert {item["reason"] for item in result["details"]} >= {
@@ -336,23 +343,39 @@ async def test_employee_approval_notification_and_sync_paths(monkeypatch: Any) -
         "未找到员工",
     }
 
-    now = datetime.utcnow()
-    bitable.client.search_records.return_value = [
+    bitable.client.app_token = "app"
+    bitable.table_id = "employees"
+    bitable.client.list_all_records.return_value = [
         {"record_id": "blank", "fields": {}},
         {"record_id": "new", "fields": {"工号": "E001"}},
         {"record_id": "old", "fields": {"工号": "E002"}},
         {"record_id": "bad", "fields": {"工号": "E003"}},
     ]
-    repo.get_by_employee_number.side_effect = [
-        _employee(created_at=now),
-        _employee(created_at=now - timedelta(days=1)),
+    nested = AsyncMock()
+    service.session = SimpleNamespace(begin_nested=lambda: nested)
+    repo.upsert_by_employee_number.side_effect = [
+        "created",
+        "updated",
         RuntimeError("db"),
     ]
+    repo.retired_feishu_records.return_value = []
+    repo.unresolved_feishu_retirement_numbers.return_value = set()
     stats = await service.sync_from_feishu()
-    assert stats == {"created": 1, "updated": 1, "failed": 2, "total": 4}
+    assert stats == {
+        "created": 1,
+        "updated": 1,
+        "failed": 1,
+        "skipped": 1,
+        "deleted": 0,
+        "total": 4,
+    }
+    repo.delete_not_in_feishu.assert_not_awaited()
 
     repo.count_total.return_value = 5
     repo.count_synced.return_value = 3
+    monkeypatch.setattr(
+        service, "get_feishu_source_key", AsyncMock(return_value="source")
+    )
     status = await service.get_sync_status()
     assert (status.local_total, status.feishu_total, status.unsynced_count) == (5, 3, 2)
 
@@ -391,11 +414,15 @@ async def test_employee_bitable_mapping_and_create_update_sync(monkeypatch: Any)
     assert fields["年"] == 1990
 
     employee.feishu_record_id = "rec-1"
+    bitable.client.app_token = "app"
+    bitable.table_id = "employees"
+    employee.feishu_source_key = hr_service.feishu_table_key("app", "employees")
+    bitable.sync_record.return_value = ("rec-1", False)
     assert await service._sync_single_to_feishu(employee) == "rec-1"
-    bitable.update.assert_awaited_once()
+    assert bitable.sync_record.call_args.kwargs["record_id"] == "rec-1"
 
     employee.feishu_record_id = None
-    bitable.create.return_value = "rec-2"
+    bitable.sync_record.return_value = ("rec-2", True)
     assert await service._sync_single_to_feishu(employee) == "rec-2"
     repo.update.assert_awaited()
 
@@ -624,7 +651,7 @@ async def test_onboarding_and_departure_sync_boundaries(monkeypatch: Any) -> Any
 @pytest.mark.asyncio
 async def test_departure_training_pages_and_annual_plan_boundaries() -> Any:
     record_id = uuid4()
-    record: Any = SimpleNamespace(id=record_id)
+    record: Any = SimpleNamespace(id=record_id, department="D")
     repo: Any = AsyncMock()
     departure = _bare(hr_service.DepartureRecordService, repo=repo, bitable=AsyncMock())
     repo.get_by_id.return_value = record

@@ -3,14 +3,18 @@ import logging
 import re
 from datetime import date, datetime
 from typing import Any
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import func, inspect, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.secrets import decrypt_secret
 from app.modules.production.models import ProductionPlan, SalesPlanDetail
-from app.modules.production.production_feishu_client import ProductionFeishuClient
+from app.modules.production.production_feishu_client import (
+    ProductionFeishuClient,
+    iter_record_pages,
+)
 from app.modules.production.production_feishu_models import ProductionFeishuConfig
 
 logger = logging.getLogger(__name__)
@@ -155,12 +159,9 @@ async def _sync_production_plan(
 
     created = 0
     updated = 0
-    page_token: str | None = None
     row_order = 0
 
-    while True:
-        result = await client.list_records(config.table_id, page_token=page_token)
-        items = result["items"]
+    async for items in iter_record_pages(client, config.table_id):
         for item in items:
             row_order += 1
             fields = item.get("fields") or {}
@@ -210,9 +211,6 @@ async def _sync_production_plan(
 
         await session.flush()
 
-        if not result["has_more"]:
-            break
-        page_token = result.get("page_token")
 
     logger.info("生产计划同步完成: created=%s, updated=%s", created, updated)
     return {"created": created, "updated": updated, "product": config.product_name}
@@ -253,7 +251,6 @@ async def _sync_sales_plan(
 
     created = 0
     updated = 0
-    page_token: str | None = None
 
     number_fields = {
         "last_month_delivered_uninvoiced",
@@ -269,9 +266,8 @@ async def _sync_sales_plan(
         "month_end_inventory",
     }
 
-    while True:
-        result = await client.list_records(table_id, page_token=page_token)
-        for item in result["items"]:
+    async for items in iter_record_pages(client, table_id):
+        for item in items:
             fields = item.get("fields") or {}
             mapped: dict[str, Any] = {}
             for feishu_name, db_name in SALES_FIELD_MAP.items():
@@ -310,9 +306,6 @@ async def _sync_sales_plan(
                 session.add(SalesPlanDetail(**mapped))
                 created += 1
         await session.flush()
-        if not result["has_more"]:
-            break
-        page_token = result.get("page_token")
 
     logger.info(
         "销售计划同步完成: data_month=%s, table=%s, created=%s, updated=%s",
@@ -329,17 +322,35 @@ async def _sync_sales_plan(
     }
 
 
+async def lock_feishu_sync_config(
+    session: AsyncSession, config_id: UUID, *, wait: bool = True
+) -> bool:
+    key = func.hashtextextended(f"production.feishu_config:{config_id}", 0)
+    if not wait:
+        return bool(await session.scalar(select(func.pg_try_advisory_xact_lock(key))))
+    await session.execute(select(func.pg_advisory_xact_lock(key)))
+    return True
+
+
 async def sync_config_by_target(
     config: ProductionFeishuConfig, session: AsyncSession
 ) -> dict[str, Any]:
     """根据 sync_target 路由到对应的同步逻辑"""
+    state = inspect(config, raiseerr=False)
+    if state is not None and state.persistent:
+        await lock_feishu_sync_config(session, config.id)
     target = config.sync_target or "production_plan"
-    if target == "dr_ledger":
-        # DR 多拉菌素电子表格台账全量同步（提取链 + 一次~四次精制 + 层析）
-        from app.modules.production.dr_feishu_sync import sync_dr_ledger
+    from app.modules.production.dr_feishu_sync import (
+        DR_LEDGER_STEPS,
+        sync_dr_ledger,
+        sync_dr_sheet,
+    )
 
+    if target == "dr_ledger":
         return await sync_dr_ledger(config, session)
-    elif target == "production_plan":
+    if target in DR_LEDGER_STEPS:
+        return await sync_dr_sheet(target, config, session)
+    if target == "production_plan":
         return await _sync_production_plan(config, session)
     elif target == "sales_plan":
         return await _sync_sales_plan(config, session)
@@ -421,36 +432,6 @@ async def sync_config_by_target(
         from app.modules.production.pack_sync import sync_pack
 
         return await sync_pack(config, session)
-    elif target == "dr_extraction":
-        from app.modules.production.dr_feishu_sync import sync_dr_extraction
-
-        return await sync_dr_extraction(config, session)
-    elif target == "dr_chromatography":
-        from app.modules.production.dr_chromatography_sync import sync_dr_chromatography
-
-        return await sync_dr_chromatography(config, session)
-    elif target == "dr_refinement":
-        from app.modules.production.dr_refinement_sync import sync_dr_refinement
-
-        return await sync_dr_refinement(config, session)
-    elif target == "dr_second_refinement":
-        from app.modules.production.dr_second_refinement_sync import (
-            sync_dr_second_refinement,
-        )
-
-        return await sync_dr_second_refinement(config, session)
-    elif target == "dr_third_refinement":
-        from app.modules.production.dr_third_refinement_sync import (
-            sync_dr_third_refinement,
-        )
-
-        return await sync_dr_third_refinement(config, session)
-    elif target == "dr_fourth_refinement":
-        from app.modules.production.dr_fourth_refinement_sync import (
-            sync_dr_fourth_refinement,
-        )
-
-        return await sync_dr_fourth_refinement(config, session)
     elif target == "fl_batch":
         # FL 氟苯尼考预混剂批次工序流转（多维表按月分表自动发现）
         from app.modules.production.fl_batch_sync import sync_fl_batches

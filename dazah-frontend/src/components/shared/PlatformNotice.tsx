@@ -51,7 +51,7 @@ export default function PlatformNotice({
         color: token.colorText,
       }}
       title={<span className={styles.summary}>{heading}</span>}
-      action={<div className={styles.actions}>
+      action={(action || showRulesLink) && <div className={styles.actions}>
         {action}
         {showRulesLink && (
           <Button type="link" className={styles.rulesButton} style={{ color: colors.color }}

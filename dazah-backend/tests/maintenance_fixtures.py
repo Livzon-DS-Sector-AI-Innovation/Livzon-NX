@@ -17,7 +17,7 @@ async def isolated_redis(monkeypatch):
     client = Redis.from_url(url, decode_responses=True)
     # Never fall back to application Redis. This URL denotes a dedicated test DB.
     await client.flushdb()
-    for module in (maintenance, maintenance_middleware, operations):
+    for module in (jobs, maintenance, maintenance_middleware, operations):
         monkeypatch.setattr(module, "redis_client", client)
 
     async def cache_set(key, value, ex=3600):

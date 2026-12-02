@@ -15,8 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.quality.service import (
     quality_feishu_sync as feishu_sync_service,
 )
+from app.modules.quality.service.quality_common import _build_page_result
 from app.modules.quality.service.quality_feishu_pages import (
-    _build_page_result,
     _contains_text,
     _create_entity_record,
     _delete_entity_record,

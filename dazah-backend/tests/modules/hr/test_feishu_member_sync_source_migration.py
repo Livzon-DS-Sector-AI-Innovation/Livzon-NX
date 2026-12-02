@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.hr.feishu.contact import FeishuContact, FeishuContactError
 
@@ -224,3 +225,299 @@ async def test_sync_backfills_department_headcount_excluding_public_accounts(
     assert backfill_sqls, "联系人同步成功后必须回填部门在职人数"
     assert "employee_no IS NOT NULL" in backfill_sqls[0]
     assert "m.status = '1'" in backfill_sqls[0]
+
+
+@pytest.fixture
+async def contact_sync_db(db_session: AsyncSession):
+    async with AsyncSession(
+        bind=await db_session.connection(),
+        join_transaction_mode="create_savepoint",
+        expire_on_commit=False,
+    ) as db:
+        yield db
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reactivated", [False, True])
+async def test_member_departure_retries_after_contact_snapshot_advances(
+    contact_sync_db: AsyncSession, monkeypatch: pytest.MonkeyPatch, reactivated: bool
+) -> None:
+    from datetime import date
+
+    from sqlalchemy import select
+
+    from app.modules.hr import contract_settings_api as api
+    from app.modules.hr import feishu_member_offboarding
+    from app.modules.hr.models import Employee, HrFeishuMember, HrFeishuOffboardingEvent
+
+    db = contact_sync_db
+    employee = Employee(
+        employee_number="T-AUTO-OFFBOARD",
+        name="测试员工",
+        department="测试部门",
+        position="操作员",
+        hire_date=date(2025, 1, 1),
+        status="在职",
+    )
+    member = HrFeishuMember(
+        open_id="ou_retry_offboard",
+        employee_no=employee.employee_number,
+        name=employee.name,
+        department=employee.department,
+        status="1",
+    )
+    db.add_all([employee, member])
+    await db.commit()
+    employee_id = employee.id
+    open_id = member.open_id
+    monkeypatch.setattr(
+        "app.modules.hr.feishu_settings_service.get_hr_feishu_app_credentials",
+        AsyncMock(return_value=("test-contact", "test-secret")),
+    )
+    monkeypatch.setattr(
+        api, "_resolve_ningxia_root_dept_id", AsyncMock(return_value="0")
+    )
+    monkeypatch.setattr(api, "_resolve_extra_root_dept_ids", AsyncMock(return_value=[]))
+    monkeypatch.setattr(api.get_settings(), "HR_FEISHU_MEMBER_EMPLOYEE_NO_PREFIX", "")
+    monkeypatch.setattr(
+        api.FeishuContact,
+        "get_all_departments",
+        AsyncMock(
+            return_value=[
+                {"open_department_id": "0", "name": employee.department},
+                {"open_department_id": "other", "name": "第二部门"},
+            ]
+        ),
+    )
+    frozen = _fake_user(member.open_id, employee.name)
+    frozen["employee_no"] = employee.employee_number
+    frozen["status"]["is_frozen"] = True
+    monkeypatch.setattr(
+        api, "_fetch_dept_users_with_retry", AsyncMock(return_value=[frozen])
+    )
+    # Simulate a first attempt that partially changes local state before failing.
+    attempts = []
+
+    async def offboard(
+        session, *, employee_id, employee_number, account_status, change_at
+    ):
+        assert employee_number == "T-AUTO-OFFBOARD"
+        assert account_status == "4"
+        attempts.append(change_at)
+        current = await session.get(Employee, employee_id)
+        assert current is not None
+        current.status = "离职"
+        await session.flush()
+        if len(attempts) == 1:
+            raise RuntimeError("synthetic failure after changing employee")
+        current.is_deleted = True
+        return True
+
+    monkeypatch.setattr(feishu_member_offboarding, "auto_offboard", offboard)
+
+    await api._sync_feishu_members(db)
+    rows = (
+        await db.scalars(
+            select(HrFeishuMember.status).where(HrFeishuMember.open_id == open_id)
+        )
+    ).all()
+    assert rows == ["4", "4"]
+    assert len(attempts) == 1
+    await db.refresh(employee)
+    assert employee.status == "在职"
+    event = await db.scalar(
+        select(HrFeishuOffboardingEvent).where(
+            HrFeishuOffboardingEvent.contact_open_id == open_id
+        )
+    )
+    assert event is not None and event.state == "pending"
+    assert event.employee_id == employee_id
+
+    if reactivated:
+        frozen["status"]["is_frozen"] = False
+    await api._sync_feishu_members(db)
+    await db.refresh(employee)
+    await db.refresh(event)
+    assert event.state == ("cancelled" if reactivated else "completed")
+    assert employee.is_deleted is not reactivated
+    assert len(attempts) == (1 if reactivated else 2)
+    assert set(attempts) == {event.occurred_at}
+
+    await api._sync_feishu_members(db)
+    assert len(attempts) == (1 if reactivated else 2)
+
+
+@pytest.mark.asyncio
+async def test_departure_retry_isolates_employees_and_keeps_rehire(
+    contact_sync_db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import UTC, date, datetime, timedelta
+
+    from sqlalchemy import select
+
+    from app.modules.hr import feishu_member_offboarding as departures
+    from app.modules.hr.models import Employee, HrFeishuOffboardingEvent
+
+    def employee(number: str) -> Employee:
+        return Employee(
+            employee_number=number,
+            name="测试员工",
+            department="生产部",
+            position="操作员",
+            hire_date=date(2025, 1, 1),
+            status="在职",
+        )
+
+    db = contact_sync_db
+    old = employee("T-FAILED-DEPARTURE")
+    other = employee("T-SECOND-DEPARTURE")
+    db.add_all([old, other])
+    await db.flush()
+    old_id, other_id = old.id, other.id
+    now = datetime.now(UTC)
+    db.add_all(
+        [
+            HrFeishuOffboardingEvent(
+                contact_open_id="ou_failure",
+                employee_id=old.id,
+                employee_number=old.employee_number,
+                account_status="4",
+                occurred_at=now - timedelta(seconds=1),
+            ),
+            HrFeishuOffboardingEvent(
+                contact_open_id="ou_success",
+                employee_id=other.id,
+                employee_number=other.employee_number,
+                account_status="4",
+                occurred_at=now,
+            ),
+        ]
+    )
+    await db.commit()
+
+    async def offboard(session, *, employee_id, **kwargs):
+        row = await session.get(Employee, employee_id)
+        row.status = "离职"
+        row.is_deleted = True
+        await session.flush()
+        if employee_id == old_id:
+            raise RuntimeError("synthetic first departure failure")
+        return True
+
+    with monkeypatch.context() as mocks:
+        mocks.setattr(departures, "auto_offboard", offboard)
+        await departures.process_pending_offboarding_events(db)
+    await db.refresh(old)
+    await db.refresh(other)
+    assert old.status == "在职" and not old.is_deleted
+    assert other.status == "离职" and other.is_deleted
+    statement = select(HrFeishuOffboardingEvent).where(
+        HrFeishuOffboardingEvent.employee_id.in_([old_id, other_id])
+    )
+    rows = {row.employee_id: row for row in (await db.scalars(statement)).all()}
+    assert rows[old_id].state == "pending"
+    assert rows[other_id].state == "completed"
+
+    old.is_deleted = True
+    await db.flush()
+    successor = employee(old.employee_number)
+    db.add(successor)
+    await db.commit()
+    monkeypatch.setattr(
+        departures.get_settings(), "HR_FEISHU_MEMBER_EMPLOYEE_NO_PREFIX", ""
+    )
+
+    await departures.process_pending_offboarding_events(db)
+    await db.refresh(successor)
+    await db.refresh(rows[old_id])
+    assert successor.status == "在职" and not successor.is_deleted
+    assert rows[old_id].state == "cancelled"
+
+
+@pytest.mark.asyncio
+async def test_two_sync_workers_do_not_apply_the_same_departure(
+    mirror_session_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
+    from datetime import UTC, date, datetime
+    from uuid import uuid4
+
+    from sqlalchemy import delete
+
+    from app.modules.hr import feishu_member_offboarding as departures
+    from app.modules.hr.models import Employee, HrFeishuOffboardingEvent
+
+    employee_id, event_id = uuid4(), uuid4()
+    number = f"T-{employee_id.hex[:12]}"
+    async with mirror_session_factory() as seed:
+        seed.add(
+            Employee(
+                id=employee_id,
+                employee_number=number,
+                name="并发员工",
+                department="生产部",
+                position="操作员",
+                hire_date=date(2025, 1, 1),
+                status="在职",
+            )
+        )
+        await seed.flush()
+        seed.add(
+            HrFeishuOffboardingEvent(
+                id=event_id,
+                contact_open_id=f"ou_{event_id.hex}",
+                employee_id=employee_id,
+                employee_number=number,
+                account_status="4",
+                occurred_at=datetime.now(UTC),
+            )
+        )
+        await seed.commit()
+
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def offboard(session, **identity):
+        assert identity["employee_id"] == employee_id
+        started.set()
+        await release.wait()
+        employee = await session.get(Employee, employee_id)
+        employee.status = "离职"
+        employee.is_deleted = True
+        return True
+
+    apply = AsyncMock(side_effect=offboard)
+    monkeypatch.setattr(departures, "auto_offboard", apply)
+    try:
+        async with (
+            mirror_session_factory() as first,
+            mirror_session_factory() as second,
+        ):
+            task = asyncio.create_task(
+                departures.process_pending_offboarding_events(first)
+            )
+            try:
+                await asyncio.wait_for(started.wait(), timeout=5)
+                await asyncio.wait_for(
+                    departures.process_pending_offboarding_events(second), timeout=5
+                )
+                apply.assert_awaited_once()
+                release.set()
+                await asyncio.wait_for(task, timeout=5)
+                event = await second.get(HrFeishuOffboardingEvent, event_id)
+                assert event is not None and event.state == "completed"
+                employee = await second.get(Employee, employee_id)
+                assert employee is not None and employee.is_deleted
+            finally:
+                if not task.done():
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
+    finally:
+        async with mirror_session_factory() as cleanup:
+            await cleanup.execute(
+                delete(HrFeishuOffboardingEvent).where(
+                    HrFeishuOffboardingEvent.id == event_id
+                )
+            )
+            await cleanup.execute(delete(Employee).where(Employee.id == employee_id))
+            await cleanup.commit()

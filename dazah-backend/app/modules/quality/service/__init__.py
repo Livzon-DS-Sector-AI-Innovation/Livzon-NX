@@ -50,11 +50,8 @@ from app.modules.quality.service.deviation_workbench import (
     upload_workbench_attachment,
 )
 from app.modules.quality.service.feishu_capa import (
-    create_capa_plan_track_record,
-    delete_capa_plan_track_record,
     get_capa_plan_track_record,
     list_capa_plan_tracks,
-    update_capa_plan_track_record,
 )
 from app.modules.quality.service.historical_deviation import (
     ai_extract_historical_deviation,
@@ -203,6 +200,7 @@ from app.modules.quality.service.quality_feishu_sync import (
     get_quality_sync_conflicts,
     pull_quality_records_from_feishu,
     sync_capa_plan_track_to_feishu,
+    sync_capa_plan_tracks_from_feishu,
     sync_deviation_investigation_push_record_to_feishu,
 )
 from app.modules.quality.service.quality_notification_settings import (
@@ -305,6 +303,7 @@ __all__ = [
     "delete_capa_plan_track",
     "sync_deviation_investigation_push_record_to_feishu",
     "sync_capa_plan_track_to_feishu",
+    "sync_capa_plan_tracks_from_feishu",
     "pull_quality_records_from_feishu",
     "get_quality_sync_conflicts",
     "get_quality_feishu_app_settings",
@@ -407,9 +406,6 @@ __all__ = [
     # Feishu native CAPA
     "list_capa_plan_tracks",
     "get_capa_plan_track_record",
-    "create_capa_plan_track_record",
-    "update_capa_plan_track_record",
-    "delete_capa_plan_track_record",
     # Inspection Feishu pages - items & equipment
     "list_items",
     "get_item",

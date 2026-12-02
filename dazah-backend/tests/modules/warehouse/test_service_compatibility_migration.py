@@ -250,7 +250,7 @@ async def test_tenant_token_and_connectivity_results_are_sanitized(
     fake_client = MagicMock()
     fake_client.get_tenant_access_token = AsyncMock(return_value="token")
     monkeypatch.setattr(
-        service_module, "WarehouseFeishuClient", lambda **_kwargs: fake_client
+        service_module, "BitableSyncClient", lambda **_kwargs: fake_client
     )
     result = await service.test_feishu_connectivity(
         SimpleNamespace(app_id="id", app_secret="secret")

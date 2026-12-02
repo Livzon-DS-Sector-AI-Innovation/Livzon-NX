@@ -80,20 +80,85 @@ describe('registration migration server-action contracts', () => {
     vi.clearAllMocks()
   })
 
+  it('keeps upstream write bodies private and distinguishes rejected writes from uncertain receipts', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response('{"detail":"上游内部信息"}', { status: 403 }))
+      .mockResolvedValueOnce(new Response('{"detail":"提交结果未知"}', { status: 503 }))
+      .mockResolvedValueOnce(new Response('{"code":201,"data":{}}', { status: 201 }))
+      .mockRejectedValueOnce(new TypeError('fetch failed'))
+    vi.stubGlobal('fetch', fetchMock)
+    const body = { product_name: '产品A', company_name: '客户A' }
+
+    await expect(createAuthorizationFdaEntry(body)).resolves.toEqual({
+      ok: false, message: '没有执行此操作的权限，请联系管理员',
+    })
+    for (let i = 0; i < 3; i += 1) {
+      await expect(createAuthorizationFdaEntry(body)).resolves.toMatchObject({
+        ok: false,
+        message: '暂未确认FDA授权新增结果，请先查看业务记录后再决定是否重试',
+        reference: expect.any(String),
+      })
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(4)
+    expect(mocks.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('validates authorization input before sending a request', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const validationFailure = { ok: false, message: '填写内容有误，请检查后重试' }
+    await expect(createAuthorizationFdaEntry({ product_name: 'A', company_name: 'B', source_sequence: 0 }))
+      .resolves.toEqual(validationFailure)
+    await expect(deleteAuthorizationLedgerMain('invalid/record')).resolves.toEqual(validationFailure)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   it('covers authorization, ledger, certificate, declaration, fee and knowledge writes', async () => {
+    const mainId = '59a94f60-06c9-4601-9c43-ee78592ef97a'
+    const updateId = 'cdf6f557-2295-4a9e-9c53-8137e33801a3'
+    const fdaId = '9bacb08a-e64a-41ed-9c57-e49db1aeb1a6'
+    const main = { id: mainId, updates: [{ id: updateId }] }
+    const fda = { id: fdaId }
+    const update = { id: updateId }
     const fetchMock = vi.fn().mockImplementation(async () => response())
+      .mockResolvedValueOnce(response(main))
+      .mockResolvedValueOnce(response(update))
+      .mockResolvedValueOnce(response(main))
+      .mockResolvedValueOnce(response(update))
+      .mockResolvedValueOnce(response(null))
+      .mockResolvedValueOnce(response(null))
+      .mockResolvedValueOnce(response(fda))
+      .mockResolvedValueOnce(response(fda))
+      .mockResolvedValueOnce(response(null))
     vi.stubGlobal('fetch', fetchMock)
     const data = {} as never
 
-    await createAuthorizationLedgerMain(data)
-    await createAuthorizationLedgerUpdate('main-1', data)
-    await updateAuthorizationLedgerMain('main-1', data)
-    await updateAuthorizationLedgerUpdate('update-1', data)
-    await deleteAuthorizationLedgerMain('main-1')
-    await deleteAuthorizationLedgerUpdate('update-1')
-    await createAuthorizationFdaEntry(data)
-    await updateAuthorizationFdaEntry('fda-1', data)
-    await deleteAuthorizationFdaEntry('fda-1')
+    await expect(createAuthorizationLedgerMain({ product_name: '产品A', authorization_file_name: '文件A', initial_update: {} }))
+      .resolves.toEqual({ ok: true, data: main })
+    await expect(createAuthorizationLedgerUpdate(mainId, {})).resolves.toEqual({ ok: true, data: update })
+    await expect(updateAuthorizationLedgerMain(mainId, { status: '已递交' })).resolves.toEqual({ ok: true, data: main })
+    await expect(updateAuthorizationLedgerUpdate(updateId, {})).resolves.toEqual({ ok: true, data: update })
+    await expect(deleteAuthorizationLedgerMain(mainId)).resolves.toEqual({ ok: true, data: null })
+    await expect(deleteAuthorizationLedgerUpdate(updateId)).resolves.toEqual({ ok: true, data: null })
+    await expect(createAuthorizationFdaEntry({ product_name: '产品A', company_name: '客户A', source_sequence: 12 }))
+      .resolves.toEqual({ ok: true, data: fda })
+    await expect(updateAuthorizationFdaEntry(fdaId, {})).resolves.toEqual({ ok: true, data: fda })
+    await expect(deleteAuthorizationFdaEntry(fdaId)).resolves.toEqual({ ok: true, data: null })
+    expect(fetchMock.mock.calls.slice(0, 9).map(([url, init]) => [new URL(url).pathname, init.method])).toEqual([
+      ['/api/v1/registration/authorization-letters/ledger/mains', 'POST'],
+      [`/api/v1/registration/authorization-letters/ledger/mains/${mainId}/updates`, 'POST'],
+      [`/api/v1/registration/authorization-letters/ledger/mains/${mainId}`, 'PATCH'],
+      [`/api/v1/registration/authorization-letters/ledger/updates/${updateId}`, 'PATCH'],
+      [`/api/v1/registration/authorization-letters/ledger/mains/${mainId}`, 'DELETE'],
+      [`/api/v1/registration/authorization-letters/ledger/updates/${updateId}`, 'DELETE'],
+      ['/api/v1/registration/authorization-letters/fda', 'POST'],
+      [`/api/v1/registration/authorization-letters/fda/${fdaId}`, 'PUT'],
+      [`/api/v1/registration/authorization-letters/fda/${fdaId}`, 'DELETE'],
+    ])
+    expect(JSON.parse(fetchMock.mock.calls[6][1].body)).toHaveProperty('source_sequence', 12)
+    expect(mocks.revalidatePath).not.toHaveBeenCalled()
+
     await deleteReferenceStandardAction('standard-1')
     await generateSupplementaryReply(new FormData(), { product_name: '产品A' })
     await deleteSupplementaryReplyAction('reply-1')

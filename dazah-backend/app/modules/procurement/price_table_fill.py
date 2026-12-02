@@ -1,6 +1,6 @@
 """Fill missing unit prices in an uploaded spreadsheet.
 
-表格不预设模板：先按表头关键词和数据特征自动识别「编码 / 名称 / 单价」列，
+表格不预设模板：先按表头关键词和数据特征识别物料、计价单位和单价列，
 调用方可以回传 mapping 覆盖自动识别结果。回填只改目标列的值，其余单元格、
 样式、合并单元格保持原样，并追加一个「匹配说明」工作表。
 """
@@ -9,38 +9,70 @@ from __future__ import annotations
 
 import io
 import re
-from dataclasses import dataclass
-from datetime import date
+from collections.abc import Iterator
+from contextlib import contextmanager
+from dataclasses import dataclass, replace
 from decimal import Decimal, InvalidOperation
 from difflib import SequenceMatcher
+from enum import Enum
+from hashlib import sha256
 from typing import Any
+from zipfile import ZIP_DEFLATED, BadZipFile, ZipFile
 
 from openpyxl import load_workbook
+from openpyxl.cell.cell import Cell
 from openpyxl.utils import get_column_letter
+from openpyxl.utils.exceptions import InvalidFileException
+from openpyxl.workbook.workbook import Workbook
 from openpyxl.worksheet.worksheet import Worksheet
+from openpyxl.xml.constants import (
+    ARC_CONTENT_TYPES,
+    ARC_WORKBOOK_RELS,
+    CONTYPES_NS,
+    XLSM,
+    XLSX,
+    XLTM,
+    XLTX,
+)
+from openpyxl.xml.functions import fromstring, tostring
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.procurement.price_live_source import list_live_prices
-from app.modules.procurement.repository import MaterialPriceRepository
+from app.core.exceptions import AppException
+from app.modules.procurement.price_live_source import (
+    LivePriceRecord,
+    latest_live_prices_by_unit,
+    list_live_prices,
+)
+from app.modules.procurement.repository import (
+    HistoricalUnitPrice,
+    MaterialPriceRepository,
+)
 
 CODE_HEADER_PATTERN = re.compile(r"(物料)?(编码|编号|代码|料号)")
 NAME_HEADER_PATTERN = re.compile(r"(物料)?(名称|说明|描述|品名|物品)")
 PRICE_HEADER_PATTERN = re.compile(r"单价|价格")
 QUANTITY_HEADER_PATTERN = re.compile(r"数量")
 AMOUNT_HEADER_PATTERN = re.compile(r"金额|总价|合计")
+UNIT_HEADERS = {
+    "单位",
+    "计量单位",
+    "物料单位",
+    "主单位",
+    "基本单位",
+    "采购单位",
+    "报价单位",
+    "价格单位",
+    "单价单位",
+    "计价单位",
+    "unit",
+    "uom",
+}
 CODE_VALUE_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9\-_\.]{3,31}$")
 HEADER_SCAN_ROWS = 15
 PREVIEW_ROW_LIMIT = 200
 NAME_MATCH_THRESHOLD = 0.6
+MAX_NAME_CANDIDATES = 8
 MAX_NAME_LOOKUPS = 300
-
-def _date_sort_key(value: object) -> str:
-    """把 date / 字符串统一成可比较的排序键。"""
-    if isinstance(value, date):
-        return value.isoformat()
-    if isinstance(value, str):
-        return value
-    return ""
 
 
 MATCH_SOURCE_LABELS = {
@@ -49,6 +81,84 @@ MATCH_SOURCE_LABELS = {
     "name_fuzzy": "名称模糊匹配",
     "unmatched": "未匹配",
 }
+
+
+class PriceWorkbookFormat(Enum):
+    XLSX = (
+        ".xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+    XLSM = (".xlsm", "application/vnd.ms-excel.sheet.macroEnabled.12")
+
+    def __init__(self, extension: str, media_type: str) -> None:
+        self.extension = extension
+        self.media_type = media_type
+
+
+def price_workbook_format(file_bytes: bytes) -> PriceWorkbookFormat:
+    """Use the package type, including for older exports with a mismatched suffix."""
+    try:
+        with io.BytesIO(file_bytes) as source, ZipFile(source) as archive:
+            package = fromstring(archive.read(ARC_CONTENT_TYPES))
+            if package.tag != f"{{{CONTYPES_NS}}}Types":
+                raise ValueError("Invalid package content types")
+    except (
+        BadZipFile, KeyError, OSError, RuntimeError, SyntaxError, ValueError
+    ) as exc:
+        raise AppException(status_code=422, message="无法读取 Excel 工作簿") from exc
+
+    workbook_types = {item.get("ContentType") for item in package} & {
+        XLSX, XLSM, XLTX, XLTM
+    }
+    if workbook_types == {XLSX}:
+        return PriceWorkbookFormat.XLSX
+    if workbook_types == {XLSM}:
+        return PriceWorkbookFormat.XLSM
+    raise AppException(status_code=415, message="工作簿实际格式必须是 xlsx 或 xlsm")
+
+
+@contextmanager
+def _open_price_workbook(
+    file_bytes: bytes, *, data_only: bool = False, keep_vba: bool = False
+) -> Iterator[Workbook]:
+    with io.BytesIO(file_bytes) as source:
+        try:
+            workbook = load_workbook(source, data_only=data_only, keep_vba=keep_vba)
+        except (
+            BadZipFile,
+            InvalidFileException,
+            KeyError,
+            OSError,
+            RuntimeError,
+            SyntaxError,
+            ValueError,
+        ) as exc:
+            raise AppException(
+                status_code=422, message="无法读取 Excel 工作簿"
+            ) from exc
+        try:
+            yield workbook
+        finally:
+            # Workbook.close() does not own the separate archive used to keep VBA.
+            if workbook.vba_archive is not None:
+                workbook.vba_archive.close()
+            workbook.close()
+
+
+def _remove_missing_vba_reference(output: io.BytesIO) -> bytes:
+    """openpyxl adds a project relationship even to .xlsm files without VBA."""
+    with ZipFile(output) as source, io.BytesIO() as corrected:
+        with ZipFile(corrected, "w", compression=ZIP_DEFLATED) as result:
+            for name in source.namelist():
+                data: bytes | str = source.read(name)
+                if name == ARC_WORKBOOK_RELS:
+                    relationships = fromstring(data)
+                    for entry in list(relationships):
+                        if (entry.get("Type") or "").endswith("/vbaProject"):
+                            relationships.remove(entry)
+                    data = tostring(relationships)
+                result.writestr(name, data)
+        return corrected.getvalue()
 
 
 @dataclass(frozen=True)
@@ -60,6 +170,8 @@ class ColumnMapping:
     price_column: int | None
     quantity_column: int | None = None
     amount_column: int | None = None
+    unit_column: int | None = None
+    workbook_digest: str | None = None
 
     @property
     def fillable(self) -> bool:
@@ -73,12 +185,85 @@ class FillMatch:
     row_number: int
     material_code: str
     material_name: str
-    matched_code: str | None
-    matched_name: str | None
-    unit: str
-    unit_price: Decimal | None
-    source: str
-    message: str
+    material_unit: str = ""
+    matched_code: str | None = None
+    matched_name: str | None = None
+    unit: str = ""
+    unit_price: Decimal | None = None
+    source: str = "unmatched"
+    message: str = MATCH_SOURCE_LABELS["unmatched"]
+
+
+@dataclass(frozen=True)
+class FillPreview:
+    mapping: ColumnMapping
+    sheet_names: list[str]
+    headers: list[str]
+    matches: list[FillMatch]
+    mapping_issue: str | None
+
+
+def _select_worksheet(
+    workbook: Workbook, sheet_name: str
+) -> tuple[Worksheet, list[str]]:
+    visible = {
+        sheet.title: sheet
+        for sheet in workbook.worksheets
+        if sheet.sheet_state == "visible"
+    }
+    sheet_names = list(visible)
+    if sheet_name:
+        if sheet_name in visible:
+            return visible[sheet_name], sheet_names
+        raise AppException(status_code=422, message="所选工作表不存在或不可见")
+    active = workbook.active
+    if isinstance(active, Worksheet) and active.title in visible:
+        return active, sheet_names
+    if sheet_names:
+        return visible[sheet_names[0]], sheet_names
+    raise AppException(status_code=422, message="工作簿没有可见的可用工作表")
+
+
+def _validate_mapping(worksheet: Worksheet, mapping: ColumnMapping) -> None:
+    if not 1 <= mapping.header_row <= worksheet.max_row:
+        raise AppException(status_code=422, message="指定的表头行超出工作表范围")
+    columns = [
+        column
+        for column in (
+            mapping.code_column,
+            mapping.name_column,
+            mapping.price_column,
+            mapping.quantity_column,
+            mapping.amount_column,
+            mapping.unit_column,
+        )
+        if column is not None
+    ]
+    max_column = worksheet.max_column
+    if any(not 1 <= column <= max_column for column in columns):
+        raise AppException(status_code=422, message="指定的列超出工作表范围")
+    if len(set(columns)) != len(columns):
+        raise AppException(status_code=422, message="同一列不能设置为多个补价字段")
+
+
+def _validate_workbook_digest(file_bytes: bytes, expected: str | None) -> str:
+    digest = sha256(file_bytes).hexdigest()
+    if expected is not None and expected != digest:
+        raise AppException(status_code=422, message="工作簿已变更，请重新预览")
+    return digest
+
+
+def _merged_price_anchors(worksheet: Worksheet, column: int | None) -> set[int]:
+    return {
+        area.min_row for area in worksheet.merged_cells.ranges if area.min_col == column
+    }
+
+
+def _writable_price_cell(
+    worksheet: Worksheet, row: int, column: int, merged_anchors: set[int]
+) -> Cell | None:
+    cell = worksheet.cell(row=row, column=column)
+    return cell if isinstance(cell, Cell) and row not in merged_anchors else None
 
 
 def _cell_text(worksheet: Worksheet, row: int, column: int | None) -> str:
@@ -189,6 +374,16 @@ def _detect_name_column(
     return best[1] if best else None
 
 
+def _find_unit_columns(
+    worksheet: Worksheet, header_row: int, max_column: int
+) -> list[int]:
+    return [
+        column
+        for column in range(1, max_column + 1)
+        if _cell_text(worksheet, header_row, column).casefold() in UNIT_HEADERS
+    ]
+
+
 def detect_columns(worksheet: Worksheet) -> ColumnMapping:
     max_column = max(worksheet.max_column or 1, 1)
     header_row = _find_header_row(worksheet, max_column)
@@ -198,9 +393,10 @@ def detect_columns(worksheet: Worksheet) -> ColumnMapping:
     price_column = None
     quantity_column = None
     amount_column = None
+    unit_columns = _find_unit_columns(worksheet, header_row, max_column)
     for column in range(1, max_column + 1):
         title = _cell_text(worksheet, header_row, column)
-        if not title:
+        if not title or column in unit_columns:
             continue
         if price_column is None and PRICE_HEADER_PATTERN.search(title):
             price_column = column
@@ -215,7 +411,9 @@ def detect_columns(worksheet: Worksheet) -> ColumnMapping:
 
     excluded = {
         column
-        for column in (price_column, quantity_column, amount_column)
+        for column in (
+            name_column, price_column, quantity_column, amount_column, *unit_columns
+        )
         if column is not None
     }
     if code_column is None:
@@ -235,6 +433,7 @@ def detect_columns(worksheet: Worksheet) -> ColumnMapping:
         price_column=price_column,
         quantity_column=quantity_column,
         amount_column=amount_column,
+        unit_column=unit_columns[0] if len(unit_columns) == 1 else None,
     )
 
 
@@ -258,72 +457,64 @@ def _similarity(left: str, right: str) -> float:
     return SequenceMatcher(None, _normalize_name(left), _normalize_name(right)).ratio()
 
 
-async def _load_price_context(
-    db: AsyncSession,
-    codes: list[str],
-) -> tuple[dict[str, dict[str, object]], dict[str, dict[str, object]]]:
-    repository = MaterialPriceRepository(db)
-    history = await repository.latest_price_by_codes(codes)
-    live_records = await list_live_prices(db, material_codes=set(codes))
-    latest_live: dict[str, dict[str, Any]] = {}
-    for record in live_records:
-        current = latest_live.get(record.material_code)
-        if current is None or _date_sort_key(record.data_date) > _date_sort_key(
-            current.get("data_date")
-        ):
-            latest_live[record.material_code] = {
-                "unit_price": record.unit_price,
-                "unit": record.unit,
-                "material_name": record.material_name,
-                "data_date": record.data_date,
-            }
-    return history, latest_live
-
-
-def _pick_price(
+def _apply_price(
+    match: FillMatch,
     code: str,
-    history: dict[str, dict[str, object]],
-    live: dict[str, dict[str, object]],
-) -> tuple[Decimal | None, str, str, str]:
-    """返回 (单价, 来源, 匹配编码, 单位)。实时数据优先。"""
-    live_hit = live.get(code)
-    history_hit = history.get(code)
-    if live_hit is not None:
-        return (
-            live_hit["unit_price"],  # type: ignore[return-value]
-            "live",
-            code,
-            str(live_hit.get("unit") or ""),
+    name: str,
+    history: dict[str, HistoricalUnitPrice],
+    live: dict[str, LivePriceRecord],
+) -> None:
+    if not history and not live:
+        match.message = "物料编码无可用价格，请核对物料编码"
+        return
+    units = (history.keys() | live.keys()) - {""}
+    unit = match.material_unit
+    if unit:
+        if unit not in units:
+            match.message = "没有同单位价格，请核对原表单位"
+            return
+    elif len(units) == 1:
+        unit = next(iter(units))
+    else:
+        match.message = (
+            "物料有多个计价单位，请填写单位"
+            if units
+            else "价格记录缺少单位，请核对价格来源"
         )
-    if history_hit is not None:
-        return (
-            history_hit["avg_price"],  # type: ignore[return-value]
-            "history",
-            code,
-            str(history_hit.get("unit") or ""),
-        )
-    return None, "unmatched", "", ""
+        return
+
+    live_price = live.get(unit)
+    quote = live_price or history[unit]
+    source = "live" if live_price is not None else "history"
+    match.matched_code = code
+    match.matched_name = quote.material_name or name
+    match.unit = unit
+    match.unit_price = quote.unit_price
+    match.source = source if match.material_code else "name_fuzzy"
+    match.message = MATCH_SOURCE_LABELS[source]
+    if not match.material_code:
+        match.message = f"{MATCH_SOURCE_LABELS['name_fuzzy']}（{match.message}）"
 
 
 async def _match_by_name(
-    db: AsyncSession,
+    repository: MaterialPriceRepository,
     name: str,
-) -> tuple[str | None, str | None, Decimal | None, str]:
-    if not name.strip():
-        return None, None, None, ""
-    candidates = await MaterialPriceRepository(db).search_by_name(name)
-    if not candidates:
-        return None, None, None, ""
-    scored = sorted(
-        candidates,
-        key=lambda item: _similarity(name, item[1]),
-        reverse=True,
+) -> tuple[tuple[str, str] | None, str | None]:
+    candidates = await repository.find_price_codes_by_name(
+        name, limit=MAX_NAME_CANDIDATES + 1
     )
-    best = scored[0]
-    score = _similarity(name, best[1])
-    if score < NAME_MATCH_THRESHOLD:
-        return None, None, None, ""
-    return best[0], best[1], best[3], best[2]
+    if len(candidates) > MAX_NAME_CANDIDATES:
+        return None, "物料名称匹配范围过大，请填写物料编码"
+    scored = [(_similarity(name, candidate[1]), candidate) for candidate in candidates]
+    best_score, best = max(scored, key=lambda item: item[0], default=(0.0, None))
+    if best is None or best_score < NAME_MATCH_THRESHOLD:
+        return None, None
+    best_code = best[0]
+    if any(
+        score == best_score and candidate[0] != best_code for score, candidate in scored
+    ):
+        return None, "物料名称匹配到多个编码，请填写物料编码"
+    return best, None
 
 
 async def preview_fill(
@@ -331,19 +522,39 @@ async def preview_fill(
     file_bytes: bytes,
     *,
     mapping: ColumnMapping | None = None,
-) -> tuple[ColumnMapping, list[str], list[FillMatch], int]:
-    workbook = load_workbook(io.BytesIO(file_bytes), data_only=True, read_only=False)
-    try:
-        worksheet = (
-            workbook[mapping.sheet_name]
-            if mapping is not None and mapping.sheet_name in workbook.sheetnames
-            else workbook.active
+    sheet_name: str = "",
+) -> FillPreview:
+    digest = _validate_workbook_digest(
+        file_bytes, mapping.workbook_digest if mapping else None
+    )
+    with _open_price_workbook(file_bytes, data_only=True) as workbook:
+        worksheet, sheet_names = _select_worksheet(
+            workbook, mapping.sheet_name if mapping else sheet_name
         )
-        if worksheet is None:
-            raise ValueError("工作簿中没有工作表")
-        resolved = mapping or detect_columns(worksheet)
         max_column = max(worksheet.max_column or 1, 1)
-        rows: list[tuple[int, str, str]] = []
+        resolved = replace(
+            mapping or detect_columns(worksheet),
+            sheet_name=worksheet.title,
+            workbook_digest=digest,
+        )
+        _validate_mapping(worksheet, resolved)
+        mapping_issue = None
+        if resolved.unit_column is None:
+            unit_columns = _find_unit_columns(
+                worksheet, resolved.header_row, max_column
+            )
+            if len(unit_columns) == 1:
+                resolved = replace(resolved, unit_column=unit_columns[0])
+                _validate_mapping(worksheet, resolved)
+            elif unit_columns:
+                mapping_issue = "检测到多个单位列，请指定单位列"
+        if not resolved.fillable:
+            mapping_issue = "请指定物料列与单价列"
+
+        price_column = resolved.price_column
+        merged_anchors = _merged_price_anchors(worksheet, price_column)
+        blocked_rows: set[int] = set()
+        matches: list[FillMatch] = []
         for row in range(resolved.header_row + 1, worksheet.max_row + 1):
             if _row_is_empty(worksheet, row, max_column):
                 continue
@@ -351,64 +562,60 @@ async def preview_fill(
             name = _cell_text(worksheet, row, resolved.name_column)
             if not code and not name:
                 continue
-            rows.append((row, code, name))
-
-        codes = [code for _, code, _ in rows if code]
-        history, live = await _load_price_context(db, codes)
-        matches: list[FillMatch] = []
-        name_lookup_budget = MAX_NAME_LOOKUPS
-        for row, code, name in rows:
-            price: Decimal | None = None
-            source = "unmatched"
-            matched_code: str | None = None
-            matched_name: str | None = None
-            unit = ""
-            message_text = MATCH_SOURCE_LABELS["unmatched"]
-            if code:
-                price, source, matched_code, unit = _pick_price(code, history, live)
-                if price is None:
-                    matched_code = None
-            if price is None and name:
-                if name_lookup_budget > 0:
-                    name_lookup_budget -= 1
-                    fuzzy_code, fuzzy_name, fuzzy_price, fuzzy_unit = (
-                        await _match_by_name(db, name)
-                    )
-                    if fuzzy_price is not None:
-                        price = fuzzy_price
-                        source = "name_fuzzy"
-                        matched_code = fuzzy_code
-                        matched_name = fuzzy_name
-                        unit = fuzzy_unit
-                else:
-                    message_text = "名称匹配次数超限，请补充物料编码后重试"
-            if price is not None and matched_code:
-                hint = history.get(matched_code) or live.get(matched_code) or {}
-                matched_name = str(hint.get("material_name") or matched_name or "")
-            if source == "unmatched":
-                final_message = message_text
-            else:
-                final_message = MATCH_SOURCE_LABELS.get(source, source)
+            message = mapping_issue or MATCH_SOURCE_LABELS["unmatched"]
+            if (
+                mapping_issue is None
+                and price_column is not None
+                and _writable_price_cell(worksheet, row, price_column, merged_anchors)
+                is None
+            ):
+                blocked_rows.add(row)
+                message = "单价单元格属于合并区域，保留原值"
             matches.append(
                 FillMatch(
                     row_number=row,
                     material_code=code,
                     material_name=name,
-                    matched_code=matched_code,
-                    matched_name=matched_name,
-                    unit=unit,
-                    unit_price=price,
-                    source=source,
-                    message=final_message,
+                    material_unit=_cell_text(worksheet, row, resolved.unit_column),
+                    message=message,
                 )
             )
         headers = [
             _cell_text(worksheet, resolved.header_row, column)
             for column in range(1, max_column + 1)
         ]
-        return resolved, headers, matches, len(rows)
-    finally:
-        workbook.close()
+
+    preview = FillPreview(resolved, sheet_names, headers, matches, mapping_issue)
+    if mapping_issue:
+        return preview
+
+    repository = MaterialPriceRepository(db)
+    names: dict[str, tuple[tuple[str, str] | None, str | None]] = {}
+    targets: list[tuple[FillMatch, str, str]] = []
+    for match in matches:
+        if match.row_number in blocked_rows:
+            continue
+        code, name = match.material_code, match.material_name
+        if not code:
+            if name not in names and len(names) < MAX_NAME_LOOKUPS:
+                names[name] = await _match_by_name(repository, name)
+            candidate, reason = names.get(
+                name, (None, "名称匹配次数超限，请补充物料编码后重试")
+            )
+            if candidate is None:
+                match.message = reason or match.message
+                continue
+            code, name = candidate
+        targets.append((match, code, name))
+
+    if targets:
+        codes = {code for _, code, _ in targets}
+        history = await repository.latest_prices_by_unit(codes)
+        live_records = await list_live_prices(db, material_codes=codes)
+        live, _ = latest_live_prices_by_unit(live_records)
+        for match, code, name in targets:
+            _apply_price(match, code, name, history.get(code, {}), live.get(code, {}))
+    return preview
 
 
 def fill_workbook(
@@ -417,31 +624,21 @@ def fill_workbook(
     mapping: ColumnMapping,
     matches: list[FillMatch],
     only_blank: bool = True,
+    workbook_format: PriceWorkbookFormat | None = None,
 ) -> tuple[bytes, int]:
     """把匹配结果写入副本，返回 (文件字节, 实际写入单元格数)。"""
-    workbook = load_workbook(io.BytesIO(file_bytes), keep_vba=True)
-    try:
-        worksheet = (
-            workbook[mapping.sheet_name]
-            if mapping.sheet_name in workbook.sheetnames
-            else workbook.active
-        )
-        if worksheet is None:
-            raise ValueError("工作簿中没有工作表")
+    if mapping.workbook_digest:
+        _validate_workbook_digest(file_bytes, mapping.workbook_digest)
+    selected_format = workbook_format or price_workbook_format(file_bytes)
+    with _open_price_workbook(
+        file_bytes, keep_vba=selected_format is PriceWorkbookFormat.XLSM
+    ) as workbook:
+        worksheet, _sheet_names = _select_worksheet(workbook, mapping.sheet_name)
+        _validate_mapping(worksheet, mapping)
         price_column = mapping.price_column
         if price_column is None:
             raise ValueError("未识别到单价列，无法回填")
-        written = 0
-        for match in matches:
-            if match.unit_price is None:
-                continue
-            cell = worksheet.cell(row=match.row_number, column=price_column)
-            if only_blank and cell.value not in (None, ""):
-                continue
-            cell.value = float(match.unit_price)
-            cell.number_format = "0.00"
-            written += 1
-
+        merged_anchors = _merged_price_anchors(worksheet, price_column)
         note = workbook.create_sheet("匹配说明")
         note.append(
             [
@@ -453,9 +650,27 @@ def fill_workbook(
                 "单价",
                 "来源",
                 "说明",
+                "原表单位",
+                "计价单位",
+                "写入结果",
             ]
         )
-        for match in matches:
+        written = 0
+        for note_row, match in enumerate(matches, start=2):
+            outcome = "未匹配，保留原值"
+            if match.unit_price is not None:
+                cell = _writable_price_cell(
+                    worksheet, match.row_number, price_column, merged_anchors
+                )
+                if cell is None:
+                    outcome = "合并单元格，保留原值"
+                elif only_blank and cell.value not in (None, ""):
+                    outcome = "已有单价，保留原值"
+                else:
+                    cell.value = float(match.unit_price)
+                    cell.number_format = "0.00"
+                    written += 1
+                    outcome = "已写入"
             note.append(
                 [
                     match.row_number,
@@ -466,14 +681,22 @@ def fill_workbook(
                     float(match.unit_price) if match.unit_price is not None else "",
                     MATCH_SOURCE_LABELS.get(match.source, match.source),
                     match.message,
+                    match.material_unit,
+                    match.unit,
+                    outcome,
                 ]
             )
+            for column in (2, 3, 4, 5, 9, 10):
+                note.cell(note_row, column).data_type = "s"
         note.column_dimensions[get_column_letter(1)].width = 8
         note.column_dimensions[get_column_letter(3)].width = 36
         note.column_dimensions[get_column_letter(5)].width = 36
 
-        output = io.BytesIO()
-        workbook.save(output)
-        return output.getvalue(), written
-    finally:
-        workbook.close()
+        with io.BytesIO() as output:
+            workbook.save(output)
+            if (
+                workbook.vba_archive is not None
+                and "xl/vbaProject.bin" not in workbook.vba_archive.namelist()
+            ):
+                return _remove_missing_vba_reference(output), written
+            return output.getvalue(), written

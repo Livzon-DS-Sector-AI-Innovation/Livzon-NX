@@ -3,16 +3,23 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from httpx import AsyncClient
-from sqlalchemy import text
+from httpx import AsyncClient, ReadTimeout
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.main import app
 from app.modules.quality import repository
+from app.modules.quality.models.change_action_plan import ChangeActionPlan
 from app.modules.quality.models.change_control import ChangeControl
+from app.modules.quality.service import change_action_plan as plans
+from app.platform.audit.models import AuditLog
+from app.platform.identity.deps import get_current_user
+from app.platform.integrations.feishu.client import FeishuApiError
 
 
 @pytest.fixture(autouse=True)
@@ -67,6 +74,10 @@ async def _clean_change_action_plans(
                 feishu_record_id VARCHAR(100) NULL,
                 sync_status VARCHAR(20) NOT NULL DEFAULT 'pending',
                 sync_error TEXT NULL,
+                pending_feishu_fields VARCHAR(64)[] NULL,
+                feishu_create_fields JSONB NULL,
+                feishu_source_key VARCHAR(64) NULL,
+                feishu_source_updated_at TIMESTAMPTZ NULL,
                 last_synced_at TIMESTAMPTZ NULL,
                 reminder_enabled BOOLEAN NOT NULL DEFAULT TRUE,
                 reminder_status VARCHAR(20) NOT NULL DEFAULT 'pending',
@@ -116,9 +127,7 @@ async def test_change_action_plan_api_roundtrip(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def _fake_upsert(
-        self: Any, db: Any, plan: Any, *, include_users: Any = True
-    ) -> Any:  # noqa: ANN001
+    async def _fake_upsert(self: Any, db: Any, plan: Any, **_kwargs: Any) -> Any:  # noqa: ANN001
         return f"rec_{plan.id.hex[:8]}"
 
     monkeypatch.setattr(
@@ -175,13 +184,647 @@ async def test_change_action_plan_api_roundtrip(
 
 
 @pytest.mark.anyio
+async def test_change_plan_writes_only_changed_fields_and_can_clear_a_date(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = ChangeActionPlan(
+        change_code="BG-DELTA",
+        project_name="既有计划",
+        related_work="原工作",
+        status="推进中",
+        deadline_date=date(2026, 7, 10),
+        feishu_record_id="rec-delta",
+        sync_status="synced",
+        owner_user_id="ou_placeholder",
+        feishu_source_updated_at=datetime.fromtimestamp(1783650000, tz=UTC),
+    )
+    db_session.add(plan)
+    await db_session.commit()
+    remote = SimpleNamespace(
+        app_token="test-base",
+        get_record=AsyncMock(
+            side_effect=[
+                {
+                    "record_id": "rec-delta",
+                    "last_modified_time": 1783650000000,
+                    "fields": {"项目截止时间": 1783641600000},
+                },
+                {
+                    "record_id": "rec-delta",
+                    "last_modified_time": 1783650000001,
+                    "fields": {},
+                },
+            ]
+        ),
+        update_record=AsyncMock(return_value={"record_id": "rec-delta"}),
+    )
+    monkeypatch.setattr(
+        plans.feishu_sync,
+        "_resolve_runtime",
+        AsyncMock(return_value=(remote, "plan-table")),
+    )
+    monkeypatch.setattr(
+        plans, "_build_user_field", AsyncMock(return_value=[{"id": "ou_placeholder"}])
+    )
+
+    response = await client.put(
+        f"/api/v1/quality/change-action-plans/{plan.id}",
+        json={"deadline_date": None},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"]["sync_status"] == "synced"
+    remote.update_record.assert_awaited_once_with(
+        "plan-table",
+        "rec-delta",
+        {"项目截止时间": None},
+        user_id_type="open_id",
+        retry=False,
+    )
+    assert remote.get_record.await_count == 2
+
+    remote.update_record.reset_mock()
+    reminder = await client.put(
+        f"/api/v1/quality/change-action-plans/{plan.id}",
+        json={"reminder_enabled": False},
+    )
+    assert reminder.status_code == 200
+    assert reminder.json()["data"]["reminder_enabled"] is False
+    assert reminder.json()["data"]["sync_status"] == "synced"
+    remote.update_record.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_change_plan_defers_automatic_write_after_a_remote_edit(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = {
+        "record_id": "rec-version-conflict",
+        "last_modified_time": 1783650000000,
+        "fields": {"变更控制号": "BG-VERSION", "项目名称": "计划", "状态": "未启动"},
+    }
+    newer = {
+        **record,
+        "last_modified_time": 1783650000001,
+        "fields": {**record["fields"], "状态": "飞书已修改"},
+    }
+    remote = SimpleNamespace(
+        app_token="test-base",
+        search_records_page=AsyncMock(
+            return_value={"items": [record], "has_more": False}
+        ),
+        get_record=AsyncMock(return_value=newer),
+        update_record=AsyncMock(return_value={"record_id": record["record_id"]}),
+    )
+    monkeypatch.setattr(
+        plans.feishu_sync,
+        "_resolve_runtime",
+        AsyncMock(return_value=(remote, "plan-table")),
+    )
+    assert (
+        await client.post("/api/v1/quality/change-action-plans/sync-from-feishu")
+    ).status_code == 200
+    plan = await db_session.scalar(
+        select(ChangeActionPlan).where(
+            ChangeActionPlan.feishu_record_id == record["record_id"]
+        )
+    )
+    assert plan is not None
+    path = f"/api/v1/quality/change-action-plans/{plan.id}"
+
+    saved = await client.put(path, json={"status": "本地已修改"})
+    assert saved.status_code == 200
+    assert saved.json()["data"]["status"] == "本地已修改"
+    remote.update_record.assert_not_awaited()
+    assert "上次同步后已修改" in saved.json()["data"]["sync_error"]
+    assert saved.json()["data"]["sync_status"] == "failed"
+
+    remote.update_record.return_value = {
+        **newer,
+        "last_modified_time": 1783650000002,
+        "fields": {"状态": "本地已修改"},
+    }
+    retried = await client.post(f"{path}/sync-to-feishu")
+    assert retried.status_code == 200
+    assert retried.json()["data"]["sync_status"] == "synced"
+    remote.update_record.assert_awaited_once_with(
+        "plan-table",
+        record["record_id"],
+        {"状态": "本地已修改"},
+        user_id_type="open_id",
+        retry=False,
+    )
+    assert remote.search_records_page.await_args.kwargs["automatic_fields"] is True
+    assert remote.get_record.await_args.kwargs["automatic_fields"] is True
+
+
+@pytest.mark.anyio
+async def test_change_plan_pull_ignores_duplicate_and_older_snapshots(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    latest = {
+        "record_id": "rec-version-pull",
+        "last_modified_time": 1783650000001,
+        "fields": {"变更控制号": "BG-PULL", "项目名称": "计划", "状态": "推进中"},
+    }
+    remote = SimpleNamespace(
+        app_token="test-base",
+        search_records_page=AsyncMock(
+            return_value={"items": [latest], "has_more": False}
+        ),
+    )
+    monkeypatch.setattr(
+        plans.feishu_sync,
+        "_resolve_runtime",
+        AsyncMock(return_value=(remote, "plan-table")),
+    )
+    path = "/api/v1/quality/change-action-plans/sync-from-feishu"
+    assert (await client.post(path)).status_code == 200
+    for version in (1783650000001, 1783650000000, None):
+        stale = {
+            **latest,
+            "last_modified_time": version,
+            "fields": {**latest["fields"], "状态": "旧快照"},
+        }
+        remote.search_records_page.return_value = {"items": [stale], "has_more": False}
+        pulled = await client.post(path)
+        assert pulled.status_code == 200
+        assert pulled.json()["data"]["skipped_stale"] == 1
+        plan = await db_session.scalar(
+            select(ChangeActionPlan)
+            .where(ChangeActionPlan.feishu_record_id == latest["record_id"])
+            .execution_options(populate_existing=True)
+        )
+        assert plan is not None and plan.status == "推进中"
+
+    newer = {
+        **latest,
+        "last_modified_time": 1783650000002,
+        "fields": {**latest["fields"], "状态": "已完成"},
+    }
+    remote.search_records_page.return_value = {"items": [newer], "has_more": False}
+    assert (await client.post(path)).json()["data"]["synced"] == 1
+    await db_session.refresh(plan)
+    assert plan.status == "已完成"
+    remote.app_token = "another-test-base"
+    newer["last_modified_time"] += 1
+    newer["fields"]["状态"] = "不同来源"
+    assert (await client.post(path)).json()["data"]["failed"] == 1
+    await db_session.refresh(plan)
+    assert plan.status == "已完成"
+    remote.get_record = AsyncMock()
+    remote.update_record = AsyncMock()
+    wrong_source = await client.put(
+        f"/api/v1/quality/change-action-plans/{plan.id}", json={"status": "本地修改"}
+    )
+    assert wrong_source.status_code == 200
+    assert "飞书表来源已变更" in wrong_source.json()["data"]["sync_error"]
+    remote.get_record.assert_not_awaited()
+    remote.update_record.assert_not_awaited()
+    remote.delete_record = AsyncMock()
+    monkeypatch.setattr(plans, "record_audit_log", AsyncMock())
+    deleted = await client.delete(f"/api/v1/quality/change-action-plans/{plan.id}")
+    assert deleted.status_code == 200
+    assert deleted.json()["data"] == {"success": True, "feishu_status": "failed"}
+    remote.delete_record.assert_not_awaited()
+    await db_session.refresh(plan)
+    assert plan.is_deleted
+
+
+@pytest.mark.anyio
+async def test_change_plan_pull_keeps_the_baseline_of_an_in_flight_save(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    applied = datetime.fromtimestamp(1783650000, tz=UTC)
+    plan = ChangeActionPlan(
+        change_code="BG-IN-FLIGHT",
+        project_name="计划",
+        status="本地修改",
+        owner_name="原负责人",
+        feishu_record_id="rec-in-flight",
+        sync_status="pending",
+        pending_feishu_fields=["status"],
+        feishu_source_updated_at=applied,
+    )
+    db_session.add(plan)
+    await db_session.commit()
+    remote = SimpleNamespace(
+        app_token="test-base",
+        search_records_page=AsyncMock(
+            return_value={
+                "items": [
+                    {
+                        "record_id": "rec-in-flight",
+                        "last_modified_time": 1783650000001,
+                        "fields": {"状态": "飞书修改", "总负责人": "新负责人"},
+                    },
+                ],
+                "has_more": False,
+            }
+        ),
+    )
+    monkeypatch.setattr(
+        plans.feishu_sync,
+        "_resolve_runtime",
+        AsyncMock(return_value=(remote, "plan-table")),
+    )
+    pulled = await client.post("/api/v1/quality/change-action-plans/sync-from-feishu")
+    assert pulled.status_code == 200
+    assert pulled.json()["data"]["skipped_pending"] == 1
+    await db_session.refresh(plan)
+    assert plan.feishu_source_updated_at == applied
+    assert plan.pending_feishu_fields == ["status"]
+    assert plan.status == "本地修改"
+    assert plan.owner_name == "原负责人"
+
+
+@pytest.mark.anyio
+async def test_change_plan_retry_confirms_already_written_fields_without_repeating_put(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = ChangeActionPlan(
+        change_code="BG-WRITE-READBACK",
+        project_name="计划",
+        status="未启动",
+        feishu_record_id="rec-readback",
+        sync_status="synced",
+        feishu_source_updated_at=datetime.fromtimestamp(1783650000, tz=UTC),
+    )
+    db_session.add(plan)
+    await db_session.commit()
+    source = {
+        "record_id": "rec-readback",
+        "last_modified_time": 1783650000000,
+        "fields": {"状态": "未启动"},
+    }
+    updated = {
+        **source,
+        "last_modified_time": 1783650000001,
+        "fields": {"状态": "推进中"},
+    }
+    remote = SimpleNamespace(
+        app_token="test-base",
+        get_record=AsyncMock(side_effect=[source, source, updated]),
+        update_record=AsyncMock(return_value={"record_id": source["record_id"]}),
+    )
+    monkeypatch.setattr(
+        plans.feishu_sync,
+        "_resolve_runtime",
+        AsyncMock(return_value=(remote, "plan-table")),
+    )
+    path = f"/api/v1/quality/change-action-plans/{plan.id}"
+    saved = await client.put(path, json={"status": "推进中"})
+    assert saved.status_code == 200
+    assert saved.json()["data"]["sync_status"] == "failed"
+    assert saved.json()["data"]["status"] == "推进中"
+    await db_session.refresh(plan)
+    assert plan.pending_feishu_fields == ["status"]
+    assert plan.feishu_source_updated_at == datetime.fromtimestamp(1783650000, tz=UTC)
+
+    retried = await client.post(f"{path}/sync-to-feishu")
+    assert retried.status_code == 200
+    assert retried.json()["data"]["sync_status"] == "synced"
+    remote.update_record.assert_awaited_once()
+    await db_session.refresh(plan)
+    assert plan.pending_feishu_fields == []
+    assert plan.feishu_source_updated_at == datetime.fromtimestamp(
+        1783650000.001, tz=UTC
+    )
+
+
+@pytest.mark.anyio
+async def test_change_plan_retries_queued_fields_after_a_partial_pull(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    mirror_session_factory,
+) -> None:
+    plan = ChangeActionPlan(
+        change_code="BG-PENDING",
+        project_name="本地项目",
+        related_work="原工作",
+        status="未启动",
+        feishu_record_id="rec-pending",
+        sync_status="synced",
+        feishu_source_updated_at=datetime.fromtimestamp(1783650000, tz=UTC),
+    )
+    db_session.add(plan)
+    await db_session.commit()
+    plan_id = plan.id
+    path = f"/api/v1/quality/change-action-plans/{plan_id}"
+    observed = []
+
+    async def inspect_then_timeout(*_args: Any, **_kwargs: Any) -> None:
+        async with mirror_session_factory() as observer:
+            saved = await observer.get(ChangeActionPlan, plan_id)
+            assert saved is not None
+            observed.append((saved.status, saved.pending_feishu_fields))
+        raise ReadTimeout("synthetic timeout")
+
+    source_before = {
+        "record_id": "rec-pending",
+        "last_modified_time": 1783650000000,
+        "fields": {"状态": "未启动", "涉及工作": "原工作"},
+    }
+    source_after = {
+        **source_before,
+        "last_modified_time": 1783650000001,
+        "fields": {
+            "变更控制号": "BG-PENDING",
+            "项目名称": "飞书项目",
+            "涉及工作": "飞书工作",
+            "状态": "未启动",
+            "总负责人": [{"id": "ou_remote", "name": "飞书负责人"}],
+        },
+    }
+    remote = SimpleNamespace(
+        app_token="test-base",
+        get_record=AsyncMock(return_value=source_before),
+        search_records_page=AsyncMock(
+            return_value={"items": [source_after], "has_more": False}
+        ),
+        update_record=AsyncMock(side_effect=inspect_then_timeout),
+    )
+    monkeypatch.setattr(
+        plans.feishu_sync,
+        "_resolve_runtime",
+        AsyncMock(return_value=(remote, "plan-table")),
+    )
+    response = await client.put(path, json={"status": "推进中"})
+    assert response.status_code == 200
+    assert response.json()["data"]["sync_status"] == "failed"
+    assert (
+        response.json()["data"]["sync_error"]
+        == "飞书未确认写入结果，请核对飞书记录后重试"
+    )
+    assert observed == [("推进中", ["status"])]
+
+    queued = await client.put(path, json={"related_work": "补充工作"})
+    assert queued.status_code == 200
+    remote.update_record.assert_awaited_once()
+    pull_path = "/api/v1/quality/change-action-plans/sync-from-feishu"
+    pulled = await client.post(pull_path)
+    assert pulled.status_code == 200
+    assert pulled.json()["data"] == {
+        "synced": 0,
+        "failed": 0,
+        "skipped_pending": 1,
+        "skipped_stale": 0,
+    }
+    remote.search_records_page.return_value = {
+        "items": [source_before],
+        "has_more": False,
+    }
+    stale = await client.post(pull_path)
+    assert stale.status_code == 200
+    assert stale.json()["data"]["skipped_stale"] == 1
+
+    remote.get_record.return_value = source_after
+    remote.update_record.reset_mock(side_effect=True)
+    remote.update_record.return_value = {
+        "record_id": "rec-pending",
+        "last_modified_time": 1783650000002,
+        "fields": {"涉及工作": "补充工作", "状态": "推进中"},
+    }
+    retried = await client.post(f"{path}/sync-to-feishu")
+    assert retried.status_code == 200
+    result = retried.json()["data"]
+    assert result["sync_status"] == "synced"
+    assert result["project_name"] == "本地项目"
+    assert result["status"] == "推进中"
+    assert result["owner_name"] == "飞书负责人"
+    remote.update_record.assert_awaited_once_with(
+        "plan-table",
+        "rec-pending",
+        {"涉及工作": "补充工作", "状态": "推进中"},
+        user_id_type="open_id",
+        retry=False,
+    )
+    async with mirror_session_factory() as observer:
+        applied = await observer.get(ChangeActionPlan, plan_id)
+        assert applied is not None and applied.pending_feishu_fields == []
+
+
+@pytest.mark.anyio
+async def test_change_plan_replays_create_then_updates_the_recovered_record(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, mirror_session_factory
+) -> None:
+    observed = []
+
+    async def inspect_then_timeout(*_args: Any, **kwargs: Any) -> None:
+        async with mirror_session_factory() as observer:
+            saved = await observer.get(
+                ChangeActionPlan, uuid.UUID(kwargs["client_token"])
+            )
+            assert saved is not None
+            observed.append((saved.project_name, saved.feishu_create_fields))
+        raise ReadTimeout("synthetic timeout")
+
+    remote = SimpleNamespace(
+        app_token="test-base",
+        create_record=AsyncMock(side_effect=inspect_then_timeout),
+        get_record=AsyncMock(),
+        search_records_page=AsyncMock(),
+        update_record=AsyncMock(),
+    )
+    monkeypatch.setattr(
+        plans.feishu_sync,
+        "_resolve_runtime",
+        AsyncMock(return_value=(remote, "plan-table")),
+    )
+    response = await client.post(
+        "/api/v1/quality/change-action-plans",
+        json={"change_code": "BG-CREATE-REPLAY", "project_name": "原提交"},
+    )
+    assert response.status_code == 200
+    original = response.json()["data"]
+    assert original["sync_status"] == "failed"
+    assert observed == [
+        ("原提交", {"变更控制号": "BG-CREATE-REPLAY", "项目名称": "原提交"})
+    ]
+    path = f"/api/v1/quality/change-action-plans/{original['id']}"
+    changed = await client.put(path, json={"project_name": "重新编辑"})
+    assert changed.status_code == 200
+    remote.create_record.assert_awaited_once()
+
+    remote.create_record.side_effect = None
+    remote.create_record.return_value = {
+        "record_id": "rec-original",
+        "last_modified_time": 1783650000000,
+        "fields": {"变更控制号": "BG-CREATE-REPLAY", "项目名称": "原提交"},
+    }
+    remote.get_record.return_value = remote.create_record.return_value
+    remote.search_records_page.return_value = {
+        "items": [remote.create_record.return_value],
+        "has_more": False,
+    }
+    pulled = await client.post("/api/v1/quality/change-action-plans/sync-from-feishu")
+    assert pulled.status_code == 200
+    assert pulled.json()["data"]["synced"] == 0
+    assert pulled.json()["data"]["skipped_pending"] == 1
+
+    updated = {
+        "record_id": "rec-original",
+        "last_modified_time": 1783650000001,
+        "fields": {"项目名称": "重新编辑"},
+    }
+    linked_before_update = []
+
+    async def inspect_then_update(*_args: Any, **_kwargs: Any) -> dict[str, Any]:
+        async with mirror_session_factory() as observer:
+            saved = await observer.get(ChangeActionPlan, uuid.UUID(original["id"]))
+            assert saved is not None
+            linked_before_update.append(
+                (
+                    saved.feishu_record_id,
+                    saved.feishu_create_fields,
+                    saved.pending_feishu_fields,
+                )
+            )
+        return updated
+
+    remote.update_record.side_effect = inspect_then_update
+    replay = await client.post(f"{path}/sync-to-feishu")
+    assert replay.status_code == 200
+    data = replay.json()["data"]
+    assert (
+        remote.create_record.await_args_list[0]
+        == remote.create_record.await_args_list[1]
+    )
+    assert data["sync_status"] == "synced"
+    assert data["feishu_record_id"] == "rec-original"
+    assert data["project_name"] == "重新编辑"
+    assert linked_before_update == [("rec-original", None, ["project_name"])]
+    remote.update_record.assert_awaited_once_with(
+        "plan-table",
+        "rec-original",
+        {"项目名称": "重新编辑"},
+        user_id_type="open_id",
+        retry=False,
+    )
+    assert [
+        call.kwargs["client_token"] for call in remote.create_record.await_args_list
+    ] == [original["id"]] * 2
+    assert all(
+        call.kwargs["retry"] is False for call in remote.create_record.await_args_list
+    )
+
+
+@pytest.mark.anyio
+async def test_change_plan_create_conflict_keeps_the_original_destination_and_request(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    create = AsyncMock(
+        side_effect=[ReadTimeout("timeout"), FeishuApiError(1255006, "private detail")]
+    )
+    remote = SimpleNamespace(app_token="test-base", create_record=create)
+    runtime = AsyncMock(return_value=(remote, "original-table"))
+    monkeypatch.setattr(plans.feishu_sync, "_resolve_runtime", runtime)
+    base = "/api/v1/quality/change-action-plans"
+    first = await client.post(
+        base, json={"change_code": "BG-CONFLICT", "project_name": "计划"}
+    )
+    assert first.status_code == 200
+    plan = first.json()["data"]
+    assert plan["sync_status"] == "failed"
+    path = f"{base}/{plan['id']}/sync-to-feishu"
+
+    runtime.return_value = (remote, "other-table")
+    switched = await client.post(path)
+    assert switched.status_code == 200
+    assert "飞书表来源已变更" in switched.json()["data"]["sync_error"]
+    create.assert_awaited_once()
+
+    runtime.return_value = (remote, "original-table")
+    retried = await client.post(path)
+    assert retried.status_code == 200
+    data = retried.json()["data"]
+    assert data["feishu_record_id"] is None
+    assert data["sync_status"] == "failed"
+    assert data["sync_error"] == "飞书未返回已提交记录的标识，请核对原始新建结果"
+    assert create.await_args_list[0] == create.await_args_list[1]
+
+    monkeypatch.setattr(plans, "record_audit_log", AsyncMock())
+    deleted = await client.delete(f"{base}/{plan['id']}")
+    assert deleted.status_code == 200
+    assert deleted.json()["data"] == {"success": True, "feishu_status": "unknown"}
+
+
+@pytest.mark.anyio
+async def test_change_plan_does_not_guess_a_legacy_create_request(
+    client: AsyncClient, db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = ChangeActionPlan(
+        change_code="BG-LEGACY",
+        project_name="历史计划",
+        sync_status="failed",
+        sync_error="old upstream detail",
+    )
+    db_session.add(plan)
+    await db_session.commit()
+    remote = SimpleNamespace(app_token="test-base", create_record=AsyncMock())
+    monkeypatch.setattr(
+        plans.feishu_sync,
+        "_resolve_runtime",
+        AsyncMock(return_value=(remote, "plan-table")),
+    )
+
+    retried = await client.post(
+        f"/api/v1/quality/change-action-plans/{plan.id}/sync-to-feishu"
+    )
+    assert retried.status_code == 200
+    data = retried.json()["data"]
+    assert data["sync_status"] == "failed"
+    assert data["sync_error"] == "缺少历史新建请求，请先核对飞书记录并拉取"
+    remote.create_record.assert_not_awaited()
+
+
+@pytest.mark.anyio
+async def test_change_plan_create_rechecks_acknowledged_id_without_a_second_post(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fields = {"变更控制号": "BG-ACK", "项目名称": "计划"}
+    create = AsyncMock(return_value={"record_id": "rec-ack"})
+    read = AsyncMock(
+        side_effect=[
+            ReadTimeout("timeout"),
+            {
+                "record_id": "rec-ack",
+                "fields": fields,
+                "last_modified_time": 1783650000000,
+            },
+        ]
+    )
+    remote = SimpleNamespace(
+        app_token="test-base", create_record=create, get_record=read
+    )
+    monkeypatch.setattr(
+        plans.feishu_sync,
+        "_resolve_runtime",
+        AsyncMock(return_value=(remote, "plan-table")),
+    )
+    base = "/api/v1/quality/change-action-plans"
+    first = await client.post(
+        base, json={"change_code": "BG-ACK", "project_name": "计划"}
+    )
+    assert first.status_code == 200
+    plan = first.json()["data"]
+    assert plan["feishu_record_id"] == "rec-ack"
+    assert plan["sync_status"] == "failed"
+
+    retried = await client.post(f"{base}/{plan['id']}/sync-to-feishu")
+    assert retried.status_code == 200
+    assert retried.json()["data"]["sync_status"] == "synced"
+    assert read.await_count == 2
+    create.assert_awaited_once()
+
+
+@pytest.mark.anyio
 async def test_change_action_plan_sync_failure_marks_failed(
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def _raise(
-        self: Any, db: Any, plan: Any, *, include_users: Any = True
-    ) -> Any:  # noqa: ANN001
+    async def _raise(self: Any, db: Any, plan: Any, **_kwargs: Any) -> Any:  # noqa: ANN001
         raise RuntimeError("feishu unavailable")
 
     monkeypatch.setattr(
@@ -199,27 +842,28 @@ async def test_change_action_plan_sync_failure_marks_failed(
 
     assert response.status_code == 200
     assert response.json()["data"]["sync_status"] == "failed"
-    assert "feishu unavailable" in response.json()["data"]["sync_error"]
+    assert (
+        response.json()["data"]["sync_error"]
+        == "飞书未确认写入结果，请核对飞书记录后重试"
+    )
 
 
 @pytest.mark.anyio
-async def test_change_action_plan_sync_retries_without_user_fields(
+async def test_change_action_plan_rejected_people_are_not_dropped_on_retry(
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls: list[bool] = []
-
-    async def _fake_upsert(db: Any, plan: Any, *, include_users: Any = True) -> Any:  # noqa: ANN001
-        calls.append(include_users)
-        if include_users:
-            raise RuntimeError(
-                "Feishu API error: code=1254066, msg=UserFieldConvFail, field=总负责人"
-            )
-        return "rec_retry_ok"
-
+    remote = SimpleNamespace(
+        app_token="test-base",
+        create_record=AsyncMock(side_effect=FeishuApiError(1254066, "provider detail")),
+    )
     monkeypatch.setattr(
-        "app.modules.quality.service.change_action_plan.feishu_sync.upsert_record",
-        _fake_upsert,
+        plans.feishu_sync,
+        "_resolve_runtime",
+        AsyncMock(return_value=(remote, "plan-table")),
+    )
+    monkeypatch.setattr(
+        plans, "_build_user_field", AsyncMock(return_value=[{"id": "ou_wrong_app_id"}])
     )
 
     response = await client.post(
@@ -233,10 +877,16 @@ async def test_change_action_plan_sync_retries_without_user_fields(
     )
 
     assert response.status_code == 200
-    assert response.json()["data"]["sync_status"] == "synced"
-    assert response.json()["data"]["feishu_record_id"] == "rec_retry_ok"
-    assert response.json()["data"]["sync_error"] is None
-    assert calls == [True, False]
+    data = response.json()["data"]
+    assert data["sync_status"] == "failed"
+    assert data["feishu_record_id"] is None
+    assert data["owner_user_id"] == "ou_wrong_app_id"
+    assert data["sync_error"] == "飞书拒绝人员字段，请核对所选人员后重试"
+    remote.create_record.assert_awaited_once()
+    assert remote.create_record.await_args.args[1]["总负责人"] == [
+        {"id": "ou_wrong_app_id"}
+    ]
+    assert remote.create_record.await_args.kwargs["retry"] is False
 
 
 @pytest.mark.anyio
@@ -335,7 +985,7 @@ async def test_change_action_plan_update_rejects_person_field_edits_for_existing
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def _fake_upsert(plan: Any, include_users: Any = True) -> Any:  # noqa: ANN001
+    async def _fake_upsert(_db: Any, plan: Any, **_kwargs: Any) -> Any:
         return "rec_existing_plan"
 
     monkeypatch.setattr(
@@ -369,7 +1019,7 @@ async def test_change_action_plan_update_allows_non_person_fields(
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def _fake_upsert(plan: Any, include_users: Any = True) -> Any:  # noqa: ANN001
+    async def _fake_upsert(_db: Any, plan: Any, **_kwargs: Any) -> Any:
         return "rec_non_person_update"
 
     monkeypatch.setattr(
@@ -404,11 +1054,11 @@ async def test_sync_from_feishu_overwrites_owner_fields_for_existing_plan(
     client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def _fake_upsert(_db: Any, plan: Any, include_users: Any = True) -> Any:  # noqa: ANN001
+    async def _fake_upsert(_db: Any, plan: Any, **_kwargs: Any) -> Any:
         return "rec_sync_back_001"
 
-    async def _fake_search_records(_db: Any, change_code: Any = None) -> Any:  # noqa: ANN001
-        return [
+    async def _fake_search_records(_db: Any) -> Any:  # noqa: ANN001
+        return "test-source", [
             {
                 "record_id": "rec_sync_back_001",
                 "fields": {
@@ -473,8 +1123,8 @@ async def test_sync_from_feishu_creates_plan_from_production_shaped_record(
     同时覆盖：缺「变更控制号/项目名称」的飞书记录不再跳过，按空值入库保证台账全量可见。
     """
 
-    async def _fake_search_records(_db: Any, change_code: Any = None) -> Any:  # noqa: ANN001
-        return [
+    async def _fake_search_records(_db: Any) -> Any:  # noqa: ANN001
+        return "test-source", [
             {
                 "record_id": "rec_create_001",
                 "fields": {
@@ -566,8 +1216,8 @@ async def test_sync_from_feishu_isolates_per_record_failures(
     其余记录全部以 PendingRollbackError 连带失败。
     """
 
-    async def _fake_search_records(_db: Any, change_code: Any = None) -> Any:  # noqa: ANN001
-        return [
+    async def _fake_search_records(_db: Any) -> Any:  # noqa: ANN001
+        return "test-source", [
             {
                 "record_id": "rec_too_long",
                 "fields": {
@@ -594,7 +1244,12 @@ async def test_sync_from_feishu_isolates_per_record_failures(
         "/api/v1/quality/change-action-plans/sync-from-feishu"
     )
     assert sync_response.status_code == 200
-    assert sync_response.json()["data"] == {"synced": 1, "failed": 1}
+    assert sync_response.json()["data"] == {
+        "synced": 1,
+        "failed": 1,
+        "skipped_pending": 0,
+        "skipped_stale": 0,
+    }
 
     list_response = await client.get(
         "/api/v1/quality/change-action-plans",
@@ -829,6 +1484,134 @@ async def test_sync_changes_from_feishu_endpoint_returns_summary(
 
 
 @pytest.mark.anyio
+async def test_delete_commits_local_plan_before_feishu_and_skips_deleted_id_on_pull(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    mirror_session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    actor = await app.dependency_overrides[get_current_user]()
+    actor.username = f"plan-delete-{actor.id.hex}"
+    db_session.add(actor)
+    parent = ChangeControl(
+        change_code="BG-DELETE", applicant_department="质量部", change_type="technical"
+    )
+    db_session.add(parent)
+    await db_session.flush()
+    plan = ChangeActionPlan(
+        change_id=parent.id,
+        change_code=parent.change_code,
+        project_name="计划",
+        feishu_record_id="rec-deleted-plan",
+    )
+    db_session.add(plan)
+    await db_session.commit()
+    plan_id = plan.id
+    actor_id = actor.id
+
+    async def delete_remote(table_id: str, record_id: str, *, retry: bool) -> None:
+        assert (table_id, record_id, retry) == ("plan-table", "rec-deleted-plan", False)
+        async with mirror_session_factory() as observer:
+            saved = await observer.get(ChangeActionPlan, plan_id, with_for_update=True)
+            assert saved is not None and saved.is_deleted
+            assert saved.updated_by == actor_id
+            audit_actions = await observer.scalars(
+                select(AuditLog.action).where(AuditLog.user_id == actor_id)
+            )
+            assert {
+                "change_action_plan_deleted",
+                "feishu_record_delete_requested",
+            } <= set(audit_actions)
+        raise ReadTimeout("private provider error")
+
+    remote = AsyncMock(side_effect=delete_remote)
+    monkeypatch.setattr(
+        plans.feishu_sync,
+        "_resolve_runtime",
+        AsyncMock(return_value=(SimpleNamespace(delete_record=remote), "plan-table")),
+    )
+    pull_fields = {"变更控制号": parent.change_code, "项目名称": "计划"}
+    monkeypatch.setattr(
+        plans.feishu_sync,
+        "search_records",
+        AsyncMock(
+            return_value=(
+                "test-source",
+                [
+                    {"record_id": "rec-deleted-plan", "fields": pull_fields},
+                    {"record_id": "rec-independent-plan", "fields": pull_fields},
+                    {"record_id": "rec-second-independent-plan", "fields": pull_fields},
+                ],
+            )
+        ),
+    )
+    try:
+        response = await client.delete(f"/api/v1/quality/change-action-plans/{plan_id}")
+        assert response.status_code == 200
+        assert response.json()["data"] == {"success": True, "feishu_status": "unknown"}
+        remote.assert_awaited_once()
+        outcome = await db_session.scalar(
+            select(AuditLog.new_value).where(
+                AuditLog.user_id == actor_id,
+                AuditLog.action == "feishu_record_delete_result",
+            )
+        )
+        assert outcome == {"status": "unknown", "error_type": "ReadTimeout"}
+
+        pulled = await client.post(
+            "/api/v1/quality/change-action-plans/sync-from-feishu"
+        )
+        assert pulled.status_code == 200
+        assert pulled.json()["data"] == {
+            "synced": 2,
+            "failed": 0,
+            "skipped_pending": 0,
+            "skipped_stale": 0,
+        }
+
+        async with mirror_session_factory() as observer:
+            rows = list(
+                await observer.scalars(
+                    select(ChangeActionPlan).where(
+                        ChangeActionPlan.change_code == "BG-DELETE"
+                    )
+                )
+            )
+            assert {row.feishu_record_id: row.is_deleted for row in rows} == {
+                "rec-deleted-plan": True,
+                "rec-independent-plan": False,
+                "rec-second-independent-plan": False,
+            }
+    finally:
+        await db_session.execute(
+            delete(ChangeActionPlan).where(ChangeActionPlan.change_id == parent.id)
+        )
+        await db_session.execute(delete(AuditLog).where(AuditLog.user_id == actor_id))
+        await db_session.delete(actor)
+        await db_session.commit()
+
+
+@pytest.mark.anyio
+async def test_delete_does_not_attempt_feishu_if_local_commit_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    db = SimpleNamespace(commit=AsyncMock(side_effect=RuntimeError("commit refused")))
+    plan = SimpleNamespace(
+        feishu_record_id="rec-linked", feishu_source_key=None, feishu_create_fields=None
+    )
+    remote = AsyncMock()
+    monkeypatch.setattr(plans, "_get_plan_for_update", AsyncMock(return_value=plan))
+    monkeypatch.setattr(plans.repository, "delete_change_action_plan", AsyncMock())
+    monkeypatch.setattr(plans, "record_audit_log", AsyncMock())
+    monkeypatch.setattr(plans.feishu_sync, "delete_record", remote)
+
+    with pytest.raises(RuntimeError, match="commit refused"):
+        await plans.delete_change_action_plan_record(db, uuid.uuid4())
+
+    remote.assert_not_awaited()
+
+
+@pytest.mark.anyio
 async def test_sync_change_action_plans_rollback_failure_is_swallowed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -843,7 +1626,7 @@ async def test_sync_change_action_plans_rollback_failure_is_swallowed(
     )
 
     async def _records(db: Any) -> Any:
-        return [
+        return "test-source", [
             {
                 "record_id": "rec-rollback-1",
                 "fields": {"变更控制号": "BG-RB-1", "项目名称": "回滚分支计划"},
@@ -854,6 +1637,11 @@ async def test_sync_change_action_plans_rollback_failure_is_swallowed(
         raise RuntimeError("insert boom")
 
     monkeypatch.setattr(caps.feishu_sync, "search_records", _records)
+    monkeypatch.setattr(
+        caps.repository,
+        "has_unconfirmed_change_plan_creation",
+        AsyncMock(return_value=False),
+    )
     monkeypatch.setattr(caps.repository, "create_change_action_plan", _raise)
 
     result = await caps.sync_change_action_plans_from_feishu(session, "system")

@@ -650,12 +650,7 @@ async def submit_purchase_request_record(
 async def approve_purchase_request_record(
     context: ToolContext, data: PurchaseApprovalInput
 ) -> dict[str, Any]:
-    payload = PurchaseApprovalRequest(
-        approval_role=data.approval_role,
-        approver_name=data.approver_name,
-        opinion=data.opinion,
-        result=PurchaseApprovalResult.approved,
-    )
+    payload = data.model_copy(update={"result": PurchaseApprovalResult.approved})
     return _purchase_request(
         await approve_purchase_request(context.db, data.request_id, payload)
     )
@@ -677,12 +672,7 @@ async def approve_purchase_request_record(
 async def reject_purchase_request_record(
     context: ToolContext, data: PurchaseApprovalInput
 ) -> dict[str, Any]:
-    payload = PurchaseApprovalRequest(
-        approval_role=data.approval_role,
-        approver_name=data.approver_name,
-        opinion=data.opinion,
-        result=PurchaseApprovalResult.rejected,
-    )
+    payload = data.model_copy(update={"result": PurchaseApprovalResult.rejected})
     return _purchase_request(
         await reject_purchase_request(context.db, data.request_id, payload)
     )

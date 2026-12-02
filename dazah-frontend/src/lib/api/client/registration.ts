@@ -1,6 +1,6 @@
+import { getUserErrorMessage, UserFacingError } from '@/lib/user-error'
+import type { paths } from '@/types/generated/schema'
 import type {
-  AuthorizationLedgerOverview,
-  AuthorizationLedgerRecord,
   DeclarationProgressSheetDetail,
   DeclarationProgressWorkbookOverview,
   FeeDashboard,
@@ -86,50 +86,15 @@ export async function fetchModuleInfo(): Promise<{ code: string; name: string; d
   return apiFetch(`/api/v1/registration/`)
 }
 
-export async function fetchAuthorizationLedger(params?: {
-  product_name?: string
-  market_name?: string
-  status?: string
-  keyword?: string
-}): Promise<{ records: AuthorizationLedgerRecord[]; overview: AuthorizationLedgerOverview }> {
-  const searchParams = new URLSearchParams()
-  if (params?.product_name) searchParams.set('product_name', params.product_name)
-  if (params?.market_name) searchParams.set('market_name', params.market_name)
-  if (params?.status) searchParams.set('status', params.status)
-  if (params?.keyword) searchParams.set('keyword', params.keyword)
+type AuthorizationFdaExportQuery = NonNullable<
+  paths['/api/v1/registration/authorization-letters/fda/export']['get']['parameters']['query']
+>
 
-  const query = searchParams.toString()
-  const response = await fetchWithTimeout(
-    `/api/v1/registration/authorization-letters/ledger${query ? `?${query}` : ''}`
-  )
-  if (!response.ok) {
-    throw new Error(`请求失败: ${response.status} ${response.statusText}`)
-  }
+type AuthorizationLedgerExportQuery = NonNullable<
+  paths['/api/v1/registration/authorization-letters/ledger/export']['get']['parameters']['query']
+>
 
-  const json = (await response.json()) as {
-    data?: AuthorizationLedgerRecord[]
-    meta?: {
-      summary?: AuthorizationLedgerOverview
-    }
-  }
-
-  return {
-    records: json.data || [],
-    overview: json.meta?.summary || {
-      total_main_records: 0,
-      total_update_records: 0,
-      total_products: 0,
-      total_markets: 0,
-      submitted_main_records: 0,
-      pending_main_records: 0,
-    },
-  }
-}
-
-export async function fetchAuthorizationFdaExport(params?: {
-  product_name?: string
-  keyword?: string
-}): Promise<void> {
+export async function fetchAuthorizationFdaExport(params?: AuthorizationFdaExportQuery): Promise<void> {
   const searchParams = new URLSearchParams()
   if (params?.product_name) searchParams.set('product_name', params.product_name)
   if (params?.keyword) searchParams.set('keyword', params.keyword)
@@ -140,18 +105,13 @@ export async function fetchAuthorizationFdaExport(params?: {
     30000
   )
   if (!response.ok) {
-    await throwApiError(response, 'FDA授权导出失败')
+    throw new UserFacingError(getUserErrorMessage(undefined, 'FDA授权导出失败', response.status))
   }
   const blob = await response.blob()
   downloadBlob(blob, getDownloadFilename(response, 'FDA授权.docx'))
 }
 
-export async function fetchAuthorizationLedgerExport(params?: {
-  product_name?: string
-  market_name?: string
-  status?: string
-  keyword?: string
-}): Promise<void> {
+export async function fetchAuthorizationLedgerExport(params?: AuthorizationLedgerExportQuery): Promise<void> {
   const searchParams = new URLSearchParams()
   if (params?.product_name) searchParams.set('product_name', params.product_name)
   if (params?.market_name) searchParams.set('market_name', params.market_name)
@@ -164,7 +124,7 @@ export async function fetchAuthorizationLedgerExport(params?: {
     30000
   )
   if (!response.ok) {
-    await throwApiError(response, '市场授权导出失败')
+    throw new UserFacingError(getUserErrorMessage(undefined, '市场授权导出失败', response.status))
   }
   const blob = await response.blob()
   downloadBlob(blob, getDownloadFilename(response, '市场授权.docx'))
