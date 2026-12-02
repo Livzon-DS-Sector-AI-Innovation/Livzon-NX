@@ -135,7 +135,7 @@ export const moduleMenus: ModuleMenu[] = [
       },
       {
         key: "shift-log",
-        label: "生产日志",
+        label: "生产日志（开发中）",
         path: "",
         children: [
           { key: "shift-log-deviation", label: "非密事件与运行偏差", path: "/production/shift-log/deviation" },
@@ -144,8 +144,8 @@ export const moduleMenus: ModuleMenu[] = [
           { key: "shift-log-handover", label: "班组交接确认", path: "/production/shift-log/handover" },
         ],
       },
-      { key: "label-verification", label: "标签复核", path: "/production/label-verification" },
-      { key: "pressure", label: "压差统计", path: "/production/pressure" },
+      { key: "label-verification", label: "标签复核（开发中）", path: "/production/label-verification" },
+      { key: "pressure", label: "压差统计（开发中）", path: "/production/pressure" },
     ],
   },
   {
