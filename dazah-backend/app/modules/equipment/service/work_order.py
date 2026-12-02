@@ -722,6 +722,9 @@ async def delete_work_order(
 
     wo.is_deleted = True
     await db.flush()
+    # server-onupdate 的 updated_at 在 flush 后过期，refresh 取回新值，
+    # 否则响应序列化同步访问过期列会触发 MissingGreenlet（与 update/assign 路径一致）
+    await db.refresh(wo)
     return wo
 
 

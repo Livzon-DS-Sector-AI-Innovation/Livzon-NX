@@ -3,11 +3,18 @@
 import { getServerApiBaseUrl } from '@/lib/server-api'
 import { revalidatePath } from 'next/cache'
 import { getAuthHeaders } from '@/lib/auth'
-import { requireActionResponse, serverActionResult, type BusinessErrorMessages } from '@/lib/server-action-result'
-import { uncertainWriteMessage } from '@/lib/user-error'
+import {
+  ActionRequestError,
+  requireActionResponse,
+  serverActionResult,
+  type BusinessErrorMessages,
+  type ServerActionResult,
+} from '@/lib/server-action-result'
+import { readBusinessErrorCode, uncertainWriteMessage } from '@/lib/user-error'
 import type { components } from '@/types/generated/schema'
 import type {
   ContractGenerateRequest,
+  HardwarePlanCheckApiResponse,
   InvoiceRecognitionRecordDeleteResponse,
   InvoiceRecognitionResponse,
   MaterialPriceFillPreviewApiResponse,
@@ -323,6 +330,107 @@ export async function generateMaterialPriceFill(
     contentType,
     base64: Buffer.from(arrayBuffer).toString('base64'),
     filledCount: Number.isFinite(filledCount) ? filledCount : 0,
+  }
+}
+
+const hardwarePlanMessages: BusinessErrorMessages = {
+  422: {
+    PROCUREMENT_IMPORT_TABLE_INVALID: '无法读取五金计划表格，请确认为有效的 xlsx 或 xls 文件',
+    PROCUREMENT_HARDWARE_PLAN_UNRECOGNIZED:
+      '无法识别表格结构，请检查表头是否包含物料编码、物料描述和数量',
+  },
+  503: {
+    PROCUREMENT_HARDWARE_STOCK_NOT_SYNCED:
+      '仓储五金库存尚未同步，请先在仓储模块完成五金库存同步',
+    PROCUREMENT_HARDWARE_PLAN_AI_UNAVAILABLE: 'AI 服务尚未配置，无法识别该表格的表头',
+  },
+}
+
+function isHardwarePlanCheckResponse(
+  value: unknown,
+): value is HardwarePlanCheckApiResponse {
+  if (typeof value !== 'object' || value === null) return false
+  const response = value as Record<string, unknown>
+  const data = response.data
+  if (response.code !== 200 || typeof data !== 'object' || data === null) {
+    return false
+  }
+  const result = data as Record<string, unknown>
+  return (
+    Array.isArray(result.rows) &&
+    typeof result.total_rows === 'number' &&
+    typeof result.group_count === 'number'
+  )
+}
+
+export async function checkHardwarePlanStock(
+  formData: FormData,
+): Promise<ServerActionResult<HardwarePlanCheckApiResponse>> {
+  return serverActionResult(
+    'procurement.hardwarePlan.check',
+    async (): Promise<HardwarePlanCheckApiResponse> => {
+      const response = await fetch(
+        `${API_BASE}/api/v1/procurement/hardware-plan/check`,
+        {
+          method: 'POST',
+          headers: await procurementHeaders(false),
+          body: formData,
+          cache: 'no-store',
+        },
+      )
+      await requireActionResponse(response, hardwarePlanMessages)
+      const payload: unknown = await response.json()
+      if (!isHardwarePlanCheckResponse(payload)) {
+        throw new ActionRequestError(502, '库存核对结果无法解析')
+      }
+      return payload
+    },
+    '库存核对未完成，请稍后重试',
+  )
+}
+
+export type HardwarePlanDownload =
+  | { ok: true; filename: string; base64: string }
+  | { ok: false; message: string }
+
+export async function downloadHardwarePlanResult(
+  formData: FormData,
+): Promise<HardwarePlanDownload> {
+  const headers = await procurementHeaders(false)
+  const response = await fetch(
+    `${API_BASE}/api/v1/procurement/hardware-plan/result`,
+    {
+      method: 'POST',
+      headers,
+      body: formData,
+      cache: 'no-store',
+    },
+  )
+  if (!response.ok) {
+    let message = '核对结果下载失败'
+    try {
+      const errorBody = await response.json()
+      // 已识别的业务错误码映射成安全文案；其余用后端 message 或状态兜底
+      const code = readBusinessErrorCode(errorBody)
+      const mapped =
+        code && hardwarePlanMessages[response.status]
+          ? hardwarePlanMessages[response.status]![code]
+          : undefined
+      message = mapped ?? errorBody.message ?? message
+    } catch {
+      message = `${message}: ${response.status} ${response.statusText}`
+    }
+    return { ok: false, message }
+  }
+
+  const filename =
+    parseDownloadFilename(response.headers.get('content-disposition')) ||
+    '核对结果.xlsx'
+  const arrayBuffer = await response.arrayBuffer()
+  return {
+    ok: true,
+    filename,
+    base64: Buffer.from(arrayBuffer).toString('base64'),
   }
 }
 

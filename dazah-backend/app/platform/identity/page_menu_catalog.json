@@ -1943,7 +1943,7 @@
       },
       {
         "key": "material-price",
-        "name": "物料价格查询",
+        "name": "物料价格计划查询",
         "path": "/purchasing/material-price",
         "icon": null,
         "permission_code": null,

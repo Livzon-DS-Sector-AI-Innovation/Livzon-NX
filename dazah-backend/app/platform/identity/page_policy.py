@@ -1301,6 +1301,20 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
             "operate",
             None,
         ),
+        (
+            "POST",
+            "/hardware-plan/check",
+            ("purchasing:material-price",),
+            "query",
+            None,
+        ),
+        (
+            "POST",
+            "/hardware-plan/result",
+            ("purchasing:material-price",),
+            "query",
+            None,
+        ),
         ("GET", "/material-options", requests, "query", None),
         ("GET", "/suppliers", supplier + contracts, "query", None),
         ("POST", "/suppliers/import", supplier, "operate", "bulk_import"),
@@ -3976,6 +3990,20 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         batch_context,
         scope_adapter="production.workshop",
     )
+    # 菌种排产：清单读取 query；生成与打勾为 operate（车间页口径）
+    add(
+        "GET",
+        "/seed-culture-schedule",
+        batch_context,
+        scope_adapter="production.workshop",
+    )
+    add(
+        "POST",
+        "/seed-culture-schedule/generate",
+        batch_context,
+        "operate",
+        scope_adapter="production.workshop",
+    )
     add_many(
         "POST",
         simple_bases,
@@ -4995,6 +5023,15 @@ def _warehouse_api_bindings() -> tuple[PageApiBinding, ...]:
         (
             "GET",
             "/page-data/{page_key}/{binding_id}/record/{record_id}/attachments/{field_id}/{file_token}",
+            material_pages,
+            "query",
+            None,
+            "warehouse.material_page_department",
+        ),
+        (
+            "GET",
+            "/page-data/{page_key}/{binding_id}/record/{record_id}"
+            "/attachments/{field_id}/{file_token}/thumb",
             material_pages,
             "query",
             None,
@@ -7035,6 +7072,7 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
             "/training-documents/{doc_id}",
             "/training-evaluations",
             "/training-evaluations/{evaluation_id}",
+            "/training-sessions/drafts",
         ),
         sign_in,
         scope_adapter="hr.training_department",
@@ -8540,6 +8578,15 @@ PAGE_API_BINDINGS += _module_api_bindings(
             "GET",
             "/page-data/{page_key}/{binding_id}/record/{record_id}"
             "/attachments/{field_id}/{file_token}",
+            (*_ADMIN_TOBACCO_GIFT_TABLE_PAGES, *_ADMIN_MIRROR_TABLE_PAGES),
+            "query",
+            None,
+            "not_applicable",
+        ),
+        (
+            "GET",
+            "/page-data/{page_key}/{binding_id}/record/{record_id}"
+            "/attachments/{field_id}/{file_token}/thumb",
             (*_ADMIN_TOBACCO_GIFT_TABLE_PAGES, *_ADMIN_MIRROR_TABLE_PAGES),
             "query",
             None,

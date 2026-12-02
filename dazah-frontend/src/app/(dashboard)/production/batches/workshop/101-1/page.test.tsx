@@ -6,6 +6,17 @@ import { App } from 'antd'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clearProductionAuthForTest, setProductionAdminForTest } from '@/test/production-auth'
 
+const navigation = vi.hoisted(() => ({
+  useSearchParams: () =>
+    new URLSearchParams(
+      (globalThis as Record<string, unknown> & { __seedUrlParams?: string })
+        .__seedUrlParams ?? '',
+    ),
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+}))
+
+vi.mock('next/navigation', () => navigation)
+
 const actions = vi.hoisted(() => ({
   getSeedCultures: vi.fn(),
   createSeedCulture: vi.fn(),
@@ -71,6 +82,7 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     container?.remove()
     clearProductionAuthForTest()
     vi.clearAllMocks()
+    delete (globalThis as Record<string, unknown>).__seedUrlParams
   })
 
   function setInputValue(el: HTMLInputElement, value: string) {
@@ -100,18 +112,20 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     return pane as HTMLElement
   }
 
-  it('renders five fixed tabs; 多拉占位, 林可带台账', async () => {
+  it('renders six fixed tabs; 多拉占位, 林可带台账', async () => {
     act(() => {
       root.render(<App><SeedCulturePage /></App>)
     })
     await act(async () => {
       await new Promise((r) => setTimeout(r, 60))
     })
-    // 五个固定 Tab（不可配置）
+    // 六个固定 Tab（不可配置；霉酚酸为后接入品种，先只开放菌种排产）
     const tabs = Array.from(document.body.querySelectorAll('.ant-tabs-tab')).map(
       (t) => (t.textContent || '').trim(),
     )
-    expect(tabs).toEqual(['多拉菌素', '盐酸林可霉素', '苯丙氨酸', '洛伐他汀', '美伐他汀'])
+    expect(tabs).toEqual([
+      '多拉菌素', '盐酸林可霉素', '苯丙氨酸', '洛伐他汀', '美伐他汀', '霉酚酸',
+    ])
     // 默认激活多拉：按其飞书位表渲染台账（含多拉特有字段）
     expect(bodyText()).toContain('多拉菌素 — 菌种台账')
     expect(bodyText()).toContain('麦芽糊精/批号')
@@ -131,6 +145,27 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     // 同步设置入口随台账渲染，且点击触发台账刷新
     const syncBtn = container.querySelector('[data-testid="sync-settings"]') as HTMLInputElement | null
     expect(syncBtn).toBeTruthy()
+  })
+
+  it('clicking an inactive product tab (苯丙氨酸) shows the placeholder without crashing', async () => {
+    act(() => {
+      root.render(<App><SeedCulturePage /></App>)
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60))
+    })
+    // 回归：未启用品种不在 enabledProducts 中，切换后 activeMeta 查找必须兜底
+    clickTab('苯丙氨酸')
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 80))
+    })
+    expect(bodyText()).toContain('苯丙氨酸 · 内容建设中（待产品表格配置）')
+    // 再切回已启用品种，页面恢复正常渲染
+    clickTab('洛伐他汀')
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 80))
+    })
+    expect(bodyText()).toContain('洛伐他汀')
   })
 
   it('renders person fields as avatar + name chips', async () => {
@@ -259,6 +294,9 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
   })
 
   it('switches to person monthly stats view with role columns', async () => {
+    // URL 参数驱动状态：初始化即落在人员统计视图
+    ;(globalThis as Record<string, unknown>).__seedUrlParams =
+      'product=lincomycin&view=stats'
     actions.getPersonMonthly.mockResolvedValue({
       code: 200,
       message: 'success',
@@ -287,15 +325,7 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 80))
     })
-    // 切到人员统计视图
-    const statsBtn = Array.from(activePane().querySelectorAll('.ant-segmented-item')).find(
-      (el) => el.textContent?.includes('人员统计'),
-    )
-    expect(statsBtn).toBeTruthy()
-    await act(async () => {
-      statsBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-      await new Promise((r) => setTimeout(r, 120))
-    })
+    // 切到人员统计视图：URL 参数初始化已直接落在人员统计视图
     await act(async () => {
       await new Promise((r) => setTimeout(r, 120))
     })
@@ -311,6 +341,8 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
   })
 
   it('exports person monthly stats to excel with workshop+product filename', async () => {
+    ;(globalThis as Record<string, unknown>).__seedUrlParams =
+      'product=lincomycin&view=stats'
     actions.getPersonMonthly.mockResolvedValue({
       code: 200,
       message: 'success',
@@ -336,14 +368,7 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 80))
     })
-    const statsBtn = Array.from(activePane().querySelectorAll('.ant-segmented-item')).find(
-      (el) => el.textContent?.includes('人员统计'),
-    )
-    expect(statsBtn).toBeTruthy()
-    await act(async () => {
-      statsBtn!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
-      await new Promise((r) => setTimeout(r, 120))
-    })
+    // URL 参数初始化已直接落在人员统计视图
     await act(async () => {
       await new Promise((r) => setTimeout(r, 120))
     })

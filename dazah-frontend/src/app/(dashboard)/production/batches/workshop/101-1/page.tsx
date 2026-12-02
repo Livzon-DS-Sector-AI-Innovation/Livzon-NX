@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Avatar, Table, Button, Space, Input, Modal, Form, InputNumber,
   Card, Typography, DatePicker, App, Descriptions, Row, Col, Divider,
-  Tabs, Tooltip, Segmented,
+  Tabs, Tooltip, Segmented, Spin,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -17,7 +17,13 @@ import {
 } from '@/actions/seed-culture'
 import type { PersonMonthlyRow, SeedCulturePerson, SeedCultureRecord } from '@/types/seed-culture'
 import SyncSettingsButton from '@/components/production/SyncSettingsButton'
-import { PRODUCTION_PAGE_KEYS, useProductionPermissions } from '@/components/production/useProductionPermissions'
+import SeedCultureScheduleView from '@/components/production/SeedCultureScheduleView'
+import {
+  PRODUCTION_PAGE_KEYS,
+  useProductionPermissions,
+} from '@/components/production/useProductionPermissions'
+import { useRouter, useSearchParams } from 'next/navigation'
+import { Suspense } from 'react'
 import dayjs from 'dayjs'
 
 const { Text, Title } = Typography
@@ -30,8 +36,9 @@ const PRODUCTS = [
   { key: 'doramectin', label: '多拉菌素', productName: '多拉菌素', active: true },
   { key: 'lincomycin', label: '盐酸林可霉素', productName: '盐酸林可霉素', active: true },
   { key: 'phenylalanine', label: '苯丙氨酸' },
-  { key: 'lovastatin', label: '洛伐他汀' },
-  { key: 'mevastatin', label: '美伐他汀' },
+  { key: 'lovastatin', label: '洛伐他汀', productName: '洛伐他汀', active: true, ledger: false },
+  { key: 'mevastatin', label: '美伐他汀', productName: '美伐他汀', active: true, ledger: false },
+  { key: 'mycophenolate', label: '霉酚酸', productName: '霉酚酸', active: true, ledger: false },
 ]
 
 // 飞书位表列定义（顺序照搬源表；kind 决定渲染与表单控件）
@@ -295,7 +302,19 @@ function PersonMonthlyStats({ productName }: { productName: string }) {
   )
 }
 
-function SeedCultureLedger({ productName, label }: { productName: string; label: string }) {
+function SeedCultureLedger({
+  productName,
+  label,
+  hasLedgerFields = true,
+  viewMode,
+  onViewModeChange,
+}: {
+  productName: string
+  label: string
+  hasLedgerFields?: boolean
+  viewMode: 'ledger' | 'stats' | 'schedule'
+  onViewModeChange: (view: 'ledger' | 'stats' | 'schedule') => void
+}) {
   const { message, modal } = App.useApp()
   const { canOperate, canDelete } = useProductionPermissions(PRODUCTION_PAGE_KEYS.workshop1011)
   // 当前产品的位表列定义（多拉菌素与林可字段有差异，见 PRODUCT_FIELDS）
@@ -316,8 +335,7 @@ function SeedCultureLedger({ productName, label }: { productName: string; label:
   const [detailRecord, setDetailRecord] = useState<SeedCultureRecord | null>(null)
   // 表格吸顶/悬浮滚动条的滚动容器：应用布局在 <main> 内部滚动（非 window）
   const tableWrapRef = useRef<HTMLDivElement | null>(null)
-  // 台账 / 人员统计 视图切换（人员统计=月度绩效依据）
-  const [viewMode, setViewMode] = useState<'ledger' | 'stats'>('ledger')
+  // 视图切换（viewMode 由页面层持有并同步到 URL；无台账字段配置的品种只开菌种排产）
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -499,16 +517,23 @@ function SeedCultureLedger({ productName, label }: { productName: string; label:
         </div>
         <Segmented
           value={viewMode}
-          onChange={(v) => setViewMode(v as 'ledger' | 'stats')}
+          onChange={(v) => onViewModeChange(v as 'ledger' | 'stats' | 'schedule')}
           options={[
-            { label: '台账', value: 'ledger' },
-            { label: '人员统计', value: 'stats' },
+            ...(hasLedgerFields
+              ? [
+                  { label: '台账', value: 'ledger' },
+                  { label: '人员统计', value: 'stats' },
+                ]
+              : []),
+            { label: '菌种排产', value: 'schedule' },
           ]}
         />
       </div>
       {viewMode === 'stats' ? (
         <PersonMonthlyStats productName={productName} />
-      ) : (
+      ) : viewMode === 'schedule' ? (
+        <SeedCultureScheduleView productName={productName} />
+      ) : hasLedgerFields ? (
       <>
       <Card
         extra={
@@ -570,28 +595,104 @@ function SeedCultureLedger({ productName, label }: { productName: string; label:
         )}
       </Modal>
       </>
+      ) : (
+        <div style={{ padding: 24, background: '#fafafa', borderRadius: 8 }}>
+          <Text type="secondary">
+            {label}的菌种台账待产品表格配置后开放，当前可使用「菌种排产」。
+          </Text>
+        </div>
       )}
     </>
   )
 }
 
-export default function SeedCulturePage() {
+function SeedCulturePageInner() {
+  const router = useRouter()
+  const searchParams = useSearchParams()
+  const urlProduct = searchParams.get('product') || ''
+  const urlView = searchParams.get('view') || ''
+
+  // 品种：URL 参数有效（已启用）则用之，否则默认第一个启用的品种
+  const enabledProducts = PRODUCTS.filter((p) => p.active)
+  // 状态从 URL 参数初始化；切换后写入 URL，刷新/分享链接都能恢复
+  const [activeProduct, setActiveProduct] = useState(
+    enabledProducts.find((p) => p.key === urlProduct)?.key ??
+      enabledProducts[0]?.key ??
+      '',
+  )
+  // Tabs 展示全部品种（未启用品种渲染占位说明），activeProduct 因此可能
+  // 不在 enabledProducts 中（如苯丙氨酸），此时回退全量 PRODUCTS 查找
+  const activeMeta =
+    enabledProducts.find((p) => p.key === activeProduct) ??
+    PRODUCTS.find((p) => p.key === activeProduct)
+  const productHasLedger = activeMeta?.ledger !== false
+
+  const isValidView = (product: string, view: string) => {
+    const hasLedger =
+      enabledProducts.find((p) => p.key === product)?.ledger !== false
+    return view === 'schedule' || (hasLedger && (view === 'ledger' || view === 'stats'))
+  }
+  const [viewMode, setViewMode] = useState<'ledger' | 'stats' | 'schedule'>(
+    isValidView(activeProduct, urlView)
+      ? (urlView as 'ledger' | 'stats' | 'schedule')
+      : productHasLedger
+        ? 'ledger'
+        : 'schedule',
+  )
+
+  const syncUrl = (product: string, view: string) => {
+    router.replace(
+      `/production/batches/workshop/101-1?product=${encodeURIComponent(product)}&view=${view}`,
+      { scroll: false },
+    )
+  }
+
+  const switchProduct = (key: string) => {
+    setActiveProduct(key)
+    const meta = enabledProducts.find((p) => p.key === key)
+    const nextView = meta && meta.ledger !== false ? 'ledger' : 'schedule'
+    setViewMode(nextView)
+    syncUrl(key, nextView)
+  }
+
+  const switchView = (view: 'ledger' | 'stats' | 'schedule') => {
+    setViewMode(view)
+    syncUrl(activeProduct, view)
+  }
+
   return (
     <div className="p-6">
       <Title level={4} style={{ marginTop: 0 }}>
         <ExperimentOutlined className="mr-2" />101一车间 — 菌种
       </Title>
       <Tabs
+        activeKey={activeProduct}
+        onChange={switchProduct}
         items={PRODUCTS.map((p) => ({
           key: p.key,
           label: p.label,
           children: p.active ? (
-            <SeedCultureLedger productName={p.productName!} label={p.label} />
+            <SeedCultureLedger
+              key={p.key}
+              productName={p.productName!}
+              label={p.label}
+              hasLedgerFields={p.ledger !== false}
+              viewMode={viewMode}
+              onViewModeChange={switchView}
+            />
           ) : (
             <Text type="secondary">{p.label} · 内容建设中（待产品表格配置）</Text>
           ),
         }))}
       />
     </div>
+  )
+}
+
+export default function SeedCulturePage() {
+  return (
+    <Suspense fallback={<div className="flex justify-center py-20"><Spin size="large" /></div>}>
+      <SeedCulturePageInner />
+    </Suspense>
   )
 }

@@ -7,29 +7,184 @@ import hashlib
 import inspect
 import json
 import logging
+import os
 import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
 
 import httpx
 from redis.exceptions import RedisError
-from sqlalchemy import Numeric, cast, func, select, update
+from sqlalchemy import Numeric, and_, cast, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
 from app.core.redis import redis_client
+from app.platform.integrations.feishu.attachment_cache import (
+    THUMB_SUFFIX,
+    AttachmentCache,
+    guess_mime,
+    shrink_image,
+)
 from app.platform.integrations.feishu.bitable_sync_client import BitableSyncClient
 from app.platform.integrations.feishu.utils import parse_feishu_root_token
 
 logger = logging.getLogger(__name__)
 
+#: 镜像附件缓存（内存 LRU + 磁盘持久化）：页面预览、导出、同步预热共用。
+#: file_token 不变即字节不变，TTL 取 30 天——首次下载后本地直接出图，
+#: 不再逐张实时回源飞书（小带宽服务器上这是页面/导出慢的根因）。
+_MIRROR_CACHE_DIR = os.environ.get(
+    "MIRROR_ATTACHMENT_CACHE_DIR", "storage/mirror-attachments"
+)
+_mirror_cache: AttachmentCache | None = None
 
-#: 数值型镜像字段类型（数字/日期/创建与修改时间），排序时按数值比较。
+
+def mirror_attachment_cache() -> AttachmentCache:
+    """镜像附件共享缓存实例（配置变更需重启生效）。"""
+    global _mirror_cache
+    if _mirror_cache is None:
+        _mirror_cache = AttachmentCache(
+            enabled=True,
+            cache_dir=_MIRROR_CACHE_DIR,
+            max_memory_mb=64,
+            max_disk_mb=10240,
+            ttl_seconds=30 * 86400,
+        )
+    return _mirror_cache
+
+
+#: 持有预热后台任务的强引用，防止任务被垃圾回收中断
+_attachment_warmup_tasks: set[asyncio.Task[None]] = set()
+
+
+def _image_attachment_entries(
+    records: list[dict[str, Any]],
+) -> list[dict[str, str]]:
+    """收集同步记录中的图片附件 (record_id, file_token, tmp_url)，按 token 去重。"""
+    pattern = re.compile(r"\.(jpe?g|png|gif|webp|bmp)$", re.IGNORECASE)
+    entries: dict[str, dict[str, str]] = {}
+    for item in records:
+        record_id = str(item.get("record_id") or item.get("id"))
+        raw_fields = item.get("fields")
+        fields: dict[str, Any] = (
+            raw_fields if isinstance(raw_fields, dict) else {}
+        )
+        for value in fields.values():
+            if not isinstance(value, list):
+                continue
+            for entry in value:
+                if (
+                    not isinstance(entry, dict)
+                    or not isinstance(entry.get("file_token"), str)
+                    or not entry["file_token"]
+                ):
+                    continue
+                token = entry["file_token"]
+                if token in entries:
+                    continue
+                kind = str(entry.get("type", ""))
+                name = str(entry.get("name", ""))
+                if kind.startswith("image/") or pattern.search(name):
+                    entries[token] = {
+                        "record_id": record_id,
+                        "file_token": token,
+                        "tmp_url": str(entry.get("tmp_url") or ""),
+                    }
+    return list(entries.values())
+
+
+async def _warm_fetch_attachment(
+    client: BitableSyncClient, entry: dict[str, str]
+) -> tuple[bytes, str, str] | None:
+    tmp_url = entry.get("tmp_url") or ""
+    if tmp_url.startswith("https://open.feishu.cn/open-apis/"):
+        try:
+            downloaded = await client.download_media_via_tmp_url(tmp_url)
+            mime = downloaded[1] or "application/octet-stream"
+            return downloaded[0], mime, entry["file_token"]
+        except Exception:
+            logger.info(
+                "attachment warmup tmp_url failed: %s", entry["file_token"]
+            )
+    downloaded = await client.download_media(entry["file_token"])
+    mime = downloaded[1] or "application/octet-stream"
+    return downloaded[0], mime, entry["file_token"]
+
+
+#: 数值型镜像字段类型（数字/日期/创建与修改时间），排序与数值筛选按数值比较。
 _RECORD_NUMERIC_FIELD_TYPES = {2, 5, 1001, 1002}
+#: 日期型镜像字段类型：筛选值接受人类可读日期并按东八区当天区间比较。
+_RECORD_DATE_FIELD_TYPES = {5, 1001, 1002}
 _RECORD_FILTER_OPERATORS = frozenset({"contains", "eq", "ne", "gt", "gte", "lt", "lte"})
+_DATE_INPUT_FORMATS = (
+    "%Y-%m-%d %H:%M:%S",
+    "%Y-%m-%d %H:%M",
+    "%Y-%m-%d",
+    "%Y/%m/%d %H:%M:%S",
+    "%Y/%m/%d %H:%M",
+    "%Y/%m/%d",
+    "%Y年%m月%d日 %H:%M:%S",
+    "%Y年%m月%d日 %H:%M",
+    "%Y年%m月%d日",
+    "%Y%m%d",
+)
+_CST = timezone(timedelta(hours=8))
+
+
+def _parse_date_filter_value(value: str) -> tuple[int, bool]:
+    """把人类可读日期输入解析为 (毫秒时间戳, 是否仅日期)。
+
+    支持 2026-11-20 / 2026/11/20 / 2026年11月20日 / 20261120，可带时间；
+    纯数字按毫秒时间戳精确值处理。失败抛 400 业务异常。
+    """
+    stripped = value.strip()
+    if stripped.isdigit() and len(stripped) == 13:
+        number = int(stripped)
+        if 1e12 <= number < 1e14:
+            return number, False
+    for fmt in _DATE_INPUT_FORMATS:
+        try:
+            parsed = datetime.strptime(stripped, fmt).replace(tzinfo=_CST)
+        except ValueError:
+            continue
+        stamp = int(parsed.timestamp() * 1000)
+        return stamp, fmt.endswith("%d") and "%H" not in fmt
+    raise AppException(
+        message="日期筛选请选择或输入日期，例如 2026-11-20", status_code=400
+    )
+
+
+def _date_range_expression(
+    record_model: type[Any],
+    field_name: str,
+    operator: str,
+    value: str,
+) -> Any:
+    """日期字段筛选：毫秒时间戳按东八区当天/时刻区间比较。
+
+    仅日期输入（当天 00:00）按天语义：eq/contains=当天、gt=次日起、
+    gte=当日起、lt=当天前、lte=次日含当天；带时间的输入按该时刻精确比较。
+    """
+
+    column_expr = cast(record_model.raw_fields[field_name].astext, Numeric)
+    stamp, date_only = _parse_date_filter_value(value)
+    day_ms = 86_400_000
+    if operator in ("eq", "contains") and date_only:
+        return and_(column_expr >= stamp, column_expr < stamp + day_ms)
+    if operator in ("eq", "contains"):
+        return and_(column_expr >= stamp, column_expr < stamp + 60_000)
+    if operator == "gte":
+        return column_expr >= stamp
+    if operator == "gt":
+        return column_expr >= stamp + (day_ms if date_only else 1)
+    if operator == "lt":
+        return column_expr < stamp
+    if operator == "lte":
+        return column_expr < stamp + (day_ms if date_only else 1)
+    return column_expr != stamp
 
 
 def _record_order_expression(
@@ -63,15 +218,17 @@ def _record_filter_expression(
     if operator not in _RECORD_FILTER_OPERATORS:
         raise AppException(message="不支持的筛选操作符", status_code=400)
     text_expr = record_model.raw_fields[field_name].astext
-    if operator == "contains":
+    if operator == "contains" and field_type not in _RECORD_DATE_FIELD_TYPES:
         escaped = value.replace("\\", "\\\\").replace("%", r"\%").replace("_", r"\_")
         return text_expr.ilike(f"%{escaped}%")
+    if field_type in _RECORD_DATE_FIELD_TYPES:
+        return _date_range_expression(record_model, field_name, operator, value)
     if field_type in _RECORD_NUMERIC_FIELD_TYPES:
         try:
             number = float(value)
         except ValueError as exc:
             raise AppException(
-                message="该字段为数值或日期类型，筛选值必须是数字", status_code=400
+                message="该字段为数值类型，筛选值必须是数字", status_code=400
             ) from exc
         column_expr = cast(text_expr, Numeric)
         if operator == "eq":
@@ -427,6 +584,8 @@ class ModuleFeishuReadMirrorService:
                 await self.session.flush()
                 await self._require_lease(lease)
             await self.session.commit()
+            # 同步完成后后台预热附件缓存（不阻塞同步返回；下载失败静默）
+            self._schedule_attachment_warmup(resource, records)
             return {"resource_id": str(resource_id), "record_count": len(records)}
         except (Exception, asyncio.CancelledError) as exc:
             if lease is not None or not isinstance(exc, asyncio.CancelledError):
@@ -434,6 +593,48 @@ class ModuleFeishuReadMirrorService:
                     resource_id, run_id, exc, fenced=lease is not None
                 )
             raise
+
+    def _schedule_attachment_warmup(
+        self, resource: Any, records: list[dict[str, Any]]
+    ) -> None:
+        """同步成功后后台预热图片附件缓存（键与页面/导出完全一致）。
+
+        下一次打开页面或导出直接命中本地缓存；预热不占用业务数据库
+        连接（只持有飞书客户端），失败静默不影响同步结果。
+        """
+        entries = _image_attachment_entries(records)
+        if not entries:
+            return
+        client = self._client(str(resource.app_token))
+        entity_code = str(resource.id)
+        cache = mirror_attachment_cache()
+
+        async def _warm() -> None:
+            semaphore = asyncio.Semaphore(4)
+
+            async def _one(entry: dict[str, str]) -> None:
+                async with semaphore:
+
+                    async def _fetch() -> tuple[bytes, str, str] | None:
+                        return await _warm_fetch_attachment(client, entry)
+
+                    try:
+                        await cache.get_or_fetch(
+                            entity_code,
+                            entry["record_id"],
+                            entry["file_token"],
+                            _fetch,
+                        )
+                    except Exception:
+                        logger.info(
+                            "attachment warmup failed: %s", entry["file_token"]
+                        )
+
+            await asyncio.gather(*(_one(entry) for entry in entries))
+
+        task = asyncio.create_task(_warm())
+        _attachment_warmup_tasks.add(task)
+        task.add_done_callback(_attachment_warmup_tasks.discard)
 
     async def _fail_sync_run(
         self,
@@ -642,7 +843,7 @@ class ModuleFeishuReadMirrorService:
             "pagination": {"page": page, "page_size": page_size, "total": total},
         }
 
-    async def download_attachment(
+    async def _attachment_context(
         self,
         *,
         page_key: str,
@@ -650,7 +851,8 @@ class ModuleFeishuReadMirrorService:
         record_id: str,
         field_id: str,
         file_token: str,
-    ) -> tuple[bytes, str, str | None]:
+    ) -> tuple[Any, Any, BitableSyncClient]:
+        """校验附件归属，返回 (resource, 记录字段值, 飞书客户端)。"""
         if not re.fullmatch(r"[A-Za-z0-9_-]{6,512}", file_token):
             raise AppException(message="附件标识不合法")
         _binding, resource = await self._bound_resource(page_key, binding_id)
@@ -676,18 +878,106 @@ class ModuleFeishuReadMirrorService:
         value = record.raw_fields.get(field.field_name)
         if not self._contains_attachment_token(value, file_token):
             raise AppException(message="附件不属于该记录", status_code=404)
-        client = self._client(resource.app_token)
-        try:
-            return await client.download_media(file_token)
-        except httpx.HTTPStatusError as exc:
-            # 应用无云盘下载权限时（Base 附件常见），medias/download 返回无体 400；
-            # 改用记录自带的 tmp_url 换签名直链，权限判定走 bitable，与读记录一致。
-            if exc.response.status_code not in (400, 403):
-                raise
-            tmp_url = self._attachment_tmp_url(value, file_token)
-            if tmp_url is None:
-                raise
-            return await client.download_media_via_tmp_url(tmp_url)
+        return resource, value, self._client(resource.app_token)
+
+    async def download_attachment(
+        self,
+        *,
+        page_key: str,
+        binding_id: uuid.UUID,
+        record_id: str,
+        field_id: str,
+        file_token: str,
+    ) -> tuple[bytes, str, str | None]:
+        resource, value, client = await self._attachment_context(
+            page_key=page_key,
+            binding_id=binding_id,
+            record_id=record_id,
+            field_id=field_id,
+            file_token=file_token,
+        )
+        cache = mirror_attachment_cache()
+
+        async def _fetch() -> tuple[bytes, str, str] | None:
+            try:
+                content, content_type, disposition = await client.download_media(
+                    file_token
+                )
+            except httpx.HTTPStatusError as exc:
+                # 应用无云盘下载权限时（Base 附件常见），medias/download 返回无
+                # 体 400；改用记录自带的 tmp_url 换签名直链，权限判定走
+                # bitable，与读记录一致。
+                if exc.response.status_code not in (400, 403):
+                    raise
+                tmp_url = self._attachment_tmp_url(value, file_token)
+                if tmp_url is None:
+                    raise
+                (
+                    content,
+                    content_type,
+                    disposition,
+                ) = await client.download_media_via_tmp_url(tmp_url)
+            if content_type in ("", "application/octet-stream"):
+                content_type = guess_mime(content)
+            return content, content_type, disposition or file_token
+
+        result = await cache.get_or_fetch(
+            str(resource.id), record_id, file_token, _fetch
+        )
+        if result is None:
+            raise AppException(message="附件下载失败", status_code=502)
+        return result
+
+    async def download_attachment_thumbnail(
+        self,
+        *,
+        page_key: str,
+        binding_id: uuid.UUID,
+        record_id: str,
+        field_id: str,
+        file_token: str,
+    ) -> tuple[bytes, str]:
+        """表格缩略小图（长边 256 JPEG）；非图片附件回退原图字节。
+
+        原图缓存命中时缩略图生成只做一次并独立缓存——页面表格不再为
+        96px 的小图逐张回源几 MB 原图。
+        """
+        resource, _value, _client = await self._attachment_context(
+            page_key=page_key,
+            binding_id=binding_id,
+            record_id=record_id,
+            field_id=field_id,
+            file_token=file_token,
+        )
+        cache = mirror_attachment_cache()
+        cache_key = str(resource.id)
+        cached_thumb = await cache.get(
+            cache_key, record_id, file_token, key_suffix=THUMB_SUFFIX
+        )
+        if cached_thumb is not None:
+            content, content_type, _filename = cached_thumb
+            return content, content_type
+        full_result = await self.download_attachment(
+            page_key=page_key,
+            binding_id=binding_id,
+            record_id=record_id,
+            field_id=field_id,
+            file_token=file_token,
+        )
+        full, full_type = full_result[0], full_result[1]
+        thumb = await asyncio.to_thread(shrink_image, full)
+        if thumb is None:
+            return full, full_type
+        await cache.set(
+            cache_key,
+            record_id,
+            file_token,
+            thumb,
+            "image/jpeg",
+            file_token,
+            key_suffix=THUMB_SUFFIX,
+        )
+        return thumb, "image/jpeg"
 
     async def _binding_payload(self, binding: Any, resource: Any) -> dict[str, Any]:
         field_count = int(

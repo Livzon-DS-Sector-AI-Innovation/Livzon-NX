@@ -22,7 +22,7 @@ from app.core.config import get_settings
 from app.core.database import async_session_factory, get_db
 from app.core.exceptions import AppException
 from app.core.response import paginated_response, success_response
-from app.core.upload_security import safe_upload_filename
+from app.core.upload_security import read_upload_secure, safe_upload_filename
 from app.modules.procurement.contract_generator import (
     get_contract_template_metadata,
 )
@@ -30,6 +30,10 @@ from app.modules.procurement.error_contract import (
     ProcurementErrorCode,
     ProcurementOperationError,
     procurement_error_response,
+)
+from app.modules.procurement.hardware_plan_service import (
+    check_hardware_plan,
+    render_hardware_plan_workbook,
 )
 from app.modules.procurement.material_source import (
     MATERIAL_SYNC_EXPIRED_MESSAGE,
@@ -64,6 +68,7 @@ from app.modules.procurement.schemas import (
     ContractRecordListResponse,
     ContractRecordResponse,
     ContractTemplateMetadata,
+    HardwarePlanCheckApiResponse,
     InvoiceRecognitionRecordDeleteRequest,
     InvoiceRecognitionRecordDeleteResponse,
     InvoiceRecognitionRecordDeleteResult,
@@ -140,6 +145,8 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 MAX_INVOICE_PDF_UPLOAD_BYTES = settings.MAX_UPLOAD_SIZE_MB * 1024 * 1024
 INVOICE_UPLOAD_CHUNK_SIZE = 1024 * 1024
+# 五金月计划只取明细，20MB 足够；避免超大工作簿占满内存。
+HARDWARE_PLAN_MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 
 
 def _material_source_error(exc: MaterialSourceError) -> HTTPException:
@@ -1223,3 +1230,97 @@ async def get_material_price_record(
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return success_response(data=detail.model_dump(mode="json"))
+
+
+@router.post(
+    "/hardware-plan/check",
+    summary="核对五金月计划库存",
+    description=(
+        "上传五金月计划表格（xlsx/xls），自动识别表头并按物料编码比对仓储五金各"
+        "库存地点的结存量，逐行返回库存情况。只读分析，不保存计划。"
+    ),
+    response_model=HardwarePlanCheckApiResponse,
+    responses={
+        413: {"description": "表格文件超过大小限制"},
+        422: procurement_error_response(
+            ProcurementErrorCode.INVALID_TABLE,
+            ProcurementErrorCode.HARDWARE_PLAN_UNRECOGNIZED,
+        ),
+        503: procurement_error_response(
+            ProcurementErrorCode.HARDWARE_STOCK_NOT_SYNCED,
+            ProcurementErrorCode.HARDWARE_PLAN_AI_UNAVAILABLE,
+        ),
+    },
+)
+async def check_hardware_plan_stock(
+    file: UploadFile = File(..., description="五金月计划表格"),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    filename, content = await read_upload_secure(
+        file,
+        max_bytes=HARDWARE_PLAN_MAX_UPLOAD_BYTES,
+        allowed_extensions={".xlsx", ".xls"},
+        what="五金月计划表格",
+    )
+    try:
+        result = await check_hardware_plan(
+            db,
+            content=content,
+            extension=Path(filename).suffix.lower(),
+            file_name=filename,
+        )
+    except ProcurementOperationError as exc:
+        raise exc.as_http_error() from exc
+
+    return success_response(data=result.model_dump(mode="json"))
+
+
+@router.post(
+    "/hardware-plan/result",
+    summary="下载五金计划核对结果",
+    description=(
+        "按核对结果在原表副本末尾追加「库存情况」「建议采购数量」两列，"
+        "其余内容与格式保持原样，返回核对后的表格文件。"
+    ),
+    responses={
+        413: {"description": "表格文件超过大小限制"},
+        422: procurement_error_response(
+            ProcurementErrorCode.INVALID_TABLE,
+            ProcurementErrorCode.HARDWARE_PLAN_UNRECOGNIZED,
+        ),
+        503: procurement_error_response(
+            ProcurementErrorCode.HARDWARE_STOCK_NOT_SYNCED,
+            ProcurementErrorCode.HARDWARE_PLAN_AI_UNAVAILABLE,
+        ),
+    },
+)
+async def download_hardware_plan_result(
+    file: UploadFile = File(..., description="五金月计划表格"),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    filename, content = await read_upload_secure(
+        file,
+        max_bytes=HARDWARE_PLAN_MAX_UPLOAD_BYTES,
+        allowed_extensions={".xlsx", ".xls"},
+        what="五金月计划表格",
+    )
+    try:
+        payload, output_name = await render_hardware_plan_workbook(
+            db,
+            content=content,
+            extension=Path(filename).suffix.lower(),
+            file_name=filename,
+        )
+    except ProcurementOperationError as exc:
+        raise exc.as_http_error() from exc
+
+    encoded_filename = quote(output_name, safe="")
+    return StreamingResponse(
+        iter([payload]),
+        media_type=(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        ),
+        headers={
+            "Content-Disposition": f"attachment; filename*=utf-8''{encoded_filename}",
+        },
+    )

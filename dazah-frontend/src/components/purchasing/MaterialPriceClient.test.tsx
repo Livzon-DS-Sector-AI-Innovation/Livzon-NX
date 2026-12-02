@@ -253,7 +253,7 @@ describe('MaterialPriceClient', () => {
     render(<MaterialPriceClient />)
     // 打开页面即空态，不请求数据
     expect(api.fetchMaterialPrices).not.toHaveBeenCalled()
-    expect(container.textContent).toContain('未找到匹配的物料价格记录')
+    expect(container.textContent).toContain('开始查询历史采购价')
 
     // 无条件点击刷新同样不请求
     const refreshTop = Array.from(container.querySelectorAll('button')).find(
@@ -339,6 +339,48 @@ describe('MaterialPriceClient', () => {
 
   it('shows empty state when no records', () => {
     render(<MaterialPriceClient initialRecords={[]} initialTotal={0} />)
-    expect(container.textContent).toContain('未找到匹配的物料价格记录')
+    expect(container.textContent).toContain('开始查询历史采购价')
+  })
+
+  it('点击分页按新页码重新请求', async () => {
+    api.fetchMaterialPrices.mockResolvedValue({
+      code: 200,
+      message: 'success',
+      data: [summary, summary],
+      meta: { page: 1, page_size: 20, total: 25 },
+    })
+    render(<MaterialPriceClient />)
+    const input = container.querySelector<HTMLInputElement>('input.ant-input')
+    const setValue = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )?.set
+    await act(async () => {
+      setValue!.call(input!, '隔膜垫')
+      input!.dispatchEvent(new Event('input', { bubbles: true }))
+      await Promise.resolve()
+    })
+    await act(async () => {
+      const searchBtn = Array.from(container.querySelectorAll('button')).find(
+        (item) => item.textContent?.trim() === '查询',
+      )
+      searchBtn?.click()
+      await Promise.resolve()
+    })
+    // total 25 > 单页 20 → 出现第 2 页按钮
+    const pageTwo = [
+      ...container.querySelectorAll('li.ant-pagination-item'),
+    ].find((item) => item.textContent?.trim() === '2')
+    expect(pageTwo).toBeTruthy()
+    await act(async () => {
+      pageTwo!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await Promise.resolve()
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(api.fetchMaterialPrices).toHaveBeenLastCalledWith(
+      expect.objectContaining({ page: 2 }),
+    )
   })
 })

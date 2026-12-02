@@ -30,7 +30,7 @@ const mocks = vi.hoisted(() => {
     'updateHrFeishuAppSettings', 'updateHrFeishuEntitySetting', 'uploadOfferTemplateAction',
     'fetchAnnualTrainingPlans', 'fetchPlanItems', 'fetchPlanAttachmentSections', 'fetchUsedTrainingContent',
     'fetchTrainingSession', 'fetchSessionDocuments', 'fetchNewHires', 'fetchTrainingPersonnelConfigs',
-    'fetchTrainingDepartments', 'fetchTrainingSignInEmployees', 'createTrainingLedger', 'markTrainingContentUsed', 'upsertTrainingSession',
+    'fetchTrainingDepartments', 'fetchTrainingSessionDrafts', 'fetchTrainingSignInEmployees', 'createTrainingLedger', 'markTrainingContentUsed', 'upsertTrainingSession',
     'upsertTrainingDocument', 'fetchEmployeeTrainingMembers', 'fetchEmployeeTrainingRecords', 'importFeishuMembers',
     'addEmployeeTrainingMember', 'removeEmployeeTrainingMember', 'updateEmployeeTrainingMember',
     'fetchNewEmployeeTrainingPlans', 'fetchNewEmployeeTrainingStats', 'fetchDepartmentPositions',

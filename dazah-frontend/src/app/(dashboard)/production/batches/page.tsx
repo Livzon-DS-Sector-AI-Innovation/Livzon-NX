@@ -372,7 +372,7 @@ export default function BatchesPage() {
   return (
     <div className="p-6">
       <Card
-        title="批次管理"
+        title="车间管理"
         extra={
           <Space>
             {canOperate && <Tooltip title="导出当前筛选结果的批次数据">

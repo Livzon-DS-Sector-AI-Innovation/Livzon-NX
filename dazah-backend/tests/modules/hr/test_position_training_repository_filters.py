@@ -12,7 +12,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.modules.hr.models import PositionTrainingList
+from app.modules.hr.models import PositionTrainingList, PositionTrainingListItem
 from app.modules.hr.position_training_repository import PositionTrainingListRepository
 from app.modules.hr.training_dept_resolver import invalidate_training_dept_mapping_cache
 
@@ -57,3 +57,49 @@ async def test_position_training_list_lists_department_filter_combines_with_scop
     )
     assert total == 2
     assert {r.department for r in rows} == {dept_qa, dept_prod}
+
+
+@pytest.mark.anyio
+async def test_position_training_list_lists_excludes_soft_deleted_items(
+    db_session,
+) -> None:
+    """列表只带未软删明细（回归：软删行混入列表会让明细数虚高、翻页出现空页）."""
+    invalidate_training_dept_mapping_cache()
+    suffix = uuid4().hex[:8]
+    dept = f"岗位清单软删-{suffix}"
+    training_list = PositionTrainingList(department=dept, position="操作工")
+    db_session.add(training_list)
+    await db_session.flush()
+    db_session.add_all(
+        [
+            PositionTrainingListItem(
+                list_id=training_list.id,
+                level="岗位级",
+                sort_order=0,
+                textbook_name="在用教材",
+            ),
+            PositionTrainingListItem(
+                list_id=training_list.id,
+                level="岗位级",
+                sort_order=1,
+                textbook_name="已删教材",
+                is_deleted=True,
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    repo = PositionTrainingListRepository(db_session)
+    # 先走一遍全量替换（软删旧明细 + 新建），与线上编辑路径一致
+    await repo.batch_update_items(
+        training_list.id, [{"level": "岗位级", "textbook_name": "替换后教材"}]
+    )
+
+    rows, total = await repo.list_lists(department=dept, page_size=50)
+    assert total == 1
+    names = [item.textbook_name for item in rows[0].items]
+    # 被软删的 2 条（手工标记的 1 条 + 全量替换时软删的 2 条）都不应出现
+    assert names == ["替换后教材"]
+    assert all(
+        item.is_deleted is False for item in rows[0].items
+    )

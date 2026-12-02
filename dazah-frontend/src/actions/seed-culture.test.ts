@@ -14,8 +14,10 @@ vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 import {
   createSeedCulture,
   deleteSeedCulture,
+  generateSeedSchedule,
   getPersonMonthly,
   getSeedCultures,
+  getSeedSchedule,
   updateSeedCulture,
 } from './seed-culture'
 
@@ -123,4 +125,50 @@ describe('person monthly stats action', () => {
     expect(url).toContain('month=2026-11')
     expect(url).toContain('product_name=')
   })
+})
+
+
+describe('seed-culture schedule actions', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.clearAllMocks()
+  })
+
+  it('fetches the seed schedule by product name', async () => {
+    const fetchMock = vi.fn((_input: RequestInfo | URL) =>
+      jsonResponse({
+        code: 200,
+        message: 'success',
+        data: [
+          {
+            id: 't1', product_name: '美伐他汀', task_date: '2026-11-30',
+            task_type: 'media', label: '配培养基', batch_no: '105', done: false,
+          },
+        ],
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await getSeedSchedule('美伐他汀')
+    expect(res.code).toBe(200)
+    expect(res.data?.[0]).toMatchObject({ label: '配培养基', batch_no: '105' })
+    const url = String(fetchMock.mock.calls[0]?.[0] ?? '')
+    expect(url).toContain('/api/v1/production/seed-culture-schedule')
+    expect(url).toContain('product_name=')
+  })
+
+  it('generates the schedule via POST with product name', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+      jsonResponse({ code: 200, message: 'success', data: { created: 3, kept_done: 0 } }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await generateSeedSchedule('美伐他汀')
+    expect(res.code).toBe(200)
+    expect(res.data?.created).toBe(3)
+    const url = String(fetchMock.mock.calls[0]?.[0] ?? '')
+    expect(url).toContain('/api/v1/production/seed-culture-schedule/generate')
+    expect(String(fetchMock.mock.calls[0]?.[1]?.body)).toContain('美伐他汀')
+  })
+
 })

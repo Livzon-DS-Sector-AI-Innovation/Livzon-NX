@@ -3,12 +3,14 @@
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { Tabs, Card, Segmented, Select, Space, Button, App, AutoComplete, Modal, Checkbox, Switch } from 'antd'
-import { FormOutlined, CheckSquareOutlined, BellOutlined, SettingOutlined, BookOutlined, SaveOutlined, AuditOutlined, ToolOutlined, FileAddOutlined, FolderOpenOutlined, RobotOutlined, UserAddOutlined, PaperClipOutlined, ImportOutlined } from '@ant-design/icons'
+import { FormOutlined, CheckSquareOutlined, BellOutlined, SettingOutlined, BookOutlined, SaveOutlined, AuditOutlined, ToolOutlined, FileAddOutlined, FolderOpenOutlined, RobotOutlined, UserAddOutlined, PaperClipOutlined, ImportOutlined, HistoryOutlined } from '@ant-design/icons'
 import SignInSheetClient from './SignInSheetClient'
 import TrainingEvaluationListClient from './TrainingEvaluationListClient'
 import TrainingNotificationClient from './TrainingNotificationClient'
 import TrainingPersonnelConfigModal from './TrainingPersonnelConfigModal'
 import TrainingSignInImportModal, { type RosterPerson } from './TrainingSignInImportModal'
+import TrainingDraftRecoveryDrawer from './TrainingDraftRecoveryDrawer'
+import { formatTextbookTitle } from './trainingTextbookTitle'
 import AttachmentContentModal, { type ContentEntry } from './AttachmentContentModal'
 import DocumentCatalogPickerModal, { type DocumentCatalogPick } from './DocumentCatalogPickerModal'
 import OralExamSheetClient from './OralExamSheetClient'
@@ -100,7 +102,7 @@ export function matchDrugCategory(topic: string, content: string): string | unde
 // ── 签到表培训题目格式化：选中 ≤2 份显示全部；>2 份只显示前 2 份，剩余写"等N份文件详见附件"（附件完整清单见培训附件页）──
 export function formatTopicForSignin(entries: { name: string; code?: string | null; resolvedCode?: string | null }[]): string {
   const fmt = (e: { name: string; code?: string | null; resolvedCode?: string | null }) =>
-    e.resolvedCode || e.code ? `《${e.name}》（${e.resolvedCode || e.code}）` : `《${e.name}》`
+    formatTextbookTitle(e.name, e.resolvedCode || e.code)
   if (entries.length <= 2) return entries.map(fmt).join('、')
   return `${entries.slice(0, 2).map(fmt).join('、')}等${entries.length}份文件详见附件`
 }
@@ -161,6 +163,7 @@ export default function TrainingSignInTabsClient() {
   const [session, setSession] = useState<TrainingSessionData>({})
   const [configOpen, setConfigOpen] = useState(false)
   const [rosterImportOpen, setRosterImportOpen] = useState(false)
+  const [draftRecoveryOpen, setDraftRecoveryOpen] = useState(false)
 
   // ── 顶部"培训范围"控制 ──
   const [level, setLevel] = useState<'公司级' | '部门级'>('公司级')
@@ -189,7 +192,7 @@ export default function TrainingSignInTabsClient() {
 
   // 勾选内容 → 《文件名称》（最新编号）、…
   const contentFormatted = checkedEntries
-    .map((e) => (e.resolvedCode ? `《${e.name}》（${e.resolvedCode}）` : `《${e.name}》`))
+    .map((e) => formatTextbookTitle(e.name, e.resolvedCode))
     .join('、')
 
   // ── 培训会话（保存历史 + 台账关联 + URL 恢复） ──
@@ -208,11 +211,39 @@ export default function TrainingSignInTabsClient() {
   const assignSessionId = useCallback((id: string | undefined) => {
     sessionIdRef.current = id
     setSessionId(id)
+    // 同步"最后会话"指针：口试/实操导出等子表单上报的会话 id 也要落到 localStorage，
+    // 否则刷新后恢复的是旧会话、最新编辑"回退"。置空不写（新建资料走 handleNewTraining 自己清）
+    if (id) {
+      try { localStorage.setItem('hr_training_last_session', id) } catch { /* ignore */ }
+    }
   }, [])
   const [activeTab, setActiveTab] = useState('sign-in')
 
-  // 新建培训资料：重置会话并强制重挂载全部子表单
+  // 清空全部表单状态并强制重挂载子表单（新建资料 / 找回资料切换会话共用）。
+  // 各 payload/draft 的 useState 声明在下方，这里只调用 setter，执行时已完成初始化。
   const [resetKey, setResetKey] = useState(0)
+  const resetAllForms = useCallback(() => {
+    setSession({})
+    sessionRef.current = {}
+    lastSavedSnapshotRef.current = undefined
+    setAutoSaveFailed(false)
+    setLastAutoSaveAt(undefined)
+    setOralPayload(null)
+    setPracticalPayload(null)
+    setAiWrittenPayload(null)
+    setAttachmentPayload(null)
+    setEvalDraft(null)
+    setNotifyDraft(null)
+    setCheckedEntries([])
+    setSelectedPlanId(undefined)
+    setSelectedItemId(undefined)
+    setPlanSections([])
+    setModalSections([])
+    setActiveTab('sign-in')
+    setResetKey((k) => k + 1)
+  }, [])
+
+  // 新建培训资料：重置会话并强制重挂载全部子表单
   const handleNewTraining = () => {
     modal.confirm({
       title: '新建培训资料',
@@ -220,26 +251,9 @@ export default function TrainingSignInTabsClient() {
       okText: '新建',
       cancelText: '取消',
       onOk: () => {
-        setSession({})
         assignSessionId(undefined)
-        sessionRef.current = {}
-        lastSavedSnapshotRef.current = undefined
-        setAutoSaveFailed(false)
-        setLastAutoSaveAt(undefined)
-        setOralPayload(null)
-        setPracticalPayload(null)
-        setAiWrittenPayload(null)
-        setAttachmentPayload(null)
-        setEvalDraft(null)
-        setNotifyDraft(null)
-        setCheckedEntries([])
-        setSelectedPlanId(undefined)
-        setSelectedItemId(undefined)
-        setPlanSections([])
-        setModalSections([])
+        resetAllForms()
         try { localStorage.removeItem('hr_training_last_session') } catch { /* ignore */ }
-        setActiveTab('sign-in')
-        setResetKey((k) => k + 1)
       },
     })
   }
@@ -425,6 +439,84 @@ export default function TrainingSignInTabsClient() {
   // 台账"做二级培训"入口：新二级会话入台账后，自动把源台账副本标记为已完成二级
   const parentRecordIdRef = useRef<string | undefined>(undefined)
 
+  // 按 id 恢复一份培训资料：会话头字段 + 勾选条目 + 全部资料草稿。
+  // 挂载恢复（?session= / 上次会话）与"找回资料"切换会话共用。
+  const restoreSession = useCallback(async (sid: string, docType: string | null) => {
+    const sess = await fetchTrainingSession(sid)
+    assignSessionId(sid)
+    // 培训范围选择器与 session.training_level 同步：否则找回"部门级"资料后
+    // 范围仍停在"公司级"，受训部门锁定与人员配置加载都会走错分支
+    if (sess.training_level === '部门级' || sess.training_level === '公司级') {
+      setLevel(sess.training_level)
+    }
+    setSession((prev) => ({
+      ...prev,
+      training_level: sess.training_level ?? prev.training_level,
+      plan_year: sess.plan_year ?? prev.plan_year,
+      department: sess.department ?? prev.department,
+      trainee_departments: sess.trainee_departments ?? prev.trainee_departments,
+      topic: sess.topic ?? prev.topic,
+      training_date: sess.training_date ?? prev.training_date,
+      training_time_start: sess.time_start ?? prev.training_time_start,
+      training_time_end: sess.time_end ?? prev.training_time_end,
+      training_method: sess.training_method ?? prev.training_method,
+      instructor: sess.instructor ?? prev.instructor,
+      actual_count: sess.actual_count ?? prev.actual_count,
+      employee_names: sess.employee_names ?? prev.employee_names,
+      employee_dept_map: sess.employee_dept_map ?? prev.employee_dept_map,
+      checked_content: sess.checked_content ?? prev.checked_content,
+    }))
+    // 与部门级一致：恢复会话时优先按勾选锁定的条目 ID 解析编号（旧数据无 entry_id 才按名称匹配）
+    // 批量解析一次请求完成（避免 N 个文件 N 次请求导致页面长时间空白）
+    const entries = sess.checked_content ?? []
+    if (entries.length) {
+      const resolvedItems = await resolveDocumentEntryContent(
+        entries.map((c) => ({ name: c.name, entry_id: c.entry_id ?? null })),
+      ).catch(() => [])
+      const resolved = entries.map((c) => {
+        const item = resolvedItems.find((x) => x.name === c.name)
+        const code = item?.code ?? c.code ?? null
+        return { name: c.name, code, resolvedCode: code, entry_id: c.entry_id ?? item?.entry_id ?? null }
+      })
+      setCheckedEntries(resolved as (typeof checkedEntries)[number][])
+      // 签到表题目：≤2 份显示全部，>2 份截断为前 2 份 + 详见附件（完整清单在培训附件页/台账）
+      const formatted = formatTopicForSignin(resolved)
+      setSession((prev) => ({
+        ...prev,
+        topic: formatted || prev.topic,
+        checked_content: resolved.map((e) => ({
+          name: e.name,
+          code: e.resolvedCode,
+          entry_id: e.entry_id ?? null,
+        })),
+      }))
+    }
+    // 恢复全部五类草稿（列表接口已带 payload）
+    const docs = await fetchSessionDocuments(sid)
+    for (const d of docs) {
+      if (d.doc_type === 'oral_exam') setOralPayload(d.payload as unknown as OralExamPayload)
+      else if (d.doc_type === 'practical_exam') setPracticalPayload(d.payload as unknown as PracticalExamPayload)
+      else if (d.doc_type === 'ai_written_exam') setAiWrittenPayload(d.payload as unknown as AiWrittenExamPayload)
+      else if (d.doc_type === 'attachment') setAttachmentPayload(d.payload as unknown as TrainingAttachmentPayload)
+      else if (d.doc_type === 'evaluation') {
+        const evaluationDraft = d.payload
+        setEvalDraft(evaluationDraft)
+        // 考核方式从评估表草稿恢复（AI 笔试/口试 Tab 联动依赖 session.assessment_method）
+        if (typeof evaluationDraft.assessment_method === 'string') {
+          setSession((prev) => ({
+            ...prev,
+            assessment_method: evaluationDraft.assessment_method as string,
+          }))
+        }
+      } else if (d.doc_type === 'notification') setNotifyDraft(d.payload)
+    }
+    if (docType) setActiveTab(docType)
+    // 恢复完成后标记：session 同步 effect 将当前内容设为"已保存"基线，
+    // 避免刷新恢复后 10 秒内立刻触发一次无意义自动保存
+    restoreFinishedRef.current = true
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   // 恢复（?session=xx&doc=yy 台账"打开编辑"跳转；否则恢复上次保存的会话，避免保存后刷新丢失）
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
@@ -437,78 +529,31 @@ export default function TrainingSignInTabsClient() {
     if (!sid) return
     ;(async () => {
       try {
-        const sess = await fetchTrainingSession(sid)
-        assignSessionId(sid)
-        setSession((prev) => ({
-          ...prev,
-          training_level: sess.training_level ?? prev.training_level,
-          plan_year: sess.plan_year ?? prev.plan_year,
-          department: sess.department ?? prev.department,
-          trainee_departments: sess.trainee_departments ?? prev.trainee_departments,
-          topic: sess.topic ?? prev.topic,
-          training_date: sess.training_date ?? prev.training_date,
-          training_time_start: sess.time_start ?? prev.training_time_start,
-          training_time_end: sess.time_end ?? prev.training_time_end,
-          training_method: sess.training_method ?? prev.training_method,
-          instructor: sess.instructor ?? prev.instructor,
-          actual_count: sess.actual_count ?? prev.actual_count,
-          employee_names: sess.employee_names ?? prev.employee_names,
-          employee_dept_map: sess.employee_dept_map ?? prev.employee_dept_map,
-          checked_content: sess.checked_content ?? prev.checked_content,
-        }))
-        // 与部门级一致：恢复会话时优先按勾选锁定的条目 ID 解析编号（旧数据无 entry_id 才按名称匹配）
-        // 批量解析一次请求完成（避免 N 个文件 N 次请求导致页面长时间空白）
-        const entries = sess.checked_content ?? []
-        if (entries.length) {
-          const resolvedItems = await resolveDocumentEntryContent(
-            entries.map((c) => ({ name: c.name, entry_id: c.entry_id ?? null })),
-          ).catch(() => [])
-          const resolved = entries.map((c) => {
-            const item = resolvedItems.find((x) => x.name === c.name)
-            const code = item?.code ?? c.code ?? null
-            return { name: c.name, code, resolvedCode: code, entry_id: c.entry_id ?? item?.entry_id ?? null }
-          })
-          setCheckedEntries(resolved as (typeof checkedEntries)[number][])
-          // 签到表题目：≤2 份显示全部，>2 份截断为前 2 份 + 详见附件（完整清单在培训附件页/台账）
-          const formatted = formatTopicForSignin(resolved)
-          setSession((prev) => ({
-            ...prev,
-            topic: formatted || prev.topic,
-            checked_content: resolved.map((e) => ({
-              name: e.name,
-              code: e.resolvedCode,
-              entry_id: e.entry_id ?? null,
-            })),
-          }))
-        }
-        // 恢复全部五类草稿（列表接口已带 payload）
-        const docs = await fetchSessionDocuments(sid)
-        for (const d of docs) {
-          if (d.doc_type === 'oral_exam') setOralPayload(d.payload as unknown as OralExamPayload)
-          else if (d.doc_type === 'practical_exam') setPracticalPayload(d.payload as unknown as PracticalExamPayload)
-          else if (d.doc_type === 'ai_written_exam') setAiWrittenPayload(d.payload as unknown as AiWrittenExamPayload)
-          else if (d.doc_type === 'attachment') setAttachmentPayload(d.payload as unknown as TrainingAttachmentPayload)
-          else if (d.doc_type === 'evaluation') {
-            const evaluationDraft = d.payload
-            setEvalDraft(evaluationDraft)
-            // 考核方式从评估表草稿恢复（AI 笔试/口试 Tab 联动依赖 session.assessment_method）
-            if (typeof evaluationDraft.assessment_method === 'string') {
-              setSession((prev) => ({
-                ...prev,
-                assessment_method: evaluationDraft.assessment_method as string,
-              }))
-            }
-          } else if (d.doc_type === 'notification') setNotifyDraft(d.payload)
-        }
-        if (docType) setActiveTab(docType)
-        // 恢复完成后标记：session 同步 effect 将当前内容设为"已保存"基线，
-        // 避免刷新恢复后 10 秒内立刻触发一次无意义自动保存
-        restoreFinishedRef.current = true
+        await restoreSession(sid, docType)
       } catch (err) {
         console.error('[TrainingTabs] restore session failed:', err)
       }
     })()
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // 找回资料：切换到另一份历史资料。先整体重置（与"新建"等价），再恢复目标会话。
+  // 恢复 effect 只在挂载时跑，所以切换必须走这里显式重置 + 恢复，否则旧资料内容会残留。
+  const handleRestoreDraft = useCallback(async (sid: string) => {
+    resetAllForms()
+    assignSessionId(undefined)
+    try {
+      await restoreSession(sid, null)
+      // 地址栏与当前会话保持一致：之后刷新、复制链接仍回到这份资料。
+      // replaceState 不触发导航/重挂载，恢复后的表单状态不受影响。
+      const url = new URL(window.location.href)
+      url.searchParams.set('session', sid)
+      url.searchParams.delete('doc')
+      window.history.replaceState(window.history.state, '', url)
+    } catch (err) {
+      message.error(getUserErrorMessage((err instanceof Error ? err.message : '') || '恢复培训资料失败'))
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   // ── 人员配置下拉 ──
@@ -1015,7 +1060,7 @@ export default function TrainingSignInTabsClient() {
         | undefined
       const attachmentFullText = attachmentPayloadForLedger?.items?.length
         ? attachmentPayloadForLedger.items
-            .map((e) => (e.code ? `《${e.name}》（${e.code}）` : `《${e.name}》`))
+            .map((e) => formatTextbookTitle(e.name, e.code))
             .join('、')
         : ''
       const fullContent = attachmentFullText || contentFormatted || session.topic
@@ -1155,6 +1200,7 @@ export default function TrainingSignInTabsClient() {
           key={`oe-${scopeKey}-${resetKey}`}
           sessionData={session}
           initialPayload={oralPayload}
+          sessionId={sessionId}
           onSessionIdChange={assignSessionId}
           active={session.assessment_method === '口试'}
           assessmentMethod={session.assessment_method}
@@ -1172,6 +1218,7 @@ export default function TrainingSignInTabsClient() {
           key={`pe-${scopeKey}`}
           sessionData={session}
           initialPayload={practicalPayload}
+          sessionId={sessionId}
           onSessionIdChange={assignSessionId}
           active={session.assessment_method === '实操'}
           assessmentMethod={session.assessment_method}
@@ -1367,6 +1414,9 @@ export default function TrainingSignInTabsClient() {
                 已自动保存 {lastAutoSaveAt}
               </span>
             ) : null}
+            <Button icon={<HistoryOutlined />} onClick={() => setDraftRecoveryOpen(true)} title="找回新建资料或刷新前的历史培训资料">
+              找回资料
+            </Button>
             <Button icon={<FileAddOutlined />} onClick={handleNewTraining} title="清空并开始新建一份培训资料">
               新建培训资料
             </Button>
@@ -1395,6 +1445,12 @@ export default function TrainingSignInTabsClient() {
         existingNames={session.employee_names || []}
         onClose={() => setRosterImportOpen(false)}
         onConfirm={handleRosterImported}
+      />
+
+      <TrainingDraftRecoveryDrawer
+        open={draftRecoveryOpen}
+        onClose={() => setDraftRecoveryOpen(false)}
+        onRestore={handleRestoreDraft}
       />
 
       <AttachmentContentModal

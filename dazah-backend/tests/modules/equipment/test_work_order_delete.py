@@ -33,6 +33,7 @@ def _patch(monkeypatch, wo, equipment):
     )
     db = Mock()
     db.flush = AsyncMock()
+    db.refresh = AsyncMock()  # 删除后取回 server-onupdate 的 updated_at
     return db
 
 

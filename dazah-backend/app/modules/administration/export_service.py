@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
 from app.modules.hr.public_api import get_avatar_urls_by_emails
+from app.platform.integrations.feishu.read_mirror import mirror_attachment_cache
 
 logger = logging.getLogger("dazah.administration.export")
 
@@ -101,26 +102,51 @@ def _person_emails(value: Any) -> list[str]:
     ]
 
 
-async def _download_attachment_bytes(client: Any, item: dict[str, Any]) -> bytes | None:
-    """优先 tmp_url 通道（应用无云盘 scope 也可用），失败回退标准下载。"""
+async def _fetch_attachment(
+    client: Any, item: dict[str, Any], file_token: str
+) -> tuple[bytes, str, str] | None:
+    """tmp_url 通道优先（应用无云盘 scope 也可用），回退标准下载。"""
     tmp_url = item.get("tmp_url")
     if isinstance(tmp_url, str) and tmp_url.startswith(
         "https://open.feishu.cn/open-apis/"
     ):
         try:
             downloaded = await client.download_media_via_tmp_url(tmp_url)
-            return cast(bytes, downloaded[0])
+            return cast(bytes, downloaded[0]), downloaded[1], file_token
         except Exception:
             logger.info("export attachment tmp_url download failed, trying direct")
+    downloaded = await client.download_media(file_token)
+    return cast(bytes, downloaded[0]), downloaded[1], file_token
+
+
+async def _download_attachment_bytes(
+    client: Any,
+    item: dict[str, Any],
+    *,
+    entity_code: str = "",
+    record_id: str = "",
+) -> bytes | None:
+    """读镜像附件缓存（命中不出网），未命中回源并写缓存。
+
+    附件缓存统一走平台层镜像缓存（read_mirror.mirror_attachment_cache，
+    内存 LRU + 磁盘持久化，TTL 30 天）：页面预览、导出、同步预热共用
+    一份，重复导出/浏览直接读本地，不再逐张实时连飞书。
+    entity_code/record_id 缺省时直接回源不落缓存（旧调用兼容）。
+    """
     file_token = item.get("file_token")
-    if not file_token:
+    if not isinstance(file_token, str) or not file_token:
         return None
-    try:
-        downloaded = await client.download_media(str(file_token))
-        return cast(bytes, downloaded[0])
-    except Exception:
-        logger.info("export attachment direct download failed: %s", file_token)
-        return None
+    cache = mirror_attachment_cache()
+    if entity_code and record_id:
+        result = await cache.get_or_fetch(
+            entity_code,
+            record_id,
+            file_token,
+            lambda: _fetch_attachment(client, item, file_token),
+        )
+        return result[0] if result else None
+    result = await _fetch_attachment(client, item, file_token)
+    return result[0] if result else None
 
 
 def _downscale_image(
@@ -351,6 +377,8 @@ async def export_binding_records(
     avatar_objects = await _collect_person_avatar_bytes(db, records)
     app_token = str((page["dataset"].get("table") or {}).get("app_token") or "")
     client = service.client_for_resource(app_token)
+    # 附件缓存键与页面预览一致（resource id + record id + file token）
+    table_id = str((page["dataset"].get("table") or {}).get("id") or "")
 
     # 预下载全部嵌入图片（并发受控），构建阶段纯同步
     image_items: list[tuple[tuple[str, str, str], dict[str, Any]]] = []
@@ -367,7 +395,9 @@ async def export_binding_records(
         entry: tuple[tuple[str, str, str], dict[str, Any]],
     ) -> tuple[tuple[str, str, str], bytes | None]:
         key, item = entry
-        return key, await _download_attachment_bytes(client, item)
+        return key, await _download_attachment_bytes(
+            client, item, entity_code=table_id, record_id=key[0]
+        )
 
     semaphore = asyncio.Semaphore(8)
 
@@ -390,6 +420,26 @@ async def export_binding_records(
             attachment_payloads[key] = payload
 
     sheet_title = str(page["dataset"].get("tab_label") or page_key)
+
+    if file_format == "pdf":
+        # PDF 用 pymupdf 独立排版（每条记录一页、网格线、图片/头像完整嵌入），
+        # 不经 xlsx→LibreOffice 转换（浮动图片错位、无表格线）
+        from app.modules.administration.pdf_export_service import build_records_pdf
+
+        pdf_bytes = await asyncio.to_thread(
+            build_records_pdf,
+            title=sheet_title,
+            columns=column_specs,
+            records=records,
+            avatar_objects=avatar_objects,
+            attachment_payloads=attachment_payloads,
+        )
+        if not pdf_bytes:
+            raise AppException(
+                message="PDF 转换失败，请改用 Excel 导出", status_code=502
+            )
+        return pdf_bytes, "mirror-export.pdf", "application/pdf"
+
     xlsx_bytes = await asyncio.to_thread(
         _build_workbook,
         sheet_title=sheet_title,
@@ -405,15 +455,4 @@ async def export_binding_records(
             "mirror-export.xlsx",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
-    if file_format == "pdf":
-        from app.platform.storage.preview import convert_office_to_pdf
-
-        pdf_bytes = await asyncio.to_thread(
-            convert_office_to_pdf, xlsx_bytes, f"{sheet_title}.xlsx"
-        )
-        if not pdf_bytes:
-            raise AppException(
-                message="PDF 转换失败，请改用 Excel 导出", status_code=502
-            )
-        return pdf_bytes, "mirror-export.pdf", "application/pdf"
     raise AppException(message="不支持的导出格式", status_code=400)

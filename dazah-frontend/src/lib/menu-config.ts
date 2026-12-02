@@ -69,7 +69,7 @@ export const moduleMenus: ModuleMenu[] = [
       },
       {
         key: "batches",
-        label: "批次管理",
+        label: "车间管理",
         path: "",
         children: [
           { key: "workshop-101-1", label: "101一车间（菌种）", path: "/production/batches/workshop/101-1" },
@@ -830,7 +830,7 @@ export const moduleMenus: ModuleMenu[] = [
         ],
       },
       { key: "material-library", label: "物料编码库", path: "/purchasing/material-library" },
-      { key: "material-price", label: "物料价格查询", path: "/purchasing/material-price" },
+      { key: "material-price", label: "物料价格计划查询", path: "/purchasing/material-price" },
       {
         key: "approval",
         label: "采购审批",

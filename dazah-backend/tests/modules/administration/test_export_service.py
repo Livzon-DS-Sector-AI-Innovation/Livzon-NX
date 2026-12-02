@@ -12,12 +12,12 @@ import pytest
 from openpyxl import load_workbook
 
 from app.core.exceptions import AppException
+from app.modules.administration import pdf_export_service
 from app.modules.administration.export_service import (
     _build_workbook,
     _format_display_text,
     export_binding_records,
 )
-from app.platform.storage import preview
 
 
 def test_format_display_text_cases() -> None:
@@ -34,7 +34,7 @@ def test_format_display_text_cases() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("pdf", [b"%PDF-converted", b""])
-async def test_pdf_export_uses_platform_conversion_with_workbook(
+async def test_pdf_export_runs_outside_event_loop_and_checks_output(
     monkeypatch: pytest.MonkeyPatch, pdf: bytes
 ) -> None:
     page = {
@@ -47,20 +47,15 @@ async def test_pdf_export_uses_platform_conversion_with_workbook(
         client_for_resource=lambda _app_token: object(),
     )
     event_loop_thread = threading.get_ident()
-    conversions: list[str] = []
+    renders: list[str] = []
 
-    def convert(content: bytes, name: str) -> bytes:
+    def render(**data: Any) -> bytes:
         assert threading.get_ident() != event_loop_thread
-        with io.BytesIO(content) as book:
-            workbook = load_workbook(book)
-            try:
-                assert workbook["行政台账"]["A2"].value == "示例记录"
-            finally:
-                workbook.close()
-        conversions.append(name)
+        assert data["records"] == page["records"]
+        renders.append(data["title"])
         return pdf
 
-    monkeypatch.setattr(preview, "convert_office_to_pdf", convert)
+    monkeypatch.setattr(pdf_export_service, "build_records_pdf", render)
     options = {
         "page_key": "administration:mirror",
         "binding_id": uuid.uuid4(),
@@ -82,7 +77,7 @@ async def test_pdf_export_uses_platform_conversion_with_workbook(
             await export_binding_records(session, service, **options)
         assert error.value.status_code == 502
         assert error.value.message == "PDF 转换失败，请改用 Excel 导出"
-    assert conversions == ["行政台账.xlsx"]
+    assert renders == ["行政台账"]
 
 
 def _png_bytes() -> bytes:
@@ -235,3 +230,180 @@ async def test_collect_person_avatar_bytes_empty_emails(monkeypatch) -> None:
         None, [{"fields": {"负责人": "纯文本无邮箱"}}]
     )
     assert result == {}
+
+
+# ---------------------------------------------------------------------------
+# 附件镜像缓存（平台层统一：页面预览/导出/同步预热共用一份）
+# ---------------------------------------------------------------------------
+
+
+def _use_tmp_cache(monkeypatch, tmp_path):
+    from app.platform.integrations.feishu import read_mirror as rm
+    from app.platform.integrations.feishu.attachment_cache import AttachmentCache
+
+    cache = AttachmentCache(
+        enabled=True,
+        cache_dir=str(tmp_path / "mirror-attachments"),
+        max_memory_mb=1,
+        max_disk_mb=10,
+        ttl_seconds=3600,
+    )
+    monkeypatch.setattr(rm, "_mirror_cache", cache)
+    return cache
+
+
+async def test_cache_roundtrip_across_instances(tmp_path) -> None:
+    """写缓存后用新实例（模拟容器重启）仍能从磁盘命中。"""
+    from app.platform.integrations.feishu.attachment_cache import AttachmentCache
+
+    cache_dir = str(tmp_path / "mirror-attachments")
+    first = AttachmentCache(
+        enabled=True,
+        cache_dir=cache_dir,
+        max_memory_mb=1,
+        max_disk_mb=10,
+        ttl_seconds=3600,
+    )
+    await first.set(
+        "ent-1", "rec-1", "tok-round01", b"persisted", "image/png", "tok-round01"
+    )
+    second = AttachmentCache(
+        enabled=True,
+        cache_dir=cache_dir,
+        max_memory_mb=1,
+        max_disk_mb=10,
+        ttl_seconds=3600,
+    )
+    hit = await second.get("ent-1", "rec-1", "tok-round01")
+    assert hit is not None
+    assert hit[0] == b"persisted"
+    assert hit[1] == "image/png"
+
+
+async def test_download_attachment_bytes_uses_shared_cache(
+    tmp_path, monkeypatch
+) -> None:
+    """首次回源写缓存；第二次调用（模拟页面/导出）完全不出网。"""
+    from app.modules.administration import export_service as es
+
+    _use_tmp_cache(monkeypatch, tmp_path)
+    calls: list[str] = []
+
+    class _Client:
+        async def download_media_via_tmp_url(self, tmp_url: str):
+            calls.append("tmp")
+            return (b"fresh-bytes", "image/png", None)
+
+    item = {
+        "file_token": "tok-share01",
+        "tmp_url": "https://open.feishu.cn/open-apis/x",
+    }
+    first = await es._download_attachment_bytes(
+        _Client(), item, entity_code="ent", record_id="rec-1"
+    )
+    assert first == b"fresh-bytes"
+    assert calls == ["tmp"]
+    second = await es._download_attachment_bytes(
+        _Client(), item, entity_code="ent", record_id="rec-1"
+    )
+    assert second == b"fresh-bytes"
+    assert calls == ["tmp"]  # 第二次命中缓存不出网
+
+
+async def test_download_attachment_bytes_network_failure_raises(
+    tmp_path, monkeypatch
+) -> None:
+    """带缓存上下文时回源失败异常穿透（由导出 gather 捕获记日志）。"""
+    import pytest
+
+    from app.modules.administration import export_service as es
+
+    _use_tmp_cache(monkeypatch, tmp_path)
+
+    class _DeadClient:
+        async def download_media_via_tmp_url(self, tmp_url: str):
+            raise RuntimeError("tmp down")
+
+        async def download_media(self, file_token: str):
+            raise RuntimeError("direct down")
+
+    item = {
+        "file_token": "tok-dead01",
+        "tmp_url": "https://open.feishu.cn/open-apis/bad",
+    }
+    with pytest.raises(RuntimeError):
+        await es._download_attachment_bytes(
+            _DeadClient(), item, entity_code="ent", record_id="rec-1"
+        )
+
+
+async def test_export_attachment_cache_key_matches_page_side(
+    tmp_path, monkeypatch
+) -> None:
+    """导出写入的缓存键与页面预览（resource id + record id）完全一致。"""
+    from app.modules.administration import export_service as es
+
+    cache = _use_tmp_cache(monkeypatch, tmp_path)
+
+    class _Client:
+        async def download_media_via_tmp_url(self, tmp_url: str):
+            return (b"shared", "image/png", None)
+
+    await es._download_attachment_bytes(
+        _Client(),
+        {"file_token": "tok-same001", "tmp_url": "https://open.feishu.cn/open-apis/x"},
+        entity_code="resource-1",
+        record_id="rec-9",
+    )
+    hit = await cache.get("resource-1", "rec-9", "tok-same001")
+    assert hit is not None and hit[0] == b"shared"
+
+
+def test_export_binding_records_pdf_branch(monkeypatch) -> None:
+    """PDF 格式走 pymupdf 独立排版分支，不再经 xlsx→LibreOffice。"""
+    import asyncio
+    import uuid as uuid_mod
+
+    from app.modules.administration import export_service as es
+
+    captured: dict[str, object] = {}
+
+    def _fake_build(**kwargs):
+        captured.update(kwargs)
+        return b"%PDF-1.4 fake"
+
+    monkeypatch.setattr(
+        "app.modules.administration.pdf_export_service.build_records_pdf",
+        _fake_build,
+    )
+    page = {
+        "dataset": {"tab_label": "放置申请", "table": {"app_token": "app-x"}},
+        "fields": [{"field_id": "c1", "field_name": "列1"}],
+        "records": [{"record_id": "rec-1", "fields": {"列1": "纯文本值"}}],
+    }
+
+    class _FakeService:
+        async def page_records(self, **_kwargs):
+            return page
+
+        def client_for_resource(self, _app_token):
+            return None  # 无图片附件，不触达飞书
+
+    pdf_bytes, filename, mime = asyncio.run(
+        es.export_binding_records(
+            None,
+            _FakeService(),
+            page_key="seals",
+            binding_id=uuid_mod.uuid4(),
+            file_format="pdf",
+            columns=None,
+            filters=None,
+            sort_field=None,
+            sort_direction="desc",
+        )
+    )
+    assert pdf_bytes == b"%PDF-1.4 fake"
+    assert filename == "mirror-export.pdf"
+    assert mime == "application/pdf"
+    assert captured["title"] == "放置申请"
+    assert captured["records"] == page["records"]

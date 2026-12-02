@@ -27,6 +27,7 @@ vi.mock('@/lib/api/client/hr', () => {
     fetchNewHires: empty,
     fetchTrainingPersonnelConfigs: empty,
     fetchTrainingDepartments: empty,
+    fetchTrainingSessionDrafts: vi.fn(async () => ({ data: [], total: 0 })),
   }
 })
 

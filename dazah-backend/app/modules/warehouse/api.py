@@ -346,6 +346,29 @@ async def download_warehouse_attachment(
     return Response(content=content, media_type=media_type, headers=headers)
 
 
+@router.get(
+    "/page-data/{page_key}/{binding_id}/record/{record_id}"
+    "/attachments/{field_id}/{file_token}/thumb",
+    summary="下载仓储页面附件缩略图",
+)
+async def download_warehouse_attachment_thumbnail(
+    page_key: str,
+    binding_id: UUID,
+    record_id: str,
+    field_id: str,
+    file_token: str,
+    service: WarehouseService = Depends(get_warehouse_service),
+) -> Any:
+    content, media_type = await service.download_page_attachment_thumbnail(
+        page_key, binding_id, record_id, field_id, file_token
+    )
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Cache-Control": "private, max-age=86400, immutable"},
+    )
+
+
 @router.post(
     "/analytics/query",
     summary="查询仓储数据分析",

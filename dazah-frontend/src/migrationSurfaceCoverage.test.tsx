@@ -76,7 +76,7 @@ function propsFor(path: string, exportName: string): Record<string, unknown> {
   }
   const props: Record<string, unknown> = {
     initialRecords: [record], initialDepartments: [{ id: 'dept-1', name: '质量部', sort_order: 1, document_count: 1 }], initialJobs: [candidate],
-    initialLedger: { ok: true, data: [record] }, initialFda: { ok: true, data: [record] },
+    initialLedger: { ok: true, data: [{ ...record, updates: [] }] }, initialFda: { ok: true, data: [record] },
     initialItems: [record], items: [record], records: [record], rows: [record], changes: [record], deviations: [record],
     total: 1, page: 1, pageSize: 20, totalPages: 1, open: false,
     onClose: vi.fn(), onApplied: vi.fn(), onCancel: vi.fn(), onSuccess: vi.fn(),

@@ -1930,6 +1930,33 @@ class TrainingSessionOut(BaseModel):
     updated_at: datetime | None = None
 
 
+class TrainingSessionDraftItem(BaseModel):
+    """培训资料历史列表条目（找回资料用）."""
+
+    id: UUID
+    topic: str | None = Field(None, description="培训题目")
+    training_level: str | None = Field(None, description="公司级/部门级")
+    department: str | None = Field(None, description="培训部门")
+    trainee_departments: list[str] | None = Field(None, description="受训部门")
+    training_date: date | None = Field(None, description="培训日期")
+    time_start: str | None = Field(None, description="开始时间")
+    time_end: str | None = Field(None, description="结束时间")
+    instructor: str | None = Field(None, description="授课人")
+    trainee_count: int = Field(0, description="受训人数")
+    doc_types: list[str] = Field(
+        default_factory=list,
+        description="已保存的资料类型（sign_in/evaluation/...）",
+    )
+    has_sign_in: bool = Field(
+        False, description="是否含签到表（完整资料；仅试卷的会话为 False）"
+    )
+    in_ledger: bool = Field(False, description="是否已导入培训台账")
+    created_by: UUID | None = Field(None, description="创建人")
+    created_by_name: str | None = Field(None, description="创建人姓名")
+    created_at: datetime | None = None
+    updated_at: datetime | None = Field(None, description="最后保存时间")
+
+
 class TrainingDocumentUpsert(BaseModel):
     """会话资料保存（同会话同类覆盖更新）."""
 
