@@ -4,8 +4,11 @@
 原始字段定位该附件项自带的 tmp_url 换签名直链；这里覆盖定位与边界。
 """
 
+import uuid
+from types import SimpleNamespace
 from typing import Any
 
+from app.platform.integrations.feishu import read_mirror as rm
 from app.platform.integrations.feishu.read_mirror import ModuleFeishuReadMirrorService
 
 ATTACHMENT = {
@@ -364,6 +367,7 @@ def test_guess_attachment_mime_headers() -> None:
     assert guess_mime(b"\xff\xd8\xffabc") == "image/jpeg"
     assert guess_mime(b"\x89PNG\r\n\x1a\nxx") == "image/png"
     assert guess_mime(b"GIF89a...") == "image/gif"
+    assert guess_mime(b"RIFFxxxxWEBP") == "image/webp"
     assert guess_mime(b"%PDF-1.7") == "application/pdf"
     assert guess_mime(b"what-is-this") == "application/octet-stream"
 
@@ -471,3 +475,244 @@ async def test_download_attachment_thumbnail_caches_variant(
         str(resource.id), "rec-1", "tok1", key_suffix="thumb"
     )
     assert variant is not None and variant[0].startswith(b"\xff\xd8\xff")
+
+
+def _bare_service(
+    monkeypatch, cache, network_calls, payload=b"\x89PNG\r\n\x1a\nrest"
+):
+    """构造绕过 __init__ 的 service：归属校验打桩、客户端计数。"""
+    import uuid
+    from types import SimpleNamespace
+
+    service = rm.ModuleFeishuReadMirrorService.__new__(
+        rm.ModuleFeishuReadMirrorService
+    )
+    resource = SimpleNamespace(id=uuid.uuid4())
+
+    class _Client:
+        async def download_media(self, file_token: str):
+            network_calls.append(("direct", file_token))
+            return (payload, "application/octet-stream", None)
+
+        async def download_media_via_tmp_url(self, tmp_url: str):
+            network_calls.append(("tmp", tmp_url[:24]))
+            return (payload, "image/jpeg", None)
+
+    async def fake_context(**_kwargs):
+        return resource, [ATTACHMENT], _Client()
+
+    monkeypatch.setattr(service, "_attachment_context", fake_context)
+    monkeypatch.setattr(rm, "_mirror_cache", cache)
+    return service, resource
+
+
+async def _tmp_cache(monkeypatch, tmp_path):
+    from app.platform.integrations.feishu.attachment_cache import AttachmentCache
+
+    cache = AttachmentCache(
+        enabled=True,
+        cache_dir=str(tmp_path / "mirror-attachments"),
+        max_memory_mb=1,
+        max_disk_mb=10,
+        ttl_seconds=3600,
+    )
+    monkeypatch.setattr(rm, "_mirror_cache", cache)
+    return cache
+
+
+async def test_download_attachment_direct_download_guesses_mime(
+    monkeypatch, tmp_path
+) -> None:
+    """直下成功且 MIME 为 octet-stream 时按文件头修正并落缓存。"""
+    cache = await _tmp_cache(monkeypatch, tmp_path)
+    network_calls: list[tuple[str, str]] = []
+    service, resource = _bare_service(monkeypatch, cache, network_calls)
+
+    result = await service.download_attachment(
+        page_key="admin:scrap-materials",
+        binding_id=uuid.uuid4(),
+        record_id="rec-1",
+        field_id="fldPhoto",
+        file_token="tok1",
+    )
+    assert result[0] == b"\x89PNG\r\n\x1a\nrest"
+    assert result[1] == "image/png"  # octet-stream → 文件头修正
+    assert network_calls == [("direct", "tok1")]
+    cached = await cache.get(str(resource.id), "rec-1", "tok1")
+    assert cached is not None and cached[0] == b"\x89PNG\r\n\x1a\nrest"
+
+
+async def test_download_attachment_cache_hit_skips_network(
+    monkeypatch, tmp_path
+) -> None:
+    """缓存命中时完全不连飞书。"""
+    import uuid
+
+    cache = await _tmp_cache(monkeypatch, tmp_path)
+    await cache.set(
+        "entity-x", "rec-1", "tok1", b"from-cache", "image/png", "tok1"
+    )
+
+    class _Resource:
+        id = "entity-x"
+
+    service = rm.ModuleFeishuReadMirrorService.__new__(
+        rm.ModuleFeishuReadMirrorService
+    )
+    network_calls: list[tuple[str, str]] = []
+
+    async def _fake_context(**_kwargs):
+        return _Resource(), [ATTACHMENT], SimpleNamespace(
+            download_media=network_calls.append
+        )
+
+    monkeypatch.setattr(service, "_attachment_context", _fake_context)
+    monkeypatch.setattr(rm, "_mirror_cache", cache)
+    result = await service.download_attachment(
+        page_key="admin:scrap-materials",
+        binding_id=uuid.uuid4(),
+        record_id="rec-1",
+        field_id="fldPhoto",
+        file_token="tok1",
+    )
+    assert result[0] == b"from-cache"
+    assert network_calls == []
+
+
+async def test_download_attachment_falls_back_to_tmp_url_on_400(
+    monkeypatch, tmp_path
+) -> None:
+    """medias/download 400（无云盘权限）→ tmp_url 通道。"""
+    import httpx
+
+    cache = await _tmp_cache(monkeypatch, tmp_path)
+    network_calls: list[tuple[str, str]] = []
+    service, resource = _bare_service(monkeypatch, cache, network_calls)
+
+    class _Client400:
+        async def download_media(self, file_token: str):
+            request = httpx.Request("GET", "https://open.feishu.cn/x")
+            response = httpx.Response(400, request=request)
+            raise httpx.HTTPStatusError("no body", request=request, response=response)
+
+        async def download_media_via_tmp_url(self, tmp_url: str):
+            network_calls.append(("tmp", tmp_url[:24]))
+            return (b"tmp-bytes", "image/jpeg", None)
+
+    async def fake_context(**_kwargs):
+        return resource, [ATTACHMENT], _Client400()
+
+    monkeypatch.setattr(service, "_attachment_context", fake_context)
+    result = await service.download_attachment(
+        page_key="admin:scrap-materials",
+        binding_id=uuid.uuid4(),
+        record_id="rec-1",
+        field_id="fldPhoto",
+        file_token="tok1",
+    )
+    assert result[0] == b"tmp-bytes"
+    assert network_calls[0][0] == "tmp"
+
+
+async def test_download_attachment_thumbnail_falls_back_to_original(
+    monkeypatch, tmp_path
+) -> None:
+    """压图失败（非图片）时缩略图端点回退原图与原 MIME。"""
+    import uuid
+    from types import SimpleNamespace
+
+    cache = await _tmp_cache(monkeypatch, tmp_path)
+    service = rm.ModuleFeishuReadMirrorService.__new__(
+        rm.ModuleFeishuReadMirrorService
+    )
+    resource = SimpleNamespace(id=uuid.uuid4())
+
+    async def fake_download(**_kwargs):
+        return b"%PDF-1.7 doc", "application/pdf", None
+
+    async def fake_context(**_kwargs):
+        return resource, [ATTACHMENT], SimpleNamespace()
+
+    monkeypatch.setattr(service, "_attachment_context", fake_context)
+    monkeypatch.setattr(service, "download_attachment", fake_download)
+    monkeypatch.setattr(rm, "_mirror_cache", cache)
+    content, content_type = await service.download_attachment_thumbnail(
+        page_key="admin:scrap-materials",
+        binding_id=uuid.uuid4(),
+        record_id="rec-1",
+        field_id="fldFile",
+        file_token="tok1",
+    )
+    assert content == b"%PDF-1.7 doc"
+    assert content_type == "application/pdf"
+
+
+async def test_schedule_attachment_warmup_populates_cache(
+    monkeypatch, tmp_path
+) -> None:
+    """同步预热后台任务按页面同款键写入缓存。"""
+    import asyncio
+    import uuid
+    from types import SimpleNamespace
+
+    cache = await _tmp_cache(monkeypatch, tmp_path)
+    service = rm.ModuleFeishuReadMirrorService.__new__(
+        rm.ModuleFeishuReadMirrorService
+    )
+    resource = SimpleNamespace(id=uuid.uuid4(), app_token="app-x")
+    downloads: list[str] = []
+
+    class _Client:
+        async def download_media_via_tmp_url(self, tmp_url: str):
+            downloads.append(tmp_url[:20])
+            return (b"warmed", "image/png", None)
+
+    monkeypatch.setattr(service, "_client", lambda _token: _Client())
+    monkeypatch.setattr(rm, "_mirror_cache", cache)
+    records = [
+        {
+            "record_id": "rec-1",
+            "fields": {"照片": [ATTACHMENT]},
+        }
+    ]
+    service._schedule_attachment_warmup(resource, records)
+    pending = [t for t in list(rm._attachment_warmup_tasks) if not t.done()]
+    await asyncio.gather(*pending)
+    hit = await cache.get(str(resource.id), "rec-1", "tok1")
+    assert hit is not None and hit[0] == b"warmed"
+    assert downloads  # tmp_url 通道被使用
+
+
+async def test_schedule_attachment_warmup_swallows_download_failure(
+    monkeypatch, tmp_path
+) -> None:
+    """预热单张失败静默，不影响任务完成。"""
+    import asyncio
+    import uuid
+    from types import SimpleNamespace
+
+    cache = await _tmp_cache(monkeypatch, tmp_path)
+    service = rm.ModuleFeishuReadMirrorService.__new__(
+        rm.ModuleFeishuReadMirrorService
+    )
+    resource = SimpleNamespace(id=uuid.uuid4(), app_token="app-x")
+
+    class _DeadClient:
+        async def download_media_via_tmp_url(self, tmp_url: str):
+            raise RuntimeError("tmp down")
+
+        async def download_media(self, file_token: str):
+            raise RuntimeError("direct down")
+
+    monkeypatch.setattr(service, "_client", lambda _token: _DeadClient())
+    monkeypatch.setattr(rm, "_mirror_cache", cache)
+    records = [
+        {
+            "record_id": "rec-1",
+            "fields": {"照片": [ATTACHMENT]},
+        }
+    ]
+    service._schedule_attachment_warmup(resource, records)
+    pending = [t for t in list(rm._attachment_warmup_tasks) if not t.done()]
+    await asyncio.gather(*pending)
+    assert await cache.get(str(resource.id), "rec-1", "tok1") is None

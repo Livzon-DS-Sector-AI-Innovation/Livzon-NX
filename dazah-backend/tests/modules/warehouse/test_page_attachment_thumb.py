@@ -108,3 +108,26 @@ async def test_thumbnail_falls_back_to_original_for_non_image(
     )
     assert content == b"%PDF-1.7 not-an-image"
     assert media_type == "application/pdf"
+
+
+async def test_warehouse_thumb_endpoint_returns_thumbnail():
+    """路由薄壳：返回 service 小图并带不可变缓存头。"""
+    import uuid as uuid_mod
+
+    from app.modules.warehouse import api as warehouse_api
+
+    class _FakeService:
+        async def download_page_attachment_thumbnail(self, *args):
+            return b"\xff\xd8\xffthumbnail", "image/jpeg"
+
+    response = await warehouse_api.download_warehouse_attachment_thumbnail(
+        page_key="warehouse:stock",
+        binding_id=uuid_mod.uuid4(),
+        record_id="rec-1",
+        field_id="fldPhoto",
+        file_token="tok1",
+        service=_FakeService(),
+    )
+    assert response.status_code == 200
+    assert response.body.startswith(b"\xff\xd8\xff")
+    assert "immutable" in response.headers["cache-control"]
