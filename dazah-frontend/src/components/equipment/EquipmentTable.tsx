@@ -82,9 +82,9 @@ export function EquipmentTable({ loading = false, onPageChange, resetKey, worksh
     { title: '出厂编号', dataIndex: 'factory_no', key: 'factory_no', width: 130, ellipsis: true, render: (v: string | null) => v || '-' },
     { title: '入厂日期', dataIndex: 'arrival_date', key: 'arrival_date', width: 110, render: (v: string | null) => v || '-' },
     { title: '安装地点', dataIndex: 'location_name', key: 'location', width: 140, ellipsis: true, render: (v: string | null) => v || '-' },
-    { title: '备注', dataIndex: 'description', key: 'description', width: 200, ellipsis: true, render: (v: string | null) => v || '-' },
+    { title: '备注', dataIndex: 'description', key: 'description', width: 100, ellipsis: true, render: (v: string | null) => v || '-' },
     {
-      title: '状态', dataIndex: 'status', key: 'status', width: 90,
+      title: '状态', dataIndex: 'status', key: 'status', width: 64,
       render: (v: string) => <Tag color={STATUS_TAG_COLOR[v] || 'default'}>{v}</Tag>,
     },
     {
