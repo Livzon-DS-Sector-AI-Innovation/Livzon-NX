@@ -29,15 +29,13 @@ const sourceLabels: Record<string, { label: string; color: string }> = {
   unmatched: { label: '未匹配', color: 'default' },
 }
 
-function downloadBase64(base64: string, filename: string) {
+function downloadBase64(base64: string, filename: string, contentType: string) {
   const binary = window.atob(base64)
   const bytes = new Uint8Array(binary.length)
   for (let index = 0; index < binary.length; index += 1) {
     bytes[index] = binary.charCodeAt(index)
   }
-  const blob = new Blob([bytes], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-  })
+  const blob = new Blob([bytes], { type: contentType })
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
@@ -52,28 +50,27 @@ export function MaterialPriceFillPanel() {
   const { message } = App.useApp()
   const [file, setFile] = useState<File | null>(null)
   const [preview, setPreview] = useState<MaterialPriceFillPreview | null>(null)
-  const [mapping, setMapping] = useState<MaterialPriceFillMapping | null>(null)
   const [parsing, setParsing] = useState(false)
   const [generating, setGenerating] = useState(false)
+  const mapping = preview?.mapping ?? null
 
   const runPreview = async (
     nextFile: File,
-    overrideMapping?: MaterialPriceFillMapping | null,
+    nextMapping: MaterialPriceFillMapping | null,
+    sheetName?: string,
   ) => {
     setParsing(true)
     try {
       const formData = new FormData()
       formData.append('file', nextFile)
-      const effective = overrideMapping ?? mapping
-      if (effective) formData.append('mapping', JSON.stringify(effective))
+      if (nextMapping) formData.append('mapping', JSON.stringify(nextMapping))
+      if (sheetName) formData.append('sheet_name', sheetName)
       const response = await previewMaterialPriceFill(formData)
       if (response.code !== 200 || !response.data) {
         message.error(response.message || '表格解析失败')
-        setPreview(null)
         return
       }
       setPreview(response.data)
-      setMapping(response.data.mapping)
     } catch {
       message.error('表格解析失败，请稍后重试')
     } finally {
@@ -93,7 +90,6 @@ export function MaterialPriceFillPanel() {
     }
     setFile(nextFile)
     setPreview(null)
-    setMapping(null)
     void runPreview(nextFile, null)
     return Upload.LIST_IGNORE
   }
@@ -105,13 +101,11 @@ export function MaterialPriceFillPanel() {
 
   const updateMapping = (patch: Partial<MaterialPriceFillMapping>) => {
     if (!mapping || !file) return
-    const next = { ...mapping, ...patch }
-    setMapping(next)
-    void runPreview(file, next)
+    void runPreview(file, { ...mapping, ...patch })
   }
 
   const handleDownload = async () => {
-    if (!file || !mapping) return
+    if (!file || !mapping || preview?.mapping_issue) return
     setGenerating(true)
     try {
       const formData = new FormData()
@@ -123,7 +117,7 @@ export function MaterialPriceFillPanel() {
         message.error(result.message)
         return
       }
-      downloadBase64(result.base64, result.filename)
+      downloadBase64(result.base64, result.filename, result.contentType)
       message.success(`已填入 ${result.filledCount} 个单元格`)
     } catch {
       message.error('表格补价失败，请稍后重试')
@@ -153,19 +147,30 @@ export function MaterialPriceFillPanel() {
       width: 120,
     },
     {
+      title: '原表单位',
+      dataIndex: 'material_unit',
+      key: 'material_unit',
+      width: 90,
+      render: (value: string) => value || '-',
+    },
+    {
       title: '单价',
       dataIndex: 'unit_price',
       key: 'unit_price',
-      width: 100,
+      width: 130,
       align: 'right',
-      render: (value: string | null) => (value ? Number(value).toFixed(2) : '-'),
+      render: (value: string | null, row) =>
+        value ? `${Number(value).toFixed(2)}${row.unit ? ` / ${row.unit}` : ''}` : '-',
     },
     {
-      title: '来源',
+      title: '匹配结果',
       dataIndex: 'source',
       key: 'source',
-      width: 110,
-      render: (value: string) => {
+      width: 220,
+      render: (value: string, row) => {
+        if (value === 'unmatched' && row.message) {
+          return <span className="whitespace-normal">{row.message}</span>
+        }
         const meta = sourceLabels[value] ?? { label: value, color: 'default' }
         return <Tag color={meta.color}>{meta.label}</Tag>
       },
@@ -194,15 +199,32 @@ export function MaterialPriceFillPanel() {
       {preview && (
         <section className="rounded-[12px] border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-4">
           <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
-            <div className="grid flex-1 gap-3 sm:grid-cols-3">
+            <div className="grid flex-1 gap-3 sm:grid-cols-2 xl:grid-cols-5">
+              <label className="text-[13px]">
+                <span className="mb-1 block text-[var(--color-steel)]">
+                  工作表
+                </span>
+                <Select
+                  aria-label="工作表"
+                  className="w-full"
+                  value={mapping?.sheet_name}
+                  options={(preview.sheet_names ?? [preview.mapping.sheet_name]).map(
+                    (name) => ({ label: name, value: name }),
+                  )}
+                  disabled={parsing || generating}
+                  onChange={(value) => file && void runPreview(file, null, value)}
+                />
+              </label>
               <label className="text-[13px]">
                 <span className="mb-1 block text-[var(--color-steel)]">
                   物料编码列
                 </span>
                 <Select
+                  aria-label="物料编码列"
                   className="w-full"
                   allowClear
                   value={mapping?.code_column ?? undefined}
+                  disabled={parsing || generating}
                   options={columnOptions}
                   onChange={(value) =>
                     updateMapping({ code_column: value ?? null })
@@ -214,9 +236,11 @@ export function MaterialPriceFillPanel() {
                   物料名称列
                 </span>
                 <Select
+                  aria-label="物料名称列"
                   className="w-full"
                   allowClear
                   value={mapping?.name_column ?? undefined}
+                  disabled={parsing || generating}
                   options={columnOptions}
                   onChange={(value) =>
                     updateMapping({ name_column: value ?? null })
@@ -228,13 +252,28 @@ export function MaterialPriceFillPanel() {
                   单价列
                 </span>
                 <Select
+                  aria-label="单价列"
                   className="w-full"
                   allowClear
                   value={mapping?.price_column ?? undefined}
+                  disabled={parsing || generating}
                   options={columnOptions}
                   onChange={(value) =>
                     updateMapping({ price_column: value ?? null })
                   }
+                />
+              </label>
+              <label className="text-[13px]">
+                <span className="mb-1 block text-[var(--color-steel)]">
+                  计价单位列
+                </span>
+                <Select
+                  aria-label="计价单位列"
+                  className="w-full"
+                  value={mapping?.unit_column ?? undefined}
+                  options={columnOptions}
+                  disabled={parsing || generating}
+                  onChange={(value) => updateMapping({ unit_column: value })}
                 />
               </label>
             </div>
@@ -242,6 +281,7 @@ export function MaterialPriceFillPanel() {
               <Button
                 icon={<ReloadOutlined />}
                 loading={parsing}
+                disabled={generating}
                 onClick={() => file && void runPreview(file, mapping)}
               >
                 重新匹配
@@ -250,7 +290,7 @@ export function MaterialPriceFillPanel() {
                 type="primary"
                 icon={<DownloadOutlined />}
                 loading={generating}
-                disabled={!mapping?.price_column}
+                disabled={parsing || !mapping?.price_column || !!preview.mapping_issue}
                 onClick={handleDownload}
               >
                 生成并下载
@@ -258,13 +298,12 @@ export function MaterialPriceFillPanel() {
             </Space>
           </div>
 
-          <div className="grid gap-3 border-t border-[var(--color-hairline-soft)] pt-3 sm:grid-cols-4">
-            <div>
-              <p className="text-[12px] text-[var(--color-stone)]">工作表</p>
-              <p className="text-[15px] font-medium">
-                {preview.mapping.sheet_name || '-'}
-              </p>
-            </div>
+          {preview.mapping_issue && (
+            <p role="status" className="mb-3 text-[13px] text-[var(--color-steel)]">
+              {preview.mapping_issue}
+            </p>
+          )}
+          <div className="grid gap-3 border-t border-[var(--color-hairline-soft)] pt-3 sm:grid-cols-3">
             <div>
               <p className="text-[12px] text-[var(--color-stone)]">数据行</p>
               <p className="text-[15px] font-medium">{preview.total_rows}</p>
@@ -291,7 +330,7 @@ export function MaterialPriceFillPanel() {
             size="small"
             bordered
             pagination={{ pageSize: 20, hideOnSinglePage: true }}
-            scroll={{ x: 900 }}
+            scroll={{ x: 1020 }}
           />
         </section>
       )}

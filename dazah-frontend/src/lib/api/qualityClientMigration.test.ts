@@ -165,21 +165,26 @@ describe('migrated quality client API coverage', () => {
     await quality.searchChangeActionPlanPersons(' 张 ', 10)
     await quality.fetchNextChangeCode('technical')
 
-    await quality.fetchValidations({
-      validation_type: 'process',
-      status: 'draft',
+    const validationQuery = {
+      validation_type: 'process_validation',
+      status: '待完成',
       keyword: '验证',
-      record_code: 'VAL-1',
       department: '质量部',
       planned_end_date_from: '2026-01-01',
       planned_end_date_to: '2026-12-31',
       drafted_at_from: '2026-01-01',
       drafted_at_to: '2026-12-31',
+      year: 2026,
       page: 2,
       page_size: 20,
-    })
-    await quality.fetchValidationExecutions('process', { status: 'completed', keyword: '验证', page: 2, page_size: 20 })
-    await quality.fetchFeishuValidations({ validation_type: 'process', status: 'draft', page: 2, page_size: 20 })
+    }
+    await quality.fetchFeishuValidations(validationQuery)
+    const validationCalls = fetchMock.mock.calls.filter(
+      ([url]) => String(url).startsWith('/api/v1/quality/feishu/validations?'),
+    )
+    expect(validationCalls).toHaveLength(1)
+    expect(Object.fromEntries(new URL(validationCalls[0][0], 'http://test').searchParams))
+      .toEqual(Object.fromEntries(Object.entries(validationQuery).map(([key, value]) => [key, String(value)])))
     await quality.fetchQualitySyncConflicts({ limit: 20 })
     await quality.fetchQualityFeishuAppSettings()
     await quality.fetchQualityFeishuEntitySettings()

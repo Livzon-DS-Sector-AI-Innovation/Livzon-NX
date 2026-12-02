@@ -8,12 +8,17 @@ import io
 import logging
 import re
 import subprocess
+import sys
 import uuid
 import zipfile
-from collections import defaultdict
+from collections import OrderedDict
+from dataclasses import dataclass, field
 from datetime import datetime
-from functools import lru_cache
+from functools import lru_cache, partial
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Lock
+from time import monotonic
 from typing import TypedDict
 from uuid import UUID
 
@@ -23,7 +28,6 @@ from app.core.config import get_settings
 from app.core.exceptions import AppException, NotFoundException
 from app.modules.registration.models import (
     AuthorizationFdaEntry,
-    AuthorizationLedgerEntry,
     AuthorizationLedgerMain,
     AuthorizationLedgerUpdate,
     AuthorizationLetter,
@@ -39,13 +43,10 @@ from app.modules.registration.schemas import (
     AuthorizationFdaEntryCreate,
     AuthorizationFdaEntryUpdate,
     AuthorizationFdaRecord,
-    AuthorizationLedgerEntryCreate,
-    AuthorizationLedgerEntryUpdate,
     AuthorizationLedgerGroupedOverview,
     AuthorizationLedgerMainCreate,
     AuthorizationLedgerMainRead,
     AuthorizationLedgerMainUpdate,
-    AuthorizationLedgerOverview,
     AuthorizationLedgerRecord,
     AuthorizationLedgerUpdateCreate,
     AuthorizationLedgerUpdateRead,
@@ -61,13 +62,77 @@ from app.modules.registration.schemas import (
     SupplementaryReplyListItem,
     SupplementaryReplyResponse,
 )
+from app.modules.registration.service import authorization_sources
 from app.modules.registration.service.authorization_export import (
     AuthorizationExportArtifact,
+    convert_authorization_doc_to_docx,
     render_fda_export,
     render_market_export,
 )
+from app.modules.registration.service.authorization_sources import (
+    AuthorizationSource,
+    AuthorizationSourceCategory,
+    AuthorizationSourceFile,
+    AuthorizationSourceScan,
+    classify_authorization_source,
+    inspect_authorization_source_file,
+    scan_authorization_source_files,
+)
+from app.modules.registration.service.authorization_word import (
+    AuthorizationWordFormat,
+    AuthorizationWordTable,
+    detect_authorization_word_format,
+    read_authorization_docx,
+    replace_authorization_docx_text,
+)
+from app.modules.registration.service.document_files import (
+    DocumentDownload,
+    DocumentFileReadError,
+    DocumentFileSnapshot,
+    copy_document_file,
+    download_stored_document,
+    stage_document_download,
+    store_document_files,
+)
+from app.modules.registration.service.export_files import (
+    cleanup_export_directory,
+    render_temporary_export,
+)
 
 logger = logging.getLogger(__name__)
+
+_WORD_READ_TIMEOUT_SECONDS = 120
+_AUTHORIZATION_RETRY_DELAY_SECONDS = 30
+_AUTHORIZATION_INDEX_CACHE_SIZE = 4
+
+type _AuthorizationIndexKey = tuple[Path, AuthorizationSourceScan]
+
+
+@dataclass(slots=True)
+class _AuthorizationContentIndex:
+    overview: AuthorizationOverview
+    products: list[ProductInfo]
+    details: dict[str, AuthorizationProductDetail]
+    failed_categories: set[AuthorizationSourceCategory]
+
+
+@dataclass(slots=True)
+class _AuthorizationFileRecords:
+    fda: list[AuthorizationFdaRecord] = field(default_factory=list)
+    ledger: list[AuthorizationLedgerRecord] = field(default_factory=list)
+
+
+@dataclass(slots=True)
+class _AuthorizationIndexEntry:
+    result: _AuthorizationContentIndex
+    retry_at: float | None
+    parsed_files: dict[AuthorizationSourceFile, _AuthorizationFileRecords]
+
+
+_authorization_index_cache: OrderedDict[
+    _AuthorizationIndexKey, _AuthorizationIndexEntry
+] = OrderedDict()
+_authorization_index_lock = Lock()
 
 
 class _ProductState(TypedDict):
@@ -80,11 +145,7 @@ class _ProductState(TypedDict):
 
 # 固定原料药企业
 API_COMPANY = "珠海保税区丽珠合成制药有限公司"
-FDA_SUFFIX = "-list-of-authorized-parties-to-incorporate-by-reference"
 WORD_TABLE_CELL_SEPARATOR = "\n\x07"
-LEDGER_DATE_PATTERN = re.compile(
-    r"(?P<year>\d{4})[./-](?P<month>\d{1,2})[./-](?P<day>\d{1,2})"
-)
 
 # 品种登记号对照表
 REGISTRATION_NUMBERS: dict[str, str] = {
@@ -127,12 +188,6 @@ REGISTRATION_NUMBERS: dict[str, str] = {
     "盐酸鲁拉西酮": "Y20230001106",
     "棕榈酸帕利哌酮": "Y20240000016",
 }
-
-
-def _get_authorization_source_dir() -> Path:
-    """获取授权书源资料目录。"""
-    settings = get_settings()
-    return Path(settings.REGISTRATION_AUTHORIZATION_SOURCE_DIR).expanduser()
 
 
 def _slugify_material_id(relative_path: str) -> str:
@@ -181,311 +236,69 @@ def _merge_remark(base: str | None, extra: str) -> str:
     return f"{normalized_base} {normalized_extra}".strip()
 
 
-def _derive_ledger_status(remarks: str | None) -> str:
-    normalized = _normalize_inline_text(remarks or "")
-    if not normalized:
-        return "待确认"
-    if "收回" in normalized:
-        return "已收回"
-    if "暂未" in normalized or "未向官方递交" in normalized:
-        return "未递交"
-    if "更新" in normalized:
-        return "待更新"
-    if "递交" in normalized:
-        return "已递交"
-    return "待确认"
-
-
-def _normalize_ledger_group_text(value: str | None) -> str:
-    return _normalize_inline_text(value or "")
-
-
-def _authorization_date_sort_key(value: str | None) -> tuple[int, int, int, int, str]:
-    normalized = _normalize_ledger_group_text(value)
-    if not normalized:
-        return (2, 9999, 12, 31, "")
-
-    match = LEDGER_DATE_PATTERN.search(normalized)
-    if not match:
-        return (1, 9999, 12, 31, normalized)
-
-    return (
-        0,
-        int(match.group("year")),
-        int(match.group("month")),
-        int(match.group("day")),
-        normalized,
-    )
-
-
-def _build_ledger_main_key(
-    *,
-    product_name: str | None,
-    market_name: str | None,
-    source_sequence: str | None,
-    authorization_file_name: str | None,
-    quality_standard: str | None,
-    company_name: str | None,
-    country: str | None,
-    customer_code: str | None,
-    purpose: str | None,
-    status: str | None,
-) -> tuple[str, ...]:
-    return (
-        _normalize_ledger_group_text(product_name),
-        _normalize_ledger_group_text(market_name),
-        _normalize_ledger_group_text(source_sequence),
-        _normalize_ledger_group_text(authorization_file_name),
-        _normalize_ledger_group_text(quality_standard),
-        _normalize_ledger_group_text(company_name),
-        _normalize_ledger_group_text(country),
-        _normalize_ledger_group_text(customer_code),
-        _normalize_ledger_group_text(purpose),
-        _normalize_ledger_group_text(status),
-    )
-
-
-def _build_legacy_ledger_main_key(entry: AuthorizationLedgerEntry) -> tuple[str, ...]:
-    return _build_ledger_main_key(
-        product_name=entry.product_name,
-        market_name=entry.market_name,
-        source_sequence=entry.source_sequence,
-        authorization_file_name=entry.authorization_file_name,
-        quality_standard=entry.quality_standard,
-        company_name=entry.company_name,
-        country=entry.country,
-        customer_code=entry.customer_code,
-        purpose=entry.purpose,
-        status=entry.status,
-    )
-
-
-def _build_grouped_ledger_main_key(entry: AuthorizationLedgerMain) -> tuple[str, ...]:
-    return _build_ledger_main_key(
-        product_name=entry.product_name,
-        market_name=entry.market_name,
-        source_sequence=entry.source_sequence,
-        authorization_file_name=entry.authorization_file_name,
-        quality_standard=entry.quality_standard,
-        company_name=entry.company_name,
-        country=entry.country,
-        customer_code=entry.customer_code,
-        purpose=entry.purpose,
-        status=entry.status,
-    )
-
-
-def _build_ledger_update_signature(
-    authorization_date: str | None,
-    handler: str | None,
-    remarks: str | None,
-) -> tuple[str, str, str]:
-    return (
-        _normalize_ledger_group_text(authorization_date),
-        _normalize_ledger_group_text(handler),
-        _normalize_ledger_group_text(remarks),
-    )
-
-
-def _build_legacy_update_signature(
-    entry: AuthorizationLedgerEntry,
-) -> tuple[str, str, str]:
-    return _build_ledger_update_signature(
-        authorization_date=entry.authorization_date,
-        handler=entry.handler,
-        remarks=entry.remarks,
-    )
-
-
-def _build_grouped_update_signature(
-    entry: AuthorizationLedgerUpdate,
-) -> tuple[str, str, str]:
-    return _build_ledger_update_signature(
-        authorization_date=entry.authorization_date,
-        handler=entry.handler,
-        remarks=entry.remarks,
-    )
-
-
-def _sanitize_required_ledger_text(value: str | None) -> str:
-    return _normalize_ledger_group_text(value)
-
-
-def _sanitize_optional_ledger_text(value: str | None) -> str | None:
-    normalized = _normalize_ledger_group_text(value)
-    return normalized or None
-
-
-def _build_sanitized_main_values(
-    first_entry: AuthorizationLedgerEntry,
-    last_entry: AuthorizationLedgerEntry,
-) -> dict[str, object]:
-    return {
-        "product_name": _sanitize_required_ledger_text(first_entry.product_name),
-        "market_name": _sanitize_optional_ledger_text(first_entry.market_name),
-        "source_sequence": _sanitize_optional_ledger_text(first_entry.source_sequence),
-        "authorization_file_name": _sanitize_required_ledger_text(
-            first_entry.authorization_file_name
-        ),
-        "quality_standard": _sanitize_optional_ledger_text(
-            first_entry.quality_standard
-        ),
-        "company_name": _sanitize_optional_ledger_text(first_entry.company_name),
-        "country": _sanitize_optional_ledger_text(first_entry.country),
-        "customer_code": _sanitize_optional_ledger_text(first_entry.customer_code),
-        "purpose": _sanitize_optional_ledger_text(first_entry.purpose),
-        "status": _sanitize_optional_ledger_text(first_entry.status),
-        "created_at": first_entry.created_at,
-        "updated_at": last_entry.updated_at,
-        "created_by": first_entry.created_by,
-        "updated_by": last_entry.updated_by,
-    }
-
-
-def _build_sanitized_update_values(
-    entry: AuthorizationLedgerEntry,
-) -> dict[str, object]:
-    return {
-        "authorization_date": _sanitize_optional_ledger_text(entry.authorization_date),
-        "handler": _sanitize_optional_ledger_text(entry.handler),
-        "remarks": _sanitize_optional_ledger_text(entry.remarks),
-        "created_at": entry.created_at,
-        "updated_at": entry.updated_at,
-        "created_by": entry.created_by,
-        "updated_by": entry.updated_by,
-    }
-
-
-def _normalize_legacy_entry_in_place(entry: AuthorizationLedgerEntry) -> None:
-    entry.product_name = _sanitize_required_ledger_text(entry.product_name)
-    entry.market_name = _sanitize_optional_ledger_text(entry.market_name)
-    entry.source_sequence = _sanitize_optional_ledger_text(entry.source_sequence)
-    entry.authorization_file_name = _sanitize_required_ledger_text(
-        entry.authorization_file_name
-    )
-    entry.quality_standard = _sanitize_optional_ledger_text(entry.quality_standard)
-    entry.company_name = _sanitize_optional_ledger_text(entry.company_name)
-    entry.country = _sanitize_optional_ledger_text(entry.country)
-    entry.customer_code = _sanitize_optional_ledger_text(entry.customer_code)
-    entry.purpose = _sanitize_optional_ledger_text(entry.purpose)
-    entry.authorization_date = _sanitize_optional_ledger_text(entry.authorization_date)
-    entry.handler = _sanitize_optional_ledger_text(entry.handler)
-    entry.status = _sanitize_optional_ledger_text(entry.status)
-    entry.remarks = _sanitize_optional_ledger_text(entry.remarks)
-
-
-def _sort_legacy_ledger_entries(
-    entries: list[AuthorizationLedgerEntry],
-) -> list[AuthorizationLedgerEntry]:
-    return sorted(
-        entries,
-        key=lambda item: (
-            _build_legacy_ledger_main_key(item),
-            _authorization_date_sort_key(item.authorization_date),
-            item.created_at,
-            str(item.id),
-        ),
-    )
-
-
-def _group_legacy_ledger_entries(
-    entries: list[AuthorizationLedgerEntry],
-) -> dict[tuple[str, ...], list[AuthorizationLedgerEntry]]:
-    grouped: dict[tuple[str, ...], list[AuthorizationLedgerEntry]] = defaultdict(list)
-    for entry in _sort_legacy_ledger_entries(entries):
-        grouped[_build_legacy_ledger_main_key(entry)].append(entry)
-    return dict(grouped)
-
-
-def _extract_product_name(file_path: Path, source_root: Path) -> str:
-    stem = file_path.stem
-    if stem.endswith(FDA_SUFFIX):
-        return stem[: -len(FDA_SUFFIX)]
-
-    if stem.startswith("授权书台帐-"):
-        remainder = stem.removeprefix("授权书台帐-")
-        return remainder.split("-", 1)[0]
-
-    for parent in file_path.parents:
-        if parent == source_root.parent:
-            break
-        if "授权客户明细" in parent.name:
-            return parent.name.replace("授权客户明细", "").strip("- ")
-
-    return file_path.parent.name if file_path.parent != source_root else stem
-
-
-def _extract_market_name(file_path: Path) -> str | None:
-    stem = file_path.stem
-    if stem.endswith(FDA_SUFFIX):
-        return "FDA"
-
-    if stem.startswith("授权书台帐-"):
-        remainder = stem.removeprefix("授权书台帐-")
-        parts = remainder.split("-")
-        if len(parts) > 1:
-            return parts[-1]
-
-    if "授权客户明细" in str(file_path.parent):
-        parts = stem.split("-")
-        if len(parts) > 2:
-            return parts[-1]
-
-    return None
-
-
-def _extract_category(file_path: Path) -> str:
-    stem = file_path.stem
-    if stem.endswith(FDA_SUFFIX):
-        return "FDA 引用授权名单"
-    if stem.startswith("授权书台帐-"):
-        return "授权书台账"
-    if "授权客户明细" in str(file_path.parent):
-        return "授权客户明细"
-    return "产品授权资料"
-
-
-def _should_skip_source_file(file_path: Path) -> bool:
-    return file_path.name.startswith("~$")
-
-
 @lru_cache(maxsize=128)
-def _read_word_content_cached(path_key: str, mtime_ns: int) -> str:
-    del mtime_ns
-    quoted_path = _powershell_quote(path_key)
+def _read_word_content_cached(
+    selected: DocumentFileSnapshot, suffix: str,
+) -> AuthorizationWordTable:
+    with TemporaryDirectory(prefix="registration-auth-read-") as directory:
+        workspace = Path(directory)
+        staging = workspace / "source"
+        staging.mkdir()
+        staged_file = staging / f"input{selected.path.suffix}"
+        copy_document_file(selected, staged_file)
+        if suffix == ".docx":
+            return read_authorization_docx(staged_file)
+        if suffix == ".doc" and sys.platform != "win32":
+            converted = workspace / "document.docx"
+            if not convert_authorization_doc_to_docx(staged_file, converted):
+                raise RuntimeError("旧版授权 Word 文件转换失败")
+            return read_authorization_docx(converted)
+        return _read_legacy_word_content(staged_file)
+
+
+def _read_legacy_word_content(file_path: Path) -> AuthorizationWordTable:
+    quoted_path = _powershell_quote(str(file_path))
     script = (
+        "$ErrorActionPreference = 'Stop'; "
         "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
+        "$word = $null; $doc = $null; "
+        "try { "
         "$word = New-Object -ComObject Word.Application; "
         "$word.Visible = $false; "
         "$word.DisplayAlerts = 0; "
-        "try { "
         f"$doc = $word.Documents.Open('{quoted_path}', $false, $true); "
         "$text = $doc.Content.Text; "
-        "$doc.Close([ref]0); "
         "Write-Output $text "
         "} finally { "
-        "try { $word.Quit() } catch {} ; "
-        "try { [System.Runtime.Interopservices.Ma"
-        "rshal]::ReleaseComObject($word) | Out-Nu"
-        "ll } catch {} "
+        "if ($null -ne $doc) { "
+        "try { $doc.Close([ref]0) } catch {}; "
+        "try { [System.Runtime.Interopservices.Marshal]::ReleaseComObject($doc)"
+        " | Out-Null } catch {} "
+        "}; "
+        "if ($null -ne $word) { "
+        "try { $word.Quit() } catch {}; "
+        "try { [System.Runtime.Interopservices.Marshal]::ReleaseComObject($word)"
+        " | Out-Null } catch {} "
+        "} "
         "}"
     )
     result = subprocess.run(
-        ["powershell", "-NoProfile", "-Command", script],
+        ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
         capture_output=True,
         text=True,
         encoding="utf-8",
+        timeout=_WORD_READ_TIMEOUT_SECONDS,
     )
     if result.returncode != 0:
-        raise RuntimeError(
-            result.stderr.strip() or result.stdout.strip() or "Word 内容读取失败"
-        )
-    return result.stdout
+        raise subprocess.CalledProcessError(result.returncode, "Word")
+    return _legacy_authorization_table(result.stdout)
 
 
-def _read_word_content(file_path: Path) -> str:
-    stat = file_path.stat()
-    return _read_word_content_cached(str(file_path.resolve()), stat.st_mtime_ns)
+def _read_word_content(source_file: AuthorizationSourceFile) -> AuthorizationWordTable:
+    # Aliases with the same format can share the result for the checked physical file.
+    return _read_word_content_cached(
+        source_file.snapshot, source_file.source_path.suffix.lower(),
+    )
 
 
 def _parse_word_table(raw_text: str) -> tuple[list[str], list[list[str]], list[str]]:
@@ -532,6 +345,11 @@ def _parse_word_table(raw_text: str) -> tuple[list[str], list[list[str]], list[s
     return prefix_lines, rows, trailing_lines
 
 
+def _legacy_authorization_table(raw_text: str) -> AuthorizationWordTable:
+    _, rows, trailing_lines = _parse_word_table(raw_text)
+    return AuthorizationWordTable(rows, trailing_lines, grid_aligned=False)
+
+
 def _split_company_and_country(value: str) -> tuple[str | None, str | None]:
     normalized = _normalize_inline_text(value)
     if not normalized:
@@ -543,9 +361,9 @@ def _split_company_and_country(value: str) -> tuple[str | None, str | None]:
 
 
 def _parse_fda_records(
-    raw_text: str,
+    table: AuthorizationWordTable,
 ) -> tuple[list[AuthorizationFdaRecord], str | None]:
-    _, rows, trailing_lines = _parse_word_table(raw_text)
+    rows = table.rows
     if not rows:
         return [], None
 
@@ -559,9 +377,13 @@ def _parse_fda_records(
 
     for row in rows[1:]:
         normalized_row = [_normalize_inline_text(cell) for cell in row]
-        if has_number_column and len(normalized_row) >= 7:
+        if has_number_column and (table.grid_aligned or len(normalized_row) >= 7):
             cells = _fit_row(normalized_row[1:], 6)
-        elif len(normalized_row) == 4 and not normalized_row[0]:
+        elif (
+            not table.grid_aligned
+            and len(normalized_row) == 4
+            and not normalized_row[0]
+        ):
             cells = [
                 "",
                 "",
@@ -570,7 +392,11 @@ def _parse_fda_records(
                 normalized_row[2],
                 normalized_row[3],
             ]
-        elif len(normalized_row) == 5 and not normalized_row[0]:
+        elif (
+            not table.grid_aligned
+            and len(normalized_row) == 5
+            and not normalized_row[0]
+        ):
             cells = [
                 "",
                 "",
@@ -621,37 +447,40 @@ def _parse_fda_records(
         )
 
     note_lines = [
-        line for line in trailing_lines if not _is_generic_trailing_note(line)
+        line for line in table.trailing_lines if not _is_generic_trailing_note(line)
     ]
     note = " ".join(note_lines) if note_lines else None
     return records, note
 
 
 def _parse_ledger_records(
-    raw_text: str,
+    table: AuthorizationWordTable,
 ) -> tuple[list[AuthorizationLedgerRecord], str | None]:
-    _, rows, trailing_lines = _parse_word_table(raw_text)
+    rows = table.rows
     if not rows:
         return [], None
 
     records: list[AuthorizationLedgerRecord] = []
     for row in rows[1:]:
-        normalized_row = [
-            _normalize_inline_text(cell) for cell in row if _normalize_inline_text(cell)
-        ]
-        if not normalized_row:
+        normalized_row = [_normalize_inline_text(cell) for cell in row]
+        present = [value for value in normalized_row if value]
+        if not present:
             continue
 
-        # 某些台账会在表格中插入“首次递交/更新日期”等说明行。
-        # 这类行列数明显少于正式记录，应并入上一条备注而不是生成伪记录。
-        if len(normalized_row) < 7:
+        positioned_record = (
+            table.grid_aligned
+            and len(normalized_row) >= 7
+            and normalized_row[1]
+            and any(normalized_row[2:7])
+        )
+        if len(present) < 7 and not positioned_record:
             if records:
-                note_text = " ".join(normalized_row)
+                note_text = " ".join(present)
                 last_record = records[-1]
                 last_record.remarks = _merge_remark(last_record.remarks, note_text)
             continue
 
-        cells = _fit_row(normalized_row, 9)
+        cells = _fit_row(normalized_row if table.grid_aligned else present, 9)
         if not any(cells):
             continue
 
@@ -672,67 +501,48 @@ def _parse_ledger_records(
         )
 
     note_lines = [
-        line for line in trailing_lines if not _is_generic_trailing_note(line)
+        line for line in table.trailing_lines if not _is_generic_trailing_note(line)
     ]
     note = " ".join(note_lines) if note_lines else None
     return records, note
 
 
-def _get_authorization_snapshot_key() -> str:
-    source_root = _get_authorization_source_dir()
-    if not source_root.exists():
-        return f"{source_root.resolve()}::missing"
+def _read_authorization_file_records(
+    source_file: AuthorizationSourceFile, source: AuthorizationSource
+) -> _AuthorizationFileRecords:
+    table = _read_word_content(source_file)
+    expects_table = source.category in {
+        AuthorizationSourceCategory.FDA,
+        AuthorizationSourceCategory.LEDGER,
+    }
+    if expects_table and table.grid_aligned and not table.rows:
+        raise ValueError("授权名册或台账缺少记录表格")
+    if source.category is AuthorizationSourceCategory.FDA:
+        fda_records, _note = _parse_fda_records(table)
+        return _AuthorizationFileRecords(fda=fda_records)
 
-    parts: list[str] = []
-    for file_path in sorted(source_root.rglob("*")):
-        if not file_path.is_file():
-            continue
-        stat = file_path.stat()
-        relative_path = file_path.relative_to(source_root).as_posix()
-        parts.append(f"{relative_path}:{stat.st_mtime_ns}:{stat.st_size}")
-    return f"{source_root.resolve()}::{'|'.join(parts)}"
+    ledger_records, note = _parse_ledger_records(table)
+    if note and ledger_records:
+        last_record = ledger_records[-1]
+        last_record.remarks = _merge_remark(last_record.remarks, note)
+    for record in ledger_records:
+        record.market_name = source.market_name or "未分类"
+    return _AuthorizationFileRecords(ledger=ledger_records)
 
 
-@lru_cache(maxsize=4)
-def _build_authorization_content_cached(
-    snapshot_key: str,
-) -> tuple[
-    AuthorizationOverview, list[ProductInfo], dict[str, AuthorizationProductDetail]
-]:
-    del snapshot_key
-    source_root = _get_authorization_source_dir()
-    if not source_root.exists():
-        return (
-            AuthorizationOverview(
-                total_products=0,
-                total_files=0,
-                total_markets=0,
-                total_records=0,
-                fda_products=0,
-                fda_records=0,
-                ledger_records=0,
-            ),
-            [],
-            {},
-        )
-
+def _build_authorization_content_index(
+    source_root: Path,
+    files: tuple[AuthorizationSourceFile, ...],
+    parsed_files: dict[AuthorizationSourceFile, _AuthorizationFileRecords],
+) -> _AuthorizationContentIndex:
     product_state: dict[str, _ProductState] = {}
-    total_files = 0
-    failed_files: list[str] = []
+    failed_categories: set[AuthorizationSourceCategory] = set()
 
-    for file_path in sorted(source_root.rglob("*")):
-        if not file_path.is_file():
-            continue
-        if _should_skip_source_file(file_path):
-            continue
-
-        total_files += 1
-        product_name = _extract_product_name(file_path, source_root)
-        market_name = _extract_market_name(file_path)
-        is_fda = file_path.stem.endswith(FDA_SUFFIX)
+    for source_file in files:
+        source = classify_authorization_source(source_file.source_path, source_root)
 
         state = product_state.setdefault(
-            product_name,
+            source.product_name,
             _ProductState(
                 is_fda=False,
                 file_count=0,
@@ -743,31 +553,27 @@ def _build_authorization_content_cached(
         )
         state["file_count"] += 1
 
-        try:
-            raw_text = _read_word_content(file_path)
-            if is_fda:
-                parsed_fda_records, _note = _parse_fda_records(raw_text)
-                state["is_fda"] = True
-                state["fda_records"].extend(parsed_fda_records)
-            else:
-                ledger_records, note = _parse_ledger_records(raw_text)
-                normalized_market_name = market_name or "未分类"
-                if note and ledger_records:
-                    last_record = ledger_records[-1]
-                    last_record.remarks = _merge_remark(last_record.remarks, note)
-                for record in ledger_records:
-                    record.market_name = normalized_market_name
-                state["ledger_records"].extend(ledger_records)
-                state["markets"].add(normalized_market_name)
-        except Exception:
-            logger.exception("文档解析失败: %s", file_path)
-            failed_files.append(str(file_path))
-            continue
+        records = parsed_files.get(source_file)
+        if records is None:
+            try:
+                records = _read_authorization_file_records(source_file, source)
+            except Exception as exc:
+                failed_categories.add(source.category)
+                relative_path = source_file.source_path.relative_to(source_root)
+                logger.warning(
+                    "授权书文件解析失败 material_id=%s error_type=%s",
+                    _slugify_material_id(relative_path.as_posix()),
+                    type(exc).__name__,
+                )
+                continue
+            parsed_files[source_file] = records
 
-    if failed_files:
-        logger.warning(
-            "共有 %d 个授权书文件解析失败: %s", len(failed_files), failed_files
-        )
+        if source.category is AuthorizationSourceCategory.FDA:
+            state["is_fda"] = True
+            state["fda_records"].extend(records.fda)
+        else:
+            state["ledger_records"].extend(records.ledger)
+            state["markets"].add(source.market_name or "未分类")
 
     product_summaries: list[ProductInfo] = []
     product_details: dict[str, AuthorizationProductDetail] = {}
@@ -830,60 +636,75 @@ def _build_authorization_content_cached(
 
     overview = AuthorizationOverview(
         total_products=len(product_summaries),
-        total_files=total_files,
+        total_files=len(files),
         total_markets=total_markets,
         total_records=total_records,
         fda_products=fda_products,
         fda_records=total_fda_records,
         ledger_records=total_records - total_fda_records,
     )
-    return overview, product_summaries, product_details
+    return _AuthorizationContentIndex(
+        overview, product_summaries, product_details, failed_categories
+    )
 
 
-def _get_authorization_content_index() -> tuple[
-    AuthorizationOverview, list[ProductInfo], dict[str, AuthorizationProductDetail]
-]:
-    return _build_authorization_content_cached(_get_authorization_snapshot_key())
+def _get_authorization_content_index() -> _AuthorizationContentIndex:
+    # One process owns a single Word-backed source and serializes index rebuilds.
+    with _authorization_index_lock:
+        source_root = authorization_sources.get_authorization_source_dir().absolute()
+        source_scan = scan_authorization_source_files(source_root)
+        key = (source_root, source_scan)
+        cached = _authorization_index_cache.get(key)
+        if cached is not None and (
+            cached.retry_at is None or monotonic() < cached.retry_at
+        ):
+            _authorization_index_cache.move_to_end(key)
+            return cached.result
+
+        parsed_files = cached.parsed_files.copy() if cached is not None else {}
+        result = _build_authorization_content_index(
+            source_root, source_scan.files, parsed_files
+        )
+        retry_at = None
+        if result.failed_categories:
+            retry_at = monotonic() + _AUTHORIZATION_RETRY_DELAY_SECONDS
+        else:
+            parsed_files.clear()
+        result.failed_categories.update(source_scan.failed_categories)
+        _authorization_index_cache[key] = _AuthorizationIndexEntry(
+            result, retry_at, parsed_files
+        )
+        _authorization_index_cache.move_to_end(key)
+        if len(_authorization_index_cache) > _AUTHORIZATION_INDEX_CACHE_SIZE:
+            _authorization_index_cache.popitem(last=False)
+        return result
 
 
 def _scan_authorization_materials() -> tuple[
     list[AuthorizationMaterialListItem], AuthorizationMaterialSummary
 ]:
-    source_root = _get_authorization_source_dir()
-    if not source_root.exists():
-        logger.warning("授权书源资料目录不存在: %s", source_root)
-        return [], AuthorizationMaterialSummary(
-            total_products=0,
-            total_files=0,
-            fda_products=0,
-            fda_files=0,
-        )
-
+    source_root = authorization_sources.get_authorization_source_dir()
     materials: list[AuthorizationMaterialListItem] = []
 
-    for file_path in source_root.rglob("*"):
-        if not file_path.is_file():
-            continue
-        if _should_skip_source_file(file_path):
-            continue
-
+    for source_file in scan_authorization_source_files(source_root).files:
+        file_path = source_file.source_path
         relative_path = file_path.relative_to(source_root).as_posix()
-        product_name = _extract_product_name(file_path, source_root)
-        is_fda = file_path.stem.endswith(FDA_SUFFIX)
-        stat = file_path.stat()
+        source = classify_authorization_source(file_path, source_root)
 
         materials.append(
             AuthorizationMaterialListItem(
                 id=_slugify_material_id(relative_path),
-                product_name=product_name,
-                category=_extract_category(file_path),
-                market_name=_extract_market_name(file_path),
-                is_fda=is_fda,
+                product_name=source.product_name,
+                category=source.category,
+                market_name=source.market_name,
+                is_fda=source.category is AuthorizationSourceCategory.FDA,
                 file_name=file_path.name,
                 file_ext=file_path.suffix.lower(),
                 relative_path=relative_path,
-                size_bytes=stat.st_size,
-                updated_at=datetime.fromtimestamp(stat.st_mtime),
+                size_bytes=source_file.snapshot.size_bytes,
+                updated_at=datetime.fromtimestamp(
+                    source_file.snapshot.modified_ns / 1_000_000_000
+                ),
             )
         )
 
@@ -916,72 +737,60 @@ def _get_upload_dir() -> Path:
     settings = get_settings()
     upload_dir_setting = getattr(settings, "UPLOAD_DIR", "uploads")
     base = Path(upload_dir_setting)
-    upload_dir = base / "authorization_letters"
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    return upload_dir
+    return base / "authorization_letters"
 
 
-def _is_docx_format(data: bytes) -> bool:
-    """检测文件是否为 DOCX 格式（ZIP 压缩包）"""
-    return data.startswith(b"PK")
+def _prepare_material_download(file_key: str) -> DocumentDownload:
+    source_root = authorization_sources.get_authorization_source_dir()
+    try:
+        resolved_root = source_root.resolve(strict=True)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise NotFoundException("授权书文件") from exc
+    source_file = inspect_authorization_source_file(
+        source_root / file_key, resolved_root,
+    )
+    if source_file is None:
+        raise NotFoundException("授权书文件")
+
+    parent = _get_upload_dir()
+    parent.mkdir(parents=True, exist_ok=True)
+    try:
+        return stage_document_download(
+            source_file.snapshot, source_file.resolved_path.name, parent=parent,
+        )
+    except DocumentFileReadError as exc:
+        raise AppException(
+            status_code=503, message="授权书资料暂不可用，请稍后重试",
+        ) from exc
 
 
-def generate_authorization_letter_bytes(
+def _authorization_download_filename(path: Path, filename: str) -> str:
+    try:
+        with path.open("rb") as source:
+            word_format = detect_authorization_word_format(source)
+    except (OSError, ValueError) as exc:
+        logger.warning("Generated authorization letter format is unreadable")
+        raise DocumentFileReadError(
+            "Could not identify authorization letter format",
+        ) from exc
+    return filename.removesuffix(Path(filename).suffix) + word_format
+
+
+def _render_authorization_letter(
     template_data: bytes,
     replacements: list[tuple[str, str]],
-) -> bytes:
-    """
-    对模板执行文本替换。支持 .docx 格式（实际是 ZIP 压缩包）。
+) -> tuple[bytes, AuthorizationWordFormat]:
+    if any(
+        not isinstance(old, str) or not old or not isinstance(new, str)
+        for old, new in replacements
+    ):
+        raise ValueError("授权书替换规则必须包含非空原文本和字符串替换值")
 
-    Args:
-        template_data: 模板文件二进制内容
-        replacements: 替换规则列表 [(原文本，新文本), ...]
-
-    Returns:
-        替换后的文件二进制内容
-    """
-    if not _is_docx_format(template_data):
-        return _binary_replace(template_data, replacements)
-    return _docx_replace(template_data, replacements)
-
-
-def _docx_replace(
-    template_data: bytes,
-    replacements: list[tuple[str, str]],
-) -> bytes:
-    """对 DOCX 文件执行 XML 文本替换"""
-    replacement_dict = {old: new for old, new in replacements}
-
-    with zipfile.ZipFile(io.BytesIO(template_data), "r") as zipped:
-        files = {name: zipped.read(name) for name in zipped.namelist()}
-
-        if "word/document.xml" in files:
-            try:
-                doc_xml = files["word/document.xml"].decode("utf-8")
-            except UnicodeDecodeError as exc:
-                raise ValueError(
-                    "模板文件编码错误：DOCX 文档包含非 UTF-8 编码的内容"
-                ) from exc
-
-            for old_text, new_text in replacement_dict.items():
-                if old_text in doc_xml:
-                    doc_xml = doc_xml.replace(old_text, new_text)
-                    logger.debug(
-                        "授权书文本替换完成（%d 字符 -> %d 字符）",
-                        len(old_text),
-                        len(new_text),
-                    )
-                else:
-                    logger.warning("未找到文本：'%s'", old_text)
-
-            files["word/document.xml"] = doc_xml.encode("utf-8")
-
-        output = io.BytesIO()
-        with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as out_zipped:
-            for name, content in files.items():
-                out_zipped.writestr(name, content)
-
-        return output.getvalue()
+    word_format = detect_authorization_word_format(io.BytesIO(template_data))
+    if word_format is AuthorizationWordFormat.DOC:
+        return _binary_replace(template_data, replacements), word_format
+    output = replace_authorization_docx_text(template_data, dict(replacements))
+    return output, word_format
 
 
 def _binary_replace(
@@ -1040,25 +849,6 @@ class AuthorizationLetterService:
         )
 
     @staticmethod
-    def _to_ledger_record(obj: AuthorizationLedgerEntry) -> AuthorizationLedgerRecord:
-        return AuthorizationLedgerRecord(
-            id=obj.id,
-            product_name=obj.product_name,
-            sequence=obj.source_sequence or "",
-            market_name=obj.market_name,
-            authorization_file_name=obj.authorization_file_name,
-            quality_standard=obj.quality_standard,
-            company_name=obj.company_name,
-            country=obj.country,
-            customer_code=obj.customer_code,
-            purpose=obj.purpose,
-            authorization_date=obj.authorization_date,
-            handler=obj.handler,
-            status=obj.status,
-            remarks=obj.remarks,
-        )
-
-    @staticmethod
     def _to_ledger_main_read(
         obj: AuthorizationLedgerMain,
     ) -> AuthorizationLedgerMainRead:
@@ -1072,30 +862,37 @@ class AuthorizationLetterService:
 
     @staticmethod
     async def get_overview() -> AuthorizationOverview:
-        overview, _, _ = await asyncio.to_thread(_get_authorization_content_index)
-        return overview
+        index = await asyncio.to_thread(_get_authorization_content_index)
+        return index.overview
 
     @staticmethod
     async def get_product_list() -> list[ProductInfo]:
-        _, products, _ = await asyncio.to_thread(_get_authorization_content_index)
-        return products
+        index = await asyncio.to_thread(_get_authorization_content_index)
+        return index.products
 
     @staticmethod
     async def get_product_detail(product_name: str) -> AuthorizationProductDetail:
-        _, _, details = await asyncio.to_thread(_get_authorization_content_index)
-        detail = details.get(product_name)
+        index = await asyncio.to_thread(_get_authorization_content_index)
+        detail = index.details.get(product_name)
         if not detail:
             raise NotFoundException("授权书产品", product_name)
         return detail
 
     async def ensure_fda_seeded(self) -> None:
-        existing_count = await self.fda_repo.count_entries()
-        if existing_count > 0:
+        if await self.fda_repo.has_entry_history():
             return
 
-        _, _, details = await asyncio.to_thread(_get_authorization_content_index)
+        index = await asyncio.to_thread(_get_authorization_content_index)
+        if AuthorizationSourceCategory.FDA in index.failed_categories:
+            # A manual entry or another importer may have committed while we
+            # were reading the source. Once initialized, the ledger owns reads.
+            if not await self.fda_repo.has_entry_history():
+                raise AppException(
+                    status_code=503, message="FDA 授权来源暂不可用，请稍后重试"
+                )
+            return
         entries: list[AuthorizationFdaEntry] = []
-        for product_name, detail in details.items():
+        for product_name, detail in index.details.items():
             for record in detail.fda_records:
                 entries.append(
                     AuthorizationFdaEntry(
@@ -1111,6 +908,10 @@ class AuthorizationLetterService:
                 )
 
         if not entries:
+            return
+
+        await self.fda_repo.lock_seed()
+        if await self.fda_repo.has_entry_history():
             return
 
         await self.fda_repo.create_entries(entries)
@@ -1132,6 +933,10 @@ class AuthorizationLetterService:
         self,
         payload: AuthorizationFdaEntryCreate,
     ) -> AuthorizationFdaRecord:
+        # A manual first entry can establish the ledger while a source import
+        # is parsing. Serialize those initial writes by the same table lock.
+        if not await self.fda_repo.has_entry_history():
+            await self.fda_repo.lock_seed()
         entry = AuthorizationFdaEntry(
             product_name=payload.product_name,
             source_sequence=payload.source_sequence,
@@ -1143,8 +948,9 @@ class AuthorizationLetterService:
             referenced_sections=payload.referenced_sections,
         )
         created = await self.fda_repo.create_entry(entry)
+        receipt = self._to_fda_record(created)
         await self.session.commit()
-        return self._to_fda_record(created)
+        return receipt
 
     async def update_fda_entry(
         self,
@@ -1157,47 +963,15 @@ class AuthorizationLetterService:
 
         update_data = payload.model_dump(exclude_unset=True)
         updated = await self.fda_repo.update_entry(entry, update_data)
+        receipt = self._to_fda_record(updated)
         await self.session.commit()
-        return self._to_fda_record(updated)
+        return receipt
 
     async def delete_fda_entry(self, entry_id: UUID) -> None:
         entry = await self.fda_repo.get_by_id(entry_id)
         if not entry:
             raise NotFoundException("FDA授权记录", str(entry_id))
         await self.fda_repo.soft_delete(entry)
-        await self.session.commit()
-
-    async def ensure_ledger_seeded(self) -> None:
-        existing_count = await self.ledger_repo.count_entries()
-        if existing_count > 0:
-            return
-
-        _, _, details = await asyncio.to_thread(_get_authorization_content_index)
-        entries: list[AuthorizationLedgerEntry] = []
-        for product_name, detail in details.items():
-            for record in detail.ledger_records:
-                entries.append(
-                    AuthorizationLedgerEntry(
-                        product_name=product_name,
-                        market_name=record.market_name,
-                        source_sequence=record.sequence,
-                        authorization_file_name=record.authorization_file_name,
-                        quality_standard=record.quality_standard,
-                        company_name=record.company_name,
-                        country=record.country,
-                        customer_code=record.customer_code,
-                        purpose=record.purpose,
-                        authorization_date=record.authorization_date,
-                        handler=record.handler,
-                        status=_derive_ledger_status(record.remarks),
-                        remarks=record.remarks,
-                    )
-                )
-
-        if not entries:
-            return
-
-        await self.ledger_repo.create_entries(entries)
         await self.session.commit()
 
     async def list_grouped_ledger_mains(
@@ -1234,117 +1008,6 @@ class AuthorizationLetterService:
         )
         return records, overview
 
-    async def backfill_grouped_ledger_from_legacy(self) -> dict[str, int]:
-        legacy_entries = await self.ledger_repo.list_entries()
-        for legacy_entry in legacy_entries:
-            _normalize_legacy_entry_in_place(legacy_entry)
-        legacy_groups = _group_legacy_ledger_entries(legacy_entries)
-        active_mains = await self.ledger_repo.list_main_entries()
-
-        stats = {
-            "legacy_entry_count": len(legacy_entries),
-            "legacy_group_count": len(legacy_groups),
-            "soft_deleted_main_count": 0,
-            "soft_deleted_update_count": 0,
-            "created_main_count": 0,
-            "created_update_count": 0,
-            "reused_main_count": 0,
-        }
-
-        current_mains_by_key: dict[tuple[str, ...], list[AuthorizationLedgerMain]] = (
-            defaultdict(list)
-        )
-        for main in sorted(
-            active_mains, key=lambda item: (item.created_at, str(item.id))
-        ):
-            current_mains_by_key[_build_grouped_ledger_main_key(main)].append(main)
-
-        kept_mains: dict[tuple[str, ...], AuthorizationLedgerMain] = {}
-        for key, mains in current_mains_by_key.items():
-            expected_legacy_entries = legacy_groups.get(key)
-            if not expected_legacy_entries:
-                for main in mains:
-                    stats["soft_deleted_main_count"] += 1
-                    stats["soft_deleted_update_count"] += len(main.updates)
-                    await self.ledger_repo.soft_delete_main_entry(main)
-                continue
-
-            expected_update_signatures = tuple(
-                _build_legacy_update_signature(entry)
-                for entry in expected_legacy_entries
-            )
-            matching_mains: list[AuthorizationLedgerMain] = []
-
-            for main in mains:
-                current_update_signatures = tuple(
-                    _build_grouped_update_signature(update)
-                    for update in sorted(
-                        main.updates,
-                        key=lambda item: (item.sort_order, item.created_at),
-                    )
-                )
-                if current_update_signatures == expected_update_signatures:
-                    matching_mains.append(main)
-                    continue
-
-                stats["soft_deleted_main_count"] += 1
-                stats["soft_deleted_update_count"] += len(main.updates)
-                await self.ledger_repo.soft_delete_main_entry(main)
-
-            if matching_mains:
-                kept_mains[key] = matching_mains[0]
-                stats["reused_main_count"] += 1
-                sanitized_main_values = _build_sanitized_main_values(
-                    expected_legacy_entries[0],
-                    expected_legacy_entries[-1],
-                )
-                for field_name, field_value in sanitized_main_values.items():
-                    setattr(matching_mains[0], field_name, field_value)
-
-                current_updates = sorted(
-                    matching_mains[0].updates,
-                    key=lambda item: (item.sort_order, item.created_at),
-                )
-                for update_row, legacy_entry in zip(
-                    current_updates, expected_legacy_entries
-                ):
-                    sanitized_update_values = _build_sanitized_update_values(
-                        legacy_entry
-                    )
-                    for field_name, field_value in sanitized_update_values.items():
-                        setattr(update_row, field_name, field_value)
-
-                for duplicate_main in matching_mains[1:]:
-                    stats["soft_deleted_main_count"] += 1
-                    stats["soft_deleted_update_count"] += len(duplicate_main.updates)
-                    await self.ledger_repo.soft_delete_main_entry(duplicate_main)
-
-        for key, grouped_entries in legacy_groups.items():
-            if key in kept_mains:
-                continue
-
-            first_entry = grouped_entries[0]
-            last_entry = grouped_entries[-1]
-            created_main = await self.ledger_repo.create_main_entry(
-                AuthorizationLedgerMain(
-                    **_build_sanitized_main_values(first_entry, last_entry)
-                )
-            )
-            stats["created_main_count"] += 1
-
-            for sort_order, legacy_entry in enumerate(grouped_entries, start=1):
-                await self.ledger_repo.create_update_entry(
-                    AuthorizationLedgerUpdate(
-                        ledger_main_id=created_main.id,
-                        sort_order=sort_order,
-                        **_build_sanitized_update_values(legacy_entry),
-                    )
-                )
-                stats["created_update_count"] += 1
-
-        await self.session.commit()
-        return stats
-
     async def create_ledger_main(
         self,
         payload: AuthorizationLedgerMainCreate,
@@ -1371,19 +1034,22 @@ class AuthorizationLetterService:
             remarks=payload.initial_update.remarks,
         )
         await self.ledger_repo.create_update_entry(initial_update)
-        await self.session.commit()
 
+        # Read back our own insert while the main and its first child are
+        # still in this transaction. A later delete cannot rewrite its receipt.
         persisted = await self.ledger_repo.get_main_by_id(created_main.id)
-        if not persisted:
-            raise NotFoundException("授权主记录", str(created_main.id))
-        return self._to_ledger_main_read(persisted)
+        if persisted is None:
+            raise RuntimeError("Could not read back created authorization ledger main")
+        receipt = self._to_ledger_main_read(persisted)
+        await self.session.commit()
+        return receipt
 
     async def create_ledger_update(
         self,
         main_id: UUID,
         payload: AuthorizationLedgerUpdateCreate,
     ) -> AuthorizationLedgerUpdateRead:
-        main_entry = await self.ledger_repo.get_main_by_id(main_id)
+        main_entry = await self.ledger_repo.get_main_by_id(main_id, for_update=True)
         if not main_entry:
             raise NotFoundException("授权主记录", str(main_id))
 
@@ -1396,15 +1062,16 @@ class AuthorizationLetterService:
             remarks=payload.remarks,
         )
         created = await self.ledger_repo.create_update_entry(update_entry)
+        receipt = self._to_ledger_update_read(created)
         await self.session.commit()
-        return self._to_ledger_update_read(created)
+        return receipt
 
     async def update_ledger_main(
         self,
         main_id: UUID,
         payload: AuthorizationLedgerMainUpdate,
     ) -> AuthorizationLedgerMainRead:
-        main_entry = await self.ledger_repo.get_main_by_id(main_id)
+        main_entry = await self.ledger_repo.get_main_by_id(main_id, for_update=True)
         if not main_entry:
             raise NotFoundException("授权主记录", str(main_id))
 
@@ -1412,15 +1079,16 @@ class AuthorizationLetterService:
             main_entry,
             payload.model_dump(exclude_unset=True),
         )
+        receipt = self._to_ledger_main_read(updated)
         await self.session.commit()
-        return self._to_ledger_main_read(updated)
+        return receipt
 
     async def update_ledger_update(
         self,
         update_id: UUID,
         payload: AuthorizationLedgerUpdateUpdate,
     ) -> AuthorizationLedgerUpdateRead:
-        update_entry = await self.ledger_repo.get_update_by_id(update_id)
+        update_entry = await self.ledger_repo.get_update_for_write(update_id)
         if not update_entry:
             raise NotFoundException("授权更新记录", str(update_id))
 
@@ -1428,18 +1096,19 @@ class AuthorizationLetterService:
             update_entry,
             payload.model_dump(exclude_unset=True),
         )
+        receipt = self._to_ledger_update_read(updated)
         await self.session.commit()
-        return self._to_ledger_update_read(updated)
+        return receipt
 
     async def delete_ledger_main(self, main_id: UUID) -> None:
-        main_entry = await self.ledger_repo.get_main_by_id(main_id)
+        main_entry = await self.ledger_repo.get_main_by_id(main_id, for_update=True)
         if not main_entry:
             raise NotFoundException("授权主记录", str(main_id))
         await self.ledger_repo.soft_delete_main_entry(main_entry)
         await self.session.commit()
 
     async def delete_ledger_update(self, update_id: UUID) -> None:
-        update_entry = await self.ledger_repo.get_update_by_id(update_id)
+        update_entry = await self.ledger_repo.get_update_for_write(update_id)
         if not update_entry:
             raise NotFoundException("授权更新记录", str(update_id))
 
@@ -1450,79 +1119,6 @@ class AuthorizationLetterService:
             raise AppException(message="主记录仅剩最后一条更新，请直接删除主记录")
 
         await self.ledger_repo.soft_delete_update_entry(update_entry)
-        await self.session.commit()
-
-    async def list_ledger_entries(
-        self,
-        *,
-        product_name: str | None = None,
-        market_name: str | None = None,
-        status: str | None = None,
-        keyword: str | None = None,
-    ) -> tuple[list[AuthorizationLedgerRecord], AuthorizationLedgerOverview]:
-        await self.ensure_ledger_seeded()
-        entries = await self.ledger_repo.list_entries(
-            product_name=product_name,
-            market_name=market_name,
-            status=status,
-            keyword=keyword,
-        )
-        records = [self._to_ledger_record(entry) for entry in entries]
-        overview = AuthorizationLedgerOverview(
-            total_entries=len(records),
-            total_products=len(
-                {record.product_name for record in records if record.product_name}
-            ),
-            total_markets=len(
-                {record.market_name for record in records if record.market_name}
-            ),
-            submitted_entries=sum(1 for record in records if record.status == "已递交"),
-            pending_entries=sum(1 for record in records if record.status == "未递交"),
-        )
-        return records, overview
-
-    async def create_ledger_entry(
-        self,
-        payload: AuthorizationLedgerEntryCreate,
-    ) -> AuthorizationLedgerRecord:
-        entry = AuthorizationLedgerEntry(
-            product_name=payload.product_name,
-            market_name=payload.market_name,
-            source_sequence=payload.source_sequence,
-            authorization_file_name=payload.authorization_file_name,
-            quality_standard=payload.quality_standard,
-            company_name=payload.company_name,
-            country=payload.country,
-            customer_code=payload.customer_code,
-            purpose=payload.purpose,
-            authorization_date=payload.authorization_date,
-            handler=payload.handler,
-            status=payload.status or "待确认",
-            remarks=payload.remarks,
-        )
-        created = await self.ledger_repo.create_entry(entry)
-        await self.session.commit()
-        return self._to_ledger_record(created)
-
-    async def update_ledger_entry(
-        self,
-        entry_id: UUID,
-        payload: AuthorizationLedgerEntryUpdate,
-    ) -> AuthorizationLedgerRecord:
-        entry = await self.ledger_repo.get_by_id(entry_id)
-        if not entry:
-            raise NotFoundException("授权台账记录", str(entry_id))
-
-        update_data = payload.model_dump(exclude_unset=True)
-        updated = await self.ledger_repo.update_entry(entry, update_data)
-        await self.session.commit()
-        return self._to_ledger_record(updated)
-
-    async def delete_ledger_entry(self, entry_id: UUID) -> None:
-        entry = await self.ledger_repo.get_by_id(entry_id)
-        if not entry:
-            raise NotFoundException("授权台账记录", str(entry_id))
-        await self.ledger_repo.soft_delete(entry)
         await self.session.commit()
 
     async def export_fda_entries(
@@ -1547,8 +1143,11 @@ class AuthorizationLetterService:
         if len(matched_products) != 1:
             raise AppException(message="请先筛选到单一产品后再导出 FDA 授权")
 
-        return await asyncio.to_thread(
-            render_fda_export, product_name=matched_products[0], records=records
+        return await render_temporary_export(
+            partial(
+                render_fda_export, product_name=matched_products[0], records=records,
+            ),
+            lambda artifact: cleanup_export_directory(artifact.temp_dir),
         )
 
     async def export_ledger_entries(
@@ -1585,11 +1184,12 @@ class AuthorizationLetterService:
         if len(matched_products) != 1 or len(matched_markets) != 1:
             raise AppException(message="请先筛选到单一产品和单一市场后再导出市场授权")
 
-        return await asyncio.to_thread(
-            render_market_export,
-            product_name=matched_products[0],
-            market_name=matched_markets[0],
-            records=records,
+        return await render_temporary_export(
+            partial(
+                render_market_export, product_name=matched_products[0],
+                market_name=matched_markets[0], records=records,
+            ),
+            lambda artifact: cleanup_export_directory(artifact.temp_dir),
         )
 
     @staticmethod
@@ -1631,16 +1231,11 @@ class AuthorizationLetterService:
         end = start + page_size
         return filtered[start:end], total, summary
 
-    @staticmethod
-    def get_material_file_path(file_key: str) -> Path:
-        """根据相对路径获取授权书资料文件路径。"""
-        source_root = _get_authorization_source_dir().resolve()
-        candidate = (source_root / file_key).resolve()
-        if source_root not in candidate.parents and candidate != source_root:
-            raise NotFoundException("授权书文件")
-        if not candidate.exists() or not candidate.is_file():
-            raise NotFoundException("授权书文件")
-        return candidate
+    async def download_material(self, file_key: str) -> DocumentDownload:
+        return await render_temporary_export(
+            partial(_prepare_material_download, file_key),
+            DocumentDownload.dispose,
+        )
 
     async def generate_letter(
         self,
@@ -1665,16 +1260,22 @@ class AuthorizationLetterService:
             for placeholder, value in template_placeholders.items():
                 replacements.append((placeholder, value))
 
-        output_data = generate_authorization_letter_bytes(template_data, replacements)
+        try:
+            output_data, word_format = _render_authorization_letter(
+                template_data, replacements,
+            )
+        except (ValueError, zipfile.BadZipFile) as exc:
+            raise AppException(
+                status_code=422, message="无法使用该 Word 模板和替换规则生成授权书",
+            ) from exc
 
         file_id = uuid.uuid4().hex[:12]
-        output_file_name = f"授权书-{data.product_name}-{data.preparation_unit}.doc"
+        output_file_name = (
+            f"授权书-{data.product_name}-{data.preparation_unit}{word_format}"
+        )
         upload_dir = _get_upload_dir()
-        output_path = upload_dir / f"{file_id}.doc"
-        output_path.write_bytes(output_data)
-
-        template_path = upload_dir / f"{file_id}_template.doc"
-        template_path.write_bytes(template_data)
+        output_key = f"{file_id}{word_format}"
+        template_key = f"{file_id}_template{word_format}"
 
         letter = AuthorizationLetter(
             api_company=API_COMPANY,
@@ -1683,14 +1284,19 @@ class AuthorizationLetterService:
             preparation_unit=data.preparation_unit,
             preparation_name=data.preparation_name,
             administration_route=data.administration_route,
-            template_file_key=f"{file_id}_template.doc",
+            template_file_key=template_key,
             template_file_name=template_file_name,
-            output_file_key=f"{file_id}.doc",
+            output_file_key=output_key,
             output_file_name=output_file_name,
             remarks=data.remarks,
         )
-        created = await self.repo.create(letter)
-        return self._to_response(created)
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        async with store_document_files(self.session) as write_file:
+            write_file(upload_dir / output_key, output_data)
+            write_file(upload_dir / template_key, template_data)
+            created = await self.repo.create(letter)
+            response = self._to_response(created)
+        return response
 
     async def get_letter(self, letter_id: UUID) -> AuthorizationLetterResponse:
         """获取单条授权书记录"""
@@ -1699,12 +1305,15 @@ class AuthorizationLetterService:
             raise NotFoundException("授权书记录", str(letter_id))
         return self._to_response(letter)
 
-    async def get_letter_model(self, letter_id: UUID) -> AuthorizationLetter:
-        """获取单条授权书记录的 ORM 模型（用于文件下载等需要原始字段的场景）"""
+    async def download_letter(self, letter_id: UUID) -> DocumentDownload:
         letter = await self.repo.get_by_id(letter_id)
         if not letter:
             raise NotFoundException("授权书记录", str(letter_id))
-        return letter
+        return await download_stored_document(
+            _get_upload_dir(), letter.output_file_key, letter.output_file_name,
+            missing_resource="授权书文件",
+            resolve_filename=_authorization_download_filename,
+        )
 
     async def list_letters(
         self,
@@ -1730,19 +1339,12 @@ class AuthorizationLetterService:
             raise NotFoundException("授权书记录", str(letter_id))
         await self.repo.soft_delete(letter)
 
-    def get_output_file_path(self, letter: AuthorizationLetter) -> Path:
-        """获取生成文件路径"""
-        return _get_upload_dir() / letter.output_file_key
-
-
 def _get_reply_upload_dir() -> Path:
     """Return the private storage directory for supplementary replies."""
 
     settings = get_settings()
     base = Path(getattr(settings, "UPLOAD_DIR", "uploads"))
-    upload_dir = base / "supplementary_replies"
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    return upload_dir
+    return base / "supplementary_replies"
 
 
 class SupplementaryReplyService:
@@ -1802,36 +1404,32 @@ class SupplementaryReplyService:
         file_id = uuid.uuid4().hex
         output_file_name = f"发补回复-{drug_info['drug_name']}.docx"
         upload_dir = _get_reply_upload_dir()
-        paths = [upload_dir / f"{file_id}_notice.pdf", upload_dir / f"{file_id}.docx"]
-        if template_data:
-            paths.insert(1, upload_dir / f"{file_id}_template.docx")
-        try:
-            paths[0].write_bytes(notice_data)
-            template_key = None
-            if template_data:
-                paths[1].write_bytes(template_data)
-                template_key = f"{file_id}_template.docx"
-            paths[-1].write_bytes(output_data)
-            reply = SupplementaryReply(
-                drug_name=drug_info["drug_name"],
-                registration_number=drug_info["registration_number"],
-                acceptance_number=drug_info["acceptance_number"],
-                company_name=drug_info["company_name"],
-                notice_file_key=f"{file_id}_notice.pdf",
-                notice_file_name=notice_file_name,
-                template_file_key=template_key,
-                template_file_name=template_file_name,
-                output_file_key=f"{file_id}.docx",
-                output_file_name=output_file_name,
-                question_count=len(questions),
-                remarks=remarks,
-            )
+        notice_key = f"{file_id}_notice.pdf"
+        output_key = f"{file_id}.docx"
+        template_key = f"{file_id}_template.docx" if template_data else None
+        reply = SupplementaryReply(
+            drug_name=drug_info["drug_name"],
+            registration_number=drug_info["registration_number"],
+            acceptance_number=drug_info["acceptance_number"],
+            company_name=drug_info["company_name"],
+            notice_file_key=notice_key,
+            notice_file_name=notice_file_name,
+            template_file_key=template_key,
+            template_file_name=template_file_name,
+            output_file_key=output_key,
+            output_file_name=output_file_name,
+            question_count=len(questions),
+            remarks=remarks,
+        )
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        async with store_document_files(self.session) as write_file:
+            write_file(upload_dir / notice_key, notice_data)
+            if template_data and template_key:
+                write_file(upload_dir / template_key, template_data)
+            write_file(upload_dir / output_key, output_data)
             created = await self.repo.create(reply)
-            return self._to_response(created)
-        except Exception:
-            for path in paths:
-                path.unlink(missing_ok=True)
-            raise
+            response = self._to_response(created)
+        return response
 
     async def get_reply(self, reply_id: UUID) -> SupplementaryReplyResponse:
         reply = await self.repo.get_by_id(reply_id)
@@ -1857,5 +1455,11 @@ class SupplementaryReplyService:
             raise NotFoundException("发补回复记录", str(reply_id))
         await self.repo.soft_delete(reply)
 
-    def get_output_file_path(self, reply: SupplementaryReply) -> Path:
-        return _get_reply_upload_dir() / reply.output_file_key
+    async def download_reply(self, reply_id: UUID) -> DocumentDownload:
+        reply = await self.repo.get_by_id(reply_id)
+        if not reply:
+            raise NotFoundException("发补回复记录", str(reply_id))
+        return await download_stored_document(
+            _get_reply_upload_dir(), reply.output_file_key, reply.output_file_name,
+            missing_resource="发补回复文件",
+        )

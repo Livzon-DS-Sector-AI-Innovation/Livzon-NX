@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Body, Depends, Query
 from fastapi.responses import JSONResponse
@@ -23,6 +23,9 @@ from app.modules.quality.api.deps import require_user as _require_user
 from app.modules.quality.schemas.statistics import ValidationStatistics
 from app.modules.quality.schemas.validation import (
     CreateValidationRequest,
+    FeishuValidationListItem,
+    FeishuValidationListQuery,
+    FeishuValidationSnapshotResult,
     UpdateValidationExecutionRequest,
     UpdateValidationRequest,
     ValidationDetail,
@@ -37,7 +40,7 @@ from app.modules.quality.service.quality_feishu_pages import (
     get_validation_statistics_from_feishu,
     list_validation_records_from_feishu,
     list_validation_revalidation_upcoming_from_feishu,
-    pull_validation_records_from_feishu,
+    refresh_validation_snapshot_from_feishu,
     update_validation_record_in_feishu,
 )
 from app.modules.quality.service.validation import (
@@ -108,37 +111,27 @@ async def list_validations(
 @router.get(
     "/feishu/validations",
     summary="从飞书获取验证记录列表",
-    response_model=ApiResponseEnvelope[list[dict[str, Any]]],
+    response_model=ApiResponseEnvelope[list[FeishuValidationListItem]],
+    response_model_exclude_unset=True,
 )
 async def list_feishu_validations(
-    validation_type: str | None = Query(None, description="验证类型"),
-    status: str | None = Query(None),
-    keyword: str | None = Query(None),
-    record_code: str | None = Query(None),
-    department: str | None = Query(None),
-    year: int | None = Query(None, ge=2000, le=2100, description="年度表，留空读总表"),
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=500),
+    filters: Annotated[FeishuValidationListQuery, Query()],
     current_user: CurrentUser = None,
     db: AsyncSession = Depends(get_db),
-) -> JSONResponse:
+) -> ApiResponseEnvelope[list[FeishuValidationListItem]]:
     _require_user(current_user)
-    result = await list_validation_records_from_feishu(
-        db,
-        validation_type=validation_type,
-        status=status,
-        keyword=keyword,
-        record_code=record_code,
-        department=department,
-        year=year,
-        page=page,
-        page_size=page_size,
-    )
-    return paginated_response(
-        data=result["items"],
-        page=page,
-        page_size=page_size,
-        total=result["total"],
+    result = await list_validation_records_from_feishu(db, **filters.model_dump())
+    return ApiResponseEnvelope[list[FeishuValidationListItem]](
+        code=200,
+        message="success",
+        data=[
+            FeishuValidationListItem.model_validate(item) for item in result["items"]
+        ],
+        meta={
+            "page": result["page"],
+            "page_size": result["page_size"],
+            "total": result["total"],
+        },
     )
 
 
@@ -230,17 +223,18 @@ async def get_feishu_validation(
 @router.post(
     "/feishu/validations",
     summary="在飞书中创建验证记录",
-    response_model=ApiResponseEnvelope[list[dict[str, Any]]],
+    response_model=ApiResponseEnvelope[dict[str, Any]],
+    status_code=201,
 )
 async def create_feishu_validation(
     payload: dict[str, Any] = Body(..., description="验证记录数据"),
     year: int | None = Query(None, ge=2000, le=2100, description="年度表，留空写总表"),
     current_user: CurrentUser = None,
     db: AsyncSession = Depends(get_db),
-) -> JSONResponse:
+) -> ApiResponseEnvelope[dict[str, Any]]:
     _require_user(current_user)
     result = await create_validation_record_in_feishu(db, payload, year)
-    return success_response(data=result, message="创建成功", status_code=201)
+    return ApiResponseEnvelope(code=201, message="创建成功", data=result)
 
 
 @router.put(
@@ -284,20 +278,20 @@ async def delete_feishu_validation(
 
 @router.post(
     "/feishu-sync/validations/pull",
-    summary="从飞书拉取验证记录同步到本地",
-    response_model=ApiResponseEnvelope[dict[str, Any]],
+    summary="刷新飞书验证台账快照",
+    response_model=ApiResponseEnvelope[FeishuValidationSnapshotResult],
 )
 async def pull_feishu_validations(
     validation_type: str | None = Query(None, description="验证类型"),
     year: int | None = Query(None, ge=2000, le=2100, description="年度表，留空读总表"),
     current_user: CurrentUser = None,
     db: AsyncSession = Depends(get_db),
-) -> JSONResponse:
+) -> ApiResponseEnvelope[FeishuValidationSnapshotResult]:
     _require_user(current_user)
-    result = await pull_validation_records_from_feishu(
+    result = await refresh_validation_snapshot_from_feishu(
         db, validation_type=validation_type, year=year
     )
-    return success_response(data=result, message="拉取完成")
+    return ApiResponseEnvelope(data=result, message="飞书验证台账快照刷新完成")
 
 
 @router.post(
@@ -310,28 +304,35 @@ async def batch_delete_validation_endpoint(
     current_user: CurrentUser = None,
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
-    _require_user(current_user)
-    result = await batch_delete_validations(db, validation_ids)
+    actor_id = _require_user(current_user)
+    await _assert_quality_edit_scope(
+        db,
+        current_user,
+        scope_permission=QUALITY_QA_SCOPE_PERMISSIONS["validation_qa"],
+    )
+    result = await batch_delete_validations(db, validation_ids, str(actor_id))
     return success_response(data=result, message="批量删除成功")
 
 
 @router.post(
     "/validations",
     summary="创建验证记录",
-    response_model=ApiResponseEnvelope[list[ValidationListItem]],
+    response_model=ApiResponseEnvelope[ValidationDetail],
 )
 async def create_validation_endpoint(
     data: CreateValidationRequest,
     current_user: CurrentUser = None,
     db: AsyncSession = Depends(get_db),
-) -> JSONResponse:
-    _require_user(current_user)
+) -> ApiResponseEnvelope[ValidationDetail]:
+    actor_id = _require_user(current_user)
     try:
-        result = await create_validation(db, data, "system")
+        result = await create_validation(db, data, str(actor_id))
     except ValueError as exc:
         status_code = 409 if "已存在" in str(exc) else 400
         raise AppException(message=str(exc), status_code=status_code) from exc
-    return success_response(data=result, message="创建成功")
+    return ApiResponseEnvelope(
+        data=ValidationDetail.model_validate(result), message="创建成功"
+    )
 
 
 @router.get(
@@ -381,14 +382,14 @@ async def update_validation_endpoint(
     current_user: CurrentUser = None,
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
-    _require_user(current_user)
+    actor_id = _require_user(current_user)
     await _assert_quality_edit_scope(
         db,
         current_user,
         scope_permission=QUALITY_QA_SCOPE_PERMISSIONS["validation_qa"],
     )
     try:
-        result = await update_validation(db, validation_id, data, "system")
+        result = await update_validation(db, validation_id, data, str(actor_id))
     except ValueError as exc:
         status_code = (
             409 if "已存在" in str(exc) else 404 if "not found" in str(exc) else 400
@@ -407,14 +408,14 @@ async def delete_validation_endpoint(
     current_user: CurrentUser = None,
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
-    _require_user(current_user)
+    actor_id = _require_user(current_user)
     await _assert_quality_edit_scope(
         db,
         current_user,
         scope_permission=QUALITY_QA_SCOPE_PERMISSIONS["validation_qa"],
     )
     try:
-        result = await delete_validation(db, validation_id)
+        result = await delete_validation(db, validation_id, str(actor_id))
     except ValueError as exc:
         raise AppException(message=str(exc), status_code=404) from exc
     return success_response(data=result, message="删除成功")
@@ -469,7 +470,7 @@ async def update_validation_execution_endpoint(
     current_user: CurrentUser = None,
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
-    _require_user(current_user)
+    actor_id = _require_user(current_user)
     await _assert_quality_edit_scope(
         db,
         current_user,
@@ -481,7 +482,7 @@ async def update_validation_execution_endpoint(
             validation_type=validation_type,
             record_id=record_id,
             data=data,
-            user_id="system",
+            user_id=str(actor_id),
         )
     except ValueError as exc:
         raise AppException(message=str(exc), status_code=404) from exc

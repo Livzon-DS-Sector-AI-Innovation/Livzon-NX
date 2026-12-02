@@ -5,8 +5,6 @@ import {
   approvalRoleRequiredApprovals,
   approvalRoleToStep,
   approvalStepToRole,
-  calculateGroupsTotal,
-  calculateItemsTotal,
   defaultPurchaseRequestItem,
   normalPurchaseCategories,
   purchaseApprovalWorkflows,
@@ -41,17 +39,6 @@ describe('purchase request category fields', () => {
       material_description: '',
       rule_model: '',
     })
-  })
-
-  it('calculates each group subtotal and the total across groups', () => {
-    expect(calculateItemsTotal([
-      { quantity: '23.0000', unit_price: '123.0000' },
-      { quantity: 2, unit_price: 5 },
-    ])).toBe(2839)
-    expect(calculateGroupsTotal([
-      { items: [{ quantity: 23, unit_price: 123 }] },
-      { items: [{ quantity: '2', unit_price: '5.00' }] },
-    ])).toBe(2839)
   })
 
   it('defines the category-specific approval workflows and labels', () => {
@@ -102,14 +89,14 @@ describe('purchase request category fields', () => {
     })
     expect(approvalRoleLabels).toMatchObject({
       hardware_warehouse: '五金库',
-      equipment_power: '设备动力部（何学斌、安伟）',
+      equipment_power: '设备动力部会签',
       safety_officer: '安全员',
       supervising_leader: '主管领导',
       finance_director: '财务总监',
       general_manager: '总经理',
     })
     expect(approvalRoleRequiredApprovals.equipment_power).toBe(2)
-    expect(approvalRoleHints.equipment_power).toContain('何学斌、安伟')
+    expect(approvalRoleHints.equipment_power).toContain('两名有审批权限的人员')
     expect(approvalStepToRole['equipment-power']).toBe('equipment_power')
     expect(approvalRoleToStep.equipment_power).toBe('equipment-power')
     expect(purchaseStatusLabels.pending_equipment_power).toBe('待设备动力部审批')

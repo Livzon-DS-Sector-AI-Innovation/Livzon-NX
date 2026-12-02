@@ -2,26 +2,33 @@
 
 import json
 import logging
-import shutil
+from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Form, Query, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.background import BackgroundTask
 
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import CurrentUser
-from app.core.exceptions import AppException, NotFoundException
+from app.core.exceptions import AppException
 from app.core.response import paginated_response, success_response
 from app.core.upload_security import read_upload_secure
+from app.modules.registration.api._common import (
+    DOC_MEDIA_TYPE,
+    DOCX_MEDIA_TYPE,
+    TemporaryExportResponse,
+    generated_document_responses,
+)
 from app.modules.registration.api._common import require_user as _require_user
 from app.modules.registration.schemas import (
     AuthorizationFdaEntryCreate,
     AuthorizationFdaEntryUpdate,
     AuthorizationFdaRecord,
+    AuthorizationLedgerListMeta,
+    AuthorizationLedgerListResponse,
     AuthorizationLedgerMainCreate,
     AuthorizationLedgerMainRead,
     AuthorizationLedgerMainUpdate,
@@ -34,22 +41,29 @@ from app.modules.registration.schemas import (
     AuthorizationMaterialListItem,
     AuthorizationOverview,
     AuthorizationProductDetail,
+    AuthorizationSourceUnavailable,
     ProductInfo,
 )
 from app.modules.registration.service import AuthorizationLetterService
+from app.modules.registration.service.authorization_word import AuthorizationWordFormat
 from app.shared.schemas import ApiResponseEnvelope, PageParams
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+_FDA_SOURCE_UNAVAILABLE = {
+    "model": AuthorizationSourceUnavailable,
+    "description": "FDA 授权台账尚未初始化且来源暂不可用",
+}
+_MATERIAL_DOWNLOAD_CONTENT = {
+    media_type: {"schema": {"type": "string", "format": "binary"}}
+    for media_type in (DOCX_MEDIA_TYPE, DOC_MEDIA_TYPE)
+}
+
 
 def get_service(session: AsyncSession = Depends(get_db)) -> AuthorizationLetterService:
     return AuthorizationLetterService(session)
-
-
-def _cleanup_export_dir(path: str) -> None:
-    shutil.rmtree(path, ignore_errors=True)
 
 
 @router.get(
@@ -99,6 +113,7 @@ async def get_product_detail(
     "/fda",
     summary="获取 FDA 授权记录",
     response_model=ApiResponseEnvelope[list[AuthorizationFdaRecord]],
+    responses={503: _FDA_SOURCE_UNAVAILABLE},
 )
 async def list_authorization_fda(
     current_user: CurrentUser,
@@ -111,7 +126,16 @@ async def list_authorization_fda(
     return success_response(data=records)
 
 
-@router.get("/fda/export", summary="导出 FDA 授权 Word")
+@router.get(
+    "/fda/export",
+    summary="导出 FDA 授权 Word",
+    responses={
+        503: {
+            "model": AuthorizationSourceUnavailable,
+            "description": "FDA 授权来源或导出模板暂不可用",
+        }
+    },
+)
 async def export_authorization_fda(
     current_user: CurrentUser,
     product_name: str | None = Query(None, description="产品名称"),
@@ -122,11 +146,10 @@ async def export_authorization_fda(
     artifact = await service.export_fda_entries(
         product_name=product_name, keyword=keyword
     )
-    return FileResponse(
-        path=str(artifact.file_path),
+    return TemporaryExportResponse(
+        path=artifact.file_path,
         filename=artifact.download_name,
         media_type="application/octet-stream",
-        background=BackgroundTask(_cleanup_export_dir, str(artifact.temp_dir)),
     )
 
 
@@ -175,7 +198,7 @@ async def delete_authorization_fda_entry(
 @router.get(
     "/ledger",
     summary="获取授权书台账",
-    response_model=ApiResponseEnvelope[list[AuthorizationLedgerMainRead]],
+    response_model=AuthorizationLedgerListResponse,
 )
 async def list_authorization_ledger(
     current_user: CurrentUser,
@@ -184,7 +207,7 @@ async def list_authorization_ledger(
     status: str | None = Query(None, description="授权状态"),
     keyword: str | None = Query(None, description="关键词"),
     service: AuthorizationLetterService = Depends(get_service),
-) -> Any:
+) -> AuthorizationLedgerListResponse:
     _require_user(current_user)
     records, overview = await service.list_grouped_ledger_mains(
         product_name=product_name,
@@ -192,13 +215,22 @@ async def list_authorization_ledger(
         status=status,
         keyword=keyword,
     )
-    return success_response(
+    return AuthorizationLedgerListResponse(
         data=records,
-        meta={"summary": overview},
+        meta=AuthorizationLedgerListMeta(summary=overview),
     )
 
 
-@router.get("/ledger/export", summary="导出市场授权 Word")
+@router.get(
+    "/ledger/export",
+    summary="导出市场授权 Word",
+    responses={
+        503: {
+            "model": AuthorizationSourceUnavailable,
+            "description": "市场授权导出模板暂不可用",
+        }
+    },
+)
 async def export_authorization_ledger(
     current_user: CurrentUser,
     product_name: str | None = Query(None, description="产品名称"),
@@ -214,11 +246,10 @@ async def export_authorization_ledger(
         status=status,
         keyword=keyword,
     )
-    return FileResponse(
-        path=str(artifact.file_path),
+    return TemporaryExportResponse(
+        path=artifact.file_path,
         filename=artifact.download_name,
         media_type="application/octet-stream",
-        background=BackgroundTask(_cleanup_export_dir, str(artifact.temp_dir)),
     )
 
 
@@ -345,24 +376,42 @@ async def list_authorization_materials(
     )
 
 
-@router.get("/materials/download", summary="下载本地授权书资料")
+@router.get(
+    "/materials/download",
+    summary="下载本地授权书资料",
+    response_class=FileResponse,
+    responses={
+        200: {"description": "授权书资料", "content": _MATERIAL_DOWNLOAD_CONTENT},
+        206: {
+            "description": "授权书资料的字节范围，If-Range 必须与内容 ETag 匹配",
+            "content": {
+                **_MATERIAL_DOWNLOAD_CONTENT,
+                "multipart/byteranges": {
+                    "schema": {"type": "string", "format": "binary"},
+                },
+            },
+        },
+        404: {"description": "授权书文件不存在"},
+        416: {"description": "请求的字节范围超出资料大小"},
+        503: {
+            "model": AuthorizationSourceUnavailable,
+            "description": "授权书资料暂不可读或在下载前发生变化",
+        },
+    },
+)
 async def download_authorization_material(
     current_user: CurrentUser,
     file_key: str = Query(..., description="授权书资料相对路径"),
     service: AuthorizationLetterService = Depends(get_service),
-) -> Any:
+) -> FileResponse:
     _require_user(current_user)
-    file_path = service.get_material_file_path(file_key)
+    artifact = await service.download_material(file_key)
     media_type = (
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-        if file_path.suffix.lower() == ".docx"
-        else "application/msword"
+        DOCX_MEDIA_TYPE
+        if Path(artifact.filename).suffix.lower() == ".docx"
+        else DOC_MEDIA_TYPE
     )
-    return FileResponse(
-        path=str(file_path),
-        filename=file_path.name,
-        media_type=media_type,
-    )
+    return TemporaryExportResponse.from_document(artifact, media_type=media_type)
 
 
 @router.get(
@@ -468,26 +517,25 @@ async def get_authorization_letter(
     return success_response(data=letter)
 
 
-@router.get("/{letter_id}/download", summary="下载生成的授权书文件")
+@router.get(
+    "/{letter_id}/download",
+    summary="下载生成的授权书文件",
+    response_class=FileResponse,
+    responses=generated_document_responses(DOC_MEDIA_TYPE, DOCX_MEDIA_TYPE),
+)
 async def download_authorization_letter(
     letter_id: UUID,
     current_user: CurrentUser,
     service: AuthorizationLetterService = Depends(get_service),
-) -> Any:
+) -> FileResponse:
     _require_user(current_user)
-    letter_model = await service.get_letter_model(letter_id)
-    if not letter_model:
-        raise NotFoundException("授权书记录", str(letter_id))
-
-    file_path = service.get_output_file_path(letter_model)
-    if not file_path.exists():
-        raise NotFoundException("授权书文件")
-
-    return FileResponse(
-        path=str(file_path),
-        filename=letter_model.output_file_name,
-        media_type="application/msword",
+    artifact = await service.download_letter(letter_id)
+    media_type = (
+        DOCX_MEDIA_TYPE
+        if Path(artifact.filename).suffix == AuthorizationWordFormat.DOCX
+        else DOC_MEDIA_TYPE
     )
+    return TemporaryExportResponse.from_document(artifact, media_type=media_type)
 
 
 @router.delete("/{letter_id}", summary="删除授权书记录")

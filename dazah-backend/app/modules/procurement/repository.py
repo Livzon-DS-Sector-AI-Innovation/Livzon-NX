@@ -1,20 +1,30 @@
 """Procurement database queries live here."""
 
-from datetime import date
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 from typing import cast as typing_cast
 from uuid import UUID
 
 from sqlalchemy import (
+    BigInteger,
     ColumnElement,
+    DateTime,
+    Select,
     String,
     Table,
+    Uuid,
     case,
     cast,
+    delete,
+    false,
     func,
+    literal,
     or_,
     select,
+    tuple_,
     update,
 )
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
@@ -24,6 +34,7 @@ from app.modules.procurement.models import (
     ContractRecord,
     InvoiceRecognitionRecord,
     MaterialCatalogRecord,
+    MaterialCatalogSnapshotStage,
     MaterialPriceRecord,
     MaterialSourceConfig,
     PurchaseRequest,
@@ -32,6 +43,7 @@ from app.modules.procurement.models import (
     Supplier,
 )
 from app.modules.procurement.page_access import (
+    PurchaseRequestScopeDenied,
     assert_request_scope,
     constrain_contract_category,
     constrain_request_category,
@@ -56,20 +68,25 @@ class MaterialSourceConfigRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def get(self) -> MaterialSourceConfig | None:
-        result = await self.session.execute(
-            select(MaterialSourceConfig).where(
-                MaterialSourceConfig.config_key == self.CONFIG_KEY,
-                MaterialSourceConfig.is_deleted.is_(False),
-            )
+    async def get(
+        self, *, for_update: bool = False, for_share: bool = False,
+    ) -> MaterialSourceConfig | None:
+        statement = select(MaterialSourceConfig).where(
+            MaterialSourceConfig.config_key == self.CONFIG_KEY,
+            MaterialSourceConfig.is_deleted.is_(False),
         )
+        if for_update or for_share:
+            statement = statement.with_for_update(read=for_share).execution_options(
+                populate_existing=True
+            )
+        result = await self.session.execute(statement)
         return result.scalar_one_or_none()
 
     async def save(
         self,
         config: MaterialSourceConfig,
     ) -> MaterialSourceConfig:
-        existing = await self.get()
+        existing = await self.get(for_update=True)
         if existing is None:
             self.session.add(config)
         else:
@@ -81,6 +98,11 @@ class MaterialSourceConfigRepository:
             existing.material_code_field_type = config.material_code_field_type
             existing.material_description_field = config.material_description_field
             existing.rule_model_field = config.rule_model_field
+            existing.material_unit_field = config.material_unit_field
+            existing.material_template_field = config.material_template_field
+            existing.material_category_field = config.material_category_field
+            existing.material_subcategory_field = config.material_subcategory_field
+            existing.material_cost_category_field = config.material_cost_category_field
             existing.last_test_status = config.last_test_status
             existing.last_test_error = config.last_test_error
             existing.last_tested_at = config.last_tested_at
@@ -103,87 +125,108 @@ class MaterialSourceConfigRepository:
 class MaterialCatalogRepository:
     """Persistence operations for the procurement material-code mirror."""
 
-    # 单批写入条数：PostgreSQL 单语句参数数量上限以内，同时保持批次数可控
-    WRITE_BATCH_SIZE = 1000
-
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def list_feishu_record_ids(self, source_config_id: UUID) -> set[str]:
-        """只返回已有记录的飞书 record_id，用于计算本次同步的缺失集合。"""
-        result = await self.session.execute(
-            select(MaterialCatalogRecord.feishu_record_id).where(
-                MaterialCatalogRecord.source_config_id == source_config_id,
-            )
-        )
-        return set(result.scalars().all())
-
-    async def bulk_upsert(self, records: list[dict[str, Any]]) -> int:
-        """批量插入或更新物料目录记录（PostgreSQL ON CONFLICT upsert）。
-
-        插入和更新合并为少量批量语句，替代逐条 INSERT/UPDATE；
-        DO UPDATE 同时把 is_deleted 重置为 False，实现软删除记录的重新激活。
-        asyncpg 对 ON CONFLICT DO UPDATE 不返回可靠 rowcount（通常为 -1），
-        因此按批内行数返回，调用方用它累计已落库记录数。
-        """
-        if not records:
-            return 0
-        table = typing_cast(Table, MaterialCatalogRecord.__table__)
-        statement = postgresql_insert(table)
-        statement = statement.on_conflict_do_update(
-            index_elements=[
-                table.c.source_config_id,
-                table.c.feishu_record_id,
-            ],
-            set_={
-                "material_code": statement.excluded.material_code,
-                "material_description": statement.excluded.material_description,
-                "rule_model": statement.excluded.rule_model,
-                "material_unit": statement.excluded.material_unit,
-                "material_template": statement.excluded.material_template,
-                "material_category": statement.excluded.material_category,
-                "material_subcategory": statement.excluded.material_subcategory,
-                "material_cost_category": (statement.excluded.material_cost_category),
-                "feishu_created_time": statement.excluded.feishu_created_time,
-                "feishu_last_modified_time": (
-                    statement.excluded.feishu_last_modified_time
-                ),
-                "last_synced_at": statement.excluded.last_synced_at,
-                "is_deleted": statement.excluded.is_deleted,
-                "updated_by": statement.excluded.updated_by,
-            },
-        )
-        for start in range(0, len(records), self.WRITE_BATCH_SIZE):
-            batch = records[start : start + self.WRITE_BATCH_SIZE]
-            await self.session.execute(statement, batch)
-        return len(records)
-
-    async def deactivate_missing(
-        self,
-        source_config_id: UUID,
-        missing_record_ids: list[str],
+    async def stage_snapshot_page(
+        self, run_id: UUID, rows: list[tuple[str, dict[str, str | int | None]]],
     ) -> int:
-        """把本次同步中飞书已不存在的记录标记为软删除。
-
-        missing_record_ids 由调用方在内存中对比得出，通常接近为空，
-        避免对全表执行 NOT IN（数万条）巨型更新。
-        """
-        if not missing_record_ids:
+        if not rows:
             return 0
-        total = 0
-        for start in range(0, len(missing_record_ids), self.WRITE_BATCH_SIZE):
-            batch = missing_record_ids[start : start + self.WRITE_BATCH_SIZE]
-            result = await self.session.execute(
-                update(MaterialCatalogRecord)
-                .where(
-                    MaterialCatalogRecord.source_config_id == source_config_id,
-                    MaterialCatalogRecord.feishu_record_id.in_(batch),
-                    MaterialCatalogRecord.is_deleted.is_(False),
-                )
-                .values(is_deleted=True)
+        stage = typing_cast(Table, MaterialCatalogSnapshotStage.__table__)
+        statement = (
+            postgresql_insert(stage)
+            .values([
+                {"run_id": run_id, "feishu_record_id": record_id, "payload": payload}
+                for record_id, payload in rows
+            ])
+            .on_conflict_do_nothing(
+                index_elements=[stage.c.run_id, stage.c.feishu_record_id]
             )
-            total += int(result.rowcount or 0)  # type: ignore[attr-defined]
-        return total
+            .returning(stage.c.feishu_record_id)
+        )
+        return len((await self.session.scalars(statement)).all())
+
+    async def discard_snapshot(self, run_id: UUID) -> None:
+        await self.session.execute(
+            delete(MaterialCatalogSnapshotStage).where(
+                MaterialCatalogSnapshotStage.run_id == run_id
+            )
+        )
+
+    async def publish_snapshot(
+        self,
+        *,
+        run_id: UUID,
+        source_config_id: UUID,
+        synced_at: datetime,
+        user_id: UUID,
+    ) -> int:
+        """Apply and clear one stage in the caller's locked publication transaction."""
+        stage = MaterialCatalogSnapshotStage
+        table = typing_cast(Table, MaterialCatalogRecord.__table__)
+        text_fields = (
+            "material_code",
+            "material_description",
+            "rule_model",
+            "material_unit",
+            "material_template",
+            "material_category",
+            "material_subcategory",
+            "material_cost_category",
+        )
+        timestamp_fields = ("feishu_created_time", "feishu_last_modified_time")
+        projected_fields = text_fields + timestamp_fields
+        rows = select(
+            func.gen_random_uuid(),
+            literal(source_config_id, Uuid()),
+            stage.feishu_record_id,
+            *(
+                func.coalesce(stage.payload[field].as_string(), "")
+                for field in text_fields
+            ),
+            *(
+                stage.payload[field].as_string().cast(BigInteger)
+                for field in timestamp_fields
+            ),
+            literal(synced_at, DateTime(timezone=True)),
+            false(),
+            literal(user_id, Uuid()),
+            literal(user_id, Uuid()),
+        ).where(stage.run_id == run_id)
+        # A server-side UUID is generated per inserted row. SQLAlchemy's Python
+        # callable defaults would run only once for the INSERT ... SELECT.
+        statement = postgresql_insert(table).from_select(
+            (
+                "id", "source_config_id", "feishu_record_id", *projected_fields,
+                "last_synced_at", "is_deleted", "created_by", "updated_by",
+            ),
+            rows,
+            include_defaults=False,
+        )
+        updated_fields = (
+            *projected_fields, "last_synced_at", "is_deleted", "updated_by",
+        )
+        statement = statement.on_conflict_do_update(
+            index_elements=[table.c.source_config_id, table.c.feishu_record_id],
+            set_={field: statement.excluded[field] for field in updated_fields},
+        )
+        await self.session.execute(statement)
+
+        record = MaterialCatalogRecord
+        staged_record = select(stage.feishu_record_id).where(
+            stage.run_id == run_id, stage.feishu_record_id == record.feishu_record_id
+        ).exists()
+        result = await self.session.execute(
+            update(record).where(
+                record.source_config_id == source_config_id,
+                record.is_deleted.is_(False),
+                ~staged_record,
+            )
+            .values(is_deleted=True, updated_by=user_id)
+        )
+        await self.discard_snapshot(run_id)
+        return int(result.rowcount or 0)  # type: ignore[attr-defined]
 
     async def list_records(
         self,
@@ -200,25 +243,24 @@ class MaterialCatalogRepository:
             MaterialCatalogRecord.source_config_id == source_config_id,
             MaterialCatalogRecord.is_deleted.is_(False),
         ]
-        if material_code:
-            filters.append(
-                MaterialCatalogRecord.material_code.ilike(f"%{material_code}%")
-            )
-        if material_description:
-            filters.append(
-                MaterialCatalogRecord.material_description.ilike(
-                    f"%{material_description}%"
-                )
-            )
-        if rule_model:
-            filters.append(MaterialCatalogRecord.rule_model.ilike(f"%{rule_model}%"))
+        for column, value in (
+            (MaterialCatalogRecord.material_code, material_code),
+            (MaterialCatalogRecord.material_description, material_description),
+            (MaterialCatalogRecord.rule_model, rule_model),
+        ):
+            if value:
+                filters.append(column.ilike(f"%{_escape_like(value)}%", escape="\\"))
         if keyword:
-            keyword_filter = f"%{keyword}%"
+            keyword_filter = f"%{_escape_like(keyword)}%"
             filters.append(
                 or_(
-                    MaterialCatalogRecord.material_code.ilike(keyword_filter),
-                    MaterialCatalogRecord.material_description.ilike(keyword_filter),
-                    MaterialCatalogRecord.rule_model.ilike(keyword_filter),
+                    MaterialCatalogRecord.material_code.ilike(
+                        keyword_filter, escape="\\"
+                    ),
+                    MaterialCatalogRecord.material_description.ilike(
+                        keyword_filter, escape="\\"
+                    ),
+                    MaterialCatalogRecord.rule_model.ilike(keyword_filter, escape="\\"),
                 )
             )
 
@@ -246,11 +288,11 @@ class MaterialCatalogRepository:
         limit: int,
     ) -> list[MaterialCatalogRecord]:
         """List active local mirror rows for bounded material autocomplete."""
-        contains_pattern = f"%{keyword}%"
-        prefix_pattern = f"{keyword}%"
+        literal_keyword = _escape_like(keyword)
+        code = MaterialCatalogRecord.material_code
         match_rank = case(
-            (MaterialCatalogRecord.material_code.ilike(keyword), 0),
-            (MaterialCatalogRecord.material_code.ilike(prefix_pattern), 1),
+            (code.ilike(literal_keyword, escape="\\"), 0),
+            (code.ilike(f"{literal_keyword}%", escape="\\"), 1),
             else_=2,
         )
         result = await self.session.execute(
@@ -258,7 +300,7 @@ class MaterialCatalogRepository:
             .where(
                 MaterialCatalogRecord.source_config_id == source_config_id,
                 MaterialCatalogRecord.is_deleted.is_(False),
-                MaterialCatalogRecord.material_code.ilike(contains_pattern),
+                code.ilike(f"%{literal_keyword}%", escape="\\"),
             )
             .order_by(
                 match_rank,
@@ -569,17 +611,32 @@ class PurchaseRequestRepository:
             )
         return request
 
-    async def find_by_import_duplicate_key(
-        self,
-        duplicate_key: str,
-    ) -> PurchaseRequest | None:
+    async def lock_and_check_import_duplicate(self, duplicate_key: str) -> bool:
+        """Serialize the check and creation within the current import transaction."""
+        lock_key = f"procurement.purchase-request-import:{duplicate_key}"
+        await self.session.execute(
+            select(func.pg_advisory_xact_lock(func.hashtextextended(lock_key, 0)))
+        )
         result = await self.session.execute(
-            select(PurchaseRequest).where(
+            select(PurchaseRequest.category, PurchaseRequest.request_department)
+            .where(
                 PurchaseRequest.import_duplicate_key == duplicate_key,
                 PurchaseRequest.is_deleted.is_(False),
             )
+            .distinct()
         )
-        return result.scalar_one_or_none()
+        scopes = result.all()
+        for category, department in scopes:
+            try:
+                await assert_request_scope(
+                    self.session, category=category, department=department
+                )
+            except PurchaseRequestScopeDenied:
+                continue
+            return True
+        if scopes:
+            raise PurchaseRequestScopeDenied("采购申请不在当前页面授权范围内")
+        return False
 
     async def get_for_update(self, request_id: UUID) -> PurchaseRequest | None:
         result = await self.session.execute(
@@ -599,27 +656,83 @@ class PurchaseRequestRepository:
             )
         return request
 
-    async def list_items(self, request_id: UUID) -> list[PurchaseRequestItem]:
-        result = await self.session.execute(
+    @staticmethod
+    def _items_query() -> Select[tuple[PurchaseRequestItem]]:
+        return (
             select(PurchaseRequestItem)
-            .where(
-                PurchaseRequestItem.purchase_request_id == str(request_id),
-                PurchaseRequestItem.is_deleted.is_(False),
-            )
+            .where(PurchaseRequestItem.is_deleted.is_(False))
             .order_by(PurchaseRequestItem.sequence.asc())
         )
-        return list(result.scalars().all())
+
+    @staticmethod
+    def _approvals_query() -> Select[tuple[PurchaseRequestApproval]]:
+        return (
+            select(PurchaseRequestApproval)
+            .where(PurchaseRequestApproval.is_deleted.is_(False))
+            .order_by(
+                PurchaseRequestApproval.approval_time,
+                PurchaseRequestApproval.created_at,
+                PurchaseRequestApproval.id,
+            )
+        )
+
+    async def list_items(self, request_id: UUID) -> list[PurchaseRequestItem]:
+        rows = await self.session.scalars(
+            self._items_query().where(
+                PurchaseRequestItem.purchase_request_id == str(request_id)
+            )
+        )
+        return list(rows.all())
 
     async def list_approvals(self, request_id: UUID) -> list[PurchaseRequestApproval]:
-        result = await self.session.execute(
-            select(PurchaseRequestApproval)
-            .where(
-                PurchaseRequestApproval.purchase_request_id == str(request_id),
-                PurchaseRequestApproval.is_deleted.is_(False),
+        rows = await self.session.scalars(
+            self._approvals_query().where(
+                PurchaseRequestApproval.purchase_request_id == str(request_id)
             )
-            .order_by(PurchaseRequestApproval.approval_time.asc())
         )
-        return list(result.scalars().all())
+        return list(rows.all())
+
+    async def list_page_children(
+        self, requests: list[PurchaseRequest]
+    ) -> tuple[
+        dict[str, list[PurchaseRequestItem]], dict[str, list[PurchaseRequestApproval]]
+    ]:
+        if not requests:
+            return {}, {}
+
+        # Match the authorized page rows again if a request was moved or deleted.
+        page_keys = [
+            (request.id, request.category, request.request_department)
+            for request in requests
+        ]
+        request_ids = select(cast(PurchaseRequest.id, String(36))).where(
+            PurchaseRequest.is_deleted.is_(False),
+            tuple_(
+                PurchaseRequest.id,
+                PurchaseRequest.category,
+                PurchaseRequest.request_department,
+            ).in_(page_keys),
+        )
+        items = await self.session.scalars(
+            self._items_query().where(
+                PurchaseRequestItem.purchase_request_id.in_(request_ids)
+            )
+        )
+        items_by_request: dict[str, list[PurchaseRequestItem]] = defaultdict(list)
+        for item in items:
+            items_by_request[item.purchase_request_id].append(item)
+
+        approvals = await self.session.scalars(
+            self._approvals_query().where(
+                PurchaseRequestApproval.purchase_request_id.in_(request_ids)
+            )
+        )
+        approvals_by_request: dict[str, list[PurchaseRequestApproval]] = defaultdict(
+            list
+        )
+        for approval in approvals:
+            approvals_by_request[approval.purchase_request_id].append(approval)
+        return items_by_request, approvals_by_request
 
     async def list_requests(
         self,
@@ -630,44 +743,43 @@ class PurchaseRequestRepository:
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[PurchaseRequest], int]:
+        query = select(PurchaseRequest).order_by(PurchaseRequest.created_at.desc())
+        if status:
+            query = query.where(PurchaseRequest.status == status)
+        return await self._list_request_page(
+            query, category=category, keyword=keyword, page=page, page_size=page_size
+        )
+
+    async def _list_request_page(
+        self,
+        query: Select[tuple[PurchaseRequest]],
+        *,
+        category: str | None,
+        keyword: str | None,
+        page: int,
+        page_size: int,
+    ) -> tuple[list[PurchaseRequest], int]:
         category = constrain_request_category(category)
         departments = await request_department_names(self.session)
-        base_query = select(PurchaseRequest).where(
-            PurchaseRequest.is_deleted.is_(False)
-        )
-        count_query = select(func.count(PurchaseRequest.id)).where(
-            PurchaseRequest.is_deleted.is_(False)
-        )
-
+        query = query.where(PurchaseRequest.is_deleted.is_(False))
         if departments is not None:
-            base_query = base_query.where(
-                PurchaseRequest.request_department.in_(departments)
-            )
-            count_query = count_query.where(
-                PurchaseRequest.request_department.in_(departments)
-            )
-
+            query = query.where(PurchaseRequest.request_department.in_(departments))
         if category:
-            base_query = base_query.where(PurchaseRequest.category == category)
-            count_query = count_query.where(PurchaseRequest.category == category)
-        if status:
-            base_query = base_query.where(PurchaseRequest.status == status)
-            count_query = count_query.where(PurchaseRequest.status == status)
+            query = query.where(PurchaseRequest.category == category)
         if keyword:
-            like_pattern = f"%{keyword}%"
-            keyword_filter = PurchaseRequest.request_department.ilike(like_pattern)
-            base_query = base_query.where(keyword_filter)
-            count_query = count_query.where(keyword_filter)
+            query = query.where(
+                PurchaseRequest.request_department.ilike(f"%{keyword}%")
+            )
 
-        total_result = await self.session.execute(count_query)
-        total = total_result.scalar() or 0
-
-        result = await self.session.execute(
-            base_query.order_by(PurchaseRequest.created_at.desc())
+        total = await self.session.scalar(
+            query.order_by(None).with_only_columns(func.count(PurchaseRequest.id))
+        )
+        result = await self.session.scalars(
+            query.order_by(PurchaseRequest.id.desc())
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
-        return list(result.scalars().all()), total
+        return list(result.all()), total or 0
 
     async def list_purchase_order_lines(
         self,
@@ -696,33 +808,31 @@ class PurchaseRequestRepository:
         if departments is not None:
             filters.append(PurchaseRequest.request_department.in_(departments))
 
-        base_query = (
+        query = (
             select(PurchaseRequest, PurchaseRequestItem)
             .select_from(PurchaseRequest)
             .join(PurchaseRequestItem, request_item_match)
             .where(*filters)
         )
-        count_query = (
-            select(func.count(PurchaseRequestItem.id))
-            .select_from(PurchaseRequest)
-            .join(PurchaseRequestItem, request_item_match)
-            .where(*filters)
-        )
-
-        total_result = await self.session.execute(count_query)
-        total = total_result.scalar() or 0
-
-        base_query = base_query.order_by(
-            PurchaseRequest.request_date.asc(),
-            PurchaseRequest.category.asc(),
-            PurchaseRequest.request_department.asc(),
-            PurchaseRequestItem.sequence.asc(),
-        )
+        total = None
         if page is not None and page_size is not None:
-            base_query = base_query.offset((page - 1) * page_size).limit(page_size)
+            total = await self.session.scalar(
+                query.with_only_columns(func.count(PurchaseRequestItem.id))
+            )
+            query = query.offset((page - 1) * page_size).limit(page_size)
 
-        result = await self.session.execute(base_query)
-        return [(row[0], row[1]) for row in result.all()], total
+        # Match the workbook's department blocks and resolve all pagination ties.
+        query = query.order_by(
+            PurchaseRequest.request_department.collate("C").asc(),
+            PurchaseRequest.request_date.asc(),
+            PurchaseRequest.category.collate("C").asc(),
+            PurchaseRequest.id.asc(),
+            PurchaseRequestItem.sequence.asc(),
+            PurchaseRequestItem.id.asc(),
+        )
+        result = await self.session.execute(query)
+        rows = [(row[0], row[1]) for row in result.all()]
+        return rows, len(rows) if total is None else total
 
     async def list_requests_by_approval(
         self,
@@ -734,8 +844,6 @@ class PurchaseRequestRepository:
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[PurchaseRequest], int]:
-        category = constrain_request_category(category)
-        departments = await request_department_names(self.session)
         approval_subquery = (
             select(
                 PurchaseRequestApproval.purchase_request_id,
@@ -755,42 +863,14 @@ class PurchaseRequestRepository:
             cast(PurchaseRequest.id, String(36))
             == approval_subquery.c.purchase_request_id
         )
-        base_query = (
+        query = (
             select(PurchaseRequest)
             .join(approval_subquery, request_id_match)
-            .where(PurchaseRequest.is_deleted.is_(False))
+            .order_by(approval_subquery.c.latest_approval_time.desc())
         )
-        count_query = (
-            select(func.count(PurchaseRequest.id))
-            .join(approval_subquery, request_id_match)
-            .where(PurchaseRequest.is_deleted.is_(False))
+        return await self._list_request_page(
+            query, category=category, keyword=keyword, page=page, page_size=page_size
         )
-        if departments is not None:
-            base_query = base_query.where(
-                PurchaseRequest.request_department.in_(departments)
-            )
-            count_query = count_query.where(
-                PurchaseRequest.request_department.in_(departments)
-            )
-
-        if category:
-            base_query = base_query.where(PurchaseRequest.category == category)
-            count_query = count_query.where(PurchaseRequest.category == category)
-        if keyword:
-            like_pattern = f"%{keyword}%"
-            keyword_filter = PurchaseRequest.request_department.ilike(like_pattern)
-            base_query = base_query.where(keyword_filter)
-            count_query = count_query.where(keyword_filter)
-
-        total_result = await self.session.execute(count_query)
-        total = total_result.scalar() or 0
-
-        result_set = await self.session.execute(
-            base_query.order_by(approval_subquery.c.latest_approval_time.desc())
-            .offset((page - 1) * page_size)
-            .limit(page_size)
-        )
-        return list(result_set.scalars().all()), total
 
     async def replace_items(
         self,
@@ -845,6 +925,12 @@ class PurchaseRequestRepository:
         return True
 
 
+@dataclass(frozen=True)
+class HistoricalUnitPrice:
+    material_name: str
+    unit_price: Decimal
+
+
 class MaterialPriceRepository:
     """查询历史物料价格记录。"""
 
@@ -887,11 +973,12 @@ class MaterialPriceRepository:
         if data_year is not None:
             filters.append(model.data_year == data_year)
 
+        unit = func.btrim(model.unit)
         grouped = (
             select(
                 model.material_code.label("material_code"),
                 func.max(model.material_name).label("material_name"),
-                func.max(model.unit).label("unit"),
+                unit.label("unit"),
                 func.max(model.cost_category).label("cost_category"),
                 func.string_agg(
                     func.distinct(model.sub_inventory),
@@ -900,22 +987,22 @@ class MaterialPriceRepository:
                 func.count().label("batch_count"),
                 func.count(func.distinct(model.supplier_name)).label("supplier_count"),
                 func.max(model.data_year).label("latest_year"),
-                func.coalesce(func.min(model.unit_price), 0).label("min_price"),
-                func.coalesce(func.max(model.unit_price), 0).label("max_price"),
-                func.coalesce(func.avg(model.unit_price), 0).label("avg_price"),
+                case((unit != "", func.min(model.unit_price))).label("min_price"),
+                case((unit != "", func.max(model.unit_price))).label("max_price"),
+                case((unit != "", func.avg(model.unit_price))).label("avg_price"),
                 func.coalesce(
                     func.bool_or(model.price_flag == "suspicious"),
                     False,
                 ).label("has_suspicious"),
             )
             .where(*filters)
-            .group_by(model.material_code)
+            .group_by(model.material_code, unit)
             .subquery()
         )
         total = await self.session.scalar(select(func.count()).select_from(grouped))
         result = await self.session.execute(
             select(grouped)
-            .order_by(grouped.c.material_code.asc())
+            .order_by(grouped.c.material_code, grouped.c.unit)
             .offset((page - 1) * page_size)
             .limit(page_size)
         )
@@ -973,19 +1060,20 @@ class MaterialPriceRepository:
         )
         return list(result.scalars().all())
 
-    async def latest_price_by_codes(
-        self, codes: list[str]
-    ) -> dict[str, dict[str, Any]]:
-        """每个物料最新年度的平均单价与名称。"""
+    async def latest_prices_by_unit(
+        self, codes: set[str]
+    ) -> dict[str, dict[str, HistoricalUnitPrice]]:
+        """每个物料和单位在该单位最近一个有价年度的均价。"""
         if not codes:
             return {}
         model = MaterialPriceRecord
+        unit = func.btrim(model.unit)
         yearly = (
             select(
                 model.material_code.label("material_code"),
                 model.data_year.label("data_year"),
                 func.max(model.material_name).label("material_name"),
-                func.max(model.unit).label("unit"),
+                unit.label("unit"),
                 func.avg(model.unit_price).label("avg_price"),
             )
             .where(
@@ -993,35 +1081,31 @@ class MaterialPriceRepository:
                 model.is_deleted.is_(False),
                 model.unit_price > 0,
             )
-            .group_by(model.material_code, model.data_year)
+            .group_by(model.material_code, unit, model.data_year)
             .subquery()
         )
         statement = (
             select(
                 yearly.c.material_code,
-                yearly.c.data_year,
                 yearly.c.material_name,
                 yearly.c.unit,
                 yearly.c.avg_price,
             )
-            .distinct(yearly.c.material_code)
-            .order_by(yearly.c.material_code, yearly.c.data_year.desc())
+            .distinct(yearly.c.material_code, yearly.c.unit)
+            .order_by(yearly.c.material_code, yearly.c.unit, yearly.c.data_year.desc())
         )
         result = await self.session.execute(statement)
-        return {
-            row.material_code: {
-                "material_name": row.material_name,
-                "unit": row.unit,
-                "data_year": row.data_year,
-                "avg_price": row.avg_price,
-            }
-            for row in result.all()
-        }
+        by_code: dict[str, dict[str, HistoricalUnitPrice]] = defaultdict(dict)
+        for row in result.all():
+            by_code[row.material_code][row.unit] = HistoricalUnitPrice(
+                material_name=row.material_name, unit_price=row.avg_price
+            )
+        return dict(by_code)
 
-    async def search_by_name(
+    async def find_price_codes_by_name(
         self, keyword: str, *, limit: int = 8
-    ) -> list[tuple[str, str, str, Decimal]]:
-        """按名称片段返回候选物料（编码、名称、单位、最新年度均价）。"""
+    ) -> list[tuple[str, str]]:
+        """按名称片段查找有历史价的物料，仅用于确认身份。"""
         cleaned = keyword.strip()
         if not cleaned:
             return []
@@ -1032,11 +1116,9 @@ class MaterialPriceRepository:
                 model.material_code.label("material_code"),
                 model.data_year.label("data_year"),
                 func.max(model.material_name).label("material_name"),
-                func.max(model.unit).label("unit"),
-                func.avg(model.unit_price).label("avg_price"),
             )
             .where(
-                model.material_name.ilike(pattern),
+                model.material_name.ilike(pattern, escape="\\"),
                 model.is_deleted.is_(False),
                 model.unit_price > 0,
             )
@@ -1047,15 +1129,10 @@ class MaterialPriceRepository:
             select(
                 yearly.c.material_code,
                 yearly.c.material_name,
-                yearly.c.unit,
-                yearly.c.avg_price,
             )
             .distinct(yearly.c.material_code)
             .order_by(yearly.c.material_code, yearly.c.data_year.desc())
             .limit(limit)
         )
         result = await self.session.execute(statement)
-        return [
-            (row.material_code, row.material_name, row.unit, row.avg_price)
-            for row in result.all()
-        ]
+        return [(row.material_code, row.material_name) for row in result.all()]

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
 
 from app.core.exceptions import AppException, NotFoundException
 from app.modules.quality.schemas.deviations import (
@@ -13,6 +15,7 @@ from app.modules.quality.schemas.deviations import (
     SubmitReviewRequest,
 )
 from app.modules.quality.service import quality_deviation as service
+from app.platform.identity.data_scope import DepartmentScope
 
 
 class _Result:
@@ -160,7 +163,7 @@ async def test_report_record_pull_maps_records_and_related_deviation(
     empty = await service._build_deviation_report_record_items_from_feishu(
         SimpleNamespace(), page=2, page_size=5
     )
-    assert empty == {"items": [], "total": 0, "page": 2, "page_size": 5}
+    assert empty is None
 
 
 @pytest.mark.anyio
@@ -200,11 +203,53 @@ async def test_deviation_report_lookup_code_generation_and_sync_reference(
 
 
 @pytest.mark.anyio
+async def test_report_import_checks_source_and_existing_deviation_owner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.modules.quality.service import quality_feishu_sync as sync
+
+    deviation = _deviation()
+    db = _Db(deviation)
+    fields = {"偏差编号": deviation.deviation_code, "部门": "外部"}
+    record = {"record_id": "report-1", "fields": fields}
+    entity = SimpleNamespace(table_id="report-table", field_mappings={})
+    monkeypatch.setattr(
+        service,
+        "_report_record_scope",
+        AsyncMock(return_value=DepartmentScope(department_names={"本部"})),
+    )
+    monkeypatch.setattr(
+        service,
+        "_get_deviation_report_record_from_feishu",
+        AsyncMock(return_value=(record, entity, sync)),
+    )
+    update = AsyncMock()
+    mark_synced = AsyncMock()
+    monkeypatch.setattr(service.repository, "update_deviation", update)
+    monkeypatch.setattr(sync, "_mark_sync_success", mark_synced)
+    with pytest.raises(HTTPException) as source_denied:
+        await service.ensure_deviation_from_report_record(db, "report-1")
+    assert source_denied.value.status_code == 403
+    db.execute.assert_not_awaited()
+
+    fields["部门"] = "本部"
+    with pytest.raises(HTTPException) as local_denied:
+        await service.ensure_deviation_from_report_record(db, "report-1")
+    assert local_denied.value.status_code == 403
+    db.execute.assert_awaited_once()
+    update.assert_not_awaited()
+    mark_synced.assert_not_awaited()
+
+
+@pytest.mark.anyio
 async def test_workflow_submit_complete_batch_and_resubmit_transitions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     deviation = _deviation(status="draft")
     db = _Db(deviation)
+    monkeypatch.setattr(
+        service, "get_deviations_for_update", AsyncMock(return_value=[deviation])
+    )
     monkeypatch.setattr(service, "_trigger_ai_analysis", AsyncMock())
     monkeypatch.setattr("app.core.jobs.submit_job", AsyncMock())
     assert await service.submit_for_review(db, deviation.id, str(uuid4())) == {
@@ -243,6 +288,52 @@ async def test_workflow_submit_complete_batch_and_resubmit_transitions(
     deviation.status = "draft"
     with pytest.raises(AppException, match="当前状态"):
         await service.complete_ai_analysis(db, deviation.id, None, "system")
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("failure", [None, "enqueue", "commit"])
+async def test_deviation_analysis_starts_only_after_commit(
+    monkeypatch: pytest.MonkeyPatch, failure: str | None
+) -> None:
+    deviation = _deviation()
+    db = _Db(deviation)
+    monkeypatch.setattr(
+        service, "get_deviations_for_update", AsyncMock(return_value=[deviation])
+    )
+    analysis = AsyncMock()
+    monkeypatch.setattr(service, "_trigger_ai_analysis", analysis)
+    worker = None
+
+    async def enqueue(callback):
+        nonlocal worker
+        if failure == "enqueue":
+            raise RuntimeError("enqueue")
+        worker = asyncio.create_task(callback())
+        await asyncio.sleep(0)
+        analysis.assert_not_awaited()
+
+    async def commit():
+        analysis.assert_not_awaited()
+        if failure == "commit":
+            raise RuntimeError("commit")
+
+    monkeypatch.setattr("app.core.jobs.submit_job", enqueue)
+    db.commit.side_effect = commit
+    if failure:
+        with pytest.raises(RuntimeError, match=failure):
+            await service.submit_for_review(db, deviation.id, "system")
+        if worker is not None:
+            await worker
+        if failure == "enqueue":
+            db.commit.assert_not_awaited()
+        analysis.assert_not_awaited()
+    else:
+        assert await service.submit_for_review(db, deviation.id, "system") == {
+            "success": True
+        }
+        assert worker is not None
+        await worker
+        analysis.assert_awaited_once_with(deviation.id, "system")
 
 
 @pytest.mark.anyio

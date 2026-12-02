@@ -47,7 +47,7 @@ vi.mock('./PageFeishuTable', () => ({
     createElement('div', { 'data-mirror-table': 'y' }, '危化品统计表镜像'),
 }))
 
-vi.mock('@/components/quality', () => ({
+vi.mock('@/components/shared/FeishuAttachmentPreviewModal', () => ({
   FeishuAttachmentPreviewModal: ({
     open,
     fileName,

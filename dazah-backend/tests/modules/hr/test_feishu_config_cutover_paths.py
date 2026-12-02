@@ -1,7 +1,7 @@
 """飞书配置收口改造的分支覆盖补测。
 
 覆盖：
-- _resolve_feishu_sync_session 未绑定/已绑定两分支；
+- 员工档案数据源未绑定/已绑定两分支；
 - OnboardingRecordService.sync_from_feishu 未配置时的 503 业务异常；
 - get_onboarding_service 凭证缺失/实体缺失分支；
 - sync_contract_from_onboarding 按姓名查工号分支。
@@ -21,19 +21,17 @@ from app.modules.hr.models import HrFeishuEntitySetting
 
 
 @pytest.mark.asyncio
-async def test_resolve_feishu_sync_session_unbound_returns_none(
+async def test_employee_bitable_rejects_an_unbound_source(
     db_session: AsyncSession,
 ) -> None:
-    """员工实体未绑定/未启用时返回 None（调用方跳过推送）。"""
-    result = await hr_service._resolve_feishu_sync_session(db_session)
-    assert result is None
+    with pytest.raises(hr_service.EmployeeBitableUnavailable):
+        await hr_service.EmployeeService(db_session)._get_bitable(for_push=True)
 
 
 @pytest.mark.asyncio
-async def test_resolve_feishu_sync_session_builds_sync_when_bound(
+async def test_employee_bitable_uses_the_configured_source(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """已绑定时按 DB 配置构造 FeishuBitableSync。"""
     row = HrFeishuEntitySetting(
         entity_code="employee",
         entity_name="员工花名册",
@@ -49,10 +47,9 @@ async def test_resolve_feishu_sync_session_builds_sync_when_bound(
         return ("cli_hr_test", "secret-plain")
 
     monkeypatch.setattr(hr_service, "get_hr_feishu_app_credentials", fake_creds)
-    result = await hr_service._resolve_feishu_sync_session(db_session)
-    assert result is not None
-    assert result.employee_table == "tbl-employee"
-    assert result.bitable.app_token == "tok-employee"
+    result = await hr_service.EmployeeService(db_session)._get_bitable(for_push=True)
+    assert result.table_id == "tbl-employee"
+    assert result.client.app_token == "tok-employee"
 
 
 @pytest.mark.asyncio

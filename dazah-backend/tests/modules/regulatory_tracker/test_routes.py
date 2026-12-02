@@ -10,6 +10,10 @@ import sqlalchemy as sa
 from httpx import AsyncClient
 
 from app.modules.regulatory_tracker.models.regulatory_document import RegulatoryDocument
+from app.modules.regulatory_tracker.schemas.notification import (
+    RegulatoryTrackerNotificationSettingRead,
+)
+from app.modules.regulatory_tracker.schemas.tracker_page import TrackerSyncStartRead
 
 
 @pytest.fixture(autouse=True)
@@ -266,82 +270,45 @@ async def test_list_documents_prefers_chinese_summary_text_over_english_ai_summa
 
 
 @pytest.mark.anyio
-async def test_trigger_summary_backfill_returns_stats(
+async def test_trigger_summary_backfill_rejects_invalid_limit_and_cursor(
     client: AsyncClient,
 ) -> None:
+    path = "/api/v1/regulatory-documents/backfill-summaries"
     with patch(
-        "app.modules.regulatory_tracker.api.routes.backfill_document_summaries",
-        new=AsyncMock(
-            return_value={"checked": 10, "updated": 6, "unchanged": 3, "skipped": 1}
-        ),
-    ) as mocked_backfill:
-        response = await client.post(
-            "/api/v1/regulatory-documents/backfill-summaries",
-            params={"limit": 50},
-        )
-
-    assert response.status_code == 200
-    mocked_backfill.assert_awaited_once()
-    assert mocked_backfill.await_args.kwargs["limit"] == 50
-    body = response.json()
-    assert body["code"] == 200
-    assert body["data"] == {"checked": 10, "updated": 6, "unchanged": 3, "skipped": 1}
+        "app.modules.regulatory_tracker.api.routes.submit_summary_backfill",
+        new=AsyncMock(),
+    ) as submit:
+        assert (await client.post(path, params={"limit": 1001})).status_code == 422
+        invalid = {"publish_date": None, "created_at": "2026-07-14T09:00:00",
+                   "document_id": str(uuid.uuid4())}
+        assert (await client.post(path, json=invalid)).status_code == 422
+    submit.assert_not_awaited()
 
 
 @pytest.mark.anyio
-async def test_trigger_manual_sync_returns_summary(
+async def test_trigger_manual_sync_returns_started_status(
     client: AsyncClient,
 ) -> None:
+    job_id = uuid.uuid4()
     with patch(
-        "app.modules.regulatory_tracker.api.routes.run_all_sites",
-        new=AsyncMock(
-            return_value={
-                "bootstrap": {
-                    "created_sources": 11,
-                    "created_channels": 11,
-                    "site_count": 11,
-                    "sites": ["cde", "cfdi", "edqm"],
-                },
-                "totals": {
-                    "checked": 3,
-                    "accepted": 1,
-                    "inserted": 1,
-                    "updated": 0,
-                    "unchanged": 0,
-                    "rejected": 2,
-                },
-                "sites": [
-                    {
-                        "site_code": "cde",
-                        "site_name": "国家药品监督管理局药品审评中心",
-                        "totals": {
-                            "checked": 1,
-                            "accepted": 1,
-                            "inserted": 1,
-                            "updated": 0,
-                            "unchanged": 0,
-                            "rejected": 0,
-                        },
-                        "rejection_reasons": {},
-                        "error": None,
-                    }
-                ],
-                "analysis": {
-                    "analyzed": 1,
-                    "failed": 0,
-                    "skipped": 0,
-                },
-            }
-        ),
-    ):
-        response = await client.post("/api/v1/regulatory-documents/sync")
+        "app.modules.regulatory_tracker.api.routes.start_manual_sync",
+        new=AsyncMock(return_value=TrackerSyncStartRead(
+            job_id=job_id, status="started", message="法规抓取任务已启动",
+            max_wait_ms=660_000,
+        )),
+    ) as start_sync:
+        response = await client.post("/api/v1/regulatory-documents/sync?recentDays=7")
+        invalid = await client.post("/api/v1/regulatory-documents/sync?recentDays=367")
 
     assert response.status_code == 200
     body = response.json()
     assert body["code"] == 200
     assert body["message"] == "success"
-    # 端点已异步化：立即返回任务启动状态，轮询 sync/status 获取结果
     assert body["data"]["status"] == "started"
+    assert body["data"]["job_id"] == str(job_id)
+    assert body["data"]["max_wait_ms"] == 660_000
+    assert invalid.status_code == 422
+    start_sync.assert_awaited_once_with(7)
 
 
 @pytest.mark.anyio
@@ -356,13 +323,13 @@ async def test_get_notification_settings_returns_setting_payload(
         "recipient_department": "注册管理",
         "schedule_time": "10:00",
         "pending_count": 3,
+        "header_template": None,
+        "footer_template": None,
     }
 
     with patch(
         "app.modules.regulatory_tracker.api.routes.RegulatoryTrackerNotificationService.get_notification_settings",
-        new=AsyncMock(
-            return_value=SimpleNamespace(model_dump=lambda mode="json": payload)
-        ),
+        new=AsyncMock(return_value=RegulatoryTrackerNotificationSettingRead(**payload)),
     ):
         response = await client.get(
             "/api/v1/regulatory-documents/notification-settings"
@@ -386,13 +353,13 @@ async def test_update_notification_settings_returns_saved_payload(
         "recipient_department": "注册管理",
         "schedule_time": "10:00",
         "pending_count": 1,
+        "header_template": None,
+        "footer_template": None,
     }
 
     with patch(
         "app.modules.regulatory_tracker.api.routes.RegulatoryTrackerNotificationService.update_notification_settings",
-        new=AsyncMock(
-            return_value=SimpleNamespace(model_dump=lambda mode="json": payload)
-        ),
+        new=AsyncMock(return_value=RegulatoryTrackerNotificationSettingRead(**payload)),
     ) as mocked_update:
         response = await client.put(
             "/api/v1/regulatory-documents/notification-settings",

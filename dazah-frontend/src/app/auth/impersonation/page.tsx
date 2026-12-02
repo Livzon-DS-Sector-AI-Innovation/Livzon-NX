@@ -1,6 +1,6 @@
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { getCurrentUser } from '@/actions/auth'
+import { getCurrentSession } from '@/lib/auth'
 import { AntdProvider } from '@/components/AntdProvider'
 import { ImpersonationBanner } from '@/components/auth/ImpersonationBanner'
 import { IMPERSONATION_COOKIE, IMPERSONATION_SETTINGS_RECOVERY_REASON } from '@/lib/impersonation'
@@ -11,7 +11,7 @@ export default async function ImpersonationRecoveryPage({ searchParams }: {
   if (!(await cookies()).get(IMPERSONATION_COOKIE)) redirect('/')
 
   const fromSettings = (await searchParams).reason === IMPERSONATION_SETTINGS_RECOVERY_REASON
-  const user = fromSettings ? await getCurrentUser() : null
+  const user = fromSettings ? (await getCurrentSession()).user : null
   const activeSimulation = user?.impersonation
 
   return <AntdProvider>

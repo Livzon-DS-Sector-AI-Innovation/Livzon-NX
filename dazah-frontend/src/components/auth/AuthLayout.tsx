@@ -1,3 +1,5 @@
+'use client'
+
 import Image from 'next/image'
 import type { ReactNode } from 'react'
 import { DeploymentUnitOutlined, SafetyCertificateOutlined, SettingOutlined } from '@ant-design/icons'

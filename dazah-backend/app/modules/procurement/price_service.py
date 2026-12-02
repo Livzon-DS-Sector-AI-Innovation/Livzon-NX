@@ -3,7 +3,8 @@
 历史层（ERP 导入表）与实时层（仓储五金入库飞书镜像）是两套口径：ERP 收发存
 单价为不含税价，对外展示和补价统一按 13% 增值税折算为含税价；实时入库台账
 单价按台账原值展示。金额和数量只按历史层统计，实时层只补充"最近一次入库价"
-与独立的明细列表，两者不相加。
+与独立的明细列表，两者不相加。关键词搜索同时覆盖历史层与台账：台账里还没
+有历史价的物料直接返回入库价。
 """
 
 from collections import defaultdict
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.procurement.models import MaterialPriceRecord
 from app.modules.procurement.price_live_source import (
     LivePriceRecord,
+    latest_live_prices_by_unit,
     list_live_prices,
 )
 from app.modules.procurement.repository import MaterialPriceRepository
@@ -45,8 +47,12 @@ _FULL_WIDTH_PUNCT = str.maketrans(
 )
 
 
-def with_history_vat(value: Decimal, *, scale: Decimal = _PRICE_SCALE) -> Decimal:
-    """历史层不含税单价折算为含税价（四舍五入到展示精度）。"""
+def with_history_vat(
+    value: Decimal | None, *, scale: Decimal = _PRICE_SCALE
+) -> Decimal | None:
+    """历史层不含税单价折算为含税价（四舍五入到展示精度）；空值保持为空。"""
+    if value is None:
+        return None
     return (value * HISTORY_VAT_MULTIPLIER).quantize(scale, rounding=ROUND_HALF_UP)
 
 
@@ -56,21 +62,6 @@ def normalize_price_keyword(keyword: str | None) -> str | None:
         return None
     normalized = keyword.translate(_FULL_WIDTH_PUNCT).strip()
     return normalized or None
-
-
-def _latest_by_material(
-    records: list[LivePriceRecord],
-) -> tuple[dict[str, LivePriceRecord], dict[str, int]]:
-    latest: dict[str, LivePriceRecord] = {}
-    counts: dict[str, int] = defaultdict(int)
-    for record in records:
-        counts[record.material_code] += 1
-        current = latest.get(record.material_code)
-        if current is None or (record.data_date or date.min) > (
-            current.data_date or date.min
-        ):
-            latest[record.material_code] = record
-    return latest, dict(counts)
 
 
 def _live_to_batch(record: LivePriceRecord) -> MaterialPriceBatch:
@@ -95,6 +86,65 @@ def _live_to_batch(record: LivePriceRecord) -> MaterialPriceBatch:
         amount=record.amount,
         price_flag="normal",
         source_type="warehouse_live",
+    )
+
+
+def _apply_history_vat(summaries: list[MaterialPriceSummary]) -> None:
+    """历史层聚合单价统一折算为含税口径。"""
+    for summary in summaries:
+        summary.min_price = with_history_vat(summary.min_price)
+        summary.max_price = with_history_vat(summary.max_price)
+        summary.avg_price = with_history_vat(summary.avg_price)
+
+
+def _attach_live(
+    summary: MaterialPriceSummary,
+    latest: dict[str, dict[str, LivePriceRecord]],
+    counts: dict[tuple[str, str], int],
+) -> None:
+    key = (summary.material_code, summary.unit)
+    summary.live_batch_count = counts.get(key, 0)
+    live = latest.get(summary.material_code, {}).get(summary.unit)
+    if live is not None:
+        summary.live_latest_price = live.unit_price
+        summary.live_latest_date = live.data_date
+
+
+def _live_keyword_matches(keyword: str, record: LivePriceRecord) -> bool:
+    folded = keyword.casefold()
+    name = record.material_name.translate(_FULL_WIDTH_PUNCT).casefold()
+    return folded in record.material_code.casefold() or folded in name
+
+
+def _latest_live_record(
+    code: str, latest: dict[str, dict[str, LivePriceRecord]]
+) -> LivePriceRecord | None:
+    """跨单位取该编码最新的台账记录（台账-only 物料用于展示）。"""
+    candidates = list(latest.get(code, {}).values())
+    if not candidates:
+        return None
+    return max(candidates, key=lambda item: item.data_date or date.min)
+
+
+def _live_only_summary(
+    record: LivePriceRecord, batch_count: int
+) -> MaterialPriceSummary:
+    """台账里还没有历史价的物料：只有入库价，历史统计列留空（前端显示"-"）。"""
+    record_date = record.data_date
+    return MaterialPriceSummary(
+        material_code=record.material_code,
+        material_name=record.material_name,
+        unit=record.unit,
+        batch_count=0,
+        supplier_count=0,
+        latest_year=record_date.year if record_date else 0,
+        min_price=None,
+        max_price=None,
+        avg_price=None,
+        has_suspicious=False,
+        live_batch_count=batch_count,
+        live_latest_price=record.unit_price,
+        live_latest_date=record_date,
     )
 
 
@@ -139,67 +189,13 @@ async def search_material_prices(
     )
     summaries = [MaterialPriceSummary.model_validate(row) for row in rows]
     _apply_history_vat(summaries)
-    await _enrich_live(db, summaries)
+    if summaries:
+        codes = {summary.material_code for summary in summaries}
+        live_records = await list_live_prices(db, material_codes=codes)
+        latest, counts = latest_live_prices_by_unit(live_records)
+        for summary in summaries:
+            _attach_live(summary, latest, counts)
     return summaries, total
-
-
-def _apply_history_vat(summaries: list[MaterialPriceSummary]) -> None:
-    """历史层聚合单价统一折算为含税口径。"""
-    for summary in summaries:
-        summary.min_price = with_history_vat(summary.min_price)
-        summary.max_price = with_history_vat(summary.max_price)
-        summary.avg_price = with_history_vat(summary.avg_price)
-
-
-def _attach_live(
-    summary: MaterialPriceSummary,
-    latest: dict[str, LivePriceRecord],
-    counts: dict[str, int],
-) -> None:
-    summary.live_batch_count = counts.get(summary.material_code, 0)
-    live = latest.get(summary.material_code)
-    if live is not None:
-        summary.live_latest_price = live.unit_price
-        summary.live_latest_date = live.data_date
-
-
-async def _enrich_live(db: AsyncSession, summaries: list[MaterialPriceSummary]) -> None:
-    if not summaries:
-        return
-    codes = {summary.material_code for summary in summaries}
-    latest, counts = _latest_by_material(
-        await list_live_prices(db, material_codes=codes)
-    )
-    for summary in summaries:
-        _attach_live(summary, latest, counts)
-
-
-def _live_keyword_matches(keyword: str, record: LivePriceRecord) -> bool:
-    folded = keyword.casefold()
-    name = record.material_name.translate(_FULL_WIDTH_PUNCT).casefold()
-    return folded in record.material_code.casefold() or folded in name
-
-
-def _live_only_summary(
-    record: LivePriceRecord, batch_count: int
-) -> MaterialPriceSummary:
-    """台账里还没有历史价的物料：只有入库价，历史统计列留零（前端显示"-"）。"""
-    record_date = record.data_date
-    return MaterialPriceSummary(
-        material_code=record.material_code,
-        material_name=record.material_name,
-        unit=record.unit,
-        batch_count=0,
-        supplier_count=0,
-        latest_year=record_date.year if record_date else 0,
-        min_price=Decimal("0"),
-        max_price=Decimal("0"),
-        avg_price=Decimal("0"),
-        has_suspicious=False,
-        live_batch_count=batch_count,
-        live_latest_price=record.unit_price,
-        live_latest_date=record_date,
-    )
 
 
 async def _search_keyword_with_live(
@@ -229,31 +225,44 @@ async def _search_keyword_with_live(
     rows, _ = await repository.search(keyword=keyword, material_codes=page_codes)
     summaries = [MaterialPriceSummary.model_validate(row) for row in rows]
     _apply_history_vat(summaries)
-    latest, counts = _latest_by_material(
+    latest, counts = latest_live_prices_by_unit(
         await list_live_prices(db, material_codes=page_codes)
     )
     for summary in summaries:
         _attach_live(summary, latest, counts)
     for code in sorted(page_codes - matched_codes):
-        record = latest.get(code)
+        record = _latest_live_record(code, latest)
         if record is not None:
-            summaries.append(_live_only_summary(record, counts.get(code, 0)))
+            count = sum(
+                value
+                for (hit_code, _unit), value in counts.items()
+                if hit_code == code
+            )
+            summaries.append(_live_only_summary(record, count))
     summaries.sort(key=lambda summary: summary.material_code)
     return summaries, total
 
 
 def _year_summary(
-    data_year: int, records: list[MaterialPriceRecord]
+    data_year: int, unit: str, records: list[MaterialPriceRecord]
 ) -> MaterialPriceYear:
-    prices = [record.unit_price for record in records]
+    prices = [record.unit_price for record in records] if unit else []
     return MaterialPriceYear(
         data_year=data_year,
+        unit=unit,
         batch_count=len(records),
-        min_price=with_history_vat(min(prices)),
-        max_price=with_history_vat(max(prices)),
-        avg_price=with_history_vat(sum(prices, Decimal("0")) / len(prices)),
-        quantity=sum(record.quantity for record in records),
+        min_price=with_history_vat(min(prices, default=None)),
+        max_price=with_history_vat(max(prices, default=None)),
+        avg_price=with_history_vat(sum(prices) / len(prices) if prices else None),
+        quantity=sum(record.quantity for record in records) if unit else None,
     )
+
+
+def _history_batch(batch: MaterialPriceBatch) -> MaterialPriceBatch:
+    """历史批次单价与金额折算为含税口径；实时批次不经此处理。"""
+    batch.unit_price = with_history_vat(batch.unit_price) or batch.unit_price
+    batch.amount = with_history_vat(batch.amount, scale=_AMOUNT_SCALE) or batch.amount
+    return batch
 
 
 async def get_material_price_detail(
@@ -275,9 +284,10 @@ async def get_material_price_detail(
         )
 
     first = records[0]
-    grouped: dict[int, list[MaterialPriceRecord]] = defaultdict(list)
+    grouped: dict[tuple[int, str], list[MaterialPriceRecord]] = defaultdict(list)
     for record in records:
-        grouped[record.data_year].append(record)
+        grouped[record.data_year, record.unit.strip(" ")].append(record)
+    units = sorted({unit for _, unit in grouped if unit})
 
     sub_inventory = "、".join(
         dict.fromkeys(
@@ -288,21 +298,17 @@ async def get_material_price_detail(
         material_code=first.material_code,
         material_name=first.material_name,
         material_alias=first.material_alias,
-        unit=first.unit,
+        unit="、".join(units),
         material_category=first.material_category,
         cost_category=first.cost_category,
         sub_inventory=sub_inventory,
-        years=[_year_summary(year, rows) for year, rows in sorted(grouped.items())],
+        years=[
+            _year_summary(year, unit, rows)
+            for (year, unit), rows in sorted(grouped.items())
+        ],
         batches=[
             _history_batch(MaterialPriceBatch.model_validate(record))
             for record in records
         ],
         live_batches=[_live_to_batch(record) for record in live_records],
     )
-
-
-def _history_batch(batch: MaterialPriceBatch) -> MaterialPriceBatch:
-    """历史批次单价与金额折算为含税口径；实时批次不经此处理。"""
-    batch.unit_price = with_history_vat(batch.unit_price)
-    batch.amount = with_history_vat(batch.amount, scale=_AMOUNT_SCALE)
-    return batch

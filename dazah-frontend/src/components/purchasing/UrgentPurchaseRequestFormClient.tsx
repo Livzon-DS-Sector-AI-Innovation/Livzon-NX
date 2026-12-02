@@ -29,10 +29,13 @@ import type {
   PurchaseRequestResponse,
 } from '@/types/purchasing'
 import {
-  calculateGroupsTotal,
-  calculateItemsTotal,
-  defaultPurchaseRequestItem,
   formatMoney,
+  formatPurchaseItemsTotal,
+  formatPurchaseLineTotal,
+  formatUnitPrice,
+} from '@/lib/purchasing/decimal'
+import {
+  defaultPurchaseRequestItem,
   normalPurchaseCategories,
   purchaseCategoryLabels,
   purchaseStatusColors,
@@ -86,9 +89,10 @@ function PurchaseLineAmount({
     <Form.Item noStyle shouldUpdate>
       {() => {
         const item = form.getFieldValue(path) as PurchaseRequestItemInput | undefined
+        const amount = formatPurchaseLineTotal(item)
         return (
-          <span className="font-medium text-[var(--color-charcoal)]">
-            {formatMoney(calculateItemsTotal(item ? [item] : []))}
+          <span className="block truncate font-medium text-[var(--color-charcoal)]" title={amount}>
+            {amount}
           </span>
         )
       }}
@@ -107,9 +111,10 @@ function PurchaseGroupSubtotal({
     <Form.Item noStyle shouldUpdate>
       {() => {
         const groups = readUrgentGroups(form)
+        const amount = formatPurchaseItemsTotal(groups[groupIndex]?.items)
         return (
-          <span className="font-semibold">
-            {formatMoney(calculateItemsTotal(groups[groupIndex]?.items))}
+          <span className="block truncate font-semibold" title={amount}>
+            {amount}
           </span>
         )
       }}
@@ -122,7 +127,7 @@ function PurchaseRequestTotal({ form }: { form: FormInstance<UrgentFormValues> }
     <Form.Item noStyle shouldUpdate>
       {() => (
         <div className="flex justify-end border-t border-[var(--color-hairline-soft)] pt-3 text-[16px] font-semibold">
-          合计：{formatMoney(calculateGroupsTotal(readUrgentGroups(form)))}
+          合计：{formatPurchaseItemsTotal(readUrgentGroups(form).flatMap((group) => group.items ?? []))}
         </div>
       )}
     </Form.Item>
@@ -432,8 +437,8 @@ export function UrgentPurchaseRequestFormClient({
     { title: '品牌', dataIndex: 'brand', key: 'brand', width: 100 },
     { title: '数量', dataIndex: 'quantity', key: 'quantity', width: 90 },
     { title: '单位', dataIndex: 'unit', key: 'unit', width: 80 },
-    { title: '单价（元）', dataIndex: 'unit_price', key: 'unit_price', width: 110, render: (value: string | number) => formatMoney(value) },
-    { title: '总额（元）', dataIndex: 'total_amount', key: 'total_amount', width: 110, render: (value: string | number) => formatMoney(value) },
+    { title: '单价（元）', dataIndex: 'unit_price', key: 'unit_price', width: 110, ellipsis: true, render: formatUnitPrice },
+    { title: '总额（元）', dataIndex: 'total_amount', key: 'total_amount', width: 110, ellipsis: true, render: formatMoney },
     { title: '备注', dataIndex: 'remarks', key: 'remarks', width: 180 },
   ]
 
@@ -573,9 +578,9 @@ export function UrgentPurchaseRequestFormClient({
                               { title: '用途', key: 'purpose', width: itemColumnWidth('purpose', purchaseDetailInputSizing.purpose), render: (_, row) => <Form.Item name={path(row.name, 'purpose')} className="mb-0"><PurchaseDetailAutoInput {...purchaseDetailInputSizing.purpose} /></Form.Item> },
                               { title: '材质', key: 'material', width: itemColumnWidth('material', purchaseDetailInputSizing.material), render: (_, row) => <Form.Item name={path(row.name, 'material')} className="mb-0"><PurchaseDetailAutoInput {...purchaseDetailInputSizing.material} /></Form.Item> },
                               { title: '品牌', key: 'brand', width: itemColumnWidth('brand', purchaseDetailInputSizing.brand), render: (_, row) => <Form.Item name={path(row.name, 'brand')} className="mb-0"><PurchaseDetailAutoInput {...purchaseDetailInputSizing.brand} /></Form.Item> },
-                              { title: '数量', key: 'quantity', width: 110, render: (_, row) => <Form.Item name={path(row.name, 'quantity')} rules={[{ required: true, message: '请输入数量' }]} className="mb-0"><InputNumber className="w-full" min={0} precision={4} /></Form.Item> },
+                              { title: '数量', key: 'quantity', width: 110, render: (_, row) => <Form.Item name={path(row.name, 'quantity')} rules={[{ required: true, message: '请输入数量' }]} className="mb-0"><InputNumber<string> stringMode className="w-full" min="0" precision={4} /></Form.Item> },
                               { title: '单位', key: 'unit', width: itemColumnWidth('unit', purchaseDetailInputSizing.unit), render: (_, row) => <Form.Item name={path(row.name, 'unit')} className="mb-0"><PurchaseDetailAutoInput {...purchaseDetailInputSizing.unit} /></Form.Item> },
-                              { title: '单价（元）', key: 'unit_price', width: 120, render: (_, row) => <Form.Item name={path(row.name, 'unit_price')} rules={[{ required: true, message: '请输入单价' }]} className="mb-0"><InputNumber className="w-full" min={0} precision={4} /></Form.Item> },
+                              { title: '单价（元）', key: 'unit_price', width: 120, render: (_, row) => <Form.Item name={path(row.name, 'unit_price')} rules={[{ required: true, message: '请输入单价' }]} className="mb-0"><InputNumber<string> stringMode className="w-full" min="0" precision={4} /></Form.Item> },
                               { title: '总额（元）', key: 'total_amount', width: 120, render: (_, row) => <PurchaseLineAmount form={form} path={itemValuePath(row.name)} /> },
                               { title: '备注', key: 'remarks', width: itemColumnWidth('remarks', purchaseDetailInputSizing.remarks), render: (_, row) => <Form.Item name={path(row.name, 'remarks')} className="mb-0"><PurchaseDetailAutoInput {...purchaseDetailInputSizing.remarks} /></Form.Item> },
                               { title: '', key: 'actions', width: 70, fixed: 'right', render: (_, row) => <Button danger type="text" icon={<DeleteOutlined />} disabled={itemFields.length <= 1} onClick={() => removeItem(row.name)} /> },

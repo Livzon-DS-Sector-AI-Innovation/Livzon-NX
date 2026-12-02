@@ -2,19 +2,17 @@
 
 import logging
 import uuid
-from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, UploadFile
-from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.background import BackgroundTask
 
 from app.core.database import get_db
 from app.core.deps import CurrentUser
 from app.core.response import success_response
 from app.modules.registration.api._common import (
-    cleanup_export_dir,
+    XLSX_MEDIA_TYPE,
+    TemporaryExportResponse,
 )
 from app.modules.registration.api._common import (
     require_user as _require_user,
@@ -90,12 +88,7 @@ async def export_project_ledger_workbook(
 ) -> Any:
     _require_user(current_user)
     file_path, download_name = await ProjectLedgerWorkbookService(db).export_workbook()
-    return FileResponse(
-        path=file_path,
-        filename=download_name,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        background=BackgroundTask(cleanup_export_dir, str(Path(file_path).parent)),
-    )
+    return TemporaryExportResponse(file_path, download_name, media_type=XLSX_MEDIA_TYPE)
 
 
 @router.get(

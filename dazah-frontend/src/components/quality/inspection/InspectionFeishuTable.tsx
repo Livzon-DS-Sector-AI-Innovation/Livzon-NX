@@ -24,9 +24,9 @@ import {
   InspectionCreateByMaterialModal,
   type InspectionMaterialCreated,
 } from './InspectionCreateByMaterialModal'
-import { FeishuAttachmentPreviewModal } from '../FeishuAttachmentPreviewModal'
-import { renderFeishuValue } from './renderFeishuValue'
-import type { FeishuAttachmentPreviewContext, FeishuFieldTypeMap } from './renderFeishuValue'
+import { FeishuAttachmentPreviewModal } from '@/components/shared/FeishuAttachmentPreviewModal'
+import { renderQualityFeishuValue } from '../renderQualityFeishuValue'
+import type { FeishuAttachmentPreviewContext, FeishuFieldTypeMap } from '../renderQualityFeishuValue'
 
 export interface FilterConfig {
   key: string
@@ -495,7 +495,7 @@ export function InspectionFeishuTable({
                   }
             }
           >
-            {renderFeishuValue(value, record, entityCode, message, {
+            {renderQualityFeishuValue(value, record, entityCode, message, {
               fieldName: field,
               uiType: fieldMetaMap[field]?.uiType,
               resultUiType: fieldMetaMap[field]?.resultUiType,

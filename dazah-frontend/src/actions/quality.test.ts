@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/auth', () => ({ getAuthHeaders: mocks.getAuthHeaders }))
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 
-import { approveCapa, createCapa, createDeviation, deleteDeviation, submitCapa } from './quality'
+import { approveCapa, createCapa, createDeviation, deleteDeviation, deleteFeishuValidationRecordsAction, submitCapa } from './quality'
 
 const API_BASE = process.env.API_BASE_URL || 'http://localhost:8000'
 
@@ -23,6 +23,55 @@ describe('quality actions', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.clearAllMocks()
+  })
+
+  it('reports every distinct validation deletion outcome without replaying an uncertain write', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ code: 200, data: null }))
+      .mockResolvedValueOnce(jsonResponse({ message: '上游错误正文' }, 403))
+      .mockRejectedValueOnce(new Error('synthetic network failure'))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(deleteFeishuValidationRecordsAction(
+      ['rec1', 'rec2', 'rec2', 'rec3'], 'process_validation', 2026,
+    )).resolves.toEqual({
+      ok: true,
+      data: {
+        deletedIds: ['rec1'],
+        issues: [
+          { recordId: 'rec2', outcome: 'failed', message: '没有执行此操作的权限，请联系管理员' },
+          { recordId: 'rec3', outcome: 'unknown', message: '暂未确认删除结果，请先查看业务记录后再决定是否重试' },
+        ],
+      },
+    })
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(
+      ['rec1', 'rec2', 'rec3'].map(
+        (id) => `${API_BASE}/api/v1/quality/feishu/validations/${id}?validation_type=process_validation&year=2026`,
+      ),
+    )
+    for (const [, options] of fetchMock.mock.calls) {
+      expect(options).toMatchObject({
+        method: 'DELETE',
+        headers: { Authorization: 'Bearer test-token' },
+        redirect: 'error',
+      })
+    }
+    expect(mocks.revalidatePath).toHaveBeenCalledExactlyOnceWith('/quality/validation')
+  })
+
+  it('rejects invalid delete inputs and unauthenticated calls before contacting the backend', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(deleteFeishuValidationRecordsAction(['.'])).resolves.toMatchObject({ ok: false })
+    await expect(deleteFeishuValidationRecordsAction(['rec1'], 'missing')).resolves.toMatchObject({ ok: false })
+    await expect(deleteFeishuValidationRecordsAction(['rec1'], undefined, 1900)).resolves.toMatchObject({ ok: false })
+    mocks.getAuthHeaders.mockResolvedValueOnce({})
+    await expect(deleteFeishuValidationRecordsAction(['rec1'])).resolves.toEqual({
+      ok: false,
+      message: '登录已失效，请重新登录',
+    })
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(mocks.revalidatePath).not.toHaveBeenCalled()
   })
 
   it('creates a deviation', async () => {

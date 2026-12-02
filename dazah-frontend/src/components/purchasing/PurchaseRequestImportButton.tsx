@@ -58,7 +58,8 @@ export function PurchaseRequestImportButton({
     (sum, item) => sum + item.items_count,
     0
   ) ?? 0
-  const failedCount = result?.failed_rows?.length ?? 0
+  const failedRows = result?.failed_rows ?? []
+  const failedCount = failedRows.length
 
   const failedColumns = [
     { title: '工作表', dataIndex: 'sheet_name', key: 'sheet_name', width: 140 },
@@ -134,12 +135,17 @@ export function PurchaseRequestImportButton({
             {failedCount > 0 && (
               <section>
                 <Typography.Title level={5}>失败明细（{failedCount} 条）</Typography.Title>
+                {failedRows.some((record) => record.row != null) && (
+                  <p className="mb-2 text-sm text-[var(--color-steel)]">
+                    含错误的工作表整表未导入，请按行号修正后重新上传。
+                  </p>
+                )}
                 <Table
                   size="small"
                   rowKey={(record, index) => `${record.sheet_name}-${record.row ?? 0}-${index}`}
                   columns={failedColumns}
-                  dataSource={result.failed_rows ?? []}
-                  pagination={false}
+                  dataSource={failedRows}
+                  pagination={{ pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }}
                 />
               </section>
             )}

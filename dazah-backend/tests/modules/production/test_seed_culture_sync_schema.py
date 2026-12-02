@@ -73,6 +73,7 @@ async def test_sync_resolves_people_and_writes_jsonb() -> None:
                 table_id="tbl_test",
             )
             feishu_record = {
+                "record_id": "demo-record-one",
                 "fields": {
                     "摇瓶批号": "SC-SYNC-01",
                     "配置日期": 1748736000000,
@@ -96,12 +97,10 @@ async def test_sync_resolves_people_and_writes_jsonb() -> None:
                         for candidates in seed_culture_sync.FIELD_CANDIDATES.values()
                     ]
                 ),
-                _request=AsyncMock(
+                get_contact_user=AsyncMock(
                     return_value={
-                        "user": {
-                            "name": "张三",
-                            "avatar": {"avatar_240": "https://avatar/zhang.png"},
-                        }
+                        "name": "张三",
+                        "avatar": {"avatar_240": "https://avatar/zhang.png"},
                     }
                 ),
             )
@@ -114,9 +113,7 @@ async def test_sync_resolves_people_and_writes_jsonb() -> None:
                 seed_culture_sync.ProductionFeishuClient = monkeypatch_client
 
             assert result["created"] == 1
-            # 通讯录解析：contact API 被调用，路径带 open_id
-            contact_kwargs = mock_client._request.call_args
-            assert "ou_zhang" in str(contact_kwargs)
+            mock_client.get_contact_user.assert_awaited_once_with("ou_zhang")
 
             row = (
                 (
@@ -177,6 +174,7 @@ async def test_sync_falls_back_to_bitable_person_name_when_contact_denied() -> N
                 table_id="tbl_test",
             )
             feishu_record = {
+                "record_id": "demo-record-two",
                 "fields": {
                     "摇瓶批号": "SC-SYNC-02",
                     "配制操作人/复核人": [
@@ -191,13 +189,11 @@ async def test_sync_falls_back_to_bitable_person_name_when_contact_denied() -> N
                 }
             }
 
-            async def _contact(method: str, path: str, **_kwargs: object) -> dict:
-                if "ou_zhang" in path:
+            async def _contact(open_id: str) -> dict:
+                if open_id == "ou_zhang":
                     return {
-                        "user": {
-                            "name": "张三",
-                            "avatar": {"avatar_240": "https://avatar/zhang.png"},
-                        }
+                        "name": "张三",
+                        "avatar": {"avatar_240": "https://avatar/zhang.png"},
                     }
                 raise RuntimeError("no user authority error")
 
@@ -216,7 +212,7 @@ async def test_sync_falls_back_to_bitable_person_name_when_contact_denied() -> N
                         for candidates in seed_culture_sync.FIELD_CANDIDATES.values()
                     ]
                 ),
-                _request=AsyncMock(side_effect=_contact),
+                get_contact_user=AsyncMock(side_effect=_contact),
             )
             monkeypatch_client = seed_culture_sync.ProductionFeishuClient
             seed_culture_sync.ProductionFeishuClient = lambda **_: mock_client

@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, Field
+
+TrackerSyncOutcome = Literal["completed", "partial", "failed"]
+TrackerSiteSyncOutcome = Literal["completed", "partial", "failed", "skipped"]
 
 
 class TrackerManualSyncTotalsRead(BaseModel):
@@ -15,9 +21,11 @@ class TrackerManualSyncTotalsRead(BaseModel):
 
 
 class TrackerManualSyncAnalysisRead(BaseModel):
-    analyzed: int
-    failed: int
-    skipped: int
+    """自动分析未完成时，计数为 null。"""
+
+    analyzed: int | None
+    failed: int | None
+    skipped: int | None
 
 
 class TrackerManualSyncSiteResultRead(BaseModel):
@@ -25,6 +33,8 @@ class TrackerManualSyncSiteResultRead(BaseModel):
     site_name: str
     totals: TrackerManualSyncTotalsRead
     rejection_reasons: dict[str, int]
+    changed_document_ids: list[str] = Field(default_factory=list)
+    status: TrackerSiteSyncOutcome | None = None
     error: str | None = None
 
 
@@ -40,9 +50,13 @@ class TrackerManualSyncResultRead(BaseModel):
     totals: TrackerManualSyncTotalsRead
     sites: list[TrackerManualSyncSiteResultRead]
     analysis: TrackerManualSyncAnalysisRead
+    changed_document_ids: list[str] = Field(default_factory=list)
 
 
-class TrackerManualSyncResponse(BaseModel):
-    code: int
-    message: str
-    data: TrackerManualSyncResultRead
+class TrackerManualSyncStateRead(BaseModel):
+    job_id: UUID
+    status: Literal["running"] | TrackerSyncOutcome
+    started_at: float | None
+    completed_at: float | None
+    result: TrackerManualSyncResultRead | None
+    error: str | None

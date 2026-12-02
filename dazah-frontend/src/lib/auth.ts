@@ -1,10 +1,18 @@
 import { cookies, headers } from 'next/headers'
+import { cache } from 'react'
 import { getEffectiveToken } from './impersonation'
+import type { IdentitySession } from './identity-session'
+import { readServerIdentitySession } from './server-identity-session'
 
 export async function getServerToken(): Promise<string | undefined> {
   const cookieStore = await cookies()
   return getEffectiveToken(cookieStore)
 }
+
+// Layouts and pages share the result only within the current server render.
+export const getCurrentSession = cache(async (): Promise<IdentitySession> => {
+  return readServerIdentitySession(await getAuthHeaders())
+})
 
 /** 返回带 Authorization 的 headers 对象，供 Server Actions 调用后端 API */
 export async function getAuthHeaders(): Promise<Record<string, string>> {

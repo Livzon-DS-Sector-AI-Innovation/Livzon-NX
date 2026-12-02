@@ -84,6 +84,22 @@ describe('LoginPanel', () => {
     expect(markup).toContain('使用飞书企业账号登录')
   })
 
+  it.each([
+    ['local_login_unavailable', '本地登录服务暂时不可用，请稍后重试。'],
+    ['local_login_rate_limited', '登录尝试过于频繁，请稍后重试。'],
+    ['local_login_invalid', '账号或密码格式不正确，请检查后重试。'],
+  ])('shows %s and keeps the local form ready to retry', (error, message) => {
+    const markup = renderToStaticMarkup(
+      <LoginPanel error={error} nextPath="/quality/capas?task=a%2Fb#details" localLoginMode="enabled" />,
+    )
+
+    expect(markup).toContain('role="alert"')
+    expect(markup).toContain(message)
+    expect(markup).toContain('aria-expanded="true"')
+    expect(markup).toContain('name="next" value="/quality/capas?task=a%2Fb#details"')
+    expect(markup).toContain('name="password"')
+  })
+
   it('starts Feishu authentication and expands local login on demand', () => {
     vi.useFakeTimers()
     const container = document.createElement('div')

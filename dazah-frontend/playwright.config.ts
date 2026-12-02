@@ -21,6 +21,7 @@ export default defineConfig({
       url: 'http://127.0.0.1:3200',
       env: {
         API_BASE_URL: 'http://127.0.0.1:4100',
+        LOCAL_LOGIN_MODE: 'enabled',
         HOSTNAME: '127.0.0.1',
         PORT: '3200',
       },

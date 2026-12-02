@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -350,7 +351,7 @@ def _compute_renew_seq(emp: Any) -> int:
     return current_seq
 
 
-async def _find_contract_record(db: AsyncSession, employee_number: str) -> Any:
+async def _find_contract_for_approval(db: AsyncSession, employee_number: str) -> Any:
     from app.modules.hr.models import ContractManagement as ContractRecord
 
     result = await db.execute(
@@ -360,6 +361,8 @@ async def _find_contract_record(db: AsyncSession, employee_number: str) -> Any:
             ContractRecord.is_deleted.is_(False),
         )
         .limit(1)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     return result.scalars().first()
 
@@ -448,7 +451,7 @@ async def _on_dept_approved(
     db: AsyncSession, employee_number: str, employee_name: str, leader_name: str
 ) -> str:
     """部门负责人同意 → 进入分管领导审批；无分管领导则直接最终通过。"""
-    record = await _find_contract_record(db, employee_number)
+    record = await _find_contract_for_approval(db, employee_number)
     emp = await _find_employee(db, employee_number)
     if record is None:
         record = await _create_contract_record(
@@ -480,7 +483,7 @@ async def _on_supervisor_approved(
     db: AsyncSession, employee_number: str, employee_name: str, leader_name: str
 ) -> str:
     """分管领导同意 → 最终通过。"""
-    record = await _find_contract_record(db, employee_number)
+    record = await _find_contract_for_approval(db, employee_number)
     emp = await _find_employee(db, employee_number)
     if record is None:
         raise AppException(message="合同记录不存在，请重新发起审批")
@@ -518,11 +521,7 @@ async def _finalize_approved(
     try:
         from app.modules.hr.contract_sync_service import ContractSyncService
 
-        sync_svc = ContractSyncService(db)
-        if getattr(record, "feishu_record_id", None):
-            await sync_svc.push_update(record)
-        else:
-            await sync_svc.push_create(record)
+        await ContractSyncService(db).push(record)
     except Exception:
         logger.exception(
             "审批通过同步飞书合同管理表失败",
@@ -553,7 +552,7 @@ async def _on_final_rejected(
     reject_by: str,
 ) -> str:
     """最终拒绝：写意见、创建离职记录、异步通知 HR。"""
-    record = await _find_contract_record(db, employee_number)
+    record = await _find_contract_for_approval(db, employee_number)
     emp = await _find_employee(db, employee_number)
 
     # 记录不存在时创建（保证审批结果页面能看到不通过记录）
@@ -1175,7 +1174,7 @@ async def renew_contract(
 
     from app.modules.hr.models import Employee
 
-    record = await ContractRepository(db).get_by_id(record_id)
+    record = await ContractRepository(db).get_by_id(record_id, for_update=True)
     if not record:
         raise NotFoundException("合同记录不存在")
 
@@ -1264,11 +1263,7 @@ async def renew_contract(
     try:
         from app.modules.hr.contract_sync_service import ContractSyncService
 
-        sync_svc = ContractSyncService(db)
-        if record.feishu_record_id:
-            await sync_svc.push_update(record)
-        else:
-            await sync_svc.push_create(record)
+        await ContractSyncService(db).push(record)
     except Exception:
         import logging
 
@@ -1603,7 +1598,7 @@ async def update_contract_sign_status(
     if data.signed_status not in ("已签署", "拒签"):
         raise AppException(status_code=400, message="签署状态必须为 已签署 或 拒签")
 
-    record = await ContractRepository(db).get_by_id(record_id)
+    record = await ContractRepository(db).get_by_id(record_id, for_update=True)
     if not record:
         raise NotFoundException("合同记录不存在")
 
@@ -1615,11 +1610,7 @@ async def update_contract_sign_status(
     try:
         from app.modules.hr.contract_sync_service import ContractSyncService
 
-        sync_svc = ContractSyncService(db)
-        if record.feishu_record_id:
-            await sync_svc.push_update(record)
-        else:
-            await sync_svc.push_create(record)
+        await ContractSyncService(db).push(record)
     except Exception:
         logger.exception(
             "签署状态同步飞书合同管理表失败",
@@ -1712,6 +1703,14 @@ async def delete_contract(
     service = ContractService(db)
     try:
         await service.delete(record_id)
-        return success_response(message="删除成功")
+        await db.commit()
     except ValueError:
         raise NotFoundException("合同记录不存在")
+    except SQLAlchemyError:
+        await db.rollback()
+        raise AppException(
+            status_code=503,
+            message="本地合同删除结果待核对，请刷新合同台账",
+            detail={"error_code": "contract_delete_unconfirmed"},
+        ) from None
+    return success_response(message="合同已删除")

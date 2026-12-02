@@ -591,12 +591,8 @@ async def test_hr_import_export_public_create_and_candidate_notice_routes(
 
     monkeypatch.setattr("app.modules.hr.repository.EmployeeRepository", _EmployeeRepo)
     monkeypatch.setattr(api, "EmployeeResponse", _ResponseModel)
-    bitable = SimpleNamespace(
-        create=AsyncMock(return_value="feishu-record-1"),
-    )
     employee_service = SimpleNamespace(
-        _get_bitable=AsyncMock(return_value=bitable),
-        _to_bitable_fields=Mock(return_value={"姓名": "公开员工"}),
+        sync_saved_employee=AsyncMock(return_value="success")
     )
     public_result = await api.create_employee_public(
         api.EmployeePublicCreate(
@@ -610,7 +606,7 @@ async def test_hr_import_export_public_create_and_candidate_notice_routes(
     )
     assert public_result["status_code"] == 201
     assert public_result["meta"]["feishu_sync_status"] == "success"  # type: ignore[index]
-    assert bitable.create.await_count == 1
+    employee_service.sync_saved_employee.assert_awaited_once()
     _EmployeeRepo.existing = SimpleNamespace(id=uuid4())
     with pytest.raises(AppException, match="已存在员工档案"):
         await api.create_employee_public(

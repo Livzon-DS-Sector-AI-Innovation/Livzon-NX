@@ -11,9 +11,17 @@ const queryState = vi.hoisted(() => ({
   isFetching: false,
   refetch: () => {},
 }))
+const querySpies = vi.hoisted(() => ({
+  createClient: vi.fn(),
+  useQuery: vi.fn(() => queryState),
+}))
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: () => queryState,
-  QueryClient: class {},
+  useQuery: querySpies.useQuery,
+  QueryClient: class {
+    constructor(options: unknown) {
+      querySpies.createClient(options)
+    }
+  },
   QueryClientProvider: ({ children }: { children: React.ReactNode }) => children,
 }))
 vi.mock('@/lib/api/client/hr', () => ({ fetchEmployeeStats: vi.fn() }))
@@ -103,6 +111,21 @@ describe('employee dashboard client data flow', () => {
     queryState.isLoading = false
     queryState.isError = false
     queryState.data = undefined
+    querySpies.createClient.mockClear()
+    querySpies.useQuery.mockClear()
+  })
+
+  it('keeps a page-local client and the existing employee stats refresh policy', () => {
+    renderToStaticMarkup(<EmployeeDashboardClient />)
+    expect(querySpies.createClient).toHaveBeenCalledExactlyOnceWith({
+      defaultOptions: {
+        queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: false },
+      },
+    })
+    expect(querySpies.useQuery).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      queryKey: ['hr', 'employees', 'stats'],
+      refetchInterval: 60_000,
+    }))
   })
 
   it('renders view with stats payload from the query', () => {

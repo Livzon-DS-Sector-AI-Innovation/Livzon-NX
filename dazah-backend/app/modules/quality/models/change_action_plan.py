@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from typing import Any
 
-from sqlalchemy import Boolean, Date, DateTime, String, Text, Uuid, true
+from sqlalchemy import ARRAY, Boolean, Date, DateTime, String, Text, Uuid, true
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.shared.base_model import BaseModel
@@ -44,6 +46,17 @@ class ChangeActionPlan(BaseModel):
         server_default="pending",
     )
     sync_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pending_feishu_fields: Mapped[list[str] | None] = mapped_column(
+        ARRAY(String(64)), nullable=True
+    )
+    # Empty means no create was sent. Nonempty preserves the request for exact replay.
+    feishu_create_fields: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+    feishu_source_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    feishu_source_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     last_synced_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,

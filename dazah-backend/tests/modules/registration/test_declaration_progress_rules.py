@@ -1,17 +1,24 @@
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace as _SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
 import pytest
+from fastapi import UploadFile
+from httpx import AsyncClient
 from openpyxl import Workbook  # type: ignore[import-untyped]
 from openpyxl.styles import Font  # type: ignore[import-untyped]
+from sqlalchemy import func, select
 
 from app.core.exceptions import AppException, NotFoundException
 from app.modules.registration.models import (
     RegistrationDeclarationProgressWorkbookVersion,
+)
+from app.modules.registration.schemas.declaration_progress import (
+    DeclarationProgressEntryInput,
 )
 from app.modules.registration.service import declaration_progress as progress
 
@@ -96,17 +103,115 @@ def _save_full_workbook(path: Path) -> None:
     workbook.save(path)
 
 
+@pytest.mark.asyncio
+async def test_archived_declaration_progress_stays_empty(
+    client: AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "declaration.xlsx"
+    _save_full_workbook(path)
+    monkeypatch.setattr(progress, "_get_workbook_path", lambda: path)
+    base = "/api/v1/registration/declaration-progress"
+    imported = await client.post(
+        f"{base}/workbook/import", files={"file": (path.name, path.read_bytes())}
+    )
+    assert imported.status_code == 200, imported.text
+
+    record_ids = []
+    for template in progress.DECLARATION_PROGRESS_SHEET_TEMPLATES:
+        sheet = await client.get(f"{base}/sheets/{template.sheet_key}")
+        assert sheet.status_code == 200, sheet.text
+        record_ids.extend(row["record_id"] for row in sheet.json()["data"]["records"])
+    assert len(record_ids) == len(progress.DECLARATION_PROGRESS_SHEET_TEMPLATES)
+    for record_id in record_ids:
+        assert (await client.delete(f"{base}/entries/{record_id}")).status_code == 200
+
+    overview = await client.get(f"{base}/overview")
+    assert overview.status_code == 200
+    assert overview.json()["data"]["total_records"] == 0
+
+
+@pytest.mark.asyncio
+async def test_declaration_progress_serializes_concurrent_sub_records(
+    mirror_session_factory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "declaration.xlsx"
+    _save_full_workbook(path)
+    monkeypatch.setattr(progress, "_get_workbook_path", lambda: path)
+    sheet_key = progress.DECLARATION_PROGRESS_SHEET_TEMPLATES[0].sheet_key
+    async with mirror_session_factory() as session:
+        service = progress.DeclarationProgressWorkbookService(session)
+        with path.open("rb") as workbook:
+            await service.import_workbook(UploadFile(workbook, filename=path.name))
+        detail = await service.get_sheet_detail(sheet_key)
+    record = detail.records[0]
+    child_key = next(column.key for column in detail.columns if not column.is_main)
+
+    first_selected = asyncio.Event()
+    second_selected = asyncio.Event()
+    release_first = asyncio.Event()
+
+    async with (
+        mirror_session_factory() as first_session,
+        mirror_session_factory() as second_session,
+        mirror_session_factory() as observer,
+    ):
+        first_pid = await first_session.scalar(select(func.pg_backend_pid()))
+        second_pid = await second_session.scalar(select(func.pg_backend_pid()))
+        first = progress.DeclarationProgressWorkbookService(first_session)
+        second = progress.DeclarationProgressWorkbookService(second_session)
+        first_next = first.repository.get_next_version_number
+        second_next = second.repository.get_next_version_number
+
+        async def pause_first(record_id):
+            version = await first_next(record_id)
+            first_selected.set()
+            await release_first.wait()
+            return version
+
+        async def observe_second(record_id):
+            version = await second_next(record_id)
+            second_selected.set()
+            return version
+
+        monkeypatch.setattr(first.repository, "get_next_version_number", pause_first)
+        monkeypatch.setattr(
+            second.repository, "get_next_version_number", observe_second
+        )
+        first_input = DeclarationProgressEntryInput(
+            sheet_key=sheet_key, values={child_key: "第一次更新"}
+        )
+        second_input = DeclarationProgressEntryInput(
+            sheet_key=sheet_key, values={child_key: "第二次更新"}
+        )
+        async with asyncio.timeout(10), asyncio.TaskGroup() as requests:
+            first_request = requests.create_task(
+                first.create_sub_record(record.record_id, first_input)
+            )
+            try:
+                await first_selected.wait()
+                second_request = requests.create_task(
+                    second.create_sub_record(record.record_id, second_input)
+                )
+                while not second_selected.is_set() and not second_request.done():
+                    blockers = await observer.scalar(
+                        select(func.pg_blocking_pids(second_pid))
+                    )
+                    if first_pid in blockers:
+                        break
+                    await asyncio.sleep(0.01)
+            finally:
+                release_first.set()
+
+        assert first_request.result().version_number == record.history_count + 1
+        assert second_request.result().version_number == record.history_count + 2
+
+
 def test_progress_text_key_and_sequence_helpers() -> None:
     assert progress._normalize_text(None) == ""
     assert progress._normalize_text(" a\r\n b ") == "a\nb"
     assert progress._normalize_optional_text(None) is None
     assert progress._normalize_optional_text("  ") is None
     assert progress._normalize_optional_text(" x ") == "x"
-    assert progress._slugify("Hello World") == "hello_world"
-    assert len(progress._slugify("项目")) == 12
-    used: set[str] = set()
-    assert progress._build_column_key("Name", used) == "name"
-    assert progress._build_column_key("Name", used) == "name_2"
     assert progress._extract_sequence_number(None) is None
     assert progress._extract_sequence_number("编号 18") == 18
     assert progress._extract_sequence_number("none") is None

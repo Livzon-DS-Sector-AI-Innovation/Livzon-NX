@@ -67,6 +67,17 @@ async def lock_batch_mirror(db: AsyncSession, page_key: str) -> None:
     )
 
 
+async def lock_maintenance_generation(db: AsyncSession, source_key: str) -> None:
+    """Serialize maintenance writes to the same Feishu table across workers."""
+    await db.execute(
+        select(
+            func.pg_advisory_xact_lock(
+                func.hashtextextended(f"quality.maintenance:{source_key}", 0)
+            )
+        )
+    )
+
+
 async def get_cells_by_batches(
     db: AsyncSession,
     snapshot_id: UUID,

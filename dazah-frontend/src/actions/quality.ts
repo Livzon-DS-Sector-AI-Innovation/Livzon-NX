@@ -1,8 +1,9 @@
 'use server'
 
-import { getServerApiBaseUrl, getBackendFallbackUrls } from '@/lib/server-api'
+import { getServerApiBaseUrl } from '@/lib/server-api'
 import { getAuthHeaders } from '@/lib/auth'
-import { ActionRequestError, requireActionResponse, type BusinessErrorMessages } from '@/lib/server-action-result'
+import { ActionRequestError, requireActionResponse, serverActionResult, type BusinessErrorMessages } from '@/lib/server-action-result'
+import { getUserErrorMessage, uncertainWriteMessage, UserFacingError } from '@/lib/user-error'
 import { qualityImportErrorMessages } from './quality-shared'
 import { revalidatePath } from 'next/cache'
 import {
@@ -18,7 +19,6 @@ import {
   QualityPullSyncResult,
   AttachmentReview,
   ChangeDetail,
-  ChangeActionPlanDetail,
   CreateChangeRequest,
   UpdateChangeRequest,
   CreateDeviationInvestigationPushRecordRequest,
@@ -35,7 +35,6 @@ import {
   BatchImportDocumentAttachmentsResult,
   DocumentEntryResolveItem,
   DocumentEntryResolveRequest,
-  FeishuValidationPullResult,
   InspectionFeishuSyncResponse,
   CreateOosOotRecordRequest,
   CloseOosOotRecordRequest,
@@ -52,9 +51,6 @@ type CapaApprovalPayload = components['schemas']['CapaApprovalRequest']
 type CapaExecutionTrackPayload = components['schemas']['ExecutionTrack']
 type CapaEvaluationPayload = components['schemas']['CapaEvaluationRequest']
 type CapaDeptHeadConfirmPayload = components['schemas']['CapaDeptHeadConfirmRequest']
-type ChangeActionPlanCreatePayload = components['schemas']['CreateChangeActionPlanRequest']
-type ChangeActionPlanUpdatePayload = components['schemas']['UpdateChangeActionPlanRequest']
-type ChangeActionPlanFormPayload = Partial<ChangeActionPlanCreatePayload> & Record<string, unknown>
 type QualityFeishuAppSettingsUpdatePayload = components['schemas']['UpdateQualityFeishuAppSettingsRequest']
 type QualityFeishuEntitySettingUpdatePayload = components['schemas']['UpdateQualityFeishuEntitySettingRequest']
 type ApplyDeviationAiSessionPayload = components['schemas']['ApplyDeviationAiSessionRequest']
@@ -64,7 +60,6 @@ type ExternalSupplierQualificationCreate =
   components['schemas']['app__modules__quality__schemas__external_quality__CreateSupplierQualificationRequest']
 
 type QueryValue = string | number | boolean | null | undefined
-type UntypedFeishuPayload = Record<string, unknown>
 
 interface QualityImportPreviewResult {
   total: number
@@ -82,11 +77,6 @@ interface QualityImportConfirmResult {
   errors?: string[]
 }
 
-interface ChangeActionPlanSyncResult {
-  synced: number
-  failed: number
-}
-
 interface LabelVerificationListEnvelope {
   data?: LabelVerification[]
   meta?: { total?: number }
@@ -96,46 +86,16 @@ interface BatchDeleteResult {
   deleted: number
 }
 
-function getBackendPath(url: string): string {
-  try {
-    const parsed = new URL(url)
-    return `${parsed.pathname}${parsed.search}`
-  } catch {
-    return url.startsWith('/') ? url : `/${url}`
-  }
-}
-
-async function fetchQualityBackend(url: string, options?: RequestInit, retryBackend = true): Promise<Response> {
+async function fetchQualityBackend(url: string, options?: RequestInit): Promise<Response> {
   const authHeaders = await getAuthHeaders()
   if (options?.body instanceof FormData) {
     delete authHeaders['Content-Type']
   }
-  const path = getBackendPath(url)
-  const candidates = Array.from(
-    new Set([
-      url.startsWith('http') ? url : `${API_BASE_URL}${path}`,
-      ...(retryBackend ? getBackendFallbackUrls().map((baseUrl) => `${baseUrl}${path}`) : []),
-    ])
-  )
-
-  let lastError: unknown
-  for (const candidate of candidates) {
-    try {
-      return await fetch(candidate, {
-        ...options,
-        headers: {
-          ...authHeaders,
-          ...options?.headers,
-        },
-        cache: 'no-store',
-      })
-    } catch (error) {
-      lastError = error
-    }
-  }
-
-  const cause = lastError instanceof Error ? lastError.message : 'unknown network error'
-  throw new Error(`无法连接后端服务，请检查 API_BASE_URL。最后错误：${cause}`)
+  return fetch(url, {
+    ...options,
+    headers: { ...authHeaders, ...options?.headers },
+    cache: 'no-store',
+  })
 }
 
 function unwrapActionResponse<T>(result: unknown): T | null {
@@ -350,44 +310,19 @@ function buildQuery(params?: Record<string, QueryValue>) {
 async function actionFetchForm<T>(
   url: string,
   formData: FormData,
-  errorHandling?: { businessMessages: BusinessErrorMessages; retryBackend?: boolean },
+  businessMessages?: BusinessErrorMessages,
 ): Promise<T | null> {
   const response = await fetchQualityBackend(url, {
     method: 'POST',
     body: formData,
-  }, errorHandling?.retryBackend)
+  })
   if (!response.ok) {
-    if (errorHandling) await requireActionResponse(response, errorHandling.businessMessages)
+    if (businessMessages) await requireActionResponse(response, businessMessages)
     const errorBody = await response.text().catch(() => '')
     throw new ActionRequestError(response.status, response.status >= 500 ? '服务暂时不可用，请稍后重试' : getActionErrorMessage(errorBody, response))
   }
   const result = await response.json()
   return unwrapActionResponse<T>(result)
-}
-
-export async function createFeishuCapaPlanTrack(data: UntypedFeishuPayload) {
-  const result = await actionFetch(`${API_BASE_URL}/api/v1/quality/feishu/capa-plan-tracks`, {
-    method: 'POST',
-    body: JSON.stringify(data),
-  })
-  revalidatePath('/quality/capas/plans')
-  return result
-}
-
-export async function updateFeishuCapaPlanTrack(recordId: string, data: UntypedFeishuPayload) {
-  const result = await actionFetch(
-    `${API_BASE_URL}/api/v1/quality/feishu/capa-plan-tracks/${recordId}`,
-    { method: 'PUT', body: JSON.stringify(data) }
-  )
-  revalidatePath('/quality/capas/plans')
-  return result
-}
-
-export async function deleteFeishuCapaPlanTrack(recordId: string) {
-  await actionFetch(`${API_BASE_URL}/api/v1/quality/feishu/capa-plan-tracks/${recordId}`, {
-    method: 'DELETE',
-  })
-  revalidatePath('/quality/capas/plans')
 }
 
 export async function createDeviationInvestigationPushRecord(data: CreateDeviationInvestigationPushRecordRequest) {
@@ -895,15 +830,6 @@ export async function syncExternalQualityRecordToFeishu(
   return result
 }
 
-export async function createFeishuValidationAction(data: Partial<FeishuValidationItem>, year?: number): Promise<FeishuValidationItem | null> {
-  const result = await actionFetch<FeishuValidationItem>(`${API_BASE_URL}/api/v1/quality/feishu/validations${buildQuery({ year })}`, {
-    method: 'POST',
-    body: JSON.stringify(data),
-  })
-  revalidatePath('/quality/validation')
-  return result
-}
-
 export async function updateFeishuValidationAction(recordId: string, data: Partial<FeishuValidationItem>, validationType?: string, year?: number): Promise<FeishuValidationItem | null> {
   const result = await actionFetch<FeishuValidationItem>(
     `${API_BASE_URL}/api/v1/quality/feishu/validations/${recordId}${buildQuery({ validation_type: validationType, year })}`,
@@ -916,11 +842,56 @@ export async function updateFeishuValidationAction(recordId: string, data: Parti
   return result
 }
 
-export async function deleteFeishuValidationAction(recordId: string, validationType?: string, year?: number) {
-  await actionFetch(`${API_BASE_URL}/api/v1/quality/feishu/validations/${recordId}${buildQuery({ validation_type: validationType, year })}`, {
-    method: 'DELETE',
-  })
-  revalidatePath('/quality/validation')
+export async function deleteFeishuValidationRecordsAction(
+  recordIds: string[],
+  validationType?: string,
+  year?: number,
+) {
+  return serverActionResult('deleteFeishuValidationRecordsAction', async () => {
+    const uniqueRecordIds = Array.isArray(recordIds) ? [...new Set(recordIds)] : []
+    if (!uniqueRecordIds.length || uniqueRecordIds.some(
+      (id) => typeof id !== 'string' || !/^[\w-]+$/.test(id),
+    )) {
+      throw new UserFacingError('请选择有效的验证记录')
+    }
+    if (year !== undefined && (!Number.isInteger(year) || year < 2000 || year > 2100)) {
+      throw new UserFacingError('验证台账年度无效')
+    }
+    if (validationType !== undefined && (
+      typeof validationType !== 'string' ||
+      !/^(equipment_qualification|process_validation|cleaning_validation|other_validation)$/.test(validationType)
+    )) {
+      throw new UserFacingError('验证类别无效')
+    }
+    const headers = await getAuthHeaders()
+    if (!headers.Authorization) throw new ActionRequestError(401, getUserErrorMessage(undefined, undefined, 401))
+
+    const deletedIds: string[] = []
+    const issues: Array<{ recordId: string; outcome: 'failed' | 'unknown'; message: string }> = []
+    const query = buildQuery({ validation_type: validationType, year })
+    for (const recordId of uniqueRecordIds) {
+      try {
+        const response = await fetch(
+          `${API_BASE_URL}/api/v1/quality/feishu/validations/${encodeURIComponent(recordId)}${query}`,
+          { method: 'DELETE', headers, cache: 'no-store', redirect: 'error' },
+        )
+        await requireActionResponse(response)
+        deletedIds.push(recordId)
+      } catch (error) {
+        const rejected = error instanceof ActionRequestError && error.status >= 400 &&
+          error.status < 500 && error.status !== 408
+        issues.push({
+          recordId,
+          outcome: rejected ? 'failed' : 'unknown',
+          message: rejected ? error.message : uncertainWriteMessage('删除'),
+        })
+      }
+    }
+    if (deletedIds.length || issues.some((issue) => issue.outcome === 'unknown')) {
+      revalidatePath('/quality/validation')
+    }
+    return { deletedIds, issues }
+  }, uncertainWriteMessage('删除'))
 }
 
 export async function deleteValidation(validationId: string) {
@@ -935,7 +906,7 @@ export async function previewChangeImport(formData: FormData) {
     await actionFetchForm<QualityImportPreviewResult>(
       `${API_BASE_URL}/api/v1/quality/changes/import/preview`,
       formData,
-      { businessMessages: qualityImportErrorMessages },
+      qualityImportErrorMessages,
     ),
     '未收到变更导入预览结果',
   )
@@ -951,7 +922,7 @@ export async function confirmChangeImport(
       update_existing: options.updateExisting,
     })}`,
     formData,
-    { businessMessages: qualityImportErrorMessages, retryBackend: false },
+    qualityImportErrorMessages,
   )
   revalidatePath('/quality/change')
   return requireActionResult(result, '未收到变更导入结果')
@@ -962,7 +933,7 @@ export async function previewCapaImport(formData: FormData) {
     await actionFetchForm<QualityImportPreviewResult>(
       `${API_BASE_URL}/api/v1/quality/capas/import/preview`,
       formData,
-      { businessMessages: qualityImportErrorMessages },
+      qualityImportErrorMessages,
     ),
     '未收到CAPA导入预览结果',
   )
@@ -978,7 +949,7 @@ export async function confirmCapaImport(
       update_existing: options.updateExisting,
     })}`,
     formData,
-    { businessMessages: qualityImportErrorMessages, retryBackend: false },
+    qualityImportErrorMessages,
   )
   revalidatePath('/quality/capas')
   return requireActionResult(result, '未收到CAPA导入结果')
@@ -989,7 +960,7 @@ export async function previewDeviationImport(formData: FormData) {
     await actionFetchForm<QualityImportPreviewResult>(
       `${API_BASE_URL}/api/v1/quality/deviations/import/preview`,
       formData,
-      { businessMessages: qualityImportErrorMessages },
+      qualityImportErrorMessages,
     ),
     '未收到偏差导入预览结果',
   )
@@ -1005,7 +976,7 @@ export async function confirmDeviationImport(
       update_existing: options.updateExisting,
     })}`,
     formData,
-    { businessMessages: qualityImportErrorMessages, retryBackend: false },
+    qualityImportErrorMessages,
   )
   revalidatePath('/quality/deviations')
   return requireActionResult(result, '未收到偏差导入结果')
@@ -1034,16 +1005,6 @@ export async function deleteAttachmentReview(reviewId: string) {
   })
 }
 
-export async function pullFeishuValidations(validationType?: string): Promise<QualityPullSyncResult> {
-  const result = await actionFetch<QualityPullSyncResult>(
-    `${API_BASE_URL}/api/v1/quality/feishu-sync/validations/pull${buildQuery({ validation_type: validationType })}`,
-    { method: 'POST' },
-  )
-  revalidatePath('/quality/validation')
-  if (!result) throw new Error('未收到验证回拉结果')
-  return result
-}
-
 export async function syncChangesFromFeishu(): Promise<QualityPullSyncResult> {
   const result = await actionFetch<QualityPullSyncResult>(
     `${API_BASE_URL}/api/v1/quality/changes/sync-from-feishu`,
@@ -1051,24 +1012,6 @@ export async function syncChangesFromFeishu(): Promise<QualityPullSyncResult> {
   )
   revalidatePath('/quality/change')
   if (!result) throw new Error('未收到变更同步结果')
-  return result
-}
-
-export async function syncChangeActionPlansFromFeishu() {
-  const result = await actionFetch<ChangeActionPlanSyncResult>(
-    `${API_BASE_URL}/api/v1/quality/change-action-plans/sync-from-feishu`,
-    { method: 'POST' },
-  )
-  revalidatePath('/quality/change-action-plans')
-  return requireActionResult(result, '未收到变更行动计划同步结果')
-}
-
-export async function syncChangeActionPlanToFeishu(planId: string) {
-  const result = await actionFetch<ChangeActionPlanDetail>(
-    `${API_BASE_URL}/api/v1/quality/change-action-plans/${planId}/sync-to-feishu`,
-    { method: 'POST' },
-  )
-  revalidatePath('/quality/change-action-plans')
   return result
 }
 
@@ -1106,32 +1049,6 @@ export async function batchDeleteChanges(ids: string[]) {
   })
   revalidatePath('/quality/change')
   return requireActionResult(result, '未收到批量删除结果')
-}
-
-export async function createChangeActionPlan(data: ChangeActionPlanFormPayload) {
-  const result = await actionFetch<ChangeActionPlanDetail>(`${API_BASE_URL}/api/v1/quality/change-action-plans`, {
-    method: 'POST',
-    body: JSON.stringify(data),
-  })
-  revalidatePath('/quality/change-action-plans')
-  return result
-}
-
-export async function updateChangeActionPlan(id: string, data: ChangeActionPlanFormPayload | ChangeActionPlanUpdatePayload) {
-  const result = await actionFetch<ChangeActionPlanDetail>(`${API_BASE_URL}/api/v1/quality/change-action-plans/${id}`, {
-    method: 'PUT',
-    body: JSON.stringify(data),
-  })
-  revalidatePath('/quality/change-action-plans')
-  return result
-}
-
-export async function deleteChangeActionPlan(id: string) {
-  const result = await actionFetch<unknown>(`${API_BASE_URL}/api/v1/quality/change-action-plans/${id}`, {
-    method: 'DELETE',
-  })
-  revalidatePath('/quality/change-action-plans')
-  return result
 }
 
 export async function analyzeDeviationAi(id: string) {
@@ -1298,23 +1215,6 @@ export async function updateProductDepartmentRecord(recordId: string, data: Reco
 }
 export async function deleteProductDepartmentRecord(recordId: string) {
   return mutateMigratedQuality(`/api/v1/quality/oos-oot/product-departments/${recordId}`, 'DELETE', undefined, OOS_OOT_PATHS)
-}
-
-export async function batchDeleteFeishuValidationsAction(recordIds: string[], validationType?: string, year?: number) {
-  let deleted = 0
-  for (const recordId of recordIds) {
-    try {
-      await deleteFeishuValidationAction(recordId, validationType, year)
-      deleted += 1
-    } catch {
-      // Continue so a single stale Feishu record does not block the batch.
-    }
-  }
-  return { success: true, message: `已删除 ${deleted} 条记录` }
-}
-export async function pullFeishuValidationsAction(validationType?: string): Promise<FeishuValidationPullResult | null> {
-  const result = await pullFeishuValidations(validationType)
-  return result as FeishuValidationPullResult | null
 }
 
 export async function createComplaintLedgerRecord(data: Record<string, unknown>) {

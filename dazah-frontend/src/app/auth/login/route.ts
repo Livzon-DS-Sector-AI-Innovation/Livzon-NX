@@ -1,31 +1,16 @@
 import { NextRequest, NextResponse } from "next/server"
 
+import { getFeishuLoginTarget } from "@/lib/login-target"
 import { getPublicOrigin } from "@/lib/public-origin"
 import { serverApiUrl } from "@/lib/server-api"
 
-const DEFAULT_DESTINATION = "/production"
-const LOGIN_COMPLETION = "/login/complete"
-
-function parseNextPath(value: string | null, origin: string): URL {
-  const fallback = new URL(DEFAULT_DESTINATION, origin)
-  if (!value?.startsWith("/") || value.startsWith("//") || /[\\\p{Cc}]/u.test(value)) return fallback
-
-  const target = new URL(value, origin)
-  if (target.origin !== fallback.origin || target.pathname.startsWith("//") || /^\/(?:api|auth)(?:\/|$)/.test(target.pathname)) return fallback
-  return target
-}
-
-function relativePath(target: URL): string {
-  return target.pathname + target.search + target.hash
-}
-
 export async function GET(request: NextRequest) {
   const origin = getPublicOrigin(request)
-  const next = parseNextPath(request.nextUrl.searchParams.get("next"), origin)
+  const { oauthNext, retryNext } = getFeishuLoginTarget(request.nextUrl.searchParams.get("next"))
 
   try {
     const url = new URL(serverApiUrl("/identity/auth/login"))
-    url.searchParams.set("next", relativePath(next))
+    url.searchParams.set("next", oauthNext)
     const upstream = await fetch(url, {
       cache: "no-store",
       redirect: "manual",
@@ -45,8 +30,7 @@ export async function GET(request: NextRequest) {
   }
 
   const retry = new URL("/login", origin)
-  const destination = next.pathname === LOGIN_COMPLETION ? parseNextPath(next.searchParams.get("next"), origin) : next
-  retry.searchParams.set("next", /^\/login(?:\/|$)/.test(destination.pathname) ? DEFAULT_DESTINATION : relativePath(destination))
+  retry.searchParams.set("next", retryNext)
   retry.searchParams.set("error", "feishu_service_unavailable")
   return NextResponse.redirect(retry, { status: 303, headers: { "Cache-Control": "no-store" } })
 }

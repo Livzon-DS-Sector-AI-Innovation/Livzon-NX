@@ -107,6 +107,17 @@ def _build_base_url(url: str) -> str:
     return urlunsplit((parts.scheme, parts.netloc, "", "", ""))
 
 
+async def find_existing_site_target(
+    db: AsyncSession, site_code: str,
+) -> tuple[DataSource | None, DataChannel | None]:
+    """Read the registered source and channel without bootstrapping either."""
+    spec = DEFAULT_SITE_TARGET_SPECS[site_code]
+    source = await repo.get_data_source_by_code(db, spec.source_code)
+    if source is None:
+        return None, None
+    return source, await repo.get_channel_by_code(db, source.id, spec.channel_code)
+
+
 async def ensure_default_site_targets(
     db: AsyncSession,
 ) -> EnsureDefaultSiteTargetsResult:
@@ -119,7 +130,7 @@ async def ensure_default_site_targets(
         spec = DEFAULT_SITE_TARGET_SPECS[site_code]
         entry = get_site_registry_entry(site_code)
 
-        source = await repo.get_data_source_by_code(db, spec.source_code)
+        source, channel = await find_existing_site_target(db, site_code)
         if source is None:
             source = await repo.create_data_source(
                 db,
@@ -132,7 +143,6 @@ async def ensure_default_site_targets(
             )
             created_sources += 1
 
-        channel = await repo.get_channel_by_code(db, source.id, spec.channel_code)
         if channel is None:
             channel = await repo.create_data_channel(
                 db,

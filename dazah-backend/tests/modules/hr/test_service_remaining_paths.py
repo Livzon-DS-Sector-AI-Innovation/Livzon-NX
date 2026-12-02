@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 
 from app.modules.hr import service
-from app.modules.hr.schemas import EmployeeCreate, OffboardingRecordCreate
+from app.modules.hr.schemas import EmployeeCreate
 
 
 @pytest.mark.asyncio
@@ -36,80 +36,12 @@ async def test_employee_create_without_session_and_feishu_failure() -> None:
 
 
 @pytest.mark.asyncio
-async def test_offboarding_create_updates_employee_and_sends_materials(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    employee = SimpleNamespace(
-        id=uuid4(), status="在职", name="张三", feishu_open_id="ou-1"
-    )
-    repo = SimpleNamespace(
-        create=AsyncMock(side_effect=lambda value: value), update=AsyncMock()
-    )
-    employee_repo = SimpleNamespace(
-        get_by_id=AsyncMock(return_value=employee), update=AsyncMock()
-    )
-    instance = service.OffboardingRecordService.__new__(
-        service.OffboardingRecordService
-    )
-    instance.repo = repo
-    instance.employee_repo = employee_repo
-    instance.session = SimpleNamespace()
-    instance._sync_to_feishu = AsyncMock()
-    notification = AsyncMock()
-    monkeypatch.setattr(
-        "app.modules.hr.feishu.notification.send_user_card", notification
-    )
-    # 离职材料卡片改由人事专属应用发送：隔离 DB 凭证解析
-    monkeypatch.setattr(
-        "app.modules.hr.service.get_hr_feishu_app_credentials",
-        AsyncMock(return_value=("cli_hr_test", "hr_secret_plain")),
-    )
-
-    result = await instance.create_record(
-        OffboardingRecordCreate(
-            employee_id=employee.id,
-            name="张三",
-            employee_number="E001",
-            offboarding_date=date(2026, 8, 26),
-            offboarding_type="辞职",
-        )
-    )
-    assert result.employee_id == employee.id
-    # 离职语义重构：创建「在职」状态的离职台账不联动改员工状态；
-    # 仅当 status=离职 时才转抄员工档案并软删员工
-    assert employee.status == "在职"
-    assert notification.await_count == 1
-    assert result.materials_sent is True
-
-    # 离职联动分支：status=离职 → 员工同步离职 + 软删
-    employee_repo.soft_delete = AsyncMock()
-    employee2 = SimpleNamespace(
-        id=uuid4(), status="在职", name="李四", feishu_open_id="ou-2"
-    )
-    employee_repo.get_by_id.return_value = employee2
-    instance._snapshot_employee = AsyncMock()
-    departed = await instance.create_record(
-        OffboardingRecordCreate(
-            employee_id=employee2.id,
-            name="李四",
-            employee_number="E002",
-            offboarding_date=date(2026, 8, 26),
-            offboarding_type="辞职",
-            status="离职",
-        )
-    )
-    assert departed.status == "离职"
-    assert employee2.status == "离职"
-    employee_repo.soft_delete.assert_awaited_once()
-
-
-@pytest.mark.asyncio
 async def test_termination_certificate_upload_and_missing_employee(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     record = SimpleNamespace(
         employee_id=uuid4(), completed_date=None, status=None, hire_date=None,
-        name="张三", employee_number="E001",
+        name="张三", employee_number="E001", offboarding_date=date(2021, 3, 5),
     )
     employee = SimpleNamespace(
         name="张三",
@@ -125,7 +57,7 @@ async def test_termination_certificate_upload_and_missing_employee(
     instance.repo = repo
     instance.employee_repo = SimpleNamespace(
         get_by_id_include_deleted=AsyncMock(return_value=employee),
-        get_by_employee_number_include_deleted=AsyncMock(return_value=None),
+        get_employee_for_departure=AsyncMock(return_value=None),
     )
     instance.get_record = AsyncMock(return_value=record)
     monkeypatch.setattr(
@@ -144,12 +76,15 @@ async def test_termination_certificate_upload_and_missing_employee(
     upload.assert_called_once()
 
     # 离职语义重构：员工已软删/未关联时回退离职台账快照字段，仍可生成通知单
-    instance.employee_repo.get_by_id_include_deleted.return_value = None
+    record.employee_id = None
     output2, filename2, updated2 = await instance.generate_termination_certificate(
         uuid4()
     )
     assert output2.getvalue() == b"docx"
     assert filename2.startswith("张三_")
+    instance.employee_repo.get_employee_for_departure.assert_awaited_once_with(
+        "E001", "张三", date(2021, 3, 5), None
+    )
 
 
 @pytest.mark.asyncio

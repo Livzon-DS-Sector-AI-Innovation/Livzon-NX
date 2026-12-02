@@ -22,13 +22,13 @@ import { deleteDeviationReportRecord, updateDeviationReportRecord } from '@/acti
 import { fetchQualityPersonDirectory, fetchFeishuDeviationReportRecords, fetchQualityFeishuAppSettings, formatQualitySyncSummary } from '@/lib/api/client/quality'
 
 import type { FeishuDeviationReportRecordItem } from '@/types/quality'
-import { FeishuAttachmentPreviewModal } from './FeishuAttachmentPreviewModal'
+import { FeishuAttachmentPreviewModal } from '@/components/shared/FeishuAttachmentPreviewModal'
 import {
-  renderFeishuValue,
+  renderQualityFeishuValue,
   type FeishuAttachmentPreviewContext,
   type FeishuAttachmentUrlBuilder,
-} from './inspection/renderFeishuValue'
-import { buildResizableColumns, ResizableHeaderCell } from './ResizableTableHeader'
+} from './renderQualityFeishuValue'
+import { buildResizableColumns, ResizableHeaderCell } from '@/components/shared/ResizableTableHeader'
 
 const COLUMN_WIDTH_STORAGE_KEY = 'quality-deviation-report-record-table-column-widths-v2'
 
@@ -423,7 +423,7 @@ export function DeviationReportRecordPage({
 
   const renderRecordAttachments = useCallback(
     (record: FeishuDeviationReportRecordItem) =>
-      renderFeishuValue(
+      renderQualityFeishuValue(
         record.attachments,
         record as unknown as Record<string, unknown>,
         'deviation_report_record',

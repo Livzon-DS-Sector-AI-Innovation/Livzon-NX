@@ -10,8 +10,8 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
-    UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -135,12 +135,17 @@ class RegistrationCertificateReminderNotification(BaseModel):
 
     __tablename__ = "certificate_reminder_notifications"
     __table_args__ = (
-        UniqueConstraint(
+        Index(
+            "uq_registration_certificate_reminder_notification",
             "entry_id",
             "recipient_open_id",
             "reminder_days",
-            name="uq_registration_certificate_reminder_notification",
+            "expiry_date",
+            unique=True,
+            postgresql_nulls_not_distinct=True,
+            postgresql_where=text("cancelled_at IS NULL"),
         ),
+        Index("ix_registration_certificate_reminder_dispatch_id", "dispatch_id"),
         Index(
             "ix_registration_certificate_reminder_notifications_entry_id",
             "entry_id",
@@ -172,9 +177,12 @@ class RegistrationCertificateReminderNotification(BaseModel):
         nullable=True,
         comment="证书到期日期快照",
     )
-    notified_at: Mapped[datetime] = mapped_column(
+    dispatch_id: Mapped[uuid.UUID | None] = mapped_column()
+    message_id: Mapped[str | None] = mapped_column(String(128))
+    review_note: Mapped[str | None] = mapped_column(String(500))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    notified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
-        nullable=False,
         server_default=func.now(),
         comment="发送时间",
     )

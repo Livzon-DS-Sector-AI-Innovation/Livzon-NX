@@ -1,26 +1,19 @@
 'use server'
 
 import { getAuthHeaders } from '@/lib/auth'
+import { filenameFromDisposition } from '@/lib/download'
 import { getServerApiBaseUrl } from '@/lib/server-api'
 import { revalidatePath } from 'next/cache'
+import { z } from 'zod'
 import { requireActionResponse, serverActionResult, type BusinessErrorMessages } from '@/lib/server-action-result'
-import { uncertainWriteMessage } from '@/lib/user-error'
+import { uncertainWriteMessage, UserFacingError } from '@/lib/user-error'
 import type { components } from '@/types/generated/schema'
 import type {
-  ValidationAuditFileListItem,
-  ValidationAuditIssue,
-  ValidationAuditReport,
+  ValidationAuditDetailResult,
   ValidationAuditTask,
   ValidationAuditTaskCreate,
   ValidationAuditTaskListResponse,
-  ValidationAuditTaskResponse,
 } from '@/types/validation-audit'
-
-interface ValidationAuditDataResponse<T> {
-  code: number
-  message: string
-  data: T
-}
 
 const API_BASE_URL = getServerApiBaseUrl()
 const BASE = `${API_BASE_URL}/api/v1/registration/validation-audit`
@@ -52,22 +45,8 @@ export async function fetchTasksServer(params?: {
   return auditRead<ValidationAuditTaskListResponse>('list', `/tasks?${searchParams}`)
 }
 
-export async function fetchTaskByIdServer(id: string) {
-  return auditRead<ValidationAuditTaskResponse>('get', `/tasks/${encodeURIComponent(id)}`, true)
-}
-
-export async function fetchFilesServer(taskId: string) {
-  return auditRead<ValidationAuditDataResponse<ValidationAuditFileListItem[]>>('files', `/tasks/${encodeURIComponent(taskId)}/files`)
-}
-
-export async function fetchIssuesServer(taskId: string, issueType?: string) {
-  const params = new URLSearchParams()
-  if (issueType) params.set('issue_type', issueType)
-  return auditRead<ValidationAuditDataResponse<ValidationAuditIssue[]>>('issues', `/tasks/${encodeURIComponent(taskId)}/issues?${params}`)
-}
-
-export async function fetchReportServer(taskId: string) {
-  return auditRead<ValidationAuditDataResponse<ValidationAuditReport>>('report', `/tasks/${encodeURIComponent(taskId)}/report`, true)
+export async function fetchValidationAuditDetailServer(taskId: string) {
+  return auditRead<ValidationAuditDetailResult>('detail', `/tasks/${encodeURIComponent(taskId)}/detail`, true)
 }
 
 // ── Write operations ──────────────────────────────────────
@@ -87,7 +66,8 @@ const parseErrors = {
 const auditErrors = {
   409: {
     VALIDATION_AUDIT_NO_FILES: '请上传并解析审核文件，再执行审核',
-    VALIDATION_AUDIT_NO_PARSED_FILES: '请先解析审核文件，再执行审核',
+    VALIDATION_AUDIT_NO_PARSED_FILES: '请先解析本次审核所需的文件，再执行审核',
+    VALIDATION_AUDIT_REQUIRED_FILES: '请上传与审核模式匹配的文件，再执行审核',
     VALIDATION_AUDIT_CROSS_FILES_REQUIRED: '联合审核需要方案和报告，请补齐并解析两类文件',
   },
 } satisfies Partial<Record<number, Partial<Record<AuditErrorCode, string>>>>
@@ -144,4 +124,26 @@ export async function runValidationAudit(taskId: string) {
   return auditMutation('run', '验证审核执行', `/tasks/${id}/audit`, {
     method: 'POST',
   }, [`${listPath}/${id}`, listPath], auditErrors)
+}
+
+export async function exportValidationAuditReport(taskId: string, reportId: string) {
+  return serverActionResult('registration.validationAudit.export', async () => {
+    const id = z.uuid().safeParse(taskId)
+    if (!id.success) throw new UserFacingError('审核任务编号无效')
+    const revision = z.uuid().safeParse(reportId)
+    if (!revision.success) throw new UserFacingError('审核报告编号无效')
+    const params = new URLSearchParams({ report_id: revision.data })
+    const response = await fetch(`${BASE}/tasks/${id.data}/export?${params}`, {
+      method: 'POST',
+      headers: { ...await getAuthHeaders(), Accept: 'text/markdown' },
+      cache: 'no-store',
+    })
+    await requireActionResponse(response)
+    const mediaType = response.headers.get('content-type')?.split(';', 1)[0].trim().toLowerCase()
+    if (mediaType !== 'text/markdown') throw new UserFacingError('未收到有效的审核报告，请稍后重试')
+    return {
+      bytes: await response.arrayBuffer(),
+      filename: filenameFromDisposition(response.headers.get('content-disposition'), '审核报告.md'),
+    }
+  }, '报告导出未完成，请稍后重试')
 }

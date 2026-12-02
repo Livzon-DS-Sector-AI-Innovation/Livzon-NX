@@ -70,7 +70,6 @@ def _parse_qwen_tool_calls(content: str) -> list[dict[str, Any]] | None:
 WRITE_TOOLS = frozenset(
     {
         "hr_create_training_record",
-        "hr_create_offboarding_record",
         "hr_update_employee_basic",
     }
 )
@@ -325,7 +324,6 @@ def _tool_label(name: str) -> str:
         "hr_query_departments": "部门信息",
         "hr_query_contract_expiring": "合同到期信息",
         "hr_query_training_records": "培训记录",
-        "hr_query_offboarding": "离职记录",
         "hr_query_onboarding": "入职记录",
         "hr_query_position_transfers": "调动记录",
         "hr_list_teams": "班组信息",
@@ -335,7 +333,6 @@ def _tool_label(name: str) -> str:
         "hr_list_plan_tracking": "计划跟踪",
         "hr_list_contracts": "合同管理",
         "hr_create_training_record": "创建培训记录",
-        "hr_create_offboarding_record": "创建离职记录",
         "hr_update_employee_basic": "更新员工信息",
     }
     return labels.get(name, name)

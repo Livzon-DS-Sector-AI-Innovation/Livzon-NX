@@ -8,7 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.secrets import decrypt_secret
 from app.modules.production.fermentation_models import FermentationRecord
-from app.modules.production.production_feishu_client import ProductionFeishuClient
+from app.modules.production.production_feishu_client import (
+    ProductionFeishuClient,
+    iter_record_pages,
+)
 from app.modules.production.production_feishu_models import ProductionFeishuConfig
 
 logger = logging.getLogger(__name__)
@@ -84,11 +87,8 @@ async def sync_config(
 
     created = 0
     updated = 0
-    page_token: str | None = None
 
-    while True:
-        result = await client.list_records(config.table_id, page_token=page_token)
-        items = result["items"]
+    async for items in iter_record_pages(client, config.table_id):
         for item in items:
             fields = item.get("fields") or {}
             item.get("record_id", "")
@@ -152,9 +152,6 @@ async def sync_config(
 
         await session.flush()
 
-        if not result["has_more"]:
-            break
-        page_token = result.get("page_token")
 
     return {"created": created, "updated": updated, "product": config.product_name}
 
@@ -169,11 +166,13 @@ async def sync_all_active(session: AsyncSession) -> list[dict[str, Any]]:
     configs = list(result.scalars().all())
     summaries = []
     for config in configs:
+        product_name = config.product_name
         try:
-            summary = await sync_config(config, session)
+            async with session.begin_nested():
+                summary = await sync_config(config, session)
             summaries.append(summary)
         except Exception as e:
-            logger.error("同步失败 [%s]: %s", config.product_name, e)
-            summaries.append({"product": config.product_name, "error": str(e)})
+            logger.error("同步失败 [%s]: %s", product_name, e)
+            summaries.append({"product": product_name, "error": str(e)})
     await session.commit()
     return summaries

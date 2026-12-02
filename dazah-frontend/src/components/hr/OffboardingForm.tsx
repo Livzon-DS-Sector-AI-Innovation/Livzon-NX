@@ -29,9 +29,12 @@ export default function OffboardingForm({ open, record, onClose, onSuccess }: Of
   const [employees, setEmployees] = useState<Employee[]>([])
   const [searching, setSearching] = useState(false)
   const searchTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const editedFields = useRef(new Set<string>())
 
   useEffect(() => {
     if (open) {
+      editedFields.current.clear()
+      form.resetFields()
       fetchEmployees({ status: '在职', page_size: 100 })
         .then((res) => setEmployees(res.data))
         .catch(() => setEmployees([]))
@@ -46,7 +49,6 @@ export default function OffboardingForm({ open, record, onClose, onSuccess }: Of
         })
         form.setFieldsValue(values)
       } else {
-        form.resetFields()
         form.setFieldsValue({ offboarding_type: '辞职', status: '在职' })
       }
     }
@@ -84,7 +86,13 @@ export default function OffboardingForm({ open, record, onClose, onSuccess }: Of
       })
 
       if (isEdit && record) {
-        await updateOffboardingRecord(record.id, payload as OffboardingRecordUpdateInput)
+        const original: Record<string, unknown> = { ...record }
+        const changes: OffboardingRecordUpdateInput = Object.fromEntries(
+          Object.entries(payload).filter(([field, value]) => (
+            editedFields.current.has(field) && (value ?? null) !== (original[field] ?? null)
+          )),
+        )
+        await updateOffboardingRecord(record.id, changes)
         message.success('离职记录更新成功')
       } else {
         await createOffboardingRecord(payload as OffboardingRecordCreateInput)
@@ -203,7 +211,14 @@ export default function OffboardingForm({ open, record, onClose, onSuccess }: Of
       width={860}
       destroyOnHidden
     >
-      <Form form={form} layout="vertical" className="mt-4">
+      <Form
+        form={form}
+        layout="vertical"
+        className="mt-4"
+        onValuesChange={(changes: Record<string, unknown>) => {
+          for (const field of Object.keys(changes)) editedFields.current.add(field)
+        }}
+      >
         <Tabs
           defaultActiveKey="offboarding"
           items={[

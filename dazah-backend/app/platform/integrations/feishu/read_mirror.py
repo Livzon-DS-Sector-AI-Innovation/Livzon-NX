@@ -22,16 +22,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
 from app.core.redis import redis_client
-from app.modules.warehouse.feishu_client import (
-    WarehouseFeishuClient,
-    parse_feishu_root_token,
-)
 from app.platform.integrations.feishu.attachment_cache import (
     THUMB_SUFFIX,
     AttachmentCache,
     guess_mime,
     shrink_image,
 )
+from app.platform.integrations.feishu.bitable_sync_client import BitableSyncClient
+from app.platform.integrations.feishu.utils import parse_feishu_root_token
 
 logger = logging.getLogger(__name__)
 
@@ -99,7 +97,7 @@ def _image_attachment_entries(
 
 
 async def _warm_fetch_attachment(
-    client: WarehouseFeishuClient, entry: dict[str, str]
+    client: BitableSyncClient, entry: dict[str, str]
 ) -> tuple[bytes, str, str] | None:
     tmp_url = entry.get("tmp_url") or ""
     if tmp_url.startswith("https://open.feishu.cn/open-apis/"):
@@ -853,7 +851,7 @@ class ModuleFeishuReadMirrorService:
         record_id: str,
         field_id: str,
         file_token: str,
-    ) -> tuple[Any, Any, WarehouseFeishuClient]:
+    ) -> tuple[Any, Any, BitableSyncClient]:
         """校验附件归属，返回 (resource, 记录字段值, 飞书客户端)。"""
         if not re.fullmatch(r"[A-Za-z0-9_-]{6,512}", file_token):
             raise AppException(message="附件标识不合法")
@@ -1178,14 +1176,14 @@ class ModuleFeishuReadMirrorService:
             raise AppException(message="页面数据表绑定不存在", status_code=404)
         return row[0], row[1]
 
-    def client_for_resource(self, app_token: str) -> WarehouseFeishuClient:
+    def client_for_resource(self, app_token: str) -> BitableSyncClient:
         """公开的按资源构建客户端入口（模块侧导出等编排场景使用）。"""
         return self._client(app_token)
 
-    def _client(self, app_token: str) -> WarehouseFeishuClient:
+    def _client(self, app_token: str) -> BitableSyncClient:
         if not self.app_id or not self.app_secret:
             raise AppException(message="飞书 App ID 或 Secret 未配置")
-        return WarehouseFeishuClient(
+        return BitableSyncClient(
             app_id=self.app_id,
             app_secret=self.app_secret,
             app_token=app_token,

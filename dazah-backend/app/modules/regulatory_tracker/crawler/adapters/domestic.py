@@ -12,7 +12,7 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 
 import httpx
-from lxml import html  # type: ignore[import-untyped]
+from lxml import etree, html  # type: ignore[import-untyped]
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import async_playwright
 
@@ -20,9 +20,15 @@ from app.modules.regulatory_tracker.crawler.cde_crawler import (
     CRAWLER_HEADLESS,
     CdeDomesticGuidelineAdapter,
 )
+from app.modules.regulatory_tracker.crawler.listing_http import fetch_page
 from app.modules.regulatory_tracker.crawler.types import (
+    CDE_BACKFILL_LISTING_TIMEOUT_SECONDS,
+    BaseRegulationCrawlerAdapter,
+    CdeListingOptions,
     CrawledRegulationRecord,
-    EmptyRegulationCrawlerAdapter,
+    SiteListing,
+    SiteListingError,
+    SiteListingIssue,
 )
 
 logger = logging.getLogger(__name__)
@@ -38,7 +44,86 @@ DEFAULT_HTTP_HEADERS = {
 DEFAULT_HTTP_TIMEOUT = 20.0
 
 
-class NmpaCrawlerAdapter(EmptyRegulationCrawlerAdapter):
+class _HtmlListCrawlerAdapter(BaseRegulationCrawlerAdapter):
+    default_max_pages = 1
+    max_supported_pages = 1
+
+    def __init__(self, *, max_pages: int | None = None) -> None:
+        configured = self.default_max_pages if max_pages is None else max_pages
+        self.max_pages = max(1, min(configured, self.max_supported_pages))
+
+    @property
+    def listing_variant(self) -> tuple[int | bool, ...]:
+        return (self.max_pages,)
+
+    async def fetch_recent_documents(self) -> SiteListing:
+        records: dict[str, CrawledRegulationRecord] = {}
+        failure: SiteListingError | None = None
+        pages_read = 0
+        async with httpx.AsyncClient(
+            follow_redirects=True,
+            headers=DEFAULT_HTTP_HEADERS,
+            timeout=DEFAULT_HTTP_TIMEOUT,
+        ) as client:
+            for url in self._iter_page_urls():
+                try:
+                    page_records = await self._fetch_list_page(client, url)
+                except SiteListingError as exc:
+                    failure = failure or exc
+                    continue
+                pages_read += 1
+                for record in page_records:
+                    records.setdefault(record.original_url, record)
+
+            if failure is not None and not pages_read:
+                raise failure
+
+            entries = list(records.values())
+            if entries:
+                entries = await self._enrich_records(client, entries)
+        return SiteListing(entries, failure.issue if failure else None)
+
+    async def _fetch_list_page(
+        self, client: httpx.AsyncClient, url: str,
+    ) -> list[CrawledRegulationRecord]:
+        page_html = await self._fetch_html(client, url)
+        try:
+            return self._parse_list_page(page_html, url)
+        except etree.ParserError as exc:
+            raise SiteListingError(SiteListingIssue.INVALID_RESPONSE) from exc
+
+    async def _fetch_html(self, client: httpx.AsyncClient, url: str) -> str:
+        response = await fetch_page(client, url, site_code=self.site_code)
+        if not response.text.strip():
+            raise SiteListingError(SiteListingIssue.INVALID_RESPONSE)
+        return response.text
+
+    async def _fetch_optional_detail(
+        self, client: httpx.AsyncClient, url: str,
+    ) -> str | None:
+        try:
+            return await self._fetch_html(client, url)
+        except SiteListingError as exc:
+            logger.warning(
+                "Regulatory site %s detail omitted: %s", self.site_code, exc.issue,
+            )
+            return None
+
+    def _iter_page_urls(self) -> list[str]:
+        raise NotImplementedError
+
+    def _parse_list_page(
+        self, page_html: str, page_url: str,
+    ) -> list[CrawledRegulationRecord]:
+        raise NotImplementedError
+
+    async def _enrich_records(
+        self, client: httpx.AsyncClient, records: list[CrawledRegulationRecord],
+    ) -> list[CrawledRegulationRecord]:
+        return records
+
+
+class NmpaCrawlerAdapter(_HtmlListCrawlerAdapter):
     site_code = "nmpa"
     site_name = "国家药品监督管理局"
 
@@ -47,38 +132,6 @@ class NmpaCrawlerAdapter(EmptyRegulationCrawlerAdapter):
     )
     default_max_pages = 2
     max_supported_pages = 2
-
-    def __init__(self, *, max_pages: int | None = None) -> None:
-        configured_max_pages = (
-            self.default_max_pages if max_pages is None else max_pages
-        )
-        self.max_pages = max(1, min(configured_max_pages, self.max_supported_pages))
-
-    async def fetch_recent_documents(self) -> list[CrawledRegulationRecord]:
-        seen_urls: set[str] = set()
-        records: list[CrawledRegulationRecord] = []
-
-        async with httpx.AsyncClient(
-            follow_redirects=True,
-            headers=DEFAULT_HTTP_HEADERS,
-            timeout=DEFAULT_HTTP_TIMEOUT,
-        ) as client:
-            for page_url in self._iter_page_urls():
-                page_html = await self._fetch_html(client, page_url)
-                if not page_html:
-                    continue
-
-                page_records = self._parse_list_page(page_html, page_url)
-                for record in page_records:
-                    if record.original_url in seen_urls:
-                        continue
-                    seen_urls.add(record.original_url)
-                    records.append(record)
-
-            if records:
-                records = await self._enrich_records(client, records)
-
-        return records
 
     def _iter_page_urls(self) -> list[str]:
         page_urls = [self.list_url]
@@ -151,7 +204,7 @@ class NmpaCrawlerAdapter(EmptyRegulationCrawlerAdapter):
     ) -> list[CrawledRegulationRecord]:
         enriched_records: list[CrawledRegulationRecord] = []
         for record in records:
-            detail_html = await self._fetch_html(client, record.original_url)
+            detail_html = await self._fetch_optional_detail(client, record.original_url)
             await asyncio.sleep(1)  # 1秒间隔避免限流
             if not detail_html:
                 enriched_records.append(record)
@@ -176,101 +229,79 @@ class NmpaCrawlerAdapter(EmptyRegulationCrawlerAdapter):
 
         return enriched_records
 
-    async def _fetch_html(self, client: httpx.AsyncClient, url: str) -> str | None:
-        max_retries = 3
-        for attempt in range(max_retries):
-            try:
-                response = await client.get(url)
-                if response.status_code == 429:
-                    wait = 2 ** (attempt + 1)
-                    logger.warning(
-                        "429 Too Many Requests for %s page %s, "
-                    "retrying in %ds (attempt %d/%d)",
-                        self.site_code,
-                        url,
-                        wait,
-                        attempt + 1,
-                        max_retries,
-                    )
-                    await asyncio.sleep(wait)
-                    continue
-                response.raise_for_status()
-                return response.text
-            except httpx.HTTPStatusError as exc:
-                status_code = (
-                    exc.response.status_code if exc.response is not None else None
-                )
-                if status_code == 412:
-                    logger.info(
-                        "Falling back to Playwright for %s page %s", self.site_code, url
-                    )
-                    return await _fetch_html_with_playwright(url)
-                logger.warning(
-                    "Failed to fetch %s page %s: %s", self.site_code, url, exc
-                )
-                return None
-            except httpx.HTTPError as exc:
-                if attempt < max_retries - 1:
-                    logger.warning(
-                        "HTTP error for %s page %s: %s, retrying (attempt %d/%d)",
-                        self.site_code,
-                        url,
-                        exc,
-                        attempt + 1,
-                        max_retries,
-                    )
-                    await asyncio.sleep(1)
-                    continue
-                logger.warning(
-                    "Failed to fetch %s page %s: %s", self.site_code, url, exc
-                )
-                return None
-        return None
+    async def _fetch_html(self, client: httpx.AsyncClient, url: str) -> str:
+        try:
+            return await super()._fetch_html(client, url)
+        except SiteListingError as exc:
+            if exc.http_status != 412:
+                raise
+            logger.info("Using configured browser fallback for %s", self.site_code)
+            page_html = await _fetch_html_with_playwright(url)
+            if not page_html or not page_html.strip():
+                raise
+            return page_html
 
 
-class CdeCrawlerAdapter(EmptyRegulationCrawlerAdapter):
+class CdeCrawlerAdapter(BaseRegulationCrawlerAdapter):
     site_code = "cde"
     site_name = "国家药品监督管理局药品审评中心"
 
     def __init__(
-        self,
-        *,
-        headless: bool | None = None,
-        max_pages: int | None = None,
+        self, options: CdeListingOptions | None = None,
     ) -> None:
-        self.headless = CRAWLER_HEADLESS if headless is None else headless
-        self.max_pages = self._resolve_max_pages(max_pages)
+        self.options = options or CdeListingOptions(
+            end_page=self._default_last_page(), headless=CRAWLER_HEADLESS,
+        )
+        self.listing_timeout = CDE_BACKFILL_LISTING_TIMEOUT_SECONDS if options else None
 
-    async def fetch_recent_documents(self) -> list[CrawledRegulationRecord]:
+    @property
+    def listing_variant(self) -> tuple[int | bool | None, ...]:
+        return (
+            self.options.start_page, self.options.end_page, self.options.headless,
+            self.listing_timeout,
+        )
+
+    async def fetch_recent_documents(self) -> SiteListing:
         records: list[CrawledRegulationRecord] = []
-
-        async with CdeDomesticGuidelineAdapter(headless=self.headless) as adapter:
+        pages_read = 0
+        partial_failure: SiteListingIssue | None = None
+        async with CdeDomesticGuidelineAdapter(
+            headless=self.options.headless,
+        ) as adapter:
             page_results = await adapter.sync_pages(
-                start_page=1, end_page=self.max_pages
+                start_page=self.options.start_page,
+                end_page=self.options.end_page,
+                timeout_seconds=self.listing_timeout,
             )
 
         for page_result in page_results:
             if not page_result.get("success"):
+                issue = page_result.get("issue", SiteListingIssue.UNAVAILABLE)
+                partial_failure = partial_failure or issue
+                continue
+            page_records = page_result.get("records")
+            if not isinstance(page_records, list) or any(
+                not isinstance(record, dict) for record in page_records
+            ):
+                partial_failure = partial_failure or SiteListingIssue.INVALID_RESPONSE
                 continue
 
-            for raw_record in page_result.get("records", []):
-                normalized_record = CdeDomesticGuidelineAdapter.normalize_record(
-                    raw_record
-                )
-                records.append(self._to_crawled_record(normalized_record, raw_record))
+            pages_read += 1
+            for raw_record in page_records:
+                normalized = CdeDomesticGuidelineAdapter.normalize_record(raw_record)
+                records.append(self._to_crawled_record(normalized, raw_record))
 
-        return records
+        if not pages_read:
+            raise SiteListingError(partial_failure or SiteListingIssue.UNAVAILABLE)
+        return SiteListing(records, partial_failure)
 
     @staticmethod
-    def _resolve_max_pages(max_pages: int | None) -> int:
-        configured_max_pages = max_pages
-        if configured_max_pages is None:
-            raw_value = os.getenv("REGULATORY_TRACKER_CDE_MAX_PAGES", "1")
-            try:
-                configured_max_pages = int(raw_value)
-            except ValueError:
-                configured_max_pages = 1
-
+    def _default_last_page() -> int:
+        raw_value = os.getenv("REGULATORY_TRACKER_CDE_MAX_PAGES", "1")
+        try:
+            configured_max_pages = int(raw_value)
+        except ValueError:
+            configured_max_pages = 1
         return max(1, min(configured_max_pages, 3))
 
     def _to_crawled_record(
@@ -292,103 +323,6 @@ class CdeCrawlerAdapter(EmptyRegulationCrawlerAdapter):
             summary=normalized_record.get("summary"),
             raw_data=raw_data,
         )
-
-
-class _HtmlListCrawlerAdapter(EmptyRegulationCrawlerAdapter):
-    default_max_pages = 1
-    max_supported_pages = 2
-
-    def __init__(self, *, max_pages: int | None = None) -> None:
-        configured_max_pages = (
-            self.default_max_pages if max_pages is None else max_pages
-        )
-        self.max_pages = max(1, min(configured_max_pages, self.max_supported_pages))
-
-    async def fetch_recent_documents(self) -> list[CrawledRegulationRecord]:
-        seen_urls: set[str] = set()
-        records: list[CrawledRegulationRecord] = []
-
-        async with httpx.AsyncClient(
-            follow_redirects=True,
-            headers=DEFAULT_HTTP_HEADERS,
-            timeout=DEFAULT_HTTP_TIMEOUT,
-        ) as client:
-            for page_url in self._iter_page_urls():
-                page_html = await self._fetch_html(client, page_url)
-                if not page_html:
-                    continue
-
-                page_records = self._parse_list_page(page_html, page_url)
-                for record in page_records:
-                    if record.original_url in seen_urls:
-                        continue
-                    seen_urls.add(record.original_url)
-                    records.append(record)
-
-            if records:
-                records = await self._enrich_records(client, records)
-
-        return records
-
-    def _iter_page_urls(self) -> list[str]:
-        raise NotImplementedError
-
-    def _parse_list_page(
-        self,
-        page_html: str,
-        page_url: str,
-    ) -> list[CrawledRegulationRecord]:
-        raise NotImplementedError
-
-    async def _enrich_records(
-        self,
-        client: httpx.AsyncClient,
-        records: list[CrawledRegulationRecord],
-    ) -> list[CrawledRegulationRecord]:
-        return records
-
-    async def _fetch_html(self, client: httpx.AsyncClient, url: str) -> str | None:
-        max_retries = 3
-        for attempt in range(max_retries):
-            try:
-                response = await client.get(url)
-                if response.status_code == 429:
-                    wait = 2 ** (attempt + 1)
-                    logger.warning(
-                        "429 Too Many Requests for %s page %s, "
-                    "retrying in %ds (attempt %d/%d)",
-                        self.site_code,
-                        url,
-                        wait,
-                        attempt + 1,
-                        max_retries,
-                    )
-                    await asyncio.sleep(wait)
-                    continue
-                response.raise_for_status()
-                return response.text
-            except httpx.HTTPStatusError as exc:
-                logger.warning(
-                    "Failed to fetch %s page %s: %s", self.site_code, url, exc
-                )
-                return None
-            except httpx.HTTPError as exc:
-                if attempt < max_retries - 1:
-                    logger.warning(
-                        "HTTP error for %s page %s: %s, retrying (attempt %d/%d)",
-                        self.site_code,
-                        url,
-                        exc,
-                        attempt + 1,
-                        max_retries,
-                    )
-                    await asyncio.sleep(1)
-                    continue
-                logger.warning(
-                    "Failed to fetch %s page %s: %s", self.site_code, url, exc
-                )
-                return None
-        return None
 
 
 class CfdiCrawlerAdapter(_HtmlListCrawlerAdapter):
@@ -452,7 +386,7 @@ class CfdiCrawlerAdapter(_HtmlListCrawlerAdapter):
     ) -> list[CrawledRegulationRecord]:
         enriched_records: list[CrawledRegulationRecord] = []
         for record in records:
-            detail_html = await self._fetch_html(client, record.original_url)
+            detail_html = await self._fetch_optional_detail(client, record.original_url)
             await asyncio.sleep(1)  # 1秒间隔避免限流
             if not detail_html:
                 enriched_records.append(record)
@@ -540,7 +474,7 @@ class MoaCrawlerAdapter(_HtmlListCrawlerAdapter):
     ) -> list[CrawledRegulationRecord]:
         enriched_records: list[CrawledRegulationRecord] = []
         for record in records:
-            detail_html = await self._fetch_html(client, record.original_url)
+            detail_html = await self._fetch_optional_detail(client, record.original_url)
             await asyncio.sleep(0.3)  # 防限流间隔
             if not detail_html:
                 enriched_records.append(record)

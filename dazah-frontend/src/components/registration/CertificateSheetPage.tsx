@@ -28,7 +28,7 @@ import {
   deleteCertificateEntry,
   updateCertificateEntry,
 } from '@/actions/registration'
-import { ResizableHeaderCell } from '@/components/quality'
+import { ResizableHeaderCell } from '@/components/shared/ResizableTableHeader'
 import {
   type RegistrationCertificateFieldConfig,
   type RegistrationCertificateFieldKey,

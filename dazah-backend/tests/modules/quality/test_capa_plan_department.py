@@ -6,7 +6,6 @@ from uuid import uuid4
 import pytest
 
 from app.modules.quality.models.capa_plan_track import CapaPlanTrack
-from app.modules.quality.service import feishu_capa
 from app.modules.quality.service import quality_feishu_sync as sync
 from app.modules.quality.service import tracking_records as service
 
@@ -90,24 +89,6 @@ async def test_invalid_plan_request_is_validation_error(client):
     assert response.status_code == 422
 
 
-async def test_native_plan_writer_also_ignores_automatic_confirmation_fields():
-    fields = await feishu_capa._coerce_write_fields(
-        SimpleNamespace(),
-        {
-            "部门": "QA",
-            "计划内容": "修订计划",
-            "部门负责人": "手填负责人",
-            "责任人确认": True,
-            "部门负责人确认": True,
-        },
-        datetime_fields=feishu_capa._CAPA_PLAN_DATETIME_FIELDS,
-        user_fields=feishu_capa._CAPA_PLAN_USER_FIELDS,
-        checkbox_fields=feishu_capa._CAPA_PLAN_CHECKBOX_FIELDS,
-        readonly_fields=feishu_capa._CAPA_PLAN_READONLY_FIELDS,
-    )
-    assert fields == {"部门": "QA", "计划内容": "修订计划"}
-
-
 async def test_remote_lookup_and_confirmations_are_read_back(monkeypatch):
     entity = SimpleNamespace(app_token="test", table_id="table", field_mappings={})
     runtime = SimpleNamespace(
@@ -158,12 +139,16 @@ async def test_remote_lookup_and_confirmations_are_read_back(monkeypatch):
         owner_confirmed=False,
         department_head_confirmed=False,
     )
-    await sync._refresh_capa_plan_derived_fields(SimpleNamespace(), track, "rec_test")
+    await sync._refresh_capa_plan_derived_fields(
+        SimpleNamespace(), track, "rec_test", "table"
+    )
     assert track.department_head == "新部门负责人"
     assert track.owner_confirmed and track.department_head_confirmed
     assert search.await_args_list[0].kwargs["automatic_fields"] is True
     assert search.await_args_list[1].kwargs["page_token"] == "page2"
     # Missing automatic fields must not erase the previously synchronized values.
-    await sync._refresh_capa_plan_derived_fields(SimpleNamespace(), track, "rec_test")
+    await sync._refresh_capa_plan_derived_fields(
+        SimpleNamespace(), track, "rec_test", "table"
+    )
     assert track.department_head == "新部门负责人"
     assert track.owner_confirmed and track.department_head_confirmed

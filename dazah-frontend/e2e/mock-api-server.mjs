@@ -241,12 +241,65 @@ const pageBusinessRequests = new Map()
 const ledgerLastWrites = new Map()
 const ledgerDeleted = new Set()
 const recordOperation = operationReceipts()
+const localLoginFailures = new Map([['fixture-maintenance', 503], ['fixture-rate-limit', 429]])
+const logoutFixtures = new Map([
+  ['logout-from-nav', { pageToken: 'page-query' }],
+  ['logout-from-no-access', { pageToken: 'restricted' }],
+  ['logout-legacy', { pageToken: 'page-query', failOnce: true }],
+])
+const logoutAttempts = new Set()
+const revokedLogoutTokens = new Set()
+const identityReads = new Map()
 const server = createServer(async (request, response) => {
   response.setHeader('Content-Type', 'application/json; charset=utf-8')
   if (recordOperation(request, response)) return
   if (await handleFeedbackRequest(request, response)) return
   const authorization = request.headers.authorization || ''
-  const pageTestToken = authorization.replace('Bearer ', '')
+  const sessionToken = authorization.replace('Bearer ', '')
+  const logoutFixture = logoutFixtures.get(sessionToken.split(':', 1)[0])
+  const pageTestToken = logoutFixture?.pageToken ?? sessionToken
+  if (request.url?.startsWith('/api/v1/__test/identity-reads?')) {
+    const token = new URL(request.url, 'http://localhost').searchParams.get('token')
+    response.end(JSON.stringify(identityReads.get(token) ?? []))
+    return
+  }
+  if (request.url === '/api/v1/identity/me' && sessionToken.startsWith('session-check-')) {
+    const reads = identityReads.get(sessionToken) ?? []
+    reads.push(request.headers['x-dazah-page-path'] ?? null)
+    identityReads.set(sessionToken, reads)
+    if (sessionToken.startsWith('session-check-restricted:') && reads.length === 1) {
+      response.writeHead(503).end(JSON.stringify({ message: 'fixture identity service unavailable' }))
+      return
+    }
+  }
+  if (request.method === 'GET' && request.url === '/api/v1/identity/auth/logout') {
+    response.writeHead(302, { Location: '/auth/logout' }).end()
+    return
+  }
+  if (request.method === 'POST' && request.url === '/api/v1/identity/auth/session/logout' && logoutFixture) {
+    if (logoutFixture.failOnce && !logoutAttempts.has(sessionToken)) {
+      logoutAttempts.add(sessionToken)
+      response.writeHead(503).end(JSON.stringify({ message: 'fixture temporarily unavailable' }))
+    } else {
+      revokedLogoutTokens.add(sessionToken)
+      response.writeHead(204).end()
+    }
+    return
+  }
+  if (request.url === '/api/v1/identity/me' && revokedLogoutTokens.has(sessionToken)) {
+    response.writeHead(401).end(JSON.stringify({ message: 'fixture session revoked' }))
+    return
+  }
+  if (request.method === 'POST' && request.url === '/api/v1/identity/auth/local/login') {
+    const { username, password } = await readJsonBody(request)
+    if (username === 'local-login-fixture' && password === 'fixture-success') {
+      response.end(JSON.stringify({ data: { access_token: 'page-query' } }))
+    } else {
+      response.statusCode = username === 'local-login-fixture' ? (localLoginFailures.get(password) ?? 401) : 401
+      response.end(JSON.stringify({ detail: 'synthetic-op-error' }))
+    }
+    return
+  }
   if (await handleCriticalBusiness(request, response, pageTestToken, currentUser)) return
   if (handleModuleOverlays(request, response, pageTestToken)) return
   if (handleProductionOverlays(request, response, pageTestToken)) return
@@ -412,7 +465,7 @@ const server = createServer(async (request, response) => {
       return
     }
 
-    const user = authorization.includes('restricted')
+    const user = pageTestToken.includes('restricted')
       ? { ...currentUser, role: 'user', module_codes: [] }
       : authorization.includes('procurement-only')
         ? { ...currentUser, role: 'user', module_codes: ['procurement'],

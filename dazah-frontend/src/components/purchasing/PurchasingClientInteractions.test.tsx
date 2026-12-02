@@ -27,8 +27,20 @@ const ui = vi.hoisted(() => ({
   message: { error: vi.fn(), success: vi.fn() },
 }))
 
+const orderNavigation = vi.hoisted(() => ({
+  query: '',
+  replace: vi.fn(),
+  refresh: vi.fn(),
+}))
+
 vi.mock('@/actions/purchasing', () => actions)
 vi.mock('@/lib/api/purchasing', () => api)
+vi.mock('next/navigation', async (importOriginal) => ({
+  ...await importOriginal<typeof import('next/navigation')>(),
+  usePathname: () => '/purchasing/order',
+  useSearchParams: () => new URLSearchParams(orderNavigation.query),
+  useRouter: () => orderNavigation,
+}))
 
 vi.mock('next/link', () => ({
   default: ({ href, children, ...props }: { href: string; children?: ReactNode }) =>
@@ -101,7 +113,9 @@ vi.mock('antd', async (importOriginal) => {
     <textarea {...props} onInput={onChange} onChange={onChange} />
   )
 
-  const InputNumber = (props: AnyProps) => <input type="number" {...props} />
+  const InputNumber = ({ stringMode, ...props }: AnyProps) => (
+    <input type={stringMode ? 'text' : 'number'} data-string-mode={stringMode ? 'true' : undefined} {...props} />
+  )
   const AutoComplete = ({ value, onChange, ...props }: AnyProps) => (
     <input
       {...props}
@@ -121,7 +135,10 @@ vi.mock('antd', async (importOriginal) => {
     <select
       {...props}
       value={value ?? ''}
-      onChange={(event) => onChange?.(event.target.value)}
+      onChange={(event) => {
+        const selected = options.find((option: AnyProps) => String(option.value) === event.target.value)
+        onChange?.(selected?.value ?? event.target.value)
+      }}
     >
       {options.map((option: AnyProps) => (
         <option key={String(option.value)} value={option.value} disabled={option.disabled}>
@@ -231,7 +248,7 @@ vi.mock('antd', async (importOriginal) => {
     })
   }
 
-  const Table = ({ columns = [], dataSource = [], summary }: AnyProps) => {
+  const Table = ({ columns = [], dataSource = [], summary, locale, pagination }: AnyProps) => {
     const rows = dataSource as AnyProps[]
     const cells = rows.flatMap((row, rowIndex) => columns.map((column: AnyProps, columnIndex: number) => (
       <span key={`${rowIndex}-${columnIndex}`}>
@@ -244,7 +261,13 @@ vi.mock('antd', async (importOriginal) => {
     return (
       <div data-table="true">
         {cells}
+        {rows.length === 0 && locale?.emptyText}
         {summary?.()}
+        {pagination?.current * pagination?.pageSize < pagination?.total && (
+          <button type="button" onClick={() => pagination.onChange(pagination.current + 1)}>
+            下一页
+          </button>
+        )}
       </div>
     )
   }
@@ -318,6 +341,7 @@ const request = (overrides: Record<string, any> = {}) => ({
   attachment_note: '技术附件',
   total_amount: '10.00',
   status: 'draft',
+  status_updated_at: '2026-08-12T10:00:00.123456Z',
   items: [item],
   approvals: [
     {
@@ -382,6 +406,7 @@ async function flush() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  orderNavigation.query = ''
   actions.approvePurchaseRequest.mockResolvedValue({ ok: true, data: { code: 200, message: 'success', data: {} } })
   actions.rejectPurchaseRequest.mockResolvedValue({ ok: true, data: { code: 200, message: 'success', data: {} } })
   actions.createPurchaseRequest.mockResolvedValue({ code: 200, message: 'success', data: request() })
@@ -512,6 +537,36 @@ describe('purchasing workspace and request forms', () => {
     expect(container.textContent).toContain('规格')
   })
 
+  it.each(['hardware', 'urgent'] as const)('preserves decimal operands when editing a %s request', async (category) => {
+    const pricedItem = { ...item, quantity: '100.0000', unit_price: '99999999999999.9999' }
+    const saved = request({
+      category,
+      total_amount: '9999999999999999.99',
+      items: [pricedItem],
+    })
+    mount(
+      <PurchaseRequestFormClient
+        category={category}
+        categoryLabel="采购申请"
+        initialRequests={[saved]}
+        initialTotal={1}
+      />,
+    )
+    act(() => buttonContaining('编辑')?.click())
+    expect(container.querySelectorAll('input[data-string-mode="true"]')).toHaveLength(2)
+    expect(container.textContent).toContain('¥9999999999999999.99')
+    await act(async () => buttonContaining('更新申请')?.click())
+    expect(actions.updatePurchaseRequest).toHaveBeenCalledWith(
+      saved.id,
+      expect.objectContaining({
+        items: [expect.objectContaining({
+          quantity: '100.0000',
+          unit_price: '99999999999999.9999',
+        })],
+      }),
+    )
+  })
+
   it('covers urgent category selection, both item column branches, save, edit, and submit flows', async () => {
     mount(
       <PurchaseRequestFormClient
@@ -604,6 +659,16 @@ describe('purchasing workspace and request forms', () => {
     expect(container.textContent).toContain('¥15.00')
     expect(container.textContent).toContain('分组小计')
     expect(container.textContent).toContain('合计：¥25.00')
+
+    act(() => {
+      activeForm.values.groups[0].items[0].quantity = '1'
+      activeForm.values.groups[0].items[0].unit_price = '1.0050'
+      activeForm.values.groups[0].items[1].quantity = '1'
+      activeForm.values.groups[0].items[1].unit_price = '1.0050'
+    })
+    act(() => buttonContaining('附件说明')?.click())
+    act(() => buttonContaining('取消')?.click())
+    expect(container.textContent).toContain('合计：¥2.02')
   })
 
   it('auto-fills urgent material description and rule model from the material code', async () => {
@@ -755,7 +820,14 @@ describe('purchasing approval and order clients', () => {
       category: 'electrical',
       status: 'pending_equipment_power',
       attachment_note: '会签附件',
-      items: [{ ...item, item_category: 'hardware', material_code: 'M-1' }],
+      items: [{
+        ...item,
+        item_category: 'hardware',
+        material_code: 'M-1',
+        quantity: '200.0000',
+        unit_price: '0.0001',
+        total_amount: '0.02',
+      }],
     })
     api.fetchPurchaseRequests.mockResolvedValue({ code: 200, message: 'success', data: [approvalRequest], meta: { total: 1 } })
     actions.approvePurchaseRequest.mockResolvedValue({ ok: true, data: {
@@ -792,15 +864,23 @@ describe('purchasing approval and order clients', () => {
 
     act(() => buttonContaining('查看')?.click())
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain('会签附件')
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain('¥0.0001')
     act(() => buttonContaining('取消')?.click())
 
     act(() => buttonContaining('通过')?.click())
-    expect(container.querySelector('[role="dialog"]')?.textContent).toContain('何学斌')
+    const approvalDialog = container.querySelector('[role="dialog"]')
+    expect(approvalDialog?.textContent).toContain('两名有审批权限的人员')
+    expect(approvalDialog?.textContent).not.toContain('审批人姓名')
     await act(async () => buttonContaining('确认通过')?.click())
     await flush()
     expect(actions.approvePurchaseRequest).toHaveBeenCalledWith(
       approvalRequest.id,
-      expect.objectContaining({ approval_role: 'equipment_power', result: 'approved' }),
+      {
+        approval_role: 'equipment_power',
+        opinion: '同意',
+        result: 'approved',
+        expected_status_updated_at: approvalRequest.status_updated_at,
+      },
     )
     expect(ui.message.success).toHaveBeenCalledWith('已记录一名设备动力部会签，等待另一名审批人')
 
@@ -831,7 +911,11 @@ describe('purchasing approval and order clients', () => {
     await flush()
     expect(actions.rejectPurchaseRequest).toHaveBeenCalledWith(
       approvalRequest.id,
-      expect.objectContaining({ result: 'rejected', opinion: '' }),
+      expect.objectContaining({
+        result: 'rejected',
+        opinion: '',
+        expected_status_updated_at: approvalRequest.status_updated_at,
+      }),
     )
     expect(ui.message.success).toHaveBeenCalledWith('审批已驳回')
 
@@ -842,51 +926,105 @@ describe('purchasing approval and order clients', () => {
     expect(ui.message.error).toHaveBeenCalledWith('暂未确认采购审批结果，请先查看业务记录后再决定是否重试')
   })
 
-  it('covers order filters, all column layouts, export, search, and errors', async () => {
+  it('keeps the visible order scope for refresh, pagination and export until search loads', async () => {
     const createObjectURL = vi.fn(() => 'blob:purchase-orders')
     const revokeObjectURL = vi.fn()
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: createObjectURL })
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: revokeObjectURL })
 
+    const applied = { category: undefined, year: 2026, month: 8 }
+    const pending = { category: 'office', year: 2026, month: 9 } as const
+    const view = { filters: applied, page: 2, pageSize: 30, records: [orderLine], total: 91 }
+    orderNavigation.query = 'year=2026&month=8&page=2&page_size=30&view=compact'
+    mount(<PurchaseOrderClient {...view} />)
+    const changeSelect = (id: string, value: string) => {
+      const select = container.querySelector<HTMLSelectElement>(`#${id}`)
+      if (!select) throw new Error(`Missing select ${id}`)
+      act(() => {
+        select.value = value
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+      })
+    }
+    changeSelect('purchase-order-category', 'office')
+    changeSelect('purchase-order-month', '9')
+    expect(container.querySelector('[data-table]')?.textContent).toContain('物料编码/商品名称')
+    expect(container.textContent).toContain('2026年8月')
+    expect(orderNavigation.replace).not.toHaveBeenCalled()
+    act(() => buttonContaining('刷新')?.click())
+    expect(orderNavigation.refresh).toHaveBeenCalledOnce()
+    act(() => buttonContaining('下一页')?.click())
+    expect(orderNavigation.replace).toHaveBeenLastCalledWith(
+      '/purchasing/order?year=2026&month=8&page=3&page_size=30&view=compact',
+      { scroll: false },
+    )
+    await act(async () => buttonContaining('导出 Excel')?.click())
+    expect(api.exportPurchaseOrdersExcel).toHaveBeenLastCalledWith(applied)
+
+    orderNavigation.query = 'year=2026&month=8&page=3&page_size=30&view=compact'
+    act(() => root.render(<PurchaseOrderClient {...view} page={3} />))
+    expect(container.querySelector<HTMLSelectElement>('#purchase-order-category')?.value).toBe('office')
+    expect(container.querySelector<HTMLSelectElement>('#purchase-order-month')?.value).toBe('9')
+    act(() => buttonContaining('查询')?.click())
+    expect(orderNavigation.replace).toHaveBeenLastCalledWith(
+      '/purchasing/order?year=2026&month=9&page_size=30&view=compact&category=office',
+      { scroll: false },
+    )
+    expect(container.textContent).toContain('2026年8月')
+
+    orderNavigation.query = 'year=2026&month=9&page_size=30&view=compact&category=office'
+    act(() => root.render(<PurchaseOrderClient {...view} filters={pending} page={1} />))
+    expect(container.textContent).toContain('2026年9月')
+    expect(container.querySelector('[data-table]')?.textContent).toContain('商品名称标签纸')
+    await act(async () => buttonContaining('导出 Excel')?.click())
+    expect(api.exportPurchaseOrdersExcel).toHaveBeenLastCalledWith(pending)
+    expect(api.fetchPurchaseOrders).not.toHaveBeenCalled()
+    expect(createObjectURL).toHaveBeenCalled()
+    expect(revokeObjectURL).toHaveBeenCalled()
+  })
+
+  it('shows a retryable order load failure without presenting it as an empty or exportable result', () => {
+    const filters = { category: 'urgent', year: 2098, month: 8 } as const
+    const view = { filters, page: 1, pageSize: 20, total: 0 }
+    orderNavigation.query = 'category=urgent&year=2098&month=8'
+    mount(<PurchaseOrderClient {...view} records={null} />)
+
+    expect(container.querySelector('[data-table]')?.textContent).toContain('采购订单汇总加载失败，请刷新重试')
+    expect(container.querySelector<HTMLSelectElement>('#purchase-order-year')?.value).toBe('2098')
+    expect(buttonContaining('导出 Excel')?.disabled).toBe(true)
+    act(() => buttonContaining('导出 Excel')?.click())
+    expect(api.exportPurchaseOrdersExcel).not.toHaveBeenCalled()
+    act(() => buttonContaining('刷新')?.click())
+    expect(orderNavigation.refresh).toHaveBeenCalledOnce()
+
+    act(() => root.render(<PurchaseOrderClient {...view} records={[]} />))
+    expect(container.querySelector('[data-table]')?.textContent).toContain('暂无符合条件')
+    expect(buttonContaining('导出 Excel')?.disabled).toBe(false)
+  })
+
+  it('preserves exact cents in saved order rows and keeps four-place unit prices', () => {
     mount(
       <PurchaseOrderClient
-        initialLines={[orderLine]}
-        initialTotal={1}
-        initialYear={2026}
-        initialMonth={8}
+        filters={{ year: 2026, month: 8 }}
+        page={1}
+        pageSize={20}
+        total={2}
+        records={[
+          { ...orderLine, unit_price: '99999999999999.9999', total_amount: '9999999999999999.99' },
+          {
+            ...orderLine,
+            item_id: '33333333-3333-4333-8333-333333333334',
+            unit_price: '0.0001',
+            total_amount: '0.02',
+          },
+        ]}
       />,
     )
 
-    const categorySelect = container.querySelector('select') as HTMLSelectElement
-    act(() => {
-      categorySelect.value = 'urgent'
-      categorySelect.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    act(() => {
-      categorySelect.value = 'hardware'
-      categorySelect.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    act(() => {
-      categorySelect.value = 'office'
-      categorySelect.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    act(() => {
-      categorySelect.value = 'all'
-      categorySelect.dispatchEvent(new Event('change', { bubbles: true }))
-    })
-    await act(async () => buttonContaining('查询')?.click())
-    await flush()
-    await act(async () => buttonContaining('导出 Excel')?.click())
-    await flush()
-    expect(api.fetchPurchaseOrders).toHaveBeenCalled()
-    expect(api.exportPurchaseOrdersExcel).toHaveBeenCalled()
-    expect(createObjectURL).toHaveBeenCalled()
-    expect(revokeObjectURL).toHaveBeenCalled()
-
-    api.fetchPurchaseOrders.mockRejectedValueOnce(new Error('network'))
-    await act(async () => buttonContaining('刷新')?.click())
-    await flush()
-    expect(ui.message.error).toHaveBeenCalledWith('采购订单汇总加载失败')
+    const table = container.querySelector('[data-table]')
+    expect(table?.textContent).toContain('¥9999999999999999.99')
+    expect(table?.textContent).toContain('¥99999999999999.9999')
+    expect(table?.textContent).toContain('¥0.0001')
+    expect(container.textContent).toContain('当前页金额¥10000000000000000.01')
   })
 
   it('deletes a draft request from the record list', async () => {

@@ -3,17 +3,17 @@
 from datetime import UTC, datetime
 from types import SimpleNamespace as _SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
 
 from app.core.exceptions import AppException
+from app.modules.quality.read_mirror import QUALITY_MODELS
 from app.platform.integrations.feishu import read_mirror
 from app.platform.integrations.feishu.read_mirror import (
     ModuleFeishuReadMirrorService,
 )
-from app.platform.integrations.feishu.read_scheduler import QUALITY_MODELS
 
 SimpleNamespace: Any = _SimpleNamespace
 
@@ -41,6 +41,19 @@ def _service(
         app_id=app_id,
         app_secret=app_secret,
         models=QUALITY_MODELS,
+    )
+
+
+def test_read_mirror_client_uses_explicit_module_credentials(monkeypatch: Any) -> None:
+    factory = Mock()
+    monkeypatch.setattr(read_mirror, "BitableSyncClient", factory)
+    service = _service(app_id="quality-app", app_secret="synthetic-quality-credential")
+
+    assert service.client_for_resource("quality-base") is factory.return_value
+    factory.assert_called_once_with(
+        app_id="quality-app",
+        app_secret="synthetic-quality-credential",
+        app_token="quality-base",
     )
 
 

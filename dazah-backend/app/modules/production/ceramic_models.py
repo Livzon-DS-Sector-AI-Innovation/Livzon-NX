@@ -5,15 +5,23 @@ from datetime import date
 from sqlalchemy import Date, Float, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.modules.production.production_feishu_models import (
+    FeishuSnapshotSource,
+    feishu_snapshot_index,
+)
 from app.shared.base_model import BaseModel
 
 
-class CeramicFeed(BaseModel):
+class CeramicFeed(FeishuSnapshotSource, BaseModel):
     feishu_record_id: Mapped[str | None] = mapped_column(
-        String(64), nullable=True, unique=True, comment="飞书记录ID"
+        String(64), nullable=True, comment="飞书记录ID"
     )
     __tablename__ = "ceramic_feeds"
-    __table_args__ = (Index("ix_cf_batch", "batch_no"), {"schema": "production"})
+    __table_args__ = (
+        Index("ix_cf_batch", "batch_no"),
+        feishu_snapshot_index("ceramic_feeds"),
+        {"schema": "production"},
+    )
     seq_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
     feed_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     workshop: Mapped[str] = mapped_column(String(32), nullable=False, default="203")
@@ -28,13 +36,17 @@ class CeramicFeed(BaseModel):
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
-class CeramicMembraneClean(BaseModel):
+class CeramicMembraneClean(FeishuSnapshotSource, BaseModel):
     workshop: Mapped[str] = mapped_column(String(32), nullable=False, default="203")
     feishu_record_id: Mapped[str | None] = mapped_column(
-        String(64), nullable=True, unique=True, comment="飞书记录ID"
+        String(64), nullable=True, comment="飞书记录ID"
     )
     __tablename__ = "ceramic_membrane_cleans"
-    __table_args__ = (Index("ix_cmc_mem_no", "membrane_no"), {"schema": "production"})
+    __table_args__ = (
+        Index("ix_cmc_mem_no", "membrane_no"),
+        feishu_snapshot_index("ceramic_membrane_cleans"),
+        {"schema": "production"},
+    )
     seq_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
     clean_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     membrane_no: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -48,13 +60,17 @@ class CeramicMembraneClean(BaseModel):
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
-class CeramicMembraneOps(BaseModel):
+class CeramicMembraneOps(FeishuSnapshotSource, BaseModel):
     workshop: Mapped[str] = mapped_column(String(32), nullable=False, default="203")
     feishu_record_id: Mapped[str | None] = mapped_column(
-        String(64), nullable=True, unique=True, comment="飞书记录ID"
+        String(64), nullable=True, comment="飞书记录ID"
     )
     __tablename__ = "ceramic_membrane_ops"
-    __table_args__ = (Index("ix_cmo_batch", "batch_no"), {"schema": "production"})
+    __table_args__ = (
+        Index("ix_cmo_batch", "batch_no"),
+        feishu_snapshot_index("ceramic_membrane_ops"),
+        {"schema": "production"},
+    )
     seq_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
     run_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     batch_no: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -68,13 +84,17 @@ class CeramicMembraneOps(BaseModel):
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
-class CeramicEquipmentLog(BaseModel):
+class CeramicEquipmentLog(FeishuSnapshotSource, BaseModel):
     workshop: Mapped[str] = mapped_column(String(32), nullable=False, default="203")
     feishu_record_id: Mapped[str | None] = mapped_column(
-        String(64), nullable=True, unique=True, comment="飞书记录ID"
+        String(64), nullable=True, comment="飞书记录ID"
     )
     __tablename__ = "ceramic_equipment_logs"
-    __table_args__ = (Index("ix_cel_date", "record_date"), {"schema": "production"})
+    __table_args__ = (
+        Index("ix_cel_date", "record_date"),
+        feishu_snapshot_index("ceramic_equipment_logs"),
+        {"schema": "production"},
+    )
     seq_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
     record_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     equipment_no: Mapped[str | None] = mapped_column(String(64), nullable=True)
@@ -88,13 +108,17 @@ class CeramicEquipmentLog(BaseModel):
     remarks: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
-class CeramicMaterialSeparation(BaseModel):
+class CeramicMaterialSeparation(FeishuSnapshotSource, BaseModel):
     workshop: Mapped[str] = mapped_column(String(32), nullable=False, default="203")
     feishu_record_id: Mapped[str | None] = mapped_column(
-        String(64), nullable=True, unique=True, comment="飞书记录ID"
+        String(64), nullable=True, comment="飞书记录ID"
     )
     __tablename__ = "ceramic_material_separations"
-    __table_args__ = (Index("ix_cms_batch", "batch_no"), {"schema": "production"})
+    __table_args__ = (
+        Index("ix_cms_batch", "batch_no"),
+        feishu_snapshot_index("ceramic_material_separations"),
+        {"schema": "production"},
+    )
     seq_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
     sep_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     batch_no: Mapped[str] = mapped_column(String(128), nullable=False)

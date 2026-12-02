@@ -129,6 +129,7 @@ async def send_user_card_with_message_id(
     *,
     app_id: str = "",
     app_secret: str = "",
+    request_uuid: str | None = None,
 ) -> str | None:
     """Send a card and return Feishu's message id when available.
 
@@ -145,16 +146,18 @@ async def send_user_card_with_message_id(
         )
 
         card_json = await build_card(title=title, content=content, elements=elements)
+        body = (
+            CreateMessageRequestBody.builder()
+            .receive_id(open_id)
+            .msg_type("interactive")
+            .content(card_json)
+        )
+        if request_uuid is not None:
+            body.uuid(request_uuid)
         request = (
             CreateMessageRequest.builder()
             .receive_id_type(receive_id_type)
-            .request_body(
-                CreateMessageRequestBody.builder()
-                .receive_id(open_id)
-                .msg_type("interactive")
-                .content(card_json)
-                .build()
-            )
+            .request_body(body.build())
             .build()
         )
         request.headers["Authorization"] = f"Bearer {token}"

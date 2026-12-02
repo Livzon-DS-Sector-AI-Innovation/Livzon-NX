@@ -46,7 +46,7 @@ vi.mock('@/hooks/usePagePermissions', () => ({
   }),
 }))
 
-vi.mock('@/components/quality/inspection/renderFeishuValue', () => ({
+vi.mock('@/components/shared/renderFeishuValue', () => ({
   renderFeishuValue: mocks.renderFeishuValue,
 }))
 
@@ -444,19 +444,20 @@ describe('PageFeishuTable（静态渲染）', () => {
     expect(qualityOrLocalMarkup()).toContain('共 2 条')
   })
 
-  it('builds attachment urls ending with /content so thumbnails can be derived', async () => {
-    rendered = renderTable()
+  it('passes the owning table and field to the shared attachment renderer', async () => {
+    rendered = renderTable({
+      tabs: [{ table_id: 'table-safety', tab_name: '安全台账', is_primary: true, record_count: 2 }],
+    })
     await settle()
 
-    // 附件渲染调用才带 attachmentUrlBuilder（人员渲染没有第 5 个参数）
-    const call = mocks.renderFeishuValue.mock.calls.find((item) => item.length >= 5)
-    const options = call?.[4] as
-      | { attachmentUrlBuilder: (e: string, r: string, t: string) => string }
+    const call = mocks.renderFeishuValue.mock.calls.find((item) => item.length === 3)
+    const options = call?.[2] as
+      | { getAttachmentContentUrl: (token: string) => string }
       | undefined
     expect(options).toBeDefined()
-    const url = options!.attachmentUrlBuilder('', 'rec-9', 'tok-9')
+    const url = options?.getAttachmentContentUrl('tok-9')
     expect(url).toBe(
-      `/api/v1/safety/page-tables/${encodeURIComponent(PAGE_KEY)}/records/rec-9/attachments/${encodeURIComponent('照片')}/tok-9/content`,
+      `/api/v1/safety/page-tables/${encodeURIComponent(PAGE_KEY)}/records/rec-1/attachments/${encodeURIComponent('照片')}/tok-9/content?table_id=table-safety`,
     )
   })
 

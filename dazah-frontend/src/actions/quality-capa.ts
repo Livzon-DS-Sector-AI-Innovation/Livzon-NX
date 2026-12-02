@@ -1,6 +1,9 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { serverActionResult } from '@/lib/server-action-result'
+import { uncertainWriteMessage } from '@/lib/user-error'
+import type { components } from '@/types/generated/schema'
 import {
   CreateCapaPlanTrackRequest,
   CreateCapaRequest,
@@ -167,14 +170,24 @@ export async function deleteCapaPlanTrack(trackId: string): Promise<void> {
 }
 
 export async function syncCapaPlanTracksFromFeishu() {
-  const result = await actionFetch<{ synced: number; failed: number }>(
-    `${API_BASE_URL}/api/v1/quality/capa-plan-tracks/sync-from-feishu`,
-    { method: 'POST' }
-  )
-  revalidatePath('/quality')
-  revalidatePath('/quality/capas')
-  revalidatePath('/quality/capas/plans')
-  return result ?? { synced: 0, failed: 0 }
+  return serverActionResult('syncCapaPlanTracksFromFeishu', async () => {
+    const result = await actionFetch<components['schemas']['CapaPlanTrackPullResult']>(
+      `${API_BASE_URL}/api/v1/quality/capa-plan-tracks/sync-from-feishu`,
+      { method: 'POST', redirect: 'error' },
+      {},
+    )
+    if (!result) throw new Error('Missing CAPA plan pull result')
+    revalidatePath('/quality')
+    revalidatePath('/quality/capas')
+    revalidatePath('/quality/capas/plans')
+    return {
+      ...result,
+      conflicts: result.conflicts ?? 0,
+      skipped_deleted: result.skipped_deleted ?? 0,
+      skipped_unchanged: result.skipped_unchanged ?? 0,
+      skipped_unversioned: result.skipped_unversioned ?? 0,
+    }
+  }, uncertainWriteMessage('拉取CAPA计划跟踪'))
 }
 
 export async function updateCapaPlanTrack(
@@ -192,51 +205,18 @@ export async function updateCapaPlanTrack(
 }
 
 export async function syncCapaPlanTrackToFeishu(trackId: string) {
-  const result = await actionFetch<{ record_id?: string; table_id?: string }>(
-    `${API_BASE_URL}/api/v1/quality/feishu-sync/capa-plan-tracks/${trackId}`,
-    {
-      method: 'POST',
-    }
-  )
-  revalidatePath('/quality')
-  revalidatePath('/quality/capas')
-  revalidatePath('/quality/capas/plans')
-  return result
-}
-
-// ============ Feishu Native CAPA Plan Track Actions ============
-
-export async function createFeishuCapaPlanTrack(data: Record<string, unknown>): Promise<{ record_id: string }> {
-  const result = await actionFetch<{ record_id: string }>(
-    `${API_BASE_URL}/api/v1/quality/feishu/capa-plan-tracks`,
-    {
-      method: 'POST',
-      body: JSON.stringify(data),
-    }
-  )
-  revalidatePath('/quality')
-  revalidatePath('/quality/capas')
-  revalidatePath('/quality/capas/plans')
-  return result ?? { record_id: '' }
-}
-
-export async function updateFeishuCapaPlanTrack(recordId: string, data: Record<string, unknown>): Promise<void> {
-  await actionFetch(`${API_BASE_URL}/api/v1/quality/feishu/capa-plan-tracks/${recordId}`, {
-    method: 'PUT',
-    body: JSON.stringify(data),
-  })
-  revalidatePath('/quality')
-  revalidatePath('/quality/capas')
-  revalidatePath('/quality/capas/plans')
-}
-
-export async function deleteFeishuCapaPlanTrack(recordId: string): Promise<void> {
-  await actionFetch(`${API_BASE_URL}/api/v1/quality/feishu/capa-plan-tracks/${recordId}`, {
-    method: 'DELETE',
-  })
-  revalidatePath('/quality')
-  revalidatePath('/quality/capas')
-  revalidatePath('/quality/capas/plans')
+  return serverActionResult('syncCapaPlanTrackToFeishu', async () => {
+    const result = await actionFetch<{ record_id: string; table_id: string }>(
+      `${API_BASE_URL}/api/v1/quality/feishu-sync/capa-plan-tracks/${trackId}`,
+      { method: 'POST', redirect: 'error' },
+      {},
+    )
+    if (!result?.record_id || !result.table_id) throw new Error('Missing CAPA plan write receipt')
+    revalidatePath('/quality')
+    revalidatePath('/quality/capas')
+    revalidatePath('/quality/capas/plans')
+    return result
+  }, uncertainWriteMessage('回写CAPA计划跟踪'))
 }
 
 export async function analyzeCapaAi(capaId: string): Promise<QualityAiAnalysisLog | null> {

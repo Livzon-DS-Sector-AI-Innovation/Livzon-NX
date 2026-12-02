@@ -156,20 +156,18 @@ def test_release_bundles_gate_and_checks_before_reopening():
     remote = (ROOT / "scripts/deploy-production-remote.sh").read_text(encoding="utf-8")
     for file in ("nginx-maintenance.conf", "nginx-capacity.conf", "migration-policy.json"):
         assert file in wrapper
-    for action in ("deploy", "rollback"):
-        assert f"switch_version {action} " in remote
     switch = re.search(r"switch_version\(\) \{.*?\n\}", remote, re.DOTALL).group()
     apply = re.search(r"apply_release\(\) \{.*?\n\}", remote, re.DOTALL).group()
-    assert switch.index("validate_maintenance_release") < switch.index("apply_release") < switch.index("write_success_marker")
-    operations = ("release-preflight", "load_release_images", "preflight_release", "prepare-release",
+    assert switch.index("validate_maintenance_release") < switch.index("apply_release")
+    operations = ("release-preflight", "load_release_images", "preflight_release", "backup_current_files", "prepare-release",
                   "quiesce_traffic", "stage_release_compose", "migrate_release", "verify_proxy_routes",
-                  "maintenance_off")
+                  "maintenance_off", "write_success_marker")
     assert [apply.index(op) for op in operations] == sorted(apply.index(op) for op in operations)
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="Linux shell guard")
-@pytest.mark.parametrize("action", ["deploy", "rollback"])
-def test_online_drain_refusal_does_not_change_live_release(tmp_path, action):
+@pytest.mark.parametrize("action", ["deploy", "rollback", "preflight"])
+def test_preflight_and_online_drain_refusal_do_not_change_live_release(tmp_path, action):
     script = (ROOT / "scripts/deploy-production-remote.sh").read_text(encoding="utf-8")
     functions = "\n".join(re.search(rf"{name}\(\) \{{.*?\n\}}", script, re.DOTALL).group()
                           for name in ("apply_release", "switch_version"))
@@ -187,7 +185,7 @@ check_release_store() {{ :; }}
 require_file() {{ :; }}
 validate_maintenance_release() {{ :; }}
 current_version() {{ printf 'v1'; }}
-backup_current_files() {{ printf 'backup'; }}
+backup_current_files() {{ touch '{tmp_path / "config-backup"}'; printf 'backup'; }}
 resolve_release_tar() {{ printf 'archive'; }}
 load_release_images() {{ printf 'images\\n'; }}
 database_revision() {{ printf 'old'; }}
@@ -199,10 +197,61 @@ set_version() {{ printf 'DAZAH_VERSION=%s\\n' "$1" > "$ENV_FILE"; }}
 switch_version {action} v2 release
 '''
     result = subprocess.run(["bash", "-c", shell], capture_output=True, text=True)
-    assert result.returncode == 1
     assert result.stderr == "plan\n"
-    assert result.stdout.splitlines() == ["release-preflight", "images", "prepare-release"]
+    calls = ["release-preflight", "images"]
+    if action == "preflight":
+        assert result.returncode == 0
+        assert not (tmp_path / "config-backup").exists()
+    else:
+        assert result.returncode == 1
+        assert (tmp_path / "config-backup").exists()
+        calls.append("prepare-release")
+    assert result.stdout.splitlines() == calls
     assert env_file.read_text() == "DAZAH_VERSION=v1\n"
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="Linux shell guard")
+@pytest.mark.parametrize("action", ["preflight-if-current", "deploy-if-current", "rollback-if-current"])
+def test_remote_release_rejects_stale_current_version_before_reading_candidate(tmp_path, action):
+    (tmp_path / ".env").write_text("DAZAH_VERSION=actual-release\n")
+    result = subprocess.run(
+        ["bash", str(ROOT / "scripts/deploy-production-remote.sh"), action,
+         "candidate", str(tmp_path / "missing-candidate"), "180", "expected-release"],
+        env={**os.environ, "DAZAH_DEPLOY_ROOT": str(tmp_path),
+             "DAZAH_DEPLOY_LOCK": str(tmp_path / "deploy.lock"), "DAZAH_ALLOW_UNPRIVILEGED": "1"},
+        capture_output=True, text=True,
+    )
+    assert result.returncode != 0
+    assert "当前部署版本已变化" in result.stderr
+    assert "缺少文件" not in result.stderr
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="Linux shell guard")
+def test_verify_checks_images_from_the_active_compose_configuration(tmp_path):
+    script = (ROOT / "scripts/deploy-production-remote.sh").read_text(encoding="utf-8")
+    functions = "\n".join(re.search(rf"{name}\(\) \{{.*?\n\}}", script, re.DOTALL).group()
+                          for name in ("verify", "verify_compose_images"))
+    calls = tmp_path / "image-checks"
+    shell = f'''
+set -Eeuo pipefail
+ENV_FILE=unused
+COMPOSE_FILE=unused
+CONTROL_SCRIPT=unused
+require_file() {{ :; }}
+compose() {{ if [[ "$2" == --images ]]; then printf 'app:test\\nfrontend:test\\n'; fi; }}
+docker() {{ printf '%s\\n' "$*" >> '{calls}'; }}
+wait_for_healthy() {{ :; }}
+check_nginx() {{ :; }}
+verify_proxy_routes() {{ :; }}
+python3() {{ :; }}
+current_version() {{ printf 'test'; }}
+log() {{ :; }}
+{functions}
+verify
+'''
+    result = subprocess.run(["bash", "-c", shell], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert calls.read_text().splitlines() == ["image inspect app:test", "image inspect frontend:test"]
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="Linux shell guard")

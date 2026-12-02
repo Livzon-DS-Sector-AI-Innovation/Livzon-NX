@@ -1,114 +1,108 @@
-"""人员 id 换发兜底：记录里保存的实体应用 open_id 人事应用查不到时，
-用签发方应用（实体所属应用）兜底换发同一 union_id，避免混合命名空间
-写入报 1254066 UserFieldConvFail（2026-09-16 维保编辑 500 根因）。
-"""
-
-from __future__ import annotations
+from unittest.mock import AsyncMock, call
 
 import pytest
 
 from app.core.exceptions import AppException
+from app.modules.hr import public_api as hr_public_api
 from app.modules.quality.service import hr_identity
 
 
-class _FakeContact:
-    """按 app_id 模拟：人事应用查不到外部 id，实体应用总能查到。"""
-
-    calls: list[tuple[str, str]] = []
-
-    def __init__(self, app_id: str, app_secret: str) -> None:
-        self.app_id = app_id
-
-    async def get_user_union_id(self, open_id: str) -> str | None:
-        _FakeContact.calls.append((self.app_id, open_id))
-        if self.app_id == "hr_app":
-            return None
-        return f"on_{open_id}"
+@pytest.fixture
+def cache(monkeypatch: pytest.MonkeyPatch) -> tuple[AsyncMock, AsyncMock]:
+    read, write = AsyncMock(return_value=None), AsyncMock()
+    monkeypatch.setattr(hr_identity, "cache_get", read)
+    monkeypatch.setattr(hr_identity, "cache_set", write)
+    return read, write
 
 
-@pytest.fixture(autouse=True)
-def _no_cache(monkeypatch: pytest.MonkeyPatch):
-    async def _get(_key: str) -> None:
-        return None
-
-    async def _set(_key: str, _value: str, ex: int | None = None) -> None:
-        return None
-
-    monkeypatch.setattr(hr_identity, "cache_get", _get)
-    monkeypatch.setattr(hr_identity, "cache_set", _set)
-
-
-def _patch_contacts(monkeypatch: pytest.MonkeyPatch) -> None:
-    import app.modules.hr.feishu.contact as contact_mod
-    import app.modules.hr.feishu_settings_service as settings_mod
-
-    _FakeContact.calls = []
-
-    async def _hr_credentials(_db, purpose: str = "bitable"):
-        return ("hr_app", "hr_secret")
-
-    monkeypatch.setattr(
-        settings_mod, "get_hr_feishu_app_credentials", _hr_credentials
-    )
-    monkeypatch.setattr(contact_mod, "FeishuContact", _FakeContact)
-
-
-@pytest.mark.anyio
-async def test_fallback_resolves_entity_namespace_ids(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.asyncio
+async def test_only_unresolved_ids_use_the_entity_app(
+    monkeypatch: pytest.MonkeyPatch, cache: tuple[AsyncMock, AsyncMock]
 ) -> None:
-    """人事应用查不到的 id（实体应用签发）经兜底应用换发成功。"""
-    _patch_contacts(monkeypatch)
-    result = await hr_identity.translate_hr_open_ids_to_union_ids(
-        object(),
-        ["ou_entity_1"],
-        fallback_credentials=("entity_app", "entity_secret"),
-    )
-    assert result == {"ou_entity_1": "on_ou_entity_1"}
-    assert ("entity_app", "ou_entity_1") in _FakeContact.calls
-
-
-@pytest.mark.anyio
-async def test_contact_unconfigured_uses_fallback_without_raise(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """人事应用未配置时不再直接报错：有兜底凭据就继续换发。"""
-    import app.modules.hr.feishu.contact as contact_mod
-    import app.modules.hr.feishu_settings_service as settings_mod
-
-    _FakeContact.calls = []
-
-    async def _unconfigured(_db, purpose: str = "bitable"):
-        raise settings_mod.HrFeishuNotConfigured("未配置")
-
-    monkeypatch.setattr(
-        settings_mod, "get_hr_feishu_app_credentials", _unconfigured
-    )
-    monkeypatch.setattr(contact_mod, "FeishuContact", _FakeContact)
+    read, write = cache
+    read.side_effect = ["on_cache", None, None, None]
+    lookup_hr = AsyncMock(return_value={"ou_hr": "on_hr"})
+    lookup_entity = AsyncMock(side_effect=["on_entity", RuntimeError("unavailable")])
+    monkeypatch.setattr(hr_public_api, "lookup_feishu_contact_union_ids", lookup_hr)
+    monkeypatch.setattr(hr_identity, "get_user_union_id", lookup_entity)
+    db = object()
 
     result = await hr_identity.translate_hr_open_ids_to_union_ids(
-        object(),
-        ["ou_entity_2"],
+        db,
+        [" ou_cache ", "ou_hr", "ou_entity", "", "ou_entity", "ou_missing"],
         fallback_credentials=("entity_app", "entity_secret"),
     )
-    assert result == {"ou_entity_2": "on_ou_entity_2"}
+
+    assert result == {
+        "ou_cache": "on_cache",
+        "ou_hr": "on_hr",
+        "ou_entity": "on_entity",
+    }
+    lookup_hr.assert_awaited_once_with(db, ["ou_hr", "ou_entity", "ou_missing"])
+    assert lookup_entity.await_args_list == [
+        call("ou_entity", app_id="entity_app", app_secret="entity_secret"),
+        call("ou_missing", app_id="entity_app", app_secret="entity_secret"),
+    ]
+    assert write.await_args_list == [
+        call("quality:hr_union_id:ou_hr", "on_hr", ex=30 * 24 * 3600),
+        call("quality:hr_union_id:ou_entity", "on_entity", ex=30 * 24 * 3600),
+    ]
 
 
-@pytest.mark.anyio
-async def test_contact_unconfigured_without_fallback_still_raises(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.asyncio
+async def test_all_cached_ids_skip_both_app_lookups(
+    monkeypatch: pytest.MonkeyPatch, cache: tuple[AsyncMock, AsyncMock]
 ) -> None:
-    """无兜底凭据（如人事目录场景）保持原明确报错行为。"""
-    import app.modules.hr.feishu.contact as contact_mod
-    import app.modules.hr.feishu_settings_service as settings_mod
+    read, write = cache
+    read.return_value = "on_cached"
+    lookup_hr, lookup_entity = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(hr_public_api, "lookup_feishu_contact_union_ids", lookup_hr)
+    monkeypatch.setattr(hr_identity, "get_user_union_id", lookup_entity)
 
-    async def _unconfigured(_db, purpose: str = "bitable"):
-        raise settings_mod.HrFeishuNotConfigured("未配置")
+    assert await hr_identity.translate_hr_open_ids_to_union_ids(
+        object(), ["ou_cached"], fallback_credentials=("entity_app", "entity_secret")
+    ) == {"ou_cached": "on_cached"}
+    lookup_hr.assert_not_called()
+    lookup_entity.assert_not_called()
+    write.assert_not_called()
 
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("union_id", "expected"), [("on_entity", {"ou_entity": "on_entity"}), (None, {})]
+)
+async def test_unconfigured_hr_tries_entity_app_once(
+    monkeypatch: pytest.MonkeyPatch,
+    cache: tuple[AsyncMock, AsyncMock],
+    union_id: str | None,
+    expected: dict[str, str],
+) -> None:
     monkeypatch.setattr(
-        settings_mod, "get_hr_feishu_app_credentials", _unconfigured
+        hr_public_api, "lookup_feishu_contact_union_ids", AsyncMock(return_value=None)
     )
-    monkeypatch.setattr(contact_mod, "FeishuContact", _FakeContact)
+    lookup_entity = AsyncMock(return_value=union_id)
+    monkeypatch.setattr(hr_identity, "get_user_union_id", lookup_entity)
+
+    assert (
+        await hr_identity.translate_hr_open_ids_to_union_ids(
+            object(),
+            ["ou_entity"],
+            fallback_credentials=("entity_app", "entity_secret"),
+        )
+        == expected
+    )
+    lookup_entity.assert_awaited_once_with(
+        "ou_entity", app_id="entity_app", app_secret="entity_secret"
+    )
+
+
+@pytest.mark.asyncio
+async def test_unconfigured_hr_without_fallback_raises(
+    monkeypatch: pytest.MonkeyPatch, cache: tuple[AsyncMock, AsyncMock]
+) -> None:
+    monkeypatch.setattr(
+        hr_public_api, "lookup_feishu_contact_union_ids", AsyncMock(return_value=None)
+    )
 
     with pytest.raises(AppException, match="人事模块飞书应用未配置"):
         await hr_identity.translate_hr_open_ids_to_union_ids(object(), ["ou_x"])

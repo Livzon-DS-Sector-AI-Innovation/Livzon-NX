@@ -229,21 +229,25 @@ def is_official_site_url(url: str | None, site_code: str | None = None) -> bool:
 
 def is_recent_publish_date(
     publish_date: date | None,
-    recent_days: int,
+    recent_days: int | None,
     reference_date: date | None = None,
 ) -> bool:
-    """Return whether the publish date falls within the recent-day window."""
-    if publish_date is None or recent_days < 1:
+    """Validate the date; a historical crawl has no lower date bound."""
+    if publish_date is None:
         return False
 
     today = reference_date or date.today()
+    if recent_days is None:
+        return publish_date <= today
+    if recent_days < 1:
+        return False
     earliest_date = today - timedelta(days=recent_days - 1)
     return earliest_date <= publish_date <= today
 
 
 def filter_record(
     record: CrawledRegulationRecord | Mapping[str, Any],
-    recent_days: int,
+    recent_days: int | None,
     reference_date: date | None = None,
 ) -> tuple[bool, str]:
     """Apply centralized filter rules to a crawled regulation record."""

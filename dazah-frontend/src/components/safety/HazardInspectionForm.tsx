@@ -27,7 +27,7 @@ import {
   INSPECTION_CATEGORY_OPTIONS,
   INSPECTOR_DEPARTMENT_OPTIONS,
 } from '@/types/safety'
-import { getCurrentUser } from '@/actions/auth'
+import { useAuthStore } from '@/stores/auth'
 import dayjs from 'dayjs'
 
 const { TextArea } = Input
@@ -67,6 +67,16 @@ export default function HazardInspectionForm({
 
   // ── 人员搜索状态 ──
   const [userOptions, setUserOptions] = useState<UserOption[]>([])
+  const user = useAuthStore((state) => state.user)
+  const inspectorId = initialValues ? initialValues.discovered_by : user?.id
+  const inspectorName = initialValues ? initialValues.discovered_by_name : user?.name
+  const inspectorDepartment = initialValues ? initialValues.inspector_department : user?.department
+  const initialInspector = inspectorId && inspectorName
+    ? { value: inspectorId, label: `${inspectorName} - ${inspectorDepartment || ''}` }
+    : null
+  const inspectorOptions = initialInspector && !userOptions.some((option) => option.value === initialInspector.value)
+    ? [initialInspector, ...userOptions]
+    : userOptions
   const [userSearchLoading, setUserSearchLoading] = useState(false)
   const searchTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
@@ -113,53 +123,28 @@ export default function HazardInspectionForm({
           ? dayjs(initialValues.discovered_at)
           : undefined,
       } as any)
-      // 回填时预填当前用户到选项列表，确保 Select 正确显示
-      if (initialValues.discovered_by && initialValues.discovered_by_name) {
-        setUserOptions([{
-          value: initialValues.discovered_by,
-          label: `${initialValues.discovered_by_name} - ${initialValues.inspector_department || ''}`,
-        }])
-      }
     }
-  })
+  }, [form, initialValues])
 
-  // 从飞书登录信息自动填充检查人员姓名和部门（仅新建表单，草稿不覆盖）
+  // 新建表单使用工作区身份预填，保留草稿和已经编辑的字段。
   useEffect(() => {
-    if (initialValues) return // 有草稿数据时不覆盖
-    getCurrentUser().then((user) => {
-      if (!user) return
-      const patch: Record<string, unknown> = {}
-      if (user.name && user.id) {
-        patch.discovered_by = user.id
-        patch.discovered_by_name = user.name
-        // 预填当前用户到选项列表，确保 Select 正确显示
-        setUserOptions([{
-          value: user.id,
-          label: `${user.name} - ${user.department || ''}`,
-        }])
-      }
-      if (user.department) {
-        // inspector_department 是 mode="multiple" Select，需要数组格式
-        // 仅当用户部门在预设选项中时才自动填充（mode="multiple" 不支持自由输入）
-        const isKnownDept = INSPECTOR_DEPARTMENT_OPTIONS.some(
-          (o) => o.value === user.department
-        )
-        if (isKnownDept) {
-          patch.inspector_department = [user.department!]
-        }
-      }
-      if (Object.keys(patch).length > 0) {
-        form.setFieldsValue(patch)
-      }
-    })
-  }, [initialValues])
+    if (initialValues || !user) return
+    if (user.name && user.id && !form.isFieldTouched('discovered_by')) {
+      form.setFieldsValue({ discovered_by: user.id, discovered_by_name: user.name })
+    }
+    if (user.department && !form.isFieldTouched('inspector_department')
+      && INSPECTOR_DEPARTMENT_OPTIONS.some((option) => option.value === user.department)) {
+      // The multiple-mode Select stores an array even though the submitted field is a string.
+      form.setFieldValue('inspector_department', [user.department])
+    }
+  }, [form, initialValues, user])
 
   // 规范化表单值：mode="tags"/"multiple" 字段返回数组，需转为字符串
   const normalizeValues = (values: InspectionFormValues): InspectionFormValues => {
     // 从选中的用户选项中提取纯姓名（去掉 " - 部门" 后缀）
     let discoveredByName = values.discovered_by_name || ''
     if (!discoveredByName && values.discovered_by) {
-      const selected = userOptions.find((o) => o.value === values.discovered_by)
+      const selected = inspectorOptions.find((o) => o.value === values.discovered_by)
       if (selected) {
         discoveredByName = selected.label.split(' - ')[0]
       }
@@ -237,10 +222,7 @@ export default function HazardInspectionForm({
       <Form
         form={form}
         layout="vertical"
-        initialValues={{
-          discovered_at: dayjs(),
-          ...initialValues,
-        }}
+        initialValues={{ discovered_at: dayjs() }}
       >
         <Row gutter={16}>
           <Col span={24}>
@@ -272,12 +254,12 @@ export default function HazardInspectionForm({
                 placeholder="搜索姓名选择检查人员"
                 filterOption={false}
                 onSearch={handleUserSearch}
-                options={userOptions}
+                options={inspectorOptions}
                 loading={userSearchLoading}
                 notFoundContent={userSearchLoading ? '搜索中...' : '输入姓名搜索'}
                 onChange={(userId: string) => {
                   form.setFieldValue('discovered_by', userId)
-                  const selected = userOptions.find((o) => o.value === userId)
+                  const selected = inspectorOptions.find((o) => o.value === userId)
                   if (selected) {
                     form.setFieldValue('discovered_by_name', selected.label.split(' - ')[0])
                   }

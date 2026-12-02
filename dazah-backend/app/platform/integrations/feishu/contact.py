@@ -3,14 +3,35 @@
 import json
 import logging
 from typing import Any, cast
+from urllib.parse import quote
 
 from app.core.config import get_settings
 from app.core.redis import cache_get, cache_set
+from app.platform.integrations.feishu.client import FeishuClient
 
 logger = logging.getLogger(__name__)
 
 settings = get_settings()
 CONTACT_PAGE_SIZE = 50
+
+
+async def get_user_union_id(
+    open_id: str, *, app_id: str, app_secret: str
+) -> str | None:
+    """Look up a tenant union ID using the app that issued the open ID."""
+    payload = await FeishuClient(app_id=app_id, app_secret=app_secret).request(
+        "GET",
+        f"/contact/v3/users/{quote(open_id, safe='')}",
+        params={
+            "user_id_type": "open_id",
+            "department_id_type": "open_department_id",
+        },
+    )
+    user = payload.get("user")
+    if not isinstance(user, dict):
+        return None
+    union_id = user.get("union_id")
+    return union_id if isinstance(union_id, str) and union_id else None
 
 
 async def _get_feishu_client(

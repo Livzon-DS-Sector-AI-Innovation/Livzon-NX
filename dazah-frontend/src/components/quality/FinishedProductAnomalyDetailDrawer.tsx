@@ -6,10 +6,10 @@ import type {
   AnomalyReportRecord,
 } from '@/types/quality'
 import {
-  renderFeishuValue,
+  renderQualityFeishuValue,
   type FeishuAttachmentUrlBuilder,
   type RenderFeishuValueOptions,
-} from './inspection/renderFeishuValue'
+} from './renderQualityFeishuValue'
 
 /** 按钮类字段是飞书自动化动作，不作为数据展示 */
 const HIDDEN_UI_TYPES = new Set(['Button'])
@@ -45,7 +45,7 @@ export function FinishedProductAnomalyDetailDrawer({
             const meta = fieldMetas.find((item) => item.field_name === field)
             return (
               <Descriptions.Item key={field} label={field}>
-                {renderFeishuValue(record[field], record, undefined, message, {
+                {renderQualityFeishuValue(record[field], record, undefined, message, {
                   uiType: meta?.ui_type,
                   attachmentUrlBuilder,
                   onAttachmentPreview,

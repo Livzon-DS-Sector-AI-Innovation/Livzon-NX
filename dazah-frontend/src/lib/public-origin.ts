@@ -24,7 +24,7 @@ export function isSecurePublicRequest(request: NextRequest): boolean {
   return new URL(getPublicOrigin(request)).protocol === "https:"
 }
 
-/** Login forms must prove their browser source before receiving a session. */
+/** Browser forms must prove their source before changing session state. */
 export function isTrustedBrowserWriteRequest(request: NextRequest): boolean {
   if (request.headers.get("sec-fetch-site") === "cross-site") return false
   const expected = getPublicOrigin(request)

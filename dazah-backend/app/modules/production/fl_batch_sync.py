@@ -21,7 +21,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.secrets import decrypt_secret
 from app.modules.production.fl_models import FlBatch
-from app.modules.production.production_feishu_client import ProductionFeishuClient
+from app.modules.production.production_feishu_client import (
+    ProductionFeishuClient,
+    iter_record_pages,
+)
 from app.modules.production.production_feishu_models import ProductionFeishuConfig
 
 logger = logging.getLogger(__name__)
@@ -195,10 +198,8 @@ async def sync_fl_batches(
     anomalies: list[dict[str, str]] = []
 
     for table_id, table_name, table_month in month_tables:
-        page_token: str | None = None
-        while True:
-            result = await client.list_records(table_id, page_token=page_token)
-            for item in result.get("items") or []:
+        async for items in iter_record_pages(client, table_id):
+            for item in items:
                 fields = item.get("fields") or {}
                 raw_batch_no = _extract_text(
                     _first_value(fields, _FIELD_CANDIDATES["batch_no"])
@@ -258,9 +259,6 @@ async def sync_fl_batches(
                     updated += 1
 
             await session.flush()
-            if not result.get("has_more"):
-                break
-            page_token = result.get("page_token")
 
     logger.info(
         "FL 批次同步完成: tables=%s created=%s updated=%s "

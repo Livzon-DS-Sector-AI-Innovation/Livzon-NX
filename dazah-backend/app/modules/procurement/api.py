@@ -1,7 +1,5 @@
-import asyncio
 import json
 import logging
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -24,9 +22,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.database import async_session_factory, get_db
 from app.core.exceptions import AppException
-from app.core.redis import acquire_lock, release_lock, renew_lock
 from app.core.response import paginated_response, success_response
-from app.core.upload_security import read_upload_secure
+from app.core.upload_security import read_upload_secure, safe_upload_filename
 from app.modules.procurement.contract_generator import (
     get_contract_template_metadata,
 )
@@ -40,18 +37,19 @@ from app.modules.procurement.hardware_plan_service import (
     render_hardware_plan_workbook,
 )
 from app.modules.procurement.material_source import (
-    MaterialSourceConflictError,
+    MATERIAL_SYNC_EXPIRED_MESSAGE,
     MaterialSourceError,
-    MaterialSourceNotConfiguredError,
+    claim_material_source_sync,
     ensure_material_source_ready,
     get_material_source_config,
     list_material_catalog,
     list_material_options,
-    mark_sync_failed,
+    material_source_sync_expired,
     save_material_source_config,
     sync_material_source,
     test_material_source_config,
 )
+from app.modules.procurement.models import MaterialSourceConfig
 from app.modules.procurement.price_history_import import (
     MAX_UPLOAD_BYTES as PRICE_IMPORT_MAX_UPLOAD_BYTES,
 )
@@ -65,9 +63,12 @@ from app.modules.procurement.price_service import (
     search_material_prices,
 )
 from app.modules.procurement.price_table_fill import (
+    PREVIEW_ROW_LIMIT,
     ColumnMapping,
+    PriceWorkbookFormat,
     fill_workbook,
     preview_fill,
+    price_workbook_format,
 )
 from app.modules.procurement.schemas import (
     ContractCategory,
@@ -93,6 +94,8 @@ from app.modules.procurement.schemas import (
     MaterialPriceFillPreviewApiResponse,
     MaterialPriceFillRow,
     MaterialPriceSummaryListResponse,
+    PriceImportPreviewApiResponse,
+    PriceImportResultApiResponse,
     MaterialSourceConfigApiResponse,
     MaterialSourceConfigResponse,
     MaterialSourceConfigUpsert,
@@ -100,8 +103,6 @@ from app.modules.procurement.schemas import (
     MaterialSourceProbeResponse,
     MaterialSourceSyncApiResponse,
     MaterialSourceSyncResult,
-    PriceImportPreviewApiResponse,
-    PriceImportResultApiResponse,
     PurchaseApprovalRequest,
     PurchaseApprovalRole,
     PurchaseApprovalView,
@@ -171,6 +172,17 @@ def _masked_identifier(value: str | None) -> str | None:
     return f"{value[:4]}...{value[-4:]}"
 
 
+def _material_source_config_response(
+    config: MaterialSourceConfig,
+) -> MaterialSourceConfigResponse:
+    response = MaterialSourceConfigResponse.model_validate(config)
+    if material_source_sync_expired(config):
+        response.sync_status = "error"
+        response.sync_phase = "failed"
+        response.sync_error = MATERIAL_SYNC_EXPIRED_MESSAGE
+    return response
+
+
 @router.get(
     "/material-source-config",
     summary="获取采购物料数据源配置",
@@ -183,7 +195,7 @@ async def get_material_source_config_record(
 ) -> Any:
     config = await get_material_source_config(db)
     data = (
-        MaterialSourceConfigResponse.model_validate(config).model_dump(mode="json")
+        _material_source_config_response(config).model_dump(mode="json")
         if config is not None
         else None
     )
@@ -258,112 +270,46 @@ async def save_material_source_config_record(
         raise HTTPException(status_code=404, detail="采购物料数据源配置不存在")
     config = refreshed_config
     return success_response(
-        data=MaterialSourceConfigResponse.model_validate(config).model_dump(
+        data=_material_source_config_response(config).model_dump(
             mode="json"
         ),
         message="采购物料数据源配置已保存",
     )
 
 
-MATERIAL_SYNC_LOCK_TTL_SECONDS = 1800
-MATERIAL_SYNC_LOCK_RENEW_INTERVAL_SECONDS = 60.0
-
-
-def _material_sync_lock_key(config_id: UUID) -> str:
-    return f"procurement:material-source-sync:{config_id}"
-
-
-async def _lock_heartbeat(lock_key: str) -> None:
-    """后台同步期间定期续期 Redis 锁，防止慢同步超过锁 TTL 后被并发触发。"""
-    try:
-        while True:
-            await asyncio.sleep(MATERIAL_SYNC_LOCK_RENEW_INTERVAL_SECONDS)
-            await renew_lock(lock_key, MATERIAL_SYNC_LOCK_TTL_SECONDS)
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:
-        logger.warning(
-            "Material sync lock renewal failed: %s",
-            type(exc).__name__,
-        )
-
-
-async def clear_stale_material_sync_lock() -> None:
-    """应用启动时释放残留的物料同步锁。
-
-    后台任务随进程被杀后，Redis 锁会残留至 TTL 过期；数据库状态由
-    reset_interrupted_syncs 重置，这里一并清掉锁，避免误报“正在进行中”。
-    """
-    try:
-        async with async_session_factory() as session:
-            config = await get_material_source_config(session)
-        if config is None:
-            return
-        await release_lock(_material_sync_lock_key(config.id))
-    except Exception as exc:
-        logger.warning(
-            "Failed to clear stale material sync lock: %s",
-            type(exc).__name__,
-        )
-
-
-async def _run_material_source_sync(config_id: UUID, user_id: UUID) -> None:
-    """后台执行物料同步：独立会话、记录审计、失败落库、释放同步锁。
-
-    同步状态由 sync_material_source 写入，后台任务的生命周期与请求解耦，
-    请求侧不会因同步耗时超时。
-    """
-    lock_key = _material_sync_lock_key(config_id)
-    heartbeat_task = asyncio.create_task(_lock_heartbeat(lock_key))
-    try:
-        async with async_session_factory() as session:
-            try:
-                result = await sync_material_source(session, user_id=user_id)
-            except MaterialSourceError as exc:
-                logger.error(
-                    "Material source sync failed: %s (%s)",
-                    exc.public_message,
-                    type(exc).__name__,
-                )
-                return
-            except Exception:
-                logger.exception("Material source sync crashed")
-                await mark_sync_failed(
-                    session,
-                    config_id,
-                    "物料数据同步过程中发生内部错误，请稍后重试",
-                )
-                return
-            try:
-                await record_audit_log(
-                    session,
-                    action="procurement_material_source_synced",
-                    user_id=user_id,
-                    resource_type="procurement_material_source_config",
-                    resource_id=config_id,
-                    new_value={
-                        "synced_count": result.synced_count,
-                        "deactivated_count": result.deactivated_count,
-                        "sync_status": result.config.sync_status,
-                    },
-                )
-                await session.commit()
-            except Exception:
-                logger.exception("Material source sync audit failed")
-                await session.rollback()
-    finally:
-        heartbeat_task.cancel()
+async def _run_material_source_sync(
+    config_id: UUID, run_id: UUID, user_id: UUID,
+) -> None:
+    async with async_session_factory() as session:
         try:
-            await heartbeat_task
-        except asyncio.CancelledError:
-            pass
-        try:
-            await release_lock(lock_key)
-        except Exception as exc:
+            result = await sync_material_source(session, run_id=run_id, user_id=user_id)
+        except MaterialSourceError as exc:
             logger.warning(
-                "Material source sync lock release failed: %s",
+                "Material source sync stopped: %s (%s)",
+                exc.public_message,
                 type(exc).__name__,
             )
+            return
+        except Exception:
+            logger.exception("Material source sync crashed")
+            return
+        try:
+            await record_audit_log(
+                session,
+                action="procurement_material_source_synced",
+                user_id=user_id,
+                resource_type="procurement_material_source_config",
+                resource_id=config_id,
+                new_value={
+                    "synced_count": result.synced_count,
+                    "deactivated_count": result.deactivated_count,
+                    "sync_status": result.config.sync_status,
+                },
+            )
+            await session.commit()
+        except Exception:
+            logger.exception("Material source sync audit failed")
+            await session.rollback()
 
 
 @router.post(
@@ -382,76 +328,17 @@ async def sync_material_source_record(
 ) -> Any:
     try:
         await ensure_material_source_ready(db)
+        config, run_id = await claim_material_source_sync(db)
     except MaterialSourceError as exc:
         raise _material_source_error(exc) from exc
-    config = await get_material_source_config(db)
-    if config is None:
-        raise _material_source_error(
-            MaterialSourceNotConfiguredError("物料数据源尚未配置")
-        )
-
-    lock_key = _material_sync_lock_key(config.id)
-    lock_acquired: bool | None
-    try:
-        lock_acquired = await acquire_lock(
-            lock_key,
-            timeout=MATERIAL_SYNC_LOCK_TTL_SECONDS,
-        )
-    except Exception as exc:
-        logger.warning(
-            "Redis unavailable for material sync lock: %s",
-            type(exc).__name__,
-        )
-        lock_acquired = None
-    if lock_acquired is False and config.sync_status != "syncing":
-        # 进程被杀/容器重启后 Redis 锁可能残留至 TTL 过期，而数据库状态
-        # 已由启动清理重置；此时锁是陈旧的，释放后重试一次再判定冲突。
-        logger.warning("Material sync lock appears stale, releasing and retrying")
-        try:
-            await release_lock(lock_key)
-        except Exception as exc:
-            logger.warning(
-                "Material sync stale lock release failed: %s",
-                type(exc).__name__,
-            )
-        try:
-            lock_acquired = await acquire_lock(
-                lock_key,
-                timeout=MATERIAL_SYNC_LOCK_TTL_SECONDS,
-            )
-        except Exception as exc:
-            logger.warning(
-                "Redis unavailable for material sync lock: %s",
-                type(exc).__name__,
-            )
-            lock_acquired = None
-    if lock_acquired is False:
-        raise _material_source_error(
-            MaterialSourceConflictError("物料数据同步正在进行中，请稍后重试")
-        )
-    if lock_acquired is None:
-        raise _material_source_error(
-            MaterialSourceConflictError("同步依赖的 Redis 当前不可用，请稍后重试")
-        )
-
-    config.sync_status = "syncing"
-    config.sync_phase = "fetching"
-    config.sync_error = None
-    config.sync_total_records = None
-    config.sync_fetched_count = 0
-    config.sync_persisted_count = 0
-    config.sync_heartbeat_at = datetime.now(UTC)
-    await db.commit()
     background_tasks.add_task(
         _run_material_source_sync,
         config_id=config.id,
+        run_id=run_id,
         user_id=admin.id,
     )
-    # commit 后 updated_at 等 onupdate 列被标记过期，直接序列化会触发异步
-    # session 的同步懒加载（MissingGreenlet）；重新查询以获取完整属性。
-    config = await get_material_source_config(db)
     data = MaterialSourceSyncResult(
-        config=MaterialSourceConfigResponse.model_validate(config),
+        config=_material_source_config_response(config),
         synced_count=0,
         deactivated_count=0,
     )
@@ -493,12 +380,13 @@ async def list_material_catalog_records(
     except MaterialSourceError as exc:
         raise _material_source_error(exc) from exc
 
+    sync_state = _material_source_config_response(config)
     meta = MaterialCatalogListMeta(
         page=page,
         page_size=page_size,
         total=total,
-        sync_status=config.sync_status,
-        sync_error=config.sync_error,
+        sync_status=sync_state.sync_status,
+        sync_error=sync_state.sync_error,
         last_synced_at=config.last_synced_at,
         last_sync_record_count=config.last_sync_record_count,
         sync_total_records=config.sync_total_records,
@@ -756,7 +644,10 @@ async def batch_delete_invoice_records(
 @router.get(
     "/purchase-orders",
     summary="查询采购订单月度汇总",
-    description="按采购分类、年份和月份汇总整月已审批通过的采购申请明细。",
+    description=(
+        "按采购分类、年份和月份汇总整月已审批通过的采购申请明细。"
+        "依次按申购部门、申请日期、采购类别、申请 ID、明细序号及明细 ID 排序。"
+    ),
     response_model=PurchaseOrderListResponse,
 )
 async def list_purchase_order_records(
@@ -782,7 +673,10 @@ async def list_purchase_order_records(
 @router.get(
     "/purchase-orders/export",
     summary="导出采购订单月度汇总 Excel",
-    description="按采购分类、年份和月份导出整月已审批通过的采购申请明细 Excel。",
+    description=(
+        "按采购分类、年份和月份导出整月已审批通过的采购申请明细 Excel。"
+        "按申购部门分组，明细沿用月度汇总列表顺序。"
+    ),
 )
 async def export_purchase_order_records(
     category: PurchaseRequestCategory | None = Query(None, description="采购分类"),
@@ -1007,7 +901,11 @@ async def submit_purchase_request_record(
     response_model=PurchaseRequestApiResponse,
     responses={
         404: {"description": "采购申请不存在"},
-        409: {"description": "当前申请不在该审批步骤"},
+        409: procurement_error_response(
+            ProcurementErrorCode.APPROVAL_ALREADY_SIGNED,
+            ProcurementErrorCode.APPROVAL_STALE,
+            description="当前申请的审批步骤、版本或会签状态已变化",
+        ),
     },
 )
 async def approve_purchase_request_record(
@@ -1028,7 +926,10 @@ async def approve_purchase_request_record(
     response_model=PurchaseRequestApiResponse,
     responses={
         404: {"description": "采购申请不存在"},
-        409: {"description": "当前申请不在该审批步骤"},
+        409: procurement_error_response(
+            ProcurementErrorCode.APPROVAL_STALE,
+            description="当前申请的审批步骤或版本已变化",
+        ),
     },
 )
 async def reject_purchase_request_record(
@@ -1156,7 +1057,7 @@ async def get_contract_file(
 @router.get(
     "/material-prices",
     summary="查询物料历史价格",
-    description="按物料编码、名称或别名检索历史采购价格，按累计金额聚合排序。",
+    description="按物料编码、名称或别名检索历史采购价格，按物料编码和单位汇总。",
     response_model=MaterialPriceSummaryListResponse,
 )
 async def list_material_price_records(
@@ -1192,40 +1093,16 @@ def _fill_mapping(raw: str | None) -> ColumnMapping | None:
     if raw is None or not raw.strip():
         return None
     try:
-        payload = json.loads(raw)
-    except ValueError as exc:
+        payload = MaterialPriceFillMapping.model_validate_json(raw)
+    except ValidationError as exc:
         raise AppException(status_code=400, message="列映射格式无效") from exc
-    if not isinstance(payload, dict):
-        raise AppException(status_code=400, message="列映射格式无效")
-
-    def optional_int(value: object) -> int | None:
-        try:
-            return int(str(value)) if value is not None else None
-        except (TypeError, ValueError):
-            return None
-
-    def positive_int(value: object) -> int | None:
-        number = optional_int(value)
-        if number is not None and number < 1:
-            raise AppException(
-                status_code=400, message="列映射中的行号和列号必须从 1 开始"
-            )
-        return number
-
-    return ColumnMapping(
-        sheet_name=str(payload.get("sheet_name") or ""),
-        header_row=positive_int(payload.get("header_row")) or 1,
-        code_column=positive_int(payload.get("code_column")),
-        name_column=positive_int(payload.get("name_column")),
-        price_column=positive_int(payload.get("price_column")),
-        quantity_column=positive_int(payload.get("quantity_column")),
-        amount_column=positive_int(payload.get("amount_column")),
-    )
+    return ColumnMapping(**payload.model_dump())
 
 
-async def _read_fill_file(file: UploadFile) -> tuple[bytes, str]:
-    filename = file.filename or ""
-    if not filename.lower().endswith((".xlsx", ".xlsm")):
+async def _read_fill_file(file: UploadFile) -> tuple[bytes, str, PriceWorkbookFormat]:
+    filename = safe_upload_filename(file.filename, fallback="工作簿")
+    supported = {item.extension for item in PriceWorkbookFormat}
+    if Path(filename).suffix.lower() not in supported:
         raise AppException(
             status_code=415,
             message="请上传 xlsx 或 xlsm 文件；.xls 请先另存为 xlsx",
@@ -1233,49 +1110,45 @@ async def _read_fill_file(file: UploadFile) -> tuple[bytes, str]:
     data = await _read_upload_file_with_limit(file, file_label="表格文件")
     if not data:
         raise AppException(status_code=400, message="上传文件为空")
-    return data, filename
+    return data, filename, price_workbook_format(data)
 
 
 @router.post(
     "/material-prices/fill/preview",
     summary="预览表格补价匹配结果",
     description=(
-        "上传任意 xlsx/xlsm 表格，自动识别物料编码、名称与单价列，"
-        "返回逐行匹配结果。可回传 mapping 覆盖自动识别的列。"
+        "上传 xlsx/xlsm 表格，识别物料编码、名称、计价单位与单价列，"
+        "返回同单位的逐行匹配结果。传入 sheet_name 可在该表自动识别列，"
+        "回传 mapping 可覆盖列映射。"
     ),
     response_model=MaterialPriceFillPreviewApiResponse,
 )
 async def preview_material_price_fill(
     file: UploadFile = File(..., description="待补价表格"),
     mapping: str | None = Form(None, description="列映射 JSON，可选"),
+    sheet_name: str | None = Form(None, description="仅自动识别该工作表的列"),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    file_bytes, _filename = await _read_fill_file(file)
-    resolved, headers, matches, total = await preview_fill(
-        db,
-        file_bytes,
-        mapping=_fill_mapping(mapping),
+    file_bytes, _filename, _workbook_format = await _read_fill_file(file)
+    parsed = _fill_mapping(mapping)
+    if sheet_name and parsed is not None:
+        raise AppException(status_code=400, message="请选择工作表或传入完整列映射")
+    resolved = await preview_fill(
+        db, file_bytes, mapping=parsed, sheet_name=sheet_name or ""
     )
-    if not resolved.fillable:
-        raise AppException(
-            status_code=422,
-            message="未能识别物料列或单价列，请重新指定列映射",
-        )
+    matches = resolved.matches
+    total = len(matches)
     matched = sum(1 for match in matches if match.unit_price is not None)
     preview = MaterialPriceFillPreview(
-        mapping=MaterialPriceFillMapping(
-            sheet_name=resolved.sheet_name,
-            header_row=resolved.header_row,
-            code_column=resolved.code_column,
-            name_column=resolved.name_column,
-            price_column=resolved.price_column,
-            quantity_column=resolved.quantity_column,
-            amount_column=resolved.amount_column,
+        mapping=MaterialPriceFillMapping.model_validate(
+            resolved.mapping, from_attributes=True
         ),
+        sheet_names=resolved.sheet_names,
+        mapping_issue=resolved.mapping_issue,
         total_rows=total,
         matched_rows=matched,
         unmatched_rows=total - matched,
-        headers=headers,
+        headers=resolved.headers,
         rows=[
             MaterialPriceFillRow(
                 row_number=match.row_number,
@@ -1283,12 +1156,13 @@ async def preview_material_price_fill(
                 material_name=match.material_name,
                 matched_code=match.matched_code,
                 matched_name=match.matched_name,
+                material_unit=match.material_unit,
                 unit=match.unit,
                 unit_price=match.unit_price,
                 source=match.source,
                 message=match.message,
             )
-            for match in matches[:200]
+            for match in matches[:PREVIEW_ROW_LIMIT]
         ],
     )
     return success_response(data=preview.model_dump(mode="json"))
@@ -1298,40 +1172,53 @@ async def preview_material_price_fill(
     "/material-prices/fill",
     summary="下载表格补价结果",
     description=(
-        "按预览确认的映射回填单价，原表除目标列外保持不变，"
-        "并追加「匹配说明」工作表。默认只填空白单元格。"
+        "校验预览映射指向的工作簿和工作表后回填同单位单价，默认只填空白单元格，"
+        "按实际工作簿格式返回 xlsx 或 xlsm，并追加包含单位与写入结果的「匹配说明」。"
     ),
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "description": "补价工作簿",
+            "content": {
+                item.media_type: {"schema": {"type": "string", "format": "binary"}}
+                for item in PriceWorkbookFormat
+            },
+            "headers": {
+                "Content-Disposition": {"schema": {"type": "string"}},
+                "X-Filled-Count": {"schema": {"type": "integer", "minimum": 0}},
+            },
+        },
+    },
 )
 async def fill_material_price_table(
     file: UploadFile = File(..., description="待补价表格"),
-    mapping: str | None = Form(None, description="列映射 JSON，可选"),
+    mapping: str | None = Form(None, description="预览返回的列映射 JSON，可选"),
     only_blank: bool = Form(True, description="仅填充空白单价单元格"),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    file_bytes, filename = await _read_fill_file(file)
-    resolved, _headers, matches, _total = await preview_fill(
+    file_bytes, filename, workbook_format = await _read_fill_file(file)
+    parsed = _fill_mapping(mapping)
+    if parsed is not None and parsed.workbook_digest is None:
+        raise AppException(status_code=422, message="请先预览并确认列映射后再下载")
+    resolved = await preview_fill(
         db,
         file_bytes,
-        mapping=_fill_mapping(mapping),
+        mapping=parsed,
     )
-    if not resolved.fillable:
-        raise AppException(
-            status_code=422,
-            message="未能识别物料列或单价列，请重新指定列映射",
-        )
+    if resolved.mapping_issue:
+        raise AppException(status_code=422, message=resolved.mapping_issue)
     content, written = fill_workbook(
         file_bytes,
-        mapping=resolved,
-        matches=matches,
+        mapping=resolved.mapping,
+        matches=resolved.matches,
         only_blank=only_blank,
+        workbook_format=workbook_format,
     )
-    output_name = f"补价_{filename}"
+    output_name = f"补价_{Path(filename).stem}{workbook_format.extension}"
     encoded_filename = quote(output_name, safe="")
     return StreamingResponse(
         iter([content]),
-        media_type=(
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-        ),
+        media_type=workbook_format.media_type,
         headers={
             "Content-Disposition": f"attachment; filename*=utf-8''{encoded_filename}",
             "X-Filled-Count": str(written),
@@ -1426,7 +1313,7 @@ async def import_price_history_records(
 @router.get(
     "/material-prices/{material_code}",
     summary="获取物料价格详情",
-    description="返回指定物料的年度价格汇总与全部价格记录。",
+    description="返回指定物料按年度和单位分组的价格汇总与全部价格记录。",
     response_model=MaterialPriceDetailApiResponse,
 )
 async def get_material_price_record(

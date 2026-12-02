@@ -3,23 +3,22 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 import re
-import shutil
-import tempfile
 from copy import copy
-from datetime import date, datetime, timedelta
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from typing import cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import UploadFile
 from openpyxl import load_workbook
 from openpyxl.cell.cell import MergedCell
 from openpyxl.styles import Alignment, Border, Fill, Font, Protection
 from openpyxl.worksheet.worksheet import Worksheet
+from sqlalchemy import func, null
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -28,6 +27,7 @@ from app.core.upload_security import read_upload_secure
 from app.modules.registration.models import (
     RegistrationCertificateEntry,
     RegistrationCertificateReminderNotification,
+    RegistrationCertificateReminderSetting,
 )
 from app.modules.registration.page_scope import (
     authorize_sheet,
@@ -52,17 +52,40 @@ from app.modules.registration.schemas.certificate import (
     CertificateWorkbookOverview,
     CertificateWorkbookSheet,
 )
+from app.modules.registration.service.export_files import (
+    save_export_workbook,
+    temporary_export_path,
+)
+from app.modules.registration.service.workbook_keys import build_workbook_key
+from app.modules.registration.service.workbook_persistence import (
+    ensure_workbook_seeded,
+    prepare_workbook_write,
+)
+from app.modules.registration.service.workbook_templates import publish_import_template
 from app.modules.registration.service.workbook_validation import (
     load_registration_workbook,
+    retain_workbook_worksheets,
+    validate_workbook_sheet_titles,
 )
 from app.modules.registration.workbook_error_contract import (
     RegistrationWorkbookErrorCode,
     workbook_validation_error,
 )
 from app.platform.identity.public_api import resolve_feishu_notification_recipient
-from app.platform.integrations.feishu.notification import send_user_card
+from app.platform.integrations.feishu.notification import (
+    send_user_card,
+    send_user_card_with_message_id,
+)
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class CertificateReminderBatch:
+    recipient_open_id: str
+    reminder_days: int
+    entry_ids: tuple[UUID, ...]
+
 
 CERTIFICATE_WORKBOOK_NAME = "2. 药政证书台账.xlsx"
 CERTIFICATE_SHEET_CONFIG: tuple[dict[str, object], ...] = (
@@ -181,13 +204,6 @@ def _preserve_text(value: object) -> str:
     if isinstance(value, date):
         return value.strftime("%Y.%m.%d")
     return str(value).replace("\r\n", "\n").replace("\r", "\n")
-
-
-def _slugify(text: str) -> str:
-    ascii_text = re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
-    if ascii_text:
-        return ascii_text
-    return hashlib.md5(text.encode("utf-8")).hexdigest()[:12]
 
 
 def _normalize_optional(value: str | None) -> str | None:
@@ -751,17 +767,19 @@ def _fill_certificate_sheet(
 
 def _load_entries_from_workbook_bytes(
     content: bytes,
+    *,
+    ignore_extra_sheets: bool = False,
 ) -> list[RegistrationCertificateEntry]:
     workbook = load_registration_workbook(BytesIO(content), data_only=True)
     try:
+        validate_workbook_sheet_titles(
+            workbook,
+            [str(sheet_meta["name"]) for sheet_meta in CERTIFICATE_SHEET_CONFIG],
+            ignored_titles=workbook.sheetnames if ignore_extra_sheets else (),
+        )
         entries: list[RegistrationCertificateEntry] = []
         for sheet_meta in CERTIFICATE_SHEET_CONFIG:
             sheet_name = str(sheet_meta["name"])
-            if sheet_name not in workbook.sheetnames:
-                raise workbook_validation_error(
-                    RegistrationWorkbookErrorCode.TEMPLATE_MISMATCH,
-                    f"导入失败：缺少子表《{sheet_name}》",
-                )
             entries.extend(_parse_sheet_entries(workbook[sheet_name], sheet_meta))
         return entries
     finally:
@@ -776,7 +794,9 @@ def _load_seed_entries() -> list[RegistrationCertificateEntry]:
             workbook_path,
         )
         return []
-    return _load_entries_from_workbook_bytes(workbook_path.read_bytes())
+    return _load_entries_from_workbook_bytes(
+        workbook_path.read_bytes(), ignore_extra_sheets=True
+    )
 
 
 class CertificateWorkbookService:
@@ -826,11 +846,10 @@ class CertificateWorkbookService:
         return None
 
     async def ensure_seeded(self) -> None:
-        if await self.repository.count_entries() == 0:
-            seed_entries = _load_seed_entries()
-            if seed_entries:
-                await self.repository.create_entries(seed_entries)
-                await self.session.commit()
+        await ensure_workbook_seeded(self.session, self.repository, _load_seed_entries)
+
+    async def _prepare_write(self) -> None:
+        await prepare_workbook_write(self.repository, _load_seed_entries)
 
     async def get_reminder_settings(self) -> CertificateReminderSettingResponse:
         await self.ensure_seeded()
@@ -851,8 +870,7 @@ class CertificateWorkbookService:
         pending_count = 0
         if setting.is_enabled and setting.recipient_open_id:
             due_batches = await self.find_due_reminder_batch()
-            entries = due_batches[0].get("entries") if due_batches else None
-            pending_count = len(entries) if isinstance(entries, list) else 0
+            pending_count = len(due_batches[0].entry_ids) if due_batches else 0
         return CertificateReminderSettingResponse(
             is_enabled=setting.is_enabled,
             reminder_days=setting.reminder_days,
@@ -891,6 +909,7 @@ class CertificateWorkbookService:
         else:
             recipient_open_id = None
 
+        await self.repository.serialize_write()
         setting = await self.repository.get_reminder_setting()
         await self.repository.save_reminder_setting(
             setting=setting,
@@ -998,7 +1017,7 @@ class CertificateWorkbookService:
                     sheet_name=sheet_name,
                     title=sheet_entries[0].sheet_title if sheet_entries else sheet_name,
                     columns=[
-                        CertificateColumn(key=_slugify(label), label=label)
+                        CertificateColumn(key=build_workbook_key(label), label=label)
                         for label in _get_sheet_columns(sheet_meta)
                     ],
                     rows=[_build_sheet_row(entry) for entry in sheet_entries],
@@ -1030,36 +1049,26 @@ class CertificateWorkbookService:
             parsed_entries = await asyncio.to_thread(
                 _load_entries_from_workbook_bytes, content
             )
-            await self.ensure_seeded()
-            old_entries = await self.repository.list_entries()
-
             try:
-                await self.repository.soft_delete_many(old_entries)
-                if parsed_entries:
-                    await self.repository.create_entries(parsed_entries)
+                await self._prepare_write()
+                replaced_count = await self.repository.replace_all_entries(
+                    parsed_entries
+                )
                 await self.session.commit()
             except Exception:
                 await self.session.rollback()
                 raise
 
-            # 配置文件缺失时，将本次上传落盘到配置路径（create-if-missing，绝不覆盖）
-            config_path = _get_certificate_workbook_path()
-            if not config_path.exists():
-                try:
-                    config_path.parent.mkdir(parents=True, exist_ok=True)
-                    config_path.write_bytes(content)
-                    logger.info("药政证书台账配置文件已从上传创建: %s", config_path)
-                except OSError as exc:
-                    logger.warning(
-                        "药政证书台账配置文件落盘失败（%s），数据已入库但导出/种子将不可用",
-                        exc,
-                    )
+            await publish_import_template(
+                _get_certificate_workbook_path(), content,
+                workbook_key="certificate-management",
+            )
 
             return CertificateWorkbookImportResult(
                 workbook_name=filename,
                 imported_sheet_count=len(CERTIFICATE_SHEET_CONFIG),
                 imported_record_count=len(parsed_entries),
-                replaced_record_count=len(old_entries),
+                replaced_record_count=replaced_count,
             )
 
     async def export_workbook(self) -> tuple[Path, str]:
@@ -1074,40 +1083,41 @@ class CertificateWorkbookService:
                     f"{workbook_path}（请先在页面导入台账文件后再导出）",
                 )
 
-            temp_dir = Path(tempfile.mkdtemp(prefix="certificate-workbook-export-"))
-            export_path = temp_dir / "药政证书台账-导出.xlsx"
-            await asyncio.to_thread(shutil.copyfile, workbook_path, export_path)
-
-            workbook = await asyncio.to_thread(load_workbook, export_path)
-            try:
-                entries = await self.repository.list_entries()
-                for sheet_meta in CERTIFICATE_SHEET_CONFIG:
-                    sheet_key = str(sheet_meta["key"])
-                    sheet_name = str(sheet_meta["name"])
-                    headers = _get_sheet_headers(sheet_meta)
-                    worksheet = workbook[sheet_name]
-                    sheet_entries = [
-                        entry for entry in entries if entry.sheet_key == sheet_key
-                    ]
-                    row_values = [
-                        {
-                            "序号": entry.source_sequence or index,
-                            **_build_row_values(entry),
-                        }
-                        for index, entry in enumerate(sheet_entries, start=1)
-                    ]
-                    _fill_certificate_sheet(
-                        worksheet,
-                        row_values,
-                        headers=headers,
-                        start_row=3,
-                        template_row=3,
+            filename = "药政证书台账-导出.xlsx"
+            with temporary_export_path(
+                "certificate-workbook-export-", filename,
+            ) as export_path:
+                workbook = await asyncio.to_thread(load_workbook, workbook_path)
+                try:
+                    retain_workbook_worksheets(
+                        workbook,
+                        [str(meta["name"]) for meta in CERTIFICATE_SHEET_CONFIG],
                     )
-                await asyncio.to_thread(workbook.save, export_path)
-            finally:
-                workbook.close()
+                    entries = await self.repository.list_entries()
+                    for sheet_meta in CERTIFICATE_SHEET_CONFIG:
+                        sheet_key = str(sheet_meta["key"])
+                        sheet_name = str(sheet_meta["name"])
+                        headers = _get_sheet_headers(sheet_meta)
+                        worksheet = workbook[sheet_name]
+                        sheet_entries = [
+                            entry for entry in entries if entry.sheet_key == sheet_key
+                        ]
+                        row_values = [
+                            {
+                                "序号": entry.source_sequence or index,
+                                **_build_row_values(entry),
+                            }
+                            for index, entry in enumerate(sheet_entries, start=1)
+                        ]
+                        _fill_certificate_sheet(
+                            worksheet, row_values, headers=headers,
+                            start_row=3, template_row=3,
+                        )
+                    await save_export_workbook(workbook, export_path)
+                finally:
+                    workbook.close()
 
-            return export_path, "药政证书台账-导出.xlsx"
+            return export_path, filename
 
     async def get_sheet_detail(self, sheet_key: str) -> CertificateSheetDetail:
         await authorize_sheet(self.session, "certificate-management", sheet_key)
@@ -1126,7 +1136,7 @@ class CertificateWorkbookService:
             if _get_certificate_workbook_path().exists()
             else None,
             columns=[
-                CertificateColumn(key=_slugify(label), label=label)
+                CertificateColumn(key=build_workbook_key(label), label=label)
                 for label in _get_sheet_columns(meta)
             ],
             rows=[_build_sheet_row(entry) for entry in entries],
@@ -1137,7 +1147,7 @@ class CertificateWorkbookService:
         self, data: CertificateEntryCreate
     ) -> CertificateEntryResponse:
         await authorize_sheet(self.session, "certificate-management", data.sheet_key)
-        await self.ensure_seeded()
+        await self._prepare_write()
         meta = _get_sheet_meta(data.sheet_key)
         payload = data.model_dump()
         validity_period = payload.get("validity_period")
@@ -1165,14 +1175,13 @@ class CertificateWorkbookService:
             remarks=payload.get("remarks"),
         )
         created = await self.repository.create_entry(entry)
-        await self.session.flush()
         await self.session.commit()
         return _build_entry_response(created)
 
     async def update_entry(
         self, entry_id: UUID, data: CertificateEntryUpdate
     ) -> CertificateEntryResponse:
-        await self.ensure_seeded()
+        await self._prepare_write()
         entry = await self.repository.get_by_id(entry_id)
         if entry is None:
             raise NotFoundException("证书台账记录", str(entry_id))
@@ -1188,15 +1197,16 @@ class CertificateWorkbookService:
         return _build_entry_response(updated)
 
     async def delete_entry(self, entry_id: UUID) -> None:
-        await self.ensure_seeded()
+        await self._prepare_write()
         entry = await self.repository.get_by_id(entry_id)
         if entry is None:
             raise NotFoundException("证书台账记录", str(entry_id))
         await self.repository.soft_delete(entry)
         await self.session.commit()
 
-    async def find_due_reminder_batch(self) -> list[dict[str, object]]:
-        await self.ensure_seeded()
+    async def _get_enabled_reminder_setting(
+        self,
+    ) -> RegistrationCertificateReminderSetting | None:
         setting = await self.repository.get_reminder_setting()
         if (
             setting is None
@@ -1204,54 +1214,135 @@ class CertificateWorkbookService:
             or not (setting.recipient_open_id or "").strip()
             or setting.reminder_days <= 0
         ):
-            return []
+            return None
+        return setting
 
-        entries = await self.repository.list_entries()
-        due_entries: list[RegistrationCertificateEntry] = []
-        recipient_open_id = str(setting.recipient_open_id).strip()
+    async def _get_expiring_entries(
+        self,
+        reminder_days: int,
+        *,
+        entry_ids: tuple[UUID, ...] | None = None,
+    ) -> list[tuple[date, RegistrationCertificateEntry]]:
+        entries = await self.repository.list_entries(entry_ids=entry_ids)
+        today = date.today()
+        due: list[tuple[date, RegistrationCertificateEntry]] = []
         for entry in entries:
             expiry = _extract_date(entry.expiry_date)
-            if expiry is None:
-                continue
-            days_until_expiry = (expiry - date.today()).days
-            if days_until_expiry < 0 or days_until_expiry > setting.reminder_days:
-                continue
-            if await self.repository.reminder_notification_exists(
-                entry.id,
-                recipient_open_id,
-                setting.reminder_days,
-            ):
-                continue
-            due_entries.append(entry)
+            if expiry is not None and 0 <= (expiry - today).days <= reminder_days:
+                due.append((expiry, entry))
+        due.sort(key=lambda pair: pair[0])
+        return due
 
-        if not due_entries:
+    async def _get_due_reminder_entries(
+        self,
+        recipient_open_id: str,
+        reminder_days: int,
+        *,
+        entry_ids: tuple[UUID, ...] | None = None,
+    ) -> list[tuple[date, RegistrationCertificateEntry]]:
+        due = await self._get_expiring_entries(reminder_days, entry_ids=entry_ids)
+        if not due:
             return []
-
-        due_entries.sort(key=lambda item: _extract_date(item.expiry_date) or date.max)
+        claims = await self.repository.list_active_reminder_expiries(
+            tuple(entry.id for _, entry in due), recipient_open_id, reminder_days
+        )
+        claimed = {(entry_id, _extract_date(snapshot)) for entry_id, snapshot in claims}
+        # Unreadable legacy snapshots cannot establish that a date is new.
         return [
-            {
-                "recipient_open_id": recipient_open_id,
-                "recipient_name": setting.recipient_name,
-                "reminder_days": setting.reminder_days,
-                "header_template": setting.header_template,
-                "footer_template": setting.footer_template,
-                "entries": due_entries,
-            }
+            (expiry, entry) for expiry, entry in due
+            if (entry.id, expiry) not in claimed and (entry.id, None) not in claimed
         ]
 
-    async def send_due_reminder_batch(self, item: dict[str, object]) -> None:
-        recipient_open_id = str(item["recipient_open_id"])
-        reminder_days = int(str(item["reminder_days"]))
-        entries = item["entries"]
-        if not isinstance(entries, list) or not entries:
+    async def find_due_reminder_batch(self) -> list[CertificateReminderBatch]:
+        await self.ensure_seeded()
+        setting = await self._get_enabled_reminder_setting()
+        if setting is None:
+            return []
+        recipient_open_id = str(setting.recipient_open_id).strip()
+        entries = await self._get_due_reminder_entries(
+            recipient_open_id, setting.reminder_days
+        )
+        if not entries:
+            return []
+        return [
+            CertificateReminderBatch(
+                recipient_open_id=recipient_open_id,
+                reminder_days=setting.reminder_days,
+                entry_ids=tuple(entry.id for _, entry in entries),
+            )
+        ]
+
+    async def _get_matching_reminder_setting(
+        self, item: CertificateReminderBatch
+    ) -> RegistrationCertificateReminderSetting | None:
+        setting = await self._get_enabled_reminder_setting()
+        if (
+            setting is None
+            or str(setting.recipient_open_id).strip() != item.recipient_open_id
+            or setting.reminder_days != item.reminder_days
+        ):
+            return None
+        return setting
+
+    async def send_due_reminder_batch(self, item: CertificateReminderBatch) -> None:
+        if not item.entry_ids:
+            return
+        await self.repository.serialize_write()
+        setting = await self._get_matching_reminder_setting(item)
+        if setting is None:
+            return
+        certificate_entries = await self._get_due_reminder_entries(
+            item.recipient_open_id, item.reminder_days, entry_ids=item.entry_ids
+        )
+        if not certificate_entries:
             return
 
-        certificate_entries = [
+        dispatch_id = uuid4()
+        await self.repository.create_reminder_notifications(
+            [
+                RegistrationCertificateReminderNotification(
+                    entry_id=entry.id,
+                    recipient_open_id=item.recipient_open_id,
+                    recipient_name=(setting.recipient_name or "").strip() or None,
+                    reminder_days=item.reminder_days,
+                    expiry_date=_format_date(expiry),
+                    dispatch_id=dispatch_id,
+                    created_at=func.clock_timestamp(),
+                    notified_at=null(),
+                )
+                for expiry, entry in certificate_entries
+            ]
+        )
+        await self.session.commit()
+        await self._send_claimed_reminders(item, dispatch_id)
+
+    async def _send_claimed_reminders(
+        self, item: CertificateReminderBatch, dispatch_id: UUID
+    ) -> None:
+        await self.repository.serialize_write()
+        claims = await self.repository.list_unconfirmed_reminders(dispatch_id)
+        if not claims:
+            return
+        setting = await self._get_matching_reminder_setting(item)
+        expiring = (
+            await self._get_expiring_entries(
+                item.reminder_days, entry_ids=tuple(claim.entry_id for claim in claims)
+            )
+            if setting is not None
+            else []
+        )
+        by_id = {claim.entry_id: claim for claim in claims}
+        entries = [
             entry
-            for entry in entries
-            if isinstance(entry, RegistrationCertificateEntry)
+            for expiry, entry in expiring
+            if expiry == _extract_date(by_id[entry.id].expiry_date)
         ]
-        if not certificate_entries:
+        eligible_ids = {entry.id for entry in entries}
+        for claim in claims:
+            if claim.entry_id not in eligible_ids:
+                claim.cancelled_at = datetime.now(UTC)
+        if not entries or setting is None:
+            await self.session.commit()
             return
 
         # 发送借用质量模块飞书应用；接收人 open_id 属登录应用命名空间，
@@ -1259,51 +1350,53 @@ class CertificateWorkbookService:
         from app.modules.quality.public_api import get_module_feishu_app_credentials
 
         app_id, app_secret = await get_module_feishu_app_credentials(self.session)
-        if not app_id or not app_secret:
-            logger.warning("质量模块飞书应用未配置或已停用，证书到期提醒跳过发送")
-            return
-
-        resolved = await resolve_feishu_notification_recipient(
-            self.session, recipient_open_id, "open_id"
-        )
-        if resolved is None:
-            logger.warning(
-                "证书到期提醒接收人缺少可用飞书标识（open_id=%s…）",
-                recipient_open_id[:16],
+        resolved = None
+        if app_id and app_secret:
+            resolved = await resolve_feishu_notification_recipient(
+                self.session, item.recipient_open_id, "open_id"
             )
+        if not app_id or not app_secret or resolved is None:
+            for claim in claims:
+                claim.cancelled_at = datetime.now(UTC)
+            await self.session.commit()
+            logger.warning("证书提醒缺少发送应用或接收人标识")
             return
 
         receive_id, receive_id_type = resolved
         content = _build_reminder_content(
-            certificate_entries,
-            reminder_days,
-            header_template=str(item.get("header_template") or "") or None,
-            footer_template=str(item.get("footer_template") or "") or None,
+            entries,
+            item.reminder_days,
+            header_template=setting.header_template,
+            footer_template=setting.footer_template,
         )
-        success = await send_user_card(
-            open_id=receive_id,
-            title="证书到期提醒",
-            content=content,
-            receive_id_type=receive_id_type,
-            app_id=app_id,
-            app_secret=app_secret,
-        )
-        if not success:
+        try:
+            async with asyncio.timeout(30):
+                message_id = await send_user_card_with_message_id(
+                    open_id=receive_id,
+                    title="证书到期提醒",
+                    content=content,
+                    receive_id_type=receive_id_type,
+                    app_id=app_id,
+                    app_secret=app_secret,
+                    request_uuid=str(dispatch_id),
+                )
+        except TimeoutError:
+            message_id = None
+        if (
+            not isinstance(message_id, str)
+            or not message_id.startswith("om_")
+            or not 3 < len(message_id) <= 128
+            or message_id.strip() != message_id
+        ):
+            logger.warning("证书到期提醒回执待核对 dispatch_id=%s", dispatch_id)
+            await self.session.commit()
             return
 
-        await self.repository.create_reminder_notifications(
-            [
-                RegistrationCertificateReminderNotification(
-                    entry_id=entry.id,
-                    recipient_open_id=recipient_open_id,
-                    recipient_name=str(item.get("recipient_name") or "").strip()
-                    or None,
-                    reminder_days=reminder_days,
-                    expiry_date=entry.expiry_date,
-                )
-                for entry in certificate_entries
-            ]
-        )
+        confirmed_at = datetime.now(UTC)
+        for entry in entries:
+            claim = by_id[entry.id]
+            claim.message_id = message_id
+            claim.notified_at = confirmed_at
         await self.session.commit()
 
     async def _list_sample_entries(self) -> list[RegistrationCertificateEntry]:
@@ -1415,12 +1508,12 @@ class CertificateWorkbookService:
 
 async def find_due_certificate_reminder_batches(
     session: AsyncSession,
-) -> list[dict[str, object]]:
+) -> list[CertificateReminderBatch]:
     return await CertificateWorkbookService(session).find_due_reminder_batch()
 
 
 async def send_certificate_reminder_batch(
     session: AsyncSession,
-    item: dict[str, object],
+    item: CertificateReminderBatch,
 ) -> None:
     await CertificateWorkbookService(session).send_due_reminder_batch(item)

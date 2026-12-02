@@ -7,10 +7,13 @@ import hashlib
 import logging
 import re
 from collections.abc import Mapping
-from datetime import UTC, date, datetime
+from dataclasses import dataclass, field
+from datetime import date, datetime
 from typing import Any
+from uuid import UUID
 
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.modules.regulatory_tracker import repository as repo
 from app.modules.regulatory_tracker.crawler.site_registry import (
@@ -18,11 +21,27 @@ from app.modules.regulatory_tracker.crawler.site_registry import (
     create_site_adapter,
     get_site_registry_entry,
 )
-from app.modules.regulatory_tracker.crawler.types import CrawledRegulationRecord
-from app.modules.regulatory_tracker.models import DataChannel, DataSource
+from app.modules.regulatory_tracker.crawler.types import (
+    BaseRegulationCrawlerAdapter,
+    CrawledRegulationRecord,
+    EmptyRegulationCrawlerAdapter,
+    SiteListingError,
+)
+from app.modules.regulatory_tracker.schemas.manual_sync import (
+    TrackerSiteSyncOutcome,
+    TrackerSyncOutcome,
+)
 from app.modules.regulatory_tracker.services import filter_service
 from app.modules.regulatory_tracker.services.content_summary_service import (
     generate_short_summary,
+)
+from app.modules.regulatory_tracker.services.site_listing_coordination import (
+    fetch_site_observation,
+)
+from app.modules.regulatory_tracker.services.site_target_service import (
+    build_site_target_summary,
+    ensure_default_site_targets,
+    find_existing_site_target,
 )
 
 logger = logging.getLogger(__name__)
@@ -43,6 +62,28 @@ SITE_NAME_CN_MAP: dict[str, str] = {
 }
 
 
+def _empty_totals() -> dict[str, int]:
+    return {
+        "checked": 0,
+        "accepted": 0,
+        "inserted": 0,
+        "updated": 0,
+        "unchanged": 0,
+        "rejected": 0,
+    }
+
+
+@dataclass(slots=True)
+class _PreparedSite:
+    code: str
+    name: str
+    totals: dict[str, int] = field(default_factory=_empty_totals)
+    rejection_reasons: dict[str, int] = field(default_factory=dict)
+    documents: list[dict[str, Any]] = field(default_factory=list)
+    status: TrackerSiteSyncOutcome = "completed"
+    error: str | None = None
+
+
 class TrackerSyncService:
     """Run the registry-based ingestion flow for crawler adapters."""
 
@@ -50,179 +91,252 @@ class TrackerSyncService:
         self,
         db: AsyncSession,
         *,
-        recent_days: int = 2,
+        recent_days: int | None = 2,
         reference_date: date | None = None,
     ) -> None:
         self.db = db
         self.recent_days = recent_days
         self.reference_date = reference_date
 
-    async def run_all_sites(
-        self,
-        *,
-        site_targets: Mapping[str, tuple[DataSource, DataChannel]] | None = None,
-    ) -> dict[str, Any]:
-        """并发遍历所有注册站点并聚合同步结果。
-
-        站点间并发执行（最多 ``SITE_SYNC_CONCURRENCY`` 个），
-        单站总时长超过 ``SITE_SYNC_TIMEOUT_SECONDS`` 即记为失败并跳过，
-        不影响其他站点。
-        """
+    async def run_all_sites(self) -> dict[str, Any]:
+        """Prepare sites concurrently and write using the caller's transaction."""
         semaphore = asyncio.Semaphore(SITE_SYNC_CONCURRENCY)
 
-        async def run_one(site_code: str) -> dict[str, Any]:
-            source: DataSource | None = None
-            channel: DataChannel | None = None
-            if site_targets and site_code in site_targets:
-                source, channel = site_targets[site_code]
-
+        async def prepare_one(site_code: str) -> _PreparedSite:
             async with semaphore:
-                try:
-                    return await asyncio.wait_for(
-                        self.run_site(
-                            site_code,
-                            source=source,
-                            channel=channel,
-                        ),
-                        timeout=SITE_SYNC_TIMEOUT_SECONDS,
-                    )
-                except TimeoutError:
-                    logger.warning(
-                        "同步站点超时: %s（超过 %ds 硬上限）",
-                        site_code,
-                        SITE_SYNC_TIMEOUT_SECONDS,
-                    )
-                    return {
-                        "site_code": site_code,
-                        "site_name": get_site_registry_entry(site_code).site_name,
-                        "totals": self._empty_totals(),
-                        "rejection_reasons": {},
-                        "changed_document_ids": [],
-                        "error": f"站点抓取超时（{SITE_SYNC_TIMEOUT_SECONDS}s）",
-                    }
-                except Exception as exc:
-                    logger.exception("同步站点失败: %s", site_code)
-                    return {
-                        "site_code": site_code,
-                        "site_name": get_site_registry_entry(site_code).site_name,
-                        "totals": self._empty_totals(),
-                        "rejection_reasons": {},
-                        "changed_document_ids": [],
-                        "error": str(exc),
-                    }
+                return await self._prepare_site(site_code)
 
-        site_results = await asyncio.gather(
-            *(run_one(site_code) for site_code in SITE_REGISTRY)
-        )
+        async with asyncio.TaskGroup() as group:
+            site_tasks = [
+                group.create_task(prepare_one(site_code)) for site_code in SITE_REGISTRY
+            ]
 
-        totals = self._empty_totals()
+        # Only the parent coroutine writes. The lock starts after all remote
+        # preparation and protects both bootstrap and deduplication.
+        await repo.lock_ingestion(self.db)
+        bootstrap = await ensure_default_site_targets(self.db)
+        totals = _empty_totals()
+        site_results = []
         changed_document_ids: list[str] = []
-        for site_result in site_results:
-            self._merge_totals(totals, site_result["totals"])
-            changed_document_ids.extend(site_result.get("changed_document_ids", []))
+        for task in site_tasks:
+            batch = task.result()
+            source, channel = bootstrap.site_targets[batch.code]
+            result = await self._write_site(batch, source.id, channel.id)
+            site_results.append(result)
+            for key in totals:
+                totals[key] += result["totals"][key]
+            changed_document_ids.extend(result["changed_document_ids"])
 
+        outcomes = {site["status"] for site in site_results}
+        status, error = self._summarize_outcomes(outcomes)
         return {
+            "status": status,
+            "error": error,
             "totals": totals,
             "sites": site_results,
             "changed_document_ids": changed_document_ids,
+            "bootstrap": build_site_target_summary(bootstrap),
         }
+
+    @staticmethod
+    def _summarize_outcomes(
+        outcomes: set[TrackerSiteSyncOutcome],
+    ) -> tuple[TrackerSyncOutcome, str | None]:
+        if "partial" in outcomes or {"completed", "failed"} <= outcomes:
+            return "partial", None
+        if "completed" in outcomes:
+            return "completed", None
+        if "failed" in outcomes:
+            return "failed", "所有已接入的法规站点均未能完成同步"
+        return "failed", "没有已接入的法规站点"
 
     async def run_site(
         self,
         site_code: str,
         *,
-        source: DataSource | None = None,
-        channel: DataChannel | None = None,
+        source_id: UUID,
+        channel_id: UUID,
+        adapter: BaseRegulationCrawlerAdapter | None = None,
+        timeout_seconds: int | None = None,
     ) -> dict[str, Any]:
-        """Run sync for a single site."""
-        entry = get_site_registry_entry(site_code)
-        adapter = create_site_adapter(site_code)
-        totals = self._empty_totals()
-        rejection_reasons: dict[str, int] = {}
-        changed_document_ids: list[str] = []
+        """Prepare and persist one site for the operator backfill scripts."""
+        batch = await self._prepare_site(
+            site_code, target_ids=(source_id, channel_id), adapter=adapter,
+            timeout_seconds=timeout_seconds,
+        )
+        if batch.documents:
+            await repo.lock_ingestion(self.db)
+        return await self._write_site(batch, source_id, channel_id)
 
+    async def _prepare_site(
+        self, site_code: str, *, target_ids: tuple[UUID, UUID] | None = None,
+        adapter: BaseRegulationCrawlerAdapter | None = None,
+        timeout_seconds: int | None = None,
+    ) -> _PreparedSite:
+        site_name = get_site_registry_entry(site_code).site_name
+        batch = _PreparedSite(site_code, site_name)
+        site_timeout = (
+            SITE_SYNC_TIMEOUT_SECONDS if timeout_seconds is None else timeout_seconds
+        )
         try:
-            records = await adapter.fetch_recent_documents()
-        except Exception as exc:
-            logger.exception("抓取站点失败: %s", site_code)
-            return {
-                "site_code": site_code,
-                "site_name": entry.site_name,
-                "totals": totals,
-                "rejection_reasons": rejection_reasons,
-                "changed_document_ids": changed_document_ids,
-                "error": str(exc),
-            }
-
-        for record in records:
-            totals["checked"] += 1
-
-            accepted, reason = filter_service.filter_record(
-                record,
-                recent_days=self.recent_days,
-                reference_date=self.reference_date,
-            )
-            if not accepted:
-                totals["rejected"] += 1
-                rejection_reasons[reason] = rejection_reasons.get(reason, 0) + 1
-                continue
-
-            if source is None or channel is None:
-                raise RuntimeError(
-                    f"站点 {site_code} 缺少 source/channel 上下文，无法执行入库"
+            async with asyncio.timeout(site_timeout):
+                if adapter is None:
+                    adapter = create_site_adapter(site_code)
+                if isinstance(adapter, EmptyRegulationCrawlerAdapter):
+                    return _PreparedSite(site_code, site_name, status="skipped")
+                observation = await fetch_site_observation(
+                    site_code, adapter, timeout_seconds=site_timeout,
                 )
-
-            totals["accepted"] += 1
-            upsert_result = await repo.upsert_document_by_unique_fields(
-                self.db,
-                await self._build_document_payload(
-                    record=record,
-                    source=source,
-                    channel=channel,
-                    site_code=site_code,
-                    site_name=entry.site_name,
-                    filter_reason=reason,
-                ),
+                if observation.partial_failure:
+                    batch.status = "partial"
+                    batch.error = observation.partial_failure.partial_message
+                    logger.warning(
+                        "Regulatory site %s listing incomplete: %s",
+                        site_code, observation.partial_failure,
+                    )
+                accepted_records = []
+                for record in observation.records:
+                    batch.totals["checked"] += 1
+                    accepted, reason = filter_service.filter_record(
+                        record,
+                        recent_days=self.recent_days,
+                        reference_date=self.reference_date,
+                    )
+                    if not accepted:
+                        batch.totals["rejected"] += 1
+                        batch.rejection_reasons[reason] = (
+                            batch.rejection_reasons.get(reason, 0) + 1
+                        )
+                        continue
+                    accepted_records.append(record)
+                    batch.documents.append(self._build_document_payload(
+                        record=record,
+                        site_code=site_code,
+                        site_name=site_name,
+                        filter_reason=reason,
+                        observed_at=observation.observed_at,
+                    ))
+                    batch.totals["accepted"] += 1
+                reusable = await self._summary_reuse(batch, target_ids)
+                for index, (record, payload) in enumerate(zip(
+                    accepted_records, batch.documents, strict=True,
+                )):
+                    summary_text = None
+                    raw_data = payload["raw_data"]
+                    if index not in reusable:
+                        summary_text = await generate_short_summary(
+                            title=record.title,
+                            raw_data=dict(raw_data),
+                            existing_summary=record.summary,
+                        )
+                    # Use only this observation for the fallback. If a saved
+                    # match changes before the write, no old summary is copied.
+                    payload["summary_text"] = summary_text or self._derive_summary_text(
+                        record, raw_data, site_name,
+                    )
+        except TimeoutError:
+            logger.warning("同步站点抓取超时: %s", site_code)
+            return _PreparedSite(
+                site_code, site_name, status="failed",
+                error=f"站点抓取超时（{site_timeout}s）",
             )
-            totals[upsert_result.action] += 1
-            if upsert_result.action in {"inserted", "updated"}:
-                changed_document_ids.append(str(upsert_result.document.id))
+        except SiteListingError as exc:
+            return _PreparedSite(site_code, site_name, status="failed", error=str(exc))
+        except Exception as exc:
+            logger.error("抓取站点失败: %s (%s)", site_code, type(exc).__name__)
+            return _PreparedSite(
+                site_code, site_name, status="failed", error="站点抓取失败",
+            )
+        return batch
 
+    async def _summary_reuse(
+        self, batch: _PreparedSite, target_ids: tuple[UUID, UUID] | None,
+    ) -> set[int]:
+        bind = self.db.bind
+        if not batch.documents or bind is None:
+            return set()
+        if isinstance(bind, AsyncConnection):
+            bind = bind.engine
+        try:
+            # Each site reads through a separate, short-lived session and
+            # releases its connection before requesting a generated summary.
+            async with AsyncSession(bind) as lookup:
+                if target_ids is None:
+                    source, channel = await find_existing_site_target(
+                        lookup, batch.code,
+                    )
+                    if source is not None and channel is not None:
+                        target_ids = (source.id, channel.id)
+                matches = await repo.list_crawl_document_matches(
+                    lookup, batch.documents, target_ids=target_ids,
+                )
+                return {
+                    index for index, document in matches.items()
+                    if repo.can_skip_crawl_summary(document, batch.documents[index])
+                }
+        except SQLAlchemyError as exc:
+            logger.warning(
+                "法规站点 %s 摘要预查失败: %s", batch.code, type(exc).__name__,
+            )
+            return set()
+
+    async def _write_site(
+        self, batch: _PreparedSite, source_id: UUID, channel_id: UUID,
+    ) -> dict[str, Any]:
+        totals = batch.totals.copy()
+        changed_document_ids: list[str] = []
+        status = batch.status
+        error = batch.error
+        rejection_reasons = batch.rejection_reasons
+        if batch.documents:
+            try:
+                async with self.db.begin_nested():
+                    async with asyncio.timeout(SITE_SYNC_TIMEOUT_SECONDS):
+                        for payload in batch.documents:
+                            result = await repo.upsert_document_by_unique_fields(
+                                self.db,
+                                {
+                                    **payload,
+                                    "source_id": source_id,
+                                    "channel_id": channel_id,
+                                },
+                            )
+                            totals[result.action] += 1
+                            if result.action in {"inserted", "updated"}:
+                                changed_document_ids.append(str(result.document.id))
+            except Exception as exc:
+                logger.error("法规站点 %s 入库失败: %s", batch.code, type(exc).__name__)
+                totals = _empty_totals()
+                rejection_reasons = {}
+                changed_document_ids.clear()
+                status = "failed"
+                error = (
+                    "站点入库超时" if isinstance(exc, TimeoutError) else "站点入库失败"
+                )
         return {
-            "site_code": site_code,
-            "site_name": entry.site_name,
+            "site_code": batch.code,
+            "site_name": batch.name,
+            "status": status,
             "totals": totals,
             "rejection_reasons": rejection_reasons,
             "changed_document_ids": changed_document_ids,
-            "error": None,
+            "error": error,
         }
 
-    async def _build_document_payload(
+    def _build_document_payload(
         self,
         *,
         record: CrawledRegulationRecord,
-        source: DataSource,
-        channel: DataChannel,
         site_code: str,
         site_name: str,
         filter_reason: str,
+        observed_at: datetime,
     ) -> dict[str, Any]:
-        now = datetime.now(UTC)
-        capture_date = self.reference_date or now.date()
+        capture_date = self.reference_date or observed_at.date()
         raw_data = self._to_json_compatible(record.raw_data or {})
         version_text = self._derive_version_text(record, raw_data)
         effective_date = self._derive_effective_date(record, raw_data)
-        summary_text = await generate_short_summary(
-            title=record.title,
-            raw_data=dict(raw_data),
-            existing_summary=record.summary,
-        )
-        if not summary_text:
-            summary_text = self._derive_summary_text(record, raw_data, site_name)
-
         payload = {
-            "source_id": source.id,
-            "channel_id": channel.id,
             "document_id": record.document_id
             or self._build_fallback_document_id(record),
             "title": record.title,
@@ -234,17 +348,15 @@ class TrackerSyncService:
             "source_url": record.original_url,
             "version_text": version_text,
             "effective_date": effective_date,
-            "summary_text": summary_text,
             "capture_date": capture_date,
             "filter_status": "accepted",
             "filter_reason": filter_reason,
             "original_url": record.original_url,
             "is_new": True,
-            "first_found_at": now,
-            "last_checked_at": now,
+            "first_found_at": observed_at,
+            "last_checked_at": observed_at,
             "raw_data": raw_data,
         }
-        payload["content_hash"] = repo.build_document_content_hash(payload)
         return payload
 
     @staticmethod
@@ -505,19 +617,3 @@ class TrackerSyncService:
             return date(int(match.group(1)), int(match.group(2)), int(match.group(3)))
         except ValueError:
             return None
-
-    @staticmethod
-    def _empty_totals() -> dict[str, int]:
-        return {
-            "checked": 0,
-            "accepted": 0,
-            "inserted": 0,
-            "updated": 0,
-            "unchanged": 0,
-            "rejected": 0,
-        }
-
-    @staticmethod
-    def _merge_totals(target: dict[str, int], incoming: Mapping[str, int]) -> None:
-        for key in target:
-            target[key] += incoming.get(key, 0)

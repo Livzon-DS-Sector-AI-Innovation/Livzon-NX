@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 
 from app.core.exceptions import AppException, NotFoundException
+from app.modules.quality.service import feishu_record_writing
 from app.modules.quality.service import inspection_feishu_crud as service
+from app.platform.integrations.feishu.client import FeishuApiError
 
 
 class _FakeEntity:
@@ -489,9 +493,7 @@ async def test_update_feishu_write_error_surfaces_as_app_exception(
 
     class _FailingClient:
         async def update_record(self, *_args, **_kwargs):
-            raise RuntimeError(
-                "Feishu API error: code=1254066, msg=UserFieldConvFail, path=x"
-            )
+            raise FeishuApiError(1254066, "synthetic private diagnostic")
 
     class _FakeRuntime:
         app_id = "app"
@@ -504,16 +506,21 @@ async def test_update_feishu_write_error_surfaces_as_app_exception(
         return _FailingClient(), _FakeEntity(), _FakeRuntime()
 
     async def _fake_field_map(_client, _table_id):
-        return {}
+        return {"批号": {"ui_type": "Text"}}
 
     monkeypatch.setattr(service, "_resolve_write_client", _fake_write_client)
     monkeypatch.setattr(service, "_list_remote_field_map", _fake_field_map)
+    audit = AsyncMock(return_value=SimpleNamespace(id=uuid4()))
+    monkeypatch.setattr(feishu_record_writing, "record_audit_log", audit)
+    db = SimpleNamespace(commit=AsyncMock())
 
-    with pytest.raises(AppException, match="飞书写入失败") as exc_info:
+    with pytest.raises(AppException, match="1254066") as exc_info:
         await service.update_inspection_feishu_record(
-            object(), "qc_instr_maintenance", "rec1", {}
+            db, "qc_instr_maintenance", "rec1", {"批号": "B-1"}
         )
     assert exc_info.value.status_code == 502
+    assert "synthetic private diagnostic" not in exc_info.value.message
+    assert audit.call_args.kwargs["extra"]["status"] == "failed"
 
 
 @pytest.mark.anyio

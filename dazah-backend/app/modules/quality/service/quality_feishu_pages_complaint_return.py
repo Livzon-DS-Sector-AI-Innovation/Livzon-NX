@@ -7,6 +7,8 @@ Follows the same pattern as quality_feishu_pages_oos_oot.py.
 from __future__ import annotations
 
 import logging
+import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -14,14 +16,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException, NotFoundException
 from app.modules.quality.service import quality_feishu_sync as feishu_sync_service
+from app.modules.quality.service.feishu_record_writing import (
+    write_audited_feishu_record,
+)
+from app.modules.quality.service.quality_common import _build_page_result
 from app.modules.quality.service.quality_feishu_pages import (
-    _build_page_result,
-    _create_entity_record,
     _delete_entity_record,
     _resolve_runtime_entity,
     _search_entity_records,
 )
 from app.platform.integrations.feishu.bitable import BitableClient
+from app.platform.integrations.feishu.client import FeishuApiError
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +42,91 @@ def _map_nested_user(value: Any) -> str | None:
 def _map_checkbox(value: Any) -> bool:
     """Map Feishu checkbox field to bool."""
     return value is True or str(value).strip().lower() in ("true", "是", "已确认", "1")
+
+
+async def _read_write_target(
+    client: BitableClient, table_id: str, record_id: str
+) -> dict[str, Any]:
+    try:
+        record = await client.get_record(
+            table_id, record_id, automatic_fields=True, retry=False
+        )
+    except FeishuApiError as exc:
+        if exc.code == 1254043:
+            raise NotFoundException(resource="飞书台账记录") from None
+        raise AppException(
+            message=f"飞书无法读取台账记录（{exc.code}）", status_code=502
+        ) from None
+    except Exception as exc:
+        logger.warning("Feishu write target read failed: %s", type(exc).__name__)
+        raise AppException(
+            message="暂时无法读取飞书台账记录，请稍后重试", status_code=502
+        ) from None
+    if record.get("record_id") != record_id or not isinstance(
+        record.get("fields"), dict
+    ):
+        raise AppException(message="飞书读取结果与更新目标不符", status_code=502)
+    return record
+
+
+async def _write_ledger_record(
+    db: AsyncSession,
+    entity_code: str,
+    fields: dict[str, Any],
+    map_record: Callable[
+        [dict[str, Any], feishu_sync_service.QualityFeishuEntityRuntimeConfig],
+        dict[str, Any],
+    ],
+    *,
+    actor_user_id: uuid.UUID | None,
+    record_id: str | None = None,
+) -> dict[str, Any]:
+    runtime, entity = await _resolve_runtime_entity(db, entity_code, direction="push")
+    table_id = feishu_sync_service._require_table_id(entity)
+    client = BitableClient(
+        app_token=entity.app_token, app_id=runtime.app_id, app_secret=runtime.app_secret
+    )
+    current: dict[str, Any] = {}
+    if record_id is not None:
+        if runtime.get_entity_config(entity_code, direction="pull") is None:
+            raise AppException(message=f"{entity_code} 飞书拉取未启用")
+        current = await _read_write_target(client, table_id, record_id)
+        if not fields:
+            return map_record(current, entity)
+    mapped_fields, _ = await feishu_sync_service._prepare_feishu_write_fields(
+        client, table_id, entity, fields
+    )
+    receipt = await write_audited_feishu_record(
+        db,
+        client=client,
+        entity_code=entity_code,
+        table_id=table_id,
+        fields=mapped_fields,
+        user_id_type="open_id",
+        actor_user_id=actor_user_id,
+        record_id=record_id,
+    )
+    returned_fields = receipt.get("fields")
+    record = {
+        **current,
+        **receipt,
+        "fields": {
+            **current.get("fields", {}),
+            **mapped_fields,
+            **(returned_fields if isinstance(returned_fields, dict) else {}),
+        },
+    }
+    try:
+        return map_record(record, entity)
+    except (OSError, OverflowError, TypeError, ValueError) as exc:
+        confirmed_id = receipt["record_id"]
+        logger.warning(
+            "Confirmed Feishu write response mapping failed: "
+            "record_id=%s error_type=%s",
+            confirmed_id,
+            type(exc).__name__,
+        )
+        return {"record_id": confirmed_id}
 
 
 # ============ Complaint Ledger ============
@@ -142,20 +232,6 @@ async def list_complaint_ledger_records(
     )
 
 
-async def get_complaint_ledger_record(
-    db: AsyncSession,
-    record_id: str,
-) -> dict[str, Any]:
-    _, entity = await _resolve_runtime_entity(
-        db, ENTITY_COMPLAINT_LEDGER, direction="pull"
-    )
-    records = await _search_entity_records(db, ENTITY_COMPLAINT_LEDGER)
-    for record in records:
-        if str(record.get("record_id") or "") == record_id:
-            return _map_complaint_ledger(record, entity)
-    raise NotFoundException(resource="投诉台账记录")
-
-
 def _build_complaint_ledger_fields(payload: dict[str, Any]) -> dict[str, Any]:
     """Build Feishu bitable fields dict from payload."""
     fields: dict[str, Any] = {}
@@ -177,35 +253,37 @@ def _build_complaint_ledger_fields(payload: dict[str, Any]) -> dict[str, Any]:
 async def create_complaint_ledger_record(
     db: AsyncSession,
     payload: dict[str, Any],
+    *,
+    actor_user_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     complaint_content = str(payload.get("complaint_content") or "").strip()
     if not complaint_content:
         raise AppException(message="投诉内容不能为空")
     fields = _build_complaint_ledger_fields(payload)
-    created = await _create_entity_record(db, ENTITY_COMPLAINT_LEDGER, fields)
-    return await get_complaint_ledger_record(db, created["record_id"])
+    return await _write_ledger_record(
+        db,
+        ENTITY_COMPLAINT_LEDGER,
+        fields,
+        _map_complaint_ledger,
+        actor_user_id=actor_user_id,
+    )
 
 
 async def update_complaint_ledger_record(
     db: AsyncSession,
     record_id: str,
     payload: dict[str, Any],
+    *,
+    actor_user_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
-    current = await get_complaint_ledger_record(db, record_id)
-    merged = {**current, **payload}
-    fields = _build_complaint_ledger_fields(merged)
-    runtime, entity = await _resolve_runtime_entity(
-        db, ENTITY_COMPLAINT_LEDGER, direction="push"
+    return await _write_ledger_record(
+        db,
+        ENTITY_COMPLAINT_LEDGER,
+        _build_complaint_ledger_fields(payload),
+        _map_complaint_ledger,
+        actor_user_id=actor_user_id,
+        record_id=record_id,
     )
-    client = BitableClient(
-        app_token=entity.app_token,
-        app_id=runtime.app_id,
-        app_secret=runtime.app_secret,
-    )
-    if not entity.table_id:
-        raise AppException(message="飞书表未配置", status_code=503)
-    await client.update_record(entity.table_id, record_id, fields)
-    return await get_complaint_ledger_record(db, record_id)
 
 
 async def delete_complaint_ledger_record(
@@ -329,20 +407,6 @@ async def list_return_application_records(
     )
 
 
-async def get_return_application_record(
-    db: AsyncSession,
-    record_id: str,
-) -> dict[str, Any]:
-    _, entity = await _resolve_runtime_entity(
-        db, ENTITY_RETURN_APPLICATION, direction="pull"
-    )
-    records = await _search_entity_records(db, ENTITY_RETURN_APPLICATION)
-    for record in records:
-        if str(record.get("record_id") or "") == record_id:
-            return _map_return_application(record, entity)
-    raise NotFoundException(resource="退货申请表记录")
-
-
 def _build_return_application_fields(payload: dict[str, Any]) -> dict[str, Any]:
     """Build Feishu bitable fields dict from return application payload."""
     fields: dict[str, Any] = {}
@@ -407,35 +471,37 @@ def _build_return_application_fields(payload: dict[str, Any]) -> dict[str, Any]:
 async def create_return_application_record(
     db: AsyncSession,
     payload: dict[str, Any],
+    *,
+    actor_user_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     product_name = str(payload.get("product_name") or "").strip()
     if not product_name:
         raise AppException(message="品名不能为空")
     fields = _build_return_application_fields(payload)
-    created = await _create_entity_record(db, ENTITY_RETURN_APPLICATION, fields)
-    return await get_return_application_record(db, created["record_id"])
+    return await _write_ledger_record(
+        db,
+        ENTITY_RETURN_APPLICATION,
+        fields,
+        _map_return_application,
+        actor_user_id=actor_user_id,
+    )
 
 
 async def update_return_application_record(
     db: AsyncSession,
     record_id: str,
     payload: dict[str, Any],
+    *,
+    actor_user_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
-    current = await get_return_application_record(db, record_id)
-    merged = {**current, **payload}
-    fields = _build_return_application_fields(merged)
-    runtime, entity = await _resolve_runtime_entity(
-        db, ENTITY_RETURN_APPLICATION, direction="push"
+    return await _write_ledger_record(
+        db,
+        ENTITY_RETURN_APPLICATION,
+        _build_return_application_fields(payload),
+        _map_return_application,
+        actor_user_id=actor_user_id,
+        record_id=record_id,
     )
-    client = BitableClient(
-        app_token=entity.app_token,
-        app_id=runtime.app_id,
-        app_secret=runtime.app_secret,
-    )
-    if not entity.table_id:
-        raise AppException(message="飞书表未配置", status_code=503)
-    await client.update_record(entity.table_id, record_id, fields)
-    return await get_return_application_record(db, record_id)
 
 
 async def delete_return_application_record(
@@ -538,20 +604,6 @@ async def list_return_ledger_records(
     )
 
 
-async def get_return_ledger_record(
-    db: AsyncSession,
-    record_id: str,
-) -> dict[str, Any]:
-    _, entity = await _resolve_runtime_entity(
-        db, ENTITY_RETURN_LEDGER, direction="pull"
-    )
-    records = await _search_entity_records(db, ENTITY_RETURN_LEDGER)
-    for record in records:
-        if str(record.get("record_id") or "") == record_id:
-            return _map_return_ledger(record, entity)
-    raise NotFoundException(resource="退回台账记录")
-
-
 def _build_return_ledger_fields(payload: dict[str, Any]) -> dict[str, Any]:
     fields: dict[str, Any] = {}
 
@@ -592,35 +644,37 @@ def _build_return_ledger_fields(payload: dict[str, Any]) -> dict[str, Any]:
 async def create_return_ledger_record(
     db: AsyncSession,
     payload: dict[str, Any],
+    *,
+    actor_user_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     product_name = str(payload.get("product_name") or "").strip()
     if not product_name:
         raise AppException(message="品名不能为空")
     fields = _build_return_ledger_fields(payload)
-    created = await _create_entity_record(db, ENTITY_RETURN_LEDGER, fields)
-    return await get_return_ledger_record(db, created["record_id"])
+    return await _write_ledger_record(
+        db,
+        ENTITY_RETURN_LEDGER,
+        fields,
+        _map_return_ledger,
+        actor_user_id=actor_user_id,
+    )
 
 
 async def update_return_ledger_record(
     db: AsyncSession,
     record_id: str,
     payload: dict[str, Any],
+    *,
+    actor_user_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
-    current = await get_return_ledger_record(db, record_id)
-    merged = {**current, **payload}
-    fields = _build_return_ledger_fields(merged)
-    runtime, entity = await _resolve_runtime_entity(
-        db, ENTITY_RETURN_LEDGER, direction="push"
+    return await _write_ledger_record(
+        db,
+        ENTITY_RETURN_LEDGER,
+        _build_return_ledger_fields(payload),
+        _map_return_ledger,
+        actor_user_id=actor_user_id,
+        record_id=record_id,
     )
-    client = BitableClient(
-        app_token=entity.app_token,
-        app_id=runtime.app_id,
-        app_secret=runtime.app_secret,
-    )
-    if not entity.table_id:
-        raise AppException(message="飞书表未配置", status_code=503)
-    await client.update_record(entity.table_id, record_id, fields)
-    return await get_return_ledger_record(db, record_id)
 
 
 async def delete_return_ledger_record(

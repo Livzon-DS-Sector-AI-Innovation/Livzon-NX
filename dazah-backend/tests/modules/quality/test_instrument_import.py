@@ -183,6 +183,30 @@ async def test_confirm_collects_row_errors_without_abort(
     assert "飞书写入失败" in result["error_details"][0]["message"]
 
 
+async def test_confirm_refreshes_mirror_after_unconfirmed_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.modules.quality.service.feishu_record_writing import (
+        FeishuWriteOutcomeUnknown,
+    )
+
+    calls = _install_mocks(monkeypatch)
+
+    async def unconfirmed_create(*args, **kwargs):
+        raise FeishuWriteOutcomeUnknown()
+
+    monkeypatch.setattr(importer, "create_inspection_feishu_record", unconfirmed_create)
+    content = _build_xlsx([["1", "QC-1-2-100", "气相色谱仪", "", "", ""]])
+
+    result = await importer.confirm_instrument_import(None, content)
+
+    assert result["failed"] == 1
+    assert result["success"] == result["created"] == 0
+    assert "未确认" in result["error_details"][0]["message"]
+    assert result["mirror_synced"] == 9
+    assert calls["sync"] == [("qc_instr_equipment", False)]
+
+
 async def test_preview_requires_code_column(monkeypatch: pytest.MonkeyPatch) -> None:
     _install_mocks(monkeypatch)
     workbook = Workbook()

@@ -1,5 +1,6 @@
 """偏差（Deviation）业务逻辑（Q1 拆分自 quality_management.py）。"""
 
+import asyncio
 import logging
 import re
 import uuid
@@ -7,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+import httpx
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,8 +21,10 @@ from app.modules.quality.models import (
     Deviation,
 )
 from app.modules.quality.page_access import (
+    DEVIATION_LEDGER_PAGE,
     assert_deviation_department,
     deviation_page_scope,
+    quality_record_page_scope,
 )
 from app.modules.quality.repository.quality_management import get_deviations_for_update
 from app.modules.quality.schemas import (
@@ -44,8 +48,14 @@ from app.modules.quality.service.quality_common import (
     _parse_datetime_filter_end_exclusive,
 )
 from app.platform.audit.service import record_audit_log
-from app.platform.identity.data_scope import DepartmentScope, current_page_key
+from app.platform.identity.data_scope import (
+    DepartmentScope,
+    current_page_key,
+    department_in_clause,
+)
 from app.platform.identity.models import User
+from app.platform.integrations.feishu.auth import FeishuCredentialsRequiredError
+from app.platform.integrations.feishu.bitable_sync_client import FeishuBitableError
 
 logger = logging.getLogger(__name__)
 MONTHLY_DEVIATION_CODE_PATTERN = re.compile(r"^PC-(\d{4})(\d{3})$")
@@ -146,26 +156,39 @@ def _pick_report_status(
     )
 
 
+async def _report_record_scope(db: AsyncSession) -> DepartmentScope | None:
+    if current_page_key.get() == DEVIATION_LEDGER_PAGE:
+        return await deviation_page_scope(db)
+    return await quality_record_page_scope(db)
+
+
 async def _build_deviation_report_record_items_from_feishu(
     db: AsyncSession,
     *,
     page: int,
     page_size: int,
-) -> dict[str, Any]:
+    scope: DepartmentScope | None = None,
+) -> dict[str, Any] | None:
     from app.modules.quality.service import quality_feishu_sync as feishu_sync_service
 
     runtime = await feishu_sync_service.feishu_sync._resolve_runtime(db)
     report_entity = runtime.get_entity_config(
         "deviation_report_record", direction="pull"
     )
-    if not runtime.is_enabled() or not report_entity:
-        return _build_page_result([], 0, page, page_size)
+    if not runtime.is_enabled() or not report_entity or not report_entity.table_id:
+        return None
 
-    records = await feishu_sync_service.feishu_sync.search_records(
-        db,
-        "deviation_report_record",
-        None,
-    )
+    try:
+        records = await feishu_sync_service.feishu_sync.search_records(
+            db,
+            "deviation_report_record",
+            None,
+        )
+    except (FeishuBitableError, FeishuCredentialsRequiredError, httpx.HTTPError) as exc:
+        logger.warning("偏差报告记录飞书读取失败: %s", type(exc).__name__)
+        return None
+    if not records:
+        return None
     field_value = feishu_sync_service._get_mapped_field_value
     normalize_text = feishu_sync_service._normalize_text
     normalize_option_list = feishu_sync_service._normalize_option_list
@@ -173,6 +196,16 @@ async def _build_deviation_report_record_items_from_feishu(
     parse_datetime = feishu_sync_service._parse_feishu_datetime
     normalize_review_result = feishu_sync_service._normalize_review_result
     get_record_modified_at = feishu_sync_service._get_record_modified_at
+    if scope is not None:
+        records = [
+            record
+            for record in records
+            if scope.allows(
+                normalize_text(
+                    field_value(report_entity, record.get("fields") or {}, "部门")
+                )
+            )
+        ]
 
     deviation_codes = [
         normalize_text(
@@ -184,7 +217,9 @@ async def _build_deviation_report_record_items_from_feishu(
         db, [code for code in deviation_codes if code]
     )
     deviation_map = {
-        deviation.deviation_code: deviation for deviation in linked_deviations
+        deviation.deviation_code: deviation
+        for deviation in linked_deviations
+        if scope is None or scope.allows(deviation.department)
     }
 
     items: list[dict[str, Any]] = []
@@ -192,9 +227,7 @@ async def _build_deviation_report_record_items_from_feishu(
         fields = record.get("fields") or {}
         deviation_code = normalize_text(field_value(report_entity, fields, "偏差编号"))
         linked_deviation = deviation_map.get(deviation_code) if deviation_code else None
-        products = normalize_option_list(
-            field_value(report_entity, fields, "涉及产品")
-        )
+        products = normalize_option_list(field_value(report_entity, fields, "涉及产品"))
         batch_numbers = normalize_text(field_value(report_entity, fields, "涉及批次"))
         item = DeviationReportRecordListItem(
             id=record.get("record_id", ""),
@@ -300,6 +333,7 @@ async def ensure_deviation_from_report_record(
     db: AsyncSession,
     feishu_record_id: str,
 ) -> dict[str, Any]:
+    scope = await _report_record_scope(db)
     (
         record,
         report_entity,
@@ -325,6 +359,7 @@ async def ensure_deviation_from_report_record(
     batch_numbers = normalize_text(field_value(report_entity, fields, "涉及批次"))
     product_batch = join_product_batch(products, batch_numbers)
     department = normalize_text(field_value(report_entity, fields, "部门"))
+    assert_deviation_department(scope, department)
     reporter_name = normalize_text(field_value(report_entity, fields, "报告人"))
     report_time = parse_datetime(field_value(report_entity, fields, "报告时间"))
     source_updated_at = get_record_modified_at(record)
@@ -365,7 +400,9 @@ async def ensure_deviation_from_report_record(
             deviation = await repository.get_deviation_by_code(db, deviation_code)
             if not deviation:
                 raise
+            assert_deviation_department(scope, deviation.department)
     else:
+        assert_deviation_department(scope, deviation.department)
         await repository.update_deviation(db, deviation, payload)
 
     await feishu_sync_service._mark_sync_success(
@@ -494,11 +531,60 @@ async def get_deviation_report_record_list(
     page: int = 1,
     page_size: int = 20,
 ) -> dict[str, Any]:
-    return await _build_deviation_report_record_items_from_feishu(
+    scope = await _report_record_scope(db)
+    result = await _build_deviation_report_record_items_from_feishu(
         db,
         page=page,
         page_size=page_size,
+        scope=scope,
     )
+    if result is not None:
+        return result
+
+    filters = [Deviation.is_deleted.is_(False)]
+    if scope is not None:
+        department_filter = department_in_clause(Deviation.department, scope)
+        if department_filter is not None:
+            filters.append(department_filter)
+    total = (
+        await db.execute(select(func.count()).select_from(Deviation).where(*filters))
+    ).scalar_one()
+    rows = (
+        await db.scalars(
+            select(Deviation)
+            .where(*filters)
+            .order_by(
+                Deviation.discovery_date.desc().nullslast(),
+                Deviation.created_at.desc(),
+                Deviation.id,
+            )
+            .offset((page - 1) * page_size)
+            .limit(page_size)
+        )
+    ).all()
+    items = [
+        DeviationReportRecordListItem(
+            id=str(item.id),
+            deviation_id=item.id,
+            deviation_code=item.deviation_code,
+            report_time=item.discovery_date,
+            description=item.description,
+            batch_numbers=item.batch_number,
+            product_batch=item.affected_items or item.batch_number,
+            department=item.department,
+            reporter_name=item.discoverer,
+            report_status=item.status,
+            feishu_base_table_id=item.feishu_base_table_id,
+            feishu_base_record_id=item.feishu_base_record_id,
+            feishu_sync_status=item.feishu_sync_status,
+            feishu_last_sync_error=item.feishu_last_sync_error,
+            feishu_last_sync_direction=item.feishu_last_sync_direction,
+            feishu_synced_at=item.feishu_synced_at,
+            feishu_source_updated_at=item.feishu_source_updated_at,
+        ).model_dump()
+        for item in rows
+    ]
+    return _build_page_result(items, total, page, page_size)
 
 
 async def get_deviation_detail(
@@ -705,8 +791,7 @@ async def create_deviation(
     create_status = "closed" if create_is_closed else "draft"
     create_status_updated_at = (create_close_time or now) if create_is_closed else now
     deviation = Deviation(
-        deviation_code=manual_code
-        or await _generate_monthly_deviation_code(db, now),
+        deviation_code=manual_code or await _generate_monthly_deviation_code(db, now),
         title=(data.title or description)[:255],
         department=department,
         discovery_date=(
@@ -969,6 +1054,7 @@ async def submit_investigation(
     deviation = result.scalar_one_or_none()
     if not deviation:
         raise NotFoundException(resource="偏差", resource_id=str(deviation_id))
+    assert_deviation_department(await deviation_page_scope(db), deviation.department)
     if deviation.status != "pending_investigation":
         raise AppException(message="只有待调查状态的偏差才能提交调查报告")
 
@@ -1097,6 +1183,7 @@ async def resubmit_deviation(
     deviation = result.scalar_one_or_none()
     if not deviation:
         raise NotFoundException(resource="偏差", resource_id=str(deviation_id))
+    assert_deviation_department(await deviation_page_scope(db), deviation.department)
     if deviation.status != "returned":
         raise AppException(message="只有退回状态的偏差才能重新提交")
 
@@ -1128,9 +1215,14 @@ async def submit_for_review(
     db: AsyncSession, deviation_id: uuid.UUID, user_id: str
 ) -> dict[str, bool]:
     """Submit deviation to start review workflow. draft → pending_ai_analysis."""
-    deviation = await db.get(Deviation, deviation_id)
-    if not deviation or deviation.is_deleted:
+    from app.core.jobs import submit_job
+
+    scope = await deviation_page_scope(db)
+    rows = await get_deviations_for_update(db, [deviation_id])
+    if not rows:
         raise NotFoundException(resource="偏差")
+    deviation = rows[0]
+    assert_deviation_department(scope, deviation.department)
     if deviation.status != "draft":
         raise AppException(
             message=f"只有草稿状态的偏差可以提交，当前状态: {deviation.status}"
@@ -1141,9 +1233,20 @@ async def submit_for_review(
     deviation.updated_by = uuid.UUID(user_id) if user_id != "system" else None
     await db.flush()
 
-    # 同步触发 AI 分析（避免 asyncio.create_task 导致任务重启丢失）
-    # TODO: 后续接入 app/core/jobs.py 任务队列后改为异步任务
-    await _trigger_ai_analysis(deviation_id, user_id)
+    # The analysis worker opens its own session and must see the committed status.
+    committed: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+
+    async def analyze_after_commit() -> None:
+        if await asyncio.shield(committed):
+            await _trigger_ai_analysis(deviation_id, user_id)
+
+    did_commit = False
+    try:
+        await submit_job(analyze_after_commit)
+        await db.commit()
+        did_commit = True
+    finally:
+        committed.set_result(did_commit)
 
     return {"success": True}
 

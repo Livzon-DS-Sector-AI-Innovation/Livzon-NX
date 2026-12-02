@@ -42,8 +42,8 @@ export function formatMaterialSyncProgress(
     return '请求可能已超时，可稍后重试'
   }
   if (phase === 'fetching' && fetched === 0) return '正在请求飞书首个页面'
-  if (phase === 'persisting') return `正在写入本地数据库，已读取 ${fetched} 条`
-  if (phase === 'deactivating') return `正在整理已删除记录，已读取 ${fetched} 条`
+  if (phase === 'persisting') return `正在处理本页物料，已读取 ${fetched} 条`
+  if (phase === 'deactivating') return `正在发布完整目录，已读取 ${fetched} 条`
   if (total && total > 0) return `已同步 ${fetched} / ${total} 条`
   if (total === 0) return '已读取飞书数据，但有效物料为 0 条'
   if (fetched > 0) return `已拉取 ${fetched} 条`
@@ -330,7 +330,7 @@ export function ProcurementMaterialSourceSettingsClient({
               )}
               {config?.sync_phase && config.sync_phase !== 'idle' && (
                 <span className="ml-2 text-[12px] text-[var(--color-steel)]">
-                  阶段：{syncPhase === 'fetching' ? '从飞书读取' : syncPhase === 'persisting' ? '写入本地数据库' : syncPhase === 'deactivating' ? '整理已删除记录' : syncPhase === 'completed' ? '已完成' : syncPhase}
+                  阶段：{syncPhase === 'fetching' ? '从飞书读取' : syncPhase === 'persisting' ? '暂存本页物料' : syncPhase === 'deactivating' ? '发布完整目录' : syncPhase === 'completed' ? '已完成' : syncPhase}
                 </span>
               )}
             </Descriptions.Item>
@@ -348,7 +348,7 @@ export function ProcurementMaterialSourceSettingsClient({
                 <SyncOutlined spin />
                 <Typography.Text strong>正在同步物料数据</Typography.Text>
                 <Typography.Text type="secondary" className="text-[12px]">
-                  {syncProgressMessage}，已落库 {syncPersisted} 条
+                  {syncProgressMessage}，已暂存 {syncPersisted} 条
                 </Typography.Text>
               </div>
               {syncTotal && syncTotal > 0 && (

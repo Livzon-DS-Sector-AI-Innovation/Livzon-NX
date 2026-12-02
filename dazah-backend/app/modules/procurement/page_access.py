@@ -11,6 +11,11 @@ from app.platform.identity.data_scope import (
 from app.platform.identity.page_policy import get_page_definition
 
 
+class PurchaseRequestScopeDenied(HTTPException):
+    def __init__(self, detail: str) -> None:
+        super().__init__(status_code=403, detail=detail)
+
+
 def request_page_category() -> str | None:
     key = current_page_key.get()
     if key is None:
@@ -29,7 +34,7 @@ def request_page_category() -> str | None:
 def constrain_request_category(requested: str | None) -> str | None:
     category = request_page_category()
     if category is not None and requested is not None and category != requested:
-        raise HTTPException(403, "不能跨菜单页面访问其他采购类型")
+        raise PurchaseRequestScopeDenied("不能跨菜单页面访问其他采购类型")
     return category or requested
 
 
@@ -53,7 +58,7 @@ async def assert_request_scope(
     constrain_request_category(category)
     departments = await request_department_names(db)
     if departments is not None and department not in departments:
-        raise HTTPException(403, "采购申请不在当前页面授权的部门范围内")
+        raise PurchaseRequestScopeDenied("采购申请不在当前页面授权的部门范围内")
 
 
 def assert_approval_responsibility(approval_role: str, approver_name: str) -> str:

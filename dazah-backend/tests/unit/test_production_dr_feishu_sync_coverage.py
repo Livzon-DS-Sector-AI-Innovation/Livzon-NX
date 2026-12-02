@@ -1,20 +1,21 @@
 """DR 多拉菌素 飞书同步 coverage。
 
-覆盖 dr_feishu_sync：token 缓存/网络失败、_read_sheet 成功与 code!=0 分支、
+覆盖 dr_feishu_sync：
 upsert 创建与更新路径 / 合并单元格继承 / 杂质更新 / 空行跳过 / 行异常回滚、
-run_dr_sync 无配置与回滚、_dr_scheduled_sync_job 成功与异常分支。
+run_dr_sync 无配置与回滚、run_scheduled_dr_sync 成功与异常分支。
 全部 mock，无真实网络/DB。
 """
 
 from __future__ import annotations
 
 import importlib
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx
 import pytest
+from sqlalchemy.exc import IntegrityError
 
 
 def _config() -> SimpleNamespace:
@@ -55,9 +56,7 @@ class _DrSession:
         self.existing = set(existing)
         self.commits = 0
         self.rollbacks = 0
-        self.flushes = 0
         self.executed: list[Any] = []
-        self.fail_rollback = False
 
     async def execute(self, stmt: Any, *args: Any, **kwargs: Any) -> Any:
         s = str(stmt)
@@ -72,13 +71,13 @@ class _DrSession:
     async def commit(self) -> Any:
         self.commits += 1
 
-    async def rollback(self) -> Any:
-        if self.fail_rollback:
-            raise RuntimeError("rollback failed")
-        self.rollbacks += 1
-
-    async def flush(self) -> Any:
-        self.flushes += 1
+    @asynccontextmanager
+    async def begin_nested(self) -> Any:
+        try:
+            yield
+        except IntegrityError:
+            self.rollbacks += 1
+            raise
 
 
 CREATED_ROWS = [
@@ -132,97 +131,6 @@ CREATED_ROWS = [
 _created_sheet_mock = AsyncMock(return_value=CREATED_ROWS)
 
 
-# ═══════════ _get_token / _read_sheet ═══════════
-
-
-@pytest.mark.anyio
-async def test_dr_get_token_fetch_cache_error() -> Any:
-    mod = importlib.import_module("app.modules.production.dr_feishu_sync")
-    mod._token_cache.clear()
-    real_client = httpx.AsyncClient
-    ok_transport = httpx.MockTransport(
-        lambda req: httpx.Response(200, json={"tenant_access_token": "tok-d"})
-    )
-    err_transport = httpx.MockTransport(lambda req: httpx.Response(500, text="boom"))
-
-    def fake_ok(*, base_url: Any = None, timeout: Any = 30, **kw: Any) -> Any:
-        return real_client(transport=ok_transport, timeout=timeout, base_url=base_url)
-
-    def fake_err(*, base_url: Any = None, timeout: Any = 30, **kw: Any) -> Any:
-        return real_client(transport=err_transport, timeout=timeout, base_url=base_url)
-
-    with patch.object(mod.httpx, "AsyncClient", fake_ok):
-        assert await mod._get_token("app-1", "s-1") == "tok-d"
-    # 缓存命中 → 不再发 HTTP
-    with patch.object(
-        mod.httpx, "AsyncClient", new=MagicMock(side_effect=AssertionError("no HTTP"))
-    ):
-        assert await mod._get_token("app-1", "s-1") == "tok-d"
-    assert mod._token_cache["dr_sync:app-1"] == "tok-d"
-
-    mod._token_cache.clear()
-    with patch.object(mod.httpx, "AsyncClient", fake_err):
-        with pytest.raises(httpx.HTTPStatusError):
-            await mod._get_token("app-2", "s-2")
-
-
-@pytest.mark.anyio
-async def test_dr_read_sheet_ok_code_zero_and_code_error() -> Any:
-    mod = importlib.import_module("app.modules.production.dr_feishu_sync")
-
-    def ok_handler(req: Any) -> Any:
-        return httpx.Response(
-            200,
-            json={
-                "code": 0,
-                "msg": "success",
-                "data": {"valueRange": {"values": [[1, None, "x"], ["a", "b"]]}},
-            },
-        )
-
-    real_client = httpx.AsyncClient
-
-    def fake_ok(*, base_url: Any = None, timeout: Any = 30, **kw: Any) -> Any:
-        return real_client(
-            transport=httpx.MockTransport(ok_handler),
-            timeout=timeout,
-            base_url=base_url,
-        )
-
-    with patch.object(mod.httpx, "AsyncClient", fake_ok):
-        rows = await mod._read_sheet("tok", "s1", "spread")
-    assert rows[0] == ["1", "", "x"]
-    assert rows[1][0] == "a"
-
-    def err_handler(request: Any) -> Any:
-        return httpx.Response(200, json={"code": 8, "msg": "not-found"})
-
-    def fake_err(*, base_url: Any = None, timeout: Any = 30, **kw: Any) -> Any:
-        return real_client(
-            transport=httpx.MockTransport(err_handler),
-            timeout=timeout,
-            base_url=base_url,
-        )
-
-    with patch.object(mod.httpx, "AsyncClient", fake_err):
-        with pytest.raises(RuntimeError):
-            await mod._read_sheet("tok", "s1", "spread")
-
-    def http_err_handler(request: Any) -> Any:
-        return httpx.Response(400, text="bad request")
-
-    def fake_http_err(*, base_url: Any = None, timeout: Any = 30, **kw: Any) -> Any:
-        return real_client(
-            transport=httpx.MockTransport(http_err_handler),
-            timeout=timeout,
-            base_url=base_url,
-        )
-
-    with patch.object(mod.httpx, "AsyncClient", fake_http_err):
-        with pytest.raises(RuntimeError):
-            await mod._read_sheet("tok", "s1", "spread")
-
-
 # ═══════════ sync_dr_extraction 主路径 ═══════════
 
 
@@ -231,15 +139,14 @@ async def test_dr_sync_creates_all_tables() -> Any:
     mod = importlib.import_module("app.modules.production.dr_feishu_sync")
     session = _DrSession(existing=())
     with patch.object(mod, "decrypt_secret", return_value="secret"):
-        with patch.object(mod, "_get_token", new=AsyncMock(return_value="tok")):
-            with patch.object(mod, "_read_sheet", _created_sheet_mock):
-                stats = await mod.sync_dr_extraction(_config(), session)
+        with patch.object(mod, "read_text_sheet", _created_sheet_mock):
+            stats = await mod.sync_dr_extraction(_config(), session)
     assert stats["created_batches"] >= 2  # DR-NO-TANK + DR-B-26
     assert stats["created_tanks"] >= 2
     assert stats["created_extractions"] >= 2
     assert stats["created_filtrates"] >= 2
     assert stats["skipped"] >= 1  # 全空行 + 无罐号行
-    assert session.commits == 1
+    assert session.commits == 0
 
 
 @pytest.mark.anyio
@@ -253,9 +160,8 @@ async def test_dr_dr_sync_updates_existing_tables() -> Any:
     )
     session = _DrSession(existing=tables)
     with patch.object(mod, "decrypt_secret", return_value="secret"):
-        with patch.object(mod, "_get_token", new=AsyncMock(return_value="tok")):
-            with patch.object(mod, "_read_sheet", _created_sheet_mock):
-                stats = await mod.sync_dr_extraction(_config(), session)
+        with patch.object(mod, "read_text_sheet", _created_sheet_mock):
+            stats = await mod.sync_dr_extraction(_config(), session)
     assert stats["updated_batches"] >= 2
     assert stats["updated_tanks"] >= 2
     assert stats["updated_extractions"] >= 2
@@ -265,10 +171,9 @@ async def test_dr_dr_sync_updates_existing_tables() -> Any:
 
 @pytest.mark.anyio
 async def test_dr_dr_sync_row_exception_rolls_back() -> Any:
-    """单行异常 → errors++；回滚失败也要继续。"""
+    """单行写入失败时仅回滚保存点，并且统计只计成功行。"""
     mod = importlib.import_module("app.modules.production.dr_feishu_sync")
     session = _DrSession(existing=())
-    session.fail_rollback = True
     rows = [
         _row({1: "DR-ERR", 2: "DR-T-ERR", 10: "DR-EX-ERR"}),
         _row({1: "DR-OK", 2: "DR-T-OK", 10: "DR-EX-OK"}),
@@ -284,20 +189,19 @@ async def test_dr_dr_sync_row_exception_rolls_back() -> Any:
         stat_key: Any,
     ) -> Any:
         if table == "production.dr_extractions":
-            raise RuntimeError("db down")
+            raise IntegrityError(None, None, ValueError("simulated row conflict"))
         return await orig(session_, table, data, unique_keys, stats, stat_key)
 
     with patch.object(mod, "decrypt_secret", return_value="secret"):
-        with patch.object(mod, "_get_token", new=AsyncMock(return_value="tok")):
-            with patch.object(mod, "_read_sheet", new=AsyncMock(return_value=rows)):
-                with patch.object(mod, "_upsert", new=flaky_upsert):
-                    stats = await mod.sync_dr_extraction(_config(), session)
-    assert stats["errors"] == 2  # 两行萃取都失败；回滚本身抛错被吞
-    assert session.rollbacks == 0
-    assert stats["created_batches"] == 2
+        with patch.object(mod, "read_text_sheet", new=AsyncMock(return_value=rows)):
+            with patch.object(mod, "_upsert", new=flaky_upsert):
+                stats = await mod.sync_dr_extraction(_config(), session)
+    assert stats["errors"] == 2
+    assert session.rollbacks == 2
+    assert stats["created_batches"] == 0
 
 
-# ═══════════ run_dr_sync / _dr_scheduled_sync_job / scheduler ═══════════
+# ═══════════ run_dr_sync / run_scheduled_dr_sync ═══════════
 
 
 class _Ctx:
@@ -316,7 +220,7 @@ async def test_run_dr_sync_no_config_returns_error() -> Any:
     mod = importlib.import_module("app.modules.production.dr_feishu_sync")
     session = AsyncMock()
     result = MagicMock()
-    result.scalars.return_value.all.return_value = []
+    result.all.return_value = []
     session.execute.return_value = result
     res = await mod.run_dr_sync(session)
     assert "error" in res
@@ -328,39 +232,26 @@ async def test_run_dr_sync_partial_fail_rollback() -> Any:
     mod = importlib.import_module("app.modules.production.dr_feishu_sync")
     cfg1 = SimpleNamespace(id="c1", sync_target="extraction")
     cfg2 = SimpleNamespace(id="c2", sync_target="dr_plan")
-
-    class _ResultAll:
-        def scalars(self) -> Any:
-            return self
-
-        def all(self) -> Any:
-            return [cfg1, cfg2]
-
-    class _SessionAll:
-        def __init__(self) -> None:
-            self.rolled = 0
-            self.rollback_raises = True
-
-        async def execute(self, stmt: Any, *args: Any, **kwargs: Any) -> Any:
-            return _ResultAll()
-
-        async def rollback(self) -> Any:
-            if self.rollback_raises:
-                self.rollback_raises = False
-                raise RuntimeError("rollback failed")
-            self.rolled += 1
-
+    session = AsyncMock()
+    result = MagicMock()
+    result.all.return_value = [(cfg1.id, cfg1.sync_target), (cfg2.id, cfg2.sync_target)]
+    session.execute.return_value = result
+    session.scalar.side_effect = [cfg1, cfg2]
     with patch(
         "app.modules.production.production_plan_service.sync_config_by_target",
-        new=AsyncMock(side_effect=RuntimeError("boom")),
+        new=AsyncMock(side_effect=[RuntimeError("simulated failure"), {"created": 2}]),
     ):
-        res = await mod.run_dr_sync(_SessionAll())
-    assert res[cfg1.sync_target]["error"]
-    assert res[cfg2.sync_target]["error"]
+        res = await mod.run_dr_sync(session)
+    assert "RuntimeError" in res[cfg1.sync_target]["error"]
+    assert res[cfg2.sync_target] == {"created": 2}
+    session.rollback.assert_awaited_once()
+    session.commit.assert_awaited_once()
 
 
 @pytest.mark.anyio
-async def test_dr_scheduled_sync_job_success_and_exception() -> Any:
+async def test_dr_background_sync_reports_failure_and_propagates_execution_errors(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     mod = importlib.import_module("app.modules.production.dr_feishu_sync")
     session = AsyncMock()
 
@@ -371,47 +262,21 @@ async def test_dr_scheduled_sync_job_success_and_exception() -> Any:
             new=AsyncMock(
                 return_value={
                     "extraction": {"created": 1},
-                    "dr_plan": {"error": "boom"},
+                    "dr_ledger": {"extraction": {"error": "demo failure"}},
                 }
             ),
-        ):
-            await mod._dr_scheduled_sync_job()
+        ) as sync:
+            await mod.run_scheduled_dr_sync()
+    sync.assert_awaited_once_with(session)
+    assert "1 个同步目标失败" in caplog.text
+    assert "dr_ledger" in caplog.text
 
     with patch("app.core.database.async_session_factory", new=lambda: _Ctx(session)):
         with patch.object(
             mod, "run_dr_sync", new=AsyncMock(side_effect=RuntimeError("db down"))
         ):
-            await mod._dr_scheduled_sync_job()
-
-
-@pytest.mark.anyio
-async def test_dr_scheduler_start_double_and_stop() -> Any:
-    mod = importlib.import_module("app.modules.production.dr_feishu_sync")
-    from apscheduler.schedulers import (  # type: ignore[import-untyped]
-        asyncio as aps_asyncio,
-    )
-
-    setattr(mod, "_dr_sync_scheduler", None)
-    fake = MagicMock()
-    with patch.object(aps_asyncio, "AsyncIOScheduler", return_value=fake):
-        mod.start_dr_sync_scheduler()
-        assert getattr(mod, "_dr_sync_scheduler") is fake
-        fake.add_job.assert_called_once()
-        fake.start.assert_called_once()
-
-    # 已存在 → 直接返回
-    setattr(mod, "_dr_sync_scheduler", MagicMock())
-    with patch.object(
-        aps_asyncio, "AsyncIOScheduler", new=MagicMock(side_effect=AssertionError("no"))
-    ):
-        mod.start_dr_sync_scheduler()
-
-    # stop 正常 + 幂等
-    setattr(mod, "_dr_sync_scheduler", MagicMock())
-    mod.stop_dr_sync_scheduler()
-    assert getattr(mod, "_dr_sync_scheduler") is None
-    mod.stop_dr_sync_scheduler()
-    assert getattr(mod, "_dr_sync_scheduler") is None
+            with pytest.raises(RuntimeError, match="db down"):
+                await mod.run_scheduled_dr_sync()
 
 
 # ═══════════ sync_dr_ledger 聚合同步 ═══════════
@@ -423,45 +288,35 @@ def test_sync_dr_ledger_runs_all_steps_and_isolates_failures() -> Any:
 
     import app.modules.production.dr_feishu_sync as sync_mod
 
-    steps = {n: (m, f) for n, m, f in sync_mod.DR_LEDGER_STEPS}
-    assert set(steps) == {
-        "extraction",
-        "first_refinement",
-        "second_refinement",
-        "third_refinement",
-        "fourth_refinement",
-        "chromatography",
-    }
-    assert steps["first_refinement"] == ("dr_refinement_sync", "sync_dr_refinement")
-
-    ok_stats = {"created": 1, "updated": 0, "skipped": 0, "errors": 0}
-    patches = [
-        patch.object(sync_mod, "sync_dr_extraction", AsyncMock(return_value=ok_stats)),
-        patch(
-            "app.modules.production.dr_refinement_sync.sync_dr_refinement",
-            AsyncMock(side_effect=RuntimeError("boom-refine")),
-        ),
-        patch(
-            "app.modules.production.dr_second_refinement_sync.sync_dr_second_refinement",
-            AsyncMock(return_value=ok_stats),
-        ),
-        patch(
-            "app.modules.production.dr_third_refinement_sync.sync_dr_third_refinement",
-            AsyncMock(return_value=ok_stats),
-        ),
-        patch(
-            "app.modules.production.dr_fourth_refinement_sync.sync_dr_fourth_refinement",
-            AsyncMock(return_value=ok_stats),
-        ),
-        patch(
-            "app.modules.production.dr_chromatography_sync.sync_dr_chromatography",
-            AsyncMock(return_value=ok_stats),
-        ),
+    steps = sync_mod.DR_LEDGER_STEPS
+    assert list(steps) == [
+        "dr_extraction",
+        "dr_refinement",
+        "dr_second_refinement",
+        "dr_third_refinement",
+        "dr_fourth_refinement",
+        "dr_chromatography",
     ]
-    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5]:
-        result = asyncio.run(sync_mod.sync_dr_ledger(_config(), MagicMock()))
+    assert steps["dr_refinement"][0] == "first_refinement"
+    ok_stats = {"created": 1, "updated": 0, "skipped": 0, "errors": 0}
+    dispatch = AsyncMock(
+        side_effect=[
+            ok_stats,
+            RuntimeError("simulated failure"),
+            ok_stats,
+            ok_stats,
+            ok_stats,
+            ok_stats,
+        ]
+    )
+    session = MagicMock()
+    session.commit = AsyncMock()
+    with patch.object(sync_mod, "sync_dr_sheet", dispatch):
+        result = asyncio.run(sync_mod.sync_dr_ledger(_config(), session))
 
+    assert [call.args[0] for call in dispatch.await_args_list] == list(steps)
     assert result["extraction"]["created"] == 1
-    assert "boom-refine" in result["first_refinement"]["error"]
+    assert "RuntimeError" in result["first_refinement"]["error"]
     assert result["second_refinement"]["created"] == 1
     assert result["chromatography"]["created"] == 1
+    session.commit.assert_not_awaited()

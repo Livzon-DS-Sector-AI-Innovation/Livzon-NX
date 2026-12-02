@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+import asyncio
+import os
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
+from io import BytesIO
 from pathlib import Path
+from threading import Event
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
+from urllib.parse import unquote
 from uuid import uuid4
 from zipfile import ZipFile
 
@@ -11,17 +17,112 @@ import pytest
 from docx import Document
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 
+from app.core.exceptions import AppException
+from app.main import app_exception_handler
+from app.modules.registration.api import authorization_letters
 from app.modules.registration.schemas import (
     AuthorizationFdaRecord,
     AuthorizationLedgerGroupedOverview,
     AuthorizationLedgerMainRead,
     AuthorizationLedgerUpdateRead,
 )
-from app.modules.registration.service import authorization_export
+from app.modules.registration.service import authorization_export, authorization_sources
 from app.modules.registration.service.authorization import AuthorizationLetterService
+from app.platform.identity.deps import get_current_user
 
 _NS = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
+
+
+def _template_file(path: Path) -> authorization_sources.AuthorizationSourceFile:
+    source = authorization_sources.inspect_authorization_source_file(
+        path, path.parent.resolve()
+    )
+    assert source is not None
+    return source
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("family", ["fda", "ledger"])
+@pytest.mark.parametrize("invalid_range", [False, True])
+async def test_authorization_download_cleans_route_artifact(
+    tmp_path, family, invalid_range,
+):
+    directory = tmp_path / "generated"
+    directory.mkdir()
+    output = directory / "document.docx"
+    output.write_bytes(b"rendered document")
+    artifact = authorization_export.AuthorizationExportArtifact(
+        output, "授权台账.docx", directory,
+    )
+    render = AsyncMock(return_value=artifact)
+    service = SimpleNamespace(**{f"export_{family}_entries": render})
+    app = FastAPI()
+    app.include_router(authorization_letters.router, prefix="/authorization-letters")
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=uuid4())
+    app.dependency_overrides[authorization_letters.get_service] = lambda: service
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test",
+    ) as client:
+        response = await client.get(
+            f"/authorization-letters/{family}/export",
+            headers={"Range": "bytes=999-"} if invalid_range else {},
+        )
+    assert response.status_code == (416 if invalid_range else 200)
+    assert not directory.exists()
+    if not invalid_range:
+        assert response.content == b"rendered document"
+        assert response.headers["content-type"] == "application/octet-stream"
+        header, filename = response.headers["content-disposition"].split("''", 1)
+        assert header.lower() == "attachment; filename*=utf-8"
+        assert unquote(filename) == "授权台账.docx"
+
+
+@pytest.mark.asyncio
+async def test_cancelled_authorization_render_disposes_completed_artifact(
+    tmp_path, monkeypatch,
+):
+    from app.modules.registration.service import authorization
+
+    directory = tmp_path / "export"
+    output = directory / "document.docx"
+    started = asyncio.Event()
+    cleaned = asyncio.Event()
+    release = Event()
+    loop = asyncio.get_running_loop()
+    cleanup = authorization.cleanup_export_directory
+
+    def render(**_kwargs):
+        directory.mkdir()
+        loop.call_soon_threadsafe(started.set)
+        assert release.wait(timeout=5)
+        output.write_bytes(b"rendered document")
+        return authorization_export.AuthorizationExportArtifact(
+            output, "名册.docx", directory,
+        )
+
+    def observe_cleanup(path):
+        cleanup(path)
+        cleaned.set()
+
+    monkeypatch.setattr(authorization, "render_fda_export", render)
+    monkeypatch.setattr(authorization, "cleanup_export_directory", observe_cleanup)
+    service = AuthorizationLetterService.__new__(AuthorizationLetterService)
+    service.list_fda_entries = AsyncMock(
+        return_value=[SimpleNamespace(product_name="产品A")]
+    )
+    request = asyncio.create_task(service.export_fda_entries())
+    try:
+        await asyncio.wait_for(started.wait(), timeout=5)
+        request.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await request
+    finally:
+        release.set()
+    await asyncio.wait_for(cleaned.wait(), timeout=5)
+    assert not directory.exists()
 
 
 def _set_vmerge(cell, value: str) -> None:
@@ -234,7 +335,9 @@ def test_render_fda_export_fills_template_rows(tmp_path, monkeypatch) -> None:
     _build_fda_template(template_path)
 
     monkeypatch.setattr(
-        authorization_export, "resolve_fda_template", lambda product_name: template_path
+        authorization_export,
+        "resolve_fda_template",
+        lambda product_name: _template_file(template_path),
     )
     monkeypatch.setattr(authorization_export, "_get_upload_dir", lambda: tmp_path)
 
@@ -293,7 +396,9 @@ def test_render_fda_export_supports_six_column_templates(tmp_path, monkeypatch) 
     doc.save(str(template_path))
 
     monkeypatch.setattr(
-        authorization_export, "resolve_fda_template", lambda product_name: template_path
+        authorization_export,
+        "resolve_fda_template",
+        lambda product_name: _template_file(template_path),
     )
     monkeypatch.setattr(authorization_export, "_get_upload_dir", lambda: tmp_path)
 
@@ -330,7 +435,7 @@ def test_render_market_export_preserves_update_row_merge_structure(
     monkeypatch.setattr(
         authorization_export,
         "resolve_market_template",
-        lambda product_name, market_name: template_path,
+        lambda product_name, market_name: _template_file(template_path),
     )
     monkeypatch.setattr(authorization_export, "_get_upload_dir", lambda: tmp_path)
 
@@ -373,6 +478,305 @@ def test_render_market_export_preserves_update_row_merge_structure(
     assert _cell_text(update2_cells[8]) == "第二次更新"
 
 
+@pytest.mark.asyncio
+async def test_market_download_uses_ledger_template_from_the_material_index(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "sources"
+    details = source / "0-历史资料" / "多拉菌素授权客户明细"
+    details.mkdir(parents=True)
+    customer_file = details / "备份授权书台帐-历史-博茨瓦纳.docx"
+    ledger_template = source / "授权书台帐-多拉菌素-博茨瓦纳.docx"
+    for path, title in (
+        (customer_file, "客户附件"),
+        (ledger_template, "市场台账模板"),
+    ):
+        _build_market_template(path)
+        document = Document(str(path))
+        document.add_paragraph(title)
+        document.save(str(path))
+
+    output = tmp_path / "exports"
+    output.mkdir()
+    monkeypatch.setattr(
+        authorization_sources, "get_authorization_source_dir", lambda: source
+    )
+    monkeypatch.setattr(authorization_export, "_get_upload_dir", lambda: output)
+    service = AuthorizationLetterService(AsyncMock())
+    records = [_build_grouped_ledger_main(updates=[])]
+    monkeypatch.setattr(
+        service, "list_grouped_ledger_mains", AsyncMock(return_value=(records, None))
+    )
+    app = FastAPI()
+    app.include_router(authorization_letters.router, prefix="/authorization-letters")
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=uuid4())
+    app.dependency_overrides[authorization_letters.get_service] = lambda: service
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        listed = await client.get("/authorization-letters/materials")
+        downloaded = await client.get(
+            "/authorization-letters/ledger/export",
+            params={"product_name": "多拉菌素", "market_name": "博茨瓦纳"},
+        )
+
+    assert listed.status_code == downloaded.status_code == 200
+    assert {
+        item["file_name"]: (item["category"], item["product_name"], item["market_name"])
+        for item in listed.json()["data"]
+    } == {
+        customer_file.name: ("授权客户明细", "多拉菌素", "博茨瓦纳"),
+        ledger_template.name: ("授权书台账", "多拉菌素", "博茨瓦纳"),
+    }
+    exported_document = Document(BytesIO(downloaded.content))
+    assert [paragraph.text for paragraph in exported_document.paragraphs] == [
+        "市场台账模板"
+    ]
+    assert exported_document.tables[0].cell(1, 1).text == "授权文件A"
+    assert list(output.iterdir()) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("family", ["fda", "ledger"])
+@pytest.mark.parametrize(
+    "blocked",
+    [
+        "first-file",
+        "only-file",
+        "first-directory",
+        "later-file",
+        "later-directory",
+        "unrelated",
+    ],
+)
+async def test_authorization_download_preserves_template_precedence_on_scan_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, family: str, blocked: str
+) -> None:
+    product, market = "多拉菌素", "博茨瓦纳"
+    source = tmp_path / "sources"
+    first, later, other = (
+        source / name for name in ("01-first", "02-later", "00-other")
+    )
+    output = tmp_path / "exports"
+    for directory in (first, later, other, output):
+        directory.mkdir(parents=True)
+
+    service = AuthorizationLetterService(AsyncMock())
+    params = {"product_name": product}
+    if family == "fda":
+        build_template = _build_fda_template
+        filename = f"{product}{authorization_sources.FDA_SUFFIX}.docx"
+        unrelated_name = f"其他产品{authorization_sources.FDA_SUFFIX}.docx"
+        monkeypatch.setattr(
+            service,
+            "list_fda_entries",
+            AsyncMock(
+                return_value=[
+                    AuthorizationFdaRecord(
+                        product_name=product, sequence=1, company_name="客户A"
+                    ),
+                ]
+            ),
+        )
+    else:
+        build_template = _build_market_template
+        filename = f"授权书台帐-{product}-{market}.docx"
+        unrelated_name = f"授权书台帐-{product}-欧盟.docx"
+        params["market_name"] = market
+        records = [_build_grouped_ledger_main(product_name=product, market_name=market)]
+        monkeypatch.setattr(
+            service,
+            "list_grouped_ledger_mains",
+            AsyncMock(return_value=(records, None)),
+        )
+
+    primary = first / filename
+    backup = later / filename
+    unrelated = other / unrelated_name
+    templates = [(primary, "首选模板"), (unrelated, "其他产品或市场")]
+    if blocked != "only-file":
+        templates.append((backup, "排序靠后的模板"))
+    for path, marker in templates:
+        build_template(path)
+        document = Document(path)
+        document.add_paragraph(marker)
+        document.save(path)
+
+    target = {
+        "first-file": primary,
+        "only-file": primary,
+        "first-directory": first,
+        "later-file": backup,
+        "later-directory": later,
+        "unrelated": unrelated,
+    }[blocked]
+    scandir = os.scandir
+    stat = Path.stat
+
+    def unreadable_directory(path):
+        if isinstance(path, (str, Path)) and Path(path) == target:
+            raise PermissionError(
+                13, "synthetic template directory failure", str(target)
+            )
+        return scandir(path)
+
+    def unreadable_file(path: Path, *, follow_symlinks: bool = True):
+        if path == target:
+            raise PermissionError(
+                13, "synthetic template metadata failure", str(target)
+            )
+        return stat(path, follow_symlinks=follow_symlinks)
+
+    monkeypatch.setattr(
+        authorization_sources, "get_authorization_source_dir", lambda: source
+    )
+    monkeypatch.setattr(authorization_export, "_get_upload_dir", lambda: output)
+    app = FastAPI()
+    app.include_router(authorization_letters.router, prefix="/authorization-letters")
+    app.add_exception_handler(AppException, app_exception_handler)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=uuid4())
+    app.dependency_overrides[authorization_letters.get_service] = lambda: service
+    endpoint = f"/authorization-letters/{family}/export"
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        with monkeypatch.context() as failing:
+            if blocked.endswith("-directory"):
+                failing.setattr(os, "scandir", unreadable_directory)
+            else:
+                failing.setattr(Path, "stat", unreadable_file)
+            result = await client.get(endpoint, params=params)
+        if blocked in {"later-file", "later-directory", "unrelated"}:
+            assert result.status_code == 200
+            assert [p.text for p in Document(BytesIO(result.content)).paragraphs] == [
+                "首选模板"
+            ]
+        else:
+            assert result.status_code == 503
+            assert result.json() == {
+                "code": 503,
+                "message": "授权模板暂不可用，请稍后重试",
+            }
+
+        recovered = await client.get(endpoint, params=params)
+
+    assert recovered.status_code == 200
+    assert [p.text for p in Document(BytesIO(recovered.content)).paragraphs] == [
+        "首选模板"
+    ]
+    assert list(output.iterdir()) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("family", ["fda", "ledger"])
+@pytest.mark.parametrize(
+    "failure", ["replaced", "removed", "invalid-zip", "missing-part", "invalid-xml"],
+)
+async def test_authorization_download_handles_selected_template_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, family: str, failure: str,
+) -> None:
+    product, market = "产品A", "美国"
+    source = tmp_path / "sources"
+    output = tmp_path / "exports"
+    source.mkdir()
+    output.mkdir()
+    service = AuthorizationLetterService(AsyncMock())
+    params = {"product_name": product}
+    if family == "fda":
+        template = source / f"{product}{authorization_sources.FDA_SUFFIX}.docx"
+        build_template = _build_fda_template
+        resolver_name = "resolve_fda_template"
+        format_error = "FDA 授权模板格式不正确，无法导出"
+        monkeypatch.setattr(
+            service, "list_fda_entries", AsyncMock(return_value=[
+                AuthorizationFdaRecord(
+                    product_name=product, sequence=1, company_name="客户A",
+                ),
+            ]),
+        )
+    else:
+        template = source / f"授权书台帐-{product}-{market}.docx"
+        build_template = _build_market_template
+        resolver_name = "resolve_market_template"
+        format_error = "市场授权模板格式不正确，无法导出"
+        params["market_name"] = market
+        records = [_build_grouped_ledger_main(product_name=product, market_name=market)]
+        monkeypatch.setattr(
+            service,
+            "list_grouped_ledger_mains",
+            AsyncMock(return_value=(records, None)),
+        )
+
+    def marked_template(path: Path, marker: str) -> None:
+        build_template(path)
+        document = Document(path)
+        document.add_paragraph(marker)
+        document.save(path)
+
+    marked_template(template, "扫描时选定的模板")
+    replacement = tmp_path / "replacement.docx"
+    marked_template(replacement, "更新后的模板")
+    monkeypatch.setattr(
+        authorization_sources, "get_authorization_source_dir", lambda: source,
+    )
+    monkeypatch.setattr(authorization_export, "_get_upload_dir", lambda: output)
+    resolve = getattr(authorization_export, resolver_name)
+
+    def replace_after_selection(
+        *args: str,
+    ) -> authorization_sources.AuthorizationSourceFile:
+        selected = resolve(*args)
+        if failure == "replaced":
+            replacement.replace(template)
+        else:
+            template.unlink()
+        return selected
+
+    app = FastAPI()
+    app.include_router(authorization_letters.router, prefix="/authorization-letters")
+    app.add_exception_handler(AppException, app_exception_handler)
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id=uuid4())
+    app.dependency_overrides[authorization_letters.get_service] = lambda: service
+    endpoint = f"/authorization-letters/{family}/export"
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test",
+    ) as client:
+        if failure in {"replaced", "removed"}:
+            with monkeypatch.context() as racing:
+                racing.setattr(
+                    authorization_export, resolver_name, replace_after_selection,
+                )
+                failed = await client.get(endpoint, params=params)
+            expected_status, expected_message = 503, "授权模板暂不可用，请稍后重试"
+        else:
+            if failure == "invalid-zip":
+                template.write_bytes(b"not a Word package")
+            else:
+                with ZipFile(template, "w") as package:
+                    if failure == "missing-part":
+                        package.writestr("word/document.xml", "<document />")
+                    else:
+                        package.writestr("[Content_Types].xml", "<Types>")
+            failed = await client.get(endpoint, params=params)
+            expected_status, expected_message = 400, format_error
+        assert failed.status_code == expected_status
+        assert failed.json() == {"code": expected_status, "message": expected_message}
+        assert list(output.iterdir()) == []
+
+        if failure != "replaced":
+            replacement.replace(template)
+        recovered = await client.get(endpoint, params=params)
+
+    assert recovered.status_code == 200
+    assert [p.text for p in Document(BytesIO(recovered.content)).paragraphs] == [
+        "更新后的模板"
+    ]
+    assert list(output.iterdir()) == []
+
+
 def test_render_market_export_does_not_append_blank_update_row_for_base_only_record(
     tmp_path, monkeypatch
 ) -> None:
@@ -382,7 +786,7 @@ def test_render_market_export_does_not_append_blank_update_row_for_base_only_rec
     monkeypatch.setattr(
         authorization_export,
         "resolve_market_template",
-        lambda product_name, market_name: template_path,
+        lambda product_name, market_name: _template_file(template_path),
     )
     monkeypatch.setattr(authorization_export, "_get_upload_dir", lambda: tmp_path)
 
@@ -412,7 +816,7 @@ def test_render_market_export_supports_plain_row_templates(
     monkeypatch.setattr(
         authorization_export,
         "resolve_market_template",
-        lambda product_name, market_name: template_path,
+        lambda product_name, market_name: _template_file(template_path),
     )
     monkeypatch.setattr(authorization_export, "_get_upload_dir", lambda: tmp_path)
 
@@ -456,7 +860,7 @@ def test_render_market_export_supports_partial_merge_templates(
     monkeypatch.setattr(
         authorization_export,
         "resolve_market_template",
-        lambda product_name, market_name: template_path,
+        lambda product_name, market_name: _template_file(template_path),
     )
     monkeypatch.setattr(authorization_export, "_get_upload_dir", lambda: tmp_path)
 
@@ -519,11 +923,12 @@ def test_resolve_fda_template_matches_all_products_in_source_tree(
         expected_paths[product_name] = template_path
 
     monkeypatch.setattr(
-        authorization_export, "_get_authorization_source_dir", lambda: tmp_path
+        authorization_sources, "get_authorization_source_dir", lambda: tmp_path
     )
 
     for product_name, expected_path in expected_paths.items():
-        assert authorization_export.resolve_fda_template(product_name) == expected_path
+        selected = authorization_export.resolve_fda_template(product_name)
+        assert selected.source_path == expected_path
 
 
 @pytest.mark.asyncio

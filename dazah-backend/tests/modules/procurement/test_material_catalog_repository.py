@@ -1,19 +1,30 @@
 """MaterialCatalogRepository 批量写入路径的数据库集成测试。"""
 
+import asyncio
 from datetime import UTC, datetime
 from typing import Any
+from uuid import uuid4
 
 import pytest
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete, event, func, insert, select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.modules.procurement.models import MaterialCatalogRecord, MaterialSourceConfig
-from app.modules.procurement.repository import MaterialCatalogRepository
+from app.modules.procurement import material_source
+from app.modules.procurement.models import (
+    MaterialCatalogRecord,
+    MaterialCatalogSnapshotStage,
+    MaterialSourceConfig,
+)
+from app.modules.procurement.repository import (
+    MaterialCatalogRepository,
+    MaterialSourceConfigRepository,
+)
+from app.platform.identity.models import User
 
 
 async def _create_config(db: AsyncSession) -> MaterialSourceConfig:
     config = MaterialSourceConfig(
-        config_key="material-master",
+        config_key=f"catalog-test-{uuid4()}",
         source_url="https://feishu.cn/base/appToken123456?table=tbl123456",
         app_token="appToken123456",
         table_id="tbl123456",
@@ -61,7 +72,8 @@ async def test_list_option_records_filters_orders_and_limits_without_count(
 ) -> None:
     config = await _create_config(db_session)
     repository = MaterialCatalogRepository(db_session)
-    await repository.bulk_upsert(
+    await db_session.execute(
+        insert(MaterialCatalogRecord.__table__),
         [
             _row(config, "rec-contains", "X-MAT-003"),
             _row(config, "rec-prefix-2", "MAT-002"),
@@ -91,115 +103,204 @@ async def test_list_option_records_filters_orders_and_limits_without_count(
 
 
 @pytest.mark.anyio
-async def test_bulk_upsert_inserts_updates_and_reactivates_records(
+async def test_publish_staged_rows_keeps_ids_and_soft_deactivates_missing_records(
     db_session: AsyncSession,
 ) -> None:
     config = await _create_config(db_session)
+    actor = User(name="物料目录测试")
+    db_session.add(actor)
+    await db_session.flush()
     repository = MaterialCatalogRepository(db_session)
-
-    inserted = await repository.bulk_upsert(
-        [
-            _row(config, "rec-1", "MAT-001"),
-            _row(config, "rec-2", "MAT-002"),
-        ]
-    )
-    await db_session.flush()
-    # asyncpg 对 ON CONFLICT DO UPDATE 不返回可靠 rowcount，按批内行数返回
-    assert inserted == 2
-
-    first_batch = await _catalog_records(db_session, config)
-    assert {item.feishu_record_id for item in first_batch} == {"rec-1", "rec-2"}
-    assert all(item.is_deleted is False for item in first_batch)
-
-    for item in first_batch:
-        item.is_deleted = True
-    await db_session.flush()
-
-    upserted = await repository.bulk_upsert(
-        [
-            _row(config, "rec-1", "MAT-001-NEW"),
-            _row(config, "rec-3", "MAT-003"),
-        ]
-    )
-    await db_session.flush()
-    assert upserted == 2
-
-    second_batch = await _catalog_records(db_session, config)
-    assert {item.feishu_record_id for item in second_batch} == {
-        "rec-1",
-        "rec-2",
-        "rec-3",
+    await db_session.execute(insert(MaterialCatalogRecord.__table__), [
+        _row(config, "rec-1", "OLD-1"), _row(config, "missing", "OLD-2"),
+    ])
+    await db_session.execute(update(MaterialCatalogRecord).where(
+        MaterialCatalogRecord.source_config_id == config.id,
+        MaterialCatalogRecord.feishu_record_id == "rec-1",
+    ).values(is_deleted=True))
+    original = {
+        rec.feishu_record_id: rec.id
+        for rec in await _catalog_records(db_session, config)
     }
-    by_id = {item.feishu_record_id: item for item in second_batch}
-    assert by_id["rec-1"].material_code == "MAT-001-NEW"
-    assert by_id["rec-1"].is_deleted is False
-    assert by_id["rec-2"].is_deleted is True
-    assert by_id["rec-3"].is_deleted is False
-
-
-@pytest.mark.anyio
-async def test_deactivate_missing_only_touches_missing_active_records(
-    db_session: AsyncSession,
-) -> None:
-    config = await _create_config(db_session)
-    repository = MaterialCatalogRepository(db_session)
-    await repository.bulk_upsert(
-        [
-            _row(config, "rec-1", "MAT-001"),
-            _row(config, "rec-2", "MAT-002"),
-        ]
+    run_id = uuid4()
+    fields = {
+        "material_code": "MAT-001",
+        "material_description": "新物料",
+        "rule_model": "新规格",
+        "material_unit": "袋",
+        "material_template": "模板",
+        "material_category": "大类",
+        "material_subcategory": "小类",
+        "material_cost_category": "成本",
+        "feishu_created_time": 1_780_000_000_000,
+        "feishu_last_modified_time": 1_780_000_000_001,
+    }
+    rows = [("rec-1", fields), ("rec-2", {"material_code": "MAT-002"})]
+    assert await repository.stage_snapshot_page(run_id, rows) == 2
+    assert await repository.stage_snapshot_page(run_id, rows) == 0
+    synced_at = datetime.now(UTC)
+    count = await repository.publish_snapshot(
+        run_id=run_id,
+        source_config_id=config.id,
+        synced_at=synced_at,
+        user_id=actor.id,
     )
-    await db_session.flush()
-
-    count = await repository.deactivate_missing(config.id, ["rec-2"])
     assert count == 1
-    # 已停用的记录不会重复计入
-    assert await repository.deactivate_missing(config.id, ["rec-2"]) == 0
-
-    records = await _catalog_records(db_session, config)
-    by_id = {item.feishu_record_id: item for item in records}
-    assert by_id["rec-1"].is_deleted is False
-    assert by_id["rec-2"].is_deleted is True
-
-
-@pytest.mark.anyio
-async def test_list_feishu_record_ids_includes_soft_deleted(
-    db_session: AsyncSession,
-) -> None:
-    config = await _create_config(db_session)
-    repository = MaterialCatalogRepository(db_session)
-    await repository.bulk_upsert(
-        [
-            _row(config, "rec-1", "MAT-001"),
-            _row(config, "rec-2", "MAT-002"),
-        ]
-    )
-    await db_session.flush()
-    await repository.deactivate_missing(config.id, ["rec-2"])
-
-    assert await repository.list_feishu_record_ids(config.id) == {
-        "rec-1",
-        "rec-2",
+    records = {
+        record.feishu_record_id: record
+        for record in await _catalog_records(db_session, config)
     }
+    assert records["rec-1"].id == original["rec-1"]
+    assert records["rec-1"].is_deleted is False
+    for field, value in fields.items():
+        assert getattr(records["rec-1"], field) == value
+    assert records["rec-1"].updated_by == actor.id
+    assert records["rec-1"].created_by is None
+    assert records["rec-1"].last_synced_at == synced_at
+    assert records["rec-2"].created_by == actor.id
+    assert records["rec-2"].material_code == "MAT-002"
+    assert records["missing"].is_deleted
+    staged_count = await db_session.scalar(
+        select(func.count()).select_from(MaterialCatalogSnapshotStage)
+        .where(MaterialCatalogSnapshotStage.run_id == run_id)
+    )
+    assert staged_count == 0
+
+    count = await repository.publish_snapshot(
+        run_id=uuid4(),
+        source_config_id=config.id,
+        synced_at=datetime.now(UTC),
+        user_id=actor.id,
+    )
+    assert count == 2
+    assert all(row.is_deleted for row in await _catalog_records(db_session, config))
 
 
 @pytest.mark.anyio
-async def test_bulk_upsert_batches_by_write_batch_size(
+async def test_publish_snapshot_has_constant_statement_count_for_multi_page_stage(
     db_session: AsyncSession,
 ) -> None:
     config = await _create_config(db_session)
-    repository = MaterialCatalogRepository(db_session)
-    rows = [
-        _row(config, f"rec-{index}", f"MAT-{index:04d}")
-        for index in range(MaterialCatalogRepository.WRITE_BATCH_SIZE + 10)
-    ]
-
-    await repository.bulk_upsert(rows)
+    actor = User(name="批量目录发布测试")
+    db_session.add(actor)
     await db_session.flush()
+    repository = MaterialCatalogRepository(db_session)
+    run_id = uuid4()
+    size = 2_010
+    for start in range(0, size, 500):
+        rows = [
+            (f"rec-{index}", {"material_code": f"MAT-{index:04d}"})
+            for index in range(start, min(start + 500, size))
+        ]
+        assert await repository.stage_snapshot_page(run_id, rows) == len(rows)
 
+    connection = await db_session.connection()
+    statements: list[str] = []
+
+    def capture(_conn, _cursor, statement, _parameters, _context, _executemany):
+        statements.append(statement)
+
+    event.listen(connection.sync_connection, "before_cursor_execute", capture)
+    try:
+        assert await repository.publish_snapshot(
+            run_id=run_id,
+            source_config_id=config.id,
+            synced_at=datetime.now(UTC),
+            user_id=actor.id,
+        ) == 0
+    finally:
+        event.remove(connection.sync_connection, "before_cursor_execute", capture)
+
+    assert len(statements) == 3
+    assert statements[0].lstrip().upper().startswith("INSERT")
     total = await db_session.scalar(
         select(func.count(MaterialCatalogRecord.id)).where(
             MaterialCatalogRecord.source_config_id == config.id,
         )
     )
-    assert total == MaterialCatalogRepository.WRITE_BATCH_SIZE + 10
+    assert total == size
+
+
+@pytest.mark.asyncio
+async def test_catalog_and_autocomplete_see_complete_snapshots_during_publish(
+    mirror_session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    old_version = datetime(2026, 8, 1, tzinfo=UTC)
+    new_version = datetime(2026, 8, 2, tzinfo=UTC)
+    run_id = uuid4()
+    async with mirror_session_factory() as seed:
+        config = await _create_config(seed)
+        config.last_synced_at = old_version
+        config.last_sync_record_count = 1
+        actor = User(name="并发目录读取测试")
+        seed.add(actor)
+        await seed.execute(insert(MaterialCatalogRecord.__table__), [
+            _row(config, "rec-1", "MAT-OLD"),
+        ])
+        await MaterialCatalogRepository(seed).stage_snapshot_page(run_id, [
+            ("rec-1", {"material_code": "MAT-NEW-1"}),
+            ("rec-2", {"material_code": "MAT-NEW-2"}),
+        ])
+        await seed.commit()
+
+    monkeypatch.setattr(MaterialSourceConfigRepository, "CONFIG_KEY", config.config_key)
+    try:
+        async with (
+            mirror_session_factory() as writer,
+            mirror_session_factory() as reader,
+            mirror_session_factory() as observer,
+        ):
+            locked = await MaterialSourceConfigRepository(writer).get(for_update=True)
+            assert locked is not None
+            writer_pid = await writer.scalar(select(func.pg_backend_pid()))
+            reader_pid = await reader.scalar(select(func.pg_backend_pid()))
+            await MaterialCatalogRepository(writer).publish_snapshot(
+                run_id=run_id,
+                source_config_id=config.id,
+                synced_at=new_version,
+                user_id=actor.id,
+            )
+            locked.last_synced_at = new_version
+            locked.last_sync_record_count = 2
+
+            catalog_request = asyncio.create_task(
+                material_source.list_material_catalog(reader)
+            )
+            try:
+                async with asyncio.timeout(5):
+                    while writer_pid not in await observer.scalar(
+                        select(func.pg_blocking_pids(reader_pid))
+                    ):
+                        assert not catalog_request.done()
+                        await asyncio.sleep(0.01)
+                    suggestions = await material_source.list_material_options(
+                        observer, keyword="MAT"
+                    )
+                    assert [row["material_code"] for row in suggestions] == ["MAT-OLD"]
+            finally:
+                await writer.commit()
+                rows, total, metadata = await asyncio.wait_for(catalog_request, 5)
+
+            assert total == metadata.last_sync_record_count == 2
+            assert metadata.last_synced_at == new_version
+            assert [row.material_code for row in rows] == ["MAT-NEW-1", "MAT-NEW-2"]
+            await observer.rollback()
+            suggestions = await material_source.list_material_options(
+                observer, keyword="MAT"
+            )
+            assert [row["material_code"] for row in suggestions] == [
+                "MAT-NEW-1", "MAT-NEW-2",
+            ]
+    finally:
+        async with mirror_session_factory() as cleanup:
+            await MaterialCatalogRepository(cleanup).discard_snapshot(run_id)
+            await cleanup.execute(
+                delete(MaterialCatalogRecord)
+                .where(MaterialCatalogRecord.source_config_id == config.id)
+            )
+            await cleanup.execute(
+                delete(MaterialSourceConfig).where(MaterialSourceConfig.id == config.id)
+            )
+            await cleanup.execute(delete(User).where(User.id == actor.id))
+            await cleanup.commit()

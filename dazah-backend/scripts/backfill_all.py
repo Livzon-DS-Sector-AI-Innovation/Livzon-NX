@@ -12,12 +12,12 @@ import asyncio
 import logging
 import os
 import sys
-from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from app.core.database import async_session_factory
 from app.modules.regulatory_tracker import repository as repo
+from app.modules.regulatory_tracker.crawler.types import CdeListingOptions
 from app.modules.regulatory_tracker.services.sync_service import run_sync_job
 from app.platform.identity.models import User  # noqa: F401
 
@@ -28,7 +28,7 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
-async def backfill_all() -> Any:
+async def backfill_all() -> bool:
     """同步所有页面的历史数据。"""
     logger.info("=" * 60)
     logger.info("开始全量抓取 CDE 国内药品技术指导原则")
@@ -70,13 +70,11 @@ async def backfill_all() -> Any:
             source=source,
             channel=channel,
             job_type="backfill",
-            start_page=1,
-            end_page=None,  # None 表示同步所有页面
-            headless=True,
+            cde_options=CdeListingOptions(),
         )
 
         logger.info("=" * 60)
-        logger.info("全量抓取完成")
+        logger.info("全量抓取结束")
         logger.info("=" * 60)
         logger.info(f"状态: {result['status']}")
         logger.info(f"检查: {result['checked']} 条")

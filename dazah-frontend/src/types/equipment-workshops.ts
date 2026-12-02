@@ -1,5 +1,11 @@
 // ==================== 设备车间注册表 ====================
 
+const WORKSHOP_CODE_PATTERN = /^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$/
+
+export function isEquipmentWorkshopCode(value: unknown): value is string {
+  return typeof value === 'string' && WORKSHOP_CODE_PATTERN.test(value)
+}
+
 /** 车间摘要（工作台车间块与飞书配置页清单数据源） */
 export interface WorkshopSummary {
   code: string

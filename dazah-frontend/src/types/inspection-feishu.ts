@@ -74,10 +74,6 @@ export interface InspectionFeishuTodaySummary {
   pm_inspected: number
 }
 
-export interface InspectionFeishuWorkshopSummary extends InspectionFeishuTodaySummary {
-  workshop_code: string
-}
-
 export interface InspectionFeishuRecordFilters {
   /** 车间代码；缺省跨车间查询（设备详情抽屉按设备编号聚合） */
   workshop?: string

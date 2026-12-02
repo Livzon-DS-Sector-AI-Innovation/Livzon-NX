@@ -70,8 +70,17 @@ type MaterialPriceClientProps = {
 
 type MaterialPriceMode = 'query' | 'fill'
 
+const unitColumn = {
+  title: '单位',
+  dataIndex: 'unit',
+  key: 'unit',
+  width: 80,
+  render: (value: string | undefined) => value || '未记录',
+}
+
 function formatPrice(value: string | number | null | undefined) {
-  const numberValue = Number(value ?? 0)
+  if (value == null) return '-'
+  const numberValue = Number(value)
   if (!Number.isFinite(numberValue)) return '-'
   return numberValue
     .toFixed(4)
@@ -89,15 +98,16 @@ function formatMoney(value: string | number | null | undefined) {
 
 function buildChartOption(detail: MaterialPriceDetail | null) {
   const years = detail?.years ?? []
-  if (years.length === 0) return {}
+  const unit = years[0]?.unit
+  if (years.length < 2 || !unit || years.some((item) => item.unit !== unit)) return null
   const labels = years.map((item) => `${item.data_year}`)
-    const series = (
-      [
-        ['含税均价', 'avg_price'],
-        ['含税最低', 'min_price'],
-        ['含税最高', 'max_price'],
-      ] as const
-    ).map(([name, key], index) => ({
+  const series = (
+    [
+      ['含税均价', 'avg_price'],
+      ['含税最低', 'min_price'],
+      ['含税最高', 'max_price'],
+    ] as const
+  ).map(([name, key], index) => ({
     name,
     type: 'line' as const,
     smooth: true,
@@ -110,7 +120,7 @@ function buildChartOption(detail: MaterialPriceDetail | null) {
     legend: { data: series.map((item) => item.name) },
     grid: { left: 48, right: 24, top: 40, bottom: 32 },
     xAxis: { type: 'category', data: labels },
-    yAxis: { type: 'value', scale: true },
+    yAxis: { type: 'value', name: `元/${unit}`, scale: true },
     series,
   }
 }
@@ -196,12 +206,7 @@ export function MaterialPriceClient({
       width: 280,
       ellipsis: true,
     },
-    {
-      title: '单位',
-      dataIndex: 'unit',
-      key: 'unit',
-      width: 80,
-    },
+    unitColumn,
     {
       title: '成本类别',
       dataIndex: 'cost_category',
@@ -223,9 +228,7 @@ export function MaterialPriceClient({
       align: 'right',
       render: (value, record) => (
         <Space size={4}>
-          <span>
-            {record.batch_count === 0 ? '-' : formatPrice(value)}
-          </span>
+          <span>{formatPrice(value)}</span>
           {record.has_suspicious && (
             <Tooltip title="历史批次中存在单位换算或录入异常的价格">
               <InfoCircleOutlined className="text-[var(--color-warning)]" />
@@ -240,7 +243,7 @@ export function MaterialPriceClient({
       width: 150,
       align: 'right',
       render: (_, record) =>
-        record.batch_count === 0
+        record.min_price == null || record.max_price == null
           ? '-'
           : `${formatPrice(record.min_price)} ~ ${formatPrice(record.max_price)}`,
     },
@@ -278,6 +281,7 @@ export function MaterialPriceClient({
 
   const yearColumns: TableProps<MaterialPriceYear>['columns'] = [
     { title: '年度', dataIndex: 'data_year', key: 'data_year', width: 90 },
+    unitColumn,
     {
       title: '含税均价',
       dataIndex: 'avg_price',
@@ -330,6 +334,7 @@ export function MaterialPriceClient({
       ellipsis: true,
       render: (value: string) => value || '未记录',
     },
+    unitColumn,
     {
       title: '含税单价',
       dataIndex: 'unit_price',
@@ -392,6 +397,7 @@ export function MaterialPriceClient({
       ellipsis: true,
       render: (value: string) => value || '未记录',
     },
+    unitColumn,
     {
       title: '单价',
       dataIndex: 'unit_price',
@@ -502,7 +508,7 @@ export function MaterialPriceClient({
           columns={columns}
           dataSource={records}
           loading={loading}
-          rowKey="material_code"
+          rowKey={(record) => JSON.stringify([record.material_code, record.unit])}
           scroll={{ x: 1500 }}
           onRow={(record) => ({
             onClick: () => void openDetail(record),
@@ -549,7 +555,7 @@ export function MaterialPriceClient({
               <div>
                 <p className="text-[12px] text-[var(--color-stone)]">单位</p>
                 <p className="text-[15px] font-medium text-[var(--color-charcoal)]">
-                  {detail.unit || '-'}
+                  {detail.unit || '未记录'}
                 </p>
               </div>
               <div>
@@ -572,7 +578,7 @@ export function MaterialPriceClient({
               </div>
             </div>
 
-            {(detail.years?.length ?? 0) > 1 && (
+            {chartOption && (
               <div className="rounded-[12px] border border-[var(--color-hairline)] p-4">
                 <h3 className="mb-2 text-[15px] font-semibold text-[var(--color-charcoal)]">
                   年度价格走势
@@ -589,7 +595,7 @@ export function MaterialPriceClient({
                 <Table<MaterialPriceYear>
                   columns={yearColumns}
                   dataSource={detail.years ?? []}
-                  rowKey="data_year"
+                  rowKey={(record) => JSON.stringify([record.data_year, record.unit])}
                   size="small"
                   bordered
                   pagination={false}

@@ -2,172 +2,83 @@
 
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { EQUIPMENT_WORKSHOPS } from '@/lib/menu-config'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const navigation = vi.hoisted(() => ({
-  push: vi.fn(),
-  replace: vi.fn(),
-}))
-const currentRoute = vi.hoisted(() => ({ workshop: '', module: '' }))
+import { WorkshopNavBlocks } from './WorkshopNavBlocks'
 
+const navigation = vi.hoisted(() => ({ replace: vi.fn(), query: '' }))
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ push: navigation.push, replace: navigation.replace }),
+  useRouter: () => navigation,
   usePathname: () => '/equipment',
-  useSearchParams: () => new URLSearchParams(
-    [
-      ...(currentRoute.workshop ? [`workshop=${currentRoute.workshop}`] : []),
-      ...(currentRoute.module ? [`module=${currentRoute.module}`] : []),
-    ].join('&'),
+  useSearchParams: () => new URLSearchParams(navigation.query),
+}))
+vi.mock('next/link', () => ({
+  default: ({ onNavigate, prefetch, scroll, ...props }: React.ComponentProps<typeof import('next/link').default>) => (
+    <a {...props} href={String(props.href)} data-prefetch={String(prefetch)} data-scroll={String(scroll)} onClick={(event) => {
+      event.preventDefault()
+      onNavigate?.({ preventDefault: vi.fn() })
+    }} />
   ),
 }))
 
-const authStore = vi.hoisted(() => ({
-  state: {
-    user: {
-      id: 'u-test',
-      role: 'admin' as string,
-      permissions: ['*'] as string[],
-      page_permissions: [] as Array<{ page_key: string; permissions: string[]; visible_sections?: string[] | null }>,
-    },
-  },
-}))
-
-vi.mock('@/stores/auth', () => ({
-  useAuthStore: (selector: (s: typeof authStore.state) => unknown) => selector(authStore.state),
-}))
-
-import { WorkshopNavBlocks } from './WorkshopNavBlocks'
-import type { EquipmentPageKey } from '@/lib/equipment-page-permissions'
-import { useEquipmentWorkshopStore } from '@/stores/equipment-workshop'
-
-let root: Root | null = null
-
-function renderBlocks(pageKey: EquipmentPageKey = 'equipment:assets') {
-  const container = document.createElement('div')
-  document.body.appendChild(container)
-  root = createRoot(container)
-  act(() => {
-    root!.render(<WorkshopNavBlocks pageKey={pageKey} />)
-  })
-}
-
-function blocks() {
-  return Array.from(document.querySelectorAll('[data-testid^="workshop-block:"]'))
-}
+const storageKey = 'dazah.equipment.workshop-context'
+const workshops = [
+  { code: '201-1', name: '201一车间（已改名）', is_enabled: true },
+  { code: 'new-1', name: '新增车间', is_enabled: true },
+]
+let root: Root
+let host: HTMLDivElement
 
 beforeEach(() => {
-  navigation.push.mockClear()
-  navigation.replace.mockClear()
-  currentRoute.workshop = ''
-  currentRoute.module = ''
-  useEquipmentWorkshopStore.setState({ workshopCode: '201-1' })
-  try {
-    window.localStorage.removeItem('dazah.equipment.workshop-context')
-  } catch { /* 存储不可用时忽略 */ }
+  vi.clearAllMocks()
+  navigation.query = ''
+  window.localStorage.removeItem(storageKey)
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
 })
-
 afterEach(() => {
-  act(() => root?.unmount())
-  document.body.innerHTML = ''
+  act(() => root.unmount())
+  host.remove()
+  vi.unstubAllGlobals()
 })
 
-describe('WorkshopNavBlocks（产线块样式）', () => {
-  it('渲染全部车间块并高亮 URL 指定的车间；无模块参数时点击不带 module', async () => {
-    currentRoute.workshop = '201-1'
-    renderBlocks()
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+it('renders the provided names and selects a workshop while preserving existing query fields', () => {
+  const fetchMock = vi.fn()
+  vi.stubGlobal('fetch', fetchMock)
+  navigation.query = 'workshop=201-1&module=maintenance&tab=records'
+  act(() => root.render(<WorkshopNavBlocks workshops={workshops} selectedCode="201-1" />))
 
-    const all = blocks()
-    expect(all).toHaveLength(EQUIPMENT_WORKSHOPS.length)
-    expect(all[0].getAttribute('data-testid')).toBe('workshop-block:101-1')
-    const active = document.querySelector('[data-testid="workshop-block:201-1"]') as HTMLElement
-    expect(active).toBeTruthy()
-    expect(active.style.borderColor).toContain('var(--color-primary)')
-    // 车间名与图标渲染
-    expect(active.textContent).toContain('201一车间')
+  const current = host.querySelector<HTMLAnchorElement>('[data-testid="workshop-block:201-1"]')!
+  expect(current.getAttribute('aria-current')).toBe('location')
+  expect(current.getAttribute('title')).toBe('切换到 201一车间（已改名）')
+  expect([...host.querySelectorAll('a')]).toHaveLength(2)
 
-    const plain = document.querySelector('[data-testid="workshop-block:203"]') as HTMLElement
-    await act(async () => { plain.click() })
-    expect(navigation.push).toHaveBeenCalledWith('/equipment?workshop=203', { scroll: false })
-  })
+  const target = host.querySelector<HTMLAnchorElement>('[data-testid="workshop-block:new-1"]')!
+  expect(target.getAttribute('href')).toBe('/equipment?workshop=new-1&module=maintenance&tab=records')
+  expect(target.dataset.prefetch).toBe('false')
+  expect(target.dataset.scroll).toBe('false')
+  act(() => target.click())
+  expect(window.localStorage.getItem(storageKey)).toBe('new-1')
+  expect(fetchMock).not.toHaveBeenCalled()
+})
 
-  it('点击车间块更新 URL 查询参数并记忆车间；保留当前功能模块', async () => {
-    currentRoute.workshop = '201-1'
-    currentRoute.module = 'maintenance'
-    renderBlocks()
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+it('restores a newly registered workshop when the server snapshot authorizes it', () => {
+  navigation.query = 'module=inspection'
+  window.localStorage.setItem(storageKey, 'new-1')
+  act(() => root.render(<WorkshopNavBlocks workshops={workshops} selectedCode="201-1" restoreSelection />))
+  expect(navigation.replace).toHaveBeenCalledExactlyOnceWith('/equipment?module=inspection&workshop=new-1', { scroll: false })
+})
 
-    const target = document.querySelector('[data-testid="workshop-block:103"]') as HTMLElement
-    await act(async () => { target.click() })
-    expect(navigation.push).toHaveBeenCalledWith(
-      '/equipment?workshop=103&module=maintenance',
-      { scroll: false },
-    )
-    expect(useEquipmentWorkshopStore.getState().workshopCode).toBe('103')
-  })
+it.each(['201-1', 'not-allowed'])('keeps the server selection when the saved code is %s', (saved) => {
+  window.localStorage.setItem(storageKey, saved)
+  act(() => root.render(<WorkshopNavBlocks workshops={workshops} selectedCode="201-1" restoreSelection />))
+  expect(navigation.replace).not.toHaveBeenCalled()
+})
 
-  it('无 URL 参数时回落记忆车间（含模块参数）并按授权过滤车间', async () => {
-    currentRoute.workshop = ''
-    currentRoute.module = 'personnel'
-    useEquipmentWorkshopStore.setState({ workshopCode: '101-1' })
-    // 非管理员：人员配置页仅授权 101-1 / 203 两个车间
-    authStore.state.user = {
-      ...authStore.state.user,
-      role: 'user',
-      page_permissions: [
-        { page_key: 'equipment:personnel', permissions: ['access', 'query', 'operate'], visible_sections: ['101-1', '203'] },
-      ],
-    }
-    renderBlocks('equipment:personnel')
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
-
-    // 只渲染授权车间；记忆车间连同模块参数一起补到 URL
-    expect(blocks().map((b) => b.getAttribute('data-testid'))).toEqual([
-      'workshop-block:101-1',
-      'workshop-block:203',
-    ])
-    expect(navigation.replace).toHaveBeenCalledWith(
-      '/equipment?workshop=101-1&module=personnel',
-      { scroll: false },
-    )
-  })
-
-  it('记忆车间在当前模块不可见时退到首个可见车间', async () => {
-    currentRoute.workshop = ''
-    currentRoute.module = 'inspection'
-    // 非管理员：巡检仅授权 101-2 / 203；记忆车间 201-2 与默认车间 201-1 都不在其中
-    authStore.state.user = {
-      ...authStore.state.user,
-      role: 'user',
-      page_permissions: [
-        { page_key: 'equipment:inspection', permissions: ['access', 'query', 'operate'], visible_sections: ['101-2', '203'] },
-      ],
-    }
-    useEquipmentWorkshopStore.setState({ workshopCode: '201-2' })
-    renderBlocks('equipment:inspection')
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
-
-    expect(navigation.replace).toHaveBeenCalledWith(
-      '/equipment?workshop=101-2&module=inspection',
-      { scroll: false },
-    )
-  })
-
-  it('记忆车间不可见但默认车间可见时留在默认车间，不发生跳转', async () => {
-    currentRoute.workshop = ''
-    currentRoute.module = 'inspection'
-    authStore.state.user = {
-      ...authStore.state.user,
-      role: 'user',
-      page_permissions: [
-        { page_key: 'equipment:inspection', permissions: ['access', 'query', 'operate'], visible_sections: ['201-1', '203'] },
-      ],
-    }
-    useEquipmentWorkshopStore.setState({ workshopCode: '101-2' })
-    renderBlocks('equipment:inspection')
-    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
-
-    expect(navigation.replace).not.toHaveBeenCalled()
-  })
+it('preserves an explicit selection while the saved choice differs', () => {
+  navigation.query = 'workshop=201-1&module=inspection'
+  window.localStorage.setItem(storageKey, 'new-1')
+  act(() => root.render(<WorkshopNavBlocks workshops={workshops} selectedCode="201-1" />))
+  expect(navigation.replace).not.toHaveBeenCalled()
 })

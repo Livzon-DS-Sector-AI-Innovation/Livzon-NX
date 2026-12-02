@@ -90,7 +90,7 @@ async def test_offboarding_repository_crud_and_filters() -> None:
     assert rows == [obj] and total == 1
     assert await repo.create(obj) is obj  # type: ignore[arg-type]
     assert await repo.update(obj) is obj
-    assert await repo.get_by_feishu_record_id("rec1") is obj
+    assert await repo.get_by_feishu_record_id("rec1", source_key=None) is obj
     assert await repo.list_all() == [obj]
     await repo.soft_delete(obj)
     assert obj.is_deleted is True
@@ -245,13 +245,13 @@ async def test_employee_repository_crud_full_filter_set_and_counts() -> None:
     assert await repo.create(employee) is employee  # type: ignore[arg-type]
     assert await repo.update(employee) is employee
     assert await repo.count_total() == 1
-    assert await repo.count_synced() == 1
+    assert await repo.count_synced("source") == 1
     await repo.soft_delete(employee)
     assert employee.is_deleted is True
 
 
 @pytest.mark.anyio
-async def test_employee_repository_upsert_delete_maps_groups_and_distinct_values() -> (
+async def test_employee_repository_upsert_delete_groups_and_distinct_values() -> (
     None
 ):
     employee: Any = SimpleNamespace(
@@ -259,24 +259,22 @@ async def test_employee_repository_upsert_delete_maps_groups_and_distinct_values
     )
     session = _session(employee)
     repo = repository.EmployeeRepository(session)
-    repo.get_by_employee_number_include_deleted = AsyncMock(  # type: ignore[method-assign]
-        return_value=employee
-    )
     updated = await repo.upsert_by_employee_number(
         {"employee_number": "E001", "name": "新姓名"}
     )
-    assert updated.name == "新姓名"
-    repo.get_by_employee_number_include_deleted.return_value = None  # type: ignore[attr-defined]
+    assert updated == "updated"
+    assert employee.name == "新姓名"
+    session.execute.return_value = _Result(None)
     created = await repo.upsert_by_employee_number(
-        {"employee_number": "E002", "name": "李四"}
+        {"employee_number": "E002", "name": "李四", "status": "在职"}
     )
-    assert created.employee_number == "E002"
-    assert await repo.delete_not_in_feishu(set()) == 0
+    assert created == "created"
+    assert session.add.call_args.args[0].employee_number == "E002"
+    assert await repo.delete_not_in_feishu(set(), source_key="source") == 0
     session.execute.return_value = SimpleNamespace(rowcount=2)
-    assert await repo.delete_not_in_feishu({"rec1"}) == 2
+    assert await repo.delete_not_in_feishu({"rec1"}, source_key="source") == 2
 
-    session.execute.return_value = SimpleNamespace(all=lambda: [("E001", "rec1")])
-    assert await repo.get_feishu_record_map() == {"E001": "rec1"}
+    session.execute.return_value = SimpleNamespace(all=list)
     assert await repo.group_count("missing") == []
     assert await repo.get_distinct_values("missing") == []
     session.execute.return_value = SimpleNamespace(

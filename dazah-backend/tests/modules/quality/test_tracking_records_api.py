@@ -142,6 +142,7 @@ async def _clean_tracking_tables(db_session: AsyncSession) -> AsyncIterator[Any]
                 reminder_status VARCHAR(50) NOT NULL DEFAULT 'pending',
                 feishu_base_table_id VARCHAR(100) NULL,
                 feishu_base_record_id VARCHAR(100) NULL,
+                feishu_create_request JSONB NULL,
                 feishu_sync_status VARCHAR(20) NOT NULL DEFAULT 'pending',
                 feishu_last_sync_error TEXT NULL,
                 feishu_last_sync_direction VARCHAR(20) NULL,

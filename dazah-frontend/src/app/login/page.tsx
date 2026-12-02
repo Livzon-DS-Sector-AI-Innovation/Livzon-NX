@@ -1,21 +1,11 @@
 import { redirect } from 'next/navigation'
-import { getCurrentUser } from '@/actions/auth'
+import { getCurrentSession } from '@/lib/auth'
 import { LoginPanel } from '@/components/auth/LoginPanel'
 import { getLocalLoginMode } from '@/lib/local-auth'
+import { normalizeLoginTarget } from '@/lib/login-target'
 import { getPostLoginPath } from '@/lib/menu-config'
 
 export const dynamic = 'force-dynamic'
-
-function sanitizeNextPath(value: string | string[] | undefined): string {
-  const raw = Array.isArray(value) ? value[0] : value
-  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) {
-    return '/production'
-  }
-  if (raw.startsWith('/api/') || raw.startsWith('/auth/')) {
-    return '/production'
-  }
-  return raw
-}
 
 interface LoginPageProps {
   searchParams: Promise<{
@@ -26,18 +16,17 @@ interface LoginPageProps {
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
   const params = await searchParams
-  const nextPath = sanitizeNextPath(params.next)
   const error = Array.isArray(params.error) ? params.error[0] : params.error
-  const user = await getCurrentUser()
+  const { user, status } = await getCurrentSession()
 
   if (user) {
-    redirect(getPostLoginPath(user, nextPath))
+    redirect(getPostLoginPath(user, params.next))
   }
 
   return (
     <LoginPanel
-      error={error}
-      nextPath={nextPath}
+      error={error ?? (status === 'unavailable' ? 'session_unavailable' : undefined)}
+      nextPath={normalizeLoginTarget(params.next)}
       localLoginMode={getLocalLoginMode()}
     />
   )

@@ -1,16 +1,17 @@
 import { notFound, redirect } from 'next/navigation'
-import { getCurrentUser } from '@/actions/auth'
+import { IdentityUnavailable } from '@/components/auth/IdentityUnavailable'
 import {
   ProcurementMaterialSourceSettingsClient,
   ProcurementPriceImportSettings,
 } from '@/components/purchasing'
 import { fetchMaterialSourceConfig } from '@/lib/api/purchasing'
-import { getAuthHeaders } from '@/lib/auth'
+import { getAuthHeaders, getCurrentSession } from '@/lib/auth'
 
 export const dynamic = 'force-dynamic'
 
 export default async function ProcurementSettingsPage() {
-  const user = await getCurrentUser()
+  const { user, status } = await getCurrentSession()
+  if (status === 'unavailable') return <IdentityUnavailable />
   if (!user) redirect('/login')
   if (user.role !== 'admin') notFound()
 

@@ -97,6 +97,7 @@ it('hides the rules entry when showRulesLink is disabled', async () => {
   const notice = document.querySelector<HTMLElement>('[data-platform-notice]')!
   expect(notice.textContent).toContain('法规雷达')
   expect(notice.querySelector('.ant-btn-link')).toBeNull()
+  expect(notice.querySelector('.ant-alert-actions')).toBeNull()
   expect(document.querySelector('.ant-modal')).toBeNull()
 })
 

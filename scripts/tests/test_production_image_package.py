@@ -151,6 +151,55 @@ def test_export_failure_does_not_produce_a_valid_release(tmp_path: Path) -> None
     assert not (release / "compose.yml").exists()
 
 
+@pytest.mark.parametrize(
+    ("action", "extra", "remote_action", "expected_suffix"),
+    [
+        ("Preflight", {}, "preflight", ""),
+        ("Preflight", {"ExpectedCurrentVersion": "old-release"}, "preflight-if-current", " old-release"),
+        ("Deploy", {"SkipUpload": True}, "deploy", ""),
+        ("Deploy", {"SkipUpload": True, "ExpectedCurrentVersion": "old-release"}, "deploy-if-current", " old-release"),
+        ("Rollback", {"ExpectedCurrentVersion": "old-release"}, "rollback-if-current", " old-release"),
+        ("Preflight", {"ExpectedCurrentVersion": "invalid version"}, None, ""),
+    ],
+)
+def test_remote_release_actions_without_local_package(tmp_path, action, extra, remote_action, expected_suffix):
+    shell = shutil.which("pwsh")
+    assert shell, "PowerShell 7 is required to verify the deployment script"
+    harness = tmp_path / "remote-harness.ps1"
+    harness.write_text(
+        """
+$testScript, $releaseRoot, $action, $extraJson = $args
+$extra = ConvertFrom-Json -InputObject $extraJson -AsHashtable
+function ssh {
+  $args[-1] | Write-Output
+  $global:LASTEXITCODE = 0
+}
+function scp { throw 'This action must not upload files' }
+function docker { throw 'This action must not access local images' }
+& $testScript $action -Version test-release -ReleaseRoot $releaseRoot -NoticeSeconds 120 @extra
+exit $LASTEXITCODE
+""",
+        encoding="utf-8",
+    )
+    release_root = tmp_path / "absent-release-root"
+    result = subprocess.run(
+        [shell, "-NoProfile", "-NonInteractive", "-File", str(harness),
+         str(ROOT / "scripts/deploy-production.ps1"), str(release_root), action, json.dumps(extra)],
+        capture_output=True, text=True, encoding="utf-8", timeout=30, cwd=tmp_path,
+    )
+    if remote_action is None:
+        assert result.returncode != 0
+        assert "版本号不合法" in result.stderr
+        assert "sudo /opt/dazah/" not in result.stdout
+    else:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines()[-1] == (
+            f"sudo /opt/dazah/current/deploy-production.sh {remote_action} test-release "
+            f"/opt/dazah/releases/test-release 120{expected_suffix}"
+        )
+    assert not release_root.exists()
+
+
 def test_dockerignore_keeps_storage_source_module() -> None:
     dockerignore = (ROOT / ".dockerignore").read_text(encoding="utf-8")
 

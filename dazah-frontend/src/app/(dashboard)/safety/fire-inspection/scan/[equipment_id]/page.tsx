@@ -1,4 +1,4 @@
-import { getCurrentUser } from '@/actions/auth'
+import { getCurrentSession } from '@/lib/auth'
 import { getFireEquipmentDetail } from '@/actions/safety'
 import { FireInspectionScanView } from '@/components/safety'
 import { SAFETY_PAGE_TABLE_KEYS } from '@/lib/safety-page-tables'
@@ -13,8 +13,8 @@ export default async function FireEquipmentScanPage({
 }) {
   const { equipment_id: equipmentId } = await params
   const pageKey = SAFETY_PAGE_TABLE_KEYS.fireEquipmentInspection
-  const [user, detailRes] = await Promise.all([
-    getCurrentUser(),
+  const [{ user }, detailRes] = await Promise.all([
+    getCurrentSession(),
     getFireEquipmentDetail({ pageKey, equipmentId }),
   ])
   const detail = detailRes.code === 200 && detailRes.data ? detailRes.data : null

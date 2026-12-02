@@ -19,7 +19,7 @@ import {
   Tag,
   Typography,
 } from 'antd'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { usePagePermissions } from '@/hooks/usePagePermissions'
 import {
   createAuthorizationFdaEntry,
@@ -28,19 +28,21 @@ import {
   deleteAuthorizationFdaEntry,
   deleteAuthorizationLedgerMain,
   deleteAuthorizationLedgerUpdate,
+  readAuthorizationFdaRecords,
+  readAuthorizationLedgerRecords,
   updateAuthorizationFdaEntry,
   updateAuthorizationLedgerMain,
   updateAuthorizationLedgerUpdate,
 } from '@/actions/registration'
 import { AuthorizationLetterDashboard } from '@/components/registration'
 import { fetchAuthorizationFdaExport, fetchAuthorizationLedgerExport } from '@/lib/api/client/registration'
+import { getActionErrorMessage, unwrapServerActionResult, type ServerActionResult } from '@/lib/server-action-result'
 import type {
   AuthorizationFdaEntryInput,
   AuthorizationFdaRecord,
-  AuthorizationLedgerEntryInput,
   AuthorizationLedgerMainCreateInput,
   AuthorizationLedgerMainUpdateInput,
-  AuthorizationLedgerRecord,
+  AuthorizationLedgerMainRecord,
   AuthorizationLedgerUpdateCreateInput,
   AuthorizationLedgerUpdateRecord,
   AuthorizationLedgerUpdateUpdateInput,
@@ -48,7 +50,10 @@ import type {
 
 const STATUS_OPTIONS = ['待确认', '未递交', '已递交', '待更新', '已收回']
 
-const EMPTY_LEDGER_MAIN_FORM_VALUES: AuthorizationLedgerEntryInput = {
+type LedgerUpdateFormValues = AuthorizationLedgerUpdateCreateInput
+type LedgerMainFormValues = Omit<AuthorizationLedgerMainCreateInput, 'initial_update'> & LedgerUpdateFormValues
+
+const EMPTY_LEDGER_MAIN_FORM_VALUES: LedgerMainFormValues = {
   product_name: '',
   market_name: '',
   source_sequence: '',
@@ -63,11 +68,6 @@ const EMPTY_LEDGER_MAIN_FORM_VALUES: AuthorizationLedgerEntryInput = {
   status: '待确认',
   remarks: '',
 }
-
-type LedgerUpdateFormValues = Pick<
-  AuthorizationLedgerEntryInput,
-  'authorization_date' | 'handler' | 'remarks'
->
 
 const EMPTY_LEDGER_UPDATE_FORM_VALUES: LedgerUpdateFormValues = {
   authorization_date: '',
@@ -119,19 +119,19 @@ const fdaTableBodyCellStyle = {
 }
 
 interface AuthorizationLetterClientProps {
-  initialRecords: AuthorizationLedgerRecord[]
-  initialFdaRecords: AuthorizationFdaRecord[]
+  initialLedger: ServerActionResult<AuthorizationLedgerMainRecord[]>
+  initialFda: ServerActionResult<AuthorizationFdaRecord[]>
 }
 
 interface LedgerDocumentSection {
   product_name: string
-  records: AuthorizationLedgerRecord[]
+  records: AuthorizationLedgerMainRecord[]
 }
 
 type LedgerMainModalMode = 'create' | 'edit'
 type LedgerUpdateModalMode = 'create' | 'edit'
 
-export function buildLedgerGroupKey(record: AuthorizationLedgerRecord): string {
+export function buildLedgerGroupKey(record: AuthorizationLedgerMainRecord): string {
   return [
     record.product_name,
     record.market_name || '',
@@ -159,10 +159,14 @@ export function displayText(value: string | null | undefined): string {
 }
 
 export function buildSelectOptions(values: Array<string | null | undefined>) {
-  return Array.from(new Set(values.filter(Boolean))).map((value) => ({
-    label: value as string,
-    value: value as string,
+  return Array.from(new Set(values.filter((value): value is string => Boolean(value)))).map((value) => ({
+    label: value,
+    value,
   }))
+}
+
+function matchesAuthorizationKeyword(keyword: string, values: Array<string | null | undefined>) {
+  return values.some((value) => value?.toLowerCase().includes(keyword))
 }
 
 export function getLedgerDateSortValue(value: string | null | undefined): number {
@@ -191,14 +195,14 @@ export function sortLedgerUpdates(updates: AuthorizationLedgerUpdateRecord[]): A
   })
 }
 
-export function normalizeLedgerRecord(record: AuthorizationLedgerRecord): AuthorizationLedgerRecord {
+export function normalizeLedgerRecord(record: AuthorizationLedgerMainRecord): AuthorizationLedgerMainRecord {
   return {
     ...record,
-    updates: sortLedgerUpdates(record.updates || []),
+    updates: sortLedgerUpdates(record.updates),
   }
 }
 
-export function sortLedgerRecords(records: AuthorizationLedgerRecord[]): AuthorizationLedgerRecord[] {
+export function sortLedgerRecords(records: AuthorizationLedgerMainRecord[]): AuthorizationLedgerMainRecord[] {
   return [...records].map(normalizeLedgerRecord).sort((a, b) => {
     const productCompare = String(a.product_name || '').localeCompare(String(b.product_name || ''), 'zh-CN')
     if (productCompare !== 0) {
@@ -226,58 +230,7 @@ export function sortLedgerRecords(records: AuthorizationLedgerRecord[]): Authori
   })
 }
 
-export function replaceLedgerMainRecord(
-  records: AuthorizationLedgerRecord[],
-  nextRecord: AuthorizationLedgerRecord
-): AuthorizationLedgerRecord[] {
-  return sortLedgerRecords(
-    records.map((item) => (item.id === nextRecord.id ? normalizeLedgerRecord(nextRecord) : item))
-  )
-}
-
-export function upsertLedgerUpdateRecord(
-  records: AuthorizationLedgerRecord[],
-  mainId: string,
-  nextUpdate: AuthorizationLedgerUpdateRecord
-): AuthorizationLedgerRecord[] {
-  return sortLedgerRecords(
-    records.map((item) => {
-      if (item.id !== mainId) {
-        return item
-      }
-
-      const nextUpdates = item.updates.some((update) => update.id === nextUpdate.id)
-        ? item.updates.map((update) => (update.id === nextUpdate.id ? nextUpdate : update))
-        : [...item.updates, nextUpdate]
-
-      return {
-        ...item,
-        updates: sortLedgerUpdates(nextUpdates),
-      }
-    })
-  )
-}
-
-export function removeLedgerUpdateRecord(
-  records: AuthorizationLedgerRecord[],
-  mainId: string,
-  updateId: string
-): AuthorizationLedgerRecord[] {
-  return sortLedgerRecords(
-    records.map((item) => {
-      if (item.id !== mainId) {
-        return item
-      }
-
-      return {
-        ...item,
-        updates: item.updates.filter((update) => update.id !== updateId),
-      }
-    })
-  )
-}
-
-export function buildLedgerMainCreatePayload(values: AuthorizationLedgerEntryInput): AuthorizationLedgerMainCreateInput {
+export function buildLedgerMainCreatePayload(values: LedgerMainFormValues): AuthorizationLedgerMainCreateInput {
   return {
     product_name: normalizeRequiredText(values.product_name),
     market_name: normalizeNullableText(values.market_name),
@@ -297,7 +250,7 @@ export function buildLedgerMainCreatePayload(values: AuthorizationLedgerEntryInp
   }
 }
 
-export function buildLedgerMainUpdatePayload(values: AuthorizationLedgerEntryInput): AuthorizationLedgerMainUpdateInput {
+export function buildLedgerMainUpdatePayload(values: LedgerMainFormValues): AuthorizationLedgerMainUpdateInput {
   return {
     product_name: normalizeRequiredText(values.product_name),
     market_name: normalizeNullableText(values.market_name),
@@ -328,26 +281,105 @@ export function buildLedgerUpdatePatchPayload(values: LedgerUpdateFormValues): A
   }
 }
 
-export function buildCompanyCountryDisplay(record: AuthorizationLedgerRecord): string {
+export function buildCompanyCountryDisplay(record: AuthorizationLedgerMainRecord): string {
   return [record.company_name, record.country].filter(Boolean).join('\n') || '-'
 }
 
+function useAuthorizationList<T>(
+  initial: ServerActionResult<T[]>,
+  read: () => Promise<ServerActionResult<T[]>>,
+  label: string,
+  order?: (rows: T[]) => T[],
+) {
+  const orderResult = (result: ServerActionResult<T[]>): ServerActionResult<T[]> =>
+    result.ok && order ? { ok: true, data: order(result.data) } : result
+  const [result, setResult] = useState(() => orderResult(initial))
+  const [retrying, setRetrying] = useState(false)
+  const latestRead = useRef(0)
+  const records = useMemo(() => result.ok ? result.data : [], [result])
+
+  async function readLatest() {
+    const readId = ++latestRead.current
+    setRetrying(true)
+    let next: ServerActionResult<T[]>
+    try {
+      next = orderResult(await read())
+    } catch {
+      next = { ok: false, message: `${label}暂时无法加载，请稍后重试` }
+    }
+    if (readId !== latestRead.current) return
+    setResult(next)
+    setRetrying(false)
+  }
+
+  async function write<Receipt>(execute: () => Promise<ServerActionResult<Receipt>>) {
+    let receipt: ServerActionResult<Receipt>
+    try {
+      receipt = await execute()
+    } catch (error) {
+      void readLatest()
+      throw error
+    }
+    if (receipt.ok || receipt.reference) void readLatest()
+    return unwrapServerActionResult(receipt)
+  }
+
+  async function retry() {
+    if (result.ok || retrying) return
+    await readLatest()
+  }
+
+  return {
+    records,
+    ready: result.ok,
+    error: result.ok ? undefined : result.message,
+    retrying,
+    retry,
+    write,
+  }
+}
+
+function AuthorizationListEmpty({
+  label, error, retrying, retry, filtered,
+}: {
+  label: string
+  error?: string
+  retrying: boolean
+  retry: () => Promise<void>
+  filtered: boolean
+}) {
+  if (retrying) return <Typography.Text role="status">{label}正在加载…</Typography.Text>
+  if (error) {
+    return (
+      <Space wrap>
+        <Typography.Text role="status">{error}</Typography.Text>
+        <Button onClick={() => void retry()} aria-label={`重试加载 ${label}`}>重试</Button>
+      </Space>
+    )
+  }
+  return <Typography.Text type="secondary">{filtered ? '当前筛选无匹配记录。' : `${label}暂无记录。`}</Typography.Text>
+}
+
 export default function AuthorizationLetterClient({
-  initialRecords,
-  initialFdaRecords,
+  initialLedger,
+  initialFda,
 }: AuthorizationLetterClientProps) {
   const { message } = App.useApp()
   const { canOperate, canDelete, canExport } = usePagePermissions('registration:authorization-letter')
-  const [ledgerMainForm] = Form.useForm<AuthorizationLedgerEntryInput>()
+  const [ledgerMainForm] = Form.useForm<LedgerMainFormValues>()
   const [ledgerUpdateForm] = Form.useForm<LedgerUpdateFormValues>()
   const [fdaForm] = Form.useForm<AuthorizationFdaEntryInput>()
 
-  const [ledgerRecords, setLedgerRecords] = useState(() => sortLedgerRecords(initialRecords))
-  const [fdaRecords, setFdaRecords] = useState(initialFdaRecords)
+  const ledger = useAuthorizationList(
+    initialLedger, readAuthorizationLedgerRecords, '市场授权台账', sortLedgerRecords
+  )
+  const fda = useAuthorizationList(initialFda, readAuthorizationFdaRecords, 'FDA 授权')
+  const { records: ledgerRecords } = ledger
+  const { records: fdaRecords } = fda
 
-  const [editingLedgerMain, setEditingLedgerMain] = useState<AuthorizationLedgerRecord | null>(null)
+  const [editingLedgerMain, setEditingLedgerMain] = useState<AuthorizationLedgerMainRecord | null>(null)
   const [editingLedgerUpdate, setEditingLedgerUpdate] = useState<AuthorizationLedgerUpdateRecord | null>(null)
-  const [updateParentRecord, setUpdateParentRecord] = useState<AuthorizationLedgerRecord | null>(null)
+  const [updateParentRecord, setUpdateParentRecord] = useState<AuthorizationLedgerMainRecord | null>(null)
   const [editingFdaRecord, setEditingFdaRecord] = useState<AuthorizationFdaRecord | null>(null)
 
   const [ledgerMainModalMode, setLedgerMainModalMode] = useState<LedgerMainModalMode>('create')
@@ -374,113 +406,62 @@ export default function AuthorizationLetterClient({
     keyword: '',
   })
 
-  const tentativeProductOptions = useMemo(() => {
-    if (filters.market_name) {
-      return buildSelectOptions(
-        ledgerRecords
-          .filter((item) => item.market_name === filters.market_name)
-          .map((item) => item.product_name)
-      )
-    }
-
-    return buildSelectOptions([
-      ...ledgerRecords.map((item) => item.product_name),
-      ...fdaRecords.map((item) => item.product_name),
-    ])
-  }, [fdaRecords, filters.market_name, ledgerRecords])
-
-  const effectiveProductFilter = useMemo(() => {
-    if (!filters.product_name) {
-      return ''
-    }
-
-    return tentativeProductOptions.some((option) => option.value === filters.product_name)
-      ? filters.product_name
-      : ''
-  }, [filters.product_name, tentativeProductOptions])
-
-  const tentativeMarketOptions = useMemo(
-    () =>
-      buildSelectOptions(
-        ledgerRecords
-          .filter((item) => !effectiveProductFilter || item.product_name === effectiveProductFilter)
-          .map((item) => item.market_name)
-      ),
-    [effectiveProductFilter, ledgerRecords]
-  )
-
-  const effectiveMarketFilter = useMemo(() => {
-    if (!filters.market_name) {
-      return ''
-    }
-
-    return tentativeMarketOptions.some((option) => option.value === filters.market_name)
-      ? filters.market_name
-      : ''
-  }, [filters.market_name, tentativeMarketOptions])
+  const { product_name: productFilter, market_name: marketFilter } = filters
+  const keyword = filters.keyword.trim()
+  const searchKeyword = keyword.toLowerCase()
 
   const productOptions = useMemo(() => {
-    if (effectiveMarketFilter) {
-      return buildSelectOptions(
-        ledgerRecords
-          .filter((item) => item.market_name === effectiveMarketFilter)
-          .map((item) => item.product_name)
-      )
-    }
-
     return buildSelectOptions([
-      ...ledgerRecords.map((item) => item.product_name),
-      ...fdaRecords.map((item) => item.product_name),
+      ...ledgerRecords
+        .filter((item) => !marketFilter || item.market_name === marketFilter)
+        .map((item) => item.product_name),
+      ...(marketFilter ? [] : fdaRecords.map((item) => item.product_name)),
+      productFilter,
     ])
-  }, [effectiveMarketFilter, fdaRecords, ledgerRecords])
+  }, [marketFilter, productFilter, fdaRecords, ledgerRecords])
 
   const marketOptions = useMemo(
-    () =>
-      buildSelectOptions(
-        ledgerRecords
-          .filter((item) => !effectiveProductFilter || item.product_name === effectiveProductFilter)
-          .map((item) => item.market_name)
-      ),
-    [effectiveProductFilter, ledgerRecords]
+    () => buildSelectOptions([
+      ...ledgerRecords
+        .filter((item) => !productFilter || item.product_name === productFilter)
+        .map((item) => item.market_name),
+      marketFilter,
+    ]),
+    [marketFilter, productFilter, ledgerRecords]
   )
 
   const filteredLedgerRecords = useMemo(() => {
     return ledgerRecords.filter((item) => {
-      const matchesProduct = !effectiveProductFilter || item.product_name === effectiveProductFilter
-      const matchesMarket = !effectiveMarketFilter || item.market_name === effectiveMarketFilter
+      const matchesProduct = !productFilter || item.product_name === productFilter
+      const matchesMarket = !marketFilter || item.market_name === marketFilter
       const matchesStatus = !filters.status || item.status === filters.status
-      const keyword = filters.keyword.trim().toLowerCase()
-      const matchesUpdateKeyword = item.updates.some((update) =>
-        [update.authorization_date, update.handler, update.remarks]
-          .filter(Boolean)
-          .some((value) => String(value).toLowerCase().includes(keyword))
-      )
-      const matchesKeyword =
-        !keyword ||
-        [
+      return matchesProduct && matchesMarket && matchesStatus && (
+        !searchKeyword ||
+        matchesAuthorizationKeyword(searchKeyword, [
           item.product_name,
           item.market_name,
+          item.source_sequence,
           item.authorization_file_name,
+          item.quality_standard,
           item.company_name,
           item.country,
           item.customer_code,
           item.purpose,
-        ]
-          .filter(Boolean)
-          .some((value) => String(value).toLowerCase().includes(keyword)) ||
-        matchesUpdateKeyword
-
-      return matchesProduct && matchesMarket && matchesStatus && matchesKeyword
+          item.status,
+        ]) ||
+        item.updates.some((update) => matchesAuthorizationKeyword(
+          searchKeyword, [update.authorization_date, update.handler, update.remarks]
+        ))
+      )
     })
-  }, [effectiveMarketFilter, effectiveProductFilter, filters.keyword, filters.status, ledgerRecords])
+  }, [marketFilter, productFilter, searchKeyword, filters.status, ledgerRecords])
 
   const filteredFdaRecords = useMemo(() => {
     return fdaRecords.filter((item) => {
-      const matchesProduct = !effectiveProductFilter || item.product_name === effectiveProductFilter
-      const keyword = filters.keyword.trim().toLowerCase()
-      const matchesKeyword =
-        !keyword ||
-        [
+      const matchesProduct = !productFilter || item.product_name === productFilter
+      return matchesProduct && (
+        !searchKeyword ||
+        matchesAuthorizationKeyword(searchKeyword, [
           item.product_name,
           item.company_name,
           item.address,
@@ -488,13 +469,34 @@ export default function AuthorizationLetterClient({
           item.loa_date,
           item.submission_date,
           item.referenced_sections,
-        ]
-          .filter(Boolean)
-          .some((value) => String(value).toLowerCase().includes(keyword))
-
-      return matchesProduct && matchesKeyword
+        ])
+      )
     })
-  }, [effectiveProductFilter, fdaRecords, filters.keyword])
+  }, [productFilter, fdaRecords, searchKeyword])
+
+  const firstFdaProduct = filteredFdaRecords[0]?.product_name
+  const fdaExportProduct = firstFdaProduct?.trim() &&
+    filteredFdaRecords.every((record) => record.product_name === firstFdaProduct)
+    ? firstFdaProduct
+    : undefined
+
+  const firstLedgerRecord = filteredLedgerRecords[0]
+  const ledgerExportScope = firstLedgerRecord?.product_name?.trim() &&
+    firstLedgerRecord.market_name?.trim() &&
+    filteredLedgerRecords.every((record) =>
+      record.product_name === firstLedgerRecord.product_name &&
+      record.market_name === firstLedgerRecord.market_name
+    )
+    ? { product_name: firstLedgerRecord.product_name, market_name: firstLedgerRecord.market_name }
+    : undefined
+
+  const exportPermissionHint = canExport ? undefined : '需要敏感导出权限'
+  const fdaExportHint = exportPermissionHint ?? fda.error ?? (!fdaExportProduct
+    ? (filteredFdaRecords.length ? '请筛选到单一产品' : '当前筛选无可导出记录')
+    : undefined)
+  const ledgerExportHint = exportPermissionHint ?? ledger.error ?? (!ledgerExportScope
+    ? (filteredLedgerRecords.length ? '请筛选到单一产品和市场' : '当前筛选无可导出记录')
+    : undefined)
 
   const filteredFdaSequenceMap = useMemo(() => {
     return new Map(
@@ -600,14 +602,14 @@ export default function AuthorizationLetterClient({
 
     ledgerMainForm.setFieldsValue({
       ...EMPTY_LEDGER_MAIN_FORM_VALUES,
-      product_name: effectiveProductFilter || '',
-      market_name: effectiveMarketFilter || '',
+      product_name: productFilter || '',
+      market_name: marketFilter || '',
       status: filters.status || '待确认',
     })
   }, [
     editingLedgerMain,
-    effectiveMarketFilter,
-    effectiveProductFilter,
+    marketFilter,
+    productFilter,
     filters.status,
     ledgerMainForm,
     ledgerMainModalMode,
@@ -675,14 +677,14 @@ export default function AuthorizationLetterClient({
     setLedgerMainModalOpen(true)
   }
 
-  function openEditLedgerMainModal(record: AuthorizationLedgerRecord) {
+  function openEditLedgerMainModal(record: AuthorizationLedgerMainRecord) {
     if (!canOperate) return
     setLedgerMainModalMode('edit')
     setEditingLedgerMain(record)
     setLedgerMainModalOpen(true)
   }
 
-  function openCreateLedgerUpdateModal(record: AuthorizationLedgerRecord) {
+  function openCreateLedgerUpdateModal(record: AuthorizationLedgerMainRecord) {
     if (!canOperate) return
     setLedgerUpdateModalMode('create')
     setUpdateParentRecord(record)
@@ -691,7 +693,7 @@ export default function AuthorizationLetterClient({
   }
 
   function openEditLedgerUpdateModal(
-    record: AuthorizationLedgerRecord,
+    record: AuthorizationLedgerMainRecord,
     update: AuthorizationLedgerUpdateRecord
   ) {
     if (!canOperate) return
@@ -713,7 +715,7 @@ export default function AuthorizationLetterClient({
     setFdaModalOpen(true)
   }
 
-  function selectLedgerRow(record: AuthorizationLedgerRecord, update: AuthorizationLedgerUpdateRecord) {
+  function selectLedgerRow(record: AuthorizationLedgerMainRecord, update: AuthorizationLedgerUpdateRecord) {
     setSelectedLedgerMainId(record.id)
     setSelectedLedgerUpdateId(update.id)
   }
@@ -721,33 +723,19 @@ export default function AuthorizationLetterClient({
   async function handleLedgerMainSubmit() {
     if (!canOperate) return
     const values = await ledgerMainForm.validateFields()
+    const editing = ledgerMainModalMode === 'edit' ? editingLedgerMain : null
     setLedgerMainSubmitting(true)
 
     try {
-      if (ledgerMainModalMode === 'edit' && editingLedgerMain?.id) {
-        const updated = (await updateAuthorizationLedgerMain(
-          editingLedgerMain.id,
-          buildLedgerMainUpdatePayload(values)
-        )) as AuthorizationLedgerRecord
-
-        setLedgerRecords((prev) => replaceLedgerMainRecord(prev, updated))
-        setSelectedLedgerMainId(updated.id)
-        setSelectedLedgerUpdateId(updated.updates[0]?.id || null)
-        message.success('主记录已更新')
-      } else {
-        const created = (await createAuthorizationLedgerMain(
-          buildLedgerMainCreatePayload(values)
-        )) as AuthorizationLedgerRecord
-
-        setLedgerRecords((prev) => sortLedgerRecords([...prev, created]))
-        setSelectedLedgerMainId(created.id)
-        setSelectedLedgerUpdateId(created.updates[0]?.id || null)
-        message.success('市场授权已新增')
-      }
-
+      const saved = await ledger.write(() => editing?.id
+        ? updateAuthorizationLedgerMain(editing.id, buildLedgerMainUpdatePayload(values))
+        : createAuthorizationLedgerMain(buildLedgerMainCreatePayload(values)))
+      setSelectedLedgerMainId(saved.id)
+      setSelectedLedgerUpdateId(saved.updates[0]?.id ?? null)
+      message.success(editing ? '主记录已更新' : '市场授权已新增')
       resetLedgerMainModal()
     } catch (error) {
-      message.error(getUserErrorMessage(error instanceof Error ? error.message : '保存失败'))
+      message.error(getActionErrorMessage(error, editing ? '市场授权主记录更新' : '市场授权新增'))
     } finally {
       setLedgerMainSubmitting(false)
     }
@@ -755,40 +743,26 @@ export default function AuthorizationLetterClient({
 
   async function handleLedgerUpdateSubmit() {
     if (!canOperate) return
-    if (!updateParentRecord?.id) {
+    const mainId = updateParentRecord?.id
+    if (!mainId) {
       message.error('未找到对应的主记录')
       return
     }
 
     const values = await ledgerUpdateForm.validateFields()
+    const editing = ledgerUpdateModalMode === 'edit' ? editingLedgerUpdate : null
     setLedgerUpdateSubmitting(true)
 
     try {
-      if (ledgerUpdateModalMode === 'edit' && editingLedgerUpdate?.id) {
-        const updated = (await updateAuthorizationLedgerUpdate(
-          editingLedgerUpdate.id,
-          buildLedgerUpdatePatchPayload(values)
-        )) as AuthorizationLedgerUpdateRecord
-
-        setLedgerRecords((prev) => upsertLedgerUpdateRecord(prev, updateParentRecord.id, updated))
-        setSelectedLedgerMainId(updateParentRecord.id)
-        setSelectedLedgerUpdateId(updated.id)
-        message.success('更新子行已更新')
-      } else {
-        const created = (await createAuthorizationLedgerUpdate(
-          updateParentRecord.id,
-          buildLedgerUpdateCreatePayload(values)
-        )) as AuthorizationLedgerUpdateRecord
-
-        setLedgerRecords((prev) => upsertLedgerUpdateRecord(prev, updateParentRecord.id, created))
-        setSelectedLedgerMainId(updateParentRecord.id)
-        setSelectedLedgerUpdateId(created.id)
-        message.success('更新子行已新增')
-      }
-
+      const saved = await ledger.write(() => editing?.id
+        ? updateAuthorizationLedgerUpdate(editing.id, buildLedgerUpdatePatchPayload(values))
+        : createAuthorizationLedgerUpdate(mainId, buildLedgerUpdateCreatePayload(values)))
+      setSelectedLedgerMainId(mainId)
+      setSelectedLedgerUpdateId(saved.id)
+      message.success(editing ? '更新子行已更新' : '更新子行已新增')
       resetLedgerUpdateModal()
     } catch (error) {
-      message.error(getUserErrorMessage(error instanceof Error ? error.message : '保存失败'))
+      message.error(getActionErrorMessage(error, editing ? '市场授权更新子行保存' : '市场授权更新子行新增'))
     } finally {
       setLedgerUpdateSubmitting(false)
     }
@@ -797,45 +771,39 @@ export default function AuthorizationLetterClient({
   async function handleFdaSubmit() {
     if (!canOperate) return
     const values = await fdaForm.validateFields()
+    const editingId = editingFdaRecord?.id
     setFdaSubmitting(true)
 
     try {
-      if (editingFdaRecord?.id) {
-        const updated = (await updateAuthorizationFdaEntry(editingFdaRecord.id, values)) as AuthorizationFdaRecord
-        setFdaRecords((prev) => prev.map((item) => (item.id === updated.id ? updated : item)))
-        message.success('FDA授权已更新')
-      } else {
-        const created = (await createAuthorizationFdaEntry(values)) as AuthorizationFdaRecord
-        setFdaRecords((prev) => [created, ...prev])
-        message.success('FDA授权已新增')
-      }
-
+      await fda.write(() => editingId
+        ? updateAuthorizationFdaEntry(editingId, values)
+        : createAuthorizationFdaEntry(values))
+      message.success(editingId ? 'FDA授权已更新' : 'FDA授权已新增')
       setFdaModalOpen(false)
       fdaForm.resetFields()
     } catch (error) {
-      message.error(getUserErrorMessage(error instanceof Error ? error.message : '保存失败'))
+      message.error(getActionErrorMessage(error, editingId ? 'FDA授权更新' : 'FDA授权新增'))
     } finally {
       setFdaSubmitting(false)
     }
   }
 
-  async function handleDeleteLedgerMain(record: AuthorizationLedgerRecord) {
+  async function handleDeleteLedgerMain(record: AuthorizationLedgerMainRecord) {
     if (!canDelete) return
     if (!record.id) {
       return
     }
 
     try {
-      await deleteAuthorizationLedgerMain(record.id)
-      setLedgerRecords((prev) => sortLedgerRecords(prev.filter((item) => item.id !== record.id)))
+      await ledger.write(() => deleteAuthorizationLedgerMain(record.id))
       message.success('主记录已删除')
     } catch (error) {
-      message.error(getUserErrorMessage(error instanceof Error ? error.message : '删除失败'))
+      message.error(getActionErrorMessage(error, '市场授权主记录删除'))
     }
   }
 
   async function handleDeleteLedgerUpdate(
-    record: AuthorizationLedgerRecord,
+    record: AuthorizationLedgerMainRecord,
     update: AuthorizationLedgerUpdateRecord
   ) {
     if (!canDelete) return
@@ -849,66 +817,62 @@ export default function AuthorizationLetterClient({
     }
 
     try {
-      await deleteAuthorizationLedgerUpdate(update.id)
-      setLedgerRecords((prev) => removeLedgerUpdateRecord(prev, record.id, update.id))
+      await ledger.write(() => deleteAuthorizationLedgerUpdate(update.id))
       message.success('更新子行已删除')
     } catch (error) {
-      message.error(getUserErrorMessage(error instanceof Error ? error.message : '删除失败'))
+      message.error(getActionErrorMessage(error, '市场授权更新子行删除'))
     }
   }
 
   async function handleDeleteFda(record: AuthorizationFdaRecord) {
     if (!canDelete) return
-    if (!record.id) {
-      return
-    }
+    const id = record.id
+    if (!id) return
 
     try {
-      await deleteAuthorizationFdaEntry(record.id)
-      setFdaRecords((prev) => prev.filter((item) => item.id !== record.id))
+      await fda.write(() => deleteAuthorizationFdaEntry(id))
       message.success('FDA授权已删除')
     } catch (error) {
-      message.error(getUserErrorMessage(error instanceof Error ? error.message : '删除失败'))
+      message.error(getActionErrorMessage(error, 'FDA授权删除'))
     }
   }
 
   async function handleExportFda() {
-    if (!canExport) return
+    if (!canExport || !fdaExportProduct) return
     setExportingFda(true)
 
     try {
       await fetchAuthorizationFdaExport({
-        product_name: effectiveProductFilter || undefined,
-        keyword: filters.keyword || undefined,
+        product_name: fdaExportProduct,
+        keyword: keyword || undefined,
       })
       message.success('FDA授权已开始下载')
     } catch (error) {
-      message.error(getUserErrorMessage(error instanceof Error ? error.message : 'FDA授权导出失败'))
+      message.error(getUserErrorMessage(error, 'FDA授权导出失败，请稍后重试'))
     } finally {
       setExportingFda(false)
     }
   }
 
   async function handleExportLedger() {
-    if (!canExport) return
+    if (!canExport || !ledgerExportScope) return
     setExportingLedger(true)
 
     try {
       await fetchAuthorizationLedgerExport({
-        product_name: effectiveProductFilter || undefined,
-        market_name: effectiveMarketFilter || undefined,
+        ...ledgerExportScope,
         status: filters.status || undefined,
-        keyword: filters.keyword || undefined,
+        keyword: keyword || undefined,
       })
       message.success('市场授权已开始下载')
     } catch (error) {
-      message.error(getUserErrorMessage(error instanceof Error ? error.message : '市场授权导出失败'))
+      message.error(getUserErrorMessage(error, '市场授权导出失败，请稍后重试'))
     } finally {
       setExportingLedger(false)
     }
   }
 
-  async function handleQuickStatusChange(record: AuthorizationLedgerRecord, status: string) {
+  async function handleQuickStatusChange(record: AuthorizationLedgerMainRecord, status: string) {
     if (!canOperate) return
     if (!record.id || record.status === status) {
       return
@@ -917,14 +881,10 @@ export default function AuthorizationLetterClient({
     setStatusUpdatingId(record.id)
 
     try {
-      const updated = (await updateAuthorizationLedgerMain(record.id, {
-        status,
-      })) as AuthorizationLedgerRecord
-
-      setLedgerRecords((prev) => replaceLedgerMainRecord(prev, updated))
+      await ledger.write(() => updateAuthorizationLedgerMain(record.id, { status }))
       message.success('主记录状态已更新')
     } catch (error) {
-      message.error(getUserErrorMessage(error instanceof Error ? error.message : '状态更新失败'))
+      message.error(getActionErrorMessage(error, '市场授权主记录更新'))
     } finally {
       setStatusUpdatingId(null)
     }
@@ -1035,22 +995,25 @@ export default function AuthorizationLetterClient({
         <Space wrap size={12}>
           <Select
             allowClear
+            aria-label="筛选产品"
             placeholder="筛选产品"
             style={{ width: 180 }}
             options={productOptions}
-            value={effectiveProductFilter || undefined}
+            value={productFilter || undefined}
             onChange={(value) => setFilters((prev) => ({ ...prev, product_name: value || '' }))}
           />
           <Select
             allowClear
+            aria-label="筛选市场"
             placeholder="筛选市场"
             style={{ width: 180 }}
             options={marketOptions}
-            value={effectiveMarketFilter || undefined}
+            value={marketFilter || undefined}
             onChange={(value) => setFilters((prev) => ({ ...prev, market_name: value || '' }))}
           />
           <Select
             allowClear
+            aria-label="筛选状态"
             placeholder="筛选状态"
             style={{ width: 160 }}
             options={STATUS_OPTIONS.map((item) => ({ label: item, value: item }))}
@@ -1059,6 +1022,7 @@ export default function AuthorizationLetterClient({
           />
           <Input.Search
             allowClear
+            aria-label="搜索授权记录"
             placeholder="搜索客户/用途/备注/FDA公司"
             style={{ width: 320 }}
             value={filters.keyword}
@@ -1070,8 +1034,8 @@ export default function AuthorizationLetterClient({
       </Card>
 
       <AuthorizationLetterDashboard
-        filteredFdaRecords={filteredFdaRecords}
-        filteredLedgerRecords={filteredLedgerRecords}
+        filteredFdaRecords={fda.ready ? filteredFdaRecords : null}
+        filteredLedgerRecords={ledger.ready ? filteredLedgerRecords : null}
       />
 
       <Card
@@ -1079,10 +1043,10 @@ export default function AuthorizationLetterClient({
           <Space style={{ width: '100%', justifyContent: 'space-between' }}>
             <Space>
               <Typography.Text strong>FDA 授权</Typography.Text>
-              <Tag color="blue">{filteredFdaRecords.length} 条</Tag>
+              {fda.ready && <Tag color="blue">{filteredFdaRecords.length} 条</Tag>}
             </Space>
             <Space>
-              <Button disabled={!canExport} title={!canExport ? '需要敏感导出权限' : undefined} icon={<DownloadOutlined />} loading={exportingFda} onClick={() => void handleExportFda()}>
+              <Button disabled={Boolean(fdaExportHint)} title={fdaExportHint} icon={<DownloadOutlined />} loading={exportingFda} onClick={() => void handleExportFda()}>
                 导出FDA授权
               </Button>
               <Button disabled={!canOperate} icon={<PlusOutlined />} onClick={openCreateFdaModal}>
@@ -1125,6 +1089,15 @@ export default function AuthorizationLetterClient({
           rowKey={(record) => record.id || `${record.product_name}-${record.sequence}-${record.company_name}`}
           columns={fdaColumns}
           dataSource={filteredFdaRecords}
+          locale={{
+            emptyText: <AuthorizationListEmpty
+              label="FDA 授权"
+              error={fda.error}
+              retrying={fda.retrying}
+              retry={fda.retry}
+              filtered={fdaRecords.length > 0}
+            />,
+          }}
           pagination={false}
           scroll={{ x: 1680 }}
           size="middle"
@@ -1137,10 +1110,10 @@ export default function AuthorizationLetterClient({
           <Space style={{ width: '100%', justifyContent: 'space-between' }}>
             <Space>
               <Typography.Text strong>市场授权台账</Typography.Text>
-              <Tag color="purple">{filteredLedgerRecords.length} 条主记录</Tag>
+              {ledger.ready && <Tag color="purple">{filteredLedgerRecords.length} 条主记录</Tag>}
             </Space>
             <Space wrap>
-              <Button disabled={!canExport} title={!canExport ? '需要敏感导出权限' : undefined} icon={<DownloadOutlined />} loading={exportingLedger} onClick={() => void handleExportLedger()}>
+              <Button disabled={Boolean(ledgerExportHint)} title={ledgerExportHint} icon={<DownloadOutlined />} loading={exportingLedger} onClick={() => void handleExportLedger()}>
                 导出市场授权
               </Button>
               <Button disabled={!canOperate} type="primary" icon={<PlusOutlined />} onClick={openCreateLedgerMainModal}>
@@ -1220,7 +1193,7 @@ export default function AuthorizationLetterClient({
         styles={{ body: { padding: 12 } }}
       >
         <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-          <Card size="small" styles={{ body: { padding: '12px 16px' } }}>
+          {ledger.ready && <Card size="small" styles={{ body: { padding: '12px 16px' } }}>
             <Space wrap size={[12, 8]} style={{ width: '100%', justifyContent: 'space-between' }}>
               <Space wrap size={[12, 8]}>
                 <Typography.Text type="secondary">点击任一更新行即可同时选中主记录和更新子行。</Typography.Text>
@@ -1248,7 +1221,7 @@ export default function AuthorizationLetterClient({
                 />
               </Space>
             </Space>
-          </Card>
+          </Card>}
 
           {ledgerDocumentSections.length ? (
             ledgerDocumentSections.map((section) => (
@@ -1360,7 +1333,13 @@ export default function AuthorizationLetterClient({
             ))
           ) : (
             <Card size="small">
-              <Typography.Text type="secondary">当前筛选条件下暂无市场授权记录。</Typography.Text>
+              <AuthorizationListEmpty
+                label="市场授权台账"
+                error={ledger.error}
+                retrying={ledger.retrying}
+                retry={ledger.retry}
+                filtered={ledgerRecords.length > 0}
+              />
             </Card>
           )}
         </Space>
@@ -1387,7 +1366,13 @@ export default function AuthorizationLetterClient({
               </Form.Item>
             </Col>
             <Col span={8}>
-              <Form.Item label="序号" name="source_sequence">
+              <Form.Item
+                label="序号"
+                name="source_sequence"
+                getValueFromEvent={(event: ChangeEvent<HTMLInputElement>) =>
+                  event.target.value === '' ? null : event.target.valueAsNumber}
+                rules={[{ type: 'integer', min: 1, message: '请输入大于等于 1 的整数' }]}
+              >
                 <Input type="number" />
               </Form.Item>
             </Col>

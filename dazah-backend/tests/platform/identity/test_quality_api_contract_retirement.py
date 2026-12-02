@@ -7,6 +7,7 @@ def test_retired_feishu_capa_routes_removed_from_reviewed_contract() -> None:
     routes = set(QUALITY_REVIEWED_API_ROUTES)
     for retired in (
         ("DELETE", "/api/v1/quality/feishu/capas/{record_id}"),
+        ("DELETE", "/api/v1/quality/feishu/capa-plan-tracks/{record_id}"),
         ("GET", "/api/v1/quality/feishu/capas"),
         ("GET", "/api/v1/quality/feishu/capas/export"),
         ("GET", "/api/v1/quality/feishu/capas/{record_id}"),
@@ -14,9 +15,22 @@ def test_retired_feishu_capa_routes_removed_from_reviewed_contract() -> None:
         ("POST", "/api/v1/quality/feishu-sync/capas/{capa_id}"),
         ("POST", "/api/v1/quality/feishu-sync/deviations/{deviation_id}"),
         ("POST", "/api/v1/quality/feishu/capas"),
+        ("POST", "/api/v1/quality/feishu/capa-plan-tracks"),
         ("PUT", "/api/v1/quality/feishu/capas/{record_id}"),
+        ("PUT", "/api/v1/quality/feishu/capa-plan-tracks/{record_id}"),
     ):
         assert retired not in routes, f"退休路由仍登记在评审契约: {retired}"
+
+
+def test_native_capa_plan_reads_are_still_bound_to_the_plan_page() -> None:
+    from app.platform.identity.page_policy import api_binding_for_route
+
+    for suffix in ("", "/{record_id}"):
+        binding = api_binding_for_route(
+            "GET", f"/api/v1/quality/feishu/capa-plan-tracks{suffix}"
+        )
+        assert binding is not None
+        assert binding.page_keys == ("quality:capas:capa-plans",)
 
 
 def test_due_status_route_registered_in_reviewed_contract() -> None:

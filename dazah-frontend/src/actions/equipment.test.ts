@@ -27,7 +27,6 @@ import {
   fetchLocationTree,
   fetchEquipments,
   fetchEquipmentStatistics,
-  fetchInspectionTodaySummaries,
   fetchMaintenancePlans,
   fetchOverdueMaintenancePlans,
   fetchSpareParts,
@@ -78,12 +77,12 @@ describe('设备服务端查询认证回归', () => {
     }
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
       `${API_BASE}/api/v1/equipment${path}`,
-      { cache: 'no-store', headers: {
+      expect.objectContaining({ cache: 'no-store', headers: {
         Authorization: 'Bearer server-token',
         'X-Dazah-Operation-ID': 'fixture-operation',
         'X-Dazah-Page-Path': '/equipment',
         'X-Forwarded-For': '192.0.2.10',
-      } },
+      } }),
     )
     expect(mocks.getAuthHeaders).toHaveBeenCalledOnce()
   })
@@ -178,8 +177,15 @@ describe('equipment workshop scoping actions', () => {
     const m = stubFetch({ code: 200, data: [], meta: { total: 0 } })
     await fetchEquipments({ workshop: '101-2', page: 1, page_size: 20 })
     expect(lastUrl(m)).toContain('workshop=101-2')
+    m.mockReturnValueOnce(jsonResponse({ data: { total: 0, by_status: {}, by_location: {}, by_category: {} } }))
     await fetchEquipmentStatistics('101-2')
     expect(lastUrl(m)).toContain('/equipments/statistics?workshop=101-2')
+  })
+
+  it('distinguishes upstream unavailability from a valid empty ledger or zero statistics', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => jsonResponse({ message: 'upstream detail' }, 503)))
+    await expect(fetchEquipments()).rejects.toMatchObject({ status: 503 })
+    await expect(fetchEquipmentStatistics('101-2')).rejects.toMatchObject({ status: 503 })
   })
 
   it('工单列表/统计走 maintenance 路径并携带 workshop', async () => {
@@ -223,38 +229,6 @@ describe('equipment workshop scoping actions', () => {
     expect(lastUrl(m)).not.toContain('workshop')
   })
 
-  it('今日巡检汇总带登录凭证并解析 data 数组', async () => {
-    const summaries = [
-      {
-        workshop_code: '101-2',
-        date: '2026-10-13',
-        total_devices: 49,
-        inspected: 49,
-        abnormal: 0,
-        am_inspected: 49,
-        pm_inspected: 49,
-      },
-    ]
-    const m = vi.fn(() => jsonResponse({ code: 200, data: summaries }))
-    vi.stubGlobal('fetch', m)
-
-    await expect(fetchInspectionTodaySummaries()).resolves.toEqual(summaries)
-    expect(m).toHaveBeenCalledWith(
-      `${API_BASE}/api/v1/equipment/inspection/feishu/today-summaries`,
-      expect.objectContaining({
-        cache: 'no-store',
-        headers: expect.objectContaining({ Authorization: 'Bearer server-token' }),
-      }),
-    )
-  })
-
-  it('今日巡检汇总在非 200 或结构异常时降级为空列表', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => jsonResponse({ code: 500 }, 500)))
-    await expect(fetchInspectionTodaySummaries()).resolves.toEqual([])
-
-    vi.stubGlobal('fetch', vi.fn(() => jsonResponse({ code: 200, data: null })))
-    await expect(fetchInspectionTodaySummaries()).resolves.toEqual([])
-  })
 })
 
 describe('equipment actions 补充覆盖', () => {

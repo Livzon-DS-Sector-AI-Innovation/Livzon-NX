@@ -4,26 +4,26 @@ import ImpersonationRecoveryPage from './page'
 
 const mocks = vi.hoisted(() => ({
   getCookie: vi.fn(),
-  getCurrentUser: vi.fn(),
+  getCurrentSession: vi.fn(),
   redirect: vi.fn((path: string) => { throw new Error(`redirect:${path}`) }),
 }))
 
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: mocks.getCookie }) }))
 vi.mock('next/navigation', () => ({ redirect: mocks.redirect }))
-vi.mock('@/actions/auth', () => ({ getCurrentUser: mocks.getCurrentUser }))
+vi.mock('@/lib/auth', () => ({ getCurrentSession: mocks.getCurrentSession }))
 
 const settingsRecovery = { searchParams: Promise.resolve({ reason: 'system-settings' }) }
 
 beforeEach(() => {
   vi.clearAllMocks()
   mocks.getCookie.mockReturnValue({ value: 'simulation-fixture' })
-  mocks.getCurrentUser.mockResolvedValue(null)
+  mocks.getCurrentSession.mockResolvedValue({ status: 'unavailable', user: null })
 })
 
 it('shows both recovery actions for an active simulated user', async () => {
-  mocks.getCurrentUser.mockResolvedValue({
-    name: '采购验收用户',
-    impersonation: { expires_at: '2026-12-01T00:00:00Z' },
+  mocks.getCurrentSession.mockResolvedValue({
+    status: 'authenticated',
+    user: { name: '采购验收用户', impersonation: { expires_at: '2026-12-01T00:00:00Z' } },
   })
   const html = renderToStaticMarkup(await ImpersonationRecoveryPage(settingsRecovery))
   expect(html).toContain('当前模拟用户无法访问系统设置。')
@@ -42,5 +42,5 @@ it('offers only exit when the simulation cannot be verified', async () => {
 it('returns to the platform when the simulation cookie is absent', async () => {
   mocks.getCookie.mockReturnValue(undefined)
   await expect(ImpersonationRecoveryPage(settingsRecovery)).rejects.toThrow('redirect:/')
-  expect(mocks.getCurrentUser).not.toHaveBeenCalled()
+  expect(mocks.getCurrentSession).not.toHaveBeenCalled()
 })

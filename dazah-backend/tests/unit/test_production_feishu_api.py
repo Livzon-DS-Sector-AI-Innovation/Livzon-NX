@@ -6,11 +6,12 @@ import json
 from datetime import datetime
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from app.modules.production import production_feishu_api as api
+from app.modules.production import production_plan_service as plans
 
 
 def _config_obj() -> Any:
@@ -80,6 +81,7 @@ async def test_list_feishu_configs() -> Any:
 async def test_upsert_feishu_config_create() -> Any:
     """upsert_feishu_config: 创建新配置。"""
     session = AsyncMock()
+    session.begin_nested = MagicMock(return_value=MagicMock())
     session.execute.return_value = _Result([])  # 无已有配置
     session.flush = AsyncMock()
     session.commit = AsyncMock()
@@ -111,6 +113,7 @@ async def test_upsert_feishu_config_create() -> Any:
 async def test_upsert_feishu_config_update() -> Any:
     """upsert_feishu_config: 更新已有配置。"""
     session = AsyncMock()
+    session.begin_nested = MagicMock(return_value=MagicMock())
     session.execute.return_value = _Result([_config_obj()])  # 已有配置
     session.flush = AsyncMock()
     session.refresh = AsyncMock()
@@ -131,3 +134,33 @@ async def test_upsert_feishu_config_update() -> Any:
             body=cast(api.ProductionFeishuConfigUpsert, body), session=session
         )
     assert json.loads(resp.body)["message"] == "配置已保存"
+
+
+async def test_sync_table_rolls_back_when_a_later_plan_page_fails() -> None:
+    config = _config_obj()
+    session = AsyncMock()
+    session.get.return_value = config
+    session.add = MagicMock()
+    session.execute.return_value.scalar_one_or_none = lambda: None
+    client = MagicMock()
+    client.list_records = AsyncMock(side_effect=[
+        {
+            "items": [{"record_id": "first", "fields": {"日期": "2026-03-01"}}],
+            "has_more": True, "page_token": "next",
+        },
+        RuntimeError("飞书第二页读取失败"),
+    ])
+    with (
+        patch.object(plans, "ProductionFeishuClient", return_value=client),
+        patch.object(plans, "decrypt_secret", return_value="demo-secret"),
+    ):
+        response = await api.sync_feishu_table(
+            "10000000-0000-0000-0000-000000000000", session
+        )
+
+    assert response.status_code == 500
+    assert client.list_records.await_count == 2
+    session.add.assert_called_once()
+    session.flush.assert_awaited_once()
+    session.rollback.assert_awaited_once()
+    session.commit.assert_not_awaited()

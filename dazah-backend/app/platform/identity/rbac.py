@@ -173,7 +173,12 @@ MODULE_ACTIONS["quality"] += [
 ]
 
 # ─── 路径前缀 → 模块映射表（权限中间件单一来源）──────────────────────
-# 注意：regulatory_tracker 无统一前缀，需覆盖 3 处
+# 法规追踪业务保留既有 HTTP 地址，页面授权归注册管理。
+REGISTRATION_TRACKER_API_PREFIXES = (
+    "/api/v1/regulatory-tracker",
+    "/api/v1/regulatory-documents",
+    "/api/v1/sync-jobs",
+)
 PREFIX_MODULE_MAP: dict[str, str] = {
     "/api/v1/production": "production",
     "/api/v1/equipment": "equipment",
@@ -188,9 +193,7 @@ PREFIX_MODULE_MAP: dict[str, str] = {
     "/api/v1/registration": "registration",
     "/api/v1/dossier-writer": "registration",
     "/api/v1/quality": "quality",
-    "/api/v1/regulatory-tracker": "regulatory_tracker",
-    "/api/v1/regulatory-documents": "regulatory_tracker",
-    "/api/v1/sync-jobs": "regulatory_tracker",
+    **dict.fromkeys(REGISTRATION_TRACKER_API_PREFIXES, "registration"),
     "/api/v1/llm/configs": "llm",
     "/api/v1/system": "system",
     "/api/v1/identity/admin": "identity",  # identity:admin 特殊处理（见下）

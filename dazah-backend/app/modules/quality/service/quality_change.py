@@ -7,14 +7,22 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundException
+from app.core.exceptions import AppException, ForbiddenException, NotFoundException
 from app.modules.quality import repository
 from app.modules.quality.models import (
     ChangeControl,
 )
-from app.modules.quality.page_access import assert_quality_record_department
+from app.modules.quality.page_access import (
+    assert_quality_record_department,
+    current_change_ledger_type,
+    quality_record_page_scope,
+)
+from app.modules.quality.repository.quality_management import (
+    list_change_codes_by_prefix,
+)
 from app.modules.quality.schemas import (
     ChangeDetail,
     ChangeListItem,
@@ -30,6 +38,46 @@ from app.platform.identity.data_scope import DepartmentScope, current_page_actor
 from app.platform.identity.models import User
 
 logger = logging.getLogger(__name__)
+
+
+def resolve_change_ledger_type(change_type: str | None) -> str | None:
+    page_type = current_change_ledger_type()
+    if change_type is not None and change_type not in {"technical", "file"}:
+        raise AppException(message="无效的变更台账类型")
+    if page_type and change_type is not None and change_type != page_type:
+        raise ForbiddenException(message="当前页面无权访问该变更台账")
+    return change_type or page_type
+
+
+async def _assert_change_code_available(db: AsyncSession, change_code: str) -> None:
+    if await repository.get_change_by_code_include_deleted(db, change_code):
+        raise AppException(message="变更控制号已存在", status_code=409)
+
+
+async def _commit_change(db: AsyncSession) -> None:
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        if getattr(exc.orig, "sqlstate", None) == "23505":
+            raise AppException(message="变更控制号已存在", status_code=409) from exc
+        raise
+    except Exception:
+        await db.rollback()
+        raise
+
+
+async def _sync_technical_change(
+    db: AsyncSession, change: ChangeControl, previous_code: str | None = None
+) -> None:
+    from app.modules.quality.service import quality_feishu_pages
+
+    try:
+        await quality_feishu_pages.sync_change_to_feishu(
+            db, change, previous_code=previous_code
+        )
+    except Exception as exc:
+        logger.warning("变更 %s 写入飞书失败: %s", change.id, type(exc).__name__)
 
 
 async def _build_change_list_items(
@@ -67,6 +115,9 @@ async def get_change_list(
     page_size: int = 20,
     scope: DepartmentScope | None = None,
 ) -> dict[str, Any]:
+    change_type = resolve_change_ledger_type(change_type)
+    if scope is None:
+        scope = await quality_record_page_scope(db)
     items, total = await repository.get_changes(
         db,
         change_code=change_code,
@@ -105,20 +156,34 @@ async def get_change_detail(db: AsyncSession, change_id: uuid.UUID) -> ChangeDet
     change = result.scalar_one_or_none()
     if not change:
         raise NotFoundException(resource="变更", resource_id=str(change_id))
+    resolve_change_ledger_type(change.change_type)
     await assert_quality_record_department(db, change.applicant_department)
     return ChangeDetail.model_validate(change)
 
 
 async def create_change(
-    db: AsyncSession, data: CreateChangeRequest, user_id: str
+    db: AsyncSession,
+    data: CreateChangeRequest,
+    user_id: str,
+    *,
+    sync_to_feishu: bool = False,
 ) -> dict[str, str]:
     actor = current_page_actor.get()
     department = data.applicant_department or (actor.department if actor else None)
     await assert_quality_record_department(db, department)
+    requested_type = (
+        data.change_type if "change_type" in data.model_fields_set else None
+    )
+    change_type = resolve_change_ledger_type(requested_type) or "technical"
+    change_code = (data.change_code or "").strip()
+    if change_code:
+        await _assert_change_code_available(db, change_code)
+    else:
+        change_code = await generate_next_change_code(db, change_type)
     change = ChangeControl(
-        change_type=data.change_type,
+        change_type=change_type,
         serial_number=data.serial_number,
-        change_code=data.change_code,
+        change_code=change_code,
         applicant_department=department,
         change_object=data.change_object,
         change_content=data.change_content,
@@ -130,46 +195,55 @@ async def create_change(
         closure_date=data.closure_date,
     )
     db.add(change)
-    try:
-        await db.commit()
-    except Exception:
-        await db.rollback()
-        raise
-    result = await db.execute(
-        select(ChangeControl).where(ChangeControl.id == change.id)
-    )
-    change = result.scalar_one()
+    await _commit_change(db)
+    if sync_to_feishu and change_type == "technical":
+        await _sync_technical_change(db, change)
     return {"id": str(change.id), "code": change.change_code}
 
 
 async def update_change(
-    db: AsyncSession, change_id: uuid.UUID, data: UpdateChangeRequest, user_id: str
+    db: AsyncSession,
+    change_id: uuid.UUID,
+    data: UpdateChangeRequest,
+    user_id: str,
+    *,
+    sync_to_feishu: bool = False,
 ) -> dict[str, bool]:
     result = await db.execute(
-        select(ChangeControl).where(
-            ChangeControl.id == change_id, ChangeControl.is_deleted.is_(False)
-        )
+        select(ChangeControl)
+        .where(ChangeControl.id == change_id, ChangeControl.is_deleted.is_(False))
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     change = result.scalar_one_or_none()
     if not change:
         raise NotFoundException(resource="变更", resource_id=str(change_id))
+    resolve_change_ledger_type(change.change_type)
     await assert_quality_record_department(db, change.applicant_department)
 
     update_data = data.model_dump(exclude_unset=True)
+    if "change_type" in update_data:
+        if update_data["change_type"] is None:
+            raise AppException(message="无效的变更台账类型")
+        resolve_change_ledger_type(update_data["change_type"])
     if "applicant_department" in update_data:
-        await assert_quality_record_department(
-            db, update_data["applicant_department"]
-        )
+        await assert_quality_record_department(db, update_data["applicant_department"])
+    previous_code = change.change_code
+    if "change_code" in update_data:
+        next_code = (update_data["change_code"] or "").strip()
+        if not next_code:
+            raise AppException(message="变更控制号不能为空")
+        if next_code != previous_code:
+            await _assert_change_code_available(db, next_code)
+        update_data["change_code"] = next_code
     for field, value in update_data.items():
         setattr(change, field, value)
 
     change.updated_at = datetime.now(UTC)
 
-    try:
-        await db.commit()
-    except Exception:
-        await db.rollback()
-        raise
+    await _commit_change(db)
+    if sync_to_feishu and change.change_type == "technical":
+        await _sync_technical_change(db, change, previous_code)
     return {"success": True}
 
 
@@ -184,6 +258,7 @@ async def delete_change(
     change = result.scalar_one_or_none()
     if not change:
         raise NotFoundException(resource="变更", resource_id=str(change_id))
+    resolve_change_ledger_type(change.change_type)
     await assert_quality_record_department(db, change.applicant_department)
 
     change.is_deleted = True
@@ -216,31 +291,21 @@ async def delete_change(
 
 
 async def generate_next_change_code(
-    db: AsyncSession, change_type: str = "technical"
+    db: AsyncSession, change_type: str | None = None
 ) -> str:
     """生成下一个变更控制号。
 
     technical: BG-{YY}{MM}{NNN}（如 BG-2603024），按月独立流水
     file:      BG-{YY}{MM}{NNN}-F（如 BG-2603001-F），独立流水，不与技术变更共用
     """
-    now = datetime.now(UTC)
-    yymm = now.strftime("%y%m")
-    suffix = "-F" if change_type == "file" else ""
-    if change_type == "file":
-        pattern = re.compile(rf"^BG-{yymm}(\d{{3}})-F$")
-    else:
-        pattern = re.compile(rf"^BG-{yymm}(\d{{3}})$")
-
-    result = await db.execute(
-        select(ChangeControl.change_code).where(
-            ChangeControl.change_code.like(f"BG-{yymm}%"),
-            ChangeControl.is_deleted.is_(False),
-        )
-    )
+    prefix = f"BG-{datetime.now(UTC):%y%m}"
+    suffix = "-F" if resolve_change_ledger_type(change_type) == "file" else ""
+    pattern = re.compile(rf"{prefix}(\d{{3,}}){suffix}")
+    change_codes = await list_change_codes_by_prefix(db, prefix)
     max_seq = 0
-    for code in result.scalars().all():
-        match = pattern.match(code or "")
+    for code in change_codes:
+        match = pattern.fullmatch(code)
         if match:
             max_seq = max(max_seq, int(match.group(1)))
     seq = max_seq + 1
-    return f"BG-{yymm}{seq:03d}{suffix}"
+    return f"{prefix}{seq:03d}{suffix}"

@@ -1,15 +1,26 @@
 """DR 多拉菌素 — 飞书电子表格同步（过滤萃取工段）"""
 
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any
 
-import httpx
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.secrets import decrypt_secret
+from app.modules.production.dr_chromatography_sync import sync_dr_chromatography
+from app.modules.production.dr_fourth_refinement_sync import sync_dr_fourth_refinement
+from app.modules.production.dr_refinement_sync import sync_dr_refinement
+from app.modules.production.dr_second_refinement_sync import sync_dr_second_refinement
+from app.modules.production.dr_third_refinement_sync import sync_dr_third_refinement
+from app.modules.production.feishu_sheet_source import (
+    is_empty_sheet_row,
+    read_text_sheet,
+    sheet_cell,
+    sheet_number,
+)
 from app.modules.production.production_feishu_models import ProductionFeishuConfig
-from app.platform.integrations.feishu.utils import OPEN_API_BASE_URL
 
 logger = logging.getLogger(__name__)
 
@@ -60,79 +71,17 @@ IMPURITY_MAP = {
     "total_impurities": "total_impurities",
 }
 
-_token_cache: dict[str, str] = {}
-
-
 # ── 工具 ─────────────────────────────────────────────────
 
 
-async def _get_token(app_id: str, app_secret: str) -> str:
-    k = f"dr_sync:{app_id}"
-    if k in _token_cache:
-        return _token_cache[k]
-    async with httpx.AsyncClient(base_url=OPEN_API_BASE_URL, timeout=30) as c:
-        r = await c.post(
-            "/auth/v3/tenant_access_token/internal",
-            json={"app_id": app_id, "app_secret": app_secret},
-        )
-        r.raise_for_status()
-        token = r.json()["tenant_access_token"]
-        _token_cache[k] = token
-        return str(token)
-
-
-async def _read_sheet(
-    token: str, sheet_id: str, spreadsheet_token: str
-) -> list[list[str]]:
-    """读取飞书电子表格"""
-    path = (
-        f"/sheets/v2/spreadsheets/{spreadsheet_token}/values/{sheet_id}!{SHEET_RANGE}"
-    )
-    async with httpx.AsyncClient(base_url=OPEN_API_BASE_URL, timeout=60) as c:
-        r = await c.get(
-            path,
-            params={
-                "valueRenderOption": "ToString",
-                "dateTimeRenderOption": "FormattedString",
-            },
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        if r.status_code != 200:
-            raise RuntimeError(f"飞书 API HTTP {r.status_code}: {r.text[:300]}")
-        data = r.json()
-        if data.get("code") != 0:
-            raise RuntimeError(f"飞书 API code={data.get('code')}: {data.get('msg')}")
-    values = data.get("data", {}).get("valueRange", {}).get("values", [])
-    return [[str(c) if c is not None else "" for c in row] for row in values]
-
-
-def _g(row: list[str], key: str) -> str:
-    idx = COL[key]
-    return str(row[idx]).strip() if idx < len(row) and row[idx] else ""
-
-
-def _f(row: list[str], key: str) -> float | None:
-    s = _g(row, key)
-    if not s or s == "-" or s.startswith("#"):
-        return None
-    try:
-        return float(s)
-    except (ValueError, TypeError):
-        return None
-
-
 def _i(row: list[str], key: str) -> int | None:
-    s = _g(row, key)
+    s = sheet_cell(row, COL[key])
     if not s or s == "-":
         return None
     try:
         return int(float(s))
     except (ValueError, TypeError):
         return None
-
-
-def _is_empty(row: list[str]) -> bool:
-    return all(not c or c.strip() == "" for c in row)
 
 
 # ═══════════════════════════════════════════════════════════
@@ -144,9 +93,14 @@ async def sync_dr_extraction(
     config: ProductionFeishuConfig, session: AsyncSession
 ) -> dict[str, Any]:
     app_secret = decrypt_secret(config.encrypted_app_secret)
-    token = await _get_token(config.app_id, app_secret)
     logger.info("[DR同步] 读取飞书表格...")
-    rows = await _read_sheet(token, config.table_id, config.bitable_app_token)
+    rows = await read_text_sheet(
+        app_id=config.app_id,
+        app_secret=app_secret,
+        spreadsheet_token=config.bitable_app_token,
+        sheet_id=config.table_id,
+        cell_range=SHEET_RANGE,
+    )
 
     stats = {
         "created_batches": 0,
@@ -161,169 +115,182 @@ async def sync_dr_extraction(
         "errors": 0,
     }
 
-    # 合并单元格继承
-    cur_batch_no = ""
-    cur_batch_id = ""
-    cur_tank_no = ""
-    cur_tank_id = ""
-    cur_extr_no = ""
-    cur_extr_id = ""
-
-    for ri, row in enumerate(rows):
-        if _is_empty(row):
+    parent_ids = ("", "", "")
+    for ri, row in enumerate(rows, start=DATA_START_ROW):
+        if is_empty_sheet_row(row):
             stats["skipped"] += 1
             continue
 
+        numbers = (
+            sheet_cell(row, COL["batch_no"]),
+            sheet_cell(row, COL["tank_no"]),
+            sheet_cell(row, COL["extraction_batch_no"]),
+        )
+        row_stats = stats.copy()
         try:
-            # ─ 合并单元格继承：空值沿用上一个 ─
-            bno = _g(row, "batch_no")
-            tno = _g(row, "tank_no")
-            eno = _g(row, "extraction_batch_no")
-
-            if bno:
-                cur_batch_no = bno
-            if tno:
-                cur_tank_no = tno
-            if eno:
-                cur_extr_no = eno
-
-            if not cur_batch_no:
-                stats["skipped"] += 1
-                continue
-
-            # ─ 1. 批次 ─
-            if bno:  # 新批次行
-                batch_data = {
-                    "batch_no": cur_batch_no,
-                    "workshop": "201-3",
-                    "tank_date": _g(row, "tank_date") or None,
-                }
-                cur_batch_id = await _upsert(
-                    session,
-                    "production.dr_fermentation_batches",
-                    batch_data,
-                    ["batch_no"],
-                    stats,
-                    "batches",
+            async with session.begin_nested():
+                updated_ids = await _sync_extraction_row(
+                    session, row, numbers, parent_ids, row_stats
                 )
-
-            # ─ 2. 发酵罐 ─
-            if tno:  # 新罐行
-                tank_data = {
-                    "fermentation_batch_id": cur_batch_id,
-                    "tank_no": cur_tank_no,
-                    "handover_unit": _f(row, "handover_unit"),
-                    "handover_volume": _f(row, "handover_volume"),
-                    "fermentation_product_qty": _f(row, "product_qty"),
-                    "actual_product_qty": _f(row, "actual_product_qty"),
-                    "handover_product_qty": _f(row, "handover_product_qty"),
-                    "bacteria_residue_plates": _i(row, "bacteria_plates"),
-                }
-                cur_tank_id = await _upsert(
-                    session,
-                    "production.dr_fermentation_tanks",
-                    tank_data,
-                    ["tank_no", "fermentation_batch_id"],
-                    stats,
-                    "tanks",
-                )
-
-            if not cur_tank_id:
-                stats["skipped"] += 1
-                continue
-
-            # ─ 3. 萃取批次 ─
-            if eno:  # 新萃取行
-                extr_data = {
-                    "fermentation_tank_id": cur_tank_id,
-                    "feeding_time": _g(row, "feeding_time") or None,
-                    "extraction_batch_no": cur_extr_no,
-                    "feeding_plates": _i(row, "feeding_plates"),
-                    "extraction_product_qty": _f(row, "extraction_pq"),
-                    "total_qty": _f(row, "total_qty"),
-                    "fermentation_liquid_yield": _f(row, "fl_yield"),
-                    "single_batch_yield": _f(row, "single_yield"),
-                }
-                cur_extr_id = await _upsert(
-                    session,
-                    "production.dr_extractions",
-                    extr_data,
-                    ["extraction_batch_no", "fermentation_tank_id"],
-                    stats,
-                    "extractions",
-                )
-
-            if not cur_extr_id:
-                stats["skipped"] += 1
-                continue
-
-            # ─ 4. 滤液 ─
-            ft = _g(row, "filtrate_tank")
-            if ft:
-                filtr_data = {
-                    "extraction_id": cur_extr_id,
-                    "tank_no": ft,
-                    "volume": _f(row, "filtrate_volume"),
-                    "potency": _f(row, "filtrate_potency"),
-                    "product_qty": _f(row, "filtrate_pq"),
-                    "dilute_wash_volume": _f(row, "dw_volume"),
-                    "dilute_wash_potency": _f(row, "dw_potency"),
-                    "dilute_wash_product_qty": _f(row, "dw_pq"),
-                }
-                await _upsert(
-                    session,
-                    "production.dr_filtrates",
-                    filtr_data,
-                    ["extraction_id", "tank_no"],
-                    stats,
-                    "filtrates",
-                )
-
-            # ─ 5. 杂质（仅在该行有值时更新） ─
-            if cur_batch_id:
-                imp_updates: dict[str, Any] = {}
-                imp_params: dict[str, Any] = {}
-                for field in [
-                    "impurity_6",
-                    "impurity_1",
-                    "impurity_2",
-                    "impurity_7",
-                    "impurity_3",
-                    "impurity_4",
-                    "impurity_5",
-                    "rrt_068",
-                    "unknown_max",
-                    "total_impurities",
-                    "purity",
-                ]:
-                    val = _f(row, field)
-                    if val is not None:
-                        db_col = IMPURITY_MAP.get(field, field)
-                        imp_updates[db_col] = val
-                        imp_params[db_col] = val
-                if imp_updates:
-                    set_sql = ", ".join(f"{k} = :{k}" for k in imp_updates)
-                    imp_params["bid"] = cur_batch_id
-                    await session.execute(
-                        text(
-                            f"UPDATE production.dr_fermentation_batches SET {set_sql} WHERE id = :bid"  # noqa: E501
-                        ),
-                        imp_params,
-                    )
-
-            await session.flush()
-
-        except Exception as e:
-            logger.warning(f"[DR同步] 行 {ri + DATA_START_ROW}: {e}")
+        except (DataError, IntegrityError) as exc:
+            batch_no, tank_no, extraction_no = numbers
+            batch_id, tank_id, _ = parent_ids
+            # Continuation rows cannot inherit an ID from a rejected group.
+            if batch_no:
+                parent_ids = ("", "", "")
+            elif tank_no:
+                parent_ids = (batch_id, "", "")
+            elif extraction_no:
+                parent_ids = (batch_id, tank_id, "")
+            logger.warning("[DR同步] 行 %d 写入失败：%s", ri, type(exc).__name__)
             stats["errors"] += 1
-            try:
-                await session.rollback()
-            except Exception:
-                pass
+        else:
+            parent_ids = updated_ids
+            stats = row_stats
 
-    await session.commit()
-    logger.info("[DR同步] 完成: %s", stats)
     return stats
+
+
+async def _sync_extraction_row(
+    session: AsyncSession,
+    row: list[str],
+    numbers: tuple[str, str, str],
+    parent_ids: tuple[str, str, str],
+    stats: dict[str, int],
+) -> tuple[str, str, str]:
+    batch_no, tank_no, extraction_no = numbers
+    batch_id, tank_id, extraction_id = parent_ids
+    if not batch_no and not batch_id:
+        stats["skipped"] += 1
+        return parent_ids
+
+    # ─ 1. 批次 ─
+    if batch_no:  # 新批次行
+        batch_data = {
+            "batch_no": batch_no,
+            "workshop": "201-3",
+            "tank_date": sheet_cell(row, COL["tank_date"]) or None,
+        }
+        next_batch_id = await _upsert(
+            session,
+            "production.dr_fermentation_batches",
+            batch_data,
+            ["batch_no"],
+            stats,
+            "batches",
+        )
+        if next_batch_id != batch_id:
+            tank_id = extraction_id = ""
+        batch_id = next_batch_id
+
+    # ─ 2. 发酵罐 ─
+    if tank_no:  # 新罐行
+        tank_data = {
+            "fermentation_batch_id": batch_id,
+            "tank_no": tank_no,
+            "handover_unit": sheet_number(row, COL["handover_unit"]),
+            "handover_volume": sheet_number(row, COL["handover_volume"]),
+            "fermentation_product_qty": sheet_number(row, COL["product_qty"]),
+            "actual_product_qty": sheet_number(row, COL["actual_product_qty"]),
+            "handover_product_qty": sheet_number(row, COL["handover_product_qty"]),
+            "bacteria_residue_plates": _i(row, "bacteria_plates"),
+        }
+        next_tank_id = await _upsert(
+            session,
+            "production.dr_fermentation_tanks",
+            tank_data,
+            ["tank_no", "fermentation_batch_id"],
+            stats,
+            "tanks",
+        )
+        if next_tank_id != tank_id:
+            extraction_id = ""
+        tank_id = next_tank_id
+
+    if not tank_id:
+        stats["skipped"] += 1
+        return batch_id, tank_id, extraction_id
+
+    # ─ 3. 萃取批次 ─
+    if extraction_no:  # 新萃取行
+        extr_data = {
+            "fermentation_tank_id": tank_id,
+            "feeding_time": sheet_cell(row, COL["feeding_time"]) or None,
+            "extraction_batch_no": extraction_no,
+            "feeding_plates": _i(row, "feeding_plates"),
+            "extraction_product_qty": sheet_number(row, COL["extraction_pq"]),
+            "total_qty": sheet_number(row, COL["total_qty"]),
+            "fermentation_liquid_yield": sheet_number(row, COL["fl_yield"]),
+            "single_batch_yield": sheet_number(row, COL["single_yield"]),
+        }
+        extraction_id = await _upsert(
+            session,
+            "production.dr_extractions",
+            extr_data,
+            ["extraction_batch_no", "fermentation_tank_id"],
+            stats,
+            "extractions",
+        )
+
+    if not extraction_id:
+        stats["skipped"] += 1
+        return batch_id, tank_id, extraction_id
+
+    # ─ 4. 滤液 ─
+    ft = sheet_cell(row, COL["filtrate_tank"])
+    if ft:
+        filtr_data = {
+            "extraction_id": extraction_id,
+            "tank_no": ft,
+            "volume": sheet_number(row, COL["filtrate_volume"]),
+            "potency": sheet_number(row, COL["filtrate_potency"]),
+            "product_qty": sheet_number(row, COL["filtrate_pq"]),
+            "dilute_wash_volume": sheet_number(row, COL["dw_volume"]),
+            "dilute_wash_potency": sheet_number(row, COL["dw_potency"]),
+            "dilute_wash_product_qty": sheet_number(row, COL["dw_pq"]),
+        }
+        await _upsert(
+            session,
+            "production.dr_filtrates",
+            filtr_data,
+            ["extraction_id", "tank_no"],
+            stats,
+            "filtrates",
+        )
+
+    # ─ 5. 杂质（仅在该行有值时更新） ─
+    if batch_id:
+        imp_updates: dict[str, Any] = {}
+        imp_params: dict[str, Any] = {}
+        for field in [
+            "impurity_6",
+            "impurity_1",
+            "impurity_2",
+            "impurity_7",
+            "impurity_3",
+            "impurity_4",
+            "impurity_5",
+            "rrt_068",
+            "unknown_max",
+            "total_impurities",
+            "purity",
+        ]:
+            val = sheet_number(row, COL[field])
+            if val is not None:
+                db_col = IMPURITY_MAP.get(field, field)
+                imp_updates[db_col] = val
+                imp_params[db_col] = val
+        if imp_updates:
+            set_sql = ", ".join(f"{k} = :{k}" for k in imp_updates)
+            imp_params["bid"] = batch_id
+            await session.execute(
+                text(
+                    f"UPDATE production.dr_fermentation_batches SET {set_sql} WHERE id = :bid"  # noqa: E501
+                ),
+                imp_params,
+            )
+
+    return batch_id, tank_id, extraction_id
 
 
 # ── upsert 通用函数 ──────────────────────────────────────
@@ -383,14 +350,26 @@ async def _upsert(
 
 
 # ── DR 电子表格台账全量同步（201-3 各工段） ─────────────────
-DR_LEDGER_STEPS = [
-    ("extraction", "dr_feishu_sync", "sync_dr_extraction"),
-    ("first_refinement", "dr_refinement_sync", "sync_dr_refinement"),
-    ("second_refinement", "dr_second_refinement_sync", "sync_dr_second_refinement"),
-    ("third_refinement", "dr_third_refinement_sync", "sync_dr_third_refinement"),
-    ("fourth_refinement", "dr_fourth_refinement_sync", "sync_dr_fourth_refinement"),
-    ("chromatography", "dr_chromatography_sync", "sync_dr_chromatography"),
+DrSheetSync = Callable[
+    [ProductionFeishuConfig, AsyncSession], Awaitable[dict[str, Any]]
 ]
+DR_LEDGER_STEPS: dict[str, tuple[str, DrSheetSync]] = {
+    "dr_extraction": ("extraction", sync_dr_extraction),
+    "dr_refinement": ("first_refinement", sync_dr_refinement),
+    "dr_second_refinement": ("second_refinement", sync_dr_second_refinement),
+    "dr_third_refinement": ("third_refinement", sync_dr_third_refinement),
+    "dr_fourth_refinement": ("fourth_refinement", sync_dr_fourth_refinement),
+    "dr_chromatography": ("chromatography", sync_dr_chromatography),
+}
+
+
+async def sync_dr_sheet(
+    target: str, config: ProductionFeishuConfig, session: AsyncSession
+) -> dict[str, Any]:
+    _, handler = DR_LEDGER_STEPS[target]
+    key = func.hashtextextended(f"production.dr_sheet:{target}", 0)
+    await session.execute(select(func.pg_advisory_xact_lock(key)))
+    return await handler(config, session)
 
 
 async def sync_dr_ledger(
@@ -398,34 +377,21 @@ async def sync_dr_ledger(
 ) -> dict[str, Any]:
     """同步 201-3 多拉菌素电子表格台账的全部工段。
 
-    同一电子表格内各子表分别对应：提取链（发酵批次/发酵罐/提取/滤液）
-    与一次~四次精制、层析及一次结晶；每个同步器内部独立提交，
-    单表失败不影响其余工段。
+    各工段使用独立保存点。调用方提交成功工段，失败工段只回滚自身写入。
     """
-    import importlib
-
-    steps: list[tuple[str, Any]] = []
-    for name, module_name, func_name in DR_LEDGER_STEPS:
-        module = importlib.import_module(f"app.modules.production.{module_name}")
-        fn = getattr(module, func_name)
-        steps.append((name, fn))
-
-    results: dict[str, Any] = {}
-    for name, fn in steps:
+    results: dict[str, dict[str, Any]] = {}
+    for target, (name, _) in DR_LEDGER_STEPS.items():
         try:
-            logger.info("[DR同步] 开始同步 %s ...", name)
-            stats = await fn(config, session)
-            results[name] = stats
-            logger.info("[DR同步] %s 完成: %s", name, stats)
-        except Exception as e:  # noqa: BLE001 - 单表失败不影响其它工段
-            logger.exception("[DR同步] %s 失败: %s", name, e)
-            results[name] = {"error": str(e)}
+            async with session.begin_nested():
+                results[name] = await sync_dr_sheet(target, config, session)
+        except Exception as exc:
+            error = type(exc).__name__
+            logger.error("[DR同步] 工段 %s 已回滚：%s", target, error)
+            results[name] = {"error": f"DR 工段同步失败（{error}）"}
     return results
 
 
 # ── DR 定时同步调度 ──────────────────────────────────────
-
-DR_PRODUCT_NAME = "多拉菌素"
 
 
 async def run_dr_sync(session: AsyncSession) -> dict[str, Any]:
@@ -436,84 +402,64 @@ async def run_dr_sync(session: AsyncSession) -> dict[str, Any]:
     """
     from app.modules.production.production_plan_service import sync_config_by_target
 
-    result = await session.execute(
-        select(ProductionFeishuConfig)
-        .where(
-            ProductionFeishuConfig.product_name == DR_PRODUCT_NAME,
-            ProductionFeishuConfig.is_active,
-            ProductionFeishuConfig.is_deleted.is_(False),
-        )
-        .order_by(ProductionFeishuConfig.sync_target)
+    model = ProductionFeishuConfig
+    eligible = (
+        model.product_name == DR_PRODUCT,
+        model.is_active.is_(True),
+        model.is_deleted.is_(False),
     )
-    configs = result.scalars().all()
+    configs = (
+        await session.execute(
+            select(model.id, model.sync_target)
+            .where(*eligible)
+            .order_by(model.sync_target)
+        )
+    ).all()
     if not configs:
         logger.warning("[DR同步] 未找到多拉菌素的飞书同步配置")
         return {"error": "未找到多拉菌素飞书同步配置"}
 
-    results = {}
-    for cfg in configs:
+    results: dict[str, Any] = {}
+    for config_id, target in configs:
         try:
-            logger.info("[DR同步] 开始同步 %s ...", cfg.sync_target)
-            stats = await sync_config_by_target(cfg, session)
-            results[cfg.sync_target] = stats
-            logger.info("[DR同步] %s 完成", cfg.sync_target)
-        except Exception as e:
-            logger.exception("[DR同步] %s 失败: %s", cfg.sync_target, e)
-            results[cfg.sync_target] = {"error": str(e)}
-            try:
+            config = await session.scalar(
+                select(model).where(
+                    model.id == config_id, model.sync_target == target, *eligible
+                )
+            )
+            if config is None:
+                continue
+            stats = await sync_config_by_target(config, session)
+            if "error" not in stats:
+                await session.commit()
+                logger.info("[DR同步] 配置 %s 已提交：%s", config_id, target)
+        except Exception as exc:
+            await session.rollback()
+            error = type(exc).__name__
+            logger.error("[DR同步] 配置 %s（%s）同步失败：%s", config_id, target, error)
+            results[target] = {"error": f"DR 配置同步失败（{error}）"}
+        else:
+            if "error" in stats:
                 await session.rollback()
-            except Exception:
-                pass
+            results[target] = stats
     return results
 
 
-_dr_sync_scheduler: Any = None
-DR_SYNC_INTERVAL_MINUTES = 10
+async def run_scheduled_dr_sync() -> None:
+    from app.core.database import async_session_factory
 
-
-async def _dr_scheduled_sync_job() -> Any:
-    """定时同步任务：每 10 分钟从飞书同步 DR 多拉菌素全部工段（含发酵批次）。"""
-    logger.info("⏰ [DR飞书同步] 定时任务触发")
-    try:
-        from app.core.database import async_session_factory
-
-        async with async_session_factory() as session:
-            results = await run_dr_sync(session)
-        errors = [k for k, r in results.items() if isinstance(r, dict) and "error" in r]
-        if errors:
-            logger.warning("[DR飞书同步] %d 个同步目标失败: %s", len(errors), errors)
-    except Exception:
-        logger.exception("[DR飞书同步] 定时任务异常")
-
-
-def start_dr_sync_scheduler() -> Any:
-    """启动 DR 飞书同步定时任务（每 10 分钟，与 MC/FA 对齐）。"""
-    global _dr_sync_scheduler
-    from apscheduler.schedulers.asyncio import (  # type: ignore[import-untyped]
-        AsyncIOScheduler,
-    )
-    from apscheduler.triggers.interval import (  # type: ignore[import-untyped]
-        IntervalTrigger,
-    )
-
-    if _dr_sync_scheduler is not None:
-        return
-    _dr_sync_scheduler = AsyncIOScheduler()
-    _dr_sync_scheduler.add_job(
-        _dr_scheduled_sync_job,
-        trigger=IntervalTrigger(minutes=DR_SYNC_INTERVAL_MINUTES),
-        id="dr_feishu_sync",
-        name="DR 多拉菌素飞书电子表格定时同步",
-        replace_existing=True,
-    )
-    _dr_sync_scheduler.start()
-    logger.info("[DR飞书同步] 定时任务已启动，间隔 %d 分钟", DR_SYNC_INTERVAL_MINUTES)
-
-
-def stop_dr_sync_scheduler() -> Any:
-    """停止 DR 飞书同步定时任务。"""
-    global _dr_sync_scheduler
-    if _dr_sync_scheduler is not None:
-        _dr_sync_scheduler.shutdown(wait=False)
-        _dr_sync_scheduler = None
-        logger.info("[DR飞书同步] 定时任务已停止")
+    async with async_session_factory() as session:
+        results = await run_dr_sync(session)
+    errors = [
+        target
+        for target, stats in results.items()
+        if isinstance(stats, dict)
+        and (
+            "error" in stats
+            or any(
+                isinstance(step, dict) and "error" in step for step in stats.values()
+            )
+        )
+    ]
+    if errors:
+        logger.warning("[DR飞书同步] %d 个同步目标失败: %s", len(errors), errors)

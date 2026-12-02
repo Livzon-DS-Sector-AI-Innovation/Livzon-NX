@@ -5,6 +5,7 @@ import { useMemo, useState, useTransition } from 'react'
 import { App, Button, Card, Col, Input, InputNumber, Row, Select, Space, Switch, Tag, Typography } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
 import { useRouter } from 'next/navigation'
+import NotificationDispatchReview from './NotificationDispatchReview'
 
 import {
   testCertificateReminderSettings,
@@ -153,6 +154,7 @@ export default function CertificateReminderSettingsCard({
             {reminderSettings.is_enabled ? '已启用' : '未启用'}
           </Tag>
           <Tag color="purple">当前规则命中 {reminderSettings.pending_count} 份待提醒证书</Tag>
+          <NotificationDispatchReview kind="certificate" />
           {reminderSettings.recipient_name ? (
             <Tag color="blue">
               当前通知人：{reminderSettings.recipient_name}

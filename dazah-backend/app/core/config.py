@@ -301,10 +301,7 @@ class Settings(BaseSettings):
     AGENT_USER_MEMORY_MODE: Literal["auto", "explicit_only", "disabled"] = "auto"
     AGENT_USER_MEMORY_NOTICE_VERSION: int = 1
     LIVZON_FEISHU_ALLOWED_GROUPS: str = ""
-    AGENT_INTERNAL_API_BASE_URL: str = "http://127.0.0.1:8000/api/v1"
-    AGENT_INTERNAL_API_TOKEN: str = ""
     AGENT_WRITE_CONFIRM_TTL_SECONDS: int = 300
-    AGENT_INTERNAL_API_TIMEOUT_SECONDS: int = 120
 
 
     # API

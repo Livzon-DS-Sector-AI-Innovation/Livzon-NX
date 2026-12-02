@@ -51,7 +51,7 @@ async def test_module_coverage_http_inventory_disabled_and_admin_boundary(
         response = await client.get("/agent/control/module-coverage")
         assert response.status_code == 200
         data = response.json()["data"]
-        assert data["registered_count"] == 198
+        assert data["registered_count"] == 199
         assert data["personal_count"] == 30
         assert data["excluded_count"] == 18
         modules = {item["module_code"]: item for item in data["modules"]}
@@ -94,7 +94,14 @@ async def test_module_coverage_http_inventory_disabled_and_admin_boundary(
         # 新页面计入盘点总量；监护人名单页、五金计划库存核对页各 +1
         assert data["total_pages"] == 280
         assert data["covered_pages"] == 230
-        assert modules["hr"]["registered_count"] == 21
+        assert modules["hr"]["registered_count"] == 22
+        offboarding_write = next(
+            tool
+            for tool in modules["hr"]["tools"]
+            if tool["operation"] == "hr.create_offboarding_record"
+        )
+        assert offboarding_write["state"] == "enabled"
+        assert offboarding_write["write"] is True
         assert modules["hr"]["covered_pages"] == 17
         assert modules["hr"]["coverage_percent"] == 100.0
         registration = modules["registration"]

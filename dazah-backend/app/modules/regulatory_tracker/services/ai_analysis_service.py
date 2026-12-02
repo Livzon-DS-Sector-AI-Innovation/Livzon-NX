@@ -1,16 +1,30 @@
 """AI 分析服务 - 使用 LLM 分析法规文档。"""
 
+import asyncio
+import json
 import logging
 import uuid
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from sqlalchemy import and_, select
+from pydantic import BaseModel, Field, StringConstraints, ValidationError
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.llm import LLMError, llm_client
+from app.core.llm import (
+    LLMConfigError,
+    LLMOutputError,
+    LLMProviderError,
+    LLMRateLimitError,
+    llm_client,
+)
 from app.modules.regulatory_tracker import repository as repo
 from app.modules.regulatory_tracker.models.regulatory_document import RegulatoryDocument
+from app.modules.regulatory_tracker.services.model_request_coordination import (
+    coordinate_model_request,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -85,105 +99,173 @@ def build_analysis_prompt(document: RegulatoryDocument) -> list[dict[str, Any]]:
     ]
 
 
-async def analyze_document(document: RegulatoryDocument) -> dict[str, Any]:
-    """使用 AI 分析单个文档。
+class _DocumentAnalysis(BaseModel):
+    summary: Annotated[str, StringConstraints(
+        strict=True, strip_whitespace=True, min_length=1, max_length=4000,
+    )]
+    key_points: list[Annotated[str, StringConstraints(
+        strict=True, strip_whitespace=True, min_length=1, max_length=1000,
+    )]] = Field(min_length=1, max_length=20, strict=True)
+    relevance_score: float = Field(ge=0, le=1, strict=True)
 
-    Args:
-        document: 待分析的法规文档
 
-    Returns:
-        分析结果字典
-    """
-    messages = build_analysis_prompt(document)
+@dataclass(slots=True, frozen=True)
+class AnalysisInput:
+    document_id: uuid.UUID
+    content_version: repo.DocumentContentVersion
+    analysis_state: tuple[str | None, datetime | None]
+    messages: list[dict[str, Any]]
 
+
+def capture_analysis_input(document: RegulatoryDocument) -> AnalysisInput:
+    return AnalysisInput(
+        document_id=document.id,
+        content_version=repo.document_content_version(document),
+        analysis_state=(document.ai_analysis_status, document.ai_analyzed_at),
+        messages=build_analysis_prompt(document),
+    )
+
+
+async def _request_analysis(candidate: AnalysisInput) -> dict[str, Any]:
+    update_data: dict[str, Any] = {"ai_analysis_status": "failed"}
+    failure: str | None = None
     try:
-        result = await llm_client.chat_json(
-            messages,
+        raw = await llm_client.chat_json(
+            candidate.messages,
             expected_keys=["summary", "key_points", "relevance_score"],
         )
-
-        # 验证和规范化结果
-        summary = result.get("summary", "")
-        key_points = result.get("key_points", [])
-        relevance_score = result.get("relevance_score", 0.5)
-
-        # 确保 key_points 是列表
-        if not isinstance(key_points, list):
-            key_points = [str(key_points)] if key_points else []
-
-        # 确保 relevance_score 在 0-1 范围内
-        try:
-            relevance_score = float(relevance_score)
-            relevance_score = max(0.0, min(1.0, relevance_score))
-        except (ValueError, TypeError):
-            relevance_score = 0.5
-
-        return {
-            "summary": summary,
-            "key_points": key_points,
-            "relevance_score": relevance_score,
-            "status": "completed",
+        result = _DocumentAnalysis.model_validate(raw)
+    except LLMConfigError:
+        failure = "missing configuration"
+    except LLMRateLimitError:
+        failure = "rate limit"
+    except (LLMOutputError, ValidationError):
+        failure = "invalid output"
+    except TimeoutError:
+        failure = "timeout"
+    except LLMProviderError as exc:
+        failure = "timeout" if exc.status_code == 504 else "provider failure"
+    else:
+        update_data = {
+            "ai_analysis_status": "completed",
+            "ai_summary": result.summary,
+            "ai_key_points": result.key_points,
+            "ai_relevance_score": result.relevance_score,
         }
 
-    except LLMError as e:
-        logger.error(f"AI 分析文档失败 [{document.document_id}]: {e}")
-        return {
-            "summary": None,
-            "key_points": None,
-            "relevance_score": None,
-            "status": "failed",
-            "error": str(e),
-        }
-
-
-async def analyze_and_update(
-    db: AsyncSession,
-    document: RegulatoryDocument,
-) -> bool:
-    """分析文档并更新数据库。
-
-    Args:
-        db: 数据库会话
-        document: 待分析的文档
-
-    Returns:
-        是否成功
-    """
-    logger.info(f"开始 AI 分析文档: {document.title[:50]}...")
-
-    # 标记为分析中
-    await repo.update_document(
-        db,
-        document.id,
-        {
-            "ai_analysis_status": "pending",
-        },
-    )
-    await db.commit()
-
-    # 执行 AI 分析
-    result = await analyze_document(document)
-
-    # 更新分析结果
-    update_data = {
-        "ai_analysis_status": result["status"],
-        "ai_analyzed_at": datetime.now(UTC),
-    }
-
-    if result["status"] == "completed":
-        update_data.update(
-            {
-                "ai_summary": result["summary"],
-                "ai_key_points": result["key_points"],
-                "ai_relevance_score": result["relevance_score"],
-            }
+    if failure:
+        logger.warning(
+            "Regulatory analysis for %s failed: %s", candidate.document_id, failure,
         )
+    return update_data
 
-    await repo.update_document(db, document.id, update_data)
+
+async def _read_analysis_state(
+    db: AsyncSession, candidate: AnalysisInput,
+) -> tuple[str | None, datetime | None] | None:
+    document = await repo.get_document_by_id(
+        db, candidate.document_id, populate_existing=True,
+    )
+    if (
+        document is None
+        or repo.document_content_version(document) != candidate.content_version
+    ):
+        return None
+    return document.ai_analysis_status, document.ai_analyzed_at
+
+
+async def _run_analysis_and_persist(
+    db: AsyncSession, candidate: AnalysisInput,
+) -> Literal["analyzed", "failed", "skipped"]:
+    try:
+        current_state = await _read_analysis_state(db, candidate)
+        await db.commit()
+        if current_state != candidate.analysis_state:
+            return "skipped"
+
+        update_data = await _request_analysis(candidate)
+        update_data["ai_analyzed_at"] = datetime.now(UTC)
+        updated = await repo.update_document(
+            db,
+            candidate.document_id,
+            update_data,
+            content_version=candidate.content_version,
+            analysis_state=candidate.analysis_state,
+        )
+        await db.commit()
+    except (Exception, asyncio.CancelledError):
+        await db.rollback()
+        raise
+
+    if updated is None:
+        logger.info("Skipped outdated analysis for %s", candidate.document_id)
+        return "skipped"
+    return "analyzed" if update_data["ai_analysis_status"] == "completed" else "failed"
+
+
+async def _analyze(
+    db: AsyncSession,
+    candidate: AnalysisInput,
+    *,
+    accept_shared_completion: bool = False,
+) -> Literal["analyzed", "failed", "skipped"]:
+    status, analyzed_at = candidate.analysis_state
+    request = json.dumps({
+        "document": str(candidate.document_id),
+        "version": asdict(candidate.content_version),
+        "status": status,
+        "analyzed_at": analyzed_at.astimezone(UTC).isoformat() if analyzed_at else None,
+        "messages": candidate.messages,
+    }, sort_keys=True)
+    shared = await coordinate_model_request(
+        "analysis", request.encode("utf-8"),
+        lambda: _run_analysis_and_persist(db, candidate),
+    )
+    if shared.executed:
+        if shared.value == "analyzed":
+            return "analyzed"
+        if shared.value == "failed":
+            return "failed"
+
+    if accept_shared_completion and shared.value in {"analyzed", "skipped"}:
+        current_state = await _read_analysis_state(db, candidate)
+        await db.commit()
+        if (
+            current_state is not None and current_state != candidate.analysis_state
+            and current_state[0] == "completed"
+        ):
+            return "analyzed"
+    return "skipped"
+
+
+async def analyze_document_snapshot(db: AsyncSession, candidate: AnalysisInput) -> bool:
+    """Persist a manual analysis only while its inputs still match the document."""
     await db.commit()
+    return await _analyze(db, candidate, accept_shared_completion=True) == "analyzed"
 
-    logger.info(f"AI 分析完成: {document.title[:50]}... (状态: {result['status']})")
-    return result.get("status") == "completed"
+
+async def _analyze_documents(
+    db: AsyncSession, documents: Sequence[RegulatoryDocument], *,
+    skip_completed: bool = False,
+) -> dict[str, int]:
+    stats = {"analyzed": 0, "failed": 0, "skipped": 0}
+    candidates: list[AnalysisInput] = []
+    for document in documents:
+        if (
+            skip_completed and document.ai_analysis_status == "completed"
+            and (document.ai_summary or "").strip()
+        ):
+            stats["skipped"] += 1
+            continue
+        candidates.append(capture_analysis_input(document))
+
+    # End the read transaction before any model request. Only terminal
+    # results are persisted, so cancellation leaves the document retryable.
+    await db.commit()
+    for candidate in candidates:
+        stats[await _analyze(db, candidate)] += 1
+    logger.info("法规文档批量分析完成: %s", stats)
+    return stats
 
 
 async def analyze_new_documents(
@@ -191,79 +273,33 @@ async def analyze_new_documents(
     channel_id: str | None = None,
     limit: int = 10,
 ) -> dict[str, int]:
-    """批量分析新文档。
-
-    Args:
-        db: 数据库会话
-        channel_id: 可选的栏目 ID 过滤
-        limit: 最多分析多少文档
-
-    Returns:
-        统计信息 {"analyzed": int, "failed": int, "skipped": int}
-    """
-    # 查询未分析的文档
+    """Analyze unseen documents and recover pending rows left by the old writer."""
     stmt = select(RegulatoryDocument).where(
-        and_(
-            ~RegulatoryDocument.is_deleted,
+        ~RegulatoryDocument.is_deleted,
+        or_(
             RegulatoryDocument.ai_analysis_status.is_(None),
-        )
+            RegulatoryDocument.ai_analysis_status == "pending",
+        ),
     )
-
     if channel_id:
         stmt = stmt.where(RegulatoryDocument.channel_id == channel_id)
 
     stmt = stmt.order_by(RegulatoryDocument.first_found_at.desc()).limit(limit)
-
-    result = await db.execute(stmt)
-    documents = result.scalars().all()
-
-    stats = {"analyzed": 0, "failed": 0, "skipped": 0}
-
-    for doc in documents:
-        success = await analyze_and_update(db, doc)
-        if success:
-            stats["analyzed"] += 1
-        else:
-            stats["failed"] += 1
-
-    logger.info(f"批量分析完成: {stats}")
-    return stats
+    return await _analyze_documents(db, (await db.scalars(stmt)).all())
 
 
 async def analyze_documents_by_ids(
     db: AsyncSession,
     document_ids: list[uuid.UUID],
 ) -> dict[str, int]:
-    """按指定文档列表执行分析。"""
+    """Analyze specified documents while preserving completed analysis."""
     if not document_ids:
         return {"analyzed": 0, "failed": 0, "skipped": 0}
 
     stmt = (
         select(RegulatoryDocument)
-        .where(
-            and_(
-                RegulatoryDocument.id.in_(document_ids),
-                RegulatoryDocument.is_deleted == False,  # noqa: E712
-            )
-        )
+        .where(RegulatoryDocument.id.in_(document_ids), ~RegulatoryDocument.is_deleted)
         .order_by(RegulatoryDocument.first_found_at.desc())
     )
-    result = await db.execute(stmt)
-    documents = list(result.scalars().all())
-
-    stats = {"analyzed": 0, "failed": 0, "skipped": 0}
-    for document in documents:
-        if (
-            document.ai_analysis_status == "completed"
-            and (document.ai_summary or "").strip()
-        ):
-            stats["skipped"] += 1
-            continue
-
-        success = await analyze_and_update(db, document)
-        if success:
-            stats["analyzed"] += 1
-        else:
-            stats["failed"] += 1
-    logger.info("指定文档分析完成: %s", stats)
-    return stats
+    documents = (await db.scalars(stmt)).all()
+    return await _analyze_documents(db, documents, skip_completed=True)

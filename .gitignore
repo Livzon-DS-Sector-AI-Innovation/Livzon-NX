@@ -26,6 +26,7 @@ desktop.ini
 !/docs/business-module-boundaries.md
 !/docs/dazah-agent-runtime-cutover.md
 !/docs/architecture-optimization-plan.md
+!/docs/domain-governance-inventory.md
 !/docs/background-task-inventory-and-worker-runbook.md
 !/docs/module-migration-audit.md
 !/docs/dazah-enterprise-agent-gateway-tool-registry-implementation-plan-2026-07-30.md
@@ -53,6 +54,7 @@ desktop.ini
 !/scripts/dev-native.ps1
 !/scripts/deploy-production.ps1
 !/scripts/deploy-production-remote.sh
+!/scripts/generate-api.ps1
 !/scripts/poseidon-executor.py
 !/scripts/cd/
 !/scripts/check-coverage-floor.py

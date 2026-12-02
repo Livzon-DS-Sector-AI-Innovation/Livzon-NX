@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from decimal import Decimal, InvalidOperation
@@ -134,3 +135,22 @@ async def list_live_prices(
         reverse=True,
     )
     return records
+
+
+def latest_live_prices_by_unit(
+    records: list[LivePriceRecord],
+) -> tuple[dict[str, dict[str, LivePriceRecord]], dict[tuple[str, str], int]]:
+    latest: dict[str, dict[str, LivePriceRecord]] = defaultdict(dict)
+    counts: dict[tuple[str, str], int] = defaultdict(int)
+    for record in records:
+        unit = record.unit.strip(" ")
+        if not unit:
+            continue
+        prices = latest[record.material_code]
+        counts[record.material_code, unit] += 1
+        current = prices.get(unit)
+        if current is None or (record.data_date or date.min) > (
+            current.data_date or date.min
+        ):
+            prices[unit] = record
+    return dict(latest), dict(counts)

@@ -2,15 +2,14 @@
 
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.exceptions import AppException
 from app.core.llm import (
     LLMConfigError,
     LLMOutputError,
@@ -18,9 +17,9 @@ from app.core.llm import (
     LLMRateLimitError,
 )
 from app.core.response import error_response, success_response
-from app.core.upload_security import MAX_UPLOAD_FILES, read_upload_secure
 from app.modules.registration.schemas.validation_audit import (
     FileType,
+    ValidationAuditDetailResponse,
     ValidationAuditErrorCode,
     ValidationAuditErrorResponse,
     ValidationAuditFileListItem,
@@ -106,6 +105,18 @@ async def get_task(
     )
 
 
+@router.get(
+    "/tasks/{task_id}/detail",
+    response_model=ApiResponseEnvelope[ValidationAuditDetailResponse],
+    summary="审核任务详情与结果",
+)
+async def get_detail(task_id: UUID, db: AsyncSession = Depends(get_db)) -> Any:
+    detail = await ValidationAuditService(db).get_detail(task_id)
+    if detail is None:
+        return error_response(message="任务不存在", status_code=404)
+    return success_response(data=detail, message="获取成功")
+
+
 @router.put("/tasks/{task_id}", response_model=dict, summary="更新任务")
 async def update_task(
     task_id: UUID,
@@ -113,7 +124,7 @@ async def update_task(
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     service = ValidationAuditService(db)
-    task = await service.get_task(task_id)
+    task = await service.get_task(task_id, for_update=True)
     if not task:
         return error_response(message="任务不存在", status_code=404)
     updated = await service.update_task(task, data)
@@ -126,10 +137,10 @@ async def update_task(
 @router.delete("/tasks/{task_id}", response_model=dict, summary="删除任务")
 async def delete_task(
     task_id: UUID,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Any:
     service = ValidationAuditService(db)
-    task = await service.get_task(task_id)
+    task = await service.get_task(task_id, for_update=True)
     if not task:
         return error_response(message="任务不存在", status_code=404)
     await service.delete_task(task)
@@ -155,56 +166,18 @@ async def upload_files(
 ) -> Any:
     """上传审核文件。file_type: protocol / report / attachment"""
     service = ValidationAuditService(db)
-    task = await service.get_task(task_id)
+    task = await service.get_task(task_id, for_update=True)
     if not task:
         return error_response(message="任务不存在", status_code=404)
-    if len(files) > MAX_UPLOAD_FILES:
-        return error_response(
-            message=f"单次最多上传 {MAX_UPLOAD_FILES} 个文件",
-            status_code=400,
-            detail={"error_code": ValidationAuditErrorCode.FILE_LIMIT.value},
-        )
-
-    results: list[ValidationAuditUploadSuccess | ValidationAuditUploadFailure] = []
-    allowed_extensions = {".docx", ".pdf"}
-    max_bytes = get_settings().MAX_UPLOAD_SIZE_MB * 1024 * 1024
-    for upload_file in files:
-        filename = upload_file.filename or "未命名文件"
-        try:
-            if Path(filename).suffix.lower() not in allowed_extensions:
-                raise AppException(status_code=415, message="文件格式不受支持")
-            filename, content = await read_upload_secure(
-                upload_file,
-                max_bytes=max_bytes,
-                allowed_extensions=allowed_extensions,
-                what="验证审核文件",
-            )
-        except AppException as exc:
-            results.append(
-                ValidationAuditUploadFailure(
-                    status="failed",
-                    filename=filename,
-                    status_code=exc.status_code,
-                    error=exc.message,
-                )
-            )
-            continue
-        saved = await service.save_uploaded_file(
-            task, filename, content, file_type.value
-        )
-        results.append(
-            ValidationAuditUploadSuccess(
-                status="success",
-                file_id=saved.id,
-                filename=saved.original_filename,
-                file_size=saved.file_size,
-            )
-        )
-
+    results = await service.upload_files(task, files, file_type)
     return success_response(data=results, message="上传完成")
 
 
-@router.get("/tasks/{task_id}/files", response_model=dict, summary="文件列表")
+@router.get(
+    "/tasks/{task_id}/files",
+    response_model=ApiResponseEnvelope[list[ValidationAuditFileListItem]],
+    summary="文件列表",
+)
 async def list_files(
     task_id: UUID,
     db: AsyncSession = Depends(get_db),
@@ -213,11 +186,8 @@ async def list_files(
     task = await service.get_task(task_id)
     if not task:
         return error_response(message="任务不存在", status_code=404)
-    files = await service.list_files(task_id)
-    return success_response(
-        data=[ValidationAuditFileListItem.model_validate(f) for f in files],
-        message="获取成功",
-    )
+    files = await service.list_files(task)
+    return success_response(data=files, message="获取成功")
 
 
 # ── 解析与审核 ────────────────────────────────────────────
@@ -234,25 +204,22 @@ async def list_files(
 )
 async def parse_files(
     task_id: UUID,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Any:
     service = ValidationAuditService(db)
-    task = await service.get_task(task_id)
+    task = await service.get_task(task_id, for_update=True)
     if not task:
         return error_response(message="任务不存在", status_code=404)
 
-    try:
-        await service.parse_files(task)
-        # Re-fetch task after status update
-        refreshed_task = await service.get_task(task_id)
-        return success_response(
-            data=ValidationAuditTaskResponse.model_validate(refreshed_task),
-            message="文件解析完成",
+    if not await service.parse_files(task):
+        return error_response(
+            message="审核文件无法解析",
+            status_code=422,
+            detail={"error_code": ValidationAuditErrorCode.FILE_UNREADABLE.value},
         )
-    except AppException as exc:
-        if exc.status_code != 409:
-            await service.mark_failed(task)
-        raise
+    return success_response(
+        data=ValidationAuditTaskResponse.model_validate(task), message="文件解析完成"
+    )
 
 
 @router.post(
@@ -263,6 +230,7 @@ async def parse_files(
         409: _audit_error_response(
             ValidationAuditErrorCode.NO_FILES,
             ValidationAuditErrorCode.NO_PARSED_FILES,
+            ValidationAuditErrorCode.REQUIRED_FILES,
             ValidationAuditErrorCode.CROSS_FILES_REQUIRED,
         ),
         429: {"description": "审核服务限流"},
@@ -272,72 +240,77 @@ async def parse_files(
 )
 async def run_audit(
     task_id: UUID,
-    db: AsyncSession = Depends(get_db),
+    db: AsyncSession = Depends(get_db, scope="function"),
 ) -> Any:
     service = ValidationAuditService(db)
-    task = await service.get_task(task_id)
+    task = await service.get_task(task_id, for_update=True)
     if not task:
         return error_response(message="任务不存在", status_code=404)
 
     try:
-        result = await service.run_audit(task)
-        await service.save_issues(task, result)
-        await service.generate_report(task, result)
-
-        # Re-fetch task after updates
-        refreshed_task = await service.get_task(task_id)
-        return success_response(
-            data=ValidationAuditTaskResponse.model_validate(refreshed_task),
-            message="审核完成",
-        )
-    except LLMRateLimitError as exc:
-        await service.mark_failed(task)
-        raise AppException(status_code=429, message="审核服务请求过于频繁") from exc
-    except LLMOutputError as exc:
-        await service.mark_failed(task)
-        raise AppException(status_code=502, message="审核服务返回异常") from exc
-    except (LLMConfigError, LLMProviderError) as exc:
-        await service.mark_failed(task)
-        raise AppException(status_code=503, message="审核服务暂时不可用") from exc
-    except AppException as exc:
-        # 保存问题/生成报告任一环节失败：任务标记失败，
-        # 避免停留 COMPLETED 却没有报告，重试也不会重复插入问题。
-        if exc.status_code != 409:
-            await service.mark_failed(task)
-        raise
+        await service.execute_audit(task)
+    except LLMRateLimitError:
+        return error_response(status_code=429, message="审核服务请求过于频繁")
+    except LLMOutputError:
+        return error_response(status_code=502, message="审核服务返回异常")
+    except (LLMConfigError, LLMProviderError):
+        return error_response(status_code=503, message="审核服务暂时不可用")
+    return success_response(
+        data=ValidationAuditTaskResponse.model_validate(task), message="审核完成"
+    )
 
 
 # ── 问题与报告 ────────────────────────────────────────────
 
 
-@router.get("/tasks/{task_id}/issues", response_model=dict, summary="问题列表")
+@router.get(
+    "/tasks/{task_id}/issues",
+    response_model=ApiResponseEnvelope[list[ValidationAuditIssueResponse]],
+    summary="问题列表",
+    description=(
+        "指定 report_id 时，meta.issues_recorded 表示该报告是否记录了版本问题。"
+    ),
+)
 async def list_issues(
     task_id: UUID,
     issue_type: str | None = Query(None),
+    report_id: UUID | None = Query(None, description="报告 ID，省略时返回当前问题"),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     service = ValidationAuditService(db)
     task = await service.get_task(task_id)
     if not task:
         return error_response(message="任务不存在", status_code=404)
-    issues = await service.list_issues(task_id, issue_type=issue_type)
+    issues, issues_recorded = await service.list_issues(
+        task_id, issue_type=issue_type, report_id=report_id
+    )
     return success_response(
         data=[ValidationAuditIssueResponse.model_validate(i) for i in issues],
         message="获取成功",
+        meta={"issues_recorded": issues_recorded}
+        if issues_recorded is not None
+        else None,
     )
 
 
-@router.get("/tasks/{task_id}/report", response_model=dict, summary="审核报告")
+@router.get(
+    "/tasks/{task_id}/report",
+    response_model=ApiResponseEnvelope[ValidationAuditReportResponse],
+    summary="审核报告",
+)
 async def get_report(
     task_id: UUID,
+    report_id: UUID | None = Query(None, description="报告 ID，省略时返回最新版本"),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     service = ValidationAuditService(db)
     task = await service.get_task(task_id)
     if not task:
         return error_response(message="任务不存在", status_code=404)
-    report = await service.get_report(task_id)
+    report = await service.get_report(task_id, report_id=report_id)
     if not report:
+        if report_id is not None:
+            return error_response(message="报告版本不存在", status_code=404)
         return error_response(message="报告尚未生成", status_code=404)
     return success_response(
         data=ValidationAuditReportResponse.model_validate(report),
@@ -345,26 +318,58 @@ async def get_report(
     )
 
 
-@router.post("/tasks/{task_id}/export", response_model=dict, summary="导出报告")
+@router.post(
+    "/tasks/{task_id}/export",
+    response_class=Response,
+    summary="导出报告",
+    responses={
+        200: {
+            "content": {
+                "text/markdown": {"schema": {"type": "string", "format": "binary"}}
+            }
+        }
+    },
+)
 async def export_report(
     task_id: UUID,
+    report_id: UUID | None = Query(
+        None, description="待导出的报告 ID，省略时导出最新版本"
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     service = ValidationAuditService(db)
     task = await service.get_task(task_id)
     if not task:
         return error_response(message="任务不存在", status_code=404)
-    report_path = await service.export_report(task_id)
-    if not report_path:
+    report = await service.get_report(task_id, report_id=report_id)
+    if report is None and report_id is not None:
+        return error_response(message="报告版本不存在", status_code=404)
+    if report is None:
         return error_response(message="报告尚未生成", status_code=404)
 
-    import os
+    report_path = Path(report.report_file_path) if report.report_file_path else None
+    headers = {"Cache-Control": "private, no-store"}
+    if report.report_markdown:
+        filename = (
+            report_path.name if report_path else f"audit_report_{report.id.hex}.md"
+        )
+        encoded_filename = quote(filename, safe="")
+        headers["Content-Disposition"] = (
+            f"attachment; filename*=UTF-8''{encoded_filename}"
+        )
+        return Response(
+            content=report.report_markdown, media_type="text/markdown", headers=headers
+        )
 
-    if not os.path.exists(report_path):
+    # Compatibility for historical reports whose content was only stored on disk.
+    if report_path is None:
+        return error_response(message="报告尚未生成", status_code=404)
+    if not report_path.is_file():
         return error_response(message="报告文件不存在", status_code=404)
 
     return FileResponse(
         path=report_path,
-        filename=os.path.basename(report_path),
+        filename=report_path.name,
         media_type="text/markdown",
+        headers=headers,
     )
