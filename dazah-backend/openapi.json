@@ -17975,6 +17975,33 @@
         "title": "Body_import_preview_api_v1_energy_imports_preview_post",
         "type": "object"
       },
+      "Body_import_price_history_records_api_v1_procurement_material_prices_history_import_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "历史价格表格",
+            "title": "File",
+            "type": "string"
+          },
+          "sheet_plan": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "预览确认回传 JSON",
+            "title": "Sheet Plan"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_import_price_history_records_api_v1_procurement_material_prices_history_import_post",
+        "type": "object"
+      },
       "Body_import_project_ledger_workbook_api_v1_registration_project_ledger_workbook_import_post": {
         "properties": {
           "file": {
@@ -18307,6 +18334,21 @@
           "files"
         ],
         "title": "Body_preview_oot_limit_notice_import_api_v1_quality_oos_oot_oot_limit_products_import_preview_post",
+        "type": "object"
+      },
+      "Body_preview_price_history_import_records_api_v1_procurement_material_prices_history_import_preview_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "历史价格表格",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_preview_price_history_import_records_api_v1_procurement_material_prices_history_import_preview_post",
         "type": "object"
       },
       "Body_preview_training_import_api_v1_hr_training_ledgers_import_preview_post": {
@@ -62276,7 +62318,7 @@
             "type": "string"
           },
           "unit_price": {
-            "description": "单位价格",
+            "description": "单位价格（历史批次为含 13% 税价，实时批次为台账原值）",
             "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Unit Price",
             "type": "string"
@@ -62717,7 +62759,7 @@
                 "type": "null"
               }
             ],
-            "description": "历史平均单价，单位缺失时为空",
+            "description": "历史平均单价（含税），单位缺失时为空",
             "title": "Avg Price"
           },
           "batch_count": {
@@ -62796,7 +62838,7 @@
                 "type": "null"
               }
             ],
-            "description": "历史最高单价，单位缺失时为空",
+            "description": "历史最高单价（含税），单位缺失时为空",
             "title": "Max Price"
           },
           "min_price": {
@@ -62809,7 +62851,7 @@
                 "type": "null"
               }
             ],
-            "description": "历史最低单价，单位缺失时为空",
+            "description": "历史最低单价（含税），单位缺失时为空",
             "title": "Min Price"
           },
           "sub_inventory": {
@@ -62894,7 +62936,7 @@
                 "type": "null"
               }
             ],
-            "description": "年度平均单价，单位缺失时为空",
+            "description": "年度平均单价（含税），单位缺失时为空",
             "title": "Avg Price"
           },
           "batch_count": {
@@ -62918,7 +62960,7 @@
                 "type": "null"
               }
             ],
-            "description": "年度最高单价，单位缺失时为空",
+            "description": "年度最高单价（含税），单位缺失时为空",
             "title": "Max Price"
           },
           "min_price": {
@@ -62931,7 +62973,7 @@
                 "type": "null"
               }
             ],
-            "description": "年度最低单价，单位缺失时为空",
+            "description": "年度最低单价（含税），单位缺失时为空",
             "title": "Min Price"
           },
           "quantity": {
@@ -76457,6 +76499,309 @@
         "title": "PretreatmentUpdate",
         "type": "object"
       },
+      "PriceImportPreview": {
+        "description": "历史价格导入预览：只解析不写库。",
+        "properties": {
+          "ai_used": {
+            "default": false,
+            "description": "是否动用了模型识别表头",
+            "title": "Ai Used",
+            "type": "boolean"
+          },
+          "estimated_new": {
+            "default": 0,
+            "description": "预计新增行数（库中不存在）",
+            "title": "Estimated New",
+            "type": "integer"
+          },
+          "estimated_update": {
+            "default": 0,
+            "description": "预计覆盖行数（库中已存在）",
+            "title": "Estimated Update",
+            "type": "integer"
+          },
+          "file_name": {
+            "description": "文件名",
+            "title": "File Name",
+            "type": "string"
+          },
+          "sheets": {
+            "description": "各工作表识别结果",
+            "items": {
+              "$ref": "#/components/schemas/PriceImportPreviewSheet"
+            },
+            "title": "Sheets",
+            "type": "array"
+          },
+          "skipped_sheets": {
+            "description": "未能识别的工作表及原因",
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped Sheets",
+            "type": "array"
+          },
+          "total_records": {
+            "default": 0,
+            "description": "解析出的记录总数",
+            "title": "Total Records",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file_name"
+        ],
+        "title": "PriceImportPreview",
+        "type": "object"
+      },
+      "PriceImportPreviewApiResponse": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "description": "响应状态码",
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PriceImportPreview"
+          },
+          "message": {
+            "default": "success",
+            "description": "响应消息",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "PriceImportPreviewApiResponse",
+        "type": "object"
+      },
+      "PriceImportPreviewSheet": {
+        "description": "单个工作表的识别结果。",
+        "properties": {
+          "columns": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "字段角色到列号的映射（1 起，供导入确认回传）",
+            "title": "Columns",
+            "type": "object"
+          },
+          "header_row": {
+            "description": "列标题行号（1 起）",
+            "title": "Header Row",
+            "type": "integer"
+          },
+          "headers": {
+            "description": "表头行各列文本（按列序）",
+            "items": {
+              "type": "string"
+            },
+            "title": "Headers",
+            "type": "array"
+          },
+          "recognized_by": {
+            "description": "识别方式：rules=表头关键词 / ai=模型识别 / manual=按确认结果",
+            "title": "Recognized By",
+            "type": "string"
+          },
+          "record_count": {
+            "default": 0,
+            "description": "该表解析出的记录数",
+            "title": "Record Count",
+            "type": "integer"
+          },
+          "samples": {
+            "description": "前几条样例",
+            "items": {
+              "$ref": "#/components/schemas/PriceImportSampleRow"
+            },
+            "title": "Samples",
+            "type": "array"
+          },
+          "sheet_name": {
+            "description": "工作表名",
+            "title": "Sheet Name",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "识别到的数据年度；无法识别时为空，需在导入时指定",
+            "title": "Year"
+          }
+        },
+        "required": [
+          "sheet_name",
+          "header_row",
+          "recognized_by",
+          "columns"
+        ],
+        "title": "PriceImportPreviewSheet",
+        "type": "object"
+      },
+      "PriceImportResult": {
+        "description": "历史价格导入结果。",
+        "properties": {
+          "ai_used": {
+            "default": false,
+            "description": "是否动用了模型识别表头",
+            "title": "Ai Used",
+            "type": "boolean"
+          },
+          "anomaly_flagged": {
+            "default": false,
+            "description": "是否已重算价格异常标记",
+            "title": "Anomaly Flagged",
+            "type": "boolean"
+          },
+          "file_name": {
+            "description": "文件名",
+            "title": "File Name",
+            "type": "string"
+          },
+          "inserted": {
+            "default": 0,
+            "description": "新增行数",
+            "title": "Inserted",
+            "type": "integer"
+          },
+          "sheets": {
+            "description": "实际使用的各工作表识别结果",
+            "items": {
+              "$ref": "#/components/schemas/PriceImportPreviewSheet"
+            },
+            "title": "Sheets",
+            "type": "array"
+          },
+          "skipped_sheets": {
+            "description": "未能识别的工作表及原因",
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped Sheets",
+            "type": "array"
+          },
+          "total_records": {
+            "default": 0,
+            "description": "写入/更新的记录总数",
+            "title": "Total Records",
+            "type": "integer"
+          },
+          "updated": {
+            "default": 0,
+            "description": "覆盖行数",
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file_name"
+        ],
+        "title": "PriceImportResult",
+        "type": "object"
+      },
+      "PriceImportResultApiResponse": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "description": "响应状态码",
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PriceImportResult"
+          },
+          "message": {
+            "default": "success",
+            "description": "响应消息",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "PriceImportResultApiResponse",
+        "type": "object"
+      },
+      "PriceImportSampleRow": {
+        "description": "预览样例行：识别结果的关键字段。",
+        "properties": {
+          "amount": {
+            "default": "0",
+            "description": "金额",
+            "title": "Amount",
+            "type": "string"
+          },
+          "material_code": {
+            "description": "物料编码",
+            "title": "Material Code",
+            "type": "string"
+          },
+          "material_name": {
+            "default": "",
+            "description": "物料名称",
+            "title": "Material Name",
+            "type": "string"
+          },
+          "quantity": {
+            "default": "0",
+            "description": "数量",
+            "title": "Quantity",
+            "type": "string"
+          },
+          "unit": {
+            "default": "",
+            "description": "单位",
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_price": {
+            "description": "单价",
+            "title": "Unit Price",
+            "type": "string"
+          }
+        },
+        "required": [
+          "material_code",
+          "unit_price"
+        ],
+        "title": "PriceImportSampleRow",
+        "type": "object"
+      },
       "ProcessParameterCreate": {
         "description": "创建工艺参数",
         "properties": {
@@ -77164,7 +77509,8 @@
           "PROCUREMENT_APPROVAL_STALE",
           "PROCUREMENT_HARDWARE_PLAN_UNRECOGNIZED",
           "PROCUREMENT_HARDWARE_PLAN_AI_UNAVAILABLE",
-          "PROCUREMENT_HARDWARE_STOCK_NOT_SYNCED"
+          "PROCUREMENT_HARDWARE_STOCK_NOT_SYNCED",
+          "PROCUREMENT_PRICE_IMPORT_AI_UNAVAILABLE"
         ],
         "title": "ProcurementErrorCode",
         "type": "string"
@@ -166191,6 +166537,126 @@
           }
         },
         "summary": "预览表格补价匹配结果",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
+    "/api/v1/procurement/material-prices/history-import": {
+      "post": {
+        "description": "按预览确认的列映射写入历史价格库；同一份报表重复上传按冲突更新，不会产生重复行。写入后自动重算价格离散异常标记。",
+        "operationId": "import_price_history_records_api_v1_procurement_material_prices_history_import_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_import_price_history_records_api_v1_procurement_material_prices_history_import_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceImportResultApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "导入历史采购价格",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
+    "/api/v1/procurement/material-prices/history-import/preview": {
+      "post": {
+        "description": "上传采购价格表格（.xls/.xlsx），先按表头关键词识别各列含义，认不出时由模型识别；返回各工作表的年度、记录数与样例，只解析不写库。",
+        "operationId": "preview_price_history_import_records_api_v1_procurement_material_prices_history_import_preview_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_preview_price_history_import_records_api_v1_procurement_material_prices_history_import_preview_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceImportPreviewApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "预览历史价格导入",
         "tags": [
           "采购管理"
         ]
