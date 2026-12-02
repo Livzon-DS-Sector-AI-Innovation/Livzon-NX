@@ -1,15 +1,14 @@
 """Regulatory Tracker API routes."""
 
-import logging
-import time
 import uuid
 from datetime import date, timedelta
 from typing import Any
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import async_session_factory, get_db
+from app.core.database import get_db
+from app.core.deps import RequiredUser
 from app.core.response import success_response
 from app.modules.regulatory_tracker import repository as repo
 from app.modules.regulatory_tracker.schemas import (
@@ -21,67 +20,38 @@ from app.modules.regulatory_tracker.schemas import (
     TrackerLedgerItemRead,
     TrackerLedgerListResponse,
     TrackerLedgerPageRead,
+    TrackerManualSyncStateRead,
 )
-from app.modules.regulatory_tracker.services.ai_analysis_service import (
-    analyze_and_update,
-    analyze_new_documents,
+from app.modules.regulatory_tracker.schemas.notification import (
+    RegulatoryTrackerNotificationRecipientRead,
+    RegulatoryTrackerNotificationSettingRead,
+    RegulatoryTrackerNotificationStatusRead,
+)
+from app.modules.regulatory_tracker.schemas.tracker_page import (
+    TrackerAnalysisJobAccepted,
+    TrackerAnalysisJobRead,
+    TrackerSummaryBackfillCursor,
+    TrackerSummaryBackfillJobAccepted,
+    TrackerSummaryBackfillJobRead,
+    TrackerSyncStartRead,
+)
+from app.modules.regulatory_tracker.services.document_jobs import (
+    get_analysis_job,
+    get_summary_backfill_job,
+    submit_batch_analysis,
+    submit_single_analysis,
+    submit_summary_backfill,
+)
+from app.modules.regulatory_tracker.services.manual_sync_service import (
+    get_manual_sync_status,
+    start_manual_sync,
 )
 from app.modules.regulatory_tracker.services.notification_service import (
     RegulatoryTrackerNotificationService,
 )
-from app.modules.regulatory_tracker.services.summary_backfill_service import (
-    backfill_document_summaries,
-)
-from app.modules.regulatory_tracker.services.sync_service import run_all_sites
 from app.shared.schemas import ApiResponseEnvelope
 
-logger = logging.getLogger(__name__)
-
 router = APIRouter()
-
-# 模块级任务状态：用于后台异步抓取任务的状态查询
-_SYNC_TASK_TIMEOUT_SECONDS = 600  # 超过10分钟自动标记为超时
-_sync_task_state: dict[str, Any] = {
-    "status": "idle",  # idle / running / completed / failed
-    "started_at": None,
-    "completed_at": None,
-    "result": None,
-    "error": None,
-}
-
-
-def _check_sync_timeout() -> None:
-    """如果任务运行超过超时阈值，自动标记为失败。"""
-    if _sync_task_state["status"] != "running":
-        return
-    if _sync_task_state["started_at"] is None:
-        return
-    elapsed = time.time() - (_sync_task_state["started_at"] or 0)
-    if elapsed > _SYNC_TASK_TIMEOUT_SECONDS:
-        _sync_task_state["status"] = "failed"
-        _sync_task_state["error"] = f"任务执行超时（{int(elapsed)}秒）"
-        _sync_task_state["completed_at"] = time.time()
-
-
-async def _run_sync_background(recent_days: int) -> None:
-    """后台执行法规抓取，更新模块级任务状态。"""
-    _sync_task_state["status"] = "running"
-    _sync_task_state["started_at"] = time.time()
-    _sync_task_state["completed_at"] = None
-    _sync_task_state["error"] = None
-    _sync_task_state["result"] = None
-    try:
-        async with async_session_factory() as db:
-            result = await run_all_sites(db, recent_days=recent_days)
-        _sync_task_state["result"] = result
-        _sync_task_state["status"] = "completed"
-    except Exception as exc:
-        logger.exception("❌ 后台法规抓取任务异常")
-        _sync_task_state["error"] = str(exc)
-        _sync_task_state["status"] = "failed"
-    finally:
-        _sync_task_state["completed_at"] = time.time()
-
 
 def _default_recent_week_start() -> date:
     return date.today() - timedelta(days=6)
@@ -164,6 +134,8 @@ async def get_summary(db: AsyncSession = Depends(get_db)) -> Any:
 @router.post(
     "/regulatory-documents/sync",
     summary="手动触发法规站点同步",
+    response_model=ApiResponseEnvelope[TrackerSyncStartRead],
+    responses={409: {"description": "已有旧版抓取任务正在执行"}},
 )
 async def trigger_manual_sync(
     recent_days: int = Query(
@@ -177,40 +149,45 @@ async def trigger_manual_sync(
     """手动触发法规跟踪同步，后台异步执行，立即返回任务启动状态。
 
     通过 ``GET /regulatory-documents/sync/status`` 轮询任务进度。
+    返回的 job_id 用于轮询。已有运行任务时，返回该任务的标识。
+    max_wait_ms 包含该任务剩余的排队、执行和收尾时间。
     """
-    _check_sync_timeout()
-    if _sync_task_state["status"] == "running":
-        return {
-            "code": 409,
-            "message": "已有抓取任务正在执行",
-            "data": _sync_task_state,
-        }
-
-    from app.core.jobs import submit_job
-
-    await submit_job(lambda: _run_sync_background(recent_days))
-    return {
-        "code": 200,
-        "message": "success",
-        "data": {
-            "status": "started",
-            "message": "法规抓取任务已启动",
-        },
-    }
-
-
-@router.get("/regulatory-documents/sync/status", summary="查询法规抓取任务状态")
-async def get_sync_status() -> Any:
-    """返回后台法规抓取任务的当前状态。
-
-    状态取值：``idle`` / ``running`` / ``completed`` / ``failed``。
-    ``completed`` 时 ``result`` 字段包含上次执行结果。
-    """
-    return {"code": 200, "message": "success", "data": _sync_task_state}
+    return success_response(data=await start_manual_sync(recent_days))
 
 
 @router.get(
-    "/regulatory-documents/notification-settings", summary="获取法规更新推送配置"
+    "/regulatory-documents/sync/status",
+    summary="查询法规抓取任务状态",
+    response_model=ApiResponseEnvelope[TrackerManualSyncStateRead],
+    responses={404: {"description": "法规抓取任务不存在或已过期"}},
+)
+async def get_sync_status(job_id: uuid.UUID = Query(alias="jobId")) -> Any:
+    """返回指定法规抓取任务的状态，结果保留 24 小时。
+
+    ``result`` 包含已汇总的站点结果，包括部分完成和所有站点抓取失败的情况。
+    已入库但自动分析未完成时，仍返回入库结果，自动分析计数为 null。
+    """
+    return success_response(data=await get_manual_sync_status(job_id))
+
+
+@router.get(
+    "/regulatory-documents/notification-status",
+    summary="获取法规台账的推送状态",
+    response_model=ApiResponseEnvelope[RegulatoryTrackerNotificationStatusRead],
+)
+async def get_notification_status(db: AsyncSession = Depends(get_db)) -> Any:
+    settings = await RegulatoryTrackerNotificationService(
+        db,
+    ).get_notification_settings()
+    return success_response(
+        data=RegulatoryTrackerNotificationStatusRead(**settings.model_dump()),
+    )
+
+
+@router.get(
+    "/regulatory-documents/notification-settings",
+    summary="获取法规更新推送配置",
+    response_model=ApiResponseEnvelope[RegulatoryTrackerNotificationSettingRead],
 )
 async def get_notification_settings(
     db: AsyncSession = Depends(get_db),
@@ -218,15 +195,13 @@ async def get_notification_settings(
     settings = await RegulatoryTrackerNotificationService(
         db
     ).get_notification_settings()
-    return {
-        "code": 200,
-        "message": "success",
-        "data": settings.model_dump(mode="json"),
-    }
+    return success_response(data=settings)
 
 
 @router.get(
-    "/regulatory-documents/notification-recipients", summary="获取法规更新推送接收人"
+    "/regulatory-documents/notification-recipients",
+    summary="获取法规更新推送接收人",
+    response_model=ApiResponseEnvelope[list[RegulatoryTrackerNotificationRecipientRead]],
 )
 async def list_notification_recipients(
     db: AsyncSession = Depends(get_db),
@@ -234,15 +209,16 @@ async def list_notification_recipients(
     items = await RegulatoryTrackerNotificationService(
         db
     ).list_notification_recipient_options()
-    return {
-        "code": 200,
-        "message": "success",
-        "data": [item.model_dump(mode="json") for item in items],
-    }
+    return success_response(data=[
+        RegulatoryTrackerNotificationRecipientRead(**item.model_dump())
+        for item in items
+    ])
 
 
 @router.put(
-    "/regulatory-documents/notification-settings", summary="更新法规更新推送配置"
+    "/regulatory-documents/notification-settings",
+    summary="更新法规更新推送配置",
+    response_model=ApiResponseEnvelope[RegulatoryTrackerNotificationSettingRead],
 )
 async def update_notification_settings(
     data: RegulatoryTrackerNotificationSettingUpdate,
@@ -251,11 +227,7 @@ async def update_notification_settings(
     settings = await RegulatoryTrackerNotificationService(
         db
     ).update_notification_settings(data)
-    return {
-        "code": 200,
-        "message": "推送配置已保存",
-        "data": settings.model_dump(mode="json"),
-    }
+    return success_response(data=settings, message="推送配置已保存")
 
 
 @router.post(
@@ -412,7 +384,7 @@ async def list_sync_jobs(
                 "checkedCount": job.checked_count,
                 "newCount": job.new_count,
                 "updatedCount": job.updated_count,
-                "errorMessage": job.error_message,
+                "errorMessage": "法规同步任务失败" if job.error_message else None,
                 "createdAt": job.created_at.isoformat() if job.created_at else None,
             }
         )
@@ -433,58 +405,89 @@ async def list_sync_jobs(
 # ============ AI 分析 ============
 
 
-@router.post("/regulatory-documents/analyze", summary="触发 AI 分析")
+@router.post(
+    "/regulatory-documents/analyze",
+    summary="受理批量 AI 分析",
+    response_model=ApiResponseEnvelope[TrackerAnalysisJobAccepted],
+    status_code=status.HTTP_202_ACCEPTED,
+)
 async def trigger_ai_analysis(
+    user: RequiredUser,
     limit: int = Query(10, ge=1, le=50, description="最多分析文档数量"),
-    db: AsyncSession = Depends(get_db),
-) -> Any:
-    """
-    触发 AI 分析未处理的文档。
-    """
-    stats = await analyze_new_documents(db, limit=limit)
-    return {
-        "code": 200,
-        "message": "success",
-        "data": stats,
-    }
+) -> ApiResponseEnvelope[TrackerAnalysisJobAccepted]:
+    return ApiResponseEnvelope(
+        code=status.HTTP_202_ACCEPTED, data=await submit_batch_analysis(user.id, limit),
+    )
 
 
-@router.post("/regulatory-documents/backfill-summaries", summary="回填中文内容总结")
+@router.get(
+    "/regulatory-documents/analysis-jobs/{job_id}",
+    summary="查询批量 AI 分析任务",
+    response_model=ApiResponseEnvelope[TrackerAnalysisJobRead],
+)
+async def read_batch_analysis_job(
+    job_id: uuid.UUID, user: RequiredUser,
+) -> ApiResponseEnvelope[TrackerAnalysisJobRead]:
+    return ApiResponseEnvelope(data=await get_analysis_job(user.id, job_id))
+
+
+@router.post(
+    "/regulatory-documents/backfill-summaries",
+    summary="受理历史法规中文摘要回填",
+    response_model=ApiResponseEnvelope[TrackerSummaryBackfillJobAccepted],
+    status_code=status.HTTP_202_ACCEPTED,
+)
 async def trigger_summary_backfill(
+    user: RequiredUser,
     limit: int = Query(200, ge=1, le=1000, description="最多回填文档数量"),
-    db: AsyncSession = Depends(get_db),
-) -> Any:
-    """回填国际站点历史文档的中文内容总结。"""
-    stats = await backfill_document_summaries(db, limit=limit)
-    return {
-        "code": 200,
-        "message": "success",
-        "data": stats,
-    }
+    cursor: TrackerSummaryBackfillCursor | None = None,
+) -> ApiResponseEnvelope[TrackerSummaryBackfillJobAccepted]:
+    """省略游标时从最新文档开始，也可传入上一任务返回的 next_cursor 继续。"""
+    return ApiResponseEnvelope(
+        code=status.HTTP_202_ACCEPTED,
+        data=await submit_summary_backfill(user.id, limit, cursor),
+    )
 
 
-@router.post("/regulatory-documents/{doc_id}/analyze", summary="分析单个文档")
+@router.get(
+    "/regulatory-documents/backfill-summaries/{job_id}",
+    summary="查询法规摘要回填任务",
+    response_model=ApiResponseEnvelope[TrackerSummaryBackfillJobRead],
+)
+async def read_summary_backfill_job(
+    job_id: uuid.UUID, user: RequiredUser,
+) -> ApiResponseEnvelope[TrackerSummaryBackfillJobRead]:
+    return ApiResponseEnvelope(data=await get_summary_backfill_job(user.id, job_id))
+
+
+@router.post(
+    "/regulatory-documents/{doc_id}/analyze",
+    summary="受理单个文档 AI 分析",
+    response_model=ApiResponseEnvelope[TrackerAnalysisJobAccepted],
+    status_code=status.HTTP_202_ACCEPTED,
+)
 async def analyze_single_document(
     doc_id: uuid.UUID,
+    user: RequiredUser,
     db: AsyncSession = Depends(get_db),
-) -> Any:
-    """
-    对单个文档执行 AI 分析。
-    """
-    doc = await repo.get_document_by_id(db, doc_id)
-    if not doc:
-        return {
-            "code": 404,
-            "message": "文档不存在",
-            "data": None,
-        }
+) -> ApiResponseEnvelope[TrackerAnalysisJobAccepted]:
+    return ApiResponseEnvelope(
+        code=status.HTTP_202_ACCEPTED,
+        data=await submit_single_analysis(db, user.id, doc_id),
+    )
 
-    success = await analyze_and_update(db, doc)
-    return {
-        "code": 200,
-        "message": "success" if success else "failed",
-        "data": {"id": str(doc_id), "analyzed": success},
-    }
+
+@router.get(
+    "/regulatory-documents/{doc_id}/analysis-jobs/{job_id}",
+    summary="查询单个文档 AI 分析任务",
+    response_model=ApiResponseEnvelope[TrackerAnalysisJobRead],
+)
+async def read_single_analysis_job(
+    doc_id: uuid.UUID, job_id: uuid.UUID, user: RequiredUser,
+) -> ApiResponseEnvelope[TrackerAnalysisJobRead]:
+    return ApiResponseEnvelope(
+        data=await get_analysis_job(user.id, job_id, document_id=doc_id),
+    )
 
 
 @router.get(

@@ -385,9 +385,9 @@ async def test_quality_capa_api_compatibility_success_paths(
             capa_api.service, name, AsyncMock(return_value={"ok": True})
         )
     monkeypatch.setattr(
-        capa_api.service.quality_feishu_pages,
+        capa_api.service,
         "sync_capa_plan_tracks_from_feishu",
-        AsyncMock(return_value={"synced": 1}),
+        AsyncMock(return_value=capa_api.CapaPlanTrackPullResult(synced=1)),
     )
     monkeypatch.setattr(
         capa_api.ie_service,
@@ -487,9 +487,15 @@ async def test_quality_capa_api_compatibility_success_paths(
             capa_id, _data_object(), db=db, current_user=user
         )
     ).status_code == 200
-    assert (
-        await capa_api.sync_capa_plan_tracks_from_feishu(db=db, current_user=user)
-    ).status_code == 200
+    pulled = await capa_api.sync_capa_plan_tracks_from_feishu(db=db, current_user=user)
+    assert pulled.data.model_dump() == {
+        "synced": 1,
+        "failed": 0,
+        "conflicts": 0,
+        "skipped_deleted": 0,
+        "skipped_unchanged": 0,
+        "skipped_unversioned": 0,
+    }
 
     assert (
         await capa_api.preview_capa_import(

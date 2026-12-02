@@ -16,6 +16,8 @@ vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 import {
   clearDeptScopeAction,
   createSecondLevelTraining,
+  deleteContractAction,
+  deleteEmployee,
   deleteOnboardingAction,
   saveDeptScopeAction,
   syncDepartureFromFeishuAction,
@@ -84,6 +86,81 @@ describe('hr training-session / onboarding / dept-scope actions', () => {
   it('deleteOnboardingAction surfaces backend message on failure', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ message: '记录不存在' }, 404)))
     await expect(deleteOnboardingAction('x')).rejects.toThrow('记录不存在')
+    expect(mocks.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('refreshes the contract ledger only after confirmed deletion', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({ code: 200, message: '合同已删除', data: null }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(deleteContractAction('contract-id')).resolves.toEqual({
+      ok: true,
+      data: { code: 200, message: '合同已删除', data: null },
+    })
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE}/api/v1/hr/contracts/contract-id`,
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/hr/contracts')
+  })
+
+  it('keeps the contract ledger and reports uncertain deletion safely', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({
+      code: 502,
+      message: 'synthetic private diagnostic',
+      detail: { error_code: 'contract_delete_unconfirmed' },
+    }, 502)))
+
+    await expect(deleteContractAction('contract-id')).resolves.toEqual({
+      ok: false,
+      message: '合同删除结果待核对，请先刷新台账并核对飞书记录',
+    })
+    expect(mocks.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('refreshes the employee ledger only after confirmed deletion', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({ code: 200, message: '员工删除成功', data: null }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(deleteEmployee('employee-id')).resolves.toEqual({
+      ok: true,
+      data: { code: 200, message: '员工删除成功', data: null },
+    })
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE}/api/v1/hr/employees/employee-id`,
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/hr/profile')
+  })
+
+  it('keeps the employee ledger and reports uncertain deletion safely', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({
+      code: 502,
+      message: 'synthetic private diagnostic',
+      detail: { error_code: 'employee_delete_unconfirmed' },
+    }, 502)))
+
+    await expect(deleteEmployee('employee-id')).resolves.toEqual({
+      ok: false,
+      message: '飞书员工删除结果待核对，员工档案已保留',
+    })
+    expect(mocks.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('keeps the employee ledger when the Feishu source needs confirmation', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({
+      code: 409,
+      detail: { error_code: 'employee_feishu_source_unconfirmed' },
+    }, 409)))
+
+    await expect(deleteEmployee('employee-id')).resolves.toEqual({
+      ok: false,
+      message: '员工飞书关联待核对，请先同步名册',
+    })
     expect(mocks.revalidatePath).not.toHaveBeenCalled()
   })
 

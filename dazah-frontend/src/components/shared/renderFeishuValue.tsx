@@ -1,0 +1,362 @@
+import { getUserErrorMessage } from '@/lib/user-error'
+import type { ReactNode } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import { Avatar, Image, Space } from 'antd'
+import type { App } from 'antd'
+import dayjs from 'dayjs'
+
+type FeishuMessage = Pick<ReturnType<typeof App.useApp>['message'], 'error'>
+
+export interface FeishuAttachment {
+  name?: string
+  url?: string
+  file_token?: string
+}
+
+export interface RenderFeishuValueOptions {
+  /** 字段 ui_type，用于按类型格式化日期/勾选等原始值 */
+  uiType?: string
+  /** 公式字段的结果类型：公式返回日期时飞书回读为 Excel 序列号，需换算展示 */
+  resultUiType?: string
+  /** 字段名，为缺少结果类型的日期公式或查找字段提供兜底。 */
+  fieldName?: string
+  /** 调用方按业务记录和当前数据范围提供同源附件代理地址。 */
+  getAttachmentContentUrl?: (fileToken: string) => string | undefined
+  /** 提供时非图片附件点击进入弹窗预览；不提供则保持下载行为 */
+  onAttachmentPreview?: (attachment: FeishuAttachment) => void
+  /** 可选的业务文案渲染，在字段类型格式化之后调用。 */
+  renderText?: (value: string) => ReactNode
+}
+
+/** 字段渲染所需的类型信息（来自实体字段元数据接口） */
+export interface FeishuFieldTypeInfo {
+  uiType?: string
+  resultUiType?: string
+}
+
+/** 字段名 -> 类型信息，供表格列与详情抽屉按类型渲染 */
+export type FeishuFieldTypeMap = Record<string, FeishuFieldTypeInfo | undefined>
+
+/** 通过后端代理下载飞书附件并以新标签页打开（附件 url 需带 token）。 */
+async function openFeishuAttachment(
+  att: FeishuAttachment,
+  message: FeishuMessage,
+  contentUrl: string | undefined,
+): Promise<void> {
+  if (!contentUrl) {
+    if (att.url) window.open(att.url, '_blank', 'noopener,noreferrer')
+    return
+  }
+  try {
+    const res = await fetch(contentUrl)
+    if (!res.ok) {
+      let msg = `下载失败(${res.status})`
+      try {
+        const errJson = await res.json()
+        if (errJson?.message) msg = errJson.message
+      } catch { /* 非 JSON 错误体则用默认文案 */ }
+      throw new Error(msg)
+    }
+    const blob = await res.blob()
+    const blobUrl = URL.createObjectURL(blob)
+    window.open(blobUrl, '_blank')
+  } catch (err) {
+    message.error(getUserErrorMessage(err instanceof Error ? err.message : '附件下载失败'))
+  }
+}
+
+function formatDateTimeValue(value: unknown): string {
+  // 飞书 DateTime 返回毫秒时间戳（可能为 number 或数字字符串）
+  const numeric =
+    typeof value === 'string' && /^\d+$/.test(value.trim())
+      ? Number(value.trim())
+      : (value as number)
+  const parsed = dayjs(numeric)
+  return parsed.isValid() ? parsed.format('YYYY-MM-DD') : String(value)
+}
+
+/** 公式字段返回日期时的取值换算。
+ *
+ * 飞书多维表格里公式日期列（如「校验有效期」= 日期列 + 365 天）回读的是
+ * Excel 日期序列号（1899-12-30 起的天数，如 46406 = 2027-01-19），而不是
+ * 毫秒时间戳；引用日期字段的公式也可能直接给毫秒时间戳，两种都兼容。
+ */
+function formatFormulaDateValue(value: unknown): string {
+  const numeric =
+    typeof value === 'string' && /^\d+(\.\d+)?$/.test(value.trim())
+      ? Number(value.trim())
+      : (value as number)
+  if (!Number.isFinite(numeric)) return String(value)
+  if (numeric > 1e11) return formatDateTimeValue(numeric)
+  if (numeric <= 0 || numeric > 400000) return String(value)
+  return dayjs('1899-12-30').add(Math.round(numeric), 'day').format('YYYY-MM-DD')
+}
+
+const DATE_LIKE_UI_TYPES = ['DateTime', 'CreatedTime', 'ModifiedTime']
+
+/** 列名带日期语义的公式/查找列：元数据缺 result_ui_type 时按列名兜底换算日期。 */
+const FORMULA_DATE_NAME_PATTERN = /日期|有效期|时间/
+
+function formatCheckboxValue(value: unknown): string {
+  if (value === true || value === 'True' || value === 'true') return '是'
+  if (value === false || value === 'False' || value === 'false') return '否'
+  return String(value)
+}
+
+const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg']
+
+function isImageAttachment(att: FeishuAttachment): boolean {
+  const ext = (att.name || '').split('.').pop()?.toLowerCase() || ''
+  return IMAGE_EXTENSIONS.includes(ext)
+}
+
+/** 附件代理 content URL → 缩略图 URL（content 后缀可能带 query，如 ?year=）。 */
+function toThumbnailUrl(contentUrl: string): string {
+  return contentUrl.replace(/\/content(\?|$)/, '/thumbnail$1')
+}
+
+/** 图片附件内联缩略图：进入视口后才从缩略图端点拉小图（避免原图全量字节），
+ * 点击放大时加载原图（后端缓存命中秒开）；失败回退为下载按钮。 */
+function AttachmentImage({
+  attachment,
+  contentUrl,
+  message,
+}: {
+  attachment: FeishuAttachment
+  contentUrl?: string
+  message: FeishuMessage
+}) {
+  const [thumbnail, setThumbnail] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [inView, setInView] = useState(false)
+  const observe = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return
+    if (typeof IntersectionObserver === 'undefined') {
+      setInView(true)
+      return
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true)
+          observer.disconnect()
+        }
+      },
+      { rootMargin: '120px' },
+    )
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [])
+
+  const ext = (attachment.name || '').split('.').pop()?.toLowerCase() || ''
+  const isSvg = ext === 'svg'
+
+  useEffect(() => {
+    if (!inView || !contentUrl) return
+    let cancelled = false
+    let objectUrl: string | null = null
+    ;(async () => {
+      try {
+        // SVG 后端 PIL 不处理，直接走原图代理；其余走缩略图端点
+        const targetUrl = isSvg ? contentUrl : toThumbnailUrl(contentUrl)
+        const res = await fetch(targetUrl)
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        const blob = await res.blob()
+        if (cancelled) return
+        objectUrl = URL.createObjectURL(blob)
+        setThumbnail(objectUrl)
+      } catch {
+        if (!cancelled) setFailed(true)
+      }
+    })()
+    return () => {
+      cancelled = true
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [inView, contentUrl, isSvg])
+
+  if (failed) {
+    return (
+      <button
+        type="button"
+        style={{
+          padding: 0,
+          border: 'none',
+          background: 'transparent',
+          color: 'var(--color-info)',
+          textAlign: 'left',
+          cursor: 'pointer',
+        }}
+        onClick={() => void openFeishuAttachment(attachment, message, contentUrl)}
+      >
+        {attachment.name || '附件'}
+      </button>
+    )
+  }
+
+  const src = contentUrl ? thumbnail : attachment.url
+  if (!inView || !src) {
+    return (
+      <div
+        ref={observe}
+        style={{
+          width: 120,
+          height: 80,
+          background: 'var(--color-surface-soft)',
+          borderRadius: 4,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          fontSize: 12,
+          color: 'var(--color-slate)',
+        }}
+      >
+        图片加载中…
+      </div>
+    )
+  }
+
+  return (
+    <div>
+      <Image
+        src={src}
+        alt={attachment.name || '附件'}
+        loading="lazy"
+        style={{ maxWidth: 200, maxHeight: 200, objectFit: 'cover', borderRadius: 4 }}
+        preview={{ src: contentUrl ?? src, mask: '点击查看' }}
+      />
+    </div>
+  )
+}
+
+/** 渲染飞书字段的附件、人员、链接与标量值。 */
+export function renderFeishuValue(
+  value: unknown,
+  message: FeishuMessage,
+  options?: RenderFeishuValueOptions,
+): ReactNode {
+  const uiType = options?.uiType
+  const fieldName = options?.fieldName
+  if (Array.isArray(value)) {
+    if (value.length === 0) return '-'
+    if (value.some((v) => (v as FeishuAttachment)?.url || (v as FeishuAttachment)?.file_token)) {
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          {value.map((v, i) => {
+            const att = (v ?? {}) as FeishuAttachment
+            const contentUrl = att.file_token
+              ? options?.getAttachmentContentUrl?.(att.file_token)
+              : undefined
+            // 图片附件直接内联预览（点击放大），非图片走下载链接
+            if (isImageAttachment(att)) {
+              return (
+                <AttachmentImage
+                  key={JSON.stringify([i, contentUrl, att.url, att.name])}
+                  attachment={att}
+                  contentUrl={contentUrl}
+                  message={message}
+                />
+              )
+            }
+            return (
+              <button
+                key={i}
+                type="button"
+                style={{
+                  padding: 0,
+                  border: 'none',
+                  background: 'transparent',
+                  color: 'var(--color-info)',
+                  textAlign: 'left',
+                  cursor: 'pointer',
+                  whiteSpace: 'normal',
+                  wordBreak: 'break-all',
+                  lineHeight: 1.4,
+                  maxWidth: 220,
+                }}
+                onClick={() => {
+                  if (options?.onAttachmentPreview) {
+                    options.onAttachmentPreview(att)
+                    return
+                  }
+                  void openFeishuAttachment(att, message, contentUrl)
+                }}
+              >
+                {att.name || '附件'}
+              </button>
+            )
+          })}
+        </div>
+      )
+    }
+    if (value.some((v) => (v as { name?: string })?.name)) {
+      const persons = (value as Array<{ name?: string; avatar_url?: string }>).filter(
+        (v) => v && typeof v === 'object' && Boolean(v.name)
+      )
+      if (persons.length === 0) return '-'
+      return (
+        <Space size={4} wrap>
+          {persons.map((p, i) => (
+            <span key={i} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <Avatar size={20} src={p.avatar_url || undefined}>
+                {p.name?.slice(0, 1) || '?'}
+              </Avatar>
+              <span>{p.name}</span>
+            </span>
+          ))}
+        </Space>
+      )
+    }
+    return (value as unknown[]).join('、')
+  }
+  if (typeof value === 'object' && value !== null) {
+    const obj = value as { link?: string; text?: string; name?: string; avatar_url?: string }
+    if (obj.name) {
+      return (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <Avatar size={20} src={obj.avatar_url || undefined}>
+            {obj.name.slice(0, 1) || '?'}
+          </Avatar>
+          <span>{obj.name}</span>
+        </span>
+      )
+    }
+    if (obj.link) {
+      return (
+        <a href={obj.link} target="_blank" rel="noopener noreferrer">
+          {obj.text || obj.link}
+        </a>
+      )
+    }
+  }
+  if (value === null || value === undefined || value === '') return '-'
+  if (
+    options?.resultUiType &&
+    DATE_LIKE_UI_TYPES.includes(options.resultUiType) &&
+    (typeof value === 'number' || typeof value === 'string')
+  ) {
+    return formatFormulaDateValue(value)
+  }
+  if (
+    (uiType === 'Formula' || uiType === 'Lookup') &&
+    fieldName &&
+    FORMULA_DATE_NAME_PATTERN.test(fieldName) &&
+    (typeof value === 'number' ||
+      (typeof value === 'string' && /^\d+(\.\d+)?$/.test(value.trim())))
+  ) {
+    // 部分飞书 Base 的公式列（如「下次检定日期」= EDATE(检定日期, 周期)-1）
+    // 元数据不带结果类型，回读值为 Excel 序列号或毫秒时间戳字符串，按列名兜底换算
+    return formatFormulaDateValue(value)
+  }
+  if (
+    (uiType === 'DateTime' || uiType === 'CreatedTime' || uiType === 'ModifiedTime') &&
+    (typeof value === 'number' || typeof value === 'string')
+  ) {
+    return formatDateTimeValue(value)
+  }
+  if (uiType === 'Checkbox') {
+    return formatCheckboxValue(value)
+  }
+  if (typeof value === 'string' && options?.renderText) return options.renderText(value)
+  return String(value)
+}

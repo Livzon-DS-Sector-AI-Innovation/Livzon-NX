@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   fetchMaterialSourceConfig: vi.fn(),
   getAuthHeaders: vi.fn().mockResolvedValue({ Authorization: 'Bearer test' }),
-  getCurrentUser: vi.fn(),
+  getCurrentSession: vi.fn(),
 }))
 
 vi.mock('next/navigation', () => ({
@@ -14,8 +14,7 @@ vi.mock('next/navigation', () => ({
     throw new Error('REDIRECT')
   }),
 }))
-vi.mock('@/actions/auth', () => ({ getCurrentUser: mocks.getCurrentUser }))
-vi.mock('@/lib/auth', () => ({ getAuthHeaders: mocks.getAuthHeaders }))
+vi.mock('@/lib/auth', () => ({ getAuthHeaders: mocks.getAuthHeaders, getCurrentSession: mocks.getCurrentSession }))
 vi.mock('@/lib/api/purchasing', () => ({
   fetchMaterialSourceConfig: mocks.fetchMaterialSourceConfig,
 }))
@@ -35,15 +34,15 @@ describe('procurement settings page permissions', () => {
   })
 
   it('redirects anonymous users and hides the page from non-admin users', async () => {
-    mocks.getCurrentUser.mockResolvedValueOnce(null)
+    mocks.getCurrentSession.mockResolvedValueOnce({ status: 'anonymous', user: null })
     await expect(ProcurementSettingsPage()).rejects.toThrow('REDIRECT')
 
-    mocks.getCurrentUser.mockResolvedValueOnce({ role: 'user' })
+    mocks.getCurrentSession.mockResolvedValueOnce({ status: 'authenticated', user: { role: 'user' } })
     await expect(ProcurementSettingsPage()).rejects.toThrow('NOT_FOUND')
   })
 
   it('loads the saved source for an administrator', async () => {
-    mocks.getCurrentUser.mockResolvedValue({ role: 'admin' })
+    mocks.getCurrentSession.mockResolvedValue({ status: 'authenticated', user: { role: 'admin' } })
     mocks.fetchMaterialSourceConfig.mockResolvedValue({ data: { id: 'config-1' } })
 
     const result = await ProcurementSettingsPage()
@@ -58,7 +57,7 @@ describe('procurement settings page permissions', () => {
   })
 
   it('preserves the page with a visible load failure state', async () => {
-    mocks.getCurrentUser.mockResolvedValue({ role: 'admin' })
+    mocks.getCurrentSession.mockResolvedValue({ status: 'authenticated', user: { role: 'admin' } })
     mocks.fetchMaterialSourceConfig.mockRejectedValue(new Error('network'))
 
     const result = await ProcurementSettingsPage()

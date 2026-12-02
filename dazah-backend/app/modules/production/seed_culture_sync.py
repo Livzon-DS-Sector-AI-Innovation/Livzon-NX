@@ -5,14 +5,22 @@ Maps Feishu field names to seed_cultures columns using predefined mapping.
 
 import json
 import logging
-from datetime import date, datetime
+from itertools import batched
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.secrets import decrypt_secret
-from app.modules.production.production_feishu_client import ProductionFeishuClient
+from app.modules.production.feishu_sync_fields import (
+    extract_sync_number,
+    extract_sync_text,
+    parse_sync_date,
+)
+from app.modules.production.production_feishu_client import (
+    ProductionFeishuClient,
+    read_record_snapshot,
+)
 from app.modules.production.production_feishu_models import ProductionFeishuConfig
 
 logger = logging.getLogger(__name__)
@@ -68,9 +76,9 @@ FIELD_CANDIDATES: dict[str, tuple[str, ...]] = {
 }
 
 TYPE_CONVERTERS = {
-    "prepare_date": lambda v: _parse_date(v),
-    "shaker_start_date": lambda v: _parse_date(v),
-    "merge_time": lambda v: _parse_date(v),
+    "prepare_date": lambda v: parse_sync_date(v),
+    "shaker_start_date": lambda v: parse_sync_date(v),
+    "merge_time": lambda v: parse_sync_date(v),
     "merge_count": lambda v: int(v) if v else None,
     "ph_before_adjust": lambda v: float(v) if v else None,
     "ph_after_adjust": lambda v: float(v) if v else None,
@@ -143,50 +151,6 @@ def _extract_person_ids(field_value: Any) -> list[str]:
     return [ref["open_id"] for ref in _extract_person_refs(field_value)]
 
 
-def _parse_date(v: Any) -> Any:
-    if v is None:
-        return None
-    if isinstance(v, (int, float)) and v > 0 and v < 1e15:
-        return datetime.fromtimestamp(v / 1000).date()
-    if isinstance(v, str):
-        try:
-            return date.fromisoformat(v)
-        except ValueError:
-            return None
-    return v
-
-
-def _extract_text(field_value: Any) -> str | None:
-    if field_value is None:
-        return None
-    if isinstance(field_value, str):
-        return field_value.strip() or None
-    if isinstance(field_value, dict):
-        return (
-            str(field_value.get("name") or field_value.get("text", "")).strip() or None
-        )
-    if isinstance(field_value, list) and field_value:
-        first = field_value[0]
-        if isinstance(first, str):
-            return first.strip() or None
-        if isinstance(first, dict):
-            # 人员字段: {"name": "张三"} 或文本字段: {"text": "xxx"}
-            return str(first.get("name") or first.get("text", "")).strip() or None
-    return str(field_value).strip() or None
-
-
-def _extract_number(field_value: Any) -> float | None:
-    if isinstance(field_value, (int, float)):
-        return float(field_value)
-    text = _extract_text(field_value)
-    if text is None:
-        return None
-    try:
-        return float(text)
-    except (ValueError, TypeError):
-        return None
-
-
 async def _resolve_people(
     client: ProductionFeishuClient,
     refs: list[dict[str, Any]],
@@ -204,12 +168,7 @@ async def _resolve_people(
         if cached is None:
             cached = {"open_id": open_id, "name": "", "avatar_url": None}
             try:
-                data = await client._request(
-                    "GET",
-                    f"/contact/v3/users/{open_id}",
-                    params={"user_id_type": "open_id"},
-                )
-                user = data.get("user") or {}
+                user = await client.get_contact_user(open_id)
                 cached["name"] = str(user.get("name") or "")
                 avatar = user.get("avatar") or {}
                 cached["avatar_url"] = (
@@ -238,20 +197,7 @@ async def sync_seed_culture_to_table(
         app_token=config.bitable_app_token,
     )
 
-    # Fetch all records from feishu（分页拉全量）
-    items: list[dict[str, Any]] = []
-    page_token: str | None = None
-    while True:
-        records_data = await client.list_records(
-            config.table_id, page_size=500, page_token=page_token
-        )
-        raw_items = records_data.get("items") or []
-        items.extend(i for i in raw_items if isinstance(i, dict))
-        if not records_data.get("has_more"):
-            break
-        page_token = records_data.get("page_token")
-        if not page_token:
-            break
+    snapshot = await read_record_snapshot(client, config.table_id)
 
     person_cache: dict[str, dict[str, Any]] = {}
     unresolved_people = 0
@@ -268,7 +214,7 @@ async def sync_seed_culture_to_table(
         for name in candidates
         if name in table_field_names
     }
-    for item in items:
+    for item in snapshot.values():
         fields = item.get("fields", {})
         mapped: dict[str, Any] = {"product_name": config.product_name or ""}
         for db_col, feishu_name in effective_mapping.items():
@@ -278,11 +224,11 @@ async def sync_seed_culture_to_table(
             if db_col in DATE_FIELDS:
                 # 日期字段：数字（时间戳）直接解析，文本先提取再解析
                 if isinstance(raw, (int, float)):
-                    mapped[db_col] = _parse_date(raw)
+                    mapped[db_col] = parse_sync_date(raw)
                 else:
-                    date_value = _extract_text(raw)
+                    date_value = extract_sync_text(raw)
                     if date_value is not None:
-                        mapped[db_col] = _parse_date(date_value)
+                        mapped[db_col] = parse_sync_date(date_value)
                 continue
             if db_col in PERSON_FIELDS:
                 refs = _extract_person_refs(raw)
@@ -294,9 +240,9 @@ async def sync_seed_culture_to_table(
                 continue
             val: Any
             if db_col in STRING_FIELDS:
-                val = _extract_text(raw)
+                val = extract_sync_text(raw)
             else:
-                val = _extract_number(raw)
+                val = extract_sync_number(raw)
             if val is not None:
                 conv: Any = TYPE_CONVERTERS.get(db_col)
                 mapped[db_col] = conv(val) if conv else val
@@ -333,34 +279,35 @@ async def sync_seed_culture_to_table(
     # Re-structure: one flat dict with indexed param names；
     # JSONB 人员列以 json.dumps 传参 + 显式 ::jsonb cast
     person_columns = {f"{field}_people" for field in PERSON_FIELDS}
-    params: dict[str, Any] = {}
-    for i, row in enumerate(rows):
-        for c in cols:
-            value = row.get(c)
-            if c in person_columns and value is not None:
-                value = json.dumps(value, ensure_ascii=False)
-            params[f"{c}_{i}"] = value
-
-    values_clauses = []
-    for i in range(len(rows)):
-        vals = ", ".join(
-            f"CAST(:{c}_{i} AS jsonb)" if c in person_columns else f":{c}_{i}"
-            for c in cols
-        )
-        values_clauses.append(f"(gen_random_uuid(), {vals})")
-
     all_cols = "id, " + ", ".join(cols)
     update_set = ", ".join(
         f"{c} = EXCLUDED.{c}" for c in cols if c not in ("batch_no", "product_name")
     )
 
-    sql = (
-        f"INSERT INTO production.seed_cultures ({all_cols}) VALUES "
-        + ", ".join(values_clauses)
-        + f" ON CONFLICT (batch_no, product_name) WHERE is_deleted = false DO UPDATE SET {update_set}"  # noqa: E501
-    )
+    for batch in batched(rows, 100):
+        params: dict[str, Any] = {}
+        for i, row in enumerate(batch):
+            for c in cols:
+                value = row.get(c)
+                if c in person_columns and value is not None:
+                    value = json.dumps(value, ensure_ascii=False)
+                params[f"{c}_{i}"] = value
 
-    await session.execute(text(sql), params)
+        values_clauses = []
+        for i in range(len(batch)):
+            vals = ", ".join(
+                f"CAST(:{c}_{i} AS jsonb)" if c in person_columns else f":{c}_{i}"
+                for c in cols
+            )
+            values_clauses.append(f"(gen_random_uuid(), {vals})")
+
+        sql = (
+            f"INSERT INTO production.seed_cultures ({all_cols}) VALUES "
+            + ", ".join(values_clauses)
+            + f" ON CONFLICT (batch_no, product_name) WHERE is_deleted = false DO UPDATE SET {update_set}"  # noqa: E501
+        )
+
+        await session.execute(text(sql), params)
     return {
         "created": len(rows),
         "updated": 0,

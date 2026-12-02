@@ -7,7 +7,7 @@ import re
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from io import BytesIO
-from typing import Any, cast
+from typing import Any, Literal, cast
 from uuid import UUID
 
 from sqlalchemy import desc, func, select, update
@@ -35,7 +35,12 @@ from app.modules.hr.attachment_parser import (
     strip_punct,
 )
 from app.modules.hr.error_contract import HrBusinessError, HrBusinessErrorCode
-from app.modules.hr.feishu import FeishuBitableSync
+from app.modules.hr.feishu.bitable import (
+    BitableClient,
+    feishu_record_key,
+    feishu_scoped_record_key,
+    feishu_table_key,
+)
 from app.modules.hr.feishu.departure_datasource import DepartureBitableDataSource
 from app.modules.hr.feishu.employee_datasource import (
     EmployeeBitableDataSource,
@@ -59,6 +64,7 @@ from app.modules.hr.models import (
     HrDocumentTemplate,
     HrFeishuEntitySetting,
     HrFeishuMember,
+    OffboardingOrigin,
     OffboardingRecord,
     PlanAttachment,
     PlanAttachmentSection,
@@ -70,7 +76,13 @@ from app.modules.hr.models import (
     TrainingPersonnelConfig,
     TrainingSession,
 )
-from app.modules.hr.page_access import assert_employee_department, employee_page_scope
+from app.modules.hr.page_access import (
+    assert_departure_department,
+    assert_employee_department,
+    assert_full_departure_sync,
+    department_owner,
+    employee_page_scope,
+)
 from app.modules.hr.repository import (
     AnnualTrainingPlanItemRepository,
     AnnualTrainingPlanRepository,
@@ -102,7 +114,10 @@ from app.modules.hr.schemas import (
     EmployeeUpdate,
     NewHireOut,
     OffboardingRecordCreate,
+    OffboardingRecordResponse,
     OffboardingRecordUpdate,
+    OffboardingSyncResult,
+    OffboardingWriteReview,
     PositionTransferRecordCreate,
     PositionTransferRecordUpdate,
     SyncStatusResponse,
@@ -112,6 +127,7 @@ from app.modules.hr.schemas import (
     TrainingLedgerUpdate,
     TrainingPersonnelConfigCreate,
 )
+from app.platform.identity.data_scope import DepartmentScope
 
 logger = logging.getLogger(__name__)
 
@@ -244,13 +260,17 @@ def _parse_contract_date(value: Any) -> date | None:
     return None
 
 
-# 自动转离职建档时写入的固定原因文案标记（contract_settings_api._auto_offboard），
-# 飞书同步去重据此识别「系统自动生成」的记录；HR 手动录入不会带此文案
-_AUTO_OFFBOARD_REASON_MARKER = "自动转离职"
+def assert_offboarding_not_pending_delete(record: OffboardingRecord) -> None:
+    if record.feishu_delete_pending:
+        raise AppException(status_code=409, message="离职记录正在等待飞书删除确认")
 
 
-def _is_auto_offboarding_record(record: OffboardingRecord) -> bool:
-    return bool(record.reason and _AUTO_OFFBOARD_REASON_MARKER in record.reason)
+def _offboarding_event(record: OffboardingRecord) -> tuple[str, str, str]:
+    return (
+        (record.employee_number or "").strip(),
+        (record.name or "").strip(),
+        record.offboarding_date.isoformat() if record.offboarding_date else "",
+    )
 
 
 def _offboarding_age_key(record: OffboardingRecord) -> tuple[int, datetime, Any]:
@@ -344,11 +364,7 @@ def _parse_feishu_record(record: dict[str, Any]) -> dict[str, Any]:
         "work_experience_2": _extract_text(gt("工作经验二")),
         "work_experience_3": _extract_text(gt("工作经验三")),
         "work_experience_4": _extract_text(gt("工作经验四")),
-        "offboarding_type": _extract_text(gt("离职类型")),
-        "offboarding_reason": _extract_text(gt("离职原因")),
-        # 离职台账的在职状态：按飞书实际值；取不到时兜底「离职」而非「在职」
-        # （能出现在离职台账的记录业务上均已离职，历史兜底「在职」造成 211 条错标）。
-        "status": _extract_text(gt("在职状态")) or "离职",
+        "status": _extract_text(gt("在职状态")).strip() or None,
     }
     # Parse updated_time for sync tracking
     if updated_time:
@@ -361,67 +377,35 @@ def _parse_feishu_record(record: dict[str, Any]) -> dict[str, Any]:
     else:
         data["feishu_synced_at"] = date.today()
 
-    # 以飞书为主：飞书为空的字段也返回空字符串，用于覆盖本地旧值。
-    # 不再过滤空值，保证"飞书没有的，本地也删除"。
-    cleaned = {k: v for k, v in data.items()}
-    return cleaned
+    return data
 
 
 # ─── Services ───
 
 
-async def _resolve_feishu_sync_session(session: Any) -> FeishuBitableSync | None:
-    """从 DB 解析员工表绑定与飞书凭据，构造 FeishuBitableSync；未配置返回 None。
-
-    绑定/凭据均只认人事-飞书设置维护的 DB 配置，缺失时调用方跳过飞书推送，
-    不回退环境变量或平台全局凭证。
-    """
-    result = await session.execute(
-        select(HrFeishuEntitySetting).where(
-            HrFeishuEntitySetting.entity_code == "employee",
-            HrFeishuEntitySetting.is_enabled.is_(True),
-        )
-    )
-    setting = result.scalar_one_or_none()
-    if not setting or not setting.app_token or not setting.base_table_id:
-        return None
-    app_id, app_secret = await get_hr_feishu_app_credentials(session)
-    return FeishuBitableSync(
-        app_token=setting.app_token,
-        app_id=app_id or None,
-        app_secret=app_secret or None,
-        employee_table=setting.base_table_id,
-    )
+class EmployeeBitableUnavailable(AppException):
+    """The employee table is not configured for the requested direction."""
 
 
 class EmployeeService:
     def __init__(self, session: AsyncSession) -> None:
         self.repo = EmployeeRepository(session)
         self.session = session
-        self._feishu: FeishuBitableSync | None = None
 
-    async def _ensure_feishu_creds(self) -> FeishuBitableSync | None:
-        """Lazy-load FeishuBitableSync cache（未配置返回 None，调用方跳过推送）。"""
-        legacy_feishu = getattr(self, "feishu", None)
-        if legacy_feishu is not None:
-            return cast(FeishuBitableSync, legacy_feishu)
-        if self._feishu is None:
-            self._feishu = await _resolve_feishu_sync_session(self.session)
-        return self._feishu
-
-    async def _get_bitable(self) -> EmployeeBitableDataSource:
+    async def _get_bitable(
+        self, *, for_pull: bool = False, for_push: bool = False
+    ) -> EmployeeBitableDataSource:
         """Read employee entity settings from DB and return configured datasource."""
         legacy_bitable = getattr(self, "bitable", None)
         if legacy_bitable is not None:
             return cast(EmployeeBitableDataSource, legacy_bitable)
-        query = select(HrFeishuEntitySetting).where(
-            HrFeishuEntitySetting.entity_code == "employee",
-            HrFeishuEntitySetting.is_enabled.is_(True),
-        )
-        result = await self.session.execute(query)
-        setting = result.scalar_one_or_none()
+        setting = await self._get_bitable_setting()
         if not setting or not setting.app_token or not setting.base_table_id:
-            raise AppException(message="员工飞书多维表格未配置或未启用")
+            raise EmployeeBitableUnavailable(message="员工飞书多维表格未配置或未启用")
+        if for_pull and not setting.enable_pull_from_feishu:
+            raise EmployeeBitableUnavailable(message="员工飞书多维表格未启用拉取")
+        if for_push and not setting.enable_push_to_feishu:
+            raise EmployeeBitableUnavailable(message="员工飞书多维表格未启用推送")
         app_id, app_secret = await get_hr_feishu_app_credentials(self.session)
         return EmployeeBitableDataSource(
             app_token=setting.app_token,
@@ -429,6 +413,22 @@ class EmployeeService:
             app_id=app_id,
             app_secret=app_secret,
         )
+
+    async def _get_bitable_setting(self) -> HrFeishuEntitySetting | None:
+        result = await self.session.execute(
+            select(HrFeishuEntitySetting).where(
+                HrFeishuEntitySetting.entity_code == "employee",
+                HrFeishuEntitySetting.is_enabled.is_(True),
+                HrFeishuEntitySetting.is_deleted.is_(False),
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def get_feishu_source_key(self) -> str | None:
+        setting = await self._get_bitable_setting()
+        if setting and setting.app_token and setting.base_table_id:
+            return feishu_table_key(setting.app_token, setting.base_table_id)
+        return None
 
     async def get_employee(
         self, employee_id: UUID, *, for_update: bool = False
@@ -555,26 +555,16 @@ class EmployeeService:
             # 并发窗口兜底：查重通过后另一请求先插入同工号 → 部分唯一索引冲突转 409
             await self.session.rollback()
             raise DuplicateException("工号", str(data.employee_number or ""))
-        # Sync to Feishu
-        sync_status = "success"
-        try:
-            bitable = await self._get_bitable()
-            rid = await bitable.create(self._to_bitable_fields(result))
-            if rid:
-                result.feishu_record_id = rid
-                result.feishu_synced_at = date.today()
-                await self.repo.update(result)
-        except Exception as e:
-            logger.warning("Feishu sync failed for employee created: %s", e)
-            sync_status = f"failed: {str(e)}"
-
+        sync_status = await self.sync_saved_employee(result)
         if not hasattr(self, "session"):
             return result
         await self._audit_employee_page_change(result, "创建员工档案")
         return result, sync_status
 
     async def approve_employee(self, employee_number: str) -> Employee:
-        employee = await self.repo.get_by_employee_number(employee_number)
+        employee = await self.repo.get_by_employee_number(
+            employee_number, for_update=True
+        )
         if not employee:
             raise NotFoundException("员工", employee_number)
         if employee.status != "待审批":
@@ -583,11 +573,7 @@ class EmployeeService:
         employee.status = "在职"
         result = await self.repo.update(employee)
 
-        try:
-            await self._sync_single_to_feishu(result)
-        except Exception as e:
-            logger.warning("Feishu sync failed for employee approved: %s", e)
-
+        await self.sync_saved_employee(result)
         return result
 
     async def update_employee(
@@ -659,13 +645,7 @@ class EmployeeService:
 
         result = await self.repo.update(employee)
 
-        sync_status = "success"
-        try:
-            await self._sync_single_to_feishu(result)
-        except Exception as e:
-            logger.warning("Feishu sync failed for employee updated: %s", e)
-            sync_status = f"failed: {str(e)}"
-
+        sync_status = await self.sync_saved_employee(result)
         if not hasattr(self, "session"):
             return result
         await self._audit_employee_page_change(
@@ -674,31 +654,155 @@ class EmployeeService:
         return result, sync_status
 
     async def delete_employee(self, employee_id: UUID) -> str:
-        from app.platform.identity.data_scope import current_page_key
-
-        employee = (
-            await self.get_employee(employee_id, for_update=True)
-            if current_page_key.get() is not None
-            else await self.get_employee(employee_id)
-        )
-        employee_number = employee.employee_number
-        await self.repo.soft_delete(employee)
-
-        sync_status = "success"
+        await self.repo.lock_feishu_snapshot()
+        employee = await self.get_employee(employee_id, for_update=True)
         try:
-            if employee.feishu_record_id:
-                bitable = await self._get_bitable()
-                await bitable.delete(employee.feishu_record_id)
-            else:
-                feishu = await self._ensure_feishu_creds()
-                if feishu and employee_number:
-                    await feishu.sync_employee_deleted(employee_number)
-        except Exception as e:
-            logger.warning("Feishu sync failed for employee deleted: %s", e)
-            sync_status = f"failed: {str(e)}"
-
+            key = await self._remove_employee_from_feishu(employee)
+        except AppException:
+            raise
+        except Exception as exc:
+            logger.warning("Feishu employee delete unconfirmed: %s", type(exc).__name__)
+            raise AppException(
+                status_code=502,
+                message="飞书员工删除结果待核对",
+                detail={"error_code": "employee_delete_unconfirmed"},
+            ) from None
+        employee.feishu_retired_record_key = key
+        await self.repo.soft_delete(employee)
         await self._audit_employee_page_change(employee, "删除员工档案")
-        return sync_status
+        return "success" if key is not None else "not_linked"
+
+    async def _remove_employee_from_feishu(self, employee: Employee) -> str | None:
+        employee_number = employee.employee_number
+        record_id = employee.feishu_record_id
+        if not employee_number and not record_id:
+            return None
+        can_delete = True
+        try:
+            bitable = await self._get_bitable(for_push=True)
+        except EmployeeBitableUnavailable:
+            can_delete = False
+            try:
+                bitable = await self._get_bitable(for_pull=True)
+            except EmployeeBitableUnavailable:
+                if record_id:
+                    raise self._employee_delete_blocked() from None
+                return None
+
+        source_key = feishu_table_key(bitable.client.app_token, bitable.table_id)
+        record_id = await self._confirmed_feishu_record_id(
+            employee, bitable, source_key
+        )
+        if not record_id and employee_number:
+            existing = await bitable.find_by_employee_number(employee_number)
+            record_id = existing.record_id if existing else None
+        if not record_id:
+            return None
+
+        if not can_delete:
+            raise self._employee_delete_blocked()
+        key = await self._guard_active_feishu_write(
+            employee, bitable, source_key, record_id
+        )
+        await bitable.delete(record_id)
+        return key
+
+    async def _confirmed_feishu_record_id(
+        self, employee: Employee, bitable: EmployeeBitableDataSource, source_key: str
+    ) -> str | None:
+        record_id = employee.feishu_record_id
+        if not record_id or employee.feishu_source_key == source_key:
+            return record_id
+        if employee.feishu_source_key is None and employee.employee_number:
+            existing = await bitable.find_by_employee_number(employee.employee_number)
+            if existing and existing.record_id == record_id:
+                return record_id
+        raise AppException(
+            status_code=409,
+            message="员工飞书关联属于其他来源或来源待核对，请先同步名册",
+            detail={"error_code": "employee_feishu_source_unconfirmed"},
+        )
+
+    @staticmethod
+    def _employee_delete_blocked() -> AppException:
+        return AppException(
+            status_code=409,
+            message="飞书员工表未启用推送，未删除对应飞书档案",
+            detail={"error_code": "employee_delete_blocked"},
+        )
+
+    async def _lock_unclaimed_feishu_record(
+        self, employee_id: UUID, source_key: str, record_id: str
+    ) -> str:
+        key = feishu_scoped_record_key(source_key, record_id)
+        await self.repo.lock_feishu_record(key)
+        if await self.repo.feishu_record_has_other_owner(
+            employee_id, source_key, record_id
+        ):
+            raise AppException(
+                status_code=409,
+                message="飞书员工档案已关联其他在职员工",
+                detail={"error_code": "employee_feishu_source_unconfirmed"},
+            )
+        return key
+
+    async def _guard_active_feishu_write(
+        self,
+        employee: Employee,
+        bitable: EmployeeBitableDataSource,
+        source_key: str,
+        record_id: str,
+    ) -> str:
+        key = await self._lock_unclaimed_feishu_record(
+            employee.id, source_key, record_id
+        )
+        legacy_key = feishu_record_key(
+            bitable.client.app_token, bitable.table_id, record_id
+        )
+        if await self.repo.retired_feishu_records({key, legacy_key}) or (
+            not employee.feishu_record_id
+            and employee.employee_number
+            and await self.repo.unresolved_feishu_retirement_numbers(
+                source_key, employee.employee_number
+            )
+        ):
+            raise AppException(
+                status_code=409,
+                message="对应飞书员工档案已退役或待核对，请等待清理或核对名册",
+                detail={"error_code": "employee_feishu_source_unconfirmed"},
+            )
+        return key
+
+    async def queue_feishu_retirement(self, employee: Employee) -> None:
+        """Stage deletion of the remote archive with the local offboarding."""
+        if (
+            not employee.is_deleted
+            or employee.feishu_retirement_source_key
+            or employee.feishu_retired_record_key
+        ):
+            return
+        source_key, record_id = employee.feishu_source_key, employee.feishu_record_id
+        if source_key and record_id:
+            key = feishu_scoped_record_key(source_key, record_id)
+            await self.repo.lock_feishu_record(key)
+            if await self.repo.feishu_record_has_other_owner(
+                employee.id, source_key, record_id
+            ):
+                employee.feishu_retirement_source_key = source_key
+                logger.warning(
+                    "HR employee archive cleanup needs review: id=%s", employee.id
+                )
+                await self.session.flush()
+                return
+            employee.feishu_retired_record_key = key
+        elif employee.employee_number:
+            source_key = await self.get_feishu_source_key()
+        else:
+            return
+        if source_key:
+            employee.feishu_retirement_source_key = source_key
+            employee.feishu_retirement_pending = True
+            await self.session.flush()
 
     async def list_employees(
         self,
@@ -814,121 +918,84 @@ class EmployeeService:
 
     # ─── Bi-directional sync ───
 
-    async def sync_from_feishu(self) -> dict[str, Any]:
-        """Pull all records from Feishu Bitable and upsert into local PG.
-
-        同步策略：全量覆盖。飞书有的新增/更新，飞书没有的本地删除。
-        Returns:
-            {"created": N, "updated": N, "deleted": N, "failed": N, "total": N}
-        """
-        if not hasattr(self, "session"):
-            legacy_bitable = getattr(self, "bitable", None)
-            if legacy_bitable is None:
-                raise AppException(message="员工飞书数据源未配置")
-            raw_records = await legacy_bitable.client.search_records(
-                legacy_bitable.table_id,
-                page_size=500,
+    async def sync_from_feishu(self) -> dict[str, int]:
+        """Reconcile the roster after validating a complete Feishu snapshot."""
+        await self.repo.lock_feishu_snapshot()
+        bitable = await self._get_bitable(for_pull=True)
+        try:
+            raw_records = await bitable.client.list_all_records(bitable.table_id)
+        except Exception as exc:
+            logger.warning(
+                "Employee Feishu snapshot unavailable: %s", type(exc).__name__
             )
-            legacy_stats = {
-                "created": 0,
-                "updated": 0,
-                "failed": 0,
-                "total": len(raw_records),
-            }
-            for record in raw_records:
-                try:
-                    parsed = _parse_feishu_record(record)
-                    employee_number = parsed.get("employee_number")
-                    if not employee_number:
-                        legacy_stats["failed"] += 1
-                        continue
-                    await self.repo.upsert_by_employee_number(parsed)
-                    existing = await self.repo.get_by_employee_number(employee_number)
-                    recently_created = (
-                        existing
-                        and existing.created_at
-                        and (
-                            datetime.utcnow() - existing.created_at.replace(tzinfo=None)
-                        ).total_seconds()
-                        < 60
-                    )
-                    legacy_stats["created" if recently_created else "updated"] += 1
-                except Exception as exc:
-                    logger.error(
-                        "Failed to sync Feishu record %s: %s",
-                        record.get("record_id"),
-                        exc,
-                    )
-                    legacy_stats["failed"] += 1
-            return legacy_stats
+            raise AppException(
+                status_code=502, message="无法确认飞书员工快照完整性，未执行对账"
+            ) from None
 
-        bitable = await self._get_bitable()
-        raw_records = await bitable.client.search_records(
-            bitable.table_id,
-            page_size=500,
+        stats = dict(
+            created=0, updated=0, deleted=0, failed=0, skipped=0, total=len(raw_records)
         )
-        stats = {
-            "created": 0,
-            "updated": 0,
-            "deleted": 0,
-            "failed": 0,
-            "skipped": 0,
-            "total": len(raw_records),
+        by_employee: dict[str, dict[str, Any]] = {}
+        seen_ids = {record["record_id"] for record in raw_records}
+        source_key = feishu_table_key(bitable.client.app_token, bitable.table_id)
+        keys = {
+            record_id: (
+                feishu_scoped_record_key(source_key, record_id),
+                feishu_record_key(
+                    bitable.client.app_token, bitable.table_id, record_id
+                ),
+            )
+            for record_id in seen_ids
         }
+        retired_records = await self.repo.retired_feishu_records(
+            {key for record_keys in keys.values() for key in record_keys}
+        )
+        retired_keys = {key for key, _ in retired_records}
+        unresolved_numbers = await self.repo.unresolved_feishu_retirement_numbers(
+            source_key
+        )
+        protected_employee_numbers = unresolved_numbers | {
+            number for _, number in retired_records if number
+        }
+        for record in raw_records:
+            if any(key in retired_keys for key in keys[record["record_id"]]):
+                stats["skipped"] += 1
+                continue
+            fields = record.get("fields")
+            if not isinstance(fields, dict):
+                raise AppException(status_code=502, message="飞书员工快照缺少记录字段")
+            employee_number = _extract_text(fields.get("工号")).strip()
+            if not employee_number or employee_number in unresolved_numbers:
+                stats["skipped"] += 1
+                continue
+            if employee_number in by_employee:
+                raise AppException(
+                    status_code=409, message="飞书员工工号重复，未执行对账"
+                )
+            by_employee[employee_number] = record
 
-        # 收集飞书中的所有 record_id
-        feishu_record_ids: set[str] = set()
-
-        for rec in raw_records:
-            # 每条记录一个 savepoint：单条失败只回滚本条，
-            # 不丢弃本轮已同步的其他员工（此前整事务 rollback 会丢数据）
-            nested = await self.session.begin_nested()
+        for employee_number, record in by_employee.items():
             try:
-                parsed = _parse_feishu_record(rec)
-                emp_no = parsed.get("employee_number")
-                rid = rec.get("record_id", "")
-                if not emp_no:
-                    stats["skipped"] += 1
-                    logger.warning("飞书同步跳过：record_id=%s 工号为空", rid)
-                    await nested.commit()
-                    continue
-
-                if rid:
-                    feishu_record_ids.add(rid)
-
-                upserted = await self.repo.upsert_by_employee_number(parsed)
-                if upserted is None:
-                    # 本地已离职/已软删 → 跳过，不复活
-                    stats["skipped"] += 1
-                    await nested.commit()
-                    continue
-                existing = await self.repo.get_by_employee_number(emp_no)
-                if (
-                    existing
-                    and existing.created_at
-                    and (
-                        datetime.utcnow() - existing.created_at.replace(tzinfo=None)
-                    ).total_seconds()
-                    < 60
-                ):
-                    stats["created"] += 1
-                else:
-                    stats["updated"] += 1
-                await nested.commit()
-            except Exception as e:
-                await nested.rollback()
-                logger.error(
-                    "飞书同步异常：record_id=%s, error=%s, traceback:",
-                    rec.get("record_id"),
-                    e,
-                    exc_info=True,
+                async with self.session.begin_nested():
+                    parsed = _parse_feishu_record(record)
+                    parsed["employee_number"] = employee_number
+                    parsed["feishu_source_key"] = source_key
+                    outcome = await self.repo.upsert_by_employee_number(parsed)
+                stats[outcome] += 1
+                if outcome == "skipped":
+                    protected_employee_numbers.add(employee_number)
+            except Exception as exc:
+                logger.warning(
+                    "Employee Feishu row not applied: %s", type(exc).__name__
                 )
                 stats["failed"] += 1
 
-        # 删除飞书中已不存在的记录（按 feishu_record_id 判断）
-        deleted = await self.repo.delete_not_in_feishu(feishu_record_ids)
-        stats["deleted"] = deleted
-
+        if (stats["created"] or stats["updated"]) and not stats["failed"]:
+            stats["deleted"] = await self.repo.delete_not_in_feishu(
+                seen_ids,
+                source_key=source_key,
+                protected_employee_numbers=frozenset(protected_employee_numbers),
+            )
         return stats
 
     async def sync_to_feishu(self, employee_id: UUID) -> str:
@@ -964,7 +1031,8 @@ class EmployeeService:
 
     async def get_sync_status(self) -> SyncStatusResponse:
         local_total = await self.repo.count_total()
-        synced_count = await self.repo.count_synced()
+        source_key = await self.get_feishu_source_key()
+        synced_count = await self.repo.count_synced(source_key) if source_key else 0
         unsynced_count = local_total - synced_count
 
         # Use local synced count as feishu_total proxy to avoid expensive
@@ -983,39 +1051,46 @@ class EmployeeService:
 
     # ─── Internal helpers ───
 
+    async def sync_saved_employee(self, employee: Employee) -> str:
+        """Return the Feishu outcome while preserving the local employee write."""
+        try:
+            await self._sync_single_to_feishu(employee)
+        except AppException as exc:
+            return f"failed: {exc.message}"
+        return "success"
+
     async def _sync_single_to_feishu(self, employee: Employee) -> str:
-        """Sync one employee to Feishu, creating or updating as needed."""
-        bitable = await self._get_bitable()
-        fields = self._to_bitable_fields(employee)
-        if employee.feishu_record_id:
-            await bitable.update(employee.feishu_record_id, fields)
-            return employee.feishu_record_id
-        if not hasattr(self, "session"):
-            record_id = await bitable.create(fields)
-            employee.feishu_record_id = record_id
-            employee.feishu_synced_at = date.today()
-            await self.repo.update(employee)
-            return record_id
-        else:
-            # 如果没有 feishu_record_id，先根据工号查找现有记录
-            if not employee.employee_number:
-                return ""
-            existing = await bitable.find_by_employee_number(employee.employee_number)
-            if existing:
-                # 找到现有记录，更新它
-                await bitable.update(existing.record_id, fields)
-                # 回写 feishu_record_id 到本地数据库
-                employee.feishu_record_id = existing.record_id
-                employee.feishu_synced_at = date.today()
-                await self.repo.update(employee)
-                return existing.record_id
-            else:
-                # 没有找到现有记录，创建新记录
-                rid = await bitable.create(fields)
-                employee.feishu_record_id = rid
-                employee.feishu_synced_at = date.today()
-                await self.repo.update(employee)
-                return rid
+        """Persist the remote link and sync date only after a confirmed write."""
+        try:
+            bitable = await self._get_bitable(for_push=True)
+            source_key = feishu_table_key(bitable.client.app_token, bitable.table_id)
+            target_id = await self._confirmed_feishu_record_id(
+                employee, bitable, source_key
+            )
+
+            async def guard_update(record_id: str) -> None:
+                await self._guard_active_feishu_write(
+                    employee, bitable, source_key, record_id
+                )
+
+            record_id, _ = await bitable.sync_record(
+                self._to_bitable_fields(employee),
+                record_id=target_id,
+                employee_id=employee.id,
+                before_update=guard_update,
+            )
+        except AppException:
+            raise
+        except Exception as exc:
+            logger.warning("Employee Feishu push not confirmed: %s", type(exc).__name__)
+            raise AppException(
+                status_code=502, message="飞书员工同步结果待核对"
+            ) from None
+        employee.feishu_record_id = record_id
+        employee.feishu_source_key = source_key
+        employee.feishu_synced_at = date.today()
+        await self.repo.update(employee)
+        return record_id
 
     def _to_bitable_fields(self, employee: Employee) -> dict[str, Any]:
         """Convert Employee ORM object to Feishu Bitable field dict.
@@ -1891,10 +1966,15 @@ class TeamService:
 
 
 class OffboardingRecordService:
-    def __init__(self, session: AsyncSession) -> None:
+    department_scope: DepartmentScope | None = None
+
+    def __init__(
+        self, session: AsyncSession, *, department_scope: DepartmentScope | None = None,
+    ) -> None:
         self.repo = OffboardingRecordRepository(session)
         self.employee_repo = EmployeeRepository(session)
         self.session = session
+        self.department_scope = department_scope
 
     # 员工档案 → 离职台账 转抄字段（两个模型共有的快照字段；
     # 离职专属字段/employee_id 不覆盖）
@@ -1988,28 +2068,138 @@ class OffboardingRecordService:
             setattr(record, field, value)
 
     async def _resolve_employee_for_snapshot(
-        self, record: OffboardingRecord
+        self, record: OffboardingRecord, *, changes: dict[str, Any] | None = None,
     ) -> Employee | None:
-        """按 employee_id（无则按工号）查找员工，包含软删员工，用于转抄员工档案。"""
-        if record.employee_id:
-            emp = await self.employee_repo.get_by_id_include_deleted(record.employee_id)
-            if emp:
-                return emp
-        if record.employee_number:
-            emp = await self.employee_repo.get_by_employee_number_include_deleted(
-                record.employee_number
+        """Use a stored employment ID or verify the unlinked departure's employment."""
+        proposed = changes or {}
+        employee_id = proposed.get("employee_id", record.employee_id)
+        lock = {"for_update": True} if changes is not None else {}
+        if employee_id:
+            return await self.employee_repo.get_by_id_include_deleted(
+                employee_id, **lock
             )
-            if emp:
-                return emp
+        number = proposed.get("employee_number", record.employee_number)
+        name = proposed.get("name", record.name)
+        offboarding_date = proposed.get("offboarding_date", record.offboarding_date)
+        if number and name and offboarding_date:
+            return await self.employee_repo.get_employee_for_departure(
+                number.strip(), name.strip(), offboarding_date,
+                proposed.get("hire_date", record.hire_date), **lock,
+            )
         return None
 
-    async def get_record(self, record_id: UUID) -> OffboardingRecord:
-        record = await self.repo.get_by_id(record_id)
+    def visible_employee(self, employee: Employee | None) -> Employee | None:
+        scope = self.department_scope
+        if employee and scope is not None and not scope.allows(
+            department_owner(employee.department, employee.sub_department)
+        ):
+            return None
+        return employee
+
+    @staticmethod
+    def _write_review_reason(record: OffboardingRecord) -> str | None:
+        if not record.feishu_record_id or not record.feishu_write_pending:
+            return None
+        if not record.feishu_update_fields:
+            return "legacy_intent"
+        if record.feishu_write_issue:
+            return record.feishu_write_issue
+        if record.feishu_update_fields.keys() - (record.feishu_update_baseline or {}):
+            return "missing_baseline"
+        return None
+
+    def record_payload(self, record: OffboardingRecord) -> dict[str, Any]:
+        reason = self._write_review_reason(record)
+        if record.feishu_delete_pending:
+            state = "deleting"
+            reason = None
+        elif record.feishu_write_pending:
+            state = "review_required" if reason else "pending"
+        elif record.feishu_record_id and record.feishu_write_source_key:
+            state = "synced" if record.feishu_synced_at else "linked"
+        else:
+            state = "unlinked"
+        fields = {
+            **vars(record),
+            "employee": self.visible_employee(record.employee),
+            "feishu_sync_state": state,
+            "feishu_sync_reason": reason,
+            "feishu_can_confirm_write": bool(
+                reason and record.feishu_update_fields
+                and record.feishu_write_source_key and not record.feishu_create_attempt
+            ),
+        }
+        return OffboardingRecordResponse.model_validate(fields).model_dump(mode="json")
+
+    async def review_feishu_write(
+        self, record_id: UUID, review: OffboardingWriteReview, *, actor_id: UUID,
+    ) -> OffboardingRecord:
+        from app.modules.hr.offboarding_bitable import confirm_offboarding_update
+        from app.platform.audit.service import record_audit_log
+
+        await self.repo.lock_feishu_sync()
+        record = await self.get_record(record_id, for_update=True)
+        reason = self._write_review_reason(record)
+        if (
+            reason is None or record.feishu_delete_pending
+            or record.feishu_create_attempt
+            or record.updated_at != review.expected_updated_at
+        ):
+            raise HrBusinessError(
+                409, "离职待写任务已变化，请刷新台账后核对",
+                HrBusinessErrorCode.HR_OFFBOARDING_REVIEW_STALE,
+            )
+
+        if review.decision == "confirm_applied":
+            target = await self._get_offboarding_bitable()
+            legacy_owner = (
+                await self.repo.get_by_feishu_record_id(
+                    record.feishu_record_id, source_key=None,
+                )
+                if record.feishu_record_id else None
+            )
+            if (
+                target is None or (legacy_owner and legacy_owner.id != record.id)
+                or await self.repo.feishu_record_has_other_owner(record)
+                or not await confirm_offboarding_update(*target, record)
+            ):
+                raise HrBusinessError(
+                    409, "飞书当前值与待写内容不一致或无法核实",
+                    HrBusinessErrorCode.HR_OFFBOARDING_WRITE_NOT_CONFIRMED,
+                )
+            record.feishu_synced_at = date.today()
+        else:
+            record.feishu_synced_at = None
+        record.clear_feishu_write()
+        await record_audit_log(
+            self.session, action="核对离职台账飞书待写任务", user_id=actor_id,
+            resource_type="hr.offboarding", resource_id=record.id,
+            extra={"decision": review.decision, "reason": reason},
+        )
+        return await self.repo.update(record)
+
+    async def get_record(
+        self, record_id: UUID, *, for_update: bool = False
+    ) -> OffboardingRecord:
+        record = (
+            await self.repo.get_by_id(record_id, for_update=True)
+            if for_update
+            else await self.repo.get_by_id(record_id)
+        )
         if not record:
             raise NotFoundException("离职记录", str(record_id))
+        if self.department_scope is not None:
+            assert_departure_department(
+                self.department_scope, record.department, record.sub_department
+            )
         return record
 
-    async def create_record(self, data: OffboardingRecordCreate) -> OffboardingRecord:
+    async def create_record(
+        self,
+        data: OffboardingRecordCreate,
+        *,
+        origin: OffboardingOrigin = OffboardingOrigin.LOCAL,
+    ) -> OffboardingRecord:
         if not hasattr(self, "session"):
             legacy_employee_id = data.employee_id
             if legacy_employee_id is None:
@@ -2017,7 +2207,7 @@ class OffboardingRecordService:
             employee = await self.employee_repo.get_by_id(legacy_employee_id)
             if not employee:
                 raise NotFoundException("员工", str(data.employee_id))
-            record = OffboardingRecord(**data.model_dump())
+            record = OffboardingRecord(**data.model_dump(), record_origin=origin)
             result = await self.repo.create(record)
             employee.status = "离职"
             await self.employee_repo.update(employee)
@@ -2026,10 +2216,12 @@ class OffboardingRecordService:
         employee = None
         employee_id = getattr(data, "employee_id", None)
         if employee_id is not None:
-            employee = await self.employee_repo.get_by_id(employee_id)
+            employee = await self.employee_repo.get_by_id(employee_id, for_update=True)
         employee_number = getattr(data, "employee_number", None)
-        if not employee and employee_number:
-            employee = await self.employee_repo.get_by_employee_number(employee_number)
+        if employee_id is None and employee_number:
+            employee = await self.employee_repo.get_by_employee_number(
+                employee_number, for_update=True
+            )
         if not employee:
             raise NotFoundException(
                 "员工",
@@ -2038,13 +2230,37 @@ class OffboardingRecordService:
                     or getattr(data, "employee_number", None)
                 ),
             )
+        if self.department_scope is not None:
+            assert_employee_department(
+                self.department_scope, employee.department, employee.sub_department
+            )
 
-        record = OffboardingRecord(**data.model_dump())
-        if not record.employee_id:
-            record.employee_id = employee.id
+        from app.modules.hr.offboarding_delivery import queue_offboarding_materials
+
+        record = OffboardingRecord(
+            **data.model_dump(
+                exclude={
+                    "materials_sent",
+                    "materials_sent_at",
+                    "feishu_record_id",
+                    "feishu_synced_at",
+                    "record_origin",
+                    "feishu_created_by_dazah",
+                    "feishu_update_fields",
+                    "feishu_update_baseline",
+                    "feishu_write_issue",
+                }
+            ),
+            record_origin=origin,
+        )
+        record.employee_id = employee.id
         # 创建时把员工档案整体转抄进来（保留离职专属字段与 employee_id）
         self._snapshot_employee(record, employee)
+        record.department = employee.department
+        record.sub_department = employee.sub_department
         is_departed = record.status == "离职"
+        record.feishu_write_pending = True
+        queue_offboarding_materials(record, employee)
         record = await self.repo.create(record)
 
         # 已离职时：员工档案在职状态同步为离职 + 软删员工档案
@@ -2055,96 +2271,58 @@ class OffboardingRecordService:
                 employee.status = "离职"
                 await self.employee_repo.update(employee)
             await self.employee_repo.soft_delete(employee)
-            try:
-                # 员工档案已软删，尽力删除飞书员工档案记录（DB 配置缺失时跳过）
-                sync = await _resolve_feishu_sync_session(self.session)
-                if sync:
-                    await sync.sync_employee_deleted(record.employee_number or "")
-            except Exception:
-                logger.exception(
-                    "创建离职记录联动删除飞书员工档案失败: %s",
-                    record.employee_number,
-                    extra={"hr_module": "hr"},
-                )
-
-        # 同步到飞书（失败不影响本地创建）
-        try:
-            logger.info(
-                "开始同步离职记录到飞书: employee_number=%s, name=%s",
-                record.employee_number,
-                record.name,
-                extra={"hr_module": "hr"},
-            )
-            await self._sync_to_feishu(record, employee, is_create=True)
-            logger.info(
-                "离职记录同步到飞书成功: employee_number=%s, feishu_record_id=%s",
-                record.employee_number,
-                record.feishu_record_id,
-                extra={"hr_module": "hr"},
-            )
-        except Exception as e:
-            logger.error(
-                "飞书同步失败，但离职记录已创建: employee_number=%s, error=%s",
-                record.employee_number,
-                str(e),
-                extra={"employee_id": str(employee.id), "hr_module": "hr"},
-                exc_info=True,
-            )
-
-        # 自动发送离职材料
-        try:
-            if employee.feishu_open_id:
-                from app.modules.hr.feishu import notification as feishu_n
-
-                app_id, app_secret = await get_hr_feishu_app_credentials(self.session)
-
-                content = """请按模版规范填写以下离职材料：
-
-• 附表6：员工离职申请单
-• 附表7：员工离职面谈表
-• 附表8：员工离职清退表
-
-（请到人力资源部领取纸质表单）
-
-来自：离职资料领取登记表"""
-
-                await feishu_n.send_user_card(
-                    open_id=employee.feishu_open_id,
-                    title="离职单填写模版请查收！",
-                    content=content,
-                    app_id=app_id,
-                    app_secret=app_secret,
-                )
-                record.materials_sent = True
-                record.materials_sent_at = datetime.now()
-                await self.repo.update(record)
-                logger.info(
-                    "已向员工 %s 发送离职材料",
-                    employee.name,
-                    extra={"employee_id": str(employee.id), "hr_module": "hr"},
-                )
-        except Exception:
-            logger.warning(
-                "发送离职材料失败",
-                extra={"employee_id": str(employee.id), "hr_module": "hr"},
-                exc_info=True,
-            )
+            await EmployeeService(self.session).queue_feishu_retirement(employee)
 
         return record
 
     async def update_record(
         self, record_id: UUID, data: OffboardingRecordUpdate
     ) -> OffboardingRecord:
-        record = await self.get_record(record_id)
-        update_data = data.model_dump(exclude_unset=True)
+        record = await self.get_record(record_id, for_update=hasattr(self, "session"))
+        update_data = data.model_dump(
+            exclude_unset=True,
+            include=set(OffboardingRecordUpdate.model_fields)
+            - {"feishu_record_id", "feishu_synced_at"},
+        )
+        employee: Employee | None = None
+        becoming_departed = update_data.get("status") == "离职"
+        if hasattr(self, "session"):
+            assert_offboarding_not_pending_delete(record)
+            if self.department_scope is not None:
+                assert_departure_department(
+                    self.department_scope,
+                    update_data.get("department", record.department),
+                    update_data.get("sub_department", record.sub_department),
+                )
+            next_employee_id = update_data.get("employee_id", record.employee_id)
+            link_changed = next_employee_id != record.employee_id
+            if becoming_departed or link_changed:
+                employee = await self._resolve_employee_for_snapshot(
+                    record, changes=update_data
+                )
+                if link_changed and next_employee_id is not None and employee is None:
+                    raise NotFoundException("员工", str(next_employee_id))
+                if self.department_scope is not None and employee is not None:
+                    assert_employee_department(
+                        self.department_scope,
+                        employee.department,
+                        employee.sub_department,
+                    )
+        before = (
+            self.offboarding_feishu_fields(record, include_clears=True)
+            if hasattr(self, "session") and record.feishu_record_id and update_data
+            else None
+        )
         for field, value in update_data.items():
             setattr(record, field, value)
 
-        employee: Employee | None = None
         if hasattr(self, "session"):
+            if before is not None:
+                edited = self.offboarding_feishu_fields(record, include_clears=True)
+                changed_fields = {field for field, _ in before.items() ^ edited.items()}
+            else:
+                changed_fields = set()
             # 在职状态变为离职：把员工档案对应信息整体转抄进离职台账
-            becoming_departed = update_data.get("status") == "离职"
-            employee = await self._resolve_employee_for_snapshot(record)
             if becoming_departed and record.status == "离职":
                 self._snapshot_employee(record, employee)
                 # 员工档案在职状态同步为离职 + 软删员工档案 + 尽力删除飞书员工档案记录，
@@ -2154,41 +2332,50 @@ class OffboardingRecordService:
                         employee.status = "离职"
                         await self.employee_repo.update(employee)
                     await self.employee_repo.soft_delete(employee)
-                    try:
-                        # 员工档案已软删，尽力删除飞书员工档案记录（DB 配置缺失时跳过）
-                        sync = await _resolve_feishu_sync_session(self.session)
-                        if sync:
-                            await sync.sync_employee_deleted(
-                                record.employee_number or ""
-                            )
-                    except Exception:
-                        logger.exception(
-                            "离职联动删除飞书员工档案失败: %s",
-                            record.employee_number,
-                            extra={"hr_module": "hr"},
-                        )
+                    await EmployeeService(self.session).queue_feishu_retirement(
+                        employee
+                    )
+            if before is not None and changed_fields:
+                saved_fields = self.offboarding_feishu_fields(
+                    record, include_clears=True
+                )
+                pending = record.feishu_update_fields or {}
+                patch = {
+                    field: saved_fields[field]
+                    for field in changed_fields & saved_fields.keys()
+                    if saved_fields[field] != before.get(field) or field not in before
+                }
+                cancelled = changed_fields - saved_fields.keys()
+                if patch or cancelled.intersection(pending):
+                    from app.modules.hr.offboarding_bitable import (
+                        offboarding_field_key,
+                    )
+
+                    previous_baseline = record.feishu_update_baseline or {}
+                    baseline = {
+                        field: key for field, key in previous_baseline.items()
+                        if field not in cancelled
+                    }
+                    for field in patch.keys() - pending.keys():
+                        if field in before:
+                            baseline[field] = offboarding_field_key(before[field])
+                    pending = {
+                        field: value for field, value in pending.items()
+                        if field not in cancelled
+                    }
+                    pending.update(patch)
+                    record.feishu_update_fields = pending or None
+                    record.feishu_update_baseline = baseline or None
+                    record.feishu_write_pending = bool(pending)
+                    if not pending:
+                        record.feishu_write_issue = None
+            elif not record.feishu_record_id and update_data:
+                record.feishu_write_pending = True
 
         result = await self.repo.update(record)
 
         if not hasattr(self, "session"):
             return result
-
-        # 离职联动：员工档案在职状态同步为离职（如尚未软删时）
-        if record.status == "离职" and employee and employee.status != "离职":
-            employee.status = "离职"
-            await self.employee_repo.update(employee)
-
-        # 同步到飞书（失败不影响本地更新，与创建时行为一致）
-        try:
-            await self._sync_to_feishu(result, employee, is_create=False)
-        except Exception as e:
-            logger.error(
-                "飞书同步失败，但离职记录已更新: employee_number=%s, error=%s",
-                result.employee_number,
-                str(e),
-                extra={"record_id": str(record_id), "hr_module": "hr"},
-                exc_info=True,
-            )
 
         # 重载记录并预加载 employee 关系，避免响应序列化时懒加载触发 MissingGreenlet
         result = (
@@ -2200,13 +2387,67 @@ class OffboardingRecordService:
         ).scalar_one()
         return result
 
-    async def delete_record(self, record_id: UUID) -> None:
-        record = await self.get_record(record_id)
+    async def delete_record(
+        self, record_id: UUID, *, actor_id: UUID | None = None,
+    ) -> Literal["deleted", "pending"]:
+        """Commit the remote delete intent before making the Feishu call."""
+        from app.platform.audit.service import record_audit_log
+
         if not hasattr(self, "session"):
+            record = await self.get_record(record_id)
             await self.repo.soft_delete(record)
-            return
+            return "deleted"
+        await self.repo.lock_feishu_sync()
+        record = await self.get_record(record_id, for_update=True)
+        already_requested = (
+            record.feishu_delete_pending and record.feishu_delete_keeper_id is None
+        )
+        remote_delete = (
+            already_requested
+            or await self._offboarding_delete_target(record) is not None
+        )
+        if not already_requested and actor_id is not None:
+            await record_audit_log(
+                self.session, action="登记离职台账删除", user_id=actor_id,
+                resource_type="hr.offboarding", resource_id=record.id,
+                extra={"remote_confirmation": remote_delete},
+            )
+        if not remote_delete:
+            await self.repo.soft_delete(record)
+            return "deleted"
+        if not already_requested:
+            record.feishu_delete_pending = True
+            record.feishu_delete_keeper_id = None
+            await self.session.commit()
+        try:
+            async with self.session.begin_nested():
+                await self.complete_pending_feishu_delete(record_id)
+        except AppException as exc:
+            logger.warning(
+                "HR offboarding delete pending: record_id=%s status=%s",
+                record_id, exc.status_code,
+            )
+            return "pending"
+        return "deleted"
+
+    async def complete_pending_feishu_delete(
+        self, record_id: UUID, *, dedup_only: bool = False,
+    ) -> bool:
+        """Retry an authorized delete against its original Feishu row."""
+        await self.repo.lock_feishu_sync()
+        record = await self.repo.get_by_id(record_id, for_update=True)
+        if (
+            record is None
+            or not record.feishu_delete_pending
+            or (dedup_only and record.feishu_delete_keeper_id is None)
+        ):
+            return False
         await self._delete_from_feishu(record)
+        record.feishu_delete_pending = False
+        record.clear_feishu_write()
+        record.materials_delivery_pending = False
         await self.repo.soft_delete(record)
+        return True
 
     async def generate_termination_certificate(
         self, record_id: UUID
@@ -2216,18 +2457,14 @@ class OffboardingRecordService:
             generate_termination_notice,
         )
 
-        record = await self.get_record(record_id)
+        record = await self.get_record(record_id, for_update=hasattr(self, "session"))
+        if hasattr(self, "session"):
+            assert_offboarding_not_pending_delete(record)
 
         # 优先用员工档案（含软删员工）；未关联时回退到离职台账快照字段
-        employee = None
-        if record.employee_id:
-            employee = await self.employee_repo.get_by_id_include_deleted(
-                record.employee_id
-            )
-        elif record.employee_number:
-            employee = await self.employee_repo.get_by_employee_number_include_deleted(
-                record.employee_number
-            )
+        employee = self.visible_employee(
+            await self._resolve_employee_for_snapshot(record)
+        )
 
         def _pick(emp_field: str, rec_field: str) -> str:
             value = getattr(employee, emp_field, None) if employee else None
@@ -2281,14 +2518,14 @@ class OffboardingRecordService:
 
     # ─── Feishu 读写方法 ───
 
-    async def _get_offboarding_bitable(self) -> Any:
+    async def _get_offboarding_bitable(self) -> tuple[BitableClient, str] | None:
         """解析离职实体绑定：只认人事-飞书设置的 DB 配置，未配置返回 None。"""
-        from app.modules.hr.feishu.bitable import BitableClient
-
         result = await self.session.execute(
             select(HrFeishuEntitySetting).where(
                 HrFeishuEntitySetting.entity_code == "offboarding_record",
                 HrFeishuEntitySetting.is_deleted.is_(False),
+                HrFeishuEntitySetting.is_enabled.is_(True),
+                HrFeishuEntitySetting.enable_push_to_feishu.is_(True),
             )
         )
         entity = result.scalar_one_or_none()
@@ -2296,13 +2533,6 @@ class OffboardingRecordService:
         table_id = entity.base_table_id if entity else None
 
         if not app_token or not table_id:
-            logger.warning(
-                (
-                    "离职记录飞书实体 app_token 或 base_table_id 未配置，无"
-                    "法同步到飞书多维表格"
-                ),
-                extra={"hr_module": "hr"},
-            )
             return None
         app_id, app_secret = await get_hr_feishu_app_credentials(self.session)
         return (
@@ -2314,28 +2544,15 @@ class OffboardingRecordService:
             table_id,
         )
 
-    async def _sync_to_feishu(
-        self, record: OffboardingRecord, employee: Any = None, *, is_create: bool
-    ) -> None:
-        """同步离职记录到飞书多维表格，推送全部字段"""
+    @staticmethod
+    def offboarding_feishu_fields(
+        record: OffboardingRecord, employee: Employee | None = None, *,
+        include_clears: bool = False,
+    ) -> dict[str, str | int | None]:
+        """Build the Bitable write payload from the saved ledger and employee."""
         from app.modules.hr.feishu.bitable import _to_ms_timestamp as _dt
 
-        pair = await self._get_offboarding_bitable()
-        if not pair:
-            logger.warning(
-                "飞书多维表格未配置，跳过离职记录同步: employee_number=%s",
-                record.employee_number,
-                extra={"hr_module": "hr"},
-            )
-            return
-        client, table_id = pair
-        logger.info(
-            "已获取飞书离职表配置: employee_number=%s, table_id=%s",
-            record.employee_number,
-            table_id,
-            extra={"hr_module": "hr"},
-        )
-
+        unsupported_number = object()
         # 字段配置：(飞书字段名, 本地值, type=文本/数字/日期)
         # 文本直接写字符串，日期写 ms 时间戳，数字写 int
         def _s(v: Any) -> Any:
@@ -2356,7 +2573,7 @@ class OffboardingRecordService:
                 return v
             if isinstance(v, str) and v.isdigit():
                 return int(v)
-            return None
+            return unsupported_number
 
         # 组合出生年月
         birth_str = ""
@@ -2488,66 +2705,49 @@ class OffboardingRecordService:
             ("第六次续签合同日期", _s(record.contract_start_6), "text"),
         ]
 
-        fields = {}
+        fields: dict[str, str | int | None] = {}
         for name, value, ftype in fields_config:
-            if value is None:
+            if value is unsupported_number or (ftype == "number" and value == 0):
                 continue
-            if ftype == "number" and value == 0:
-                continue  # 数字 0 不写入（可能是空值）
-            if ftype in ("text", "date") and value == "":
-                continue
-            fields[name] = value
+            if value not in (None, "") or include_clears:
+                fields[name] = None if value == "" else value
 
-        logger.info(
-            "准备写入飞书离职表: employee_number=%s, fields_count=%d",
-            record.employee_number,
-            len(fields),
-            extra={"hr_module": "hr"},
-        )
+        return fields
 
-        if record.feishu_record_id:
-            logger.info(
-                "更新飞书离职记录: employee_number=%s, feishu_record_id=%s",
-                record.employee_number,
-                record.feishu_record_id,
-                extra={"hr_module": "hr"},
-            )
-            await client.update_record(table_id, record.feishu_record_id, fields)
-        else:
-            logger.info(
-                "创建飞书离职记录: employee_number=%s",
-                record.employee_number,
-                extra={"hr_module": "hr"},
-            )
-            rec = await client.create_record(table_id, fields)
-            record.feishu_record_id = rec.get("record_id")
-            record.feishu_synced_at = date.today()
-            await self.repo.update(record)
-            logger.info(
-                "飞书离职记录创建成功: employee_number=%s, feishu_record_id=%s",
-                record.employee_number,
-                record.feishu_record_id,
-                extra={"hr_module": "hr"},
-            )
-
-    async def _delete_from_feishu(self, record: OffboardingRecord) -> None:
+    async def _offboarding_delete_target(
+        self, record: OffboardingRecord,
+    ) -> tuple[BitableClient, str] | None:
+        if record.feishu_create_attempt is not None:
+            raise AppException(status_code=409, message="飞书离职记录写入结果待核对")
         if not record.feishu_record_id:
-            return
+            return None
         pair = await self._get_offboarding_bitable()
         if not pair:
-            return
+            raise AppException(status_code=409, message="离职表推送未启用，记录已保留")
         client, table_id = pair
-        try:
-            await client.delete_record(table_id, record.feishu_record_id)
-        except Exception as e:
-            logger.error(
-                "Feishu delete failed for offboarding record %s: %s",
-                record.id,
-                str(e),
-                extra={"hr_module": "hr"},
-                exc_info=True,
-            )
-            raise
+        source_key = feishu_table_key(client.app_token, table_id)
+        if record.feishu_write_source_key != source_key:
+            raise AppException(status_code=409, message="离职表关联来源待核对")
+        if await self.repo.feishu_record_has_other_owner(record):
+            raise AppException(status_code=409, message="飞书离职记录存在其它关联档案")
+        return pair
+
+    async def _delete_from_feishu(self, record: OffboardingRecord) -> None:
+        from app.modules.hr.offboarding_bitable import (
+            delete_offboarding_duplicate,
+            delete_offboarding_feishu_row,
+        )
+
+        target = await self._offboarding_delete_target(record)
+        if target is None:
+            return
+        client, table_id = target
+        keeper_id = record.feishu_delete_keeper_id
+        if keeper_id is None:
+            await delete_offboarding_feishu_row(client, table_id, record)
+        else:
+            keeper = await self.repo.get_by_id(keeper_id, for_update=True)
+            await delete_offboarding_duplicate(client, table_id, record, keeper)
 
     async def list_records(
         self,
@@ -2558,6 +2758,11 @@ class OffboardingRecordService:
         page_size: int = 20,
         dept_alias_set: set[str] | None = None,
     ) -> tuple[list[OffboardingRecord], int]:
+        if self.department_scope is not None and not self.department_scope.is_all:
+            allowed = self.department_scope.department_names
+            dept_alias_set = (
+                allowed if dept_alias_set is None else allowed & dept_alias_set
+            )
         return await self.repo.list_records(
             employee_id=employee_id,
             keyword=keyword,
@@ -2566,14 +2771,16 @@ class OffboardingRecordService:
             dept_alias_set=dept_alias_set,
         )
 
-    async def sync_from_feishu(self) -> dict[str, Any]:
-        """Pull all records from Feishu Bitable and upsert into local PG.
-        Records in local DB but not in Feishu will be soft-deleted.
+    async def sync_from_feishu(self) -> OffboardingSyncResult:
+        """Pull the configured offboarding table and reconcile confirmed links."""
+        from app.modules.hr.offboarding_bitable import (
+            get_feishu_identity_key,
+            offboarding_feishu_identity,
+            pending_identity_key,
+        )
 
-        Returns:
-            {"created": N, "updated": N, "deleted": N, "failed": N, "total": N,
-             "dedup_deleted": N}
-        """
+        assert_full_departure_sync(self.department_scope)
+        await self.repo.lock_feishu_sync()
         query = select(HrFeishuEntitySetting).where(
             HrFeishuEntitySetting.entity_code == "offboarding_record",
             HrFeishuEntitySetting.is_enabled.is_(True),
@@ -2582,8 +2789,8 @@ class OffboardingRecordService:
         setting = result.scalar_one_or_none()
         if not setting or not setting.app_token or not setting.base_table_id:
             raise AppException(message="离职记录飞书多维表格未配置或未启用")
-
-        from app.modules.hr.feishu.bitable import BitableClient
+        if not setting.enable_pull_from_feishu:
+            raise AppException(status_code=409, message="飞书离职表拉取未启用")
 
         app_id, app_secret = await get_hr_feishu_app_credentials(self.session)
         client = BitableClient(
@@ -2591,41 +2798,120 @@ class OffboardingRecordService:
             app_id=app_id or None,
             app_secret=app_secret or None,
         )
+        source_key = feishu_table_key(setting.app_token, setting.base_table_id)
+        pending_identities = {
+            key
+            for record in await self.repo.list_all()
+            if not record.is_deleted
+            and record.feishu_write_source_key in (None, source_key)
+            if (key := pending_identity_key(record)) is not None
+        }
         raw_records = await client.search_records(
             setting.base_table_id,
             page_size=500,
         )
-        stats = {
+        stats: OffboardingSyncResult = {
             "created": 0,
             "updated": 0,
             "deleted": 0,
             "failed": 0,
             "total": len(raw_records),
+            "skipped": 0,
+            "row_failed": 0,
+            "dedup_deleted": 0,
+            "dedup_pending": 0,
+            "reconciliation": "unverified_rows" if raw_records else "empty_snapshot",
         }
         feishu_record_ids: set[str] = set()
+        confirmed_event_ids: set[str] = set()
 
         for rec in raw_records:
             try:
                 async with self.session.begin_nested():
-                    fields = rec.get("fields", {})
-                    rid = rec.get("record_id", "")
-                    if not rid:
-                        stats["failed"] += 1
+                    if not isinstance(rec, dict):
+                        raise ValueError("Invalid Feishu offboarding row")
+                    rid = rec.get("record_id")
+                    fields = rec.get("fields")
+                    if (
+                        not isinstance(rid, str)
+                        or not rid
+                        or len(rid) > 32
+                        or rid.strip() != rid
+                        or rid in feishu_record_ids
+                        or not isinstance(fields, dict)
+                    ):
+                        raise ValueError("Invalid Feishu offboarding row")
+                    feishu_record_ids.add(rid)
+                    event = offboarding_feishu_identity(fields)
+                    if get_feishu_identity_key(event) in pending_identities:
+                        stats["skipped"] += 1
+                        continue
+                    existing = await self.repo.get_by_feishu_record_id(
+                        rid, source_key=source_key, include_confirmed_deletes=True,
+                        for_update=True,
+                    )
+                    if existing and (
+                        existing.is_deleted
+                        or existing.feishu_write_pending
+                        or existing.feishu_delete_pending
+                    ):
+                        stats["skipped"] += 1
                         continue
 
-                    feishu_record_ids.add(rid)
+                    emp_no, name, day = event
+                    offboarding_date = date.fromisoformat(day) if day else None
+                    hire_date = _parse_date(fields.get("入职日期"))
+                    if existing is None:
+                        existing = await self.repo.get_by_feishu_record_id(
+                            rid, source_key=None, for_update=True
+                        )
+                        if existing and (
+                            not all(event)
+                            or _offboarding_event(existing) != event
+                            or (
+                                hire_date is not None
+                                and existing.hire_date is not None
+                                and hire_date != existing.hire_date
+                            )
+                        ):
+                            raise ValueError("Unverified legacy offboarding link")
+                        if existing and (
+                            existing.feishu_write_pending
+                            or existing.feishu_delete_pending
+                        ):
+                            stats["skipped"] += 1
+                            continue
 
                     def gt(key: str) -> Any:
                         return fields.get(key)
 
-                    # Try to resolve employee_id from employee_number
-                    emp_no = _extract_text(gt("工号"))
-                    employee_id = None
                     emp = None
-                    if emp_no:
-                        emp = await self.employee_repo.get_by_employee_number(emp_no)
-                        if emp:
-                            employee_id = emp.id
+                    if existing and existing.employee_id:
+                        emp = await self.employee_repo.get_by_id_include_deleted(
+                            existing.employee_id
+                        )
+                        linked_hire_date = emp.hire_date if emp else existing.hire_date
+                        if (
+                            (
+                                emp_no
+                                and existing.employee_number
+                                and existing.employee_number.strip() != emp_no
+                            )
+                            or (
+                                hire_date is not None
+                                and hire_date != linked_hire_date
+                            )
+                            or (
+                                offboarding_date is not None
+                                and emp
+                                and offboarding_date < emp.hire_date
+                            )
+                        ):
+                            raise ValueError("Feishu row conflicts with employment")
+                    elif emp_no and name and offboarding_date:
+                        emp = await self.employee_repo.get_employee_for_departure(
+                            emp_no, name, offboarding_date, hire_date
+                        )
 
                     _birth = _parse_birth_date(gt("出生年月"))
                     _age = _extract_age(gt("年龄"))
@@ -2647,10 +2933,11 @@ class OffboardingRecordService:
 
                     data = {
                         "feishu_record_id": rid,
-                        "employee_id": employee_id,
+                        "feishu_write_source_key": source_key,
+                        "employee_id": emp.id if emp else None,
                         "seq_number": _extract_number(gt("序号")),
                         "employee_number": emp_no,
-                        "name": _extract_text(gt("姓名")),
+                        "name": name,
                         "domain_account": _extract_text(gt("域账户")),
                         "gender": _extract_text(gt("性别")),
                         "birth_year": _birth.year if _birth else None,
@@ -2679,12 +2966,12 @@ class OffboardingRecordService:
                         "employment_type": _extract_text(gt("人员就业方式")),
                         "probation_status": _extract_text(gt("转正状态")),
                         "probation_effective_date": _parse_date(gt("转正生效日期")),
-                        "hire_date": _parse_date(gt("入职日期")),
+                        "hire_date": hire_date,
                         "work_start_date": _parse_date(gt("参加工作时间")),
                         "factory_entry_date": _parse_date(gt("进入本公司时间")),
                         "work_years": _extract_text(gt("工龄"))
                         or _extract_text(gt("工作年限")),
-                        "offboarding_date": _parse_date(gt("最后工作日")),
+                        "offboarding_date": offboarding_date,
                         "offboarding_type": _extract_text(gt("离职类型")) or "辞职",
                         "reason": _extract_text(gt("离职原因")),
                         # 在职状态与交接状态联动：飞书离职表无「交接状态」字段。
@@ -2725,109 +3012,148 @@ class OffboardingRecordService:
                         "feishu_synced_at": date.today(),
                     }
 
-                    # Upsert by feishu_record_id（飞书为主，但空值不覆盖本地已有值，
-                    # 避免清掉本地手动维护的在职状态、域账号、职务等）
-                    existing = await self.repo.get_by_feishu_record_id(rid)
                     if existing:
                         for key, value in data.items():
-                            if key != "id" and value not in (None, ""):
+                            if value not in (None, ""):
                                 setattr(existing, key, value)
-                        stats["updated"] += 1
                     else:
                         create_data = {
                             k: v
                             for k, v in data.items()
                             if v not in (None, "")
                         }
-                        record = OffboardingRecord(**create_data)
+                        record = OffboardingRecord(
+                            **create_data, record_origin=OffboardingOrigin.FEISHU
+                        )
                         self.session.add(record)
-                        stats["created"] += 1
-            except Exception:
-                logger.exception(
-                    "Failed to sync offboarding record %s", rec.get("record_id")
-                )
-                stats["failed"] += 1
+                stats["updated" if existing else "created"] += 1
+                if all(event):
+                    confirmed_event_ids.add(rid)
+            except Exception as exc:
+                logger.warning("Feishu offboarding row skipped: %s", type(exc).__name__)
+                stats["row_failed"] += 1
 
-        # 同工号同名去重：HR 手动在飞书补录离职信息后，系统自动转离职生成的
-        # 那条（含推送到飞书 Base 的行）成为重复，删自动、保留手动录入
-        local_records = await self.repo.list_all()
-        stats = await self._dedup_auto_duplicates(
-            client, setting.base_table_id, local_records, stats
-        )
-
-        # 软删除飞书中不存在的本地记录（以飞书为主）
-        for local in local_records:
-            if (
-                local.feishu_record_id
-                and local.feishu_record_id not in feishu_record_ids
-            ):
-                local.is_deleted = True
-                stats["deleted"] += 1
+        dedup_ids: list[UUID] = []
+        if stats["row_failed"]:
+            stats["reconciliation"] = "invalid_rows"
+        elif confirmed_event_ids:
+            stats["reconciliation"] = "applied"
+            local_records = await self.repo.list_all(for_update=True)
+            stats["dedup_deleted"] += self._stage_auto_duplicate_deletes(
+                local_records,
+                source_key=source_key, confirmed_event_ids=confirmed_event_ids,
+                push_enabled=setting.enable_push_to_feishu,
+            )
+            keeper_ids = {
+                local.feishu_delete_keeper_id
+                for local in local_records
+                if local.feishu_delete_pending
+                and local.feishu_delete_keeper_id is not None
+            }
+            for local in local_records:
+                if (
+                    not local.is_deleted
+                    and local.feishu_record_id
+                    and not local.feishu_write_pending
+                    and not local.feishu_delete_pending
+                    and local.id not in keeper_ids
+                    and local.feishu_write_source_key == source_key
+                    and local.feishu_record_id not in feishu_record_ids
+                    and local.record_origin in (
+                        OffboardingOrigin.LOCAL, OffboardingOrigin.FEISHU
+                    )
+                    and not local.materials_delivery_pending
+                ):
+                    local.is_deleted = True
+                    stats["deleted"] += 1
+            if setting.enable_push_to_feishu:
+                dedup_ids = [
+                    local.id
+                    for local in local_records
+                    if local.feishu_delete_pending
+                    and local.feishu_delete_keeper_id is not None
+                    and local.feishu_write_source_key == source_key
+                ]
 
         await self.session.commit()
+        for record_id in dedup_ids:
+            try:
+                async with self.session.begin_nested():
+                    completed = await self.complete_pending_feishu_delete(
+                        record_id, dedup_only=True
+                    )
+            except AppException as exc:
+                stats["dedup_pending"] += 1
+                logger.warning(
+                    "Feishu offboarding dedup pending: record_id=%s status=%s",
+                    record_id,
+                    exc.status_code,
+                )
+            else:
+                stats["dedup_deleted"] += int(completed)
+            await self.session.commit()
+        stats["failed"] = stats["row_failed"] + stats["dedup_pending"]
         return stats
 
-    async def _dedup_auto_duplicates(
+    def _stage_auto_duplicate_deletes(
         self,
-        client: Any,
-        table_id: str,
         local_records: list[OffboardingRecord],
-        stats: dict[str, Any],
-    ) -> dict[str, Any]:
-        """同工号同名去重：删除系统自动生成的记录（含飞书 Base 行），保留手动录入。
-
-        工号或姓名为空不参与匹配，宁漏删不误删；飞书删行失败时本地本轮
-        不删，待下次同步重试；手动+手动重复不在处理范围内。
-        """
-        groups: dict[tuple[str, str], list[OffboardingRecord]] = {}
+        *,
+        source_key: str,
+        confirmed_event_ids: set[str],
+        push_enabled: bool,
+    ) -> int:
+        """Record the keeper for remote deletes and archive local-only duplicates."""
+        archived = 0
+        groups: dict[tuple[str, str, str], list[OffboardingRecord]] = {}
         for record in local_records:
             if record.is_deleted:
                 continue
-            emp_no = (record.employee_number or "").strip()
-            name = (record.name or "").strip()
-            if not emp_no or not name:
-                continue
-            groups.setdefault((emp_no, name), []).append(record)
+            event = _offboarding_event(record)
+            if all(event):
+                groups.setdefault(event, []).append(record)
 
-        stats.setdefault("dedup_deleted", 0)
         for records in groups.values():
             if len(records) <= 1:
                 continue
-            auto_records = [r for r in records if _is_auto_offboarding_record(r)]
-            has_manual = len(auto_records) < len(records)
-            if has_manual:
-                to_delete = auto_records
-            elif len(auto_records) > 1:
-                # 全是自动记录（历史重复冻结等）：保留最早一条
-                auto_records.sort(key=_offboarding_age_key)
-                to_delete = auto_records[1:]
-            else:
+            if any(
+                record.feishu_write_pending
+                or record.feishu_delete_pending
+                or record.feishu_create_attempt is not None
+                or record.materials_delivery_pending
+                or (
+                    record.feishu_record_id
+                    and record.feishu_write_source_key != source_key
+                )
+                for record in records
+            ):
                 continue
-            for record in to_delete:
-                deleted = True
+            if (
+                len({r.employee_id for r in records if r.employee_id}) > 1
+                or len({r.hire_date for r in records if r.hire_date}) > 1
+            ):
+                continue
+            observed = [r for r in records if r.feishu_record_id in confirmed_event_ids]
+            if not observed:
+                continue
+            preferred = [
+                r
+                for r in records
+                if not r.feishu_record_id or r in observed
+                if not r.can_auto_dedup
+            ]
+            keeper = min(preferred or observed, key=_offboarding_age_key)
+            for record in records:
+                if record is keeper or not record.can_auto_dedup:
+                    continue
                 if record.feishu_record_id:
-                    try:
-                        await client.delete_record(table_id, record.feishu_record_id)
-                    except Exception:
-                        logger.exception(
-                            "离职记录去重删除飞书行失败，本轮跳过待下次重试: "
-                            "employee_number=%s, feishu_record_id=%s",
-                            record.employee_number,
-                            record.feishu_record_id,
-                            extra={"hr_module": "hr"},
-                        )
-                        stats["failed"] += 1
-                        deleted = False
-                if deleted:
+                    if push_enabled:
+                        record.feishu_delete_pending = True
+                        record.feishu_delete_keeper_id = keeper.id
+                else:
                     record.is_deleted = True
-                    stats["dedup_deleted"] += 1
-                    logger.info(
-                        "离职记录去重：删除系统自动生成记录 %s (%s)",
-                        record.name,
-                        record.employee_number,
-                        extra={"hr_module": "hr"},
-                    )
-        return stats
+                    archived += 1
+        return archived
 
 
 class PositionTransferRecordService:
@@ -4228,8 +4554,11 @@ class _LegacyFeishuRecordService:
     bitable: Any
     record_label = "记录"
 
-    async def get_record(self, record_id: UUID) -> Any:
-        record = await self.repo.get_by_id(record_id)
+    async def get_record(self, record_id: UUID, *, for_update: bool = False) -> Any:
+        record = (
+            await self.repo.get_by_id(record_id, for_update=True)
+            if for_update else await self.repo.get_by_id(record_id)
+        )
         if not record:
             raise NotFoundException(self.record_label, str(record_id))
         return record
@@ -4344,6 +4673,7 @@ class OnboardingRecordService(_LegacyFeishuRecordService):
 
 class DepartureRecordService(_LegacyFeishuRecordService):
     record_label = "离职台账记录"
+    department_scope: DepartmentScope | None = None
 
     def __init__(
         self,
@@ -4351,11 +4681,29 @@ class DepartureRecordService(_LegacyFeishuRecordService):
         *,
         feishu_app_id: str | None = None,
         feishu_app_secret: str | None = None,
+        department_scope: DepartmentScope | None = None,
     ) -> None:
+        self.department_scope = department_scope
         self.repo = DepartureRecordRepository(session)
         self.bitable = DepartureBitableDataSource(
             app_id=feishu_app_id, app_secret=feishu_app_secret
         )
+
+    async def get_record(
+        self, record_id: UUID, *, for_update: bool = False,
+    ) -> LegacyDepartureRecord:
+        record = await super().get_record(record_id, for_update=for_update)
+        if self.department_scope is not None:
+            assert_departure_department(self.department_scope, record.department)
+        return cast(LegacyDepartureRecord, record)
+
+    async def sync_from_feishu(self) -> dict[str, int]:
+        assert_full_departure_sync(self.department_scope)
+        return await super().sync_from_feishu()
+
+    async def get_sync_status(self) -> SyncStatusResponse:
+        assert_full_departure_sync(self.department_scope)
+        return await super().get_sync_status()
 
     async def _parse_feishu_record(self, record: dict[str, Any]) -> dict[str, Any]:
         from app.modules.hr.feishu.departure_datasource import DepartureRecord
@@ -4374,6 +4722,13 @@ class DepartureRecordService(_LegacyFeishuRecordService):
         sort_order: str = "desc",
         dept_alias_set: set[str] | None = None,
     ) -> tuple[list[LegacyDepartureRecord], int]:
+        if department:
+            assert_departure_department(self.department_scope, department)
+        if self.department_scope is not None and not self.department_scope.is_all:
+            allowed = self.department_scope.department_names
+            dept_alias_set = (
+                allowed if dept_alias_set is None else allowed & dept_alias_set
+            )
         return cast(
             tuple[list[LegacyDepartureRecord], int],
             await self.repo.list_records(
@@ -4390,6 +4745,7 @@ class DepartureRecordService(_LegacyFeishuRecordService):
 
     async def create_record(self, data: Any) -> LegacyDepartureRecord:
         values = data.model_dump()
+        assert_departure_department(self.department_scope, values.get("department"))
         allowed = {column.name for column in LegacyDepartureRecord.__table__.columns}
         record = LegacyDepartureRecord(
             **{key: value for key, value in values.items() if key in allowed}
@@ -4397,15 +4753,19 @@ class DepartureRecordService(_LegacyFeishuRecordService):
         return cast(LegacyDepartureRecord, await self.repo.create(record))
 
     async def update_record(self, record_id: UUID, data: Any) -> LegacyDepartureRecord:
-        record = await self.get_record(record_id)
+        record = await self.get_record(record_id, for_update=True)
         allowed = {column.name for column in LegacyDepartureRecord.__table__.columns}
-        for field, value in data.model_dump(exclude_unset=True).items():
+        changes = data.model_dump(exclude_unset=True)
+        assert_departure_department(
+            self.department_scope, changes.get("department", record.department)
+        )
+        for field, value in changes.items():
             if field in allowed and field not in {"id", "created_at", "updated_at"}:
                 setattr(record, field, value)
         return cast(LegacyDepartureRecord, await self.repo.update(record))
 
     async def delete_record(self, record_id: UUID) -> None:
-        record = await self.get_record(record_id)
+        record = await self.get_record(record_id, for_update=True)
         await self.repo.soft_delete(record)
 
 

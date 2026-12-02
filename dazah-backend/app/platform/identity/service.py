@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 from hashlib import pbkdf2_hmac
 from hmac import compare_digest
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, parse_qs, quote, unquote, urlsplit
 from uuid import UUID
 
 import jwt
@@ -1533,19 +1533,54 @@ async def get_or_create_system_admin(db: AsyncSession) -> User:
     return user
 
 
-def sanitize_oauth_next_path(next_path: str | None) -> str:
-    """Return a safe internal redirect target for OAuth completion."""
-    if not next_path:
-        return "/production"
-    candidate = next_path.strip()
-    if not candidate.startswith("/") or candidate.startswith("//"):
-        return "/production"
-    parsed = urlsplit(candidate)
-    if parsed.scheme or parsed.netloc:
-        return "/production"
-    if candidate.startswith("/api/") or candidate.startswith("/auth/"):
-        return "/production"
-    return candidate
+_DEFAULT_OAUTH_TARGET = "/production"
+_OAUTH_COMPLETION_PATH = "/login/complete"
+_INVALID_OAUTH_PATH_CHARACTERS = re.compile(r"[\x00-\x1f\x7f-\x9f\\]")
+_INVALID_PERCENT_ESCAPE = re.compile(r"%(?![0-9A-Fa-f]{2})")
+_RESERVED_OAUTH_SEGMENTS = frozenset({"api", "auth", "login"})
+
+
+def _parse_oauth_target(
+    next_path: str | None, *, allow_completion: bool = False,
+) -> SplitResult | None:
+    if (
+        not next_path or not next_path.startswith("/") or next_path.startswith("//")
+        or _INVALID_OAUTH_PATH_CHARACTERS.search(next_path)
+    ):
+        return None
+    parsed = urlsplit(next_path)
+    if parsed.scheme or parsed.netloc or _INVALID_PERCENT_ESCAPE.search(parsed.path):
+        return None
+    try:
+        decoded = unquote(parsed.path, errors="strict")
+    except UnicodeDecodeError:
+        return None
+    # The browser proxy normalizes dot segments. Direct callers must send a
+    # canonical path so the callback cannot reinterpret an ambiguous target.
+    segments = decoded.split("/")
+    if (
+        decoded.startswith("//") or _INVALID_OAUTH_PATH_CHARACTERS.search(decoded)
+        or "." in segments or ".." in segments
+    ):
+        return None
+    if allow_completion and parsed.path == _OAUTH_COMPLETION_PATH:
+        return parsed
+    first_segment = re.split(r"[?#]", segments[1], maxsplit=1)[0]
+    return parsed if first_segment not in _RESERVED_OAUTH_SEGMENTS else None
+
+
+def resolve_oauth_login_target(next_path: str | None) -> tuple[str, str]:
+    """Return validated callback and retry paths for a Feishu login."""
+    target = _parse_oauth_target(next_path, allow_completion=True)
+    if target is None:
+        return _DEFAULT_OAUTH_TARGET, _DEFAULT_OAUTH_TARGET
+    if target.path == _OAUTH_COMPLETION_PATH:
+        requested = parse_qs(target.query, keep_blank_values=True).get("next", [""])[0]
+        business = _parse_oauth_target(requested)
+        retry = business.geturl() if business else _DEFAULT_OAUTH_TARGET
+        return f"{_OAUTH_COMPLETION_PATH}?next={quote(retry, safe='')}", retry
+    destination = target.geturl()
+    return destination, destination
 
 
 def generate_state_token(next_path: str | None = None) -> str:
@@ -1553,9 +1588,10 @@ def generate_state_token(next_path: str | None = None) -> str:
     settings = get_settings()
     nonce = secrets.token_urlsafe(32)
     now = datetime.now(UTC)
+    oauth_next, _ = resolve_oauth_login_target(next_path)
     payload = {
         "nonce": nonce,
-        "next": sanitize_oauth_next_path(next_path),
+        "next": oauth_next,
         "iat": now,
         "exp": now + timedelta(minutes=5),
     }

@@ -1,6 +1,8 @@
 """Unit tests for shared Feishu field, event, Bitable, and sync helpers."""
 
+import ast
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace as _SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -36,6 +38,47 @@ from app.platform.integrations.feishu.sync import (
 SimpleNamespace: Any = _SimpleNamespace
 
 
+def test_feishu_platform_has_no_business_module_imports() -> None:
+    root = Path(feishu_utils.__file__).resolve().parent
+    violations: list[str] = []
+    for path in root.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imports = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                imports = [node.module]
+                if node.module == "app":
+                    imports = [f"app.{alias.name}" for alias in node.names]
+            else:
+                continue
+            for name in imports:
+                if name == "app.modules" or name.startswith("app.modules."):
+                    violations.append(f"{path.relative_to(root)}:{node.lineno} {name}")
+    assert not violations, "\n".join(violations)
+
+
+@pytest.mark.parametrize(
+    ("value", "source_type", "expected"),
+    [
+        (" raw-token ", "base", "raw-token"),
+        ("链接 https://example.feishu.cn/base/base-id?table=tbl1", "base", "base-id"),
+        ("https://example.feishu.cn/wiki/wiki-id#node", "wiki", "wiki-id"),
+    ],
+)
+def test_feishu_sync_root_parser_keeps_raw_and_link_tokens(
+    value: str, source_type: str, expected: str
+) -> None:
+    assert feishu_utils.parse_feishu_root_token(value, source_type) == expected
+
+
+def test_feishu_sync_root_parser_requires_a_token_of_the_requested_type() -> None:
+    with pytest.raises(ValueError, match="无法从链接解析飞书资源"):
+        feishu_utils.parse_feishu_root_token(
+            "https://example.feishu.cn/wiki/wiki-id", "base"
+        )
+
+
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
@@ -68,6 +111,19 @@ def test_extract_field_variants() -> None:
     assert extract_email({"text": "a@example.com"}) == "a@example.com"
     assert extract_email({"link": "mailto:b@example.com"}) == "b@example.com"
     assert extract_email("c@example.com") == "c@example.com"
+
+
+def test_extract_number_only_accepts_numeric_values_at_the_expected_position() -> None:
+    assert extract_number({"value": [2.5, 3]}) == 2.5
+    assert extract_number(["2", 3]) is None
+    assert extract_number({"value": []}) is None
+    assert extract_number("2") is None
+
+
+def test_extract_multi_select_preserves_order_duplicates_and_empty_values() -> None:
+    assert extract_multi_select(["A", 2, "A", "", None]) == ["A", "2", "A", "", "None"]
+    assert extract_multi_select([]) == []
+    assert extract_multi_select(0) == ["0"]
 
 
 def test_millisecond_conversions() -> None:

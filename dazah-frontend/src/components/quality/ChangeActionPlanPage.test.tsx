@@ -8,27 +8,37 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 const mocks = vi.hoisted(() => ({
   fetchChangeActionPlans: vi.fn(),
   syncAll: vi.fn(),
+  deletePlan: vi.fn(),
+  permissions: vi.fn(() => ({ canDelete: true })),
 }))
 vi.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
 }))
 vi.mock('@/actions/quality-change', () => ({
   createChangeActionPlan: vi.fn(),
-  deleteChangeActionPlan: vi.fn(),
+  deleteChangeActionPlan: mocks.deletePlan,
   syncChangeActionPlanToFeishu: vi.fn(),
   syncChangeActionPlansFromFeishu: mocks.syncAll,
   updateChangeActionPlan: vi.fn(),
 }))
+vi.mock('@/hooks/usePagePermissions', () => ({ usePagePermissions: mocks.permissions }))
 vi.mock('@/lib/api/client/quality', () => ({
   fetchChangeActionPlans: mocks.fetchChangeActionPlans,
 }))
 vi.mock('./ChangeActionPlanTable', () => ({
-  ChangeActionPlanTable: ({ onSyncAll }: { onSyncAll: () => void }) =>
-    React.createElement(
-      'button',
-      { 'data-testid': 'sync-all', onClick: onSyncAll },
-      '同步飞书',
-    ),
+  ChangeActionPlanTable: ({ onSyncAll, onDelete }: {
+    onSyncAll: () => void
+    onDelete?: (record: { id: string; project_name: string }) => void
+  }) => (
+    <>
+      <button data-testid="sync-all" onClick={onSyncAll}>同步飞书</button>
+      {onDelete && (
+        <button data-testid="delete-plan" onClick={() => onDelete({ id: 'plan-id', project_name: '变更计划甲' })}>
+          删除计划
+        </button>
+      )}
+    </>
+  ),
 }))
 vi.mock('./ChangeActionPlanEditModal', () => ({
   ChangeActionPlanEditModal: () => null,
@@ -44,6 +54,8 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20 })
   mocks.syncAll.mockReset()
+  mocks.deletePlan.mockReset()
+  mocks.permissions.mockReturnValue({ canDelete: true })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -86,14 +98,39 @@ function bodyText(): string {
   return document.body.textContent || ''
 }
 
-it('同步存在失败记录时用警告提示并展示失败数', async () => {
-  mocks.syncAll.mockResolvedValue({ synced: 76, failed: 18 })
+it('报告本地已删和飞书待核对，并刷新变更计划', async () => {
+  mocks.deletePlan.mockResolvedValue({
+    ok: true,
+    data: { success: true, feishu_status: 'unknown' },
+  })
+  renderPage()
+  const invalidate = vi.spyOn(client, 'invalidateQueries')
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="delete-plan"]')?.click())
+  expect(bodyText()).toContain('将从本地台账删除变更计划“变更计划甲”')
+  expect(mocks.deletePlan).not.toHaveBeenCalled()
+  const confirm = document.querySelector<HTMLButtonElement>('.ant-modal-confirm-btns .ant-btn-dangerous')
+  expect(confirm).not.toBeNull()
+  await act(async () => confirm?.click())
+  expect(mocks.deletePlan).toHaveBeenCalledExactlyOnceWith('plan-id')
+  expect(bodyText()).toContain('本地变更计划已删除，飞书删除结果待核对')
+  expect(invalidate).toHaveBeenCalledExactlyOnceWith({ queryKey: ['quality-change-plan'] })
+})
+
+it('没有删除授权时隐藏变更计划删除入口', () => {
+  mocks.permissions.mockReturnValue({ canDelete: false })
+  renderPage()
+  expect(container.querySelector('[data-testid="delete-plan"]')).toBeNull()
+})
+
+it('同步存在失败、待回写和旧快照时展示各自数量', async () => {
+  mocks.syncAll.mockResolvedValue({ synced: 76, failed: 18, skipped_pending: 3, skipped_stale: 2 })
   renderPage()
   await act(async () => {})
   await clickSyncAll()
   const text = bodyText()
   expect(text).toContain('成功 76 条，失败 18 条')
-  expect(text).toContain('失败记录详见后端日志与飞书数据')
+  expect(text).toContain('保留本地待回写计划 3 条')
+  expect(text).toContain('跳过未更新的快照 2 条')
   expect(text).not.toContain('已按最新结果回写系统')
 })
 

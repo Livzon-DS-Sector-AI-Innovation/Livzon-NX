@@ -3,7 +3,7 @@
 导出内容与页面一致：调用方传入展示列（field_id 列表）、筛选与排序，记录
 文本按页面同款规则格式化；附件图片经镜像附件通道下载（tmp_url 优先），
 PIL 压缩后嵌入单元格；人员列按企业邮箱关联飞书头像并嵌入。
-PDF 由 xlsx 经 LibreOffice headless 转换（复用质量模块公开转换能力）。
+PDF 由平台文档转换器从 xlsx 生成。
 """
 
 import asyncio
@@ -434,6 +434,10 @@ async def export_binding_records(
             avatar_objects=avatar_objects,
             attachment_payloads=attachment_payloads,
         )
+        if not pdf_bytes:
+            raise AppException(
+                message="PDF 转换失败，请改用 Excel 导出", status_code=502
+            )
         return pdf_bytes, "mirror-export.pdf", "application/pdf"
 
     xlsx_bytes = await asyncio.to_thread(

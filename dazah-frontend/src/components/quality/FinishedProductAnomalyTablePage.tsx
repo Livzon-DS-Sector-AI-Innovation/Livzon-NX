@@ -33,13 +33,13 @@ import {
 } from '@/actions/finished-product-anomaly'
 import { FinishedProductAnomalyDetailDrawer } from './FinishedProductAnomalyDetailDrawer'
 import { FinishedProductAnomalyFormModal } from './FinishedProductAnomalyFormModal'
-import { FeishuAttachmentPreviewModal } from './FeishuAttachmentPreviewModal'
+import { FeishuAttachmentPreviewModal } from '@/components/shared/FeishuAttachmentPreviewModal'
 import {
-  renderFeishuValue,
+  renderQualityFeishuValue,
   type FeishuAttachmentUrlBuilder,
   type FeishuAttachmentPreviewContext,
   type RenderFeishuValueOptions,
-} from './inspection/renderFeishuValue'
+} from './renderQualityFeishuValue'
 import { TableEmptyState } from './TableEmptyState'
 
 interface AttachmentPreviewState {
@@ -314,7 +314,7 @@ export function FinishedProductAnomalyTablePage() {
                 onClick={() => openDetail(record)}
                 style={{ whiteSpace: 'normal', wordBreak: 'break-all' }}
               >
-                {renderFeishuValue(
+                {renderQualityFeishuValue(
                   record[fieldName],
                   record,
                   undefined,
@@ -324,7 +324,7 @@ export function FinishedProductAnomalyTablePage() {
               </a>
             ) : (
               <div style={{ whiteSpace: 'normal', wordBreak: 'break-all' }}>
-                {renderFeishuValue(
+                {renderQualityFeishuValue(
                   record[fieldName],
                   record,
                   undefined,

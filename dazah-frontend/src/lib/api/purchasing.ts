@@ -1,5 +1,5 @@
 import type { operations } from '@/types/generated/schema'
-import { getBackendFallbackUrls } from '@/lib/server-api'
+import { serverApiUrl } from '@/lib/server-api'
 import type {
   InvoiceRecognitionRecordListResponse,
   ContractRecordApiResponse,
@@ -30,10 +30,6 @@ type MaterialOptionQuery =
 type MaterialCatalogQuery =
   operations['list_material_catalog_records_api_v1_procurement_material_catalog_get']['parameters']['query']
 
-function getServerApiBaseUrls() {
-  return getBackendFallbackUrls()
-}
-
 async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     ...options,
@@ -57,48 +53,8 @@ export async function fetchInvoiceRecognitionRecords(
   query: InvoiceRecognitionRecordQuery = {},
   requestHeaders?: HeadersInit,
 ): Promise<InvoiceRecognitionRecordListResponse> {
-  const params = new URLSearchParams()
-  Object.entries(query).forEach(([key, value]) => {
-    if (value === undefined || value === null || value === '') return
-    params.set(key, String(value))
-  })
-
-  const path = `/api/v1/procurement/invoices/recognition-records${
-    params.size ? `?${params.toString()}` : ''
-  }`
-  if (typeof window !== 'undefined') {
-    const response = await fetch(path, {
-      cache: 'no-store',
-    })
-
-    if (!response.ok) {
-      throw new Error(`请求失败: ${response.status} ${response.statusText}`)
-    }
-
-    return response.json()
-  }
-
-  let lastError: unknown
-  for (const baseUrl of getServerApiBaseUrls()) {
-    let response: Response
-    try {
-      response = await fetch(`${baseUrl}${path}`, {
-        cache: 'no-store',
-        headers: requestHeaders,
-      })
-    } catch (error) {
-      lastError = error
-      continue
-    }
-
-    if (!response.ok) {
-      throw new Error(`请求失败: ${response.status} ${response.statusText}`)
-    }
-
-    return response.json()
-  }
-
-  throw lastError
+  const path = `/api/v1/procurement/invoices/recognition-records${buildQueryString(query)}`
+  return fetchPurchasingJson<InvoiceRecognitionRecordListResponse>(path, requestHeaders)
 }
 
 export async function fetchPurchaseRequests(
@@ -106,7 +62,7 @@ export async function fetchPurchaseRequests(
   requestHeaders?: HeadersInit,
 ): Promise<PurchaseRequestListResponse> {
   const path = `/api/v1/procurement/purchase-requests${buildQueryString(query)}`
-  return fetchApiWithServerFallback<PurchaseRequestListResponse>(path, requestHeaders)
+  return fetchPurchasingJson<PurchaseRequestListResponse>(path, requestHeaders)
 }
 
 export async function fetchMaterialOptions(
@@ -115,7 +71,7 @@ export async function fetchMaterialOptions(
   signal?: AbortSignal,
 ): Promise<MaterialOptionListResponse> {
   const path = `/api/v1/procurement/material-options${buildQueryString(query)}`
-  return fetchApiWithServerFallback<MaterialOptionListResponse>(path, requestHeaders, signal)
+  return fetchPurchasingJson<MaterialOptionListResponse>(path, requestHeaders, signal)
 }
 
 export async function fetchMaterialCatalog(
@@ -123,13 +79,13 @@ export async function fetchMaterialCatalog(
   requestHeaders?: HeadersInit,
 ): Promise<MaterialCatalogListResponse> {
   const path = `/api/v1/procurement/material-catalog${buildQueryString(query)}`
-  return fetchApiWithServerFallback<MaterialCatalogListResponse>(path, requestHeaders)
+  return fetchPurchasingJson<MaterialCatalogListResponse>(path, requestHeaders)
 }
 
 export async function fetchMaterialSourceConfig(
   requestHeaders?: HeadersInit,
 ): Promise<MaterialSourceConfigApiResponse> {
-  return fetchApiWithServerFallback<MaterialSourceConfigApiResponse>(
+  return fetchPurchasingJson<MaterialSourceConfigApiResponse>(
     '/api/v1/procurement/material-source-config',
     requestHeaders,
   )
@@ -140,7 +96,7 @@ export async function fetchPurchaseOrders(
   requestHeaders?: HeadersInit,
 ): Promise<PurchaseOrderListResponse> {
   const path = `/api/v1/procurement/purchase-orders${buildQueryString(query)}`
-  return fetchApiWithServerFallback<PurchaseOrderListResponse>(path, requestHeaders)
+  return fetchPurchasingJson<PurchaseOrderListResponse>(path, requestHeaders)
 }
 
 export async function fetchSuppliers(
@@ -148,7 +104,7 @@ export async function fetchSuppliers(
   requestHeaders?: HeadersInit,
 ): Promise<SupplierListResponse> {
   const path = `/api/v1/procurement/suppliers${buildQueryString(query)}`
-  return fetchApiWithServerFallback<SupplierListResponse>(path, requestHeaders)
+  return fetchPurchasingJson<SupplierListResponse>(path, requestHeaders)
 }
 
 export async function fetchContractRecords(
@@ -156,13 +112,13 @@ export async function fetchContractRecords(
   requestHeaders?: HeadersInit,
 ): Promise<ContractRecordListResponse> {
   const path = `/api/v1/procurement/contracts${buildQueryString(query)}`
-  return fetchApiWithServerFallback<ContractRecordListResponse>(path, requestHeaders)
+  return fetchPurchasingJson<ContractRecordListResponse>(path, requestHeaders)
 }
 
 export async function fetchContractRecord(
   contractId: string
 ): Promise<ContractRecordApiResponse> {
-  return fetchApiWithServerFallback<ContractRecordApiResponse>(
+  return fetchPurchasingJson<ContractRecordApiResponse>(
     `/api/v1/procurement/contracts/${contractId}`
   )
 }
@@ -170,7 +126,7 @@ export async function fetchContractRecord(
 export async function fetchContractFile(
   contractId: string
 ): Promise<{ blob: Blob; filename: string }> {
-  const response = await fetchWithServerFallback(
+  const response = await fetchPurchasingResponse(
     `/api/v1/procurement/contracts/${contractId}/file`
   )
   const blob = await response.blob()
@@ -192,7 +148,7 @@ export async function exportPurchaseOrdersExcel(
   query: Omit<PurchaseOrderQuery, 'page' | 'page_size'>
 ): Promise<{ blob: Blob; filename: string }> {
   const path = `/api/v1/procurement/purchase-orders/export${buildQueryString(query)}`
-  const response = await fetchWithServerFallback(path)
+  const response = await fetchPurchasingResponse(path)
   const blob = await response.blob()
   const excelBlob = blob.type
     ? blob
@@ -208,7 +164,7 @@ export async function exportPurchaseOrdersExcel(
 export async function fetchPurchaseRequest(
   requestId: string
 ): Promise<PurchaseRequestApiResponse> {
-  return fetchApiWithServerFallback<PurchaseRequestApiResponse>(
+  return fetchPurchasingJson<PurchaseRequestApiResponse>(
     `/api/v1/procurement/purchase-requests/${requestId}`
   )
 }
@@ -238,49 +194,29 @@ function parseDownloadFilenameWithDefault(contentDisposition: string | null, fal
   return asciiMatch?.[1] ?? fallback
 }
 
-async function fetchWithServerFallback(
+async function fetchPurchasingResponse(
   path: string,
   requestHeaders?: HeadersInit,
   signal?: AbortSignal,
 ): Promise<Response> {
-  if (typeof window !== 'undefined') {
-    const response = await fetch(path, { cache: 'no-store', signal })
-    if (!response.ok) {
-      throw new Error(`请求失败: ${response.status} ${response.statusText}`)
-    }
-    return response
+  const serverSide = typeof window === 'undefined'
+  const response = await fetch(serverSide ? serverApiUrl(path) : path, {
+    cache: 'no-store',
+    ...(serverSide ? { headers: requestHeaders } : {}),
+    signal,
+  })
+  if (!response.ok) {
+    throw new Error(`请求失败: ${response.status} ${response.statusText}`)
   }
-
-  let lastError: unknown
-  for (const baseUrl of getServerApiBaseUrls()) {
-    let response: Response
-    try {
-      response = await fetch(`${baseUrl}${path}`, {
-        cache: 'no-store',
-        headers: requestHeaders,
-        signal,
-      })
-    } catch (error) {
-      lastError = error
-      continue
-    }
-
-    if (!response.ok) {
-      throw new Error(`请求失败: ${response.status} ${response.statusText}`)
-    }
-
-    return response
-  }
-
-  throw lastError
+  return response
 }
 
-async function fetchApiWithServerFallback<T>(
+async function fetchPurchasingJson<T>(
   path: string,
   requestHeaders?: HeadersInit,
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetchWithServerFallback(path, requestHeaders, signal)
+  const response = await fetchPurchasingResponse(path, requestHeaders, signal)
   return response.json()
 }
 
@@ -297,7 +233,7 @@ export async function fetchMaterialPrices(
   requestHeaders?: HeadersInit,
 ): Promise<MaterialPriceSummaryListResponse> {
   const path = `/api/v1/procurement/material-prices${buildQueryString(query)}`
-  return fetchApiWithServerFallback<MaterialPriceSummaryListResponse>(
+  return fetchPurchasingJson<MaterialPriceSummaryListResponse>(
     path,
     requestHeaders,
   )
@@ -307,7 +243,7 @@ export async function fetchMaterialPriceDetail(
   materialCode: string,
   requestHeaders?: HeadersInit,
 ): Promise<MaterialPriceDetailApiResponse> {
-  return fetchApiWithServerFallback<MaterialPriceDetailApiResponse>(
+  return fetchPurchasingJson<MaterialPriceDetailApiResponse>(
     `/api/v1/procurement/material-prices/${encodeURIComponent(materialCode)}`,
     requestHeaders,
   )

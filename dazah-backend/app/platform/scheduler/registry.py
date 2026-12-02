@@ -69,9 +69,11 @@ class TaskDefinition:
         repr=False,
     )
     settings_toggle_key: str = ""
-    timeout_seconds: int = 300
+    timeout_seconds: int | None = 300
     enabled: bool = True
     module: str = ""
+    # Interval tasks can wait one full interval before their first run.
+    start_after_interval: bool = False
 
 
 # ═══════════════════════════════════════════════════════════════

@@ -6743,8 +6743,8 @@ export interface paths {
         put?: never;
         /**
          * 从飞书同步离职管理数据
-         * @description 手动触发：从飞书多维表格拉取全部离职记录并 upsert 到本地 PG。
-         *     飞书中不存在的本地记录会被软删除（严格同步）。
+         * @description 从已启用拉取的飞书离职表同步本地台账。完整快照按表来源核对缺失记录，
+         *     空表和有失败行的快照保留本地记录。去重仅处理可核对的同一次离职。
          */
         post: operations["sync_offboarding_from_feishu_api_v1_hr_offboarding_records_sync_from_feishu_post"];
         delete?: never;
@@ -6783,6 +6783,23 @@ export interface paths {
         put?: never;
         /** 生成离职证明 */
         post: operations["generate_offboarding_certificate_api_v1_hr_offboarding_records__record_id__certificate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/hr/offboarding-records/{record_id}/feishu-write-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 核对离职台账飞书待写任务 */
+        post: operations["review_offboarding_feishu_write_api_v1_hr_offboarding_records__record_id__feishu_write_review_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -9138,8 +9155,7 @@ export interface paths {
          * 飞书 SSO 回调
          * @description Handle the OAuth callback from Feishu.
          *
-         *     Exchanges code for tokens, upserts user, generates JWT, then redirects
-         *     to the frontend with the token as a query parameter.
+         *     Establishes the application session in a cookie and redirects to the frontend.
          */
         get: operations["auth_callback_api_v1_identity_auth_callback_get"];
         put?: never;
@@ -10062,7 +10078,7 @@ export interface paths {
         };
         /**
          * 查询物料历史价格
-         * @description 按物料编码、名称或别名检索历史采购价格，按累计金额聚合排序。
+         * @description 按物料编码、名称或别名检索历史采购价格，按物料编码和单位汇总。
          */
         get: operations["list_material_price_records_api_v1_procurement_material_prices_get"];
         put?: never;
@@ -10084,7 +10100,7 @@ export interface paths {
         put?: never;
         /**
          * 下载表格补价结果
-         * @description 按预览确认的映射回填单价，原表除目标列外保持不变，并追加「匹配说明」工作表。默认只填空白单元格。
+         * @description 校验预览映射指向的工作簿和工作表后回填同单位单价，默认只填空白单元格，按实际工作簿格式返回 xlsx 或 xlsm，并追加包含单位与写入结果的「匹配说明」。
          */
         post: operations["fill_material_price_table_api_v1_procurement_material_prices_fill_post"];
         delete?: never;
@@ -10104,7 +10120,7 @@ export interface paths {
         put?: never;
         /**
          * 预览表格补价匹配结果
-         * @description 上传任意 xlsx/xlsm 表格，自动识别物料编码、名称与单价列，返回逐行匹配结果。可回传 mapping 覆盖自动识别的列。
+         * @description 上传 xlsx/xlsm 表格，识别物料编码、名称、计价单位与单价列，返回同单位的逐行匹配结果。传入 sheet_name 可在该表自动识别列，回传 mapping 可覆盖列映射。
          */
         post: operations["preview_material_price_fill_api_v1_procurement_material_prices_fill_preview_post"];
         delete?: never;
@@ -10122,7 +10138,7 @@ export interface paths {
         };
         /**
          * 获取物料价格详情
-         * @description 返回指定物料的年度价格汇总与全部价格记录。
+         * @description 返回指定物料按年度和单位分组的价格汇总与全部价格记录。
          */
         get: operations["get_material_price_record_api_v1_procurement_material_prices__material_code__get"];
         put?: never;
@@ -10206,7 +10222,7 @@ export interface paths {
         };
         /**
          * 查询采购订单月度汇总
-         * @description 按采购分类、年份和月份汇总整月已审批通过的采购申请明细。
+         * @description 按采购分类、年份和月份汇总整月已审批通过的采购申请明细。依次按申购部门、申请日期、采购类别、申请 ID、明细序号及明细 ID 排序。
          */
         get: operations["list_purchase_order_records_api_v1_procurement_purchase_orders_get"];
         put?: never;
@@ -10226,7 +10242,7 @@ export interface paths {
         };
         /**
          * 导出采购订单月度汇总 Excel
-         * @description 按采购分类、年份和月份导出整月已审批通过的采购申请明细 Excel。
+         * @description 按采购分类、年份和月份导出整月已审批通过的采购申请明细 Excel。按申购部门分组，明细沿用月度汇总列表顺序。
          */
         get: operations["export_purchase_order_records_api_v1_procurement_purchase_orders_export_get"];
         put?: never;
@@ -17305,7 +17321,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 从飞书拉取验证记录同步到本地 */
+        /** 刷新飞书验证台账快照 */
         post: operations["pull_feishu_validations_api_v1_quality_feishu_sync_validations_pull_post"];
         delete?: never;
         options?: never;
@@ -17326,11 +17342,7 @@ export interface paths {
          */
         get: operations["api_list_capa_plan_tracks_api_v1_quality_feishu_capa_plan_tracks_get"];
         put?: never;
-        /**
-         * 创建飞书CAPA计划跟踪记录
-         * @description 在飞书CAPA计划跟踪表中创建一条新记录。
-         */
-        post: operations["api_create_capa_plan_track_record_api_v1_quality_feishu_capa_plan_tracks_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -17349,14 +17361,9 @@ export interface paths {
          * @description 根据记录 ID 获取单条飞书CAPA计划跟踪详情。
          */
         get: operations["api_get_capa_plan_track_record_api_v1_quality_feishu_capa_plan_tracks__record_id__get"];
-        /**
-         * 更新飞书CAPA计划跟踪记录
-         * @description 根据记录 ID 更新飞书CAPA计划跟踪字段。
-         */
-        put: operations["api_update_capa_plan_track_record_api_v1_quality_feishu_capa_plan_tracks__record_id__put"];
+        put?: never;
         post?: never;
-        /** 删除飞书CAPA计划跟踪记录 */
-        delete: operations["api_delete_capa_plan_track_record_api_v1_quality_feishu_capa_plan_tracks__record_id__delete"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -21494,6 +21501,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/registration/certificate-management/reminder-dispatches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询证书提醒待核对批次 */
+        get: operations["list_certificate_reminder_dispatches_api_v1_registration_certificate_management_reminder_dispatches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registration/certificate-management/reminder-dispatches/{dispatch_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 记录证书提醒发送核对结果 */
+        post: operations["review_certificate_reminder_dispatch_api_v1_registration_certificate_management_reminder_dispatches__dispatch_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/registration/certificate-management/reminder-recipients": {
         parameters: {
             query?: never;
@@ -22558,6 +22599,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/registration/regulatory-notification-dispatches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询法规通知待核对批次和核对记录 */
+        get: operations["list_regulatory_notification_dispatches_api_v1_registration_regulatory_notification_dispatches_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registration/regulatory-notification-dispatches/{dispatch_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 记录法规通知发送核对结果 */
+        post: operations["review_regulatory_notification_dispatch_api_v1_registration_regulatory_notification_dispatches__dispatch_id__review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/registration/supplementary-replies": {
         parameters: {
             query?: never;
@@ -22681,6 +22756,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/registration/validation-audit/tasks/{task_id}/detail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 审核任务详情与结果 */
+        get: operations["get_detail_api_v1_registration_validation_audit_tasks__task_id__detail_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/registration/validation-audit/tasks/{task_id}/export": {
         parameters: {
             query?: never;
@@ -22726,7 +22818,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 问题列表 */
+        /**
+         * 问题列表
+         * @description 指定 report_id 时，meta.issues_recorded 表示该报告是否记录了版本问题。
+         */
         get: operations["list_issues_api_v1_registration_validation_audit_tasks__task_id__issues_get"];
         put?: never;
         post?: never;
@@ -22790,6 +22885,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/regulatory-documents/analysis-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询批量 AI 分析任务 */
+        get: operations["read_batch_analysis_job_api_v1_regulatory_documents_analysis_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/regulatory-documents/analyze": {
         parameters: {
             query?: never;
@@ -22799,10 +22911,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * 触发 AI 分析
-         * @description 触发 AI 分析未处理的文档。
-         */
+        /** 受理批量 AI 分析 */
         post: operations["trigger_ai_analysis_api_v1_regulatory_documents_analyze_post"];
         delete?: never;
         options?: never;
@@ -22820,10 +22929,27 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 回填中文内容总结
-         * @description 回填国际站点历史文档的中文内容总结。
+         * 受理历史法规中文摘要回填
+         * @description 省略游标时从最新文档开始，也可传入上一任务返回的 next_cursor 继续。
          */
         post: operations["trigger_summary_backfill_api_v1_regulatory_documents_backfill_summaries_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/regulatory-documents/backfill-summaries/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询法规摘要回填任务 */
+        get: operations["read_summary_backfill_job_api_v1_regulatory_documents_backfill_summaries__job_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -22882,6 +23008,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/regulatory-documents/notification-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 获取法规台账的推送状态 */
+        get: operations["get_notification_status_api_v1_regulatory_documents_notification_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/regulatory-documents/sync": {
         parameters: {
             query?: never;
@@ -22896,6 +23039,8 @@ export interface paths {
          * @description 手动触发法规跟踪同步，后台异步执行，立即返回任务启动状态。
          *
          *     通过 ``GET /regulatory-documents/sync/status`` 轮询任务进度。
+         *     返回的 job_id 用于轮询。已有运行任务时，返回该任务的标识。
+         *     max_wait_ms 包含该任务剩余的排队、执行和收尾时间。
          */
         post: operations["trigger_manual_sync_api_v1_regulatory_documents_sync_post"];
         delete?: never;
@@ -22913,10 +23058,10 @@ export interface paths {
         };
         /**
          * 查询法规抓取任务状态
-         * @description 返回后台法规抓取任务的当前状态。
+         * @description 返回指定法规抓取任务的状态，结果保留 24 小时。
          *
-         *     状态取值：``idle`` / ``running`` / ``completed`` / ``failed``。
-         *     ``completed`` 时 ``result`` 字段包含上次执行结果。
+         *     ``result`` 包含已汇总的站点结果，包括部分完成和所有站点抓取失败的情况。
+         *     已入库但自动分析未完成时，仍返回入库结果，自动分析计数为 null。
          */
         get: operations["get_sync_status_api_v1_regulatory_documents_sync_status_get"];
         put?: never;
@@ -22947,6 +23092,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/regulatory-documents/{doc_id}/analysis-jobs/{job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询单个文档 AI 分析任务 */
+        get: operations["read_single_analysis_job_api_v1_regulatory_documents__doc_id__analysis_jobs__job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/regulatory-documents/{doc_id}/analyze": {
         parameters: {
             query?: never;
@@ -22956,10 +23118,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /**
-         * 分析单个文档
-         * @description 对单个文档执行 AI 分析。
-         */
+        /** 受理单个文档 AI 分析 */
         post: operations["analyze_single_document_api_v1_regulatory_documents__doc_id__analyze_post"];
         delete?: never;
         options?: never;
@@ -32063,6 +32222,24 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ApiResponseEnvelope[CapaPlanTrackPullResult] */
+        ApiResponseEnvelope_CapaPlanTrackPullResult_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["CapaPlanTrackPullResult"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ApiResponseEnvelope[CapaStatistics] */
         ApiResponseEnvelope_CapaStatistics_: {
             /**
@@ -32143,6 +32320,42 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["CertificateImportResult"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[CertificateReminderDispatchReviewPage] */
+        ApiResponseEnvelope_CertificateReminderDispatchReviewPage_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["CertificateReminderDispatchReviewPage"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[CertificateReminderReviewResult] */
+        ApiResponseEnvelope_CertificateReminderReviewResult_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["CertificateReminderReviewResult"];
             /**
              * Message
              * @default success
@@ -32287,6 +32500,24 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["CertificateWorkbookOverview"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[ChangeActionPlanDeleteResult] */
+        ApiResponseEnvelope_ChangeActionPlanDeleteResult_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["ChangeActionPlanDeleteResult"];
             /**
              * Message
              * @default success
@@ -33359,6 +33590,24 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ApiResponseEnvelope[FeishuValidationSnapshotResult] */
+        ApiResponseEnvelope_FeishuValidationSnapshotResult_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["FeishuValidationSnapshotResult"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ApiResponseEnvelope[FireEquipmentDashboardResponse] */
         ApiResponseEnvelope_FireEquipmentDashboardResponse_: {
             /**
@@ -34008,6 +34257,60 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ApiResponseEnvelope[OffboardingDeleteResult] */
+        ApiResponseEnvelope_OffboardingDeleteResult_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["OffboardingDeleteResult"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[OffboardingRecordResponse] */
+        ApiResponseEnvelope_OffboardingRecordResponse_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["OffboardingRecordResponse"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[OffboardingSyncResult] */
+        ApiResponseEnvelope_OffboardingSyncResult_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["OffboardingSyncResult"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ApiResponseEnvelope[OhDetectionImportResponse] */
         ApiResponseEnvelope_OhDetectionImportResponse_: {
             /**
@@ -34502,6 +34805,78 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["QualityNotificationSettingItem"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[RegulatoryNotificationDispatchReviewPage] */
+        ApiResponseEnvelope_RegulatoryNotificationDispatchReviewPage_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["RegulatoryNotificationDispatchReviewPage"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[RegulatoryNotificationReviewResult] */
+        ApiResponseEnvelope_RegulatoryNotificationReviewResult_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["RegulatoryNotificationReviewResult"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[RegulatoryTrackerNotificationSettingRead] */
+        ApiResponseEnvelope_RegulatoryTrackerNotificationSettingRead_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["RegulatoryTrackerNotificationSettingRead"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[RegulatoryTrackerNotificationStatusRead] */
+        ApiResponseEnvelope_RegulatoryTrackerNotificationStatusRead_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["RegulatoryTrackerNotificationStatusRead"];
             /**
              * Message
              * @default success
@@ -35142,6 +35517,114 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ApiResponseEnvelope[TrackerAnalysisJobAccepted] */
+        ApiResponseEnvelope_TrackerAnalysisJobAccepted_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["TrackerAnalysisJobAccepted"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[TrackerAnalysisJobRead] */
+        ApiResponseEnvelope_TrackerAnalysisJobRead_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["TrackerAnalysisJobRead"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[TrackerManualSyncStateRead] */
+        ApiResponseEnvelope_TrackerManualSyncStateRead_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["TrackerManualSyncStateRead"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[TrackerSummaryBackfillJobAccepted] */
+        ApiResponseEnvelope_TrackerSummaryBackfillJobAccepted_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["TrackerSummaryBackfillJobAccepted"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[TrackerSummaryBackfillJobRead] */
+        ApiResponseEnvelope_TrackerSummaryBackfillJobRead_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["TrackerSummaryBackfillJobRead"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[TrackerSyncStartRead] */
+        ApiResponseEnvelope_TrackerSyncStartRead_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["TrackerSyncStartRead"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ApiResponseEnvelope[TrainingConflictCheckResponse] */
         ApiResponseEnvelope_TrainingConflictCheckResponse_: {
             /**
@@ -35150,6 +35633,42 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["TrainingConflictCheckResponse"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[ValidationAuditDetailResponse] */
+        ApiResponseEnvelope_ValidationAuditDetailResponse_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["ValidationAuditDetailResponse"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[ValidationAuditReportResponse] */
+        ApiResponseEnvelope_ValidationAuditReportResponse_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["ValidationAuditReportResponse"];
             /**
              * Message
              * @default success
@@ -35502,25 +36021,6 @@ export interface components {
             code: number;
             /** Data */
             data: components["schemas"]["AuthorizationFdaRecord"][];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /** ApiResponseEnvelope[list[AuthorizationLedgerMainRead]] */
-        ApiResponseEnvelope_list_AuthorizationLedgerMainRead__: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            /** Data */
-            data: components["schemas"]["AuthorizationLedgerMainRead"][];
             /**
              * Message
              * @default success
@@ -35949,6 +36449,25 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ApiResponseEnvelope[list[FeishuValidationListItem]] */
+        ApiResponseEnvelope_list_FeishuValidationListItem__: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            /** Data */
+            data: components["schemas"]["FeishuValidationListItem"][];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ApiResponseEnvelope[list[HistoricalDeviationListItem]] */
         ApiResponseEnvelope_list_HistoricalDeviationListItem__: {
             /**
@@ -36091,6 +36610,25 @@ export interface components {
             code: number;
             /** Data */
             data: components["schemas"]["NewEmployeeTrainingEmployeeCandidate"][];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[list[OffboardingRecordResponse]] */
+        ApiResponseEnvelope_list_OffboardingRecordResponse__: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            /** Data */
+            data: components["schemas"]["OffboardingRecordResponse"][];
             /**
              * Message
              * @default success
@@ -36253,6 +36791,25 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ApiResponseEnvelope[list[RegulatoryTrackerNotificationRecipientRead]] */
+        ApiResponseEnvelope_list_RegulatoryTrackerNotificationRecipientRead__: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            /** Data */
+            data: components["schemas"]["RegulatoryTrackerNotificationRecipientRead"][];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ApiResponseEnvelope[list[ReturnRecallOut]] */
         ApiResponseEnvelope_list_ReturnRecallOut__: {
             /**
@@ -36357,6 +36914,44 @@ export interface components {
             code: number;
             /** Data */
             data: (components["schemas"]["ValidationAuditUploadSuccess"] | components["schemas"]["ValidationAuditUploadFailure"])[];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[list[ValidationAuditFileListItem]] */
+        ApiResponseEnvelope_list_ValidationAuditFileListItem__: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            /** Data */
+            data: components["schemas"]["ValidationAuditFileListItem"][];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[list[ValidationAuditIssueResponse]] */
+        ApiResponseEnvelope_list_ValidationAuditIssueResponse__: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            /** Data */
+            data: components["schemas"]["ValidationAuditIssueResponse"][];
             /**
              * Message
              * @default success
@@ -36840,6 +37435,63 @@ export interface components {
             submission_date?: string | null;
         };
         /**
+         * AuthorizationLedgerGroupedOverview
+         * @description 市场授权分层列表概览。
+         */
+        AuthorizationLedgerGroupedOverview: {
+            /**
+             * Pending Main Records
+             * @description 未递交主记录数
+             */
+            pending_main_records: number;
+            /**
+             * Submitted Main Records
+             * @description 已递交主记录数
+             */
+            submitted_main_records: number;
+            /**
+             * Total Main Records
+             * @description 主记录数
+             */
+            total_main_records: number;
+            /**
+             * Total Markets
+             * @description 市场数
+             */
+            total_markets: number;
+            /**
+             * Total Products
+             * @description 产品数
+             */
+            total_products: number;
+            /**
+             * Total Update Records
+             * @description 更新子行数
+             */
+            total_update_records: number;
+        };
+        /** AuthorizationLedgerListMeta */
+        AuthorizationLedgerListMeta: {
+            summary: components["schemas"]["AuthorizationLedgerGroupedOverview"];
+        };
+        /** AuthorizationLedgerListResponse */
+        AuthorizationLedgerListResponse: {
+            /**
+             * Code
+             * @default 200
+             * @constant
+             */
+            code: 200;
+            /** Data */
+            data: components["schemas"]["AuthorizationLedgerMainRead"][];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            meta: components["schemas"]["AuthorizationLedgerListMeta"];
+        };
+        /**
          * AuthorizationLedgerMainCreate
          * @description 创建市场授权主记录。
          */
@@ -36941,7 +37593,7 @@ export interface components {
              * Updates
              * @description 更新子行
              */
-            updates?: components["schemas"]["AuthorizationLedgerUpdateRead"][];
+            updates: components["schemas"]["AuthorizationLedgerUpdateRead"][];
         };
         /**
          * AuthorizationLedgerMainUpdate
@@ -37362,6 +38014,19 @@ export interface components {
              * @default 0
              */
             record_count: number;
+        };
+        /**
+         * AuthorizationSourceUnavailable
+         * @description 注册授权来源或模板暂不可用时的响应。
+         */
+        AuthorizationSourceUnavailable: {
+            /**
+             * Code
+             * @constant
+             */
+            code: 503;
+            /** Message */
+            message: string;
         };
         /**
          * AutoCompareRequest
@@ -38076,7 +38741,7 @@ export interface components {
             file: string;
             /**
              * Mapping
-             * @description 列映射 JSON，可选
+             * @description 预览返回的列映射 JSON，可选
              */
             mapping?: string | null;
             /**
@@ -38569,6 +39234,11 @@ export interface components {
              * @description 列映射 JSON，可选
              */
             mapping?: string | null;
+            /**
+             * Sheet Name
+             * @description 仅自动识别该工作表的列
+             */
+            sheet_name?: string | null;
         };
         /** Body_preview_oot_limit_notice_import_api_v1_quality_oos_oot_oot_limit_products_import_preview_post */
         Body_preview_oot_limit_notice_import_api_v1_quality_oos_oot_oot_limit_products_import_preview_post: {
@@ -39785,6 +40455,39 @@ export interface components {
              */
             updated_at: string;
         };
+        /** CapaPlanTrackPullResult */
+        CapaPlanTrackPullResult: {
+            /**
+             * Conflicts
+             * @default 0
+             */
+            conflicts: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Skipped Deleted
+             * @default 0
+             */
+            skipped_deleted: number;
+            /**
+             * Skipped Unchanged
+             * @default 0
+             */
+            skipped_unchanged: number;
+            /**
+             * Skipped Unversioned
+             * @default 0
+             */
+            skipped_unversioned: number;
+            /**
+             * Synced
+             * @default 0
+             */
+            synced: number;
+        };
         /** CapaPlanTrackRef */
         CapaPlanTrackRef: {
             /**
@@ -40338,6 +41041,30 @@ export interface components {
              */
             serial_no?: string | null;
         };
+        /** CertificateReminderDispatchReviewItem */
+        CertificateReminderDispatchReviewItem: {
+            /**
+             * Attempted At
+             * Format: date-time
+             */
+            attempted_at: string;
+            /**
+             * Dispatch Id
+             * Format: uuid
+             */
+            dispatch_id: string;
+            /** Recipient Name */
+            recipient_name: string | null;
+            /** Record Count */
+            record_count: number;
+        };
+        /** CertificateReminderDispatchReviewPage */
+        CertificateReminderDispatchReviewPage: {
+            /** Items */
+            items: components["schemas"]["CertificateReminderDispatchReviewItem"][];
+            /** Total */
+            total: number;
+        };
         /**
          * CertificateReminderRecipientOption
          * @description 证书提醒接收人选项。
@@ -40363,6 +41090,43 @@ export interface components {
              * @description 飞书 open_id
              */
             open_id: string;
+        };
+        /** CertificateReminderReviewNotSent */
+        CertificateReminderReviewNotSent: {
+            /** Note */
+            note: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            outcome: "not_sent";
+        };
+        /** CertificateReminderReviewResult */
+        CertificateReminderReviewResult: {
+            /**
+             * Dispatch Id
+             * Format: uuid
+             */
+            dispatch_id: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "sent" | "not_sent";
+            /** Record Count */
+            record_count: number;
+        };
+        /** CertificateReminderReviewSent */
+        CertificateReminderReviewSent: {
+            /** Message Id */
+            message_id: string;
+            /** Note */
+            note: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            outcome: "sent";
         };
         /**
          * CertificateReminderSettingResponse
@@ -40793,10 +41557,24 @@ export interface components {
              */
             title: string;
         };
+        /** ChangeActionPlanDeleteResult */
+        ChangeActionPlanDeleteResult: {
+            /**
+             * Feishu Status
+             * @enum {string}
+             */
+            feishu_status: "not_linked" | "not_configured" | "deleted" | "already_absent" | "failed" | "unknown";
+            /**
+             * Success
+             * @default true
+             * @constant
+             */
+            success: true;
+        };
         /** ChangeActionPlanDetail */
         ChangeActionPlanDetail: {
             /** Change Code */
-            change_code: string;
+            change_code: string | null;
             /** Change Id */
             change_id?: string | null;
             /**
@@ -40836,7 +41614,7 @@ export interface components {
             /** Owner User Id */
             owner_user_id?: string | null;
             /** Project Name */
-            project_name: string;
+            project_name: string | null;
             /** Related Work */
             related_work?: string | null;
             /** Reminder Confirmed At */
@@ -40869,7 +41647,7 @@ export interface components {
         /** ChangeActionPlanListItem */
         ChangeActionPlanListItem: {
             /** Change Code */
-            change_code: string;
+            change_code: string | null;
             /** Change Id */
             change_id?: string | null;
             /**
@@ -40907,7 +41685,7 @@ export interface components {
             /** Owner User Id */
             owner_user_id?: string | null;
             /** Project Name */
-            project_name: string;
+            project_name: string | null;
             /** Related Work */
             related_work?: string | null;
             /** Reminder Confirmed At */
@@ -40974,6 +41752,16 @@ export interface components {
         ChangeActionPlanSyncResult: {
             /** Failed */
             failed: number;
+            /**
+             * Skipped Pending
+             * @default 0
+             */
+            skipped_pending: number;
+            /**
+             * Skipped Stale
+             * @default 0
+             */
+            skipped_stale: number;
             /** Synced */
             synced: number;
         };
@@ -48059,6 +48847,426 @@ export interface components {
             /** Work Start Date */
             work_start_date?: string | null;
         };
+        /** EmployeeResponse */
+        EmployeeResponse: {
+            /**
+             * Age
+             * @description 年龄
+             */
+            age?: number | null;
+            /**
+             * Archive Number
+             * @description 档案编号
+             */
+            archive_number?: string | null;
+            /**
+             * Bank Account
+             * @description 银行卡号
+             */
+            bank_account?: string | null;
+            /**
+             * Birth Day
+             * @description 出生日期
+             */
+            birth_day?: number | null;
+            /**
+             * Birth Month
+             * @description 出生月份
+             */
+            birth_month?: number | null;
+            /**
+             * Birth Year
+             * @description 出生年份
+             */
+            birth_year?: number | null;
+            /**
+             * Certificate Number
+             * @description 证书编号
+             */
+            certificate_number?: string | null;
+            /**
+             * Certificate Review Date
+             * @description 技能证书复审时间
+             */
+            certificate_review_date?: string | null;
+            /**
+             * Classification
+             * @description 分类
+             */
+            classification?: string | null;
+            /**
+             * Company Tenure
+             * @description 司龄
+             */
+            company_tenure?: string | null;
+            /**
+             * Contract End 2
+             * @description 第二次合同终止
+             */
+            contract_end_2?: string | null;
+            /**
+             * Contract End 3
+             * @description 第三次合同终止
+             */
+            contract_end_3?: string | null;
+            /**
+             * Contract End 4
+             * @description 第四次合同终止
+             */
+            contract_end_4?: string | null;
+            /**
+             * Contract End 5
+             * @description 合同截止日期5
+             */
+            contract_end_5?: string | null;
+            /**
+             * Contract End 6
+             * @description 合同截止日期6
+             */
+            contract_end_6?: string | null;
+            /**
+             * Contract End Date
+             * @description 合同结束日期
+             */
+            contract_end_date?: string | null;
+            /**
+             * Contract Opinion
+             * @description 合同审批意见: 同意续签/不同意续签
+             */
+            contract_opinion?: string | null;
+            /**
+             * Contract Start 2
+             * @description 第二次合同起点
+             */
+            contract_start_2?: string | null;
+            /**
+             * Contract Start 3
+             * @description 第三次合同起点
+             */
+            contract_start_3?: string | null;
+            /**
+             * Contract Start 4
+             * @description 第四次合同起点
+             */
+            contract_start_4?: string | null;
+            /**
+             * Contract Start 5
+             * @description 第五次续签合同日期
+             */
+            contract_start_5?: string | null;
+            /**
+             * Contract Start 6
+             * @description 第六次续签合同日期
+             */
+            contract_start_6?: string | null;
+            /**
+             * Contract Start Date
+             * @description 合同开始日期
+             */
+            contract_start_date?: string | null;
+            /**
+             * Contract Type
+             * @description 合同期限
+             */
+            contract_type?: string | null;
+            /** Created At */
+            created_at?: string | null;
+            /**
+             * Current Address
+             * @description 现住址
+             */
+            current_address?: string | null;
+            /**
+             * Degree
+             * @description 学位
+             */
+            degree?: string | null;
+            /**
+             * Department
+             * @description 部门
+             */
+            department: string;
+            /**
+             * Dept Leader Name
+             * @description 合同审批负责人
+             */
+            dept_leader_name?: string | null;
+            /**
+             * Domain Account
+             * @description 域账号
+             */
+            domain_account?: string | null;
+            /**
+             * Education
+             * @description 学历
+             */
+            education?: string | null;
+            /**
+             * Email
+             * @description 邮箱
+             */
+            email?: string | null;
+            /**
+             * Emergency Contact Name
+             * @description 紧急联系人姓名
+             */
+            emergency_contact_name?: string | null;
+            /**
+             * Emergency Contact Phone
+             * @description 紧急联系人电话
+             */
+            emergency_contact_phone?: string | null;
+            /**
+             * Emergency Contact Relation
+             * @description 紧急联系人关系
+             */
+            emergency_contact_relation?: string | null;
+            /**
+             * Employee Number
+             * @description 工号
+             */
+            employee_number?: string | null;
+            /**
+             * Employment Type
+             * @description 人员就业方式
+             */
+            employment_type?: string | null;
+            /**
+             * Ethnic Group
+             * @description 民族
+             */
+            ethnic_group?: string | null;
+            /**
+             * Factory Entry Date
+             * @description 进厂时间
+             */
+            factory_entry_date?: string | null;
+            /**
+             * Factory Tenure
+             * @description 厂龄
+             */
+            factory_tenure?: string | null;
+            /** Feishu Open Id */
+            feishu_open_id?: string | null;
+            /** Feishu Record Id */
+            feishu_record_id?: string | null;
+            /** Feishu Synced At */
+            feishu_synced_at?: string | null;
+            /**
+             * Gender
+             * @description 性别
+             */
+            gender?: string | null;
+            /**
+             * Graduation Date
+             * @description 毕业时间
+             */
+            graduation_date?: string | null;
+            /**
+             * Health Status
+             * @description 健康状况
+             */
+            health_status?: string | null;
+            /**
+             * Hire Date
+             * Format: date
+             * @description 入职日期
+             */
+            hire_date: string;
+            /**
+             * Household Type
+             * @description 户籍类型
+             */
+            household_type?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Id Card
+             * @description 身份证号
+             */
+            id_card?: string | null;
+            /**
+             * Id Card Address
+             * @description 身份证地址|家庭地址
+             */
+            id_card_address?: string | null;
+            /**
+             * Id Card Expiry
+             * @description 身份证到期日
+             */
+            id_card_expiry?: string | null;
+            /**
+             * Job Category
+             * @description 职类
+             */
+            job_category?: string | null;
+            /**
+             * Last Working Day
+             * @description 最后工作日
+             */
+            last_working_day?: string | null;
+            /**
+             * Level
+             * @description 级别
+             */
+            level?: string | null;
+            /**
+             * Livo Entry Date
+             * @description 入丽珠时间
+             */
+            livo_entry_date?: string | null;
+            /**
+             * Major
+             * @description 专业
+             */
+            major?: string | null;
+            /**
+             * Marital Status
+             * @description 婚姻状况
+             */
+            marital_status?: string | null;
+            /**
+             * Name
+             * @description 姓名
+             */
+            name: string;
+            /**
+             * Native Place
+             * @description 籍贯
+             */
+            native_place?: string | null;
+            /**
+             * Offboarding Reason
+             * @description 离职原因
+             */
+            offboarding_reason?: string | null;
+            /**
+             * Offboarding Type
+             * @description 离职类型
+             */
+            offboarding_type?: string | null;
+            /**
+             * Phone
+             * @description 手机
+             */
+            phone?: string | null;
+            /**
+             * Planned Probation Date
+             * @description 拟转正日期
+             */
+            planned_probation_date?: string | null;
+            /**
+             * Political Status
+             * @description 政治面貌
+             */
+            political_status?: string | null;
+            /**
+             * Position
+             * @description 职位
+             */
+            position: string;
+            /**
+             * Probation Effective Date
+             * @description 转正生效日期
+             */
+            probation_effective_date?: string | null;
+            /**
+             * Probation Status
+             * @description 转正状态
+             */
+            probation_status?: string | null;
+            /**
+             * Qualification Type
+             * @description 职称类型
+             */
+            qualification_type?: string | null;
+            /**
+             * Qualifications
+             * @description 职称／职业资格
+             */
+            qualifications?: string[] | null;
+            /**
+             * Remarks
+             * @description 备注
+             */
+            remarks?: string[] | null;
+            /**
+             * School
+             * @description 毕业学校
+             */
+            school?: string | null;
+            /**
+             * Seq Number
+             * @description 序号（飞书自动编号）
+             */
+            seq_number?: number | null;
+            /**
+             * Status
+             * @description 状态
+             * @default 待审批
+             */
+            status: string;
+            /**
+             * Status Category
+             * @description 统计类别
+             */
+            status_category?: string | null;
+            /**
+             * Sub Department
+             * @description 二级部门
+             */
+            sub_department?: string | null;
+            /**
+             * Team
+             * @description 班组
+             */
+            team?: string | null;
+            /**
+             * Training Id
+             * @description 培训档案编号
+             */
+            training_id?: string | null;
+            /**
+             * Transfer History
+             * @description 异动记录
+             */
+            transfer_history?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+            /**
+             * Work Experience 1
+             * @description 工作经验一
+             */
+            work_experience_1?: string | null;
+            /**
+             * Work Experience 2
+             * @description 工作经验二
+             */
+            work_experience_2?: string | null;
+            /**
+             * Work Experience 3
+             * @description 工作经验三
+             */
+            work_experience_3?: string | null;
+            /**
+             * Work Experience 4
+             * @description 工作经验四
+             */
+            work_experience_4?: string | null;
+            /**
+             * Work Start Date
+             * @description 参加工作时间
+             */
+            work_start_date?: string | null;
+            /**
+             * Work Years
+             * @description 工作年限
+             */
+            work_years?: number | null;
+        };
         /**
          * EmployeeTrainingListMemberCreate
          * @description 手动添加员工培训清单人员.
@@ -50503,50 +51711,6 @@ export interface components {
              */
             employee_number: string;
         };
-        /**
-         * FeishuCapaPlanTrackCreateRequest
-         * @description 创建飞书CAPA计划跟踪记录请求体。
-         */
-        FeishuCapaPlanTrackCreateRequest: {
-            /** Capa编号 */
-            "CAPA\u7F16\u53F7"?: string | null;
-            /** 完成时间 */
-            "\u5B8C\u6210\u65F6\u95F4"?: string | null;
-            /** 提醒状态 */
-            "\u63D0\u9192\u72B6\u6001"?: string | null;
-            /** 计划内容 */
-            "\u8BA1\u5212\u5185\u5BB9"?: string | null;
-            /** 责任人 */
-            "\u8D23\u4EFB\u4EBA"?: string | null;
-            /** 责任人确认 */
-            "\u8D23\u4EFB\u4EBA\u786E\u8BA4"?: boolean | null;
-            /** 进度 */
-            "\u8FDB\u5EA6"?: string | null;
-            /** 部门负责人确认 */
-            "\u90E8\u95E8\u8D1F\u8D23\u4EBA\u786E\u8BA4"?: boolean | null;
-        };
-        /**
-         * FeishuCapaPlanTrackUpdateRequest
-         * @description 更新飞书CAPA计划跟踪记录请求体。
-         */
-        FeishuCapaPlanTrackUpdateRequest: {
-            /** Capa编号 */
-            "CAPA\u7F16\u53F7"?: string | null;
-            /** 完成时间 */
-            "\u5B8C\u6210\u65F6\u95F4"?: string | null;
-            /** 提醒状态 */
-            "\u63D0\u9192\u72B6\u6001"?: string | null;
-            /** 计划内容 */
-            "\u8BA1\u5212\u5185\u5BB9"?: string | null;
-            /** 责任人 */
-            "\u8D23\u4EFB\u4EBA"?: string | null;
-            /** 责任人确认 */
-            "\u8D23\u4EFB\u4EBA\u786E\u8BA4"?: boolean | null;
-            /** 进度 */
-            "\u8FDB\u5EA6"?: string | null;
-            /** 部门负责人确认 */
-            "\u90E8\u95E8\u8D1F\u8D23\u4EBA\u786E\u8BA4"?: boolean | null;
-        };
         /** FeishuConfigApiResponse */
         FeishuConfigApiResponse: {
             /**
@@ -50725,6 +51889,95 @@ export interface components {
             status: "ok" | "warning" | "error";
             /** Suggestion */
             suggestion?: string | null;
+        };
+        /** FeishuValidationListItem */
+        FeishuValidationListItem: {
+            /** Approved At */
+            approved_at?: string | null;
+            /** Approved At 1 */
+            approved_at_1?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Department */
+            department?: string | null;
+            /** Drafted At */
+            drafted_at?: string | null;
+            /** Drafted At 1 */
+            drafted_at_1?: string | null;
+            /** Equipment Code */
+            equipment_code?: string | null;
+            /** Group Chat */
+            group_chat?: components["schemas"]["FeishuValidationReference"][] | string | null;
+            /**
+             * Is Empty Row
+             * @default false
+             */
+            is_empty_row: boolean;
+            /** Owner Name */
+            owner_name?: components["schemas"]["FeishuValidationReference"][] | string | null;
+            /** Participants */
+            participants?: components["schemas"]["FeishuValidationReference"][] | string | null;
+            /** Plan Code */
+            plan_code?: string | null;
+            /** Plan Name */
+            plan_name?: string | null;
+            /**
+             * Planned End Date
+             * @description 飞书到期时间文本，可仅填写年份或年月
+             */
+            planned_end_date?: string | null;
+            /** Product Codes */
+            product_codes?: string[] | null;
+            /**
+             * Record Code
+             * @default
+             */
+            record_code: string;
+            /** Record Id */
+            record_id: string;
+            /** Report No */
+            report_no?: string | null;
+            /** Revalidation Cycle Years */
+            revalidation_cycle_years?: number | null;
+            /** Status */
+            status?: string | null;
+            /** Table Id */
+            table_id?: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Validation Type */
+            validation_type: string;
+            /** Validation Type Source */
+            validation_type_source?: string | null;
+        };
+        /** FeishuValidationReference */
+        FeishuValidationReference: {
+            /** Avatar Url */
+            avatar_url: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** FeishuValidationSnapshotResult */
+        FeishuValidationSnapshotResult: {
+            /** Entity Code */
+            entity_code: string;
+            /**
+             * Record Count
+             * @description 刷新后符合所选类别的记录数
+             */
+            record_count: number;
+            /** Validation Type */
+            validation_type?: string | null;
         };
         /** FermentationCreate */
         FermentationCreate: {
@@ -51400,6 +52653,19 @@ export interface components {
              * @description 物质名称
              */
             name: string;
+        };
+        /**
+         * GeneratedDocumentUnavailable
+         * @description 已生成的注册文档暂不可用。
+         */
+        GeneratedDocumentUnavailable: {
+            /**
+             * Code
+             * @constant
+             */
+            code: 503;
+            /** Message */
+            message: string;
         };
         /** GuardianImportPreview */
         GuardianImportPreview: {
@@ -52588,7 +53854,7 @@ export interface components {
          * HrBusinessErrorCode
          * @enum {string}
          */
-        HrBusinessErrorCode: "HR_ANNUAL_PLAN_DUPLICATE" | "HR_ANNUAL_PLAN_DEPARTMENT_MISSING" | "HR_ANNUAL_PLAN_ITEMS_MISSING" | "HR_ANNUAL_PLAN_ATTACHMENT_COUNT_EXCEEDED" | "HR_POSITION_TRAINING_TEMPLATE_INVALID" | "HR_PRACTICAL_EXAM_TEMPLATE_INVALID" | "HR_TRAINING_IMPORT_WORKBOOK_INVALID" | "HR_TRAINING_IMPORT_MAPPING_INVALID" | "HR_TRAINING_IMPORT_NO_ROWS" | "HR_POSITION_TRAINING_DATA_MISSING" | "HR_POSITION_TRANSFER_NOT_DRAFT" | "HR_POSITION_TRANSFER_NOT_SUBMITTED" | "HR_POSITION_TRANSFER_APPROVAL_COMPLETED" | "HR_POSITION_TRANSFER_FEISHU_NOT_CONFIGURED" | "HR_FEISHU_CONTACT_NOT_CONFIGURED";
+        HrBusinessErrorCode: "HR_ANNUAL_PLAN_DUPLICATE" | "HR_ANNUAL_PLAN_DEPARTMENT_MISSING" | "HR_ANNUAL_PLAN_ITEMS_MISSING" | "HR_ANNUAL_PLAN_ATTACHMENT_COUNT_EXCEEDED" | "HR_POSITION_TRAINING_TEMPLATE_INVALID" | "HR_PRACTICAL_EXAM_TEMPLATE_INVALID" | "HR_TRAINING_IMPORT_WORKBOOK_INVALID" | "HR_TRAINING_IMPORT_MAPPING_INVALID" | "HR_TRAINING_IMPORT_NO_ROWS" | "HR_POSITION_TRAINING_DATA_MISSING" | "HR_POSITION_TRANSFER_NOT_DRAFT" | "HR_POSITION_TRANSFER_NOT_SUBMITTED" | "HR_POSITION_TRANSFER_APPROVAL_COMPLETED" | "HR_POSITION_TRANSFER_FEISHU_NOT_CONFIGURED" | "HR_FEISHU_CONTACT_NOT_CONFIGURED" | "HR_OFFBOARDING_REVIEW_STALE" | "HR_OFFBOARDING_WRITE_NOT_CONFIRMED";
         /** HrBusinessErrorDetail */
         HrBusinessErrorDetail: {
             error_code: components["schemas"]["HrBusinessErrorCode"];
@@ -55597,13 +56863,13 @@ export interface components {
             sub_inventory: string;
             /**
              * Unit
-             * @description 主单位
+             * @description 历史记录中的单位（多个用顿号连接）
              * @default
              */
             unit: string;
             /**
              * Years
-             * @description 年度价格汇总
+             * @description 按年度和单位分组的价格汇总
              */
             years?: components["schemas"]["MaterialPriceYear"][];
         };
@@ -55669,6 +56935,16 @@ export interface components {
              * @default
              */
             sheet_name: string;
+            /**
+             * Unit Column
+             * @description 原表计价单位列
+             */
+            unit_column?: number | null;
+            /**
+             * Workbook Digest
+             * @description 预览时原工作簿的 SHA-256
+             */
+            workbook_digest?: string | null;
         };
         /** MaterialPriceFillPreview */
         MaterialPriceFillPreview: {
@@ -55680,6 +56956,11 @@ export interface components {
             /** @description 实际使用的列映射 */
             mapping: components["schemas"]["MaterialPriceFillMapping"];
             /**
+             * Mapping Issue
+             * @description 导出前需修正的列映射问题
+             */
+            mapping_issue?: string | null;
+            /**
              * Matched Rows
              * @description 已匹配行数
              * @default 0
@@ -55690,6 +56971,11 @@ export interface components {
              * @description 逐行匹配结果（截断预览）
              */
             rows?: components["schemas"]["MaterialPriceFillRow"][];
+            /**
+             * Sheet Names
+             * @description 可选的可见工作表
+             */
+            sheet_names?: string[];
             /**
              * Total Rows
              * @description 参与匹配的数据行数
@@ -55748,6 +57034,12 @@ export interface components {
              */
             material_name: string;
             /**
+             * Material Unit
+             * @description 原表物料单位
+             * @default
+             */
+            material_unit: string;
+            /**
              * Message
              * @description 匹配说明
              * @default
@@ -55766,7 +57058,7 @@ export interface components {
             source: string;
             /**
              * Unit
-             * @description 单位
+             * @description 匹配价格的计价单位
              * @default
              */
             unit: string;
@@ -55778,14 +57070,14 @@ export interface components {
         };
         /**
          * MaterialPriceSummary
-         * @description 物料价格检索结果（按物料聚合）。
+         * @description 物料价格检索结果（按物料编码与单位聚合）。
          */
         MaterialPriceSummary: {
             /**
              * Avg Price
-             * @description 历史平均单价
+             * @description 历史平均单价，单位缺失时为空
              */
-            avg_price: string;
+            avg_price: string | null;
             /**
              * Batch Count
              * @description 价格记录数
@@ -55811,7 +57103,7 @@ export interface components {
             latest_year: number;
             /**
              * Live Batch Count
-             * @description 仓储实时入库记录数
+             * @description 相同单位的仓储实时入库记录数
              * @default 0
              */
             live_batch_count: number;
@@ -55822,7 +57114,7 @@ export interface components {
             live_latest_date?: string | null;
             /**
              * Live Latest Price
-             * @description 仓储最近一次入库单价
+             * @description 相同单位的仓储最近一次入库单价
              */
             live_latest_price?: string | null;
             /**
@@ -55838,14 +57130,14 @@ export interface components {
             material_name: string;
             /**
              * Max Price
-             * @description 历史最高单价
+             * @description 历史最高单价，单位缺失时为空
              */
-            max_price: string;
+            max_price: string | null;
             /**
              * Min Price
-             * @description 历史最低单价
+             * @description 历史最低单价，单位缺失时为空
              */
-            min_price: string;
+            min_price: string | null;
             /**
              * Sub Inventory
              * @description 子库存（多个用顿号连接）
@@ -55888,14 +57180,14 @@ export interface components {
         };
         /**
          * MaterialPriceYear
-         * @description 按年度汇总的价格区间。
+         * @description 按年度与单位汇总的价格区间。
          */
         MaterialPriceYear: {
             /**
              * Avg Price
-             * @description 年度平均单价
+             * @description 年度平均单价，单位缺失时为空
              */
-            avg_price: string;
+            avg_price: string | null;
             /**
              * Batch Count
              * @description 记录数
@@ -55909,19 +57201,25 @@ export interface components {
             data_year: number;
             /**
              * Max Price
-             * @description 年度最高单价
+             * @description 年度最高单价，单位缺失时为空
              */
-            max_price: string;
+            max_price: string | null;
             /**
              * Min Price
-             * @description 年度最低单价
+             * @description 年度最低单价，单位缺失时为空
              */
-            min_price: string;
+            min_price: string | null;
             /**
              * Quantity
-             * @description 年度采购数量
+             * @description 年度采购数量，单位缺失时为空
              */
-            quantity: string;
+            quantity: string | null;
+            /**
+             * Unit
+             * @description 该组记录的单位
+             * @default
+             */
+            unit: string;
         };
         /** MaterialSourceConfigApiResponse */
         MaterialSourceConfigApiResponse: {
@@ -57211,6 +58509,14 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** OffboardingDeleteResult */
+        OffboardingDeleteResult: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "deleted" | "pending";
+        };
         /** OffboardingRecordCreate */
         OffboardingRecordCreate: {
             /**
@@ -57588,6 +58894,405 @@ export interface components {
              */
             work_years?: string | null;
         };
+        /** OffboardingRecordResponse */
+        OffboardingRecordResponse: {
+            /**
+             * Age
+             * @description 年龄
+             */
+            age?: number | null;
+            /**
+             * Archive Number
+             * @description 档案编号
+             */
+            archive_number?: string | null;
+            /**
+             * Birth Day
+             * @description 出生日期
+             */
+            birth_day?: number | null;
+            /**
+             * Birth Month
+             * @description 出生月份
+             */
+            birth_month?: number | null;
+            /**
+             * Birth Year
+             * @description 出生年份
+             */
+            birth_year?: number | null;
+            /**
+             * Certificate Number
+             * @description 证书编号
+             */
+            certificate_number?: string | null;
+            /**
+             * Certificate Review Date
+             * @description 技能证书复审时间
+             */
+            certificate_review_date?: string | null;
+            /**
+             * Completed Date
+             * @description 办结日期
+             */
+            completed_date?: string | null;
+            /**
+             * Contract End 2
+             * @description 合同截止日期2
+             */
+            contract_end_2?: string | null;
+            /**
+             * Contract End 3
+             * @description 合同截止日期3
+             */
+            contract_end_3?: string | null;
+            /**
+             * Contract End 4
+             * @description 合同截止日期4
+             */
+            contract_end_4?: string | null;
+            /**
+             * Contract End 5
+             * @description 合同截止日期5
+             */
+            contract_end_5?: string | null;
+            /**
+             * Contract End Date
+             * @description 首次签订合同截止日期
+             */
+            contract_end_date?: string | null;
+            /**
+             * Contract Start 2
+             * @description 第二次续签合同日期
+             */
+            contract_start_2?: string | null;
+            /**
+             * Contract Start 3
+             * @description 第三次续签合同日期
+             */
+            contract_start_3?: string | null;
+            /**
+             * Contract Start 4
+             * @description 第四次续签合同日期
+             */
+            contract_start_4?: string | null;
+            /**
+             * Contract Start 5
+             * @description 第五次续签合同日期
+             */
+            contract_start_5?: string | null;
+            /**
+             * Contract Start 6
+             * @description 第六次续签合同日期
+             */
+            contract_start_6?: string | null;
+            /**
+             * Contract Start Date
+             * @description 首次签订合同日期
+             */
+            contract_start_date?: string | null;
+            /** Created At */
+            created_at?: string | null;
+            /**
+             * Current Address
+             * @description 现居住地址
+             */
+            current_address?: string | null;
+            /**
+             * Degree
+             * @description 学位
+             */
+            degree?: string | null;
+            /**
+             * Department
+             * @description 一级部门
+             */
+            department?: string | null;
+            /**
+             * Domain Account
+             * @description 域账号
+             */
+            domain_account?: string | null;
+            /**
+             * Education
+             * @description 学历
+             */
+            education?: string | null;
+            /**
+             * Email
+             * @description 电子邮箱
+             */
+            email?: string | null;
+            /**
+             * Emergency Contact Name
+             * @description 紧急联系人
+             */
+            emergency_contact_name?: string | null;
+            /**
+             * Emergency Contact Phone
+             * @description 紧急联系人电话
+             */
+            emergency_contact_phone?: string | null;
+            /**
+             * Emergency Contact Relation
+             * @description 与本人关系
+             */
+            emergency_contact_relation?: string | null;
+            employee?: components["schemas"]["EmployeeResponse"] | null;
+            /**
+             * Employee Id
+             * @description 员工ID
+             */
+            employee_id?: string | null;
+            /**
+             * Employee Number
+             * @description 工号
+             */
+            employee_number?: string | null;
+            /**
+             * Employment Type
+             * @description 人员就业方式
+             */
+            employment_type?: string | null;
+            /**
+             * Ethnic Group
+             * @description 民族
+             */
+            ethnic_group?: string | null;
+            /**
+             * Factory Entry Date
+             * @description 进本公司时间
+             */
+            factory_entry_date?: string | null;
+            /**
+             * Feishu Can Confirm Write
+             * @default false
+             */
+            feishu_can_confirm_write: boolean;
+            /**
+             * Feishu Record Id
+             * @description 飞书记录ID
+             */
+            feishu_record_id?: string | null;
+            /** Feishu Sync Reason */
+            feishu_sync_reason?: ("legacy_intent" | "missing_baseline" | "field_changed" | "target_missing") | null;
+            /**
+             * Feishu Sync State
+             * @enum {string}
+             */
+            feishu_sync_state: "unlinked" | "linked" | "synced" | "pending" | "review_required" | "deleting";
+            /**
+             * Feishu Synced At
+             * @description 飞书同步时间
+             */
+            feishu_synced_at?: string | null;
+            /**
+             * Gender
+             * @description 性别
+             */
+            gender?: string | null;
+            /**
+             * Graduation Date
+             * @description 毕业时间
+             */
+            graduation_date?: string | null;
+            /**
+             * Health Status
+             * @description 健康状况
+             */
+            health_status?: string | null;
+            /**
+             * Hire Date
+             * @description 入职日期
+             */
+            hire_date?: string | null;
+            /**
+             * Household Type
+             * @description 户籍类型
+             */
+            household_type?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Id Card
+             * @description 身份证号
+             */
+            id_card?: string | null;
+            /**
+             * Id Card Expiry
+             * @description 身份证有效期截止日期
+             */
+            id_card_expiry?: string | null;
+            /**
+             * Level
+             * @description 职级
+             */
+            level?: string | null;
+            /**
+             * Livo Entry Date
+             * @description 入丽珠时间
+             */
+            livo_entry_date?: string | null;
+            /**
+             * Major
+             * @description 专业
+             */
+            major?: string | null;
+            /**
+             * Marital Status
+             * @description 婚姻状况
+             */
+            marital_status?: string | null;
+            /**
+             * Materials Sent
+             * @description 离职材料是否已发送
+             * @default false
+             */
+            materials_sent: boolean;
+            /**
+             * Materials Sent At
+             * @description 离职材料发送时间
+             */
+            materials_sent_at?: string | null;
+            /**
+             * Name
+             * @description 姓名
+             */
+            name?: string | null;
+            /**
+             * Native Place
+             * @description 籍贯
+             */
+            native_place?: string | null;
+            /**
+             * Notes
+             * @description 备注
+             */
+            notes?: string | null;
+            /**
+             * Offboarding Date
+             * @description 最后工作日
+             */
+            offboarding_date?: string | null;
+            /**
+             * Offboarding Type
+             * @description 离职类型
+             * @default 辞职
+             */
+            offboarding_type: string;
+            /**
+             * Phone
+             * @description 联系电话
+             */
+            phone?: string | null;
+            /**
+             * Political Status
+             * @description 政治面貌
+             */
+            political_status?: string | null;
+            /**
+             * Position
+             * @description 职位/岗位
+             */
+            position?: string | null;
+            /**
+             * Probation Effective Date
+             * @description 转正生效日期
+             */
+            probation_effective_date?: string | null;
+            /**
+             * Probation Status
+             * @description 转正状态
+             */
+            probation_status?: string | null;
+            /**
+             * Qualification Type
+             * @description 职称
+             */
+            qualification_type?: string | null;
+            /**
+             * Qualifications
+             * @description 技能证书
+             */
+            qualifications?: string[] | null;
+            /**
+             * Reason
+             * @description 离职原因
+             */
+            reason?: string | null;
+            /**
+             * Reminder Sent
+             * @description 超时提醒是否已发送
+             * @default false
+             */
+            reminder_sent: boolean;
+            /**
+             * Reminder Sent At
+             * @description 超时提醒发送时间
+             */
+            reminder_sent_at?: string | null;
+            /**
+             * School
+             * @description 毕业院校
+             */
+            school?: string | null;
+            /**
+             * Seq Number
+             * @description 序号
+             */
+            seq_number?: number | null;
+            /**
+             * Status
+             * @description 在职状态
+             * @default 在职
+             */
+            status: string;
+            /**
+             * Status Category
+             * @description 统计类别
+             */
+            status_category?: string | null;
+            /**
+             * Sub Department
+             * @description 二级部门
+             */
+            sub_department?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+            /**
+             * Work Experience 1
+             * @description 工作经验一
+             */
+            work_experience_1?: string | null;
+            /**
+             * Work Experience 2
+             * @description 工作经验二
+             */
+            work_experience_2?: string | null;
+            /**
+             * Work Experience 3
+             * @description 工作经验三
+             */
+            work_experience_3?: string | null;
+            /**
+             * Work Experience 4
+             * @description 工作经验四
+             */
+            work_experience_4?: string | null;
+            /**
+             * Work Start Date
+             * @description 参加工作时间
+             */
+            work_start_date?: string | null;
+            /**
+             * Work Years
+             * @description 工龄
+             */
+            work_years?: string | null;
+        };
         /**
          * OffboardingRecordUpdate
          * @description 离职记录更新 - 所有字段可选
@@ -57736,6 +59441,45 @@ export interface components {
             work_years?: string | null;
         } & {
             [key: string]: unknown;
+        };
+        /** OffboardingSyncResult */
+        OffboardingSyncResult: {
+            /** Created */
+            created: number;
+            /** Dedup Deleted */
+            dedup_deleted: number;
+            /** Dedup Pending */
+            dedup_pending: number;
+            /** Deleted */
+            deleted: number;
+            /** Failed */
+            failed: number;
+            /**
+             * Reconciliation
+             * @enum {string}
+             */
+            reconciliation: "applied" | "empty_snapshot" | "invalid_rows" | "unverified_rows";
+            /** Row Failed */
+            row_failed: number;
+            /** Skipped */
+            skipped: number;
+            /** Total */
+            total: number;
+            /** Updated */
+            updated: number;
+        };
+        /** OffboardingWriteReview */
+        OffboardingWriteReview: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "confirm_applied" | "cancel";
+            /**
+             * Expected Updated At
+             * Format: date-time
+             */
+            expected_updated_at: string;
         };
         /** OhDetectionImportResponse */
         OhDetectionImportResponse: {
@@ -61319,7 +63063,7 @@ export interface components {
          * ProcurementErrorCode
          * @enum {string}
          */
-        ProcurementErrorCode: "PROCUREMENT_IMPORT_TABLE_INVALID" | "PROCUREMENT_SUBMIT_ITEMS_MISSING" | "PROCUREMENT_SUBMIT_AMOUNT_MISMATCH" | "PROCUREMENT_HARDWARE_PLAN_UNRECOGNIZED" | "PROCUREMENT_HARDWARE_PLAN_AI_UNAVAILABLE" | "PROCUREMENT_HARDWARE_STOCK_NOT_SYNCED";
+        ProcurementErrorCode: "PROCUREMENT_IMPORT_TABLE_INVALID" | "PROCUREMENT_SUBMIT_ITEMS_MISSING" | "PROCUREMENT_SUBMIT_AMOUNT_MISMATCH" | "PROCUREMENT_APPROVAL_ALREADY_SIGNED" | "PROCUREMENT_APPROVAL_STALE" | "PROCUREMENT_HARDWARE_PLAN_UNRECOGNIZED" | "PROCUREMENT_HARDWARE_PLAN_AI_UNAVAILABLE" | "PROCUREMENT_HARDWARE_STOCK_NOT_SYNCED";
         /** ProcurementErrorDetail */
         ProcurementErrorDetail: {
             error_code: components["schemas"]["ProcurementErrorCode"];
@@ -62788,6 +64532,11 @@ export interface components {
              */
             approver_name: string;
             /**
+             * Expected Status Updated At
+             * @description 核对申请时读取的 status_updated_at，历史记录缺少状态时间时传 null
+             */
+            expected_status_updated_at: string | null;
+            /**
              * Opinion
              * @description 审批意见
              * @default
@@ -62983,11 +64732,6 @@ export interface components {
             /** @description 采购分类 */
             category: components["schemas"]["PurchaseRequestCategory"];
             /**
-             * Import Duplicate Key
-             * @description 导入幂等键（内部使用，防止同一表格重复导入）
-             */
-            import_duplicate_key?: string | null;
-            /**
              * Items
              * @description 申请明细
              */
@@ -63082,7 +64826,7 @@ export interface components {
         PurchaseRequestImportResult: {
             /**
              * Failed Rows
-             * @description 失败的行或工作表
+             * @description 失败的行或工作表，明细有错误时整张工作表未导入
              */
             failed_rows?: components["schemas"]["PurchaseRequestImportError"][];
             /**
@@ -63191,7 +64935,7 @@ export interface components {
             purpose: string;
             /**
              * Quantity
-             * @description 数量
+             * @description 数量，按四位小数入库
              */
             quantity: number | string;
             /**
@@ -63220,7 +64964,7 @@ export interface components {
             unit: string;
             /**
              * Unit Price
-             * @description 单价（元）
+             * @description 单价（元），按四位小数入库
              */
             unit_price: number | string;
         };
@@ -63272,7 +65016,7 @@ export interface components {
             purpose: string;
             /**
              * Quantity
-             * @description 数量
+             * @description 数量，按四位小数入库
              */
             quantity: string;
             /**
@@ -63311,7 +65055,7 @@ export interface components {
             unit: string;
             /**
              * Unit Price
-             * @description 单价（元）
+             * @description 单价（元），按四位小数入库
              */
             unit_price: string;
         };
@@ -64035,6 +65779,174 @@ export interface components {
              */
             revision_scope?: string | null;
         };
+        /** RegulatoryNotificationDispatchReviewItem */
+        RegulatoryNotificationDispatchReviewItem: {
+            /**
+             * Attempted At
+             * Format: date-time
+             */
+            attempted_at: string;
+            /** Card Content */
+            card_content: string;
+            /** Card Title */
+            card_title: string;
+            /**
+             * Dispatch Id
+             * Format: uuid
+             */
+            dispatch_id: string;
+            /** Message Id */
+            message_id: string | null;
+            /** Recipient Name */
+            recipient_name: string | null;
+            /** Record Count */
+            record_count: number;
+            /** Review Note */
+            review_note: string | null;
+            /** Review Reason */
+            review_reason: string;
+            /** Reviewed At */
+            reviewed_at: string | null;
+            /** Reviewer Name */
+            reviewer_name: string | null;
+        };
+        /** RegulatoryNotificationDispatchReviewPage */
+        RegulatoryNotificationDispatchReviewPage: {
+            /** Items */
+            items: components["schemas"]["RegulatoryNotificationDispatchReviewItem"][];
+            /** Total */
+            total: number;
+        };
+        /** RegulatoryNotificationReviewConflict */
+        RegulatoryNotificationReviewConflict: {
+            /**
+             * Code
+             * @constant
+             */
+            code: 409;
+            detail: components["schemas"]["RegulatoryNotificationReviewConflictDetail"];
+            /** Message */
+            message: string;
+        };
+        /** RegulatoryNotificationReviewConflictDetail */
+        RegulatoryNotificationReviewConflictDetail: {
+            /**
+             * Error Code
+             * @enum {string}
+             */
+            error_code: "REGULATORY_NOTIFICATION_ALREADY_HANDLED" | "REGULATORY_NOTIFICATION_RECOVERY_ACTIVE" | "REGULATORY_NOTIFICATION_NO_ACTIVE_RECORDS";
+        };
+        /** RegulatoryNotificationReviewNotSent */
+        RegulatoryNotificationReviewNotSent: {
+            /** Note */
+            note: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            outcome: "not_sent";
+        };
+        /** RegulatoryNotificationReviewResult */
+        RegulatoryNotificationReviewResult: {
+            /**
+             * Dispatch Id
+             * Format: uuid
+             */
+            dispatch_id: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "sent" | "not_sent";
+            /** Pending Count */
+            pending_count: number;
+            /** Record Count */
+            record_count: number;
+        };
+        /** RegulatoryNotificationReviewSent */
+        RegulatoryNotificationReviewSent: {
+            /** Message Id */
+            message_id: string;
+            /** Note */
+            note: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            outcome: "sent";
+        };
+        /**
+         * RegulatoryTrackerNotificationRecipientRead
+         * @description 注册设置页所需的接收人选项。
+         */
+        RegulatoryTrackerNotificationRecipientRead: {
+            /**
+             * Department
+             * @description 所属部门
+             */
+            department?: string | null;
+            /**
+             * Name
+             * @description 联系人姓名
+             */
+            name: string;
+            /**
+             * Open Id
+             * @description 飞书 open_id
+             */
+            open_id: string;
+        };
+        /**
+         * RegulatoryTrackerNotificationSettingRead
+         * @description 注册设置页的法规跟踪推送配置。
+         */
+        RegulatoryTrackerNotificationSettingRead: {
+            /**
+             * Footer Template
+             * @description 消息结尾语模板（空用内置默认）
+             */
+            footer_template?: string | null;
+            /**
+             * Header Template
+             * @description 消息开头语模板（空用内置默认）
+             */
+            header_template?: string | null;
+            /**
+             * Is Enabled
+             * @description 是否启用每日自动抓取推送
+             */
+            is_enabled: boolean;
+            /**
+             * Pending Count
+             * @description 当前配置下待推送的更新数
+             */
+            pending_count: number;
+            /**
+             * Recent Days
+             * @description 自动抓取最近天数窗口
+             */
+            recent_days: number;
+            /**
+             * Recipient Department
+             * @description 接收人部门
+             */
+            recipient_department?: string | null;
+            /**
+             * Recipient Name
+             * @description 接收人姓名
+             */
+            recipient_name?: string | null;
+            /**
+             * Recipient Open Id
+             * @description 接收人飞书 open_id
+             */
+            recipient_open_id?: string | null;
+            /**
+             * Schedule Time
+             * @description 每日固定执行时间
+             */
+            schedule_time: string;
+        };
         /**
          * RegulatoryTrackerNotificationSettingUpdate
          * @description 法规跟踪推送配置更新入参。
@@ -64065,6 +65977,37 @@ export interface components {
              * @description 接收人飞书 open_id
              */
             recipient_open_id?: string | null;
+        };
+        /**
+         * RegulatoryTrackerNotificationStatusRead
+         * @description 法规台账所展示的推送状态。
+         */
+        RegulatoryTrackerNotificationStatusRead: {
+            /**
+             * Is Enabled
+             * @description 是否启用每日自动抓取推送
+             */
+            is_enabled: boolean;
+            /**
+             * Pending Count
+             * @description 当前配置下待推送的更新数
+             */
+            pending_count: number;
+            /**
+             * Recipient Department
+             * @description 接收人部门
+             */
+            recipient_department?: string | null;
+            /**
+             * Recipient Name
+             * @description 接收人姓名
+             */
+            recipient_name?: string | null;
+            /**
+             * Schedule Time
+             * @description 每日固定执行时间
+             */
+            schedule_time: string;
         };
         /**
          * RegulatoryTrackerNotificationTestRequest
@@ -69567,6 +71510,37 @@ export interface components {
             token_type: string;
             user?: components["schemas"]["UserResponse"] | null;
         };
+        /** TrackerAnalysisJobAccepted */
+        TrackerAnalysisJobAccepted: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
+        /** TrackerAnalysisJobRead */
+        TrackerAnalysisJobRead: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            stats?: components["schemas"]["TrackerAnalysisStats"] | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "completed" | "failed" | "interrupted";
+        };
+        /** TrackerAnalysisStats */
+        TrackerAnalysisStats: {
+            /** Analyzed */
+            analyzed: number;
+            /** Failed */
+            failed: number;
+            /** Skipped */
+            skipped: number;
+        };
         /**
          * TrackerLedgerDetailRead
          * @description Regulatory tracker ledger detail payload.
@@ -69666,6 +71640,163 @@ export interface components {
             total: number;
             /** Totalpages */
             totalPages: number;
+        };
+        /**
+         * TrackerManualSyncAnalysisRead
+         * @description 自动分析未完成时，计数为 null。
+         */
+        TrackerManualSyncAnalysisRead: {
+            /** Analyzed */
+            analyzed: number | null;
+            /** Failed */
+            failed: number | null;
+            /** Skipped */
+            skipped: number | null;
+        };
+        /** TrackerManualSyncBootstrapRead */
+        TrackerManualSyncBootstrapRead: {
+            /** Created Channels */
+            created_channels: number;
+            /** Created Sources */
+            created_sources: number;
+            /** Site Count */
+            site_count: number;
+            /** Sites */
+            sites: string[];
+        };
+        /** TrackerManualSyncResultRead */
+        TrackerManualSyncResultRead: {
+            analysis: components["schemas"]["TrackerManualSyncAnalysisRead"];
+            bootstrap: components["schemas"]["TrackerManualSyncBootstrapRead"];
+            /** Changed Document Ids */
+            changed_document_ids?: string[];
+            /** Sites */
+            sites: components["schemas"]["TrackerManualSyncSiteResultRead"][];
+            totals: components["schemas"]["TrackerManualSyncTotalsRead"];
+        };
+        /** TrackerManualSyncSiteResultRead */
+        TrackerManualSyncSiteResultRead: {
+            /** Changed Document Ids */
+            changed_document_ids?: string[];
+            /** Error */
+            error?: string | null;
+            /** Rejection Reasons */
+            rejection_reasons: {
+                [key: string]: number;
+            };
+            /** Site Code */
+            site_code: string;
+            /** Site Name */
+            site_name: string;
+            /** Status */
+            status?: ("completed" | "partial" | "failed" | "skipped") | null;
+            totals: components["schemas"]["TrackerManualSyncTotalsRead"];
+        };
+        /** TrackerManualSyncStateRead */
+        TrackerManualSyncStateRead: {
+            /** Completed At */
+            completed_at: number | null;
+            /** Error */
+            error: string | null;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            result: components["schemas"]["TrackerManualSyncResultRead"] | null;
+            /** Started At */
+            started_at: number | null;
+            /** Status */
+            status: "running" | ("completed" | "partial" | "failed");
+        };
+        /** TrackerManualSyncTotalsRead */
+        TrackerManualSyncTotalsRead: {
+            /** Accepted */
+            accepted: number;
+            /** Checked */
+            checked: number;
+            /** Inserted */
+            inserted: number;
+            /** Rejected */
+            rejected: number;
+            /** Unchanged */
+            unchanged: number;
+            /** Updated */
+            updated: number;
+        };
+        /** TrackerSummaryBackfillCursor */
+        TrackerSummaryBackfillCursor: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Publish Date */
+            publish_date: string | null;
+        };
+        /** TrackerSummaryBackfillJobAccepted */
+        TrackerSummaryBackfillJobAccepted: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+        };
+        /** TrackerSummaryBackfillJobRead */
+        TrackerSummaryBackfillJobRead: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            stats?: components["schemas"]["TrackerSummaryBackfillResult"] | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "running" | "completed" | "failed" | "interrupted";
+        };
+        /** TrackerSummaryBackfillResult */
+        TrackerSummaryBackfillResult: {
+            /** Checked */
+            checked: number;
+            /**
+             * Deadline Reached
+             * @default false
+             */
+            deadline_reached: boolean;
+            next_cursor?: components["schemas"]["TrackerSummaryBackfillCursor"] | null;
+            /** Skipped */
+            skipped: number;
+            /** Unchanged */
+            unchanged: number;
+            /** Updated */
+            updated: number;
+        };
+        /** TrackerSyncStartRead */
+        TrackerSyncStartRead: {
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /**
+             * Max Wait Ms
+             * @description 任务进入终态前的最长剩余等待时间，单位毫秒
+             */
+            max_wait_ms: number;
+            /** Message */
+            message: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "started" | "running";
         };
         /**
          * TraineeConflictItem
@@ -72827,11 +74958,20 @@ export interface components {
             /** Username */
             username?: string | null;
         };
+        /** ValidationAuditDetailResponse */
+        ValidationAuditDetailResponse: {
+            /** Files */
+            files: components["schemas"]["ValidationAuditFileListItem"][];
+            /** Issues */
+            issues: components["schemas"]["ValidationAuditIssueResponse"][];
+            report: components["schemas"]["ValidationAuditReportResponse"] | null;
+            task: components["schemas"]["ValidationAuditTaskResponse"];
+        };
         /**
          * ValidationAuditErrorCode
          * @enum {string}
          */
-        ValidationAuditErrorCode: "VALIDATION_AUDIT_FILE_LIMIT" | "VALIDATION_AUDIT_NO_FILES" | "VALIDATION_AUDIT_FILE_UNREADABLE" | "VALIDATION_AUDIT_NO_PARSED_FILES" | "VALIDATION_AUDIT_CROSS_FILES_REQUIRED";
+        ValidationAuditErrorCode: "VALIDATION_AUDIT_FILE_LIMIT" | "VALIDATION_AUDIT_NO_FILES" | "VALIDATION_AUDIT_FILE_UNREADABLE" | "VALIDATION_AUDIT_NO_PARSED_FILES" | "VALIDATION_AUDIT_REQUIRED_FILES" | "VALIDATION_AUDIT_CROSS_FILES_REQUIRED";
         /** ValidationAuditErrorDetail */
         ValidationAuditErrorDetail: {
             error_code: components["schemas"]["ValidationAuditErrorCode"];
@@ -72844,6 +74984,117 @@ export interface components {
             detail?: components["schemas"]["ValidationAuditErrorDetail"] | string | null;
             /** Message */
             message: string;
+        };
+        /**
+         * ValidationAuditFileListItem
+         * @description 审核文件列表项
+         */
+        ValidationAuditFileListItem: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** File Size */
+            file_size: number;
+            /** File Type */
+            file_type: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Original Filename */
+            original_filename: string;
+            /** Parse Status */
+            parse_status: string;
+            /** Selected For Audit */
+            selected_for_audit: boolean;
+        };
+        /**
+         * ValidationAuditIssueResponse
+         * @description 审核问题详情
+         */
+        ValidationAuditIssueResponse: {
+            /** Check Item */
+            check_item: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Description */
+            description: string;
+            /** Dimension */
+            dimension: string;
+            /** Evidence Text */
+            evidence_text?: string | null;
+            /** File Id */
+            file_id?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Issue No */
+            issue_no: string;
+            /** Issue Type */
+            issue_type: string;
+            /** Page No */
+            page_no?: number | null;
+            /** Report Id */
+            report_id?: string | null;
+            /** Suggestion */
+            suggestion?: string | null;
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+        };
+        /**
+         * ValidationAuditReportResponse
+         * @description 审核报告详情
+         */
+        ValidationAuditReportResponse: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Issues Recorded */
+            issues_recorded: boolean;
+            /** Report Markdown */
+            report_markdown?: string | null;
+            /** Report Title */
+            report_title: string;
+            /** Source Files */
+            source_files: components["schemas"]["ValidationAuditReportSourceFile"][] | null;
+            /**
+             * Task Id
+             * Format: uuid
+             */
+            task_id: string;
+            /** Version */
+            version: number;
+        };
+        /** ValidationAuditReportSourceFile */
+        ValidationAuditReportSourceFile: {
+            /**
+             * File Id
+             * Format: uuid
+             */
+            file_id: string;
+            file_type: components["schemas"]["FileType"];
+            /** Original Filename */
+            original_filename: string;
+            /** Parsed Text Sha256 */
+            parsed_text_sha256: string;
         };
         /**
          * ValidationAuditTaskCreate
@@ -72872,6 +75123,68 @@ export interface components {
              * @description 任务名称
              */
             task_name: string;
+        };
+        /**
+         * ValidationAuditTaskResponse
+         * @description 审核任务详情
+         */
+        ValidationAuditTaskResponse: {
+            /** Audit Mode */
+            audit_mode: string;
+            /**
+             * Compliant Count
+             * @default 0
+             */
+            compliant_count: number;
+            /** Conclusion */
+            conclusion?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * General Count
+             * @default 0
+             */
+            general_count: number;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Method Name */
+            method_name: string;
+            /**
+             * Non Compliant Count
+             * @default 0
+             */
+            non_compliant_count: number;
+            /** Product Name */
+            product_name: string;
+            /** Risk Level */
+            risk_level?: string | null;
+            /**
+             * Serious Count
+             * @default 0
+             */
+            serious_count: number;
+            /** Source Company */
+            source_company: string;
+            /** Status */
+            status: string;
+            /**
+             * Suggestion Count
+             * @default 0
+             */
+            suggestion_count: number;
+            /** Task Name */
+            task_name: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /**
          * ValidationAuditTaskUpdate
@@ -93041,7 +95354,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ApiResponseEnvelope_list_OffboardingRecordResponse__"];
                 };
             };
             /** @description Validation Error */
@@ -93107,7 +95420,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ApiResponseEnvelope_OffboardingSyncResult_"];
                 };
             };
             /** @description Validation Error */
@@ -93140,7 +95453,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ApiResponseEnvelope_OffboardingRecordResponse_"];
                 };
             };
             /** @description Validation Error */
@@ -93177,7 +95490,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ApiResponseEnvelope_OffboardingRecordResponse_"];
                 };
             };
             /** @description Validation Error */
@@ -93210,7 +95523,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ApiResponseEnvelope_OffboardingDeleteResult_"];
+                };
+            };
+            /** @description 删除已登记，等待飞书确认 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_OffboardingDeleteResult_"];
                 };
             };
             /** @description Validation Error */
@@ -93244,6 +95566,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_offboarding_feishu_write_api_v1_hr_offboarding_records__record_id__feishu_write_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OffboardingWriteReview"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_OffboardingRecordResponse_"];
+                };
+            };
+            /** @description 可能的业务错误码：HR_OFFBOARDING_REVIEW_STALE, HR_OFFBOARDING_WRITE_NOT_CONFIRMED。通用错误可不带业务错误码。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HrBusinessErrorResponse"];
                 };
             };
             /** @description Validation Error */
@@ -101151,13 +103519,16 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Successful Response */
+            /** @description 补价工作簿 */
             200: {
                 headers: {
+                    "Content-Disposition"?: string;
+                    "X-Filled-Count"?: number;
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/vnd.ms-excel.sheet.macroEnabled.12": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
                 };
             };
             /** @description Validation Error */
@@ -101717,12 +104088,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 当前申请不在该审批步骤 */
+            /** @description 当前申请的审批步骤、版本或会签状态已变化。业务错误码：PROCUREMENT_APPROVAL_ALREADY_SIGNED, PROCUREMENT_APPROVAL_STALE */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ProcurementErrorResponse"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -101768,12 +104141,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 当前申请不在该审批步骤 */
+            /** @description 当前申请的审批步骤或版本已变化。业务错误码：PROCUREMENT_APPROVAL_STALE */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "application/json": components["schemas"]["ProcurementErrorResponse"];
+                };
             };
             /** @description Validation Error */
             422: {
@@ -115303,7 +117678,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_dict_str__Any__"];
+                    "application/json": components["schemas"]["ApiResponseEnvelope_CapaPlanTrackPullResult_"];
                 };
             };
             /** @description Validation Error */
@@ -116474,7 +118849,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_dict_str__Any__"];
+                    "application/json": components["schemas"]["ApiResponseEnvelope_ChangeActionPlanDeleteResult_"];
                 };
             };
             /** @description Validation Error */
@@ -116612,7 +118987,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_dict_str__Any__"];
+                    "application/json": components["schemas"]["ApiResponseEnvelope_ChangeActionPlanDetail_"];
                 };
             };
             /** @description Validation Error */
@@ -120460,7 +122835,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_dict_str__Any__"];
+                    "application/json": components["schemas"]["ApiResponseEnvelope_FeishuValidationSnapshotResult_"];
                 };
             };
             /** @description Validation Error */
@@ -120509,112 +122884,7 @@ export interface operations {
             };
         };
     };
-    api_create_capa_plan_track_record_api_v1_quality_feishu_capa_plan_tracks_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FeishuCapaPlanTrackCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_dict_str__Any__"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     api_get_capa_plan_track_record_api_v1_quality_feishu_capa_plan_tracks__record_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                record_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_dict_str__Any__"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_update_capa_plan_track_record_api_v1_quality_feishu_capa_plan_tracks__record_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                record_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FeishuCapaPlanTrackUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_dict_str__Any__"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    api_delete_capa_plan_track_record_api_v1_quality_feishu_capa_plan_tracks__record_id__delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -120690,8 +122960,11 @@ export interface operations {
                 validation_type?: string | null;
                 status?: string | null;
                 keyword?: string | null;
-                record_code?: string | null;
                 department?: string | null;
+                planned_end_date_from?: string | null;
+                planned_end_date_to?: string | null;
+                drafted_at_from?: string | null;
+                drafted_at_to?: string | null;
                 /** @description 年度表，留空读总表 */
                 year?: number | null;
                 page?: number;
@@ -120711,7 +122984,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_list_dict_str__Any___"];
+                    "application/json": components["schemas"]["ApiResponseEnvelope_list_FeishuValidationListItem__"];
                 };
             };
             /** @description Validation Error */
@@ -120746,12 +123019,12 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            200: {
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_list_dict_str__Any___"];
+                    "application/json": components["schemas"]["ApiResponseEnvelope_dict_str__Any__"];
                 };
             };
             /** @description Validation Error */
@@ -131019,7 +133292,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_list_ValidationListItem__"];
+                    "application/json": components["schemas"]["ApiResponseEnvelope_ValidationDetail_"];
                 };
             };
             /** @description Validation Error */
@@ -131312,6 +133585,15 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description FDA 授权台账尚未初始化且来源暂不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationSourceUnavailable"];
+                };
+            };
         };
     };
     create_authorization_fda_entry_api_v1_registration_authorization_letters_fda_post: {
@@ -131381,6 +133663,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description FDA 授权来源或导出模板暂不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationSourceUnavailable"];
                 };
             };
         };
@@ -131516,7 +133807,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_list_AuthorizationLedgerMainRead__"];
+                    "application/json": components["schemas"]["AuthorizationLedgerListResponse"];
                 };
             };
             /** @description Validation Error */
@@ -131566,6 +133857,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 市场授权导出模板暂不可用 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationSourceUnavailable"];
                 };
             };
         };
@@ -131836,14 +134136,40 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description 授权书资料 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/msword": string;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
                 };
+            };
+            /** @description 授权书资料的字节范围，If-Range 必须与内容 ETag 匹配 */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/msword": string;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
+                    "multipart/byteranges": string;
+                };
+            };
+            /** @description 授权书文件不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 请求的字节范围超出资料大小 */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -131852,6 +134178,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 授权书资料暂不可读或在下载前发生变化 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthorizationSourceUnavailable"];
                 };
             };
         };
@@ -132030,14 +134365,40 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description 生成文档 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/msword": string;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
                 };
+            };
+            /** @description 生成文档的字节范围，If-Range 必须与内容 ETag 匹配 */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/msword": string;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
+                    "multipart/byteranges": string;
+                };
+            };
+            /** @description 文档记录或生成文件不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 请求的字节范围超出文件大小 */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -132046,6 +134407,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 生成文件暂不可读或在下载前发生变化 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeneratedDocumentUnavailable"];
                 };
             };
         };
@@ -132173,6 +134543,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseEnvelope_CertificateWorkbookOverview_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_certificate_reminder_dispatches_api_v1_registration_certificate_management_reminder_dispatches_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_CertificateReminderDispatchReviewPage_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_certificate_reminder_dispatch_api_v1_registration_certificate_management_reminder_dispatches__dispatch_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dispatch_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CertificateReminderReviewSent"] | components["schemas"]["CertificateReminderReviewNotSent"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_CertificateReminderReviewResult_"];
                 };
             };
             /** @description Validation Error */
@@ -134980,14 +137421,38 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description 生成文档 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
                 };
+            };
+            /** @description 生成文档的字节范围，If-Range 必须与内容 ETag 匹配 */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
+                    "multipart/byteranges": string;
+                };
+            };
+            /** @description 文档记录或生成文件不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 请求的字节范围超出文件大小 */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -134996,6 +137461,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 生成文件暂不可读或在下载前发生变化 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeneratedDocumentUnavailable"];
                 };
             };
         };
@@ -135172,6 +137646,87 @@ export interface operations {
             };
         };
     };
+    list_regulatory_notification_dispatches_api_v1_registration_regulatory_notification_dispatches_get: {
+        parameters: {
+            query?: {
+                status?: "pending" | "reviewed";
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_RegulatoryNotificationDispatchReviewPage_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_regulatory_notification_dispatch_api_v1_registration_regulatory_notification_dispatches__dispatch_id__review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dispatch_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegulatoryNotificationReviewSent"] | components["schemas"]["RegulatoryNotificationReviewNotSent"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_RegulatoryNotificationReviewResult_"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegulatoryNotificationReviewConflict"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_supplementary_replies_api_v1_registration_supplementary_replies_get: {
         parameters: {
             query?: {
@@ -135322,14 +137877,38 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Successful Response */
+            /** @description 生成文档 */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
                 };
+            };
+            /** @description 生成文档的字节范围，If-Range 必须与内容 ETag 匹配 */
+            206: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
+                    "multipart/byteranges": string;
+                };
+            };
+            /** @description 文档记录或生成文件不存在 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 请求的字节范围超出文件大小 */
+            416: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -135338,6 +137917,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description 生成文件暂不可读或在下载前发生变化 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GeneratedDocumentUnavailable"];
                 };
             };
         };
@@ -135551,7 +138139,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description 可能的业务错误码：VALIDATION_AUDIT_NO_FILES, VALIDATION_AUDIT_NO_PARSED_FILES, VALIDATION_AUDIT_CROSS_FILES_REQUIRED */
+            /** @description 可能的业务错误码：VALIDATION_AUDIT_NO_FILES, VALIDATION_AUDIT_NO_PARSED_FILES, VALIDATION_AUDIT_REQUIRED_FILES, VALIDATION_AUDIT_CROSS_FILES_REQUIRED */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -135592,7 +138180,7 @@ export interface operations {
             };
         };
     };
-    export_report_api_v1_registration_validation_audit_tasks__task_id__export_post: {
+    get_detail_api_v1_registration_validation_audit_tasks__task_id__detail_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -135611,9 +138199,43 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ApiResponseEnvelope_ValidationAuditDetailResponse_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_report_api_v1_registration_validation_audit_tasks__task_id__export_post: {
+        parameters: {
+            query?: {
+                /** @description 待导出的报告 ID，省略时导出最新版本 */
+                report_id?: string | null;
+            };
+            header?: never;
+            path: {
+                task_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/markdown": string;
                 };
             };
             /** @description Validation Error */
@@ -135646,9 +138268,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ApiResponseEnvelope_list_ValidationAuditFileListItem__"];
                 };
             };
             /** @description Validation Error */
@@ -135712,6 +138332,8 @@ export interface operations {
         parameters: {
             query?: {
                 issue_type?: string | null;
+                /** @description 报告 ID，省略时返回当前问题 */
+                report_id?: string | null;
             };
             header?: never;
             path: {
@@ -135729,9 +138351,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ApiResponseEnvelope_list_ValidationAuditIssueResponse__"];
                 };
             };
             /** @description Validation Error */
@@ -135791,7 +138411,10 @@ export interface operations {
     };
     get_report_api_v1_registration_validation_audit_tasks__task_id__report_get: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 报告 ID，省略时返回最新版本 */
+                report_id?: string | null;
+            };
             header?: never;
             path: {
                 task_id: string;
@@ -135808,9 +138431,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ApiResponseEnvelope_ValidationAuditReportResponse_"];
                 };
             };
             /** @description Validation Error */
@@ -135878,6 +138499,39 @@ export interface operations {
             };
         };
     };
+    read_batch_analysis_job_api_v1_regulatory_documents_analysis_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_TrackerAnalysisJobRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     trigger_ai_analysis_api_v1_regulatory_documents_analyze_post: {
         parameters: {
             query?: {
@@ -135893,12 +138547,12 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ApiResponseEnvelope_TrackerAnalysisJobAccepted_"];
                 };
             };
             /** @description Validation Error */
@@ -135924,6 +138578,43 @@ export interface operations {
                 auth_token?: string | null;
             };
         };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["TrackerSummaryBackfillCursor"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_TrackerSummaryBackfillJobAccepted_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    read_summary_backfill_job_api_v1_regulatory_documents_backfill_summaries__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
         requestBody?: never;
         responses: {
             /** @description Successful Response */
@@ -135932,7 +138623,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ApiResponseEnvelope_TrackerSummaryBackfillJobRead_"];
                 };
             };
             /** @description Validation Error */
@@ -135963,7 +138654,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ApiResponseEnvelope_list_RegulatoryTrackerNotificationRecipientRead__"];
                 };
             };
             /** @description Validation Error */
@@ -135994,7 +138685,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ApiResponseEnvelope_RegulatoryTrackerNotificationSettingRead_"];
                 };
             };
             /** @description Validation Error */
@@ -136029,7 +138720,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ApiResponseEnvelope_RegulatoryTrackerNotificationSettingRead_"];
                 };
             };
             /** @description Validation Error */
@@ -136078,6 +138769,37 @@ export interface operations {
             };
         };
     };
+    get_notification_status_api_v1_regulatory_documents_notification_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_RegulatoryTrackerNotificationStatusRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     trigger_manual_sync_api_v1_regulatory_documents_sync_post: {
         parameters: {
             query?: {
@@ -136098,8 +138820,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ApiResponseEnvelope_TrackerSyncStartRead_"];
                 };
+            };
+            /** @description 已有旧版抓取任务正在执行 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -136114,7 +138843,9 @@ export interface operations {
     };
     get_sync_status_api_v1_regulatory_documents_sync_status_get: {
         parameters: {
-            query?: never;
+            query: {
+                jobId: string;
+            };
             header?: never;
             path?: never;
             cookie?: {
@@ -136129,8 +138860,15 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ApiResponseEnvelope_TrackerManualSyncStateRead_"];
                 };
+            };
+            /** @description 法规抓取任务不存在或已过期 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -136176,6 +138914,40 @@ export interface operations {
             };
         };
     };
+    read_single_analysis_job_api_v1_regulatory_documents__doc_id__analysis_jobs__job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                doc_id: string;
+                job_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_TrackerAnalysisJobRead_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     analyze_single_document_api_v1_regulatory_documents__doc_id__analyze_post: {
         parameters: {
             query?: never;
@@ -136190,12 +138962,12 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description Successful Response */
-            200: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ApiResponseEnvelope_TrackerAnalysisJobAccepted_"];
                 };
             };
             /** @description Validation Error */

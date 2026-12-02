@@ -48,45 +48,17 @@ async def test_trigger_mc_sync_no_valid() -> Any:
     assert json.loads(resp.body)["code"] == 400
 
 
-async def test_get_mc_sync_status() -> Any:
+async def test_get_mc_sync_status(monkeypatch: pytest.MonkeyPatch) -> Any:
     """同步状态：返回各模块的 last_sync 与标签。"""
-    api._last_sync["crude"] = "2026-08-21T00:00:00+00:00"
+    monkeypatch.setattr(
+        api, "mc_sheet_sync_times", lambda: {"crude": "2026-08-21T00:00:00+00:00"}
+    )
     resp = await api.get_mc_sync_status()
     data = json.loads(resp.body)["data"]
     assert data["spreadsheet"] == "2026年生产台账-mc"
     assert data["modules"]["crude"]["label"] == "粗提"
     assert data["modules"]["crude"]["last_sync"] == "2026-08-21T00:00:00+00:00"
     assert data["modules"]["ba"]["label"] == "丁酯盘点"
-
-
-# ═══════════ mc_feishu_sheets_sync 调度器/配置纯净函数 ═══════════
-
-
-@pytest.mark.anyio
-async def test_start_stop_mc_sync_scheduler() -> Any:
-    """启动/停止 MC 飞书同步定时任务（幂等）。"""
-    from app.modules.production import mc_feishu_sheets_sync as mcsync
-
-    mcsync._mc_sync_scheduler = None
-    mcsync.start_mc_sync_scheduler()
-    assert mcsync._mc_sync_scheduler is not None
-    mcsync.stop_mc_sync_scheduler()
-    assert mcsync._mc_sync_scheduler is None
-
-
-@pytest.mark.anyio
-async def test_mc_sync_scheduler_double_start() -> Any:
-    """重复启动不重复创建。"""
-    from unittest.mock import MagicMock
-
-    from app.modules.production import mc_feishu_sheets_sync as mcsync
-
-    mcsync._mc_sync_scheduler = MagicMock()
-    mcsync.start_mc_sync_scheduler()  # 已存在 → 直接返回，不重启
-    mcsync._mc_sync_scheduler.add_job.assert_not_called()
-    assert mcsync._mc_sync_scheduler is not None
-    mcsync.stop_mc_sync_scheduler()
-    assert mcsync._mc_sync_scheduler is None
 
 
 # ═══════════ mc_feishu_sheets_sync _sync_lineage ═══════════
@@ -159,7 +131,7 @@ async def test_mc_sync_crude_full_path() -> Any:
     session.execute.return_value = result
     session.flush = AsyncMock()
     session.commit = AsyncMock()
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
         stats = await sync._sync_crude(session, "tok", "app", "sec")
     assert stats["created_fl"] >= 1
     assert stats["created_st"] >= 1

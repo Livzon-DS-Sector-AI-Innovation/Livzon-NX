@@ -1,13 +1,12 @@
 """seed_cultures 飞书同步 coverage。
 
-覆盖 seed_culture_sync 的字段解析 helper（日期/文本/数字）完整分支、
+覆盖 seed_culture_sync 的人员字段解析、
 list_records 数据处理路径（数字时间戳、文本 ISO、dict/list 人员字段、
   缺 batch_no 跳过），以及 created 汇总断言。全部 mock，无真实网络/DB。
 """
 from __future__ import annotations
 
 import importlib
-from datetime import date, datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, patch
@@ -76,28 +75,8 @@ async def test_seed_culture_parsing_variants() -> Any:
     session.execute.assert_awaited()
 
 
-def test_seed_culture_pure_helpers() -> Any:
+def test_seed_culture_person_refs() -> None:
     mod = importlib.import_module("app.modules.production.seed_culture_sync")
-    assert mod._parse_date(None) is None
-    assert mod._parse_date("2026-03-05") == date(2026, 3, 5)
-    assert mod._parse_date("bad-date") is None
-    assert mod._parse_date(1700000000000) == datetime.fromtimestamp(
-        1700000000000 / 1000
-    ).date()
-    # 已是 date 对象 → 原样返回（_parse_date 兜底分支）
-    assert mod._parse_date(date(2026, 3, 1)) == date(2026, 3, 1)
-    assert mod._extract_text(None) is None
-    assert mod._extract_text("  ab  ") == "ab"
-    assert mod._extract_text({"name": "张三"}) == "张三"
-    assert mod._extract_text({"text": "x"}) == "x"
-    assert mod._extract_text(["str"]) == "str"
-    assert mod._extract_text([{"name": "李四"}]) == "李四"
-    assert mod._extract_text(123) == "123"
-    assert mod._extract_number(7) == 7.0
-    assert mod._extract_number(7.5) == 7.5
-    assert mod._extract_number("2.5") == 2.5
-    assert mod._extract_number("oops") is None
-    assert mod._extract_number(None) is None
     # 人员字段解析：保留表格自带的姓名（去空白）与头像，缺 id 的条目丢弃
     assert mod._extract_person_refs(
         [

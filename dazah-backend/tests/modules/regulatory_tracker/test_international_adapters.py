@@ -70,7 +70,7 @@ async def test_ema_adapter_maps_relevant_json_items(
     )
 
     adapter = EmaCrawlerAdapter()
-    records = await adapter.fetch_recent_documents()
+    records = (await adapter.fetch_recent_documents()).records
 
     assert records == [
         CrawledRegulationRecord(
@@ -250,7 +250,7 @@ async def test_ich_adapter_maps_guideline_news_items(
     )
 
     adapter = IchCrawlerAdapter()
-    records = await adapter.fetch_recent_documents()
+    records = (await adapter.fetch_recent_documents()).records
 
     assert records == [
         CrawledRegulationRecord(

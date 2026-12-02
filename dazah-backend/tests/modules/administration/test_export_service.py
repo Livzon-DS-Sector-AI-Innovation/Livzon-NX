@@ -1,14 +1,22 @@
 """镜像台账导出服务测试（工作簿构建与文本格式化，不依赖数据库）。"""
 
 import io
+import threading
+import uuid
 import zipfile
+from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
+import pytest
 from openpyxl import load_workbook
 
+from app.core.exceptions import AppException
+from app.modules.administration import pdf_export_service
 from app.modules.administration.export_service import (
     _build_workbook,
     _format_display_text,
+    export_binding_records,
 )
 
 
@@ -22,6 +30,54 @@ def test_format_display_text_cases() -> None:
     assert _format_display_text(rich) == "关于换行"
     assert _format_display_text({"text": "合同章"}) == "合同章"
     assert _format_display_text(None) == ""
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("pdf", [b"%PDF-converted", b""])
+async def test_pdf_export_runs_outside_event_loop_and_checks_output(
+    monkeypatch: pytest.MonkeyPatch, pdf: bytes
+) -> None:
+    page = {
+        "dataset": {"tab_label": "行政台账"},
+        "fields": [{"field_id": "field-1", "field_name": "事项"}],
+        "records": [{"record_id": "record-1", "fields": {"事项": "示例记录"}}],
+    }
+    service = SimpleNamespace(
+        page_records=AsyncMock(return_value=page),
+        client_for_resource=lambda _app_token: object(),
+    )
+    event_loop_thread = threading.get_ident()
+    renders: list[str] = []
+
+    def render(**data: Any) -> bytes:
+        assert threading.get_ident() != event_loop_thread
+        assert data["records"] == page["records"]
+        renders.append(data["title"])
+        return pdf
+
+    monkeypatch.setattr(pdf_export_service, "build_records_pdf", render)
+    options = {
+        "page_key": "administration:mirror",
+        "binding_id": uuid.uuid4(),
+        "file_format": "pdf",
+        "columns": ["field-1"],
+        "filters": [],
+        "sort_field": None,
+        "sort_direction": "asc",
+    }
+    session: Any = object()
+    if pdf:
+        assert await export_binding_records(session, service, **options) == (
+            pdf,
+            "mirror-export.pdf",
+            "application/pdf",
+        )
+    else:
+        with pytest.raises(AppException) as error:
+            await export_binding_records(session, service, **options)
+        assert error.value.status_code == 502
+        assert error.value.message == "PDF 转换失败，请改用 Excel 导出"
+    assert renders == ["行政台账"]
 
 
 def _png_bytes() -> bytes:

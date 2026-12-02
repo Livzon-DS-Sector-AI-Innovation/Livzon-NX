@@ -1,6 +1,6 @@
 import asyncio
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
@@ -9,18 +9,26 @@ from uuid import uuid4
 import httpx
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core import redis
 from app.core.read_through_cache import ReadThroughCache
 from app.modules.procurement import material_source
 from app.modules.procurement.material_source import (
+    MaterialSourceConflictError,
     MaterialSourceCredentialsError,
     MaterialSourcePermissionError,
     MaterialSourceTimeoutError,
     MaterialSourceUpstreamError,
 )
-from app.modules.procurement.models import MaterialSourceConfig
+from app.modules.procurement.models import (
+    MaterialCatalogRecord,
+    MaterialCatalogSnapshotStage,
+    MaterialSourceConfig,
+)
 from app.modules.procurement.schemas import MaterialSourceConfigUpsert
+from app.platform.identity.models import User
 from app.platform.identity.public_api import FeishuAppCredentials
 
 
@@ -98,6 +106,41 @@ async def test_probe_accepts_legacy_specification_field(monkeypatch: Any) -> Non
     assert probe.material_code_field_type == 1
     assert probe.status == "success"
     assert probe.view_id == "vew123456"
+
+
+@pytest.mark.anyio
+async def test_live_material_options_discard_non_literal_provider_matches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        material_source, "get_material_source_config", AsyncMock(return_value=_config())
+    )
+    monkeypatch.setattr(
+        material_source, "_get_credentials",
+        AsyncMock(return_value=FeishuAppCredentials("fixture-app", "fixture-key")),
+    )
+    keyword = "mat%_"
+
+    async def search(_table_id: str, *, filter_info, **_kwargs):
+        condition, = filter_info["conditions"]
+        assert condition["value"] == [keyword]
+        if condition["operator"] == "is":
+            return [{"record_id": "exact", "fields": {"物料编码": "MAT%_"}}]
+        return [
+            {"record_id": "similar", "fields": {"物料编码": "MAT001"}},
+            {"record_id": "prefix", "fields": {"物料编码": "MAT%_001"}},
+            {"record_id": "contains", "fields": {"物料编码": "A-MAT%_"}},
+        ]
+
+    monkeypatch.setattr(
+        material_source,
+        "BitableClient",
+        lambda **_: SimpleNamespace(search_records=search),
+    )
+    result = await material_source.list_material_options(
+        AsyncMock(), keyword=keyword, limit=10
+    )
+    assert [item["record_id"] for item in result] == ["exact", "prefix", "contains"]
 
 
 @pytest.mark.anyio
@@ -423,7 +466,6 @@ async def test_options_prefer_exact_then_prefix_then_contains(monkeypatch: Any) 
         "rec-exact",
         "rec-prefix",
         "rec-contains",
-        "rec-other",
     ]
 
 
@@ -623,6 +665,46 @@ async def test_material_options_uses_cache_and_survives_redis_failure(
     options_redis.set.assert_not_awaited()
 
 
+async def test_remote_material_option_cache_follows_active_warehouse_application(
+    monkeypatch: pytest.MonkeyPatch, options_redis: SimpleNamespace,
+) -> None:
+    monkeypatch.setattr(
+        material_source, "get_material_source_config", AsyncMock(return_value=_config())
+    )
+    credentials = AsyncMock(return_value=FeishuAppCredentials("app-first", "fixture"))
+    monkeypatch.setattr(material_source, "_get_credentials", credentials)
+    stored: dict[str, str] = {}
+
+    async def store(key: str, value: str, **_kwargs: int) -> None:
+        stored[key] = value
+
+    options_redis.get.side_effect = stored.get
+    options_redis.set.side_effect = store
+
+    def client(*, app_id: str, **_kwargs: str) -> SimpleNamespace:
+        records = [{"record_id": app_id, "fields": {"物料编码": "MAT-001"}}]
+        return SimpleNamespace(search_records=AsyncMock(return_value=records))
+
+    monkeypatch.setattr(material_source, "BitableClient", client)
+    db = AsyncMock()
+    first = await material_source.list_material_options(db, keyword="MAT")
+    assert [item["record_id"] for item in first] == ["app-first"]
+
+    credentials.return_value = FeishuAppCredentials("app-current", "fixture")
+    switched = await material_source.list_material_options(db, keyword="MAT")
+    assert [item["record_id"] for item in switched] == ["app-current"]
+    assert await material_source.list_material_options(db, keyword="MAT") == switched
+    assert options_redis.set.await_count == 2
+
+    credentials.return_value = FeishuAppCredentials("app-current", "rotated-fixture")
+    assert await material_source.list_material_options(db, keyword="MAT") == switched
+    assert options_redis.set.await_count == 3
+
+    credentials.side_effect = material_source._material_source_disabled_error()
+    with pytest.raises(MaterialSourceCredentialsError):
+        await material_source.list_material_options(db, keyword="MAT")
+
+
 @pytest.mark.parametrize("redis_down", [False, True])
 async def test_concurrent_material_option_misses_share_exact_and_fuzzy_queries(
     monkeypatch: pytest.MonkeyPatch,
@@ -780,7 +862,7 @@ async def test_sync_backfills_optional_fields_for_legacy_config(
     config.material_cost_category_field = None
     monkeypatch.setattr(
         material_source,
-        "get_material_source_config",
+        "_get_owned_material_sync",
         AsyncMock(return_value=config),
     )
     monkeypatch.setattr(
@@ -836,16 +918,11 @@ async def test_sync_backfills_optional_fields_for_legacy_config(
         def __init__(self: Any, _db: Any) -> None:
             pass
 
-        async def list_feishu_record_ids(self: Any, source_config_id: Any) -> Any:
-            return set()
-
-        async def bulk_upsert(self: Any, records: Any) -> Any:
-            upserted.extend(records)
+        async def stage_snapshot_page(self: Any, _run_id: Any, records: Any) -> Any:
+            upserted.extend(payload for _, payload in records)
             return len(records)
 
-        async def deactivate_missing(
-            self: Any, source_config_id: Any, missing_record_ids: Any
-        ) -> Any:
+        async def publish_snapshot(self: Any, **_kwargs: Any) -> Any:
             return 0
 
     monkeypatch.setattr(
@@ -854,7 +931,9 @@ async def test_sync_backfills_optional_fields_for_legacy_config(
         FakeCatalogRepository,
     )
 
-    result = await material_source.sync_material_source(AsyncMock(), user_id=uuid4())
+    result = await material_source.sync_material_source(
+        AsyncMock(), run_id=uuid4(), user_id=uuid4()
+    )
 
     assert result.synced_count == 1
     assert config.material_unit_field == "主要单位"
@@ -867,13 +946,296 @@ async def test_sync_backfills_optional_fields_for_legacy_config(
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("old_fails", [False, True])
+async def test_old_sync_cannot_publish_after_replacing_source(
+    mirror_session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+    old_fails: bool,
+) -> None:
+    config = _config()
+    config.config_key = f"sync-test-{uuid4()}"
+    monkeypatch.setattr(
+        material_source, "MATERIAL_SOURCE_CONFIG_KEY", config.config_key
+    )
+    monkeypatch.setattr(
+        material_source.MaterialSourceConfigRepository, "CONFIG_KEY", config.config_key
+    )
+    actor = User(name="物料同步测试")
+    monkeypatch.setattr(material_source, "_get_credentials", AsyncMock(
+        return_value=FeishuAppCredentials("fixture-app", "fixture-secret")
+    ))
+    fields = [
+        {"field_name": field, "type": 1}
+        for field in (
+            "物料编码", "物料说明", "规则型号", "主要单位", "物料模板",
+            "物料大类", "物料小类", "物料成本大类",
+        )
+    ]
+    started = asyncio.Event()
+    release = asyncio.Event()
+    first_table_id = config.table_id
+
+    async def fetch(table_id: str, **_kwargs: object) -> dict[str, object]:
+        initial_source = table_id == first_table_id
+        if initial_source:
+            started.set()
+            await release.wait()
+            if old_fails:
+                raise MaterialSourcePermissionError("原飞书来源已停用")
+        return {
+            "items": [{
+                "record_id": "old-receipt" if initial_source else "new-receipt",
+                "fields": {"物料编码": "OLD-1" if initial_source else "NEW-1"},
+            }],
+            "has_more": False,
+            "total": 1,
+        }
+
+    monkeypatch.setattr(material_source, "BitableClient", lambda **_: SimpleNamespace(
+        list_fields=AsyncMock(return_value=fields), search_records_page=fetch
+    ))
+
+    async with mirror_session_factory() as session:
+        session.add_all([actor, config])
+        await session.commit()
+
+    try:
+        async with (
+            mirror_session_factory() as worker,
+            mirror_session_factory() as editor,
+        ):
+            _, old_run = await material_source.claim_material_source_sync(editor)
+            old = asyncio.create_task(
+                material_source.sync_material_source(
+                    worker, run_id=old_run, user_id=actor.id
+                )
+            )
+            try:
+                await asyncio.wait_for(started.wait(), 5)
+                new_source = MaterialSourceConfigUpsert(
+                    source_url="https://feishu.cn/base/appFixture?table=tblFixtureNew"
+                )
+                saved = await material_source.save_material_source_config(
+                    editor, new_source, user_id=actor.id
+                )
+                new_table_id = saved.table_id
+                assert saved.sync_status == "not_synced"
+                assert saved.sync_run_id is None
+                await editor.commit()
+                _, new_run = await material_source.claim_material_source_sync(editor)
+            finally:
+                release.set()
+                expected_failure = (
+                    MaterialSourcePermissionError
+                    if old_fails
+                    else MaterialSourceConflictError
+                )
+                with pytest.raises(expected_failure):
+                    await asyncio.wait_for(old, 5)
+
+        async with mirror_session_factory() as observer:
+            saved = await material_source.get_material_source_config(observer)
+            assert saved is not None and saved.table_id == new_table_id
+            assert saved.sync_run_id == new_run
+            assert saved.sync_status == "syncing"
+            assert saved.sync_error is None
+            assert saved.last_synced_at is None
+            assert await observer.scalar(select(MaterialCatalogRecord.id).where(
+                MaterialCatalogRecord.source_config_id == config.id,
+                MaterialCatalogRecord.is_deleted.is_(False),
+            )) is None
+
+        async with mirror_session_factory() as worker:
+            result = await material_source.sync_material_source(
+                worker, run_id=new_run, user_id=actor.id
+            )
+            assert result.synced_count == 1
+            assert result.config.sync_run_id is None
+            assert result.config.sync_status == "success"
+            active = await worker.scalars(
+                select(MaterialCatalogRecord.feishu_record_id).where(
+                    MaterialCatalogRecord.source_config_id == config.id,
+                    MaterialCatalogRecord.is_deleted.is_(False),
+                )
+            )
+            assert active.all() == ["new-receipt"]
+    finally:
+        async with mirror_session_factory() as session:
+            await session.execute(delete(MaterialCatalogRecord).where(
+                MaterialCatalogRecord.source_config_id == config.id
+            ))
+            await session.execute(delete(MaterialSourceConfig).where(
+                MaterialSourceConfig.id == config.id
+            ))
+            await session.execute(delete(User).where(User.id == actor.id))
+            await session.commit()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "failure", [None, "remote", "duplicates", "publication", "takeover"]
+)
+async def test_material_catalog_changes_only_after_complete_snapshot(
+    mirror_session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+    failure: str | None,
+) -> None:
+    config = _config()
+    config.config_key = f"snapshot-test-{uuid4()}"
+    previous_sync = datetime(2026, 6, 1, tzinfo=UTC)
+    config.last_synced_at = previous_sync
+    config.last_sync_record_count = 1
+    monkeypatch.setattr(
+        material_source.MaterialSourceConfigRepository, "CONFIG_KEY", config.config_key
+    )
+    actor = User(name="物料快照测试")
+    original_id = uuid4()
+    existing = MaterialCatalogRecord(
+        id=original_id, source_config_id=config.id, feishu_record_id="record-1",
+        material_code="OLD-1",
+    )
+    fields = [
+        {"field_name": field, "type": 1}
+        for field in (
+            "物料编码", "物料说明", "规则型号", "主要单位", "物料模板",
+            "物料大类", "物料小类", "物料成本大类",
+        )
+    ]
+    second_page = asyncio.Event()
+    release = asyncio.Event()
+
+    async def fetch(_table_id: str, *, page_token: str | None, **_kwargs: object):
+        if page_token is None:
+            return {
+                "items": [{
+                    "record_id": "record-1", "fields": {"物料编码": "NEW-1"},
+                    "last_modified_time": 1_780_000_000_000,
+                }],
+                "has_more": True, "page_token": "next", "total": 2,
+            }
+        second_page.set()
+        await release.wait()
+        if failure == "remote":
+            raise MaterialSourcePermissionError("飞书第二页读取失败")
+        return {
+            "items": [{
+                "record_id": "record-1" if failure == "duplicates" else "record-2",
+                "fields": {"物料编码": "NEW-2"},
+            }],
+            "has_more": False, "page_token": None, "total": 2,
+        }
+
+    monkeypatch.setattr(material_source, "BitableClient", lambda **_: SimpleNamespace(
+        list_fields=AsyncMock(return_value=fields), search_records_page=fetch,
+    ))
+    monkeypatch.setattr(material_source, "_get_credentials", AsyncMock(
+        return_value=FeishuAppCredentials("fixture-app", "fixture-secret")
+    ))
+    if failure == "publication":
+        original_publish = material_source.MaterialCatalogRepository.publish_snapshot
+
+        async def fail_publish(repository, **kwargs):
+            await original_publish(repository, **kwargs)
+            raise RuntimeError("publication interrupted before commit")
+
+        monkeypatch.setattr(
+            material_source.MaterialCatalogRepository, "publish_snapshot", fail_publish
+        )
+
+    async with mirror_session_factory() as session:
+        session.add_all([config, actor])
+        await session.flush()
+        session.add(existing)
+        await session.commit()
+        _, run_id = await material_source.claim_material_source_sync(session)
+
+    try:
+        async with mirror_session_factory() as worker:
+            job = asyncio.create_task(material_source.sync_material_source(
+                worker, run_id=run_id, user_id=actor.id,
+            ))
+            try:
+                await asyncio.wait_for(second_page.wait(), 5)
+                async with mirror_session_factory() as reader:
+                    catalog, count, current = (
+                        await material_source.list_material_catalog(reader)
+                    )
+                    assert count == 1
+                    assert [(item.id, item.material_code) for item in catalog] == [
+                        (original_id, "OLD-1")
+                    ]
+                    assert current.sync_persisted_count == 1
+                    options = await material_source.list_material_options(
+                        reader, keyword="OLD"
+                    )
+                    assert [item["material_code"] for item in options] == ["OLD-1"]
+                if failure == "takeover":
+                    async with mirror_session_factory() as replacement:
+                        previous = await replacement.get(
+                            MaterialSourceConfig, config.id
+                        )
+                        assert previous is not None
+                        previous.sync_heartbeat_at = datetime.now(UTC) - (
+                            material_source.MATERIAL_SYNC_LEASE + timedelta(seconds=1)
+                        )
+                        await replacement.commit()
+                        claim_sync = material_source.claim_material_source_sync
+                        _, replacement_run = await claim_sync(replacement)
+            finally:
+                release.set()
+                if failure:
+                    error = {
+                        "publication": RuntimeError,
+                        "takeover": MaterialSourceConflictError,
+                    }.get(failure, MaterialSourcePermissionError)
+                    with pytest.raises(error):
+                        await asyncio.wait_for(job, 5)
+                else:
+                    await asyncio.wait_for(job, 5)
+
+        async with mirror_session_factory() as reader:
+            catalog, count, current = await material_source.list_material_catalog(
+                reader
+            )
+            assert count == (1 if failure else 2)
+            assert catalog[0].id == original_id
+            assert [item.material_code for item in catalog] == (
+                ["OLD-1"] if failure else ["NEW-1", "NEW-2"]
+            )
+            if failure == "takeover":
+                assert current.sync_status == "syncing"
+                assert current.sync_run_id == replacement_run
+            else:
+                assert current.sync_status == ("error" if failure else "success")
+            assert (current.last_synced_at == previous_sync) is bool(failure)
+            if not failure:
+                assert catalog[0].feishu_last_modified_time == 1_780_000_000_000
+                assert current.last_successful_modified_time == 1_780_000_000_000
+            staged = await reader.scalar(
+                select(func.count()).select_from(MaterialCatalogSnapshotStage)
+                .where(MaterialCatalogSnapshotStage.run_id == run_id)
+            )
+            assert staged == 0
+    finally:
+        async with mirror_session_factory() as session:
+            await session.execute(delete(MaterialCatalogRecord).where(
+                MaterialCatalogRecord.source_config_id == config.id
+            ))
+            await session.execute(delete(MaterialSourceConfig).where(
+                MaterialSourceConfig.id == config.id
+            ))
+            await session.execute(delete(User).where(User.id == actor.id))
+            await session.commit()
+
+
+@pytest.mark.anyio
 async def test_sync_reads_all_pages_and_updates_the_local_material_mirror(
     monkeypatch: Any,
 ) -> None:
     config = _config()
     monkeypatch.setattr(
         material_source,
-        "get_material_source_config",
+        "_get_owned_material_sync",
         AsyncMock(return_value=config),
     )
     monkeypatch.setattr(
@@ -960,25 +1322,19 @@ async def test_sync_reads_all_pages_and_updates_the_local_material_mirror(
 
     monkeypatch.setattr(material_source, "BitableClient", FakeBitableClient)
 
-    upserted: list[Any] = []
-    deactivated: Any = AsyncMock(return_value=0)
+    staged: list[Any] = []
+    published = AsyncMock(return_value=0)
 
     class FakeCatalogRepository:
         def __init__(self: Any, _db: Any) -> None:
             pass
 
-        async def list_feishu_record_ids(self: Any, source_config_id: Any) -> Any:
-            assert source_config_id == config.id
-            return {"rec-0"}
+        async def stage_snapshot_page(self: Any, _run_id: Any, records: Any) -> Any:
+            staged.extend(records)
+            return len(records)
 
-        async def bulk_upsert(self: Any, records: Any) -> Any:
-            upserted.extend(records)
-
-        async def deactivate_missing(
-            self: Any, source_config_id: Any, missing_record_ids: Any
-        ) -> Any:
-            await deactivated(source_config_id, missing_record_ids)
-            return 0
+        async def publish_snapshot(self: Any, **kwargs: Any) -> Any:
+            return await published(**kwargs)
 
     monkeypatch.setattr(
         material_source,
@@ -987,7 +1343,9 @@ async def test_sync_reads_all_pages_and_updates_the_local_material_mirror(
     )
     db: Any = AsyncMock()
 
-    result = await material_source.sync_material_source(db, user_id=uuid4())
+    result = await material_source.sync_material_source(
+        db, run_id=uuid4(), user_id=uuid4()
+    )
 
     assert result.synced_count == 2
     assert result.deactivated_count == 0
@@ -995,20 +1353,22 @@ async def test_sync_reads_all_pages_and_updates_the_local_material_mirror(
     assert config.last_sync_record_count == 2
     assert config.sync_total_records == 2
     assert config.sync_fetched_count == 2
-    assert [(item["feishu_record_id"], item["material_code"]) for item in upserted] == [
+    assert [(record_id, payload["material_code"]) for record_id, payload in staged] == [
         ("rec-1", "MAT-001"),
         ("rec-2", "MAT-002"),
     ]
-    assert [
-        (item["material_unit"], item["material_cost_category"]) for item in upserted
-    ] == [
+    projected = [
+        (payload["material_unit"], payload["material_cost_category"])
+        for _, payload in staged
+    ]
+    assert projected == [
         ("件", "成本A"),
         ("箱", "成本B"),
     ]
-    assert all(item["is_deleted"] is False for item in upserted)
-    deactivated.assert_awaited_once_with(config.id, ["rec-0"])
+    published.assert_awaited_once()
+    assert published.await_args.kwargs["source_config_id"] == config.id
     # 初始状态、每次分页请求前心跳、每页持久化、收尾和成功提交
-    assert db.commit.await_count == 7
+    assert db.commit.await_count == 8
 
 
 @pytest.mark.anyio
@@ -1016,9 +1376,10 @@ async def test_sync_publishes_progress_after_each_fetched_page(
     monkeypatch: Any,
 ) -> None:
     config = _config()
+    config.sync_fetched_count = 0
     monkeypatch.setattr(
         material_source,
-        "get_material_source_config",
+        "_get_owned_material_sync",
         AsyncMock(return_value=config),
     )
     monkeypatch.setattr(
@@ -1109,15 +1470,10 @@ async def test_sync_publishes_progress_after_each_fetched_page(
         def __init__(self: Any, _db: Any) -> None:
             pass
 
-        async def list_feishu_record_ids(self: Any, source_config_id: Any) -> Any:
-            return set()
-
-        async def bulk_upsert(self: Any, records: Any) -> Any:
+        async def stage_snapshot_page(self: Any, _run_id: Any, records: Any) -> Any:
             return len(records)
 
-        async def deactivate_missing(
-            self: Any, source_config_id: Any, missing_record_ids: Any
-        ) -> Any:
+        async def publish_snapshot(self: Any, **_kwargs: Any) -> Any:
             return 0
 
     monkeypatch.setattr(
@@ -1126,94 +1482,35 @@ async def test_sync_publishes_progress_after_each_fetched_page(
         FakeCatalogRepository,
     )
     db: Any = AsyncMock()
-    await material_source.sync_material_source(db, user_id=uuid4())
+    await material_source.sync_material_source(db, run_id=uuid4(), user_id=uuid4())
 
     assert observed == [(0, None), (2, 6), (4, 6)]
     assert config.sync_fetched_count == 6
     assert config.sync_total_records == 6
-    assert db.commit.await_count == 9
+    assert db.commit.await_count == 10
 
 
 @pytest.mark.anyio
-async def test_reset_interrupted_syncs_marks_stale_as_error(monkeypatch: Any) -> None:
+@pytest.mark.parametrize("failure", ["missing_cursor", "short_total", "changed_total"])
+async def test_sync_rejects_incomplete_feishu_pagination(failure: str) -> None:
     config = _config()
-    config.sync_status = "syncing"
-
-    class FakeConfigRepository:
-        def __init__(self: Any, _db: Any) -> None:
-            pass
-
-        async def get(self: Any) -> Any:
-            return config
-
-    monkeypatch.setattr(
-        material_source,
-        "MaterialSourceConfigRepository",
-        FakeConfigRepository,
+    mapping = material_source._resolve_field_mapping(
+        [{"field_name": value, "type": 1} for value in (
+            "物料编码", "物料说明", "规则型号", "主要单位", "物料模板", "物料大类",
+            "物料小类", "物料成本大类",
+        )],
+        material_source._payload_from_config(config),
     )
-    db: Any = AsyncMock()
-    await material_source.reset_interrupted_syncs(db)
-
-    assert config.sync_status == "error"
-    assert config.sync_error == "上次同步因服务器重启中断，请重新同步"
-    db.commit.assert_awaited_once()
-
-
-@pytest.mark.anyio
-async def test_reset_interrupted_syncs_leaves_finished_or_missing_config(
-    monkeypatch: Any,
-) -> None:
-    config = _config()
-    config.sync_status = "success"
-
-    class FakeConfigRepository:
-        def __init__(self: Any, _db: Any) -> None:
+    page = {"items": [{"record_id": "rec-1", "fields": {}}], "total": 2}
+    client = SimpleNamespace(search_records_page=AsyncMock(side_effect=[
+        {**page, "has_more": failure != "short_total",
+         "page_token": "next" if failure == "changed_total" else None},
+        {**page, "has_more": False, "page_token": None, "total": 3},
+    ]))
+    pages = material_source._iter_material_record_pages(client, config, mapping)
+    with pytest.raises(MaterialSourcePermissionError):
+        async for _ in pages:
             pass
-
-        async def get(self: Any) -> Any:
-            return config
-
-    monkeypatch.setattr(
-        material_source,
-        "MaterialSourceConfigRepository",
-        FakeConfigRepository,
-    )
-    db: Any = AsyncMock()
-    await material_source.reset_interrupted_syncs(db)
-    assert config.sync_status == "success"
-    db.commit.assert_not_awaited()
-
-    class MissingRepository:
-        def __init__(self: Any, _db: Any) -> None:
-            pass
-
-        async def get(self: Any) -> Any:
-            return None
-
-    monkeypatch.setattr(
-        material_source,
-        "MaterialSourceConfigRepository",
-        MissingRepository,
-    )
-    await material_source.reset_interrupted_syncs(db)
-    db.commit.assert_not_awaited()
-
-
-@pytest.mark.anyio
-async def test_sync_rejects_incomplete_feishu_pagination(monkeypatch: Any) -> None:
-    config = _config()
-
-    class BrokenClient:
-        async def search_records_page(self: Any, *_args: Any, **_kwargs: Any) -> Any:
-            return {
-                "items": [{"record_id": "rec-1", "fields": {}}],
-                "has_more": True,
-                "page_token": None,
-                "total": 2,
-            }
-
-    with pytest.raises(MaterialSourcePermissionError, match="分页数据异常"):
-        await material_source._list_all_material_records(BrokenClient(), config)  # type: ignore[arg-type]
 
 
 @pytest.mark.anyio
@@ -1368,6 +1665,8 @@ async def test_options_prefer_successfully_synced_local_catalog(
     config = _config()
     config.sync_status = "success"
     config.last_synced_at = datetime(2026, 8, 1, tzinfo=UTC)
+    credentials = AsyncMock(side_effect=MaterialSourceCredentialsError("disabled"))
+    monkeypatch.setattr(material_source, "_get_credentials", credentials)
     monkeypatch.setattr(
         material_source,
         "get_material_source_config",
@@ -1399,6 +1698,7 @@ async def test_options_prefer_successfully_synced_local_catalog(
     monkeypatch.setattr(material_source, "BitableClient", lambda **_kwargs: client)
 
     options = await material_source.list_material_options(AsyncMock(), keyword="MAT")
+    credentials.assert_not_awaited()
 
     assert options == [
         {

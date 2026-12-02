@@ -5,7 +5,6 @@ import {
   Location,
   Equipment,
   EquipmentStatus,
-  EquipmentStatistics,
   FailureCode,
   WorkOrder,
   WorkOrderStatus,
@@ -28,8 +27,6 @@ interface EquipmentStore {
   // 数据
   categories: EquipmentCategory[]
   locations: Location[]
-  equipments: Equipment[]
-  statistics: EquipmentStatistics | null
 
   // 筛选状态
   selectedCategory: string | null
@@ -40,10 +37,6 @@ interface EquipmentStore {
   setDepartmentFilter: (id: string | null) => void
   setDepartments: (departments: DepartmentOption[]) => void
   keyword: string
-  page: number
-  pageSize: number
-  total: number
-  loading: boolean
 
   // 抽屉状态
   equipmentDrawerOpen: boolean
@@ -56,16 +49,10 @@ interface EquipmentStore {
   // 操作
   setCategories: (categories: EquipmentCategory[]) => void
   setLocations: (locations: Location[]) => void
-  setEquipments: (equipments: Equipment[]) => void
-  setStatistics: (statistics: EquipmentStatistics | null) => void
   setSelectedCategory: (id: string | null) => void
   setSelectedLocation: (id: string | null) => void
   setStatusFilter: (status: EquipmentStatus | '') => void
   setKeyword: (keyword: string) => void
-  setPage: (page: number) => void
-  setPageSize: (pageSize: number) => void
-  setTotal: (total: number) => void
-  setLoading: (loading: boolean) => void
   resetFilters: () => void
   openEquipmentDrawer: (equipment?: Equipment) => void
   closeEquipmentDrawer: () => void
@@ -227,18 +214,12 @@ export const useEquipmentStore = create<EquipmentStore>()(
       // 初始状态
       categories: [],
       locations: [],
-      equipments: [],
-      statistics: null,
       selectedCategory: null,
       selectedLocation: null,
       statusFilter: '',
       departmentFilter: null,
       departments: [],
       keyword: '',
-      page: 1,
-      pageSize: 20,
-      total: 0,
-      loading: false,
       equipmentDrawerOpen: false,
       categoryDrawerOpen: false,
       locationDrawerOpen: false,
@@ -249,26 +230,18 @@ export const useEquipmentStore = create<EquipmentStore>()(
       // 操作
       setCategories: (categories) => set({ categories }, false, 'equipment/setCategories'),
       setLocations: (locations) => set({ locations }, false, 'equipment/setLocations'),
-      setEquipments: (equipments) => set({ equipments }, false, 'equipment/setEquipments'),
-      setStatistics: (statistics) => set({ statistics }, false, 'equipment/setStatistics'),
-      setSelectedCategory: (id) => set({ selectedCategory: id, page: 1 }, false, 'equipment/setSelectedCategory'),
-      setSelectedLocation: (id) => set({ selectedLocation: id, page: 1 }, false, 'equipment/setSelectedLocation'),
-      setStatusFilter: (status) => set({ statusFilter: status, page: 1 }, false, 'equipment/setStatusFilter'),
-      setDepartmentFilter: (id) => set({ departmentFilter: id, page: 1 }, false, 'equipment/setDepartmentFilter'),
+      setSelectedCategory: (id) => set({ selectedCategory: id }, false, 'equipment/setSelectedCategory'),
+      setSelectedLocation: (id) => set({ selectedLocation: id }, false, 'equipment/setSelectedLocation'),
+      setStatusFilter: (status) => set({ statusFilter: status }, false, 'equipment/setStatusFilter'),
+      setDepartmentFilter: (id) => set({ departmentFilter: id }, false, 'equipment/setDepartmentFilter'),
       setDepartments: (departments) => set({ departments }, false, 'equipment/setDepartments'),
-      setKeyword: (keyword) => set({ keyword, page: 1 }, false, 'equipment/setKeyword'),
-      setPage: (page) => set({ page }, false, 'equipment/setPage'),
-      setPageSize: (pageSize) => set({ pageSize, page: 1 }, false, 'equipment/setPageSize'),
-      setTotal: (total) => set({ total }, false, 'equipment/setTotal'),
-      setLoading: (loading) => set({ loading }, false, 'equipment/setLoading'),
+      setKeyword: (keyword) => set({ keyword }, false, 'equipment/setKeyword'),
       resetFilters: () => set({
         selectedCategory: null,
         selectedLocation: null,
         departmentFilter: null,
         statusFilter: '',
         keyword: '',
-        page: 1,
-        pageSize: 20,
       }, false, 'equipment/resetFilters'),
       openEquipmentDrawer: (equipment) =>
         set({

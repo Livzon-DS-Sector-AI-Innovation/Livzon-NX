@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
   [Parameter(Position = 0)]
-  [ValidateSet('Build', 'Deploy', 'Rollback', 'Status', 'Verify', 'MaintenanceOn', 'MaintenanceOff', 'Help')]
+  [ValidateSet('Build', 'Deploy', 'Preflight', 'Rollback', 'Status', 'Verify', 'MaintenanceOn', 'MaintenanceOff', 'Help')]
   [string]$Action = 'Help',
 
   [Parameter(Position = 1)]
@@ -21,7 +21,8 @@ param(
   [int]$NoticeSeconds = 180,
   [switch]$SkipUpload,
   [switch]$SkipDeploy,
-  [switch]$NoSudo
+  [switch]$NoSudo,
+  [string]$ExpectedCurrentVersion
 )
 
 $ErrorActionPreference = 'Stop'
@@ -296,12 +297,7 @@ function Upload-Release([string]$ReleaseDir) {
 
 function Deploy-Remote {
   Write-Step "执行服务器部署"
-  if ($NoSudo) {
-    Invoke-Ssh "DAZAH_ALLOW_UNPRIVILEGED=1 DAZAH_DEPLOY_LOCK=$RemoteCurrent/dazah-deploy.lock bash $RemoteScript deploy $Version $RemoteRelease/$Version $NoticeSeconds"
-  }
-  else {
-    Invoke-Ssh "sudo $RemoteScript deploy $Version $RemoteRelease/$Version $NoticeSeconds"
-  }
+  Remote-Action 'deploy' $Version
 }
 
 function Tag-Remote-UnchangedImages {
@@ -336,12 +332,10 @@ function Deploy-Action {
   Require-Command ssh
   if (-not $SkipUpload) {
     Require-Command scp
-  }
-  $releaseDir = Join-Path $ReleaseBase $Version
-  if (-not (Test-Path -LiteralPath $releaseDir)) {
-    Fail "找不到本地发布目录: $releaseDir"
-  }
-  if (-not $SkipUpload) {
+    $releaseDir = Join-Path $ReleaseBase $Version
+    if (-not (Test-Path -LiteralPath $releaseDir)) {
+      Fail "找不到本地发布目录: $releaseDir"
+    }
     Upload-Release $releaseDir
   }
   if (-not $SkipDeploy) {
@@ -353,7 +347,12 @@ function Deploy-Action {
 function Remote-Action([string]$RemoteAction, [string]$TargetVersion) {
   Require-Command ssh
   $arguments = if ($TargetVersion) {
-    "$RemoteAction $TargetVersion $RemoteRelease/$TargetVersion $NoticeSeconds"
+    $expectedArgument = ''
+    if ($ExpectedCurrentVersion) {
+      $RemoteAction += '-if-current'
+      $expectedArgument = " $ExpectedCurrentVersion"
+    }
+    "$RemoteAction $TargetVersion $RemoteRelease/$TargetVersion $NoticeSeconds$expectedArgument"
   }
   else {
     $RemoteAction
@@ -376,6 +375,11 @@ Dazah 生产离线部署脚本
 
 使用已有发布包上传并部署：
   .\scripts\deploy-production.ps1 Deploy -Version 20260813-a1b2c3d
+
+分阶段上传、预检并部署（将示例中的当前版本替换为 Status 查得的版本）：
+  .\scripts\deploy-production.ps1 Deploy -Version 20260813-a1b2c3d -SkipDeploy
+  .\scripts\deploy-production.ps1 Preflight -Version 20260813-a1b2c3d -ExpectedCurrentVersion 20260813-67bf77b
+  .\scripts\deploy-production.ps1 Deploy -Version 20260813-a1b2c3d -SkipUpload -ExpectedCurrentVersion 20260813-67bf77b
 
 回滚到已上传的历史版本：
   .\scripts\deploy-production.ps1 Rollback -Version 20260813-67bf77b
@@ -400,9 +404,19 @@ Dazah 生产离线部署脚本
 }
 
 try {
+  if ($PSBoundParameters.ContainsKey('ExpectedCurrentVersion')) {
+    Assert-Version $ExpectedCurrentVersion
+    if ($Action -notin @('Build', 'Deploy', 'Preflight', 'Rollback')) {
+      Fail '仅 Build、Deploy、Preflight 或 Rollback 支持 -ExpectedCurrentVersion'
+    }
+  }
   switch ($Action) {
     'Build' { Build-Action }
     'Deploy' { Deploy-Action }
+    'Preflight' {
+      Assert-Version $Version
+      Remote-Action 'preflight' $Version
+    }
     'Rollback' {
       $target = if ($PreviousVersion) { $PreviousVersion } else { $Version }
       Assert-Version $target

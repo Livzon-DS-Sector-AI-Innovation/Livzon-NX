@@ -1,133 +1,142 @@
-"""Production Feishu Bitable client."""
+"""Production projections over the shared Feishu transport."""
 
-import hashlib
+from collections.abc import AsyncIterator, Awaitable
 from typing import Any
+from urllib.parse import quote
 
 import httpx
+from redis.exceptions import RedisError
 
-from app.core.redis import redis_client
-from app.platform.integrations.feishu.utils import OPEN_API_BASE_URL
-
-TOKEN_TTL = 90 * 60
-
-# 飞书认证失败错误码：token 失效/非法（缓存 token 被服务端作废等）
-AUTH_ERROR_CODES = {99991661, 99991663, 99991668}
+from app.platform.integrations.feishu.bitable_sync_client import (
+    BitableSyncClient,
+    FeishuBitableError,
+)
 
 
-def _cache_key(app_id: str) -> str:
-    digest = hashlib.sha256(app_id.encode()).hexdigest()[:24]
-    return f"production:feishu:token:{digest}"
+async def _call[Result](operation: Awaitable[Result]) -> Result:
+    """Keep provider messages and request URLs out of production errors."""
+    try:
+        return await operation
+    except FeishuBitableError as exc:
+        if exc.code is not None:
+            raise RuntimeError(f"飞书请求失败（code={exc.code}）") from None
+        raise RuntimeError("飞书响应格式无效") from None
+    except httpx.HTTPStatusError as exc:
+        raise RuntimeError(f"飞书请求失败（HTTP {exc.response.status_code}）") from None
+    except httpx.RequestError:
+        raise RuntimeError("飞书连接失败，请稍后重试") from None
+    except RedisError:
+        raise RuntimeError("飞书认证或限流服务暂不可用") from None
 
 
 class ProductionFeishuClient:
     def __init__(self, app_id: str, app_secret: str, app_token: str) -> None:
-        self.app_id = app_id
-        self.app_secret = app_secret
-        self.app_token = app_token
-
-    async def _get_token(self, *, force_refresh: bool = False) -> str:
-        cache_key = _cache_key(self.app_id)
-        if not force_refresh:
-            cached = await redis_client.get(cache_key)
-            if cached:
-                return str(cached)
-
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.post(
-                f"{OPEN_API_BASE_URL}/auth/v3/tenant_access_token/internal",
-                json={"app_id": self.app_id, "app_secret": self.app_secret},
-            )
-            resp.raise_for_status()
-            body = resp.json()
-
-        if body.get("code") != 0:
-            raise RuntimeError(body.get("msg", str(body)))
-
-        token = body["tenant_access_token"]
-        await redis_client.set(cache_key, token, ex=TOKEN_TTL)
-        return str(token)
-
-    async def _send(
-        self, method: str, path: str, token: str, **kwargs: Any
-    ) -> tuple[dict[str, Any], httpx.Response]:
-        async with httpx.AsyncClient(base_url=OPEN_API_BASE_URL, timeout=30) as client:
-            resp = await client.request(
-                method,
-                path,
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "Content-Type": "application/json; charset=utf-8",
-                },
-                **kwargs,
-            )
-        try:
-            body = resp.json()
-        except ValueError:
-            body = {}
-        return body, resp
-
-    async def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
-        token = await self._get_token()
-        body, resp = await self._send(method, path, token, **kwargs)
-        # 缓存 token 可能被服务端提前作废（应用更新/密钥轮换等）：
-        # 认证失败时清缓存强制刷新，重试一次；非认证类 4xx 不重试
-        auth_failed = resp.status_code in (400, 401) or (
-            isinstance(body, dict) and body.get("code") in AUTH_ERROR_CODES
+        self._transport = BitableSyncClient(
+            app_id=app_id,
+            app_secret=app_secret,
+            app_token=app_token,
+            retry_transient=False,
+            request_timeout=30.0,
         )
-        if auth_failed:
-            token = await self._get_token(force_refresh=True)
-            body, resp = await self._send(method, path, token, **kwargs)
-        resp.raise_for_status()
-        body = resp.json()
-        if body.get("code") != 0:
-            raise RuntimeError(body.get("msg", str(body)))
-        return body.get("data") or {}
+
+    async def check_credentials(self) -> None:
+        await _call(self._transport.get_tenant_access_token(force_refresh=True))
 
     async def list_tables(self, page_size: int = 100) -> list[dict[str, Any]]:
-        """列出多维表格中的数据表（按界面顺序，第一个即默认同步目标）。"""
-        data = await self._request(
-            "GET",
-            f"/bitable/v1/apps/{self.app_token}/tables",
-            params={"page_size": page_size},
-        )
+        tables = await _call(self._transport.list_tables(page_size=page_size))
         return [
-            {
-                "table_id": item.get("table_id"),
-                "name": item.get("name"),
-            }
-            for item in (data.get("items") or [])
+            {"table_id": item.get("table_id"), "name": item.get("name")}
+            for item in tables
         ]
 
     async def list_records(
         self, table_id: str, page_size: int = 100, page_token: str | None = None
     ) -> dict[str, Any]:
-        payload: dict[str, Any] = {"page_size": page_size}
-        if page_token:
-            payload["page_token"] = page_token
-        data = await self._request(
-            "POST",
-            f"/bitable/v1/apps/{self.app_token}/tables/{table_id}/records/search",
-            json=payload,
+        return await _call(
+            self._transport.search_records(
+                table_id, page_size=page_size, page_token=page_token
+            )
         )
-        return {
-            "items": data.get("items") or [],
-            "has_more": bool(data.get("has_more")),
-            "page_token": data.get("page_token"),
-            "total": data.get("total"),
-        }
 
     async def list_fields(self, table_id: str) -> list[dict[str, Any]]:
-        data = await self._request(
-            "GET",
-            f"/bitable/v1/apps/{self.app_token}/tables/{table_id}/fields",
-            params={"page_size": 100},
-        )
-        return data.get("items") or []
+        return await _call(self._transport.list_fields(table_id))
 
     async def subscribe(self) -> bool:
-        await self._request(
-            "POST",
-            f"/drive/v1/files/{self.app_token}/subscribe",
-            params={"file_type": "bitable"},
+        return await _call(self._transport.subscribe_bitable())
+
+    async def get_contact_user(self, open_id: str) -> dict[str, Any]:
+        payload = await _call(
+            self._transport.request(
+                "GET",
+                f"/contact/v3/users/{quote(open_id, safe='')}",
+                params={"user_id_type": "open_id"},
+            )
         )
-        return True
+        user = payload.get("user")
+        return user if isinstance(user, dict) else {}
+
+    async def list_contact_users(self) -> list[dict[str, Any]]:
+        payload = await _call(
+            self._transport.request(
+                "GET",
+                "/contact/v3/users",
+                params={"page_size": 100, "department_id_type": "open_department_id"},
+            )
+        )
+        return [item for item in (payload.get("items") or []) if isinstance(item, dict)]
+
+
+async def iter_record_pages(
+    client: ProductionFeishuClient, table_id: str, *, page_size: int = 100
+) -> AsyncIterator[list[dict[str, Any]]]:
+    """Read records in source order and reject inconsistent pagination."""
+    cursor: str | None = None
+    seen_cursors: set[str] = set()
+    expected_total: int | None = None
+    fetched = 0
+    while True:
+        page = await client.list_records(
+            table_id, page_size=page_size, page_token=cursor
+        )
+        items = page["items"]
+        fetched += len(items)
+        reported_total = page.get("total")
+        if reported_total is not None:
+            if type(reported_total) is not int or reported_total < 0:
+                raise RuntimeError("飞书记录总数无效")
+            if expected_total is not None and reported_total != expected_total:
+                raise RuntimeError("飞书记录总数在分页期间变化，请重试同步")
+            expected_total = reported_total
+
+        has_more = page.get("has_more", False)
+        if expected_total is not None and (
+            fetched > expected_total or (not has_more and fetched != expected_total)
+        ):
+            raise RuntimeError("飞书分页实际读取数量与记录总数不一致")
+        if has_more:
+            cursor = page.get("page_token")
+            if not isinstance(cursor, str) or not cursor or cursor in seen_cursors:
+                raise RuntimeError("飞书记录分页游标无效")
+            seen_cursors.add(cursor)
+
+        yield items
+        if not has_more:
+            return
+
+
+async def read_record_snapshot(
+    client: ProductionFeishuClient, table_id: str, *, page_size: int = 500
+) -> dict[str, dict[str, Any]]:
+    """Collect a complete snapshot before callers compare or write any rows."""
+    records: dict[str, dict[str, Any]] = {}
+    async for items in iter_record_pages(client, table_id, page_size=page_size):
+        for item in items:
+            record_id = item.get("record_id")
+            if (
+                not isinstance(record_id, str)
+                or not record_id.strip()
+                or record_id in records
+            ):
+                raise RuntimeError("飞书记录标识缺失或重复，请重试同步")
+            records[record_id] = item
+    return records

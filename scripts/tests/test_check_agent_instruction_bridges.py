@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
+import pytest
+
 
 def load_checker() -> ModuleType:
     script = Path(__file__).parents[1] / "check-agent-instruction-bridges.py"
@@ -22,45 +24,56 @@ def load_checker() -> ModuleType:
 checker = load_checker()
 
 
-def test_matching_bridge_passes(tmp_path: Path) -> None:
-    (tmp_path / "AGENTS.md").write_text("# Rules\n", encoding="utf-8")
-    (tmp_path / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+@pytest.fixture
+def instruction_tree(tmp_path: Path) -> Path:
+    # A repository scan may encounter pytest's configured temporary root.
+    tree = tmp_path / "tmp"
+    tree.mkdir()
+    return tree
 
+
+def test_matching_bridge_passes(instruction_tree: Path) -> None:
+    (instruction_tree / "AGENTS.md").write_text("# Rules\n", encoding="utf-8")
+    (instruction_tree / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
+
+    assert checker.validate_bridges(instruction_tree) == []
+
+
+@pytest.mark.parametrize(
+    ("files", "error"),
+    [
+        (
+            {"AGENTS.md": "# Rules\n"},
+            "AGENTS.md: missing same-directory CLAUDE.md",
+        ),
+        (
+            {"AGENTS.md": "# Rules\n", "CLAUDE.md": "# Duplicated rules\n"},
+            "CLAUDE.md: missing exact import line @AGENTS.md",
+        ),
+        (
+            {"CLAUDE.md": "@AGENTS.md\n"},
+            "CLAUDE.md: imports missing same-directory AGENTS.md",
+        ),
+    ],
+    ids=["missing-bridge", "invalid-import", "orphaned-bridge"],
+)
+def test_invalid_bridge_is_reported_only_inside_fixture(
+    instruction_tree: Path, tmp_path: Path, files: dict[str, str], error: str
+) -> None:
+    for name, content in files.items():
+        (instruction_tree / name).write_text(content, encoding="utf-8")
+
+    assert checker.validate_bridges(instruction_tree) == [error]
     assert checker.validate_bridges(tmp_path) == []
 
 
-def test_missing_bridge_fails(tmp_path: Path) -> None:
-    (tmp_path / "AGENTS.md").write_text("# Rules\n", encoding="utf-8")
-
-    assert checker.validate_bridges(tmp_path) == [
-        "AGENTS.md: missing same-directory CLAUDE.md"
-    ]
-
-
-def test_bridge_without_import_fails(tmp_path: Path) -> None:
-    (tmp_path / "AGENTS.md").write_text("# Rules\n", encoding="utf-8")
-    (tmp_path / "CLAUDE.md").write_text("# Duplicated rules\n", encoding="utf-8")
-
-    assert checker.validate_bridges(tmp_path) == [
-        "CLAUDE.md: missing exact import line @AGENTS.md"
-    ]
-
-
-def test_orphaned_bridge_fails(tmp_path: Path) -> None:
-    (tmp_path / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
-
-    assert checker.validate_bridges(tmp_path) == [
-        "CLAUDE.md: imports missing same-directory AGENTS.md"
-    ]
-
-
-def test_ignored_runtime_directories_are_skipped(tmp_path: Path) -> None:
+def test_ignored_runtime_directories_are_skipped(instruction_tree: Path) -> None:
     for directory in ("node_modules", ".pnpm-store", "temp", "build"):
-        dependency = tmp_path / directory / "package"
+        dependency = instruction_tree / directory / "package"
         dependency.mkdir(parents=True)
         (dependency / "AGENTS.md").write_text(
             "# External rules\n",
             encoding="utf-8",
         )
 
-    assert checker.validate_bridges(tmp_path) == []
+    assert checker.validate_bridges(instruction_tree) == []

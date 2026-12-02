@@ -556,7 +556,7 @@ def test_run_anomaly_detection_medium_and_error() -> Any:
         patch.object(
             det,
             "_call_llm_and_save",
-            AsyncMock(side_effect=[MagicMock(), RuntimeError("llm down")]),
+            AsyncMock(side_effect=[RuntimeError("llm down"), MagicMock()]),
         ),
     ):
         result = asyncio.run(det.run_anomaly_detection(s))
@@ -565,3 +565,5 @@ def test_run_anomaly_detection_medium_and_error() -> Any:
     assert result["high"] == 1
     assert result["errors"] == 1
     assert len(result["details"]) == 1
+    assert result["details"][0]["batch_no"] == "MC-2"
+    s.rollback.assert_awaited_once()

@@ -2,11 +2,11 @@
 
 import { App, Descriptions, Drawer } from 'antd'
 
-import { renderFeishuValue } from './renderFeishuValue'
+import { renderQualityFeishuValue } from '../renderQualityFeishuValue'
 import type {
   FeishuAttachmentPreviewContext,
   FeishuFieldTypeMap,
-} from './renderFeishuValue'
+} from '../renderQualityFeishuValue'
 
 interface InspectionFeishuRecordDetailDrawerProps {
   open: boolean
@@ -44,7 +44,7 @@ export function InspectionFeishuRecordDetailDrawer({
         >
           {fields.map((field) => (
             <Descriptions.Item key={field} label={field}>
-              {renderFeishuValue(record[field], record, entityCode, message, {
+              {renderQualityFeishuValue(record[field], record, entityCode, message, {
                 fieldName: field,
                 uiType: fieldMeta?.[field]?.uiType,
                 resultUiType: fieldMeta?.[field]?.resultUiType,

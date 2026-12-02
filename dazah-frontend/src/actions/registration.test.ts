@@ -13,9 +13,11 @@ vi.mock('next/headers', () => ({
 import {
   deleteAuthorizationLetter,
   fetchAuthorizationLettersServer,
+  fetchCertificateReminderDispatches,
   fetchProductsServer,
   fetchReferenceStandardsServer,
   generateReferenceStandard,
+  reviewCertificateReminderDispatch,
 } from './registration'
 
 const API_BASE = process.env.API_BASE_URL || 'http://dazah-backend-app-1:8000'
@@ -86,6 +88,38 @@ describe('registration actions', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining('/api/v1/registration/reference-standards/generate'),
       expect.objectContaining({ method: 'POST' }),
+    )
+  })
+
+  it('requests the pending certificate dispatch page and returns the response data', async () => {
+    const data = { items: [], total: 0 }
+    const fetchMock = vi.fn(() => jsonResponse({ code: 200, data }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(await fetchCertificateReminderDispatches(2)).toEqual({ ok: true, data })
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE}/api/v1/registration/certificate-management/reminder-dispatches?page=2`,
+      expect.objectContaining({ cache: 'no-store' }),
+    )
+  })
+
+  it('requires a UUID, a supported result, and valid evidence before submitting a review', async () => {
+    const dispatchId = 'f55ce95f-ee1e-46ff-976b-15eaaccb7416'
+    const data = { dispatch_id: dispatchId, outcome: 'sent', record_count: 2 }
+    const fetchMock = vi.fn(() => jsonResponse({ code: 200, data }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const sent = { outcome: 'sent', note: '  凭飞书消息确认  ', message_id: 'om_review' }
+    expect(await reviewCertificateReminderDispatch('invalid', sent)).toMatchObject({ ok: false })
+    expect(await reviewCertificateReminderDispatch(dispatchId, { ...sent, message_id: '' })).toMatchObject({ ok: false })
+    expect(await reviewCertificateReminderDispatch(dispatchId, { outcome: 'not_sent', note: ' ' })).toMatchObject({ ok: false })
+    expect(await reviewCertificateReminderDispatch(dispatchId, { ...sent, outcome: 'retry' })).toMatchObject({ ok: false })
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    expect(await reviewCertificateReminderDispatch(dispatchId, sent)).toEqual({ ok: true, data })
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE}/api/v1/registration/certificate-management/reminder-dispatches/${dispatchId}/review`,
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ ...sent, note: '凭飞书消息确认' }) }),
     )
   })
 })

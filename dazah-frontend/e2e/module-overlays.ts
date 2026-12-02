@@ -152,8 +152,12 @@ export function registerModuleOverlayTests(
           await page.keyboard.press('Escape')
           await page.keyboard.press('Escape')
 
-          await visit('/quality/validation/equipment-qualification', page.getByRole('button', { name: /新\s*增/ }).first())
-          await page.getByRole('button', { name: /新\s*增/ }).first().click()
+          await visit('/quality/validation/equipment-qualification', page.getByText('浮层验收设备确认', { exact: true }))
+          await expect(page.getByRole('button', { name: /新\s*增|编辑记录/ })).toHaveCount(0)
+
+          const editValidation = page.getByRole('button', { name: '编辑记录' })
+          await visit('/quality/validation/plans', editValidation)
+          await editValidation.click()
           await fits(dialog, 'quality-validation-form')
           await dialog.getByRole('combobox', { name: '任务状态' }).click()
           await fits(page.locator('.ant-select-dropdown:visible'), 'quality-validation-status')

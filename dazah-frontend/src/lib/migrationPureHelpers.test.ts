@@ -67,11 +67,8 @@ import {
   normalizeLedgerRecord,
   normalizeNullableText,
   normalizeRequiredText,
-  removeLedgerUpdateRecord,
-  replaceLedgerMainRecord,
   sortLedgerRecords,
   sortLedgerUpdates,
-  upsertLedgerUpdateRecord,
 } from '@/components/registration/AuthorizationLetterClient'
 import {
   buildHistoryColumns,
@@ -279,10 +276,6 @@ describe('migrated pure helper contracts', () => {
     expect(buildLedgerGroupKey(mainA as never)).toContain('B||')
     expect(normalizeLedgerRecord(mainA as never).updates).toHaveLength(1)
     expect(sortLedgerRecords([mainA, mainB] as never).map((item) => item.id)).toEqual(['b', 'a'])
-    expect(replaceLedgerMainRecord([mainA] as never, { ...mainA, product_name: 'C' } as never)[0].product_name).toBe('C')
-    expect(upsertLedgerUpdateRecord([mainA] as never, 'a', { id: 'c', sort_order: 2 } as never)[0].updates).toHaveLength(2)
-    expect(upsertLedgerUpdateRecord([mainA] as never, 'a', { id: 'b', sort_order: 2 } as never)[0].updates[0].id).toBe('b')
-    expect(removeLedgerUpdateRecord([mainA] as never, 'a', 'b')[0].updates).toHaveLength(0)
     const entryValues = { product_name: ' 产品 ', authorization_file_name: ' 文件 ', status: '' } as never
     expect(buildLedgerMainCreatePayload(entryValues)).toMatchObject({ product_name: '产品', authorization_file_name: '文件', status: '待确认' })
     expect(buildLedgerMainUpdatePayload(entryValues)).toMatchObject({ product_name: '产品', status: '待确认' })

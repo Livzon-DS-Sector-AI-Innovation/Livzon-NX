@@ -736,9 +736,12 @@ async def run_anomaly_detection(session: AsyncSession) -> dict[str, Any]:
             details.append(
                 {"batch_no": bn, "stage": stage, "severity": severity, "yield_rate": yr}
             )
-        except Exception as e:
-            logger.exception(
-                f"[异常检测] 批次 {batch.get('batch_no', '?')} 检测失败: {e}"
+        except Exception as exc:
+            await session.rollback()
+            logger.error(
+                "[异常检测] 批次 %s 检测失败：%s",
+                batch.get("batch_no", "?"),
+                type(exc).__name__,
             )
             errors += 1
 

@@ -75,11 +75,6 @@ def _save_workbook(path: Path) -> None:
 def test_project_ledger_normalizers_and_keys() -> None:
     assert ledger._normalize_text(None) == ""
     assert ledger._normalize_text(" a\r\n b ") == "a\nb"
-    assert ledger._slugify("Hello World") == "hello_world"
-    assert len(ledger._slugify("项目")) == 12
-    used: set[str] = set()
-    assert ledger._build_column_key("Name", used) == "name"
-    assert ledger._build_column_key("Name", used) == "name_2"
     assert ledger._normalize_header_label(" 标题 ", None, 0) == "标题"
     assert ledger._normalize_header_label("", "药政活动", 1) == "药政活动说明"
     assert ledger._normalize_header_label("", "产品", 2) == "补充信息3"
@@ -94,7 +89,6 @@ def test_project_ledger_normalizers_and_keys() -> None:
     assert ledger._normalize_optional_text(None) is None
     assert ledger._normalize_optional_text("  ") is None
     assert ledger._normalize_optional_text(" x ") == "x"
-    assert ledger._resolve_sheet_key_and_name("未知表")[1] == "未知表"
 
 
 def test_parse_workbook_definitions_and_seed_versions(
@@ -350,7 +344,8 @@ async def test_import_workbook_creates_config_file_when_missing(
     session = SimpleNamespace(commit=AsyncMock(), rollback=AsyncMock())
     service = ledger.ProjectLedgerWorkbookService(session)
     service.repository = SimpleNamespace(
-        count_versions=AsyncMock(return_value=0),
+        serialize_write=AsyncMock(),
+        has_stored_records=AsyncMock(return_value=False),
         replace_all_versions=AsyncMock(),
     )
 
@@ -363,5 +358,7 @@ async def test_import_workbook_creates_config_file_when_missing(
 
     result = await service.import_workbook(upload)
     assert result.imported_records > 0
+    service.repository.serialize_write.assert_awaited_once()
+    session.commit.assert_awaited_once()
     assert config_path.exists()
     assert config_path.read_bytes() == content

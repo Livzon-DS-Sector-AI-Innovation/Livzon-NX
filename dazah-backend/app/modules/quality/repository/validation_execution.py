@@ -29,6 +29,21 @@ EXECUTION_MODEL_MAP: dict[str, ExecutionModel] = {
     "other_validation": OtherValidationRecord,
 }
 
+_MASTER_FIELDS = ("title", "product_codes", "department")
+_EXECUTION_FIELDS = (
+    "group_chat",
+    "participants",
+    "owner_name",
+    "plan_name",
+    "plan_code",
+    "drafted_at",
+    "approved_at",
+    "report_no",
+    "drafted_at_1",
+    "approved_at_1",
+    "revalidation_cycle_years",
+)
+
 
 def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -54,20 +69,10 @@ def _build_execution_payload(master: ValidationRecord) -> dict[str, Any]:
     return {
         "id": master.id,
         "master_validation_id": master.id,
-        "title": master.title,
-        "product_codes": master.product_codes,
-        "department": master.department,
-        "group_chat": master.group_chat,
-        "participants": master.participants,
-        "owner_name": master.owner_name,
-        "plan_name": master.plan_name,
-        "plan_code": master.plan_code,
-        "drafted_at": master.drafted_at,
-        "approved_at": master.approved_at,
-        "report_no": master.report_no,
-        "drafted_at_1": master.drafted_at_1,
-        "approved_at_1": master.approved_at_1,
-        "revalidation_cycle_years": master.revalidation_cycle_years,
+        **{
+            field: getattr(master, field)
+            for field in (*_MASTER_FIELDS, *_EXECUTION_FIELDS)
+        },
         "created_at": master.created_at,
         "updated_at": master.updated_at,
         "created_by": master.created_by,
@@ -76,54 +81,91 @@ def _build_execution_payload(master: ValidationRecord) -> dict[str, Any]:
     }
 
 
-async def get_execution_record(
+async def get_execution_record_for_update(
     db: AsyncSession,
     validation_type: str,
     record_id: uuid.UUID,
-) -> ValidationExecutionRecordBase | None:
+) -> tuple[ValidationExecutionRecordBase, ValidationRecord] | None:
     model = get_execution_model(validation_type)
-    result = await db.execute(
-        select(model).where(
+    master_id = (
+        select(model.master_validation_id)
+        .where(model.id == record_id, model.is_deleted.is_(False))
+        .scalar_subquery()
+    )
+    # This is the same lock order used when changing or deleting a master.
+    master = await db.scalar(
+        select(ValidationRecord)
+        .where(
+            ValidationRecord.id == master_id,
+            ValidationRecord.record_type == validation_type,
+            ValidationRecord.is_deleted.is_(False),
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if master is None:
+        return None
+    record = await db.scalar(
+        select(model)
+        .where(
             model.id == record_id,
+            model.master_validation_id == master.id,
             model.is_deleted.is_(False),
         )
+        .execution_options(populate_existing=True)
     )
-    return result.scalar_one_or_none()
+    return (record, master) if record is not None else None
 
 
 async def get_execution_record_by_master_id(
     db: AsyncSession,
     validation_type: str,
     master_validation_id: uuid.UUID,
+    *,
+    include_deleted: bool = False,
 ) -> ValidationExecutionRecordBase | None:
     model = get_execution_model(validation_type)
-    result = await db.execute(
-        select(model).where(
-            model.master_validation_id == master_validation_id,
-            model.is_deleted.is_(False),
-        )
-    )
+    query = select(model).where(model.master_validation_id == master_validation_id)
+    if not include_deleted:
+        query = query.where(model.is_deleted.is_(False))
+    result = await db.execute(query.execution_options(populate_existing=True))
     return result.scalar_one_or_none()
 
 
 async def upsert_execution_record_from_master(
     db: AsyncSession,
     master: ValidationRecord,
+    *,
+    changed_fields: set[str] | None = None,
 ) -> ValidationExecutionRecordBase | None:
     validation_type = master.record_type
+    await delete_execution_records_except(
+        db, master.id, keep_type=validation_type, updated_by=master.updated_by
+    )
     if validation_type not in EXECUTION_MODEL_MAP:
         return None
 
-    await delete_execution_records_except(db, master.id, keep_type=validation_type)
     model = get_execution_model(validation_type)
-    payload = _build_execution_payload(master)
-    record = await get_execution_record_by_master_id(db, validation_type, master.id)
+    record = await get_execution_record_by_master_id(
+        db, validation_type, master.id, include_deleted=True
+    )
     if record is None:
-        record = model(**payload)
+        record = model(**_build_execution_payload(master))
         db.add(record)
     else:
-        for field, value in payload.items():
-            setattr(record, field, value)
+        # An unrelated master edit must retain the execution ledger's entries.
+        shared_fields = changed_fields or set()
+        changes = {
+            field: getattr(master, field)
+            for field in (*_MASTER_FIELDS, *_EXECUTION_FIELDS)
+            if (field in _MASTER_FIELDS or field in shared_fields)
+            and getattr(record, field) != getattr(master, field)
+        }
+        if record.is_deleted or changes:
+            for field, value in changes.items():
+                setattr(record, field, value)
+            record.is_deleted = False
+            record.updated_by = master.updated_by
     await db.flush()
     # upsert 后 select re-fetch（规范：禁止 db.refresh()）
     result = await db.execute(select(model).where(model.id == record.id))
@@ -135,27 +177,36 @@ async def delete_execution_records_except(
     master_validation_id: uuid.UUID,
     *,
     keep_type: str | None = None,
+    updated_by: uuid.UUID | None = None,
 ) -> None:
     for validation_type, model in EXECUTION_MODEL_MAP.items():
         if keep_type and validation_type == keep_type:
             continue
         result = await db.execute(
-            select(model).where(
+            select(model)
+            .where(
                 model.master_validation_id == master_validation_id,
                 model.is_deleted.is_(False),
             )
+            .execution_options(populate_existing=True)
         )
         record = result.scalar_one_or_none()
         if record is not None:
             record.is_deleted = True
+            if updated_by is not None:
+                record.updated_by = updated_by
     await db.flush()
 
 
 async def delete_execution_records_for_master(
     db: AsyncSession,
     master_validation_id: uuid.UUID,
+    *,
+    updated_by: uuid.UUID | None = None,
 ) -> None:
-    await delete_execution_records_except(db, master_validation_id, keep_type=None)
+    await delete_execution_records_except(
+        db, master_validation_id, updated_by=updated_by
+    )
 
 
 async def update_execution_record(
@@ -186,35 +237,34 @@ async def list_execution_records(
     page_size: int = 20,
 ) -> tuple[list[tuple[ValidationExecutionRecordBase, ValidationRecord]], int]:
     model = get_execution_model(validation_type)
+    active = (
+        model.is_deleted.is_(False),
+        ValidationRecord.is_deleted.is_(False),
+        ValidationRecord.record_type == validation_type,
+    )
     query = (
         select(model, ValidationRecord)
         .join(ValidationRecord, ValidationRecord.id == model.master_validation_id)
-        .where(
-            model.is_deleted.is_(False),
-            ValidationRecord.is_deleted.is_(False),
-        )
+        .where(*active)
     )
     count_query = (
         select(func.count())
         .select_from(model)
         .join(ValidationRecord, ValidationRecord.id == model.master_validation_id)
-        .where(
-            model.is_deleted.is_(False),
-            ValidationRecord.is_deleted.is_(False),
-        )
+        .where(*active)
     )
 
     filters = []
     if status:
         filters.append(ValidationRecord.status == status)
     if department:
-        filters.append(model.department == department)
+        filters.append(ValidationRecord.department == department)
     if keyword:
         pattern = f"%{_escape_like(keyword)}%"
         filters.append(
             or_(
-                model.title.ilike(pattern),
-                model.department.ilike(pattern),
+                ValidationRecord.title.ilike(pattern),
+                ValidationRecord.department.ilike(pattern),
                 model.plan_name.ilike(pattern),
                 model.plan_code.ilike(pattern),
                 model.report_no.ilike(pattern),
@@ -233,7 +283,8 @@ async def list_execution_records(
 
     query = (
         query.order_by(
-            _coalesce_datetime(model.updated_at, ValidationRecord.updated_at).desc()
+            _coalesce_datetime(model.updated_at, ValidationRecord.updated_at).desc(),
+            model.id,
         )
         .offset((page - 1) * page_size)
         .limit(page_size)

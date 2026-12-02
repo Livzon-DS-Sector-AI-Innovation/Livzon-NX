@@ -16,6 +16,11 @@ from app.modules.registration.schemas import (
     ReferenceStandardListItem,
     ReferenceStandardResponse,
 )
+from app.modules.registration.service.document_files import (
+    DocumentDownload,
+    download_stored_document,
+    store_document_files,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,9 +38,7 @@ def _get_upload_dir() -> Path:
     settings = get_settings()
     upload_dir_setting = getattr(settings, "UPLOAD_DIR", "uploads")
     base = Path(upload_dir_setting)
-    upload_dir = base / "reference_standards"
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    return upload_dir
+    return base / "reference_standards"
 
 
 def _load_template() -> bytes:
@@ -111,20 +114,11 @@ class ReferenceStandardService:
             generate_reference_standard_document, coa_info, template_data
         )
 
-        # 4. 保存文件
         file_id = uuid.uuid4().hex[:12]
         output_file_name = f"对照物质说明表-{drug_name}.docx"
         upload_dir = _get_upload_dir()
-
-        # 保存 COA 原始文件
-        coa_path = upload_dir / f"{file_id}_coa.pdf"
-        coa_path.write_bytes(coa_data)
-
-        # 保存生成的文档
-        output_path = upload_dir / f"{file_id}.docx"
-        output_path.write_bytes(output_data)
-
-        # 5. 创建数据库记录
+        coa_key = f"{file_id}_coa.pdf"
+        output_key = f"{file_id}.docx"
         record = ReferenceStandard(
             drug_name=drug_name,
             reference_substance_name=reference_substance_name,
@@ -139,14 +133,19 @@ class ReferenceStandardService:
             rsd=rsd,
             expiration_date=expiration_date,
             storage_condition=storage_condition,
-            coa_file_key=f"{file_id}_coa.pdf",
+            coa_file_key=coa_key,
             coa_file_name=coa_file_name,
-            output_file_key=f"{file_id}.docx",
+            output_file_key=output_key,
             output_file_name=output_file_name,
             remarks=remarks,
         )
-        created = await self.repo.create(record)
-        return self._to_response(created)
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        async with store_document_files(self.session) as write_file:
+            write_file(upload_dir / coa_key, coa_data)
+            write_file(upload_dir / output_key, output_data)
+            created = await self.repo.create(record)
+            response = self._to_response(created)
+        return response
 
     async def get_record(self, record_id: UUID) -> ReferenceStandardResponse:
         """获取单条记录"""
@@ -177,6 +176,11 @@ class ReferenceStandardService:
             raise NotFoundException("对照物质说明表记录", str(record_id))
         await self.repo.soft_delete(record)
 
-    def get_output_file_path(self, record: ReferenceStandard) -> Path:
-        """获取生成文件路径"""
-        return _get_upload_dir() / record.output_file_key
+    async def download_record(self, record_id: UUID) -> DocumentDownload:
+        record = await self.repo.get_by_id(record_id)
+        if not record:
+            raise NotFoundException("对照物质说明表记录", str(record_id))
+        return await download_stored_document(
+            _get_upload_dir(), record.output_file_key, record.output_file_name,
+            missing_resource="说明表文件",
+        )

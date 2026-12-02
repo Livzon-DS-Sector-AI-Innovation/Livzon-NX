@@ -162,3 +162,87 @@ async def test_failed_invalidation_is_retried_before_reusing_redis(
     redis_client.get.assert_any_await("ledger:2")
     redis_client.set.assert_awaited_once()
     assert redis_client.set.await_args.args[0] == "ledger:2"
+
+
+async def test_successful_revision_increment_separates_offline_reads(
+    redis_client: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cache = ReadThroughCache(
+        "test revision cache",
+        max_loads=2,
+        decode=lambda value: value if isinstance(value, str) else None,
+    )
+    monkeypatch.setattr(read_through_cache, "monotonic", lambda: 1.0)
+    redis_client.get.side_effect = RedisConnectionError("synthetic disconnect")
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def old_load() -> CacheFill[str]:
+        started.set()
+        await release.wait()
+        return CacheFill("old", 60)
+
+    old = asyncio.create_task(
+        cache.get_or_load("ledger", old_load, revision_key="revision")
+    )
+    load = AsyncMock(return_value=CacheFill("updated", 60))
+    try:
+        await asyncio.wait_for(started.wait(), 1)
+        await cache.invalidate_group("revision")
+        current = await asyncio.wait_for(
+            cache.get_or_load("ledger", load, revision_key="revision"), 1
+        )
+        assert current == "updated"
+        assert not old.done()
+    finally:
+        release.set()
+        assert await old == "old"
+
+    redis_client.incr.assert_awaited_once_with("revision")
+    redis_client.get.assert_awaited_once_with("revision")
+    redis_client.set.assert_not_awaited()
+    load.assert_awaited_once()
+
+
+async def test_revision_lookup_overlapping_invalidation_cannot_fill_new_key(
+    cache: ReadThroughCache[str],
+    redis_client: SimpleNamespace,
+) -> None:
+    reading_revision = asyncio.Event()
+    release_revision = asyncio.Event()
+    stored = {"revision": "1"}
+
+    async def read(key: str) -> str | None:
+        if key == "revision" and not reading_revision.is_set():
+            reading_revision.set()
+            await release_revision.wait()
+        return stored.get(key)
+
+    async def increment(key: str) -> int:
+        stored[key] = "2"
+        return 2
+
+    async def store(key: str, value: str, *, ex: int) -> None:
+        assert ex > 0
+        stored[key] = value
+
+    redis_client.get.side_effect = read
+    redis_client.incr.side_effect = increment
+    redis_client.set.side_effect = store
+    old_load = AsyncMock(return_value=CacheFill("previous", 60))
+    old = asyncio.create_task(
+        cache.get_or_load("ledger", old_load, revision_key="revision")
+    )
+    try:
+        await asyncio.wait_for(reading_revision.wait(), 1)
+        await cache.invalidate_group("revision")
+    finally:
+        release_revision.set()
+        assert await old == "previous"
+    assert stored == {"revision": "2"}
+    new_load = AsyncMock(return_value=CacheFill("updated", 60))
+    result = await cache.get_or_load("ledger", new_load, revision_key="revision")
+    assert result == "updated"
+    assert stored["ledger:2"] == '"updated"'
+    new_load.assert_awaited_once()

@@ -12,6 +12,8 @@ from app.core.redis import cache_get, cache_set
 
 OPEN_API_BASE_URL = "https://open.feishu.cn/open-apis"
 FEISHU_BITABLE_RECORD_CHANGED_EVENT = "feishu.bitable_record_changed"
+_BITABLE_PATH = re.compile(r"/base/([^/?#\s]+)")
+_WIKI_ROOT_PATH = re.compile(r"/wiki/([^/?#\s]+)")
 
 
 def _first_query_value(query: dict[str, list[str]], key: str) -> str | None:
@@ -50,7 +52,7 @@ def parse_bitable_url(value: str | None) -> BitableReference:
     query = parse_qs(parsed.query)
     app_token: str | None = None
 
-    base_match = re.search(r"/base/([^/?#\s]+)", text)
+    base_match = _BITABLE_PATH.search(text)
     if base_match:
         app_token = base_match.group(1)
 
@@ -59,6 +61,18 @@ def parse_bitable_url(value: str | None) -> BitableReference:
         table_id=_first_query_value(query, "table"),
         view_id=_first_query_value(query, "view"),
     )
+
+
+def parse_feishu_root_token(value: str, source_type: str) -> str:
+    """Resolve a saved Bitable or Wiki root from its raw token or copied link."""
+    text = value.strip()
+    pattern = _WIKI_ROOT_PATH if source_type == "wiki" else _BITABLE_PATH
+    match = pattern.search(text)
+    if match:
+        return match.group(1)
+    if text and "/" not in text:
+        return text
+    raise ValueError("无法从链接解析飞书资源 token")
 
 
 def extract_wiki_node_token(value: str | None) -> str | None:

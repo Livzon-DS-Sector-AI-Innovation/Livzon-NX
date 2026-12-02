@@ -1,9 +1,10 @@
 """Certificate dashboard schemas."""
 
 from datetime import datetime
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 
 class CertificateColumn(BaseModel):
@@ -246,3 +247,42 @@ class CertificateReminderTestResult(BaseModel):
     footer_template: str | None = Field(
         None, description="消息结尾语模板（空用内置默认）"
     )
+
+
+class CertificateReminderDispatchReviewItem(BaseModel):
+    dispatch_id: UUID
+    recipient_name: str | None
+    attempted_at: datetime
+    record_count: int
+
+
+class CertificateReminderDispatchReviewPage(BaseModel):
+    items: list[CertificateReminderDispatchReviewItem]
+    total: int
+
+
+class CertificateReminderReviewEvidence(BaseModel):
+    note: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
+    ]
+
+
+class CertificateReminderReviewSent(CertificateReminderReviewEvidence):
+    outcome: Literal["sent"]
+    message_id: str = Field(pattern=r"^om_\S+$", min_length=4, max_length=128)
+
+
+class CertificateReminderReviewNotSent(CertificateReminderReviewEvidence):
+    outcome: Literal["not_sent"]
+
+
+type CertificateReminderReviewInput = Annotated[
+    CertificateReminderReviewSent | CertificateReminderReviewNotSent,
+    Field(discriminator="outcome"),
+]
+
+
+class CertificateReminderReviewResult(BaseModel):
+    dispatch_id: UUID
+    outcome: Literal["sent", "not_sent"]
+    record_count: int

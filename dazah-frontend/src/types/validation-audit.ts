@@ -1,5 +1,7 @@
 // validation-audit module TypeScript types
 
+import type { components, paths } from '@/types/generated/schema'
+
 // ── 枚举 ──────────────────────────────────────────────────
 
 export type AuditMode = 'protocol' | 'report' | 'protocol_report'
@@ -16,25 +18,7 @@ export type IssueType = 'serious' | 'general' | 'suggestion'
 
 // ── Task ──────────────────────────────────────────────────
 
-export interface ValidationAuditTask {
-  id: string
-  task_name: string
-  product_name: string
-  method_name: string
-  source_company: string
-  audit_mode: AuditMode
-  status: TaskStatus
-  conclusion: TaskConclusion | null
-  risk_level: string | null
-  serious_count: number
-  general_count: number
-  suggestion_count: number
-  compliant_count: number
-  non_compliant_count: number
-  report_path: string | null
-  created_at: string
-  updated_at: string
-}
+export type ValidationAuditTask = components['schemas']['ValidationAuditTaskResponse']
 
 export interface ValidationAuditTaskListItem {
   id: string
@@ -80,12 +64,6 @@ export interface ValidationAuditTaskListResponse {
   }
 }
 
-export interface ValidationAuditTaskResponse {
-  code: number
-  message: string
-  data: ValidationAuditTask
-}
-
 export interface ValidationAuditTaskListParams {
   product_name?: string
   source_company?: string
@@ -107,43 +85,17 @@ export interface ValidationAuditFile {
   created_at: string
 }
 
-export interface ValidationAuditFileListItem {
-  id: string
-  file_type: FileType
-  original_filename: string
-  file_size: number
-  parse_status: ParseStatus
-  created_at: string
-}
+export type ValidationAuditFileListItem = components['schemas']['ValidationAuditFileListItem']
 
 // ── Issue ─────────────────────────────────────────────────
 
-export interface ValidationAuditIssue {
-  id: string
-  task_id: string
-  file_id: string | null
-  issue_no: string
-  dimension: string
-  check_item: string
-  description: string
-  suggestion: string | null
-  issue_type: IssueType
-  page_no: number | null
-  evidence_text: string | null
-  created_at: string
-}
+export type ValidationAuditIssue = components['schemas']['ValidationAuditIssueResponse']
 
 // ── Report ────────────────────────────────────────────────
 
-export interface ValidationAuditReport {
-  id: string
-  task_id: string
-  report_title: string
-  report_markdown: string | null
-  report_file_path: string | null
-  version: number
-  created_at: string
-}
+export type ValidationAuditReport = components['schemas']['ValidationAuditReportResponse']
+
+export type ValidationAuditDetailResult = paths['/api/v1/registration/validation-audit/tasks/{task_id}/detail']['get']['responses'][200]['content']['application/json']
 
 // ── 显示映射 ──────────────────────────────────────────────
 

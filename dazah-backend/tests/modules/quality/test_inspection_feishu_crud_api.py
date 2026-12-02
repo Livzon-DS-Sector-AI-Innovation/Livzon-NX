@@ -6,11 +6,21 @@ mock BitableClient 成功路径（断言审计调用）、附件代理下载多�
 
 from __future__ import annotations
 
+from datetime import date
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from httpx import AsyncClient
+from httpx import AsyncClient, ReadTimeout
+from sqlalchemy import delete, select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.main import app
+from app.modules.quality.service import feishu_record_writing
+from app.platform.audit.models import AuditLog
+from app.platform.identity.deps import get_current_user
 
 
 class _FakeEntity:
@@ -43,6 +53,8 @@ class _FakeBitable:
         fields: dict,
         *,
         user_id_type: str = "open_id",
+        retry: bool = True,
+        client_token: str | None = None,
     ) -> dict:
         self.created.append(fields)
         return {"record_id": "rec_new"}
@@ -54,6 +66,7 @@ class _FakeBitable:
         fields: dict,
         *,
         user_id_type: str = "open_id",
+        retry: bool = True,
     ) -> dict:
         return {"record_id": record_id}
 
@@ -248,22 +261,217 @@ async def test_readonly_permission_forbidden_on_write(
 
 
 @pytest.mark.anyio
-async def test_create_record_success_and_audit(
-    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+async def test_maintenance_completion_uses_the_push_configuration(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, mirror_session_factory
 ) -> None:
-    import app.modules.quality.service.inspection_feishu_crud as svc
+    from app.modules.quality.api import inspection_feishu_crud as api
+    from app.modules.quality.service import maintenance_schedule, quality_feishu_pages
+    from app.platform.integrations.feishu import bitable
+
+    done = maintenance_schedule._to_ms(date(2026, 9, 16))
+    fields = {
+        "设备编号": "QC-TEST",
+        "维护内容": "清洗",
+        "是否完成": "否",
+        "维护日期": done,
+    }
+    record = {"record_id": "rec-maint", "fields": fields}
+    resolve = AsyncMock(return_value=(_FakeRuntime(), _FakeEntity()))
+    remote = SimpleNamespace(
+        app_token="test-base",
+        get_record=AsyncMock(return_value=record),
+        search_records_page=AsyncMock(
+            return_value={"items": [record], "total": 1, "has_more": False}
+        ),
+        update_record=AsyncMock(return_value={"record_id": "rec-maint"}),
+        create_record=AsyncMock(return_value={"record_id": "rec-next"}),
+    )
+    monkeypatch.setattr(quality_feishu_pages, "_resolve_runtime_entity", resolve)
+    monkeypatch.setattr(bitable, "BitableClient", lambda **_: remote)
+    monkeypatch.setattr(api, "async_session_factory", mirror_session_factory)
+    monkeypatch.setattr(
+        api, "update_inspection_feishu_record", AsyncMock(return_value=record)
+    )
+    monkeypatch.setattr(api, "_maybe_refresh_entity_mirror", AsyncMock())
+    write_through = AsyncMock()
+    monkeypatch.setattr(api, "_sync_single_record_to_mirror", write_through)
+    monkeypatch.setattr(
+        maintenance_schedule,
+        "_load_page",
+        AsyncMock(
+            return_value={
+                "items": [{"仪器编号": "QC-TEST", "维护内容": "清洗", "周期（月）": 3}]
+            }
+        ),
+    )
+
+    response = await client.put(
+        "/api/v1/quality/inspection/feishu/qc_instr_maintenance/records/rec-maint",
+        json={"fields": {"维护日期": done}},
+    )
+    assert response.status_code == 200
+    assert resolve.await_args.kwargs["direction"] == "push"
+    remote.create_record.assert_awaited_once()
+    assert remote.create_record.await_args.kwargs["retry"] is False
+    assert remote.create_record.await_args.args[1]["下次维保时间"] == (
+        maintenance_schedule._to_ms(date(2026, 12, 16))
+    )
+    write_through.assert_awaited_once_with("qc_instr_maintenance", "rec-next")
+
+
+@pytest.mark.anyio
+async def test_create_record_success_and_audit(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    mirror_session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_feishu_success(monkeypatch)
+    actor = await app.dependency_overrides[get_current_user]()
+    actor_id = actor.id
+    actor.username = f"inspection-write-{actor_id.hex}"
+    db_session.add(actor)
+    await db_session.commit()
+    audit_query = select(AuditLog).where(AuditLog.user_id == actor_id)
+    observed_attempts = []
+
+    async def create_remote(*args, retry, **kwargs):
+        async with mirror_session_factory() as observer:
+            requested = (await observer.scalars(audit_query)).one()
+            observed_attempts.append((requested.action, str(requested.id), retry))
+        return {"record_id": "rec_new"}
+
+    monkeypatch.setattr(_FakeBitable, "create_record", create_remote)
+    try:
+        resp = await client.post(
+            "/api/v1/quality/inspection/feishu/qc_items_inventory/records",
+            json={"fields": {"批号": "B-1", "含量": 99.5}},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["data"]["record_id"] == "rec_new"
+        [(action, attempt_id, retry)] = observed_attempts
+        assert action == "feishu_record_write_requested"
+        assert retry is False
+        async with mirror_session_factory() as observer:
+            results = await observer.scalars(
+                audit_query.where(AuditLog.action == "feishu_record_created")
+            )
+            result = results.one()
+            assert result.resource_type == "quality.feishu.qc_items_inventory"
+            assert result.extra["feishu_record_id"] == "rec_new"
+            assert result.extra["attempt_id"] == attempt_id
+    finally:
+        await db_session.execute(delete(AuditLog).where(AuditLog.user_id == actor_id))
+        await db_session.delete(actor)
+        await db_session.commit()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("missing_receipt", [True, False])
+async def test_inspection_create_without_receipt_does_not_publish_a_success(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, missing_receipt: bool
+) -> None:
+    from app.modules.quality.api import inspection_feishu_crud as api
+    from app.modules.quality.service import inspection_feishu_crud as svc
 
     _patch_feishu_success(monkeypatch)
-    audit = AsyncMock()
-    monkeypatch.setattr(svc, "record_audit_log", audit)
-
-    resp = await client.post(
-        "/api/v1/quality/inspection/feishu/qc_items_inventory/records",
-        json={"fields": {"批号": "B-1", "含量": 99.5}},
+    create = AsyncMock(
+        return_value={},
+        side_effect=None
+        if missing_receipt
+        else ReadTimeout("synthetic private diagnostic"),
     )
-    assert resp.status_code == 200
-    assert resp.json()["data"]["record_id"] == "rec_new"
-    audit.assert_awaited_once()
-    call_kwargs = audit.call_args.kwargs
-    assert call_kwargs["action"] == "feishu_record_created"
-    assert "qc_items_inventory" in call_kwargs["resource_type"]
+    attempt_id = uuid4()
+    audit = AsyncMock(return_value=SimpleNamespace(id=attempt_id))
+    warehouse = AsyncMock()
+    mirror = AsyncMock()
+    monkeypatch.setattr(_FakeBitable, "create_record", create)
+    monkeypatch.setattr(feishu_record_writing, "record_audit_log", audit)
+    monkeypatch.setattr(svc, "maybe_sync_result_to_warehouse", warehouse)
+    monkeypatch.setattr(api, "_maybe_refresh_entity_mirror", mirror)
+
+    response = await client.post(
+        "/api/v1/quality/inspection/feishu/qc_items_inventory/records",
+        json={"fields": {"批号": "B-WITHOUT-RECEIPT"}},
+    )
+    assert response.status_code == 502
+    assert "synthetic private diagnostic" not in response.text
+    create.assert_awaited_once()
+    assert create.call_args.kwargs["retry"] is False
+    assert [call.kwargs["action"] for call in audit.await_args_list] == [
+        "feishu_record_write_requested",
+        "feishu_record_write_result",
+    ]
+    assert audit.call_args.kwargs["extra"]["status"] == "unknown"
+    assert audit.call_args.kwargs["extra"]["attempt_id"] == str(attempt_id)
+    warehouse.assert_not_awaited()
+    mirror.assert_not_awaited()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("audit_stage", ["request", "result"])
+async def test_inspection_audit_failure_preserves_known_write_outcome(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, audit_stage: str
+) -> None:
+    from app.modules.quality.api import inspection_feishu_crud as api
+
+    _patch_feishu_success(monkeypatch)
+    create = AsyncMock(return_value={"record_id": "rec-confirmed"})
+    audit_error = SQLAlchemyError("synthetic private diagnostic")
+    audit = AsyncMock(
+        side_effect=[audit_error]
+        if audit_stage == "request"
+        else [SimpleNamespace(id=uuid4()), audit_error]
+    )
+    mirror = AsyncMock()
+    monkeypatch.setattr(_FakeBitable, "create_record", create)
+    monkeypatch.setattr(feishu_record_writing, "record_audit_log", audit)
+    monkeypatch.setattr(api, "_maybe_refresh_entity_mirror", mirror)
+
+    response = await client.post(
+        "/api/v1/quality/inspection/feishu/qc_items_inventory/records",
+        json={"fields": {"批号": "B-AUDIT-FAILURE"}},
+    )
+    assert "synthetic private diagnostic" not in response.text
+    if audit_stage == "request":
+        assert response.status_code == 503
+        create.assert_not_awaited()
+        mirror.assert_not_awaited()
+    else:
+        assert response.status_code == 200
+        assert response.json()["data"]["record_id"] == "rec-confirmed"
+        create.assert_awaited_once()
+        mirror.assert_awaited_once()
+
+
+@pytest.mark.anyio
+async def test_inspection_update_rejects_receipt_for_a_different_record(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.modules.quality.api import inspection_feishu_crud as api
+    from app.modules.quality.service import inspection_feishu_crud as svc
+
+    _patch_feishu_success(monkeypatch)
+    update = AsyncMock(return_value={"record_id": "rec-other"})
+    audit = AsyncMock(return_value=SimpleNamespace(id=uuid4()))
+    warehouse = AsyncMock()
+    mirror = AsyncMock()
+    monkeypatch.setattr(_FakeBitable, "update_record", update)
+    monkeypatch.setattr(feishu_record_writing, "record_audit_log", audit)
+    monkeypatch.setattr(svc, "maybe_sync_result_to_warehouse", warehouse)
+    monkeypatch.setattr(api, "_maybe_refresh_entity_mirror", mirror)
+
+    response = await client.put(
+        "/api/v1/quality/inspection/feishu/qc_items_inventory/records/rec-target",
+        json={"fields": {"批号": "B-WRONG-RECEIPT"}},
+    )
+
+    assert response.status_code == 502
+    update.assert_awaited_once()
+    assert update.call_args.args[1] == "rec-target"
+    assert update.call_args.kwargs["retry"] is False
+    assert audit.call_args.kwargs["action"] == "feishu_record_write_result"
+    assert audit.call_args.kwargs["extra"]["feishu_record_id"] == "rec-target"
+    assert audit.call_args.kwargs["extra"]["status"] == "unknown"
+    warehouse.assert_not_awaited()
+    mirror.assert_not_awaited()

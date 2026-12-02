@@ -11,6 +11,8 @@ from unittest.mock import AsyncMock
 import pytest
 from httpx import AsyncClient
 
+from app.modules.quality.service import feishu_record_writing
+
 
 class _FakeEntity:
     app_token = "app_token_qc"
@@ -39,7 +41,13 @@ class _FakeBitable:
         ]
 
     async def create_record(
-        self, table_id: str, fields: dict, *, user_id_type: str = "open_id"
+        self,
+        table_id: str,
+        fields: dict,
+        *,
+        user_id_type: str = "open_id",
+        retry: bool = True,
+        client_token: str | None = None,
     ) -> dict:
         self.created.append(fields)
         return {"record_id": "rec_new"}
@@ -51,6 +59,7 @@ class _FakeBitable:
         fields: dict,
         *,
         user_id_type: str = "open_id",
+        retry: bool = True,
     ) -> dict:
         return {"record_id": record_id}
 
@@ -176,7 +185,7 @@ async def test_create_update_delete_route_to_year_entity(
 
     monkeypatch.setattr(svc, "_resolve_runtime_entity", _resolve)
     monkeypatch.setattr(svc, "BitableClient", _FakeBitable)
-    monkeypatch.setattr(svc, "record_audit_log", AsyncMock())
+    monkeypatch.setattr(feishu_record_writing, "record_audit_log", AsyncMock())
 
     # 删除链路在 inspection_feishu_crud 内直连 _delete_entity_record，直接打桩
     async def _fake_delete(db, entity_code, record_id, actor_user_id=None):

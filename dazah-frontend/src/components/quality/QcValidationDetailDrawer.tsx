@@ -3,10 +3,10 @@
 import { App, Descriptions, Drawer } from 'antd'
 import type { QcValidationFieldMeta, QcValidationRecord } from '@/types/quality'
 import {
-  renderFeishuValue,
+  renderQualityFeishuValue,
   type FeishuAttachmentUrlBuilder,
   type RenderFeishuValueOptions,
-} from './inspection/renderFeishuValue'
+} from './renderQualityFeishuValue'
 
 /** 飞书表「ALL」视图的列顺序：方案名称 → 人员 为列表列，其余进详情 */
 export const QC_LIST_FIELD_ORDER = [
@@ -80,7 +80,7 @@ export function QcValidationDetailDrawer({
             const meta = fieldMetas.find((item) => item.field_name === field)
             return (
               <Descriptions.Item key={field} label={field}>
-                {renderFeishuValue(record[field], record, undefined, message, {
+                {renderQualityFeishuValue(record[field], record, undefined, message, {
                   uiType: meta?.ui_type,
                   attachmentUrlBuilder,
                   onAttachmentPreview,

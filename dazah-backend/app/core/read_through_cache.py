@@ -23,6 +23,11 @@ class CacheFill[T]:
     ttl: int | None
 
 
+@dataclass(eq=False)
+class _LocalRevision:
+    pending: bool = True
+
+
 class ReadThroughCache[T]:
     def __init__(
         self, name: str, *, max_loads: int, decode: Callable[[object], T | None]
@@ -30,8 +35,8 @@ class ReadThroughCache[T]:
         self._name = name
         self._max_loads = max_loads
         self._decode = decode
-        self._loading: dict[str, asyncio.Future[T]] = {}
-        self._pending_revisions: dict[str, object] = {}
+        self._loading: dict[tuple[str, _LocalRevision | None], asyncio.Future[T]] = {}
+        self._local_revisions: dict[str, _LocalRevision] = {}
         self._active_loads = 0
         self._retry_redis_at = 0.0
 
@@ -61,19 +66,20 @@ class ReadThroughCache[T]:
 
     async def invalidate_group(self, revision_key: str) -> None:
         """Move readers to a fresh key space, including during an in-flight fill."""
-        self._pending_revisions[revision_key] = object()
-        await self._advance_revision(revision_key)
+        local_revision = _LocalRevision()
+        self._local_revisions[revision_key] = local_revision
+        await self._advance_revision(revision_key, local_revision)
 
-    async def _advance_revision(self, revision_key: str) -> None:
-        pending = self._pending_revisions[revision_key]
+    async def _advance_revision(
+        self, revision_key: str, local_revision: _LocalRevision
+    ) -> None:
         try:
             async with asyncio.timeout(0.25):
                 await redis.redis_client.incr(revision_key)
         except (RedisError, TimeoutError) as exc:
             self._redis_failed(exc)
         else:
-            if self._pending_revisions.get(revision_key) is pending:
-                del self._pending_revisions[revision_key]
+            local_revision.pending = False
 
     async def get_or_load(
         self,
@@ -83,23 +89,31 @@ class ReadThroughCache[T]:
         revision_key: str | None = None,
     ) -> T:
         cache_available = True
+        local_revision = None
         if revision_key is not None:
+            local_revision = self._local_revisions.get(revision_key)
             if (
-                revision_key in self._pending_revisions
+                local_revision is not None
+                and local_revision.pending
                 and monotonic() >= self._retry_redis_at
             ):
-                await self._advance_revision(revision_key)
-            if revision_key in self._pending_revisions:
-                cache_available, revision = False, None
-            else:
+                await self._advance_revision(revision_key, local_revision)
+            cache_available, revision = False, None
+            if local_revision is None or not local_revision.pending:
                 cache_available, revision = await self._read(revision_key)
+            # An overlapping invalidation can make the awaited Redis revision newer
+            # than this request. Keep that key space free of this request's fill.
+            if self._local_revisions.get(revision_key) is not local_revision:
+                cache_available, revision = False, None
             key = f"{key}:{revision or ('initial' if cache_available else 'offline')}"
 
-        pending = self._loading.get(key)
+        # Keep the local revision after INCR succeeds, even when reads fall back.
+        flight_key = (key, local_revision)
+        pending = self._loading.get(flight_key)
         if pending is not None:
             return deepcopy(await asyncio.shield(pending))
         pending = asyncio.get_running_loop().create_future()
-        self._loading[key] = pending
+        self._loading[flight_key] = pending
         try:
             value = await self._find_or_fill(key, load, cache_available=cache_available)
             pending.set_result(value)
@@ -115,7 +129,7 @@ class ReadThroughCache[T]:
             pending.exception()
             raise
         finally:
-            self._loading.pop(key)
+            self._loading.pop(flight_key)
 
     async def _find_or_fill(
         self,

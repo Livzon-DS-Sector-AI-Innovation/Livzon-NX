@@ -371,14 +371,17 @@ describe('ProcurementMaterialSourceSettingsClient', () => {
     expect(container.textContent).toContain('请求可能已超时，可稍后重试')
   })
 
-  it('shows phase-specific fetched and persisted progress', () => {
+  it.each([
+    ['persisting', '正在处理本页物料'],
+    ['deactivating', '正在发布完整目录'],
+  ])('shows staged progress during %s', (phase, label) => {
     act(() => {
       root.render(
         <ProcurementMaterialSourceSettingsClient
           initialConfig={{
             ...initialConfig,
             sync_status: 'syncing',
-            sync_phase: 'persisting',
+            sync_phase: phase,
             sync_fetched_count: 8,
             sync_persisted_count: 5,
           }}
@@ -386,8 +389,8 @@ describe('ProcurementMaterialSourceSettingsClient', () => {
       )
     })
 
-    expect(container.textContent).toContain('正在写入本地数据库，已读取 8 条')
-    expect(container.textContent).toContain('已落库 5 条')
+    expect(container.textContent).toContain(`${label}，已读取 8 条`)
+    expect(container.textContent).toContain('已暂存 5 条')
   })
 
   it('reports an empty Feishu table instead of showing zero progress', () => {

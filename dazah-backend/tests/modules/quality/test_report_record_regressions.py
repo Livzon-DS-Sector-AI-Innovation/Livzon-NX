@@ -6,9 +6,9 @@ import pytest
 
 from app.core.exceptions import AppException
 from app.modules.quality.schemas import DeviationReportRecordListItem
+from app.modules.quality.service import quality_deviation as deviation_service
 from app.modules.quality.service import quality_feishu_pages as pages
 from app.modules.quality.service import quality_feishu_sync as sync
-from app.modules.quality.service import quality_management as management
 
 
 def test_attachment_parser_preserves_file_token_without_temporary_url():
@@ -85,7 +85,9 @@ async def test_report_list_preserves_attachments(monkeypatch, attachments):
         ),
     )
     monkeypatch.setattr(
-        management.repository, "get_deviations_by_codes", AsyncMock(return_value=[])
+        deviation_service.repository,
+        "get_deviations_by_codes",
+        AsyncMock(return_value=[]),
     )
     result = await pages.list_report_records(SimpleNamespace(), page=1, page_size=20)
     assert result["items"][0]["attachments"] == (attachments or None)

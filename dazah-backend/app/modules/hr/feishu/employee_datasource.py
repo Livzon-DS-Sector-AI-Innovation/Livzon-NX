@@ -7,11 +7,24 @@ Adapts Feishu Bitable API quirks:
 - Date fields require millisecond timestamps
 """
 
+import json
 import logging
+from collections.abc import Awaitable, Callable
 from datetime import date, datetime
+from hashlib import sha256
 from typing import Any
+from uuid import UUID
 
-from app.modules.hr.feishu.bitable import BitableClient, _to_ms_timestamp
+from app.core.exceptions import AppException
+from app.modules.hr.feishu.bitable import (
+    BitableClient,
+    _to_ms_timestamp,
+    confirm_bitable_delete,
+)
+from app.platform.integrations.feishu.fields import (
+    extract_multi_select,
+    extract_number,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +43,14 @@ LINK = 18
 FORMULA_FIELDS = {"年龄", "工作年限", "厂龄", "司龄", "入职月份", "字段 1"}
 
 
+def _employee_delete_unconfirmed() -> AppException:
+    return AppException(
+        status_code=502,
+        message="飞书员工删除结果待核对",
+        detail={"error_code": "employee_delete_unconfirmed"},
+    )
+
+
 def _extract_text(value: Any) -> str:
     """Extract plain text from Feishu text-field array format."""
     if isinstance(value, list) and len(value) > 0 and isinstance(value[0], dict):
@@ -41,26 +62,10 @@ def _extract_text(value: Any) -> str:
     return str(value) if value is not None else ""
 
 
-def _extract_number(value: Any) -> int | float | None:
-    """Extract number from Feishu number/array format."""
-    if isinstance(value, (int, float)):
-        return value
-    if isinstance(value, dict) and "value" in value:
-        v = value["value"]
-        if isinstance(v, list) and len(v) > 0:
-            return v[0] if isinstance(v[0], (int, float)) else None
-    if isinstance(value, list) and len(value) > 0:
-        return value[0] if isinstance(value[0], (int, float)) else None
-    return None
-
-
-def _extract_multi_select(value: Any) -> list[str]:
-    """Extract multi-select options."""
-    if isinstance(value, list):
-        return [str(v) for v in value]
-    if value is None:
-        return []
-    return [str(value)]
+def _employee_number_key(value: Any) -> str:
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    return _extract_text(value).strip()
 
 
 class EmployeeBitableDataSource:
@@ -122,17 +127,6 @@ class EmployeeBitableDataSource:
             page_size=page_size,
         )
 
-    async def _create(self, fields: dict[str, Any]) -> str:
-        """Create raw record, return record_id."""
-        record = await self.client.create_record(self.table_id, fields)
-        return str(record.get("record_id", ""))
-
-    async def _update(self, record_id: str, fields: dict[str, Any]) -> None:
-        await self.client.update_record(self.table_id, record_id, fields)
-
-    async def _delete(self, record_id: str) -> None:
-        await self.client.delete_record(self.table_id, record_id)
-
     # ─── Public query API ───
 
     async def query(
@@ -160,6 +154,17 @@ class EmployeeBitableDataSource:
         self, employee_number: str
     ) -> "EmployeeRecord | None":
         """Find single employee by employee number (工号)."""
+        matches = await self.find_records_by_employee_number(employee_number)
+        if len(matches) > 1:
+            raise AppException(status_code=409, message="飞书工号匹配到多条员工记录")
+        return matches[0] if matches else None
+
+    async def find_records_by_employee_number(
+        self, employee_number: str
+    ) -> list["EmployeeRecord"]:
+        employee_number = employee_number.strip()
+        if employee_number.isdecimal():
+            employee_number = str(int(employee_number))
         items = await self._search(
             filter_obj={
                 "conjunction": "and",
@@ -172,9 +177,20 @@ class EmployeeBitableDataSource:
                 ],
             }
         )
-        if not items:
-            return None
-        return EmployeeRecord.from_api(items[0])
+        for item in items:
+            fields = item.get("fields")
+            record_id = item.get("record_id")
+            if (
+                not isinstance(fields, dict)
+                or _employee_number_key(fields.get("工号")) != employee_number
+                or not isinstance(record_id, str)
+                or not record_id.strip()
+                or len(record_id) > 32
+            ):
+                raise AppException(
+                    status_code=409, message="飞书员工记录与目标工号不符"
+                )
+        return [EmployeeRecord.from_api(item) for item in items]
 
     async def find_by_name(self, name: str) -> list["EmployeeRecord"]:
         """Find employees by name (may return multiple)."""
@@ -204,43 +220,69 @@ class EmployeeBitableDataSource:
 
     # ─── Write API ───
 
-    async def create(self, data: dict[str, Any]) -> str:
-        """Create employee record.
-
-        Args:
-            data: Dict with field names as keys.
-                  Date fields accept datetime/date/str("2024-01-01").
-                  Text fields accept plain strings.
-                  Formula fields (年龄/厂龄/司龄/工作年限/入职月份) are ignored.
-        """
+    async def create(
+        self, data: dict[str, Any], *, client_token: str | None = None
+    ) -> str:
+        """Create an employee and require a valid record ID in the result."""
         fields = self._prepare_write_fields(data)
-        rid = await self._create(fields)
-        logger.info("Employee created in Bitable: %s", rid)
-        return rid
+        record = await self.client.create_record(
+            self.table_id, fields, client_token=client_token
+        )
+        record_id = record.get("record_id")
+        if (
+            not isinstance(record_id, str)
+            or not record_id.strip()
+            or len(record_id) > 32
+        ):
+            raise AppException(status_code=502, message="飞书员工新建结果待核对")
+        return record_id
 
     async def update(self, record_id: str, data: dict[str, Any]) -> None:
         """Update employee record by record_id."""
         fields = self._prepare_write_fields(data)
         if fields:
-            await self._update(record_id, fields)
-            logger.info("Employee updated in Bitable: %s", record_id)
+            record = await self.client.update_record(self.table_id, record_id, fields)
+            if record.get("record_id") != record_id:
+                raise AppException(
+                    status_code=502, message="飞书员工更新回执与目标不符"
+                )
 
-    async def upsert_by_employee_number(self, data: dict[str, Any]) -> str:
-        """Update if exists, create if not. Returns record_id."""
-        emp_no = data.get("工号")
-        if not emp_no:
-            raise ValueError("工号 is required for upsert")
-
-        existing = await self.find_by_employee_number(str(emp_no))
-        if existing:
-            await self.update(existing.record_id, data)
-            return existing.record_id
-        else:
-            return await self.create(data)
+    async def sync_record(
+        self,
+        data: dict[str, Any],
+        *,
+        record_id: str | None = None,
+        employee_id: UUID | None = None,
+        before_update: Callable[[str], Awaitable[None]] | None = None,
+    ) -> tuple[str, bool]:
+        """Write to the linked or uniquely located employee; report whether created."""
+        employee_number = _employee_number_key(data.get("工号"))
+        if not record_id and employee_number:
+            existing = await self.find_by_employee_number(employee_number)
+            if existing:
+                record_id = existing.record_id
+        if record_id:
+            if before_update is not None:
+                await before_update(record_id)
+            await self.update(record_id, data)
+            return record_id, False
+        if employee_id is None and not employee_number:
+            raise AppException(status_code=409, message="缺少可确认的员工同步标识")
+        identity = (
+            ["local_id", str(employee_id)]
+            if employee_id is not None
+            else ["employee_number", employee_number]
+        )
+        key = json.dumps([self.client.app_token, self.table_id, *identity])
+        digest = sha256(key.encode()).digest()
+        token = str(UUID(bytes=digest[:16], version=4))
+        return await self.create(data, client_token=token), True
 
     async def delete(self, record_id: str) -> None:
-        await self._delete(record_id)
-        logger.info("Employee deleted from Bitable: %s", record_id)
+        try:
+            await confirm_bitable_delete(self.client, self.table_id, record_id)
+        except AppException:
+            raise _employee_delete_unconfirmed() from None
 
     # ─── Bulk sync ───
 
@@ -253,16 +295,12 @@ class EmployeeBitableDataSource:
         stats = {"created": 0, "updated": 0, "failed": 0}
         for emp in employees:
             try:
-                rid = await self.upsert_by_employee_number(emp)
-                if existing := await self.find_by_employee_number(str(emp["工号"])):
-                    if existing.record_id == rid:
-                        stats["updated"] += 1
-                    else:
-                        stats["created"] += 1
-                else:
-                    stats["created"] += 1
-            except Exception as e:
-                logger.error("Failed to sync employee %s: %s", emp.get("工号"), e)
+                _, created = await self.sync_record(emp)
+                stats["created" if created else "updated"] += 1
+            except Exception as exc:
+                logger.warning(
+                    "Employee Feishu push not confirmed: %s", type(exc).__name__
+                )
                 stats["failed"] += 1
         return stats
 
@@ -332,7 +370,7 @@ class EmployeeRecord:
         self.major: str = _extract_text(fields.get("专业"))
 
         # Career
-        self.qualifications: list[str] = _extract_multi_select(
+        self.qualifications: list[str] = extract_multi_select(
             fields.get("职称／职业资格")
         )
         self.qualification_type: str = fields.get("职称类型", "")
@@ -342,6 +380,7 @@ class EmployeeRecord:
 
         # Dates (raw ms timestamps - expose helper properties)
         self._work_start_date = fields.get("参加工作时间")
+        self._hire_date = fields.get("入职日期")
         self._factory_entry_date = fields.get("进厂时间")
         self._livo_entry_date = fields.get("入丽珠时间")
         self._graduation_date = fields.get("毕业时间")
@@ -360,11 +399,11 @@ class EmployeeRecord:
         self.transfer_history: str = _extract_text(
             fields.get("异动（含曾经工作部门、岗位)")
         )
-        self.remarks: list[str] = _extract_multi_select(fields.get("备注"))
+        self.remarks: list[str] = extract_multi_select(fields.get("备注"))
 
         # Formula / computed (read-only)
-        self.age = _extract_number(fields.get("年龄"))
-        self.work_years = _extract_number(fields.get("工作年限"))
+        self.age = extract_number(fields.get("年龄"))
+        self.work_years = extract_number(fields.get("工作年限"))
         self.factory_tenure = _extract_text(fields.get("厂龄"))
         self.company_tenure = _extract_text(fields.get("司龄"))
 
@@ -379,6 +418,10 @@ class EmployeeRecord:
     @property
     def factory_entry_date(self) -> date | None:
         return self._ms_to_date(self._factory_entry_date)
+
+    @property
+    def hire_date(self) -> date | None:
+        return self._ms_to_date(self._hire_date) or self.factory_entry_date
 
     @property
     def livo_entry_date(self) -> date | None:

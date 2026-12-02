@@ -1,361 +1,199 @@
 /* @vitest-environment happy-dom */
 
-import { act, type ReactNode } from 'react'
+import { act, type ComponentProps, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+
+import { useEquipmentStore } from '@/stores/equipment'
+import type { Equipment, EquipmentListResponse, EquipmentStatistics } from '@/types/equipment'
+import { EquipmentPage } from './EquipmentPage'
 
 const api = vi.hoisted(() => ({
-  fetchCategoriesClient: vi.fn(),
-  fetchDepartmentsClient: vi.fn(),
-  fetchEquipmentsClient: vi.fn(),
-  fetchEquipmentStatisticsClient: vi.fn(),
-  fetchLocationsClient: vi.fn(),
+  fetchCategoriesClient: vi.fn(), fetchLocationsClient: vi.fn(), fetchDepartmentsClient: vi.fn(),
+  fetchEquipmentStatisticsClient: vi.fn(), fetchEquipmentsClient: vi.fn(),
+  fetchEquipmentQrcodePdf: vi.fn(), message: { success: vi.fn(), error: vi.fn() },
 }))
-
-const equipmentStore = vi.hoisted(() => ({
-  categories: [] as Array<{ id: string }>,
-  departments: [] as Array<{ id: string }>,
-  equipments: [] as Array<{ id: string; equipment_no: string; name: string; importance: string }>,
-  failureCodes: { actions: [], causes: [], symptoms: [] },
-  keyword: '反应釜',
-  loading: false,
-  locations: [] as Array<{ id: string }>,
-  selectedCategory: 'category-1',
-  selectedLocation: 'location-1',
-  statistics: null,
-  statusFilter: '在用',
-  departmentFilter: 'department-1',
-  setCategories: vi.fn(),
-  setDepartments: vi.fn(),
-  setEquipments: vi.fn(),
-  setLoading: vi.fn(),
-  setLocations: vi.fn(),
-  setSelectedCategory: vi.fn(),
-  setSelectedLocation: vi.fn(),
-  setStatistics: vi.fn(),
-  setStatusFilter: vi.fn(),
-  setTotal: vi.fn(),
-}))
-
-const qrcodeApi = vi.hoisted(() => ({
-  fetchEquipmentQrcodePdf: vi.fn(),
-  message: { success: vi.fn(), error: vi.fn() },
-}))
+const children = vi.hoisted(() => ({ table: vi.fn(), repair: vi.fn() }))
 
 vi.mock('@/lib/api/equipment-client', () => api)
-vi.mock('@/stores/equipment', () => ({ useEquipmentStore: () => equipmentStore }))
-vi.mock('@/lib/api/client/equipmentQrcode', () => ({
-  fetchEquipmentQrcodePdf: qrcodeApi.fetchEquipmentQrcodePdf,
-}))
-
+vi.mock('@/lib/api/client/equipmentQrcode', () => api)
 vi.mock('antd', async () => {
   const { createElement } = await import('react')
-  const Wrapper = ({ children }: { children?: ReactNode }) => createElement('div', null, children)
-  const App = Object.assign(Wrapper, { useApp: () => ({ message: qrcodeApi.message }) })
-  const Button = ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) =>
-    createElement('button', { onClick }, children)
-  return { App, Button }
+  return {
+    App: { useApp: () => ({ message: api.message }) },
+    Button: ({ children, onClick }: { children?: ReactNode; onClick?: () => void }) =>
+      createElement('button', { onClick }, children),
+  }
 })
-
-vi.mock('@ant-design/icons', () => ({
-  MenuFoldOutlined: () => null,
-  MenuUnfoldOutlined: () => null,
-  QrcodeOutlined: () => null,
-  ReloadOutlined: () => null,
-}))
-
-// 子组件用占位替换并记录收到的 props，便于断言页面下发的数据与回调
-const children = vi.hoisted(() => ({
-  tableProps: [] as Array<Record<string, unknown>>,
-  repairDrawerProps: [] as Array<Record<string, unknown>>,
-}))
-vi.mock('./EquipmentTable', () => ({
-  EquipmentTable: (props: Record<string, unknown>) => {
-    children.tableProps.push(props)
-    return <div>设备表格</div>
-  },
-}))
+vi.mock('@ant-design/icons', () => ({ QrcodeOutlined: () => null, ReloadOutlined: () => null }))
+vi.mock('@/components/shared/PlatformNotice', () => ({ default: ({ title }: { title: string }) => <div role="alert">{title}</div> }))
+vi.mock('./EquipmentTable', () => ({ EquipmentTable: children.table }))
 vi.mock('./EquipmentDrawer', () => ({ EquipmentDrawer: () => null }))
-vi.mock('./RepairDrawer', () => ({
-  RepairDrawer: (props: Record<string, unknown>) => {
-    children.repairDrawerProps.push(props)
-    return null
-  },
-}))
+vi.mock('./RepairDrawer', () => ({ RepairDrawer: children.repair }))
 
-import { EquipmentPage } from './EquipmentPage'
-import type { EquipmentCategory, EquipmentStatistics, Location } from '@/types/equipment'
-
-const category = (id: string): EquipmentCategory => ({
-  id,
-  name: `分类-${id}`,
-  code: id,
-  parent_id: null,
-  description: null,
-  created_at: '2026-08-20T00:00:00Z',
-  updated_at: '2026-08-20T00:00:00Z',
-  created_by: null,
-  updated_by: null,
-})
-
-const location = (id: string): Location => ({
-  id,
-  name: `位置-${id}`,
-  code: id,
-  parent_id: null,
-  description: null,
-  created_at: '2026-08-20T00:00:00Z',
-  updated_at: '2026-08-20T00:00:00Z',
-  created_by: null,
-  updated_by: null,
-})
-
-const statistics: EquipmentStatistics = {
-  total: 0,
-  by_status: { 在用: 0, 备用: 0, 维修中: 0, 停用: 0, 报废: 0 },
-  by_category: {},
-  by_location: {},
+function ledger(id: string): EquipmentListResponse {
+  return { items: [{ id, name: id, equipment_no: id, importance: '高' } as Equipment], total: 100, page: 1, page_size: 20 }
 }
 
-const department = (id: string, name: string) => ({
-  id,
-  name,
-  leader_name: null,
-  leader_user_id: null,
-  leader_id: null,
+function statistics(total: number): EquipmentStatistics {
+  return { total, by_status: { 在用: total, 备用: 0, 维修中: 0, 停用: 0, 报废: 0 }, by_category: {}, by_location: {} }
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>((complete) => { resolve = complete })
+  return { promise, resolve }
+}
+
+let host: HTMLDivElement
+let root: Root
+
+beforeEach(() => {
+  vi.resetAllMocks()
+  useEquipmentStore.setState(useEquipmentStore.getInitialState())
+  api.fetchCategoriesClient.mockResolvedValue([])
+  api.fetchLocationsClient.mockResolvedValue([])
+  api.fetchDepartmentsClient.mockResolvedValue([])
+  api.fetchEquipmentsClient.mockResolvedValue(ledger('client-row'))
+  api.fetchEquipmentStatisticsClient.mockResolvedValue(statistics(9))
+  host = document.createElement('div')
+  document.body.append(host)
+  root = createRoot(host)
 })
 
-describe('EquipmentPage data lifecycle', () => {
-  let container: HTMLDivElement
-  let root: Root
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+})
 
-  beforeEach(() => {
-    vi.clearAllMocks()
-    children.tableProps.length = 0
-    children.repairDrawerProps.length = 0
-    equipmentStore.equipments = []
-    container = document.createElement('div')
-    document.body.append(container)
-    root = createRoot(container)
-    api.fetchCategoriesClient.mockResolvedValue([category('fallback-category')])
-    api.fetchLocationsClient.mockResolvedValue([location('fallback-location')])
-    api.fetchDepartmentsClient.mockResolvedValue([department('fallback-department', '设备部')])
-    api.fetchEquipmentsClient.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 })
-    api.fetchEquipmentStatisticsClient.mockResolvedValue(statistics)
-  })
+async function renderPage(overrides: Partial<ComponentProps<typeof EquipmentPage>> = {}) {
+  await act(async () => root.render(<EquipmentPage workshopCode="201-1"
+    initialLedger={ledger('server-row')} initialStatistics={statistics(3)} initialDepartments={[]} {...overrides} />))
+}
 
-  afterEach(() => {
-    act(() => root.unmount())
-    container.remove()
-  })
+const table = () => children.table.mock.calls.at(-1)![0]
+const button = (name: string) => [...host.querySelectorAll('button')].find((item) => item.textContent?.includes(name))!
 
-  it('hydrates SSR data, compensates missing store data, and requests the active filters', async () => {
-    const initialCategory = category('initial-category')
-    const initialLocation = location('initial-location')
-    const initialStatistics: EquipmentStatistics = {
-      ...statistics,
-      total: 3,
-      by_status: { ...statistics.by_status, 在用: 2 },
-    }
+it('renders a successful server snapshot without repeating the list, statistics or empty departments reads', async () => {
+  await renderPage()
+  expect(table()).toMatchObject({ equipments: [{ id: 'server-row' }], total: 100, loading: false, page: 1, pageSize: 20 })
+  expect(button('总数').textContent).toContain('3')
+  expect(api.fetchEquipmentsClient).not.toHaveBeenCalled()
+  expect(api.fetchEquipmentStatisticsClient).not.toHaveBeenCalled()
+  expect(api.fetchDepartmentsClient).not.toHaveBeenCalled()
+  expect(api.fetchCategoriesClient).toHaveBeenCalledOnce()
+  expect(api.fetchLocationsClient).toHaveBeenCalledOnce()
+  expect(children.repair.mock.calls.at(-1)?.[0].equipments).toEqual([
+    { id: 'server-row', equipment_no: 'server-row', name: 'server-row', importance: '高' },
+  ])
+})
 
-    await act(async () => {
-      root.render(
-        <EquipmentPage
-          workshopCode="201-1"
-          initialCategories={[initialCategory]}
-          initialLocations={[initialLocation]}
-          initialEquipments={[]}
-          initialTotal={3}
-          initialStatistics={initialStatistics}
-          initialDepartments={[department('initial-department', '工程设备部')]}
-        />,
-      )
-      await Promise.resolve()
-      await Promise.resolve()
-    })
+it('applies retained filters without presenting the unfiltered server result', async () => {
+  useEquipmentStore.setState({ keyword: '反应釜', selectedCategory: 'cat', selectedLocation: 'loc', departmentFilter: 'dept', statusFilter: '在用' })
+  const loading = deferred<EquipmentListResponse>()
+  api.fetchEquipmentsClient.mockReturnValueOnce(loading.promise)
+  await renderPage()
 
-    // 状态筛选按钮行：展示统计数，点击切换 statusFilter
-    const text = container.textContent || ''
-    expect(text).toContain('总数')
-    expect(text).toContain('在用')
-    expect(text).toContain('维修中')
-    expect(text).toContain('停用')
-    expect(equipmentStore.setStatistics).toHaveBeenCalledWith(initialStatistics)
-    const allPill = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent?.includes('总数'),
-    )
-    expect(allPill).toBeTruthy()
-    act(() => {
-      allPill?.click()
-    })
-    expect(equipmentStore.setStatusFilter).toHaveBeenCalledWith('')
+  expect(table()).toMatchObject({ equipments: [], loading: true })
+  expect(api.fetchEquipmentsClient).toHaveBeenCalledExactlyOnceWith({
+    workshop: '201-1', keyword: '反应釜', category_id: 'cat', location_id: 'loc', department_id: 'dept', status: '在用',
+    page: 1, page_size: 20,
+  }, expect.any(AbortSignal))
+  await act(async () => loading.resolve(ledger('filtered-row')))
+  expect(table()).toMatchObject({ equipments: [{ id: 'filtered-row' }], loading: false })
+  expect(api.fetchEquipmentStatisticsClient).not.toHaveBeenCalled()
+})
 
-    expect(equipmentStore.setCategories).toHaveBeenCalledWith([initialCategory])
-    expect(equipmentStore.setLocations).toHaveBeenCalledWith([initialLocation])
-    expect(equipmentStore.setTotal).toHaveBeenCalledWith(3)
-    expect(api.fetchCategoriesClient).toHaveBeenCalledOnce()
-    expect(api.fetchLocationsClient).toHaveBeenCalledOnce()
-    expect(api.fetchDepartmentsClient).toHaveBeenCalledOnce()
-    expect(api.fetchEquipmentStatisticsClient).toHaveBeenCalledWith('201-1')
-    expect(api.fetchEquipmentsClient).toHaveBeenCalledWith({
-      workshop: '201-1',
-      category_id: 'category-1',
-      location_id: 'location-1',
-      department_id: 'department-1',
-      status: '在用',
-      keyword: '反应釜',
-      page: 1,
-      page_size: 20,
-    })
-    expect(equipmentStore.setLoading).toHaveBeenNthCalledWith(1, true)
-    expect(equipmentStore.setLoading).toHaveBeenLastCalledWith(false)
-  })
+it('controls pagination and returns to the first page once per filter change', async () => {
+  await renderPage()
+  await act(async () => table().onPageChange(3, 50))
+  expect(table()).toMatchObject({ page: 1, pageSize: 50 })
+  expect(api.fetchEquipmentsClient).toHaveBeenLastCalledWith(expect.objectContaining({ page: 1, page_size: 50 }), expect.any(AbortSignal))
 
-  it('rehydrates when server props change', async () => {
-    const renderPage = (id: string) => (
-      <EquipmentPage
-        workshopCode="201-1"
-        initialCategories={[category(id)]}
-        initialLocations={[location(id)]}
-        initialEquipments={[]}
-        initialTotal={id === 'first' ? 1 : 2}
-        initialStatistics={statistics}
-        initialDepartments={[department(id, `部门-${id}`)]}
-      />
-    )
+  await act(async () => table().onPageChange(2, 50))
+  expect(table()).toMatchObject({ page: 2, pageSize: 50 })
+  await act(async () => useEquipmentStore.getState().setKeyword('新筛选'))
+  expect(table()).toMatchObject({ page: 1, pageSize: 50 })
+  expect(api.fetchEquipmentsClient.mock.calls.map(([filters]) => [filters.keyword, filters.page, filters.page_size])).toEqual([
+    [undefined, 1, 50], [undefined, 2, 50], ['新筛选', 1, 50],
+  ])
+  expect(api.fetchEquipmentStatisticsClient).not.toHaveBeenCalled()
+})
 
-    await act(async () => {
-      root.render(renderPage('first'))
-      await Promise.resolve()
-    })
-    await act(async () => {
-      root.render(renderPage('second'))
-      await Promise.resolve()
-    })
+it('discards responses for another workshop even when its transport ignores cancellation', async () => {
+  const oldLedger = deferred<EquipmentListResponse>()
+  const oldStatistics = deferred<EquipmentStatistics>()
+  api.fetchEquipmentsClient.mockReturnValueOnce(oldLedger.promise).mockResolvedValueOnce(ledger('new-row'))
+  api.fetchEquipmentStatisticsClient.mockReturnValueOnce(oldStatistics.promise).mockResolvedValueOnce(statistics(9))
+  await renderPage({ initialLedger: null, initialStatistics: null })
+  await renderPage({ workshopCode: '201-2', initialLedger: null, initialStatistics: null })
 
-    expect(equipmentStore.setCategories).toHaveBeenCalledWith([expect.objectContaining({ id: 'second' })])
-    expect(equipmentStore.setLocations).toHaveBeenCalledWith([expect.objectContaining({ id: 'second' })])
-    expect(equipmentStore.setDepartments).toHaveBeenCalledWith([department('second', '部门-second')])
-    expect(equipmentStore.setTotal).toHaveBeenCalledWith(2)
-  })
+  expect(api.fetchEquipmentsClient.mock.calls[0][1].aborted).toBe(true)
+  expect(api.fetchEquipmentStatisticsClient.mock.calls[0][1].aborted).toBe(true)
+  await act(async () => { oldLedger.resolve(ledger('old-row')); oldStatistics.resolve(statistics(99)) })
+  expect(table()).toMatchObject({ equipments: [{ id: 'new-row' }], loading: false })
+  expect(button('总数').textContent).toBe('总数9')
+})
 
-  it('exports workshop qrcode PDF from the toolbar button', async () => {
-    qrcodeApi.fetchEquipmentQrcodePdf.mockResolvedValueOnce(undefined)
+it('cancels a superseded filter read and preserves the latest rows and loading state', async () => {
+  const earlier = deferred<EquipmentListResponse>()
+  const latest = deferred<EquipmentListResponse>()
+  api.fetchEquipmentsClient.mockReturnValueOnce(earlier.promise).mockReturnValueOnce(latest.promise)
+  await renderPage()
+  await act(async () => useEquipmentStore.getState().setKeyword('旧'))
+  await act(async () => useEquipmentStore.getState().setKeyword('新'))
+  await act(async () => earlier.resolve(ledger('old')))
+  expect(table()).toMatchObject({ equipments: [], loading: true })
+  await act(async () => latest.resolve(ledger('new')))
+  expect(table()).toMatchObject({ equipments: [{ id: 'new' }], loading: false })
+})
 
-    await act(async () => {
-      root.render(
-        <EquipmentPage
-          workshopCode="201-1"
-          initialCategories={[]}
-          initialLocations={[]}
-          initialEquipments={[]}
-          initialTotal={0}
-          initialStatistics={statistics}
-          initialDepartments={[]}
-        />,
-      )
-      await Promise.resolve()
-    })
+it('retries failed statistics without querying the successful ledger again', async () => {
+  api.fetchEquipmentStatisticsClient.mockRejectedValueOnce(new Error('private detail'))
+  await renderPage({ initialStatistics: null })
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('暂时无法读取设备统计')
+  expect(button('总数').textContent).toContain('—')
+  expect(table()).toMatchObject({ equipments: [{ id: 'server-row' }] })
+  await act(async () => button('重试统计').click())
+  expect(api.fetchEquipmentStatisticsClient).toHaveBeenCalledTimes(2)
+  expect(api.fetchEquipmentsClient).not.toHaveBeenCalled()
+  expect(button('总数').textContent).toBe('总数9')
+})
 
-    const exportButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent?.includes('导出设备码'),
-    )
-    expect(exportButton).toBeTruthy()
+it('retries an unavailable ledger without asking for successful statistics again', async () => {
+  api.fetchEquipmentsClient.mockRejectedValueOnce(new Error('private detail'))
+  await renderPage({ initialLedger: null })
+  expect(table()).toMatchObject({ equipments: [], loading: false })
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('暂时无法读取设备台账')
+  await act(async () => button('重试台账').click())
+  expect(api.fetchEquipmentsClient).toHaveBeenCalledTimes(2)
+  expect(api.fetchEquipmentStatisticsClient).not.toHaveBeenCalled()
+  expect(table()).toMatchObject({ equipments: [{ id: 'client-row' }] })
+})
 
-    await act(async () => {
-      exportButton!.click()
-      await Promise.resolve()
-      await Promise.resolve()
-    })
+it('reloads the first ledger page and statistics after a write', async () => {
+  await renderPage()
+  await act(async () => table().onPageChange(2, 20))
+  await act(async () => table().onRefresh())
+  expect(table()).toMatchObject({ page: 1, equipments: [{ id: 'client-row' }] })
+  expect(api.fetchEquipmentsClient.mock.calls.map(([filters]) => filters.page)).toEqual([2, 1])
+  expect(api.fetchEquipmentStatisticsClient).toHaveBeenCalledOnce()
+})
 
-    expect(qrcodeApi.fetchEquipmentQrcodePdf).toHaveBeenCalledWith('201-1')
-    expect(qrcodeApi.message.success).toHaveBeenCalled()
-  })
+it('clears all active ledger filters', async () => {
+  useEquipmentStore.setState({ keyword: '泵', departmentFilter: 'dept', statusFilter: '在用' })
+  await renderPage()
+  await act(async () => button('重置筛选').click())
+  expect(useEquipmentStore.getState()).toMatchObject({ keyword: '', departmentFilter: null, statusFilter: '' })
+  expect(table()).toMatchObject({ page: 1, equipments: [{ id: 'server-row' }] })
+})
 
-  it('shows an error message when qrcode export fails', async () => {
-    qrcodeApi.fetchEquipmentQrcodePdf.mockRejectedValueOnce(new Error('导出超时（>30秒），请重试'))
-
-    await act(async () => {
-      root.render(
-        <EquipmentPage
-          workshopCode="201-1"
-          initialCategories={[]}
-          initialLocations={[]}
-          initialEquipments={[]}
-          initialTotal={0}
-          initialStatistics={statistics}
-          initialDepartments={[]}
-        />,
-      )
-      await Promise.resolve()
-    })
-
-    const exportButton = Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent?.includes('导出设备码'),
-    )
-    await act(async () => {
-      exportButton!.click()
-      await Promise.resolve()
-      await Promise.resolve()
-    })
-
-    expect(qrcodeApi.message.error).toHaveBeenCalledWith('导出超时（>30秒），请重试')
-  })
-
-  const renderPage = async () => {
-    await act(async () => {
-      root.render(
-        <EquipmentPage
-          workshopCode="201-1"
-          initialCategories={[]}
-          initialLocations={[]}
-          initialEquipments={[]}
-          initialTotal={0}
-          initialStatistics={statistics}
-          initialDepartments={[]}
-        />,
-      )
-      await Promise.resolve()
-      await Promise.resolve()
-    })
-  }
-
-  const buttonNamed = (text: string) =>
-    Array.from(container.querySelectorAll('button')).find(
-      (button) => button.textContent?.includes(text),
-    )
-
-  it('resets the category and location filters from the toolbar', async () => {
-    await renderPage()
-
-    const reset = buttonNamed('重置筛选')
-    expect(reset).toBeTruthy()
-    await act(async () => {
-      reset!.click()
-    })
-    expect(equipmentStore.setSelectedCategory).toHaveBeenCalledWith(null)
-    expect(equipmentStore.setSelectedLocation).toHaveBeenCalledWith(null)
-  })
-
-  it('forwards paging from the table and hands the equipment list to the repair drawer', async () => {
-    equipmentStore.equipments = [
-      { id: 'eq-1', equipment_no: 'SB-1', name: '反应釜', importance: '高' },
-      { id: 'eq-2', equipment_no: 'SB-2', name: '离心泵', importance: '中' },
-    ]
-    await renderPage()
-
-    expect(children.repairDrawerProps.at(-1)?.equipments).toEqual([
-      { id: 'eq-1', equipment_no: 'SB-1', name: '反应釜', importance: '高' },
-      { id: 'eq-2', equipment_no: 'SB-2', name: '离心泵', importance: '中' },
-    ])
-    const table = children.tableProps.at(-1) as { onPageChange: (page: number, size: number) => void }
-    await act(async () => {
-      table.onPageChange(3, 50)
-      await Promise.resolve()
-      await Promise.resolve()
-    })
-    expect(api.fetchEquipmentsClient).toHaveBeenLastCalledWith(
-      expect.objectContaining({ page: 3, page_size: 50 }),
-    )
-  })
+it('exports a QR PDF for the selected workshop and reports failures', async () => {
+  api.fetchEquipmentQrcodePdf.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('导出超时，请重试'))
+  await renderPage({ workshopCode: '201-2' })
+  await act(async () => button('导出设备码').click())
+  expect(api.fetchEquipmentQrcodePdf).toHaveBeenCalledWith('201-2')
+  expect(api.message.success).toHaveBeenCalledOnce()
+  await act(async () => button('导出设备码').click())
+  expect(api.message.error).toHaveBeenCalledWith('导出超时，请重试')
 })

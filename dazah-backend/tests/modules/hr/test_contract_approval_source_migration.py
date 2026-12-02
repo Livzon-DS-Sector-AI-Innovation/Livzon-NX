@@ -155,7 +155,7 @@ async def test_dept_approve_without_supervisor_finalizes_approved():
                     "app.modules.hr.contract_sync_service.ContractSyncService"
                 ) as mock_sync:
                     mock_find_emp.return_value = None
-                    mock_sync.return_value.push_create = AsyncMock()
+                    mock_sync.return_value.push = AsyncMock()
                     text = await contract_api._on_dept_approved(
                         session, "10012", "张三", "李四"
                     )
@@ -190,8 +190,7 @@ async def test_supervisor_approve_finalizes_approved():
                     "app.modules.hr.contract_sync_service.ContractSyncService"
                 ) as mock_sync:
                     mock_find_emp.return_value = None
-                    mock_sync.return_value.push_update = AsyncMock()
-                    mock_sync.return_value.push_create = AsyncMock()
+                    mock_sync.return_value.push = AsyncMock()
                     text = await contract_api._on_supervisor_approved(
                         session, "10012", "张三", "王五"
                     )
@@ -396,7 +395,7 @@ async def test_card_callback_handler_returns_toast_and_updates_card():
                         with patch(
                             "app.modules.hr.contract_sync_service.ContractSyncService"
                         ) as mock_sync:
-                            mock_sync.return_value.push_create = AsyncMock()
+                            mock_sync.return_value.push = AsyncMock()
                             with patch.object(
                                 contract_api,
                                 "update_contract_approval_card",
@@ -533,7 +532,7 @@ async def test_finalize_approved_bumps_contract_sequence():
                 "app.modules.hr.contract_sync_service.ContractSyncService"
             ) as mock_svc,
         ):
-            mock_svc.return_value.push_update = AsyncMock()
+            mock_svc.return_value.push = AsyncMock()
             await _finalize_approved(db, record, emp, supervisor_name="总监")
         return record.contract_sequence
 

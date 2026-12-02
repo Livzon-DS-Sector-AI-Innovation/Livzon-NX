@@ -407,8 +407,8 @@ export type ChangeActionPlanReminderStatus = 'pending' | 'reminded' | 'confirmed
 export interface ChangeActionPlanListItem {
   id: string;
   change_id: string | null;
-  change_code: string;
-  project_name: string;
+  change_code: components['schemas']['ChangeActionPlanListItem']['change_code'];
+  project_name: components['schemas']['ChangeActionPlanListItem']['project_name'];
   related_work: string | null;
   owner_name: string | null;
   owner_user_id: string | null;
@@ -784,7 +784,7 @@ export type ValidationDetail = ValidationListItem & {
   updated_by: string | null;
 };
 
-export type ValidationFilters = ValidationListQuery;
+export type FeishuValidationListItem = components['schemas']['FeishuValidationListItem'];
 
 export interface ValidationListResponse {
   items: ValidationListItem[];
@@ -818,12 +818,6 @@ export interface FeishuValidationItem {
   revalidation_cycle_years?: number | null;
   created_at?: string;
   updated_at?: string;
-}
-
-/** 飞书验证记录拉取结果 */
-export interface FeishuValidationPullResult {
-  synced: number;
-  failed: number;
 }
 
 /** QC验证（按年分表）字段元数据 */

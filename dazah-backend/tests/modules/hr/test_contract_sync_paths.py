@@ -2,19 +2,16 @@ from __future__ import annotations
 
 from datetime import date
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
+from uuid import UUID
 
 import pytest
+from httpx import ReadTimeout
 
+from app.core.exceptions import AppException
 from app.modules.hr import contract_sync_service
 from app.modules.hr.contract_sync_service import ContractSyncService
-
-
-def _scalar_result(value: object) -> SimpleNamespace:
-    return SimpleNamespace(
-        scalar_one_or_none=lambda: value,
-        scalars=lambda: SimpleNamespace(first=lambda: value, all=lambda: [value]),
-    )
+from app.platform.integrations.feishu.client import FeishuApiError
 
 
 def _contract(**overrides: object) -> SimpleNamespace:
@@ -65,101 +62,261 @@ def test_contract_field_mapping_converts_numbers_dates_and_text() -> None:
     )
 
 
-@pytest.mark.asyncio
-async def test_contract_sync_push_and_find_paths() -> None:
-    session = SimpleNamespace(execute=AsyncMock(), flush=AsyncMock(), add=MagicMock())
-    service = ContractSyncService(session)
-    bitable = SimpleNamespace(
-        create_record=AsyncMock(return_value={"record_id": "feishu-new"}),
-        update_record=AsyncMock(),
-        delete_record=AsyncMock(),
-        search_records=AsyncMock(return_value=[{"record_id": "feishu-found"}]),
-    )
-    service._get_bitable = AsyncMock(return_value=bitable)  # type: ignore[method-assign]
-    service._table_id = "tbl-contract"
-
-    record = _contract()
-    await service.push_create(record)
-    assert record.feishu_record_id == "feishu-new"
-    assert bitable.create_record.await_count == 1
-
-    record.feishu_record_id = None
-    await service.push_update(record)
-    assert bitable.update_record.await_count == 1
-
-    record.feishu_record_id = None
-    bitable.update_record.side_effect = RuntimeError("deleted remotely")
-    await service.push_update(record)
-    assert bitable.create_record.await_count == 2
-
-    record.feishu_record_id = None
-    assert await service._find_feishu_record("1001") == "feishu-found"
-    await service.push_delete(record)
-    assert bitable.delete_record.await_count == 1
-
-
-@pytest.mark.asyncio
-async def test_contract_sync_pull_updates_creates_and_soft_deletes() -> None:
-    existing = _contract(feishu_record_id="old")
-    stale = _contract(employee_number="9999")
-    record = {
-        "record_id": "feishu-1",
-        "fields": {
-            "工号": 1001,
-            "姓名": [{"text": "张三"}],
-            "一级部门": "质量部",
-            "首次签订合同日期": 1_704_067_200_000,
-            "合同截止日期（2）": "2026-01-01",
-        },
+def _page(*records: dict, total: int | None = None, cursor: str | None = None) -> dict:
+    return {
+        "items": list(records),
+        "total": len(records) if total is None else total,
+        "has_more": cursor is not None,
+        "page_token": cursor,
     }
-    session = SimpleNamespace(
-        execute=AsyncMock(
-            side_effect=[_scalar_result(existing), _scalar_result(stale)]
-        ),
-        flush=AsyncMock(),
-        add=MagicMock(),
+
+
+@pytest.fixture
+def contract_sync():
+    session = SimpleNamespace(scalars=AsyncMock(), flush=AsyncMock())
+    client = SimpleNamespace(
+        app_token="test-app",
+        create_record=AsyncMock(return_value={"record_id": "rec-created"}),
+        update_record=AsyncMock(return_value={"record_id": "rec-linked"}),
+        delete_record=AsyncMock(),
+        search_records_page=AsyncMock(return_value=_page()),
     )
     service = ContractSyncService(session)
-    bitable = SimpleNamespace(search_records=AsyncMock(return_value=[record]))
-    service._get_bitable = AsyncMock(return_value=bitable)  # type: ignore[method-assign]
-    service._table_id = "tbl-contract"
+    service._get_bitable = AsyncMock(return_value=(client, "tbl-contract"))
+    return service, session, client
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "flag", ["is_enabled", "enable_push_to_feishu", "enable_pull_from_feishu"]
+)
+async def test_contract_sync_respects_entity_direction(monkeypatch, flag) -> None:
+    entity = SimpleNamespace(
+        is_enabled=True,
+        enable_push_to_feishu=True,
+        enable_pull_from_feishu=True,
+        app_token="test-app",
+        base_table_id="tbl-contract",
+    )
+    setattr(entity, flag, False)
+    settings = SimpleNamespace(scalar_one_or_none=lambda: entity)
+    session = SimpleNamespace(execute=AsyncMock(return_value=settings))
+    service = ContractSyncService(session)
+    credentials = AsyncMock()
+    monkeypatch.setattr(
+        contract_sync_service, "get_hr_feishu_app_credentials", credentials
+    )
+
+    if flag == "enable_pull_from_feishu":
+        result = await service.pull_from_feishu()
+        assert result["error"] == "飞书合同拉取未配置或未启用"
+    else:
+        await service.push(_contract())
+        with pytest.raises(AppException) as blocked:
+            await service.push_delete(_contract(feishu_record_id="rec-linked"))
+        assert blocked.value.status_code == 409
+
+    credentials.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("reply", ["timeout", "wrong_id", "rejected"])
+async def test_contract_update_failure_keeps_the_linked_record(
+    contract_sync, reply
+) -> None:
+    service, session, client = contract_sync
+    if reply == "timeout":
+        client.update_record.side_effect = ReadTimeout("synthetic private diagnostic")
+    elif reply == "wrong_id":
+        client.update_record.return_value = {"record_id": "rec-other"}
+    else:
+        client.update_record.side_effect = FeishuApiError(
+            1254066, "synthetic diagnostic"
+        )
+    record = _contract(feishu_record_id="rec-linked")
+
+    await service.push(record)
+
+    assert record.feishu_record_id == "rec-linked"
+    assert record.feishu_synced_at is None
+    assert client.update_record.call_args.kwargs == {"retry": False}
+    client.search_records_page.assert_not_awaited()
+    client.create_record.assert_not_awaited()
+    session.flush.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_contract_update_rebinds_only_after_verified_missing_record(
+    contract_sync,
+) -> None:
+    service, session, client = contract_sync
+    client.update_record.side_effect = [
+        FeishuApiError(1254043, "record missing"),
+        {"record_id": "rec-found"},
+    ]
+    client.search_records_page.return_value = _page(
+        {"record_id": "rec-found", "fields": {"工号": 1001}}
+    )
+    record = _contract(feishu_record_id="rec-linked", employee_number="01001")
+
+    await service.push(record)
+
+    assert record.feishu_record_id == "rec-found"
+    assert record.feishu_synced_at is not None
+    assert [call.args[1] for call in client.update_record.await_args_list] == [
+        "rec-linked",
+        "rec-found",
+    ]
+    conditions = client.search_records_page.call_args.kwargs["filter_info"][
+        "conditions"
+    ]
+    assert conditions == [{"field_name": "工号", "operator": "is", "value": ["1001"]}]
+    session.flush.assert_awaited_once()
+    client.create_record.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("linked_id", [None, "rec-deleted"])
+async def test_contract_create_after_complete_empty_lookup_reuses_token(
+    contract_sync, linked_id
+) -> None:
+    service, session, client = contract_sync
+    client.update_record.side_effect = FeishuApiError(1254043, "record missing")
+    client.create_record.side_effect = [{}, {"record_id": "rec-created"}]
+    record = _contract(feishu_record_id=linked_id)
+
+    await service.push(record)
+
+    assert record.feishu_record_id == linked_id
+    assert record.feishu_synced_at is None
+    session.flush.assert_not_awaited()
+
+    await service.push(record)
+
+    assert record.feishu_record_id == "rec-created"
+    assert record.feishu_synced_at is not None
+    session.flush.assert_awaited_once()
+    first, second = client.create_record.await_args_list
+    assert first.kwargs["client_token"] == second.kwargs["client_token"]
+    assert UUID(first.kwargs["client_token"]).version == 4
+    assert first.kwargs["retry"] is second.kwargs["retry"] is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "scenario", ["wrong_key", "duplicate", "incomplete", "timeout"]
+)
+async def test_unlinked_contract_requires_unambiguous_lookup_before_write_or_delete(
+    contract_sync, scenario
+) -> None:
+    service, session, client = contract_sync
+    candidate = {"record_id": "rec-found", "fields": {"工号": 1001}}
+    if scenario == "wrong_key":
+        client.search_records_page.return_value = _page(
+            {"record_id": "rec-found", "fields": {"工号": 9999}}
+        )
+    elif scenario == "duplicate":
+        client.search_records_page.return_value = _page(
+            candidate, {**candidate, "record_id": "rec-duplicate"}
+        )
+    elif scenario == "incomplete":
+        client.search_records_page.return_value = _page(total=1)
+    else:
+        client.search_records_page.side_effect = ReadTimeout(
+            "synthetic private diagnostic"
+        )
+    record = _contract()
+
+    await service.push(record)
+    with pytest.raises(AppException) as blocked:
+        await service.push_delete(record)
+    assert blocked.value.status_code == (502 if scenario == "timeout" else 409)
+
+    assert record.feishu_record_id is None
+    client.search_records_page.assert_awaited()
+    client.create_record.assert_not_awaited()
+    client.update_record.assert_not_awaited()
+    client.delete_record.assert_not_awaited()
+    session.flush.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_delete_uses_verified_match_with_transport_replay_disabled(
+    contract_sync,
+) -> None:
+    service, _, client = contract_sync
+    client.search_records_page.return_value = _page(
+        {"record_id": "rec-found", "fields": {"工号": 1001}}
+    )
+
+    client.delete_record.return_value = {"record_id": "rec-found", "deleted": True}
+
+    confirmation = await service.push_delete(_contract())
+
+    client.delete_record.assert_awaited_once_with(
+        "tbl-contract", "rec-found", retry=False
+    )
+    assert confirmation is not None and len(confirmation) == 64
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("remote_exists", [True, False])
+async def test_pull_only_configuration_checks_unlinked_contract_before_local_delete(
+    contract_sync, remote_exists
+) -> None:
+    service, _, client = contract_sync
+    service._get_bitable.side_effect = [None, (client, "tbl-contract")]
+    if remote_exists:
+        client.search_records_page.return_value = _page(
+            {"record_id": "rec-found", "fields": {"工号": 1001}}
+        )
+        with pytest.raises(AppException) as blocked:
+            await service.push_delete(_contract())
+        assert blocked.value.status_code == 409
+    else:
+        assert await service.push_delete(_contract()) is None
+    client.search_records_page.assert_awaited_once()
+    client.delete_record.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "scenario",
+    [
+        "incomplete",
+        "changed_total",
+        "loop",
+        "duplicates",
+        "duplicate_employee",
+        "timeout",
+    ],
+)
+async def test_incomplete_contract_snapshot_never_mutates_local_state(
+    contract_sync, scenario
+) -> None:
+    service, session, client = contract_sync
+    record = {"record_id": "rec-first", "fields": {"工号": 1001, "姓名": "测试合同"}}
+    second_page = {
+        "incomplete": _page(total=2),
+        "changed_total": _page(total=1),
+        "loop": _page(total=2, cursor="next"),
+        "duplicates": _page(record, total=2),
+        "duplicate_employee": _page({**record, "record_id": "rec-second"}, total=2),
+        "timeout": ReadTimeout("synthetic private diagnostic"),
+    }[scenario]
+    client.search_records_page.side_effect = [
+        _page(record, total=2, cursor="next"),
+        second_page,
+    ]
 
     result = await service.pull_from_feishu()
 
-    assert result == {"created": 0, "updated": 1, "deleted": 1, "total": 1}
-    assert existing.name == "张三"
-    assert existing.approval_status == "synced"
-    assert stale.is_deleted is True
-    session.flush.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_contract_sync_pull_empty_feishu_soft_deletes_local_and_fetch_error() -> (
-    None
-):
-    # 合同对账语义变更：飞书为唯一数据源，空表时本地同样执行软删（不再空表保护跳过）
-    empty_result = SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: []))
-    session = SimpleNamespace(
-        execute=AsyncMock(return_value=empty_result), flush=AsyncMock(), add=MagicMock()
-    )
-    service = ContractSyncService(session)
-    service._get_bitable = AsyncMock(  # type: ignore[method-assign]
-        return_value=SimpleNamespace(
-            search_records=AsyncMock(return_value=[{"fields": {}}])
-        )
-    )
-    service._table_id = "tbl-contract"
-    assert await service.pull_from_feishu() == {
+    assert result == {
         "created": 0,
         "updated": 0,
         "deleted": 0,
-        "total": 1,
+        "total": 0,
+        "error": "无法确认飞书合同快照完整性，未执行对账",
     }
-
-    service._get_bitable = AsyncMock(  # type: ignore[method-assign]
-        return_value=SimpleNamespace(
-            search_records=AsyncMock(side_effect=RuntimeError("remote"))
-        )
-    )
-    failed = await service.pull_from_feishu()
-    assert failed["error"] == "remote"
+    session.scalars.assert_not_awaited()
+    session.flush.assert_not_awaited()

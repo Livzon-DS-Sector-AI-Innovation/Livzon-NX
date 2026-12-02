@@ -177,7 +177,7 @@ async def test_renew_contract_writes_date_fields_and_syncs_both_sources(
 
     monkeypatch.setattr(contract_api, "ContractManagementResponse", _Response)
     with patch("app.modules.hr.contract_sync_service.ContractSyncService") as sync_cls:
-        sync_cls.return_value.push_create = AsyncMock()
+        sync_cls.return_value.push = AsyncMock()
         with patch("app.modules.hr.service.EmployeeService") as employee_service_cls:
             employee_service_cls.return_value._sync_single_to_feishu = AsyncMock()
             response = await contract_api.renew_contract(
@@ -193,7 +193,7 @@ async def test_renew_contract_writes_date_fields_and_syncs_both_sources(
     assert employee.contract_end_2 == date(2029, 8, 31)
     assert json.loads(response.body)["data"]["employee_number"] == "E-100"
     db.commit.assert_awaited_once()
-    sync_cls.return_value.push_create.assert_awaited_once_with(record)
+    sync_cls.return_value.push.assert_awaited_once_with(record)
 
 
 @pytest.mark.asyncio

@@ -51,7 +51,7 @@ import {
   type RepairSummaryWorkshop,
   type RepairWorkshopStatus,
 } from '@/lib/api/repair-ledger'
-import { useEquipmentWorkshops } from '@/lib/equipment-workshop-registry'
+import type { WorkshopSummary } from '@/types/equipment-workshops'
 import ThemedEChart from '@/components/shared/ThemedEChart'
 
 const C = {
@@ -295,9 +295,12 @@ function ActiveFilterTag({
   )
 }
 
-export function RepairSummaryPage() {
+const EMPTY_WORKSHOPS: readonly WorkshopSummary[] = []
+
+export function RepairSummaryPage({ workshops: registry }: { workshops: readonly WorkshopSummary[] | null }) {
   const { message } = App.useApp()
-  const workshops = useEquipmentWorkshops()
+  const workshops = registry ?? EMPTY_WORKSHOPS
+  const canOpenWorkshop = (code: string) => workshops.some((workshop) => workshop.code === code)
 
   const [range, setRange] = useState<RangeValue>('30d')
   const [customRange, setCustomRange] = useState<[Dayjs | null, Dayjs | null] | null>(null)
@@ -800,7 +803,7 @@ export function RepairSummaryPage() {
       width: 84,
       render: (_: unknown, row) =>
         row.status === 'not_configured' ? (
-          <a href={`/equipment?workshop=${row.workshop_code}&module=maintenance`}>
+          canOpenWorkshop(row.workshop_code) && <a href={`/equipment?workshop=${row.workshop_code}&module=maintenance`}>
             去配置
           </a>
         ) : (
@@ -916,7 +919,7 @@ export function RepairSummaryPage() {
         <div>
           <h2 style={{ margin: 0, fontSize: 18, color: C.ink }}>检修汇总</h2>
           <div style={{ fontSize: 12, color: C.stone }}>
-            全厂 {kpi?.total_workshops ?? workshops.length} 个车间 · 已接入{' '}
+            全厂 {kpi?.total_workshops ?? registry?.length ?? '—'} 个车间 · 已接入{' '}
             {configuredCount} 个 · 本期 {kpi?.total_count ?? 0} 次维修
             {summarySettings?.updated_at && (
               <>
@@ -981,13 +984,13 @@ export function RepairSummaryPage() {
           <Button size="small" type="link" onClick={() => setDrillWorkshop(null)}>
             返回全厂
           </Button>
-          <Button
+          {canOpenWorkshop(drillWorkshop) && <Button
             size="small"
             type="link"
             href={`/equipment?workshop=${drillWorkshop}&module=maintenance`}
           >
             打开车间检修页
-          </Button>
+          </Button>}
         </div>
       )}
 
@@ -1251,7 +1254,7 @@ export function RepairSummaryPage() {
                       title: '操作',
                       key: 'op',
                       width: 90,
-                      render: (_: unknown, row) => (
+                      render: (_: unknown, row) => canOpenWorkshop(row.workshop_code) && (
                         <a
                           href={`/equipment?workshop=${row.workshop_code}&module=maintenance`}
                         >

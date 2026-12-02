@@ -265,6 +265,47 @@ async def test_replacement_scheduler_keeps_the_previous_interval() -> None:
 
 
 @pytest.mark.asyncio
+async def test_delayed_interval_does_not_record_startup_as_an_attempt(
+    monkeypatch: Any,
+) -> None:
+    start = datetime(2026, 1, 1, tzinfo=UTC)
+    now = start
+    monkeypatch.setattr(engine_module, "datetime", SimpleNamespace(now=lambda: now))
+    registry = SchedulerRegistry()
+    calls: list[datetime] = []
+
+    async def record() -> None:
+        calls.append(now)
+
+    task = TaskDefinition(
+        "delayed",
+        ScheduleConfig(interval_seconds=600),
+        record,
+        start_after_interval=True,
+        timeout_seconds=None,
+    )
+    registry.register_task(task)
+    engine = SchedulerEngine(registry)
+
+    now = start + timedelta(seconds=599)
+    await engine._maybe_run_task(task, object())
+    assert engine.get_run_history() == {}
+    assert not calls
+
+    now += timedelta(seconds=1)
+    await engine._maybe_run_task(task, object())
+    first = now
+    now += timedelta(seconds=599)
+    await engine._maybe_run_task(task, object())
+    assert calls == [first]
+    assert engine.get_run_history() == {"delayed": first}
+
+    now += timedelta(seconds=1)
+    await engine._maybe_run_task(task, object())
+    assert calls == [first, now]
+
+
+@pytest.mark.asyncio
 async def test_engine_contains_task_failures() -> None:
     async def fail() -> None:
         raise RuntimeError("boom")

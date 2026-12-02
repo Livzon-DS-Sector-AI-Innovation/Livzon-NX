@@ -1,5 +1,6 @@
 import SettingsAdminClient from '@/components/settings/SettingsAdminClient'
-import { getCurrentUser } from '@/actions/auth'
+import { IdentityUnavailable } from '@/components/auth/IdentityUnavailable'
+import { getCurrentSession } from '@/lib/auth'
 import { isSystemAdministrator } from '@/lib/administrator-role'
 import { notFound } from 'next/navigation'
 import {
@@ -15,7 +16,8 @@ export default async function SettingsPage({
 }: {
   searchParams: Promise<{ tab?: string | string[]; view?: string | string[] }>
 }) {
-  const user = await getCurrentUser()
+  const { user, status } = await getCurrentSession()
+  if (status === 'unavailable') return <IdentityUnavailable />
   if (!user || !isSystemAdministrator(user)) notFound()
 
   const { tab: requestedTab, view } = await searchParams

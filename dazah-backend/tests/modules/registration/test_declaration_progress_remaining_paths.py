@@ -117,7 +117,8 @@ async def test_declaration_progress_service_create_update_sub_record_and_delete(
         product_name=None,
     )
     repository = SimpleNamespace(
-        count_versions=AsyncMock(return_value=1),
+        serialize_write=AsyncMock(),
+        has_stored_records=AsyncMock(return_value=True),
         get_max_source_sequence=AsyncMock(return_value=4),
         generate_group_id=uuid4,
         create_version=AsyncMock(side_effect=lambda value: value),

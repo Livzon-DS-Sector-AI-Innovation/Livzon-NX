@@ -2,24 +2,18 @@
 
 import asyncio
 import logging
-import os
 import re
-from pathlib import Path
 from typing import Any
 
-import httpx
-from dotenv import load_dotenv
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.sql_safety import quote_literal
+from app.modules.production.feishu_sheet_source import read_text_sheet
+from app.modules.production.feishu_sheet_transaction import sheet_sync_transaction
 
-load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 logger = logging.getLogger(__name__)
 
-BASE_URL = "https://open.feishu.cn/open-apis"
-SPREADSHEET = "V4KTwREpaipPBZkJJiNc2HlDn6g"
-SHEET = "1ijZSR"
 COLS = [
     ("日期", 0),
     ("批号", 1),
@@ -63,24 +57,6 @@ PCT_COLS = {
 }
 
 
-async def _read(app_id: str, app_secret: str) -> list[list[Any]]:
-    from app.platform.integrations.feishu.auth import FeishuAuth
-
-    t = await FeishuAuth.get_tenant_access_token(app_id, app_secret)
-    async with httpx.AsyncClient(base_url=BASE_URL, timeout=60) as c:
-        r = await c.get(
-            f"/sheets/v2/spreadsheets/{SPREADSHEET}/values/{SHEET}",
-            params={
-                "valueRenderOption": "ToString",
-                "dateTimeRenderOption": "FormattedString",
-            },
-            headers={"Authorization": f"Bearer {t}"},
-        )
-        r.raise_for_status()
-    vals = r.json().get("data", {}).get("valueRange", {}).get("values", [])
-    return [[str(c) if c is not None else "" for c in row] for row in vals]
-
-
 def _g(row: Any, i: Any) -> Any:
     return str(row[i]).strip() if i < len(row) else ""
 
@@ -118,10 +94,18 @@ def _p(v: str) -> str:
 
 
 async def run(session: AsyncSession) -> Any:
-    from app.modules.production.fa_feishu_scheduler import _get_fa_spreadsheet_config
+    from app.modules.production.fa_feishu_scheduler import (
+        FA_ACIDIFICATION_SHEET,
+        _get_fa_spreadsheet_config,
+    )
 
     cfg = await _get_fa_spreadsheet_config(session)
-    rows = await _read(cfg["app_id"], cfg["app_secret"])
+    rows = await read_text_sheet(
+        app_id=cfg["app_id"],
+        app_secret=cfg["app_secret"],
+        spreadsheet_token=cfg["spreadsheet_token"],
+        sheet_id=FA_ACIDIFICATION_SHEET,
+    )
     logger.info(f"Read {len(rows)} rows from feishu")
 
     records: list[dict[str, Any]] = []
@@ -161,6 +145,9 @@ async def run(session: AsyncSession) -> Any:
                 rec[name] = _n(v) if v else "NULL"
         records.append(rec)
 
+    if not records:
+        return {"total_rows": 0, "batches": 0}
+
     # Mark _is_first
     lb = ""
     for r in records:
@@ -179,27 +166,28 @@ async def run(session: AsyncSession) -> Any:
                 f'INSERT INTO production.fa_acidification_records ("{'", "'.join(col_names)}") VALUES ({vals})'  # noqa: E501
             )
         )
-    await session.commit()
-    logger.info(f"Done: {len(records)} rows")
+    logger.info("待提交行数：%d", len(records))
 
     # Count batches
     batches = sum(1 for r in records if r["_is_first"])
     return {"total_rows": len(records), "batches": batches}
 
 
-async def main() -> Any:
+async def main() -> None:
+    from app.core.database import async_session_factory, engine
+    from app.core.schema_guard import assert_database_schema_current
+
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
-    db_url = os.getenv(
-        "DATABASE_URL", "postgresql+asyncpg://postgres:postgres@db:5432/dazah"
-    )
-    engine = create_async_engine(db_url)
-    async_session = async_sessionmaker(engine, expire_on_commit=False)
-    async with async_session() as s:
-        r = await run(s)
-        print(f"\n[DONE] {r}")
-    await engine.dispose()
+    try:
+        async with async_session_factory() as session:
+            await assert_database_schema_current(session)
+            async with sheet_sync_transaction(session, "fa:acidification"):
+                result = await run(session)
+            print(f"\n[DONE] {result}")
+    finally:
+        await engine.dispose()
 
 
 if __name__ == "__main__":

@@ -20,7 +20,9 @@ from app.modules.regulatory_tracker.crawler.site_registry import (
 )
 from app.modules.regulatory_tracker.crawler.types import (
     BaseRegulationCrawlerAdapter,
+    CdeListingOptions,
     CrawledRegulationRecord,
+    SiteListing,
 )
 from app.modules.regulatory_tracker.models import (
     DataChannel,
@@ -62,8 +64,8 @@ class StaticAdapter(BaseRegulationCrawlerAdapter):
     def __init__(self, records: list[CrawledRegulationRecord]) -> None:
         self._records = records
 
-    async def fetch_recent_documents(self) -> list[CrawledRegulationRecord]:
-        return self._records
+    async def fetch_recent_documents(self) -> SiteListing:
+        return SiteListing(self._records)
 
 
 def test_site_registry_contains_all_expected_sites() -> None:
@@ -104,7 +106,7 @@ def test_site_registry_entries_match_adapter_contract(site_code: str) -> None:
 def test_site_registry_placeholder_adapters_return_empty_list(site_code: str) -> None:
     adapter = create_site_adapter(site_code)
 
-    assert asyncio.run(adapter.fetch_recent_documents()) == []
+    assert asyncio.run(adapter.fetch_recent_documents()) == SiteListing([])
 
 
 def test_site_registry_unknown_site_raises_key_error() -> None:
@@ -144,7 +146,11 @@ async def test_cde_crawler_adapter_maps_normalized_records(
             return None
 
         async def sync_pages(
-            self, start_page: int = 1, end_page: int = 1
+            self,
+            start_page: int = 1,
+            end_page: int | None = 1,
+            *,
+            timeout_seconds: float | None = None,
         ) -> list[dict[str, object]]:
             assert start_page == 1
             assert end_page == 1
@@ -167,8 +173,8 @@ async def test_cde_crawler_adapter_maps_normalized_records(
         FakeCdeDomesticGuidelineAdapter,
     )
 
-    adapter = CdeCrawlerAdapter(headless=False, max_pages=1)
-    records = await adapter.fetch_recent_documents()
+    adapter = CdeCrawlerAdapter(CdeListingOptions(end_page=1, headless=False))
+    records = (await adapter.fetch_recent_documents()).records
 
     assert records == [
         CrawledRegulationRecord(
@@ -263,7 +269,9 @@ async def test_run_site_upsert_counts_inserted_then_unchanged(
         reference_date=REFERENCE_DATE,
     )
 
-    first_result = await service.run_site("cde", source=source, channel=channel)
+    first_result = await service.run_site(
+        "cde", source_id=source.id, channel_id=channel.id,
+    )
     assert first_result["totals"] == {
         "checked": 1,
         "accepted": 1,
@@ -274,7 +282,9 @@ async def test_run_site_upsert_counts_inserted_then_unchanged(
     }
     assert len(first_result["changed_document_ids"]) == 1
 
-    second_result = await service.run_site("cde", source=source, channel=channel)
+    second_result = await service.run_site(
+        "cde", source_id=source.id, channel_id=channel.id,
+    )
     assert second_result["totals"] == {
         "checked": 1,
         "accepted": 1,
@@ -406,7 +416,10 @@ async def test_backfill_document_summaries_updates_english_international_summary
             "source_url": f"https://www.ema.europa.eu/en/documents/{unique_suffix}",
             "original_url": f"https://www.ema.europa.eu/en/documents/{unique_suffix}",
             "summary_text": "This page provides guidance on GMP expectations.",
-            "raw_data": {"classification": "Scientific guideline"},
+            "raw_data": {
+                "classification": "Scientific guideline",
+                "detail_excerpt": "Official listing excerpt",
+            },
             "filter_status": "accepted",
             "filter_reason": "accepted",
         },
@@ -449,9 +462,10 @@ async def test_backfill_document_summaries_updates_english_international_summary
     stats = await backfill_document_summaries(db_session, limit=50)
     refreshed = await repo.get_document_by_id(db_session, document.id)
 
-    assert stats["updated"] >= 1
+    assert stats.updated >= 1
     assert refreshed is not None
     assert refreshed.summary_text == "概述GMP实施要求、检查重点及生产企业质量体系要求。"
+    assert refreshed.raw_data["detail_excerpt"] == "Official listing excerpt"
     assert refreshed.raw_data["detail_content"] == (
         "This guideline explains GMP implementation requirements, inspection focus and "
         "quality system expectations for manufacturers."
@@ -501,9 +515,9 @@ class HangAdapter(BaseRegulationCrawlerAdapter):
     site_code = "hang"
     site_name = "Hang Adapter"
 
-    async def fetch_recent_documents(self) -> list[CrawledRegulationRecord]:
+    async def fetch_recent_documents(self) -> SiteListing:
         await asyncio.sleep(3600)
-        return []
+        return SiteListing([])
 
 
 @pytest.mark.anyio
@@ -552,17 +566,17 @@ async def test_run_all_sites_runs_sites_concurrently(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """所有站点可并行完成（gather 聚合），且每站结果结构完整。"""
+    """所有站点可并行完成，且每站结果结构完整。"""
     started: list[str] = []
 
     class TrackingAdapter(BaseRegulationCrawlerAdapter):
         site_code = "track"
         site_name = "Tracking Adapter"
 
-        async def fetch_recent_documents(self) -> list[CrawledRegulationRecord]:
+        async def fetch_recent_documents(self) -> SiteListing:
             started.append(self.site_code)
             await asyncio.sleep(0.05)
-            return []
+            return SiteListing([])
 
     def _make_tracking_adapter(site_code: str) -> BaseRegulationCrawlerAdapter:
         return TrackingAdapter()
@@ -580,6 +594,55 @@ async def test_run_all_sites_runs_sites_concurrently(
     assert all(site["error"] is None for site in result["sites"])
     # 0.05s/站 × 11 站串行需 0.55s，并发下明显更快；这里只断言全部站点完成
     assert result["changed_document_ids"] == []
+
+
+@pytest.mark.anyio
+async def test_cancelled_sync_waits_for_all_sites_to_close(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.modules.regulatory_tracker.services import tracker_sync_service as tss
+
+    entered = asyncio.Event()
+    closing = asyncio.Event()
+    allow_close = asyncio.Event()
+    closed = asyncio.Event()
+    site_codes = list(SITE_REGISTRY)[:2]
+    monkeypatch.setattr(
+        tss, "SITE_REGISTRY", {code: SITE_REGISTRY[code] for code in site_codes},
+    )
+
+    service = TrackerSyncService(db_session)
+
+    class ClosingAdapter(StaticAdapter):
+        async def fetch_recent_documents(self) -> SiteListing:
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                closing.set()
+                await allow_close.wait()
+                closed.set()
+            return SiteListing([])
+
+    monkeypatch.setattr(
+        tss, "create_site_adapter",
+        lambda code: ClosingAdapter([]) if code == site_codes[1] else HangAdapter(),
+    )
+    task = asyncio.create_task(service.run_all_sites())
+    try:
+        async with asyncio.timeout(3):
+            await entered.wait()
+            task.cancel()
+            await closing.wait()
+            with pytest.raises(TimeoutError):
+                await asyncio.wait_for(asyncio.shield(task), timeout=0.05)
+            allow_close.set()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        assert closed.is_set()
+    finally:
+        allow_close.set()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 def _build_upsert_payload(

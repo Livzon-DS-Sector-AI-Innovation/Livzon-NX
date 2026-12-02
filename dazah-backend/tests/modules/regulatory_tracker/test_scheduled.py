@@ -37,21 +37,45 @@ async def test_nightly_sync_find_due_always_fires(db_session: AsyncSession) -> N
 
 
 @pytest.mark.anyio
-async def test_nightly_sync_execute_one_calls_run_all_sites_without_analysis(
+async def test_nightly_sync_execute_one_commits_site_ingestion(
     db_session: AsyncSession,
 ) -> None:
     generator = RegulatoryTrackerNightlySyncGenerator()
     with patch(
-        "app.modules.regulatory_tracker.scheduled.run_all_sites",
+        "app.modules.regulatory_tracker.scheduled.ingest_all_sites",
         new=AsyncMock(
-            return_value={"totals": {"checked": 3, "inserted": 1, "updated": 1}}
+            return_value={
+                "status": "completed", "sites": [],
+                "totals": {"checked": 3, "inserted": 1, "updated": 1},
+            }
         ),
     ) as mocked:
         await generator.execute_one(db_session, True)
 
-    mocked.assert_awaited_once()
-    assert mocked.await_args.kwargs["analyze"] is False
-    assert mocked.await_args.kwargs["recent_days"] == 2
+    mocked.assert_awaited_once_with(db_session, recent_days=2)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status", ["partial", "failed"])
+async def test_nightly_sync_reports_incomplete_ingestion(status, caplog) -> None:
+    result = {
+        "status": status,
+        "error": "所有已接入的法规站点均未能完成同步" if status == "failed" else None,
+        "sites": [{"site_code": "ema", "status": status}],
+        "totals": {"checked": 0, "inserted": 0, "updated": 0},
+    }
+    generator = RegulatoryTrackerNightlySyncGenerator()
+    with patch(
+        "app.modules.regulatory_tracker.scheduled.ingest_all_sites",
+        AsyncMock(return_value=result),
+    ):
+        if status == "failed":
+            with pytest.raises(RuntimeError, match=f"{result['error']}（ema）"):
+                await generator.execute_one(None, True)
+        else:
+            await generator.execute_one(None, True)
+            assert "法规夜间抓取部分完成: sites=ema" in caplog.text
+    assert "法规夜间抓取完成" not in caplog.text
 
 
 # ── 02:00 AI 分析 ───────────────────────────────────────────────────

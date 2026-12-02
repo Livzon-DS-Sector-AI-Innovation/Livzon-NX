@@ -166,6 +166,8 @@ def test_sync_all_active_success_and_error() -> Any:
     cfg1 = SimpleNamespace(product_name="苯丙氨酸")
     cfg2 = SimpleNamespace(product_name="丙氨酸")
     session = make_session(scalars=[cfg1, cfg2])
+    first_savepoint, second_savepoint = MagicMock(), MagicMock()
+    session.begin_nested = MagicMock(side_effect=[first_savepoint, second_savepoint])
 
     async def _sync(config: Any, session: Any) -> Any:
         if config.product_name == "丙氨酸":
@@ -176,6 +178,8 @@ def test_sync_all_active_success_and_error() -> Any:
         summaries = asyncio.run(pfs.sync_all_active(session))
     assert summaries[0]["created"] == 1
     assert summaries[1]["error"] == "sync boom"
+    first_savepoint.__aexit__.assert_awaited_once_with(None, None, None)
+    assert second_savepoint.__aexit__.await_args.args[0] is RuntimeError
     session.commit.assert_awaited()
 
 
@@ -257,7 +261,7 @@ def test_discover_and_save_mapping() -> Any:
         result = asyncio.run(auto.discover_and_save_mapping(config, session))
     assert result["fields"] == 3
     assert config.sync_table_name == "feishu_sync_cfg_1234"
-    session.commit.assert_awaited()
+    session.commit.assert_not_awaited()
 
 
 def test_auto_sync_config_upsert() -> Any:

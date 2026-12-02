@@ -1,6 +1,7 @@
 """飞书 WebSocket 长连接客户端测试：生命周期、URL 获取、重连、事件分发。"""
 
 import asyncio
+import json
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -20,9 +21,7 @@ def test_start_ws_client_no_credentials(monkeypatch: pytest.MonkeyPatch) -> None
     settings = MagicMock()
     settings.FEISHU_APP_ID = ""
     settings.FEISHU_APP_SECRET = ""
-    monkeypatch.setattr(
-        "app.core.config.get_settings", lambda: settings
-    )
+    monkeypatch.setattr("app.core.config.get_settings", lambda: settings)
     svc.start_ws_client()  # 空凭据 → 跳过（不启动线程）
     assert "feishu-ws" not in svc._ws_threads
 
@@ -33,9 +32,7 @@ def test_start_and_stop_ws_client_named(monkeypatch: pytest.MonkeyPatch) -> None
     settings.FEISHU_APP_SECRET = "sec"
     monkeypatch.setattr("app.core.config.get_settings", lambda: settings)
     thread_mock = MagicMock()
-    monkeypatch.setattr(
-        svc.threading, "Thread", lambda *a, **kw: thread_mock
-    )
+    monkeypatch.setattr(svc.threading, "Thread", lambda *a, **kw: thread_mock)
     svc.start_ws_client(app_id="a", app_secret="b", name="test-ws")
     thread_mock.start.assert_called_once()
     assert "test-ws" in svc._ws_threads
@@ -164,8 +161,8 @@ async def test_run_ws_url_failure_retries(
     async def _fail_url(app_id: str, app_secret: str) -> tuple[str | None, int]:
         nonlocal calls
         calls += 1
-        if calls >= 3:
-            client._stop.set()  # URL 失败路径 continue 不检查 attempt，需 stop 退出
+        if calls > 3:
+            pytest.fail("Endpoint retries must stop after three failures")
         return None, 0
 
     monkeypatch.setattr(client, "_get_ws_url", _fail_url)
@@ -174,15 +171,138 @@ async def test_run_ws_url_failure_retries(
     assert calls == 3
 
 
+async def test_persistent_connection_retries_endpoint_with_capped_backoff(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _client(keep_reconnecting=True)
+    client._stop = asyncio.Event()
+    sleep = AsyncMock()
+    request_url = AsyncMock(side_effect=[(None, 0)] * 5 + [asyncio.CancelledError()])
+    monkeypatch.setattr(client, "_get_ws_url", request_url)
+    monkeypatch.setattr(svc.asyncio, "sleep", sleep)
+
+    await client._run_ws("app", "demo-secret")
+
+    assert request_url.await_count == 6
+    assert [invocation.args[0] for invocation in sleep.await_args_list] == [
+        10,
+        20,
+        40,
+        60,
+        60,
+    ]
+    assert client.last_error == "飞书 WS 端点不可用"
+
+
+async def test_connected_status_tracks_the_socket_context(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _client(name="test")
+    active = asyncio.Event()
+
+    async def receive(*args: Any) -> None:
+        active.set()
+        await asyncio.Future()
+
+    monkeypatch.setattr(
+        client, "_get_ws_url", AsyncMock(return_value=("wss://example.com", 1))
+    )
+    monkeypatch.setattr(client, "_receive", receive)
+    monkeypatch.setattr(svc.websockets, "connect", MagicMock(return_value=AsyncMock()))
+
+    client.start("app", "demo-secret")
+    try:
+        assert not client.connected
+        await asyncio.wait_for(active.wait(), timeout=1)
+        assert client.connected
+    finally:
+        await client.aclose()
+    assert not client.connected and not client.running
+
+
+def _record_change_frame() -> bytes:
+    from lark_oapi.ws.const import HEADER_TYPE
+    from lark_oapi.ws.enum import FrameType, MessageType
+    from lark_oapi.ws.pb.pbbp2_pb2 import Frame
+
+    frame = Frame()
+    frame.SeqID = 1
+    frame.LogID = 2
+    frame.service = 3
+    frame.method = FrameType.DATA.value
+    header = frame.headers.add()
+    header.key = HEADER_TYPE
+    header.value = MessageType.EVENT.value
+    frame.payload = json.dumps(
+        {
+            "header": {
+                "event_type": "drive.file.bitable_record_changed_v1",
+                "app_id": "demo-app",
+            },
+            "event": {"file_token": "demo-base", "table_id": "demo-table"},
+        }
+    ).encode("utf-8")
+    return frame.SerializeToString()
+
+
+async def test_native_frame_acknowledges_and_dispatches_record_change() -> None:
+    from lark_oapi.ws.pb.pbbp2_pb2 import Frame
+
+    delivered = asyncio.Event()
+
+    async def dispatch(event_type: str, envelope: dict[str, Any]) -> None:
+        assert event_type == "drive.file.bitable_record_changed_v1"
+        assert envelope["header"]["app_id"] == "demo-app"
+        assert envelope["event"]["table_id"] == "demo-table"
+        delivered.set()
+
+    ws = AsyncMock()
+    client = _client(other_event_dispatcher=dispatch)
+
+    await client._handle_frame(ws, _record_change_frame())
+
+    reply = Frame()
+    reply.ParseFromString(ws.send.await_args.args[0])
+    assert json.loads(reply.payload) == {"code": 200}
+    await asyncio.wait_for(delivered.wait(), timeout=1)
+
+
+@pytest.mark.parametrize(("storage_failed", "code"), [(False, 200), (True, 500)])
+async def test_native_frame_acknowledges_durable_dispatch_result(
+    storage_failed: bool, code: int
+) -> None:
+    from lark_oapi.ws.pb.pbbp2_pb2 import Frame
+
+    started, release = asyncio.Event(), asyncio.Event()
+
+    async def dispatch(event_type: str, envelope: dict[str, Any]) -> None:
+        started.set()
+        await release.wait()
+        if storage_failed:
+            raise RuntimeError("simulated storage failure")
+
+    ws = AsyncMock()
+    client = _client(other_event_dispatcher=dispatch, acknowledge_after_dispatch=True)
+    receiver = asyncio.create_task(client._handle_frame(ws, _record_change_frame()))
+    try:
+        await asyncio.wait_for(started.wait(), timeout=1)
+        ws.send.assert_not_awaited()
+    finally:
+        release.set()
+        await receiver
+
+    reply = Frame()
+    reply.ParseFromString(ws.send.await_args.args[0])
+    assert json.loads(reply.payload) == {"code": code}
+
+
 @pytest.mark.asyncio
 async def test_run_ws_connection_closed_retries(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _client(name="t")
     client._stop = asyncio.Event()
-    monkeypatch.setattr(
-        client, "_get_ws_url", AsyncMock(return_value=("wss://x", 1))
-    )
+    monkeypatch.setattr(client, "_get_ws_url", AsyncMock(return_value=("wss://x", 1)))
     monkeypatch.setattr(svc.asyncio, "sleep", AsyncMock())
 
     connect_count = 0

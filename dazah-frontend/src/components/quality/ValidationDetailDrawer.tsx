@@ -1,6 +1,7 @@
 'use client'
 
 import { Drawer, Descriptions, Space, Tag, Tooltip, Avatar } from 'antd'
+import type { FeishuValidationListItem } from '@/types/quality'
 
 const validationTypeLabelMap: Record<string, string> = {
   equipment_qualification: '设备确认',
@@ -91,7 +92,7 @@ function renderPersonValue(value: unknown): React.ReactNode {
 
 interface ValidationDetailDrawerProps {
   open: boolean
-  record: Record<string, unknown> | null
+  record: FeishuValidationListItem | null
   onClose: () => void
 }
 
@@ -108,14 +109,14 @@ export function ValidationDetailDrawer({
       </Drawer>
     )
   }
-  const validationType = record.validation_type as string | null | undefined
-  const status = record.status as string | null | undefined
+  const validationType = record.validation_type
+  const status = record.status
   const normalizedStatus = status ? (statusLabelMap[status] ?? status) : null
   const productCodes = record.product_codes
   const revalidationYears = record.revalidation_cycle_years
 
   const items: Array<{ label: string; content: React.ReactNode }> = [
-    { label: '确认名称', content: renderText(record.title as string) },
+    { label: '确认名称', content: renderText(record.title) },
     {
       label: '验证类别',
       content:
@@ -134,9 +135,9 @@ export function ValidationDetailDrawer({
           '-'
         ),
     },
-    { label: '部门名称', content: renderText(record.department as string) },
-    { label: '设备编码', content: renderText(record.equipment_code as string) },
-    { label: '验证到期时间', content: renderText(record.planned_end_date as string) },
+    { label: '部门名称', content: renderText(record.department) },
+    { label: '设备编码', content: renderText(record.equipment_code) },
+    { label: '验证到期时间', content: renderText(record.planned_end_date) },
     {
       label: '任务状态',
       content: normalizedStatus ? (
@@ -150,13 +151,13 @@ export function ValidationDetailDrawer({
     { label: '群组', content: renderGroupChatValue(record.group_chat) },
     { label: '人员', content: renderPersonValue(record.participants) },
     { label: '负责人', content: renderPersonValue(record.owner_name) },
-    { label: '方案名称', content: renderText(record.plan_name as string) },
-    { label: '方案编码', content: renderText(record.plan_code as string) },
-    { label: '起草时间', content: formatDate(record.drafted_at as string) },
-    { label: '批准时间', content: formatDate(record.approved_at as string) },
-    { label: '报告编号', content: renderText(record.report_no as string) },
-    { label: '报告起草时间', content: formatDate(record.drafted_at_1 as string) },
-    { label: '报告批准时间', content: formatDate(record.approved_at_1 as string) },
+    { label: '方案名称', content: renderText(record.plan_name) },
+    { label: '方案编码', content: renderText(record.plan_code) },
+    { label: '起草时间', content: formatDate(record.drafted_at) },
+    { label: '批准时间', content: formatDate(record.approved_at) },
+    { label: '报告编号', content: renderText(record.report_no) },
+    { label: '报告起草时间', content: formatDate(record.drafted_at_1) },
+    { label: '报告批准时间', content: formatDate(record.approved_at_1) },
     {
       label: '再验证周期（几年）',
       content: revalidationYears != null ? `${revalidationYears}年` : '-',
@@ -167,7 +168,7 @@ export function ValidationDetailDrawer({
     <Drawer
       open={open}
       title={
-        <Tooltip title={renderText(record.title as string)}>
+        <Tooltip title={renderText(record.title)}>
           <span>验证记录详情</span>
         </Tooltip>
       }

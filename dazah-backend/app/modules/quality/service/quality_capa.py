@@ -1,4 +1,4 @@
-"""CAPA 业务逻辑（Q1 拆分自 quality_management.py）。"""
+"""CAPA 台账查询、写入和状态流转。"""
 
 import logging
 import uuid
@@ -14,7 +14,10 @@ from app.modules.quality.models import (
     CAPA,
     Deviation,
 )
-from app.modules.quality.page_access import assert_quality_record_department
+from app.modules.quality.page_access import (
+    assert_quality_record_department,
+    quality_record_page_scope,
+)
 from app.modules.quality.schemas import (
     CapaDetail,
     CapaListItem,
@@ -78,6 +81,8 @@ async def get_capa_list(
     page_size: int = 20,
     scope: DepartmentScope | None = None,
 ) -> dict[str, Any]:
+    if scope is None:
+        scope = await quality_record_page_scope(db)
     items, total = await repository.get_capas(
         db,
         status=status,
@@ -341,6 +346,7 @@ async def link_deviation(
     if not deviation or deviation.is_deleted:
         raise NotFoundException(resource="偏差")
 
+    await assert_quality_record_department(db, deviation.department)
     capa.deviation_id = deviation_id
     capa.source_code = deviation.deviation_code
     capa.updated_by = uuid.UUID(user_id) if user_id != "system" else None

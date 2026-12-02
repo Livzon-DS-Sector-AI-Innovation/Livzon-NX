@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import Any, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -170,6 +171,8 @@ MATERIAL_SYNC_RETRY_BACKOFF_SECONDS = 1.0
 # 大批量同步的单页请求超时：飞书 search 在数据量大的表上可能超过默认 15 秒，
 # 超时会被误判为网络故障并重试，放宽后慢但正常的页面一次就能拉完。
 MATERIAL_SYNC_PAGE_TIMEOUT_SECONDS = 60.0
+MATERIAL_SYNC_LEASE = timedelta(minutes=30)
+MATERIAL_SYNC_EXPIRED_MESSAGE = "上次同步长时间没有进展，请重新同步"
 
 
 def _resolve_field(
@@ -448,12 +451,19 @@ async def save_material_source_config(
     config = _config_from_probe(probe, user_id=user_id)
     repository = MaterialSourceConfigRepository(db)
     saved = await repository.save(config)
+    if saved.sync_run_id is not None:
+        await MaterialCatalogRepository(db).discard_snapshot(saved.sync_run_id)
     saved.sync_status = "not_synced"
+    saved.sync_phase = "idle"
+    saved.sync_run_id = None
+    saved.sync_heartbeat_at = None
     saved.sync_error = None
     saved.last_synced_at = None
     saved.last_sync_record_count = 0
     saved.sync_total_records = None
     saved.sync_fetched_count = 0
+    saved.sync_persisted_count = 0
+    saved.last_successful_modified_time = None
     await repository.invalidate_catalog(saved.id)
     await db.flush()
     return saved
@@ -508,25 +518,26 @@ async def _fetch_sync_page_with_retry(
 async def _iter_material_record_pages(
     client: BitableClient,
     config: MaterialSourceConfig,
+    mapping: MaterialFieldMapping,
     *,
     before_page_attempt: Callable[[int], Awaitable[None]] | None = None,
-) -> AsyncIterator[tuple[BitableRecordPage, int | None]]:
+) -> AsyncIterator[tuple[list[dict[str, Any]], int]]:
     """Yield one Feishu page at a time; never retain the complete source table."""
     page_token: str | None = None
     field_names = list(
         dict.fromkeys(
             (
-                config.material_code_field,
-                config.material_description_field,
-                config.rule_model_field,
+                mapping.material_code_field,
+                mapping.material_description_field,
+                mapping.rule_model_field,
                 *(
                     field_name
                     for field_name in (
-                        config.material_unit_field,
-                        config.material_template_field,
-                        config.material_category_field,
-                        config.material_subcategory_field,
-                        config.material_cost_category_field,
+                        mapping.material_unit_field,
+                        mapping.material_template_field,
+                        mapping.material_category_field,
+                        mapping.material_subcategory_field,
+                        mapping.material_cost_category_field,
                     )
                     if field_name
                 ),
@@ -534,6 +545,8 @@ async def _iter_material_record_pages(
         )
     )
     expected_total: int | None = None
+    received_count = 0
+    seen_tokens: set[str] = set()
     for _ in range(MAX_MATERIAL_SYNC_PAGES):
         current_page_token = page_token
 
@@ -545,97 +558,116 @@ async def _iter_material_record_pages(
                 page_size=MATERIAL_SYNC_PAGE_SIZE,
                 page_token=current_page_token,
                 timeout=MATERIAL_SYNC_PAGE_TIMEOUT_SECONDS,
+                strict=True,
             )
 
         page = await _fetch_sync_page_with_retry(
             fetch_page,
             before_attempt=before_page_attempt,
         )
-        if expected_total is None and page.get("total") is not None:
-            expected_total = int(page["total"] or 0)
-        yield page, expected_total
-        if not page.get("has_more"):
-            return
-        next_page_token = str(page.get("page_token") or "")
-        if not next_page_token or next_page_token == page_token:
+        total, items, has_more = page["total"], page["items"], page["has_more"]
+        if (
+            total is None
+            or total < 0
+            or (expected_total is not None and total != expected_total)
+        ):
+            raise MaterialSourcePermissionError("飞书物料表格记录总数无效或发生变化")
+        expected_total = total
+        received_count += len(items)
+        if (has_more and (not items or received_count >= expected_total)) or (
+            not has_more and received_count != expected_total
+        ):
+            raise MaterialSourcePermissionError("飞书物料表格分页记录数与总数不一致")
+        next_page_token = page.get("page_token")
+        if has_more and (not next_page_token or next_page_token in seen_tokens):
             raise MaterialSourcePermissionError("飞书物料表格分页数据异常")
+        yield items, expected_total
+        if not has_more:
+            return
+        assert next_page_token is not None
+        seen_tokens.add(next_page_token)
         page_token = next_page_token
     raise MaterialSourcePermissionError(
         "飞书物料表格记录数量超过单次同步上限，请缩小数据表范围"
     )
 
 
-async def _list_all_material_records(
-    client: BitableClient,
-    config: MaterialSourceConfig,
-    *,
-    on_page: Callable[[int, int | None], Awaitable[None]] | None = None,
-) -> list[dict[str, Any]]:
-    """Compatibility helper for callers/tests; sync path uses page streaming below."""
-    records: list[dict[str, Any]] = []
-    async for page, expected_total in _iter_material_record_pages(client, config):
-        page_items = [
-            item for item in page.get("items") or [] if isinstance(item, dict)
-        ]
-        records.extend(page_items)
-        if on_page is not None:
-            await on_page(len(records), expected_total)
-    return records
-
-
 async def mark_sync_failed(
     db: AsyncSession,
-    config_id: UUID,
+    run_id: UUID,
     message: str,
 ) -> None:
     await db.rollback()
-    config = await MaterialSourceConfigRepository(db).get()
-    if config is None or config.id != config_id:
+    config = await MaterialSourceConfigRepository(db).get(for_update=True)
+    if config is None or config.sync_run_id != run_id:
+        await db.rollback()
         return
+    await MaterialCatalogRepository(db).discard_snapshot(run_id)
     config.sync_status = "error"
+    config.sync_run_id = None
     config.sync_phase = "failed"
     config.sync_error = message
     config.sync_heartbeat_at = datetime.now(UTC)
     await db.commit()
 
 
-async def reset_interrupted_syncs(db: AsyncSession) -> None:
-    """把服务器重启/崩溃遗留的 syncing 状态重置为 error。
-
-    同步在进程内后台任务中执行，进程被杀后没有任何收尾机制，
-    数据库会永久停留在 syncing；应用启动时调用本函数恢复可点击状态。
-    """
-    config = await MaterialSourceConfigRepository(db).get()
-    if config is None or config.sync_status != "syncing":
-        return
-    config.sync_status = "error"
-    config.sync_phase = "failed"
-    config.sync_error = "上次同步因服务器重启中断，请重新同步"
-    config.sync_persisted_count = 0
-    config.sync_fetched_count = 0
-    config.sync_heartbeat_at = datetime.now(UTC)
-    await db.commit()
+def material_source_sync_expired(config: MaterialSourceConfig) -> bool:
+    return config.sync_status == "syncing" and (
+        config.sync_run_id is None
+        or config.sync_heartbeat_at is None
+        or config.sync_heartbeat_at <= datetime.now(UTC) - MATERIAL_SYNC_LEASE
+    )
 
 
-async def sync_material_source(
+async def claim_material_source_sync(
     db: AsyncSession,
-    *,
-    user_id: UUID,
-) -> MaterialSourceSync:
-    config = await get_material_source_config(db)
+) -> tuple[MaterialSourceConfig, UUID]:
+    config = await MaterialSourceConfigRepository(db).get(for_update=True)
     if config is None:
         raise MaterialSourceNotConfiguredError("物料数据源尚未配置")
+    if config.sync_status == "syncing" and not material_source_sync_expired(config):
+        raise MaterialSourceConflictError("物料数据同步正在进行中，请稍后重试")
 
+    if config.sync_run_id is not None:
+        await MaterialCatalogRepository(db).discard_snapshot(config.sync_run_id)
+    run_id = uuid4()
     config.sync_status = "syncing"
+    config.sync_run_id = run_id
     config.sync_phase = "fetching"
     config.sync_error = None
     config.sync_total_records = None
     config.sync_fetched_count = 0
     config.sync_persisted_count = 0
     config.sync_heartbeat_at = datetime.now(UTC)
+    await db.flush()
+    await db.refresh(config)
     await db.commit()
+    return config, run_id
 
+
+async def _get_owned_material_sync(
+    db: AsyncSession, run_id: UUID,
+) -> MaterialSourceConfig:
+    config = await MaterialSourceConfigRepository(db).get(for_update=True)
+    if (
+        config is None
+        or config.sync_run_id != run_id
+        or material_source_sync_expired(config)
+    ):
+        await db.rollback()
+        raise MaterialSourceConflictError("物料数据源已变更或本次同步已过期")
+    return config
+
+
+async def sync_material_source(
+    db: AsyncSession,
+    *,
+    run_id: UUID,
+    user_id: UUID,
+) -> MaterialSourceSync:
     try:
+        config = await _get_owned_material_sync(db, run_id)
+        await db.commit()
         credentials = await _get_credentials(db)
         client = BitableClient(
             app_token=config.app_token,
@@ -646,6 +678,7 @@ async def sync_material_source(
             "sync_list_fields",
             lambda: client.list_fields(config.table_id),
         )
+        config = await _get_owned_material_sync(db, run_id)
         mapping = _resolve_field_mapping(fields, _payload_from_config(config))
         if (
             mapping.material_code_field != config.material_code_field
@@ -655,127 +688,93 @@ async def sync_material_source(
             raise MaterialSourceFieldsError(
                 "飞书多维表格字段已变化，请重新保存采购物料数据源配置"
             )
-        # 可选字段自动补全：存量配置没有新字段映射时，用本次识别结果补齐，
-        # 无需管理员重新保存配置即可获得新增的可选字段。
+        await db.commit()
+
+        repository = MaterialCatalogRepository(db)
+        max_modified_time: int | None = None
+        staged_count = 0
+
+        async def report_page_attempt(_attempt: int) -> None:
+            owned = await _get_owned_material_sync(db, run_id)
+            owned.sync_phase = "fetching"
+            owned.sync_heartbeat_at = datetime.now(UTC)
+            await db.commit()
+
+        async for items, expected_total in _iter_material_record_pages(
+            client, config, mapping, before_page_attempt=report_page_attempt,
+        ):
+            config = await _get_owned_material_sync(db, run_id)
+            rows: list[tuple[str, dict[str, str | int | None]]] = []
+            for record in items:
+                raw_id = record.get("record_id")
+                record_id = raw_id.strip() if isinstance(raw_id, str) else ""
+                if not record_id or len(record_id) > 128 or not isinstance(
+                    record.get("fields"), dict
+                ):
+                    raise MaterialSourcePermissionError("飞书物料记录标识或字段无效")
+                payload = _material_option(record, mapping)
+                payload.pop("record_id")
+                modified_time = _record_timestamp(record, "last_modified_time")
+                if modified_time is not None:
+                    max_modified_time = max(
+                        max_modified_time or modified_time, modified_time
+                    )
+                rows.append((record_id, {
+                    **payload,
+                    "feishu_created_time": _record_timestamp(record, "created_time"),
+                    "feishu_last_modified_time": modified_time,
+                }))
+            if await repository.stage_snapshot_page(run_id, rows) != len(rows):
+                raise MaterialSourcePermissionError("飞书物料表格返回了重复的记录")
+            staged_count += len(rows)
+            config.sync_phase = "persisting"
+            config.sync_persisted_count = staged_count
+            config.sync_fetched_count = staged_count
+            config.sync_total_records = expected_total
+            config.sync_heartbeat_at = datetime.now(UTC)
+            await db.commit()
+
+        config = await _get_owned_material_sync(db, run_id)
+        config.sync_phase = "deactivating"
+        config.sync_heartbeat_at = datetime.now(UTC)
+        await db.commit()
+
+        config = await _get_owned_material_sync(db, run_id)
+        published_at = datetime.now(UTC)
+        deactivated_count = await repository.publish_snapshot(
+            run_id=run_id,
+            source_config_id=config.id,
+            synced_at=published_at,
+            user_id=user_id,
+        )
         config.material_unit_field = mapping.material_unit_field
         config.material_template_field = mapping.material_template_field
         config.material_category_field = mapping.material_category_field
         config.material_subcategory_field = mapping.material_subcategory_field
         config.material_cost_category_field = mapping.material_cost_category_field
-
-        async def report_progress(
-            fetched_count: int,
-            expected_total: int | None,
-        ) -> None:
-            config.sync_fetched_count = fetched_count
-            if expected_total is not None:
-                config.sync_total_records = expected_total
-            await db.commit()
-
-        repository = MaterialCatalogRepository(db)
-        existing_record_ids = await repository.list_feishu_record_ids(config.id)
-        active_record_ids: set[str] = set()
-        max_modified_time: int | None = None
-        now = datetime.now(UTC)
-
-        async def report_page_attempt(_attempt: int) -> None:
-            config.sync_phase = "fetching"
-            config.sync_heartbeat_at = datetime.now(UTC)
-            await db.commit()
-
-        async for page, expected_total in _iter_material_record_pages(
-            client,
-            config,
-            before_page_attempt=report_page_attempt,
-        ):
-            page_items = [
-                item for item in page.get("items") or [] if isinstance(item, dict)
-            ]
-            rows: list[dict[str, object]] = []
-            for raw_record in page_items:
-                record_id = str(raw_record.get("record_id") or "").strip()
-                if not record_id:
-                    continue
-                fields_value = raw_record.get("fields")
-                source_fields = fields_value if isinstance(fields_value, dict) else {}
-                modified_time = _record_timestamp(raw_record, "last_modified_time")
-                if modified_time is not None:
-                    max_modified_time = max(
-                        max_modified_time or modified_time, modified_time
-                    )
-                rows.append(
-                    {
-                        "source_config_id": config.id,
-                        "feishu_record_id": record_id,
-                        "material_code": extract_text(
-                            source_fields.get(config.material_code_field)
-                        ).strip(),
-                        "material_description": extract_text(
-                            source_fields.get(config.material_description_field)
-                        ).strip(),
-                        "rule_model": extract_text(
-                            source_fields.get(config.rule_model_field)
-                        ).strip(),
-                        "material_unit": extract_text(
-                            source_fields.get(config.material_unit_field)
-                        ).strip(),
-                        "material_template": extract_text(
-                            source_fields.get(config.material_template_field)
-                        ).strip(),
-                        "material_category": extract_text(
-                            source_fields.get(config.material_category_field)
-                        ).strip(),
-                        "material_subcategory": extract_text(
-                            source_fields.get(config.material_subcategory_field)
-                        ).strip(),
-                        "material_cost_category": extract_text(
-                            source_fields.get(config.material_cost_category_field)
-                        ).strip(),
-                        "feishu_created_time": _record_timestamp(
-                            raw_record, "created_time"
-                        ),
-                        "feishu_last_modified_time": modified_time,
-                        "last_synced_at": now,
-                        "is_deleted": False,
-                        "created_by": user_id,
-                        "updated_by": user_id,
-                    }
-                )
-                active_record_ids.add(record_id)
-            config.sync_phase = "persisting"
-            upserted_count = await repository.bulk_upsert(rows)
-            config.sync_persisted_count = (config.sync_persisted_count or 0) + (
-                upserted_count or len(rows)
-            )
-            config.sync_fetched_count = (config.sync_fetched_count or 0) + len(rows)
-            config.sync_total_records = expected_total
-            config.sync_heartbeat_at = datetime.now(UTC)
-            await db.commit()
-        config.sync_phase = "deactivating"
-        config.sync_heartbeat_at = datetime.now(UTC)
+        config.material_code_field_type = mapping.material_code_field_type
+        config.sync_phase = "completed"
+        config.sync_heartbeat_at = published_at
+        config.last_successful_modified_time = max_modified_time
+        config.sync_status = "success"
+        config.sync_run_id = None
+        config.sync_error = None
+        config.last_synced_at = published_at
+        config.last_sync_record_count = staged_count
+        config.updated_by = user_id
         await db.commit()
-    except MaterialSourceError as exc:
-        await mark_sync_failed(db, config.id, exc.public_message)
+    except Exception as exc:
+        message = (
+            exc.public_message
+            if isinstance(exc, MaterialSourceError)
+            else "物料数据同步过程中发生内部错误，请稍后重试"
+        )
+        await mark_sync_failed(db, run_id, message)
         raise
 
-    missing_record_ids = sorted(existing_record_ids - active_record_ids)
-    deactivated_count = await repository.deactivate_missing(
-        config.id, missing_record_ids
-    )
-    config.material_code_field_type = mapping.material_code_field_type
-    config.sync_phase = "completed"
-    config.sync_heartbeat_at = datetime.now(UTC)
-    config.last_successful_modified_time = max_modified_time
-    config.sync_status = "success"
-    config.sync_error = None
-    config.last_synced_at = now
-    config.last_sync_record_count = len(active_record_ids)
-    config.updated_by = user_id
-    await db.flush()
-    await db.commit()
     return MaterialSourceSync(
         config=config,
-        synced_count=len(active_record_ids),
+        synced_count=staged_count,
         deactivated_count=deactivated_count,
     )
 
@@ -801,7 +800,7 @@ async def list_material_catalog(
     page: int = 1,
     page_size: int = 20,
 ) -> tuple[list[MaterialCatalogRecord], int, MaterialSourceConfig]:
-    config = await get_material_source_config(db)
+    config = await MaterialSourceConfigRepository(db).get(for_share=True)
     if config is None:
         raise MaterialSourceNotConfiguredError("物料数据源尚未配置")
     records, total = await MaterialCatalogRepository(db).list_records(
@@ -857,9 +856,10 @@ def _material_options_cache_key(
     config: MaterialSourceConfig,
     keyword: str,
     limit: int,
+    credentials: FeishuAppCredentials | None,
 ) -> str:
     source_fingerprint = sha256(
-        ":".join(
+        json.dumps(
             (
                 config.app_token,
                 config.table_id,
@@ -873,12 +873,13 @@ def _material_options_cache_key(
                 config.material_subcategory_field or "",
                 config.material_cost_category_field or "",
                 config.last_synced_at.isoformat() if config.last_synced_at else "",
+                (credentials.app_id, credentials.app_secret) if credentials else None,
             )
         ).encode()
     ).hexdigest()[:24]
     keyword_fingerprint = sha256(keyword.casefold().encode()).hexdigest()[:32]
     return (
-        "procurement:material-options:"
+        "procurement:material-options:v2:"
         f"{config.id}:{source_fingerprint}:{keyword_fingerprint}:{limit}"
     )
 
@@ -902,7 +903,7 @@ _material_options_cache = ReadThroughCache(
 
 def _material_option(
     record: dict[str, Any],
-    config: MaterialSourceConfig,
+    config: MaterialSourceConfig | MaterialFieldMapping,
 ) -> dict[str, str]:
     fields = record.get("fields", {})
     if not isinstance(fields, dict):
@@ -1094,12 +1095,7 @@ async def _list_local_material_options(
     *,
     keyword: str,
     limit: int,
-) -> list[dict[str, str]] | None:
-    # 本地镜像取最近一次成功同步的快照；只要同步过就优先使用，同步失败
-    # 不会破坏已同步数据，避免联想被打回慢速的飞书实时查询。首次配置或
-    # 更换链接后（last_synced_at 为空）才走飞书。
-    if config.last_synced_at is None:
-        return None
+) -> list[dict[str, str]]:
     records = await MaterialCatalogRepository(db).list_option_records(
         source_config_id=config.id,
         keyword=keyword,
@@ -1129,27 +1125,33 @@ async def list_material_options(
     config = await get_material_source_config(db)
     if config is None:
         raise MaterialSourceNotConfiguredError("物料数据源尚未配置")
+    # A synced catalog is local data. Only live reads require active credentials.
+    credentials = await _get_credentials(db) if config.last_synced_at is None else None
     return await _material_options_cache.get_or_load(
-        _material_options_cache_key(config, normalized_keyword, limit),
-        lambda: _load_material_options(db, config, normalized_keyword, limit),
+        _material_options_cache_key(config, normalized_keyword, limit, credentials),
+        lambda: _load_material_options(
+            db, config, normalized_keyword, limit, credentials
+        ),
     )
 
 
 async def _load_material_options(
-    db: AsyncSession, config: MaterialSourceConfig, normalized_keyword: str, limit: int
+    db: AsyncSession,
+    config: MaterialSourceConfig,
+    normalized_keyword: str,
+    limit: int,
+    credentials: FeishuAppCredentials | None,
 ) -> CacheFill[list[dict[str, str]]]:
-    local_options = await _list_local_material_options(
-        db, config, keyword=normalized_keyword, limit=limit
-    )
-    if local_options is not None:
+    if credentials is None:
+        local_options = await _list_local_material_options(
+            db, config, keyword=normalized_keyword, limit=limit
+        )
         ttl = (
             MATERIAL_OPTIONS_CACHE_TTL
             if local_options
             else EMPTY_MATERIAL_OPTIONS_CACHE_TTL
         )
         return CacheFill(local_options, ttl)
-    credentials = await _get_credentials(db)
-
     client = BitableClient(
         app_token=config.app_token,
         app_id=credentials.app_id,
@@ -1238,9 +1240,13 @@ async def _load_material_options(
             await asyncio.gather(*searches, return_exceptions=True)
         options: list[dict[str, str]] = []
         seen_record_ids: set[str] = set()
+        keyword_folded = normalized_keyword.casefold()
         for record in [*(exact_records or []), *fuzzy_records]:
             option = _material_option(record, config)
-            if option["record_id"] in seen_record_ids:
+            if (
+                option["record_id"] in seen_record_ids
+                or keyword_folded not in option["material_code"].casefold()
+            ):
                 continue
             seen_record_ids.add(option["record_id"])
             options.append(option)

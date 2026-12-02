@@ -194,17 +194,26 @@ export async function deletePurchaseRequest(
   return response
 }
 
+const staleApprovalMessage = '采购申请已变更，本次审批未保存，请关闭弹窗并刷新后重新核对'
+
 export async function approvePurchaseRequest(requestId: string, payload: PurchaseApprovalRequest) {
+  const codes = {
+    PROCUREMENT_APPROVAL_ALREADY_SIGNED: '你已完成本轮会签，请由另一名有审批权限的人员处理',
+    PROCUREMENT_APPROVAL_STALE: staleApprovalMessage,
+  } satisfies Partial<Record<ProcurementErrorCode, string>>
   return procurementWrite<PurchaseRequestApiResponse>(
     'purchaseRequest.approve', '采购审批通过', `/purchase-requests/${encodeURIComponent(requestId)}/approve`,
-    '/purchasing', JSON.stringify(payload),
+    '/purchasing', JSON.stringify(payload), { 409: codes },
   )
 }
 
 export async function rejectPurchaseRequest(requestId: string, payload: PurchaseApprovalRequest) {
+  const codes = {
+    PROCUREMENT_APPROVAL_STALE: staleApprovalMessage,
+  } satisfies Partial<Record<ProcurementErrorCode, string>>
   return procurementWrite<PurchaseRequestApiResponse>(
     'purchaseRequest.reject', '采购审批驳回', `/purchase-requests/${encodeURIComponent(requestId)}/reject`,
-    '/purchasing', JSON.stringify(payload),
+    '/purchasing', JSON.stringify(payload), { 409: codes },
   )
 }
 
@@ -261,7 +270,7 @@ export async function generateProcurementContract(
 }
 
 export type MaterialPriceFillDownload =
-  | { ok: true; filename: string; base64: string; filledCount: number }
+  | { ok: true; filename: string; contentType: string; base64: string; filledCount: number }
   | { ok: false; message: string }
 
 export async function previewMaterialPriceFill(
@@ -312,11 +321,13 @@ export async function generateMaterialPriceFill(
     parseDownloadFilename(response.headers.get('content-disposition')) ||
     '补价结果.xlsx'
   const filledCount = Number(response.headers.get('x-filled-count') || 0)
+  const contentType = response.headers.get('content-type') || 'application/octet-stream'
   const arrayBuffer = await response.arrayBuffer()
 
   return {
     ok: true,
     filename,
+    contentType,
     base64: Buffer.from(arrayBuffer).toString('base64'),
     filledCount: Number.isFinite(filledCount) ? filledCount : 0,
   }

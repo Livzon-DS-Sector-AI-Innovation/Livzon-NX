@@ -14,31 +14,7 @@ from app.modules.equipment.schemas import (
     CalibrationPlanUpdate,
     CalibrationRecordCreate,
 )
-
-
-def _add_months(d: date_type, months: int) -> date_type:
-    """日期加N个月"""
-    month = d.month - 1 + months
-    year = d.year + month // 12
-    month = month % 12 + 1
-    day = min(
-        d.day,
-        [
-            31,
-            29 if year % 4 == 0 and (year % 100 != 0 or year % 400 == 0) else 28,
-            31,
-            30,
-            31,
-            30,
-            31,
-            31,
-            30,
-            31,
-            30,
-            31,
-        ][month - 1],
-    )
-    return date_type(year, month, day)
+from app.modules.equipment.service.schedule_dates import add_months
 
 
 async def create_calibration_plan(
@@ -50,7 +26,7 @@ async def create_calibration_plan(
 
     # 自动计算下次校准日期
     if data.last_calibration_date:
-        plan_data["next_calibration_date"] = _add_months(
+        plan_data["next_calibration_date"] = add_months(
             data.last_calibration_date, data.cycle_months
         )
 
@@ -105,7 +81,7 @@ async def update_calibration_plan(
     if "last_calibration_date" in update_data and last_date is None:
         update_data["next_calibration_date"] = None
     elif cycle and last_date:
-        update_data["next_calibration_date"] = _add_months(last_date, cycle)
+        update_data["next_calibration_date"] = add_months(last_date, cycle)
 
     result = await repo.update_calibration_plan(db, plan_id, update_data)
     if not result:
@@ -139,7 +115,7 @@ async def create_calibration_record(
     plan = await get_calibration_plan_by_id(db, data.calibration_plan_id)
 
     # 计算下次校准日期
-    next_due = _add_months(data.calibration_date, plan.cycle_months)
+    next_due = add_months(data.calibration_date, plan.cycle_months)
 
     record_data = data.model_dump()
     record_data["equipment_id"] = plan.equipment_id

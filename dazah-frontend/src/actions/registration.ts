@@ -1,14 +1,18 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { z } from 'zod'
 import { serverActionResult } from '@/lib/server-action-result'
-import { uncertainWriteMessage } from '@/lib/user-error'
+import { getUserErrorMessage, uncertainWriteMessage, UserFacingError } from '@/lib/user-error'
 import type { components } from '@/types/generated/schema'
 import { registrationProjectLedgerSheets } from '@/lib/registration-project-ledger'
 import {
+  fetchAuthorizationFdaServer,
+  fetchAuthorizationLedgerServer,
+  requestAuthorizationWrite,
+  ServerApiError,
   serverApiPost,
   serverApiPut,
-  serverApiPatch,
   serverApiDelete,
   serverApiPostFormData,
   serverApiGet,
@@ -82,6 +86,41 @@ export async function fetchAuthorizationLettersServer(params: {
   })
   return serverApiGet<AuthorizationLetter[]>(
     `/api/v1/registration/authorization-letters?${search}`,
+  )
+}
+
+function readAuthorizationRows<T>(name: string, read: () => Promise<T[]>, fallback: string) {
+  return serverActionResult(name, async () => {
+    try {
+      const rows = await read()
+      if (!Array.isArray(rows)) throw new Error('Invalid authorization list')
+      return rows
+    } catch (error) {
+      if (error instanceof ServerApiError) {
+        throw new UserFacingError(getUserErrorMessage(undefined, fallback, error.status))
+      }
+      throw error
+    }
+  }, fallback)
+}
+
+export async function readAuthorizationFdaRecords() {
+  return readAuthorizationRows(
+    'readAuthorizationFdaRecords', fetchAuthorizationFdaServer, '暂时无法加载 FDA 授权，请稍后重试'
+  )
+}
+
+export async function readAuthorizationLedgerRecords() {
+  return readAuthorizationRows(
+    'readAuthorizationLedgerRecords',
+    async () => {
+      const rows = await fetchAuthorizationLedgerServer()
+      if (!authorizationLedgerRows.safeParse(rows).success) {
+        throw new Error('Invalid grouped authorization ledger')
+      }
+      return rows
+    },
+    '暂时无法加载市场授权台账，请稍后重试'
   )
 }
 
@@ -183,88 +222,128 @@ export async function deleteAuthorizationLetter(id: string) {
   return result
 }
 
+const authorizationId = z.guid()
+const authorizationReceipt = z.object({ id: authorizationId })
+const ledgerMainReceipt = authorizationReceipt.extend({ updates: z.array(authorizationReceipt) })
+const authorizationLedgerRows = z.array(ledgerMainReceipt.extend({
+  product_name: z.string(),
+  authorization_file_name: z.string(),
+  updates: z.array(authorizationReceipt.extend({ sort_order: z.number().int() })),
+}))
+const ledgerUpdateInput = z.strictObject({
+  authorization_date: z.string().max(64).nullish(),
+  handler: z.string().max(128).nullish(),
+  remarks: z.string().nullish(),
+})
+const ledgerMainFields = {
+  market_name: z.string().max(128).nullish(),
+  source_sequence: z.string().max(64).nullish(),
+  quality_standard: z.string().max(128).nullish(),
+  company_name: z.string().max(512).nullish(),
+  country: z.string().max(128).nullish(),
+  customer_code: z.string().max(128).nullish(),
+  purpose: z.string().nullish(),
+  status: z.string().max(64).nullish(),
+}
+const productName = z.string().min(1).max(128)
+const fileName = z.string().min(1).max(512)
+const ledgerMainCreateInput = z.strictObject({
+  ...ledgerMainFields,
+  product_name: productName,
+  authorization_file_name: fileName,
+  initial_update: ledgerUpdateInput,
+})
+const ledgerMainUpdateInput = z.strictObject({
+  ...ledgerMainFields,
+  product_name: productName.nullish(),
+  authorization_file_name: fileName.nullish(),
+})
+const fdaCompanyName = z.string().min(1).max(512)
+const fdaFields = {
+  source_sequence: z.int().positive().nullish(),
+  address: z.string().nullish(),
+  reference_number: z.string().max(128).nullish(),
+  loa_date: z.string().max(128).nullish(),
+  submission_date: z.string().max(128).nullish(),
+  referenced_sections: z.string().max(256).nullish(),
+}
+const fdaCreateInput = z.object({ ...fdaFields, product_name: productName, company_name: fdaCompanyName })
+const fdaUpdateInput = z.object({ ...fdaFields, product_name: productName.nullish(), company_name: fdaCompanyName.nullish() })
+
+function authorizationInput<T>(schema: z.ZodType<T>, input: unknown): T {
+  const parsed = schema.safeParse(input)
+  if (!parsed.success) throw new UserFacingError('填写内容有误，请检查后重试')
+  return parsed.data
+}
+
+function authorizationWrite<T>(
+  operation: string, method: Parameters<typeof requestAuthorizationWrite>[0],
+  path: () => string, receipt: z.ZodType<T>, body?: () => unknown,
+) {
+  return serverActionResult(`registration.authorization.${operation}`, async () => {
+    return receipt.parse(await requestAuthorizationWrite(method, path(), body?.()))
+  }, uncertainWriteMessage(operation))
+}
+
 export async function createAuthorizationLedgerMain(data: AuthorizationLedgerMainCreateInput) {
-  const result = await serverApiPost('/api/v1/registration/authorization-letters/ledger/mains', data)
-  revalidatePath('/registration/authorization-letter')
-  return result
+  return authorizationWrite('市场授权新增', 'POST', () => '/ledger/mains', ledgerMainReceipt,
+    () => authorizationInput(ledgerMainCreateInput, data))
 }
 
 export async function createAuthorizationLedgerUpdate(
   mainId: string,
   data: AuthorizationLedgerUpdateCreateInput
 ) {
-  const result = await serverApiPost(
-    `/api/v1/registration/authorization-letters/ledger/mains/${mainId}/updates`,
-    data
-  )
-  revalidatePath('/registration/authorization-letter')
-  return result
+  return authorizationWrite('市场授权更新子行新增', 'POST',
+    () => `/ledger/mains/${authorizationInput(authorizationId, mainId)}/updates`, authorizationReceipt,
+    () => authorizationInput(ledgerUpdateInput, data))
 }
 
 export async function updateAuthorizationLedgerMain(
   id: string,
   data: AuthorizationLedgerMainUpdateInput
 ) {
-  const result = await serverApiPatch(
-    `/api/v1/registration/authorization-letters/ledger/mains/${id}`,
-    data
-  )
-  revalidatePath('/registration/authorization-letter')
-  return result
+  return authorizationWrite('市场授权主记录更新', 'PATCH',
+    () => `/ledger/mains/${authorizationInput(authorizationId, id)}`, ledgerMainReceipt,
+    () => authorizationInput(ledgerMainUpdateInput, data))
 }
 
 export async function updateAuthorizationLedgerUpdate(
   id: string,
   data: AuthorizationLedgerUpdateUpdateInput
 ) {
-  const result = await serverApiPatch(
-    `/api/v1/registration/authorization-letters/ledger/updates/${id}`,
-    data
-  )
-  revalidatePath('/registration/authorization-letter')
-  return result
+  return authorizationWrite('市场授权更新子行保存', 'PATCH',
+    () => `/ledger/updates/${authorizationInput(authorizationId, id)}`, authorizationReceipt,
+    () => authorizationInput(ledgerUpdateInput, data))
 }
 
 export async function deleteAuthorizationLedgerMain(id: string) {
-  const result = await serverApiDelete(
-    `/api/v1/registration/authorization-letters/ledger/mains/${id}`
-  )
-  revalidatePath('/registration/authorization-letter')
-  return result
+  return authorizationWrite('市场授权主记录删除', 'DELETE',
+    () => `/ledger/mains/${authorizationInput(authorizationId, id)}`, z.null())
 }
 
 export async function deleteAuthorizationLedgerUpdate(id: string) {
-  const result = await serverApiDelete(
-    `/api/v1/registration/authorization-letters/ledger/updates/${id}`
-  )
-  revalidatePath('/registration/authorization-letter')
-  return result
+  return authorizationWrite('市场授权更新子行删除', 'DELETE',
+    () => `/ledger/updates/${authorizationInput(authorizationId, id)}`, z.null())
 }
 
 export async function createAuthorizationFdaEntry(data: AuthorizationFdaEntryInput) {
-  const result = await serverApiPost('/api/v1/registration/authorization-letters/fda', data)
-  revalidatePath('/registration/authorization-letter')
-  return result
+  return authorizationWrite('FDA授权新增', 'POST', () => '/fda', authorizationReceipt,
+    () => authorizationInput(fdaCreateInput, data))
 }
 
 export async function updateAuthorizationFdaEntry(
   id: string,
   data: AuthorizationFdaEntryUpdateInput
 ) {
-  const result = await serverApiPut(
-    `/api/v1/registration/authorization-letters/fda/${id}`,
-    data
-  )
-  revalidatePath('/registration/authorization-letter')
-  return result
+  return authorizationWrite('FDA授权更新', 'PUT',
+    () => `/fda/${authorizationInput(authorizationId, id)}`, authorizationReceipt,
+    () => authorizationInput(fdaUpdateInput, data))
 }
 
 export async function deleteAuthorizationFdaEntry(id: string) {
-  const result = await serverApiDelete(
-    `/api/v1/registration/authorization-letters/fda/${id}`
-  )
-  revalidatePath('/registration/authorization-letter')
-  return result
+  return authorizationWrite('FDA授权删除', 'DELETE',
+    () => `/fda/${authorizationInput(authorizationId, id)}`, z.null())
 }
 
 export async function createCertificateEntry(data: CertificateEntryInput) {
@@ -316,6 +395,37 @@ export async function testCertificateReminderSettings(
     '/api/v1/registration/certificate-management/reminder-settings/test',
     data
   )
+}
+
+const certificateReminderDispatches = '/api/v1/registration/certificate-management/reminder-dispatches'
+const reviewNote = z.string().trim().min(1).max(500)
+const reminderReviewSchema = z.discriminatedUnion('outcome', [
+  z.object({ outcome: z.literal('sent'), note: reviewNote, message_id: z.string().min(4).max(128).regex(/^om_\S+$/) }),
+  z.object({ outcome: z.literal('not_sent'), note: reviewNote }),
+])
+
+export async function fetchCertificateReminderDispatches(page: number) {
+  return serverActionResult('读取证书提醒待核对批次', async () => {
+    if (!Number.isInteger(page) || page < 1 || page > 1_000_000) {
+      throw new UserFacingError('页码无效')
+    }
+    const result = await serverApiGet<components['schemas']['CertificateReminderDispatchReviewPage']>(
+      `${certificateReminderDispatches}?page=${page}`,
+    )
+    return result.data
+  }, '待核对批次加载失败，请重试')
+}
+
+export async function reviewCertificateReminderDispatch(dispatchId: string, input: unknown) {
+  return serverActionResult('记录证书提醒核对结果', async () => {
+    const id = z.string().uuid().safeParse(dispatchId)
+    const review = reminderReviewSchema.safeParse(input)
+    if (!id.success || !review.success) throw new UserFacingError('请填写有效的核对信息')
+    return serverApiPost<components['schemas']['CertificateReminderReviewResult']>(
+      `${certificateReminderDispatches}/${id.data}/review`,
+      review.data,
+    )
+  })
 }
 
 const workbookErrorMessages = {

@@ -139,9 +139,15 @@ def _employee_service() -> service.EmployeeService:
         count_total=AsyncMock(return_value=3),
         count_synced=AsyncMock(return_value=2),
         delete_not_in_feishu=AsyncMock(return_value=1),
-        upsert_by_employee_number=AsyncMock(),
+        upsert_by_employee_number=AsyncMock(return_value="updated"),
+        lock_feishu_snapshot=AsyncMock(),
+        lock_feishu_record=AsyncMock(),
+        feishu_record_has_other_owner=AsyncMock(return_value=False),
+        unresolved_feishu_retirement_numbers=AsyncMock(return_value=set()),
+        retired_feishu_records=AsyncMock(return_value=[]),
     )
     instance._feishu = None
+    instance.get_feishu_source_key = AsyncMock(return_value="source")
     return instance
 
 
@@ -170,10 +176,9 @@ def test_employee_mapping_helpers_cover_fallbacks_and_timestamps() -> None:
     assert raw["qualifications"] == ["GMP"]
     assert raw["status"] == "在职"
     assert raw["feishu_synced_at"] == date(2026, 8, 20)
-    # 缺「在职状态」字段时兜底「离职」（离职台账记录业务上均已离职）
     assert (
         service._parse_feishu_record({"updated_time": "bad", "fields": {}})["status"]
-        == "离职"
+        is None
     )
 
     obj = _employee()
@@ -196,10 +201,10 @@ async def test_employee_crud_sync_and_status_compatibility() -> None:
     instance.repo.create.side_effect = lambda value: value
     instance.repo.update.side_effect = lambda value: value
     bitable = SimpleNamespace(
-        create=AsyncMock(return_value="feishu-r1"),
-        update=AsyncMock(),
+        sync_record=AsyncMock(return_value=("feishu-r1", True)),
         delete=AsyncMock(),
-        find_by_employee_number=AsyncMock(return_value=None),
+        client=SimpleNamespace(app_token="test-app"),
+        table_id="test-roster",
     )
     instance._get_bitable = AsyncMock(return_value=bitable)
     created = await instance.create_employee(
@@ -214,7 +219,7 @@ async def test_employee_crud_sync_and_status_compatibility() -> None:
     assert isinstance(created, tuple)
     assert created[0].status == "在职"
     assert created[1] == "success"
-    assert bitable.create.await_count == 1
+    assert bitable.sync_record.await_count == 1
 
     instance.repo.get_by_employee_number.return_value = employee
     with pytest.raises(DuplicateException):
@@ -246,6 +251,7 @@ async def test_employee_crud_sync_and_status_compatibility() -> None:
     assert employee.name == "新姓名"
     assert employee.employee_number is None
     employee.feishu_record_id = "feishu-r1"
+    employee.feishu_source_key = service.feishu_table_key("test-app", "test-roster")
     assert (await instance.delete_employee(employee.id)) == "success"
     assert bitable.delete.await_count == 1
 
@@ -278,9 +284,10 @@ async def test_employee_sync_and_notification_failure_paths(
     employee = _employee(feishu_record_id=None)
     instance.bitable = SimpleNamespace(
         table_id="tbl",
-        client=SimpleNamespace(search_records=AsyncMock(return_value=[])),
+        client=SimpleNamespace(
+            app_token="test-app", list_all_records=AsyncMock(return_value=[])
+        ),
     )
-    del instance.session
     instance.repo.get_by_employee_number.return_value = None
     result = await instance.sync_from_feishu()
     assert result["total"] == 0
@@ -294,17 +301,18 @@ async def test_employee_sync_and_notification_failure_paths(
     current_bitable = SimpleNamespace(
         table_id="tbl",
         client=SimpleNamespace(
-            search_records=AsyncMock(
+            app_token="test-app",
+            list_all_records=AsyncMock(
                 return_value=[
-                    {"record_id": "r1", "fields": {"工号": "E001", "姓名": "张三"}},
+                    {
+                        "record_id": "r1",
+                        "fields": {"工号": "E001", "姓名": "张三", "在职状态": "在职"},
+                    },
                     {"record_id": "r2", "fields": {"姓名": "无工号"}},
                 ]
             )
         ),
-        update=AsyncMock(),
-        find_by_employee_number=AsyncMock(
-            return_value=SimpleNamespace(record_id="existing")
-        ),
+        sync_record=AsyncMock(return_value=("existing", False)),
     )
     instance._get_bitable = AsyncMock(return_value=current_bitable)
     instance.session.rollback = AsyncMock()

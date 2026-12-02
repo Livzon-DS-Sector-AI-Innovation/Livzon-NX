@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const pageApi = vi.hoisted(() => ({
   fetchPurchaseRequests: vi.fn(),
+  fetchPurchaseOrders: vi.fn(),
   fetchMaterialCatalog: vi.fn(),
   getAuthHeaders: vi.fn(),
 }))
@@ -14,6 +15,7 @@ vi.mock('next/navigation', () => ({
 
 vi.mock('@/lib/api/purchasing', () => ({
   fetchPurchaseRequests: pageApi.fetchPurchaseRequests,
+  fetchPurchaseOrders: pageApi.fetchPurchaseOrders,
   fetchMaterialCatalog: pageApi.fetchMaterialCatalog,
 }))
 
@@ -22,6 +24,7 @@ vi.mock('@/lib/auth', () => ({
 }))
 
 vi.mock('@/components/purchasing', () => ({
+  PurchaseOrderClient: () => null,
   PurchaseApprovalClient: (props: Record<string, unknown>) => (
     <div data-page="approval">{String(props.category)}:{String(props.approvalRole)}:{String(props.initialTotal)}</div>
   ),
@@ -71,6 +74,7 @@ import ApprovalPage, {
 } from '@/app/(dashboard)/purchasing/approval/[category]/[step]/page'
 import UrgentPurchaseRequestPage from '@/app/(dashboard)/purchasing/request/urgent/page'
 import MaterialLibraryPage from '@/app/(dashboard)/purchasing/material-library/page'
+import PurchaseOrderPage from '@/app/(dashboard)/purchasing/order/page'
 
 const response = {
   code: 200,
@@ -101,6 +105,41 @@ describe('purchasing server pages', () => {
     vi.clearAllMocks()
     pageApi.getAuthHeaders.mockResolvedValue({})
     pageApi.fetchPurchaseRequests.mockResolvedValue(response)
+  })
+
+  it('loads the monthly order page with the bookmarked filters and page', async () => {
+    pageApi.fetchPurchaseOrders.mockResolvedValue({
+      ...response, meta: { page: 3, page_size: 30, total: 91 },
+    })
+    const result = await PurchaseOrderPage({
+      searchParams: Promise.resolve({
+        category: 'urgent', year: '2026', month: '7', page: '3', page_size: '30',
+      }),
+    })
+    expect(pageApi.fetchPurchaseOrders).toHaveBeenCalledWith(
+      { category: 'urgent', year: 2026, month: 7, page: 3, page_size: 30 },
+      {},
+    )
+    expect(result.props).toMatchObject({
+      filters: { category: 'urgent', year: 2026, month: 7 },
+      page: 3, pageSize: 30, records: [], total: 91,
+    })
+  })
+
+  it('normalizes invalid order URL values and preserves failed loads for retry', async () => {
+    pageApi.fetchPurchaseOrders.mockRejectedValueOnce(new Error('network'))
+    const now = new Date()
+    const result = await PurchaseOrderPage({
+      searchParams: Promise.resolve({
+        category: ['invalid', 'urgent'], year: '1999', month: '13', page: '-1',
+        page_size: '101',
+      }),
+    })
+    expect(pageApi.fetchPurchaseOrders).toHaveBeenCalledWith({
+      category: undefined, year: now.getFullYear(), month: now.getMonth() + 1,
+      page: 1, page_size: 20,
+    }, {})
+    expect(result.props).toMatchObject({ records: null, total: 0, page: 1, pageSize: 20 })
   })
 
   it('generates only configured approval workflow paths', () => {

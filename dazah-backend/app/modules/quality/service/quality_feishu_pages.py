@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import uuid
 from datetime import UTC, date, datetime, timedelta
+from hashlib import sha256
 from typing import Any, cast
 
 import httpx
@@ -14,12 +16,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import AppException, NotFoundException
 from app.core.read_through_cache import CacheFill, ReadThroughCache
 from app.modules.quality import repository
-from app.modules.quality.models import CapaPlanTrack, ChangeControl
+from app.modules.quality.models import ChangeControl
+from app.modules.quality.page_access import resolve_validation_page_type
+from app.modules.quality.schemas.validation import FeishuValidationSnapshotResult
 from app.modules.quality.service import (
-    quality_feishu_sync as feishu_sync_service,
+    quality_deviation as deviation_service,
 )
 from app.modules.quality.service import (
-    quality_management as quality_management_service,
+    quality_feishu_sync as feishu_sync_service,
 )
 from app.modules.quality.service import (
     tracking_records as tracking_service,
@@ -27,7 +31,12 @@ from app.modules.quality.service import (
 from app.modules.quality.service import (
     validation_classification as validation_classification_service,
 )
-from app.platform.audit.service import record_audit_log
+from app.modules.quality.service.feishu_record_deletion import (
+    FeishuDeleteOutcomeUnknown,
+    delete_audited_feishu_record,
+)
+from app.modules.quality.service.person_directory import fill_missing_feishu_avatars
+from app.modules.quality.service.quality_common import _build_page_result
 from app.platform.integrations.feishu.bitable import (
     BitableClient,
     fields_need_union_user_id,
@@ -39,20 +48,6 @@ logger = logging.getLogger(__name__)
 def _contains_text(value: Any, keyword: str | None) -> bool:
     """Compatibility export used by the split Feishu page services."""
     return tracking_service._contains_text(value, keyword)
-
-
-def _build_page_result(
-    items: list[dict[str, Any]],
-    total: int,
-    page: int,
-    page_size: int,
-) -> dict[str, Any]:
-    return {
-        "items": items,
-        "total": total,
-        "page": page,
-        "page_size": page_size,
-    }
 
 
 def _parse_datetime_like(value: Any) -> datetime | None:
@@ -182,26 +177,22 @@ async def _delete_entity_record(
     actor_user_id: uuid.UUID | None = None,
 ) -> None:
     runtime, entity = await _resolve_runtime_entity(db, entity_code, direction="push")
+    table_id = entity.table_id
+    if not table_id:
+        raise AppException(message="飞书表未配置", status_code=503)
     client = BitableClient(
         app_token=entity.app_token,
         app_id=runtime.app_id,
         app_secret=runtime.app_secret,
     )
-    # GMP 删除留痕：飞书记录为物理删除，删除前必须先落审计
-    await record_audit_log(
+    await delete_audited_feishu_record(
         db,
-        action="feishu_record_deleted",
-        user_id=actor_user_id,
-        resource_type=f"quality.feishu.{entity_code}",
-        extra={
-            "feishu_record_id": record_id,
-            "feishu_table_id": entity.table_id,
-        },
+        client=client,
+        entity_code=entity_code,
+        table_id=table_id,
+        record_id=record_id,
+        actor_user_id=actor_user_id,
     )
-    await db.commit()
-    if not entity.table_id:
-        raise AppException(message="飞书表未配置", status_code=503)
-    await client.delete_record(entity.table_id, record_id)
 
 
 async def _get_investigation_push_record(
@@ -225,7 +216,7 @@ async def list_report_records(
     page: int,
     page_size: int,
 ) -> dict[str, Any]:
-    result = await quality_management_service.get_deviation_report_record_list(
+    result = await deviation_service.get_deviation_report_record_list(
         db,
         page=page,
         page_size=page_size,
@@ -280,9 +271,7 @@ async def create_deviation_report_record(
 
     # 生成偏差编号 PC-YYMM###
     now = datetime.now(UTC)
-    deviation_code = await quality_management_service._generate_monthly_deviation_code(
-        db, now
-    )
+    deviation_code = await deviation_service._generate_monthly_deviation_code(db, now)
 
     # 解析报告人的飞书用户ID（人事 open_id → union_id）
     reporter_user_value = await feishu_sync_service._resolve_contact_bitable_user_value(
@@ -674,79 +663,28 @@ def _build_change_feishu_fields(change: ChangeControl) -> dict[str, Any]:
     return fields
 
 
-async def _find_change_feishu_record_id(
-    db: AsyncSession,
-    change_code: str,
-) -> str | None:
-    """Search Feishu change_ledger table for a record matching the given change_code.
-
-    Returns the feishu record_id if found, otherwise None.
-    The ValueError raised by _search_entity_records when the entity is not
-    configured is caught and returns None.
-    """
-    normalize_text = feishu_sync_service._normalize_text
-    try:
-        records = await _search_entity_records(
-            db,
-            "change_ledger",
-            filters={"变更控制号": change_code},
-        )
-    except AppException:
-        return None
-    except Exception:
-        records = await _search_entity_records(db, "change_ledger")
-    if records:
-        for record in records:
-            fields = record.get("fields") or {}
-            if normalize_text(fields.get("变更控制号")) == change_code:
-                return str(record.get("record_id") or "")
-    return None
-
-
 async def sync_change_to_feishu(
     db: AsyncSession,
     change: ChangeControl,
+    *,
+    previous_code: str | None = None,
 ) -> dict[str, Any]:
-    """Push (create or update) a single ChangeControl record to Feishu Bitable.
-
-    Searches by change_code; if a matching Feishu record exists it is updated,
-    otherwise a new record is created.
-    """
-    fields = _build_change_feishu_fields(change)
-    existing_id = await _find_change_feishu_record_id(db, change.change_code)
-    if existing_id:
-        return await _update_entity_record(
-            db,
-            "change_ledger",
-            existing_id,
-            fields,
-            search_conditions=[("变更控制号", change.change_code)],
-        )
-    return await _create_entity_record(
+    """Match the current code and, for a rename, the previous code before writing."""
+    previous_conditions = (
+        [("变更控制号", previous_code)]
+        if previous_code and previous_code != change.change_code
+        else None
+    )
+    record_id, table_id = await feishu_sync_service.feishu_sync._upsert_record(
         db,
         "change_ledger",
-        fields,
+        None,
+        None,
+        _build_change_feishu_fields(change),
         search_conditions=[("变更控制号", change.change_code)],
+        previous_search_conditions=previous_conditions,
     )
-
-
-async def delete_change_from_feishu(
-    db: AsyncSession,
-    change_code: str,
-    actor_user_id: uuid.UUID | None = None,
-) -> bool:
-    """Delete the Feishu change_ledger record matching the given change_code.
-
-    Returns True if a record was found and deleted, False otherwise.
-    """
-    record_id = await _find_change_feishu_record_id(db, change_code)
-    if not record_id:
-        return False
-    if actor_user_id is None:
-        await _delete_entity_record(db, "change_ledger", record_id)
-    else:
-        await _delete_entity_record(db, "change_ledger", record_id, actor_user_id)
-    return True
+    return {"record_id": record_id, "table_id": table_id}
 
 
 async def sync_changes_from_feishu(
@@ -956,9 +894,7 @@ def _parse_validation_due_date(raw: Any) -> date | None:
     try:
         if len(parts) == 1:
             if len(parts[0]) == 8 and parts[0].isdigit():
-                return date(
-                    int(parts[0][:4]), int(parts[0][4:6]), int(parts[0][6:8])
-                )
+                return date(int(parts[0][:4]), int(parts[0][4:6]), int(parts[0][6:8]))
             if len(parts[0]) == 4 and parts[0].isdigit():
                 return date(int(parts[0]), 1, 1)
             return None
@@ -999,9 +935,7 @@ async def _resolve_bitable_user_ids_from_names(
         person = await resolve_person_by_name(db, name)
         if person is None:
             continue
-        resolved = await resolve_person_write_id(
-            db, str(person.get("open_id") or "")
-        )
+        resolved = await resolve_person_write_id(db, str(person.get("open_id") or ""))
         if resolved:
             user_ids.append(resolved)
     return user_ids if user_ids else None
@@ -1315,10 +1249,7 @@ def _fields_need_union_user_id(fields: dict[str, Any]) -> bool:
     """人员字段里出现 on_ 前缀 union_id 时，写接口必须带 user_id_type=union_id。"""
     for key in ("人员", "负责人"):
         for entry in fields.get(key) or []:
-            if (
-                isinstance(entry, dict)
-                and str(entry.get("id") or "").startswith("on_")
-            ):
+            if isinstance(entry, dict) and str(entry.get("id") or "").startswith("on_"):
                 return True
     return False
 
@@ -1382,9 +1313,7 @@ async def _build_validation_feishu_fields(
     # 空数组表示清空。兼容旧版纯姓名入参：按姓名从人员目录解析。
     participant_members = _normalize_member_entries(payload.get("participants"))
     if participant_members is not None:
-        participant_ids = await _resolve_member_bitable_ids(
-            db, participant_members
-        )
+        participant_ids = await _resolve_member_bitable_ids(db, participant_members)
         fields["人员"] = [{"id": member_id} for member_id in participant_ids]
     else:
         participants = payload.get("participants")
@@ -1396,8 +1325,7 @@ async def _build_validation_feishu_fields(
                 names_str = str(participants).strip()
             if names_str:
                 participant_ids = (
-                    await _resolve_bitable_user_ids_from_names(db, names_str)
-                    or []
+                    await _resolve_bitable_user_ids_from_names(db, names_str) or []
                 )
                 if participant_ids:
                     fields["人员"] = [{"id": oid} for oid in participant_ids]
@@ -1500,56 +1428,18 @@ async def _apply_ai_validation_categories(
             if category in validation_classification_service.VALIDATION_CATEGORY_CODES:
                 item["validation_type"] = category
             item.pop("validation_type_source", None)
-    await _enrich_participants_avatars(db, items)
-
-
-async def _enrich_participants_avatars(
-    db: AsyncSession,
-    items: list[dict[str, Any]],
-) -> None:
-    """用 HR 飞书人员缓存（hr_feishu_members）按姓名补全人员/负责人头像。
-
-    飞书 user 字段本身不含 avatar_url；HR 模块已把飞书通讯录（含头像）
-    缓存到本地表，按姓名匹配即可取到头像。
-    """
-    try:
-        from sqlalchemy import select as _select
-
-        from app.modules.hr.models import HrFeishuMember
-
-        rows = (
-            await db.execute(_select(HrFeishuMember))
-        ).scalars().all()
-    except Exception:
-        logger.warning("读取 HR 飞书人员缓存失败，人员头像跳过", exc_info=True)
-        return
-    avatar_by_name: dict[str, str] = {}
-    for member in rows:
-        name = str(member.name or "").strip()
-        avatar = str(member.avatar_url or "").strip()
-        if name and avatar and name not in avatar_by_name:
-            avatar_by_name[name] = avatar
-
-    def _fill(person_list: Any) -> None:
-        if not isinstance(person_list, list):
-            return
-        for person in person_list:
-            if not isinstance(person, dict):
-                continue
-            name = str(person.get("name") or "").strip()
-            if not person.get("avatar_url") and name in avatar_by_name:
-                person["avatar_url"] = avatar_by_name[name]
-
-    for item in items:
-        _fill(item.get("participants"))
-        _fill(item.get("owner_name"))
+    await fill_missing_feishu_avatars(
+        db,
+        (item.get(field) for item in items for field in ("participants", "owner_name")),
+    )
 
 
 async def _search_validation_records_safe(
     db: AsyncSession,
     entity_code: str,
+    runtime: feishu_sync_service.QualityFeishuRuntimeConfig,
+    entity: feishu_sync_service.QualityFeishuEntityRuntimeConfig,
     *,
-    user_id_type: str = "open_id",
     raise_on_failure: bool = False,
 ) -> list[dict[str, Any]]:
     """搜索验证记录；全字段搜索被高级权限受限字段拒绝时按白名单字段重试。
@@ -1559,14 +1449,12 @@ async def _search_validation_records_safe(
     人员字段统一以 union_id 命名空间回读（与人员选择器写入一致）。
     """
     try:
-        return await _search_entity_records(db, entity_code, user_id_type=user_id_type)
+        return await feishu_sync_service.feishu_sync.search_records(
+            db, entity_code, user_id_type="union_id", runtime=runtime
+        )
     except Exception:
         pass
     try:
-        _, entity = await _resolve_runtime_entity(db, entity_code, direction="pull")
-        runtime = await feishu_sync_service.feishu_sync._resolve_runtime(db)
-        from app.platform.integrations.feishu.bitable import BitableClient
-
         client = BitableClient(
             app_token=entity.app_token,
             app_id=runtime.app_id,
@@ -1584,11 +1472,12 @@ async def _search_validation_records_safe(
             if raise_on_failure:
                 raise ValueError("No readable fields in the validation ledger")
             return []
-        return await _search_entity_records(
+        return await feishu_sync_service.feishu_sync.search_records(
             db,
             entity_code,
             field_names=safe_names,
-            user_id_type=user_id_type,
+            user_id_type="union_id",
+            runtime=runtime,
         )
     except Exception as exc:
         if raise_on_failure:
@@ -1623,17 +1512,20 @@ def _validation_revision_key(entity_code: str) -> str:
     return f"quality:validation:revision:{entity_code}"
 
 
+class _ValidationSnapshotUnconfigured(AppException):
+    pass
+
+
 async def _load_validation_items(
-    db: AsyncSession, entity_code: str
+    db: AsyncSession,
+    entity_code: str,
+    runtime: feishu_sync_service.QualityFeishuRuntimeConfig,
+    entity: feishu_sync_service.QualityFeishuEntityRuntimeConfig,
 ) -> CacheFill[list[dict[str, Any]]]:
     try:
         async with asyncio.timeout(30):
-            try:
-                await _resolve_runtime_entity(db, entity_code, direction="pull")
-            except AppException:
-                return CacheFill([], None)
             records = await _search_validation_records_safe(
-                db, entity_code, user_id_type="union_id", raise_on_failure=True
+                db, entity_code, runtime, entity, raise_on_failure=True
             )
     except TimeoutError as exc:
         raise AppException(status_code=504, message="飞书验证台账查询超时") from exc
@@ -1647,18 +1539,48 @@ async def _load_validation_items(
     return CacheFill(items, 60 if items else 10)
 
 
+async def _read_validation_snapshot(
+    db: AsyncSession, entity_code: str
+) -> list[dict[str, Any]]:
+    try:
+        runtime, entity = await _resolve_runtime_entity(
+            db, entity_code, direction="pull"
+        )
+    except AppException as exc:
+        raise _ValidationSnapshotUnconfigured(
+            message=exc.message, status_code=exc.status_code
+        ) from exc
+    source_fingerprint = sha256(
+        json.dumps(
+            (runtime.app_id, runtime.app_secret, entity.app_token, entity.table_id)
+        ).encode()
+    ).hexdigest()
+    return await _validation_list_cache.get_or_load(
+        f"quality:validation:snapshot:{entity_code}:{source_fingerprint}",
+        lambda: _load_validation_items(db, entity_code, runtime, entity),
+        revision_key=_validation_revision_key(entity_code),
+    )
+
+
+def _filter_validation_type(
+    items: list[dict[str, Any]], validation_type: str | None
+) -> list[dict[str, Any]]:
+    if validation_type is None:
+        return items
+    return [item for item in items if item.get("validation_type") == validation_type]
+
+
 async def list_validation_records_from_feishu(
     db: AsyncSession,
     *,
     validation_type: str | None = None,
     status: str | None = None,
     keyword: str | None = None,
-    record_code: str | None = None,
     department: str | None = None,
-    planned_end_date_from: str | None = None,
-    planned_end_date_to: str | None = None,
-    drafted_at_from: str | None = None,
-    drafted_at_to: str | None = None,
+    planned_end_date_from: date | None = None,
+    planned_end_date_to: date | None = None,
+    drafted_at_from: date | None = None,
+    drafted_at_to: date | None = None,
     exclude_completed: bool = False,
     year: int | None = None,
     page: int = 1,
@@ -1668,19 +1590,22 @@ async def list_validation_records_from_feishu(
 
     按飞书台账缓存快照，再根据请求筛选和分页，避免不同查询重复拉取同一台账。
     """
-    entity_code = _entity_code_for_validation_type(validation_type, year)
-    items = await _validation_list_cache.get_or_load(
-        f"quality:validation:snapshot:{entity_code}",
-        lambda: _load_validation_items(db, entity_code),
-        revision_key=_validation_revision_key(entity_code),
-    )
+    validation_type = resolve_validation_page_type(validation_type)
+    for label, start_date, end_date in (
+        ("验证到期时间", planned_end_date_from, planned_end_date_to),
+        ("起草时间", drafted_at_from, drafted_at_to),
+    ):
+        if start_date and end_date and start_date > end_date:
+            raise AppException(
+                message=f"{label}的开始日期不能晚于结束日期", status_code=422
+            )
 
-    # Filter by validation_type if specified (for child pages)
-    if validation_type:
-        vtype_to_match = validation_type
-        items = [
-            item for item in items if item.get("validation_type") == vtype_to_match
-        ]
+    entity_code = _entity_code_for_validation_type(validation_type, year)
+    try:
+        items = await _read_validation_snapshot(db, entity_code)
+    except _ValidationSnapshotUnconfigured:
+        items = []
+    items = _filter_validation_type(items, validation_type)
 
     # Additional filters
     if status:
@@ -1701,42 +1626,31 @@ async def list_validation_records_from_feishu(
             or kw in (item.get("plan_code") or "").lower()
             or kw in (item.get("plan_name") or "").lower()
             or kw in (item.get("equipment_code") or "").lower()
+            or kw in (item.get("report_no") or "").lower()
         ]
 
-    def _parse_filter_date(value: str | None) -> date | None:
-        if not value:
-            return None
-        return date.fromisoformat(value)
+    def date_in_range(
+        value: date | None, start_date: date | None, end_date: date | None
+    ) -> bool:
+        return value is not None and (start_date or date.min) <= value <= (
+            end_date or date.max
+        )
 
-    planned_from = _parse_filter_date(planned_end_date_from)
-    planned_to = _parse_filter_date(planned_end_date_to)
-    drafted_from = _parse_filter_date(drafted_at_from)
-    drafted_to = _parse_filter_date(drafted_at_to)
-
-    def _planned_end_date(item: dict[str, Any]) -> date | None:
-        return _parse_validation_due_date(item.get("planned_end_date"))
-
-    if planned_from:
+    if planned_end_date_from or planned_end_date_to:
         items = [
             item
             for item in items
-            if (_planned_end_date(item) or date.min) >= planned_from
+            if date_in_range(
+                _parse_validation_due_date(item.get("planned_end_date")),
+                planned_end_date_from,
+                planned_end_date_to,
+            )
         ]
-    if planned_to:
+    if drafted_at_from or drafted_at_to:
         items = [
             item
             for item in items
-            if (_planned_end_date(item) or date.max) <= planned_to
-        ]
-    if drafted_from:
-        items = [
-            item
-            for item in items
-            if (item.get("drafted_at") or date.min) >= drafted_from
-        ]
-    if drafted_to:
-        items = [
-            item for item in items if (item.get("drafted_at") or date.max) <= drafted_to
+            if date_in_range(item.get("drafted_at"), drafted_at_from, drafted_at_to)
         ]
 
     start = (page - 1) * page_size
@@ -1755,20 +1669,19 @@ async def get_validation_record_from_feishu(
     entity_code = _entity_code_for_validation_type(validation_type, year)
 
     try:
-        _, entity = await _resolve_runtime_entity(db, entity_code, direction="pull")
+        runtime, entity = await _resolve_runtime_entity(
+            db, entity_code, direction="pull"
+        )
     except AppException:
         if year:
             raise AppException(
                 message=(
-                    f"{year} 年度验证飞书表未配置，"
-                    "请先在质量管理-飞书同步设置中绑定"
+                    f"{year} 年度验证飞书表未配置，请先在质量管理-飞书同步设置中绑定"
                 )
             )
         raise AppException(message="验证与确认飞书 Base 未启用")
 
-    records = await _search_validation_records_safe(
-        db, entity_code, user_id_type="union_id"
-    )
+    records = await _search_validation_records_safe(db, entity_code, runtime, entity)
     for record in records:
         if str(record.get("record_id") or "") == record_id:
             item = _map_validation_base_item(record)
@@ -1851,9 +1764,7 @@ async def create_validation_record_in_feishu(
         entity_code,
         fields,
         search_conditions=[("确认名称", title)],
-        user_id_type=(
-            "union_id" if _fields_need_union_user_id(fields) else "open_id"
-        ),
+        user_id_type=("union_id" if _fields_need_union_user_id(fields) else "open_id"),
     )
     await _invalidate_validation_list_cache(entity_code)
     return await get_validation_record_from_feishu(
@@ -1888,14 +1799,10 @@ async def update_validation_record_in_feishu(
         record_id,
         fields,
         search_conditions=[("确认名称", title)],
-        user_id_type=(
-            "union_id" if _fields_need_union_user_id(fields) else "open_id"
-        ),
+        user_id_type=("union_id" if _fields_need_union_user_id(fields) else "open_id"),
     )
     await _invalidate_validation_list_cache(entity_code)
-    return await get_validation_record_from_feishu(
-        db, record_id, validation_type, year
-    )
+    return await get_validation_record_from_feishu(db, record_id, validation_type, year)
 
 
 async def delete_validation_record_in_feishu(
@@ -1908,39 +1815,35 @@ async def delete_validation_record_in_feishu(
     """删除飞书中的验证记录。"""
     entity_code = _entity_code_for_validation_type(validation_type, year)
 
-    await _delete_entity_record(db, entity_code, record_id, actor_user_id)
+    try:
+        await _delete_entity_record(db, entity_code, record_id, actor_user_id)
+    except AppException as error:
+        if isinstance(error, FeishuDeleteOutcomeUnknown) or error.status_code == 404:
+            await _invalidate_validation_list_cache(entity_code)
+        raise
+    except asyncio.CancelledError:
+        await _invalidate_validation_list_cache(entity_code)
+        raise
     await _invalidate_validation_list_cache(entity_code)
 
 
-async def pull_validation_records_from_feishu(
+async def refresh_validation_snapshot_from_feishu(
     db: AsyncSession,
     validation_type: str | None = None,
     year: int | None = None,
-) -> dict[str, int]:
-    """从飞书拉取验证记录并返回拉取结果。"""
+) -> FeishuValidationSnapshotResult:
+    """Refresh the Feishu source used by the validation ledger and dashboard."""
+    validation_type = resolve_validation_page_type(validation_type)
+    if validation_type and validation_type not in VALIDATION_TYPE_ENTITY_MAP:
+        raise AppException(message="无效的验证类别")
     entity_code = _entity_code_for_validation_type(validation_type, year)
-
-    try:
-        _, _entity = await _resolve_runtime_entity(db, entity_code, direction="pull")
-    except AppException:
-        return {"synced": 0, "failed": 0}
-
-    synced = 0
-    failed = 0
-
-    try:
-        result = await list_validation_records_from_feishu(
-            db,
-            validation_type=validation_type,
-            year=year,
-            page=1,
-            page_size=10000,
-        )
-    except Exception:
-        return {"synced": 0, "failed": 0}
-    synced = len(result.get("items", []))
-    failed = 0
-    return {"synced": synced, "failed": failed}
+    await _invalidate_validation_list_cache(entity_code)
+    items = await _read_validation_snapshot(db, entity_code)
+    return FeishuValidationSnapshotResult(
+        entity_code=entity_code,
+        validation_type=validation_type,
+        record_count=len(_filter_validation_type(items, validation_type)),
+    )
 
 
 async def get_validation_statistics_from_feishu(
@@ -1977,9 +1880,7 @@ async def get_validation_statistics_from_feishu(
         all_items.extend(items)
         year_counts[year] = len(items)
         year_completed[year] = sum(
-            1
-            for item in items
-            if _is_validation_completed(item.get("status"))
+            1 for item in items if _is_validation_completed(item.get("status"))
         )
 
     total = len(all_items)
@@ -2052,7 +1953,7 @@ async def list_validation_revalidation_upcoming_from_feishu(
             result = await list_validation_records_from_feishu(
                 db,
                 year=year,
-                planned_end_date_to=upcoming_deadline.isoformat(),
+                planned_end_date_to=upcoming_deadline,
                 exclude_completed=True,
                 page=1,
                 page_size=10000,
@@ -2071,133 +1972,3 @@ async def list_validation_revalidation_upcoming_from_feishu(
         page,
         page_size,
     )
-
-
-# ============ CAPA 台账 / CAPA 计划跟踪 Feishu Sync ============
-
-
-async def sync_capa_plan_tracks_from_feishu(db: AsyncSession) -> dict[str, int]:
-    """Pull all records from the Feishu Bitable ``capa_plan_track`` table and
-    upsert them into the local ``CapaPlanTrack`` table.
-
-    Each Feishu record is matched by ``capa_code`` + ``plan_content``:
-    - If a local track with the same key exists, it is updated.
-    - Otherwise a new ``CapaPlanTrack`` row is created.
-
-    Records whose ``capa_code`` does not correspond to an existing local
-    CAPA row are skipped (counted as ``failed``) because ``capa_id`` is
-    a non-nullable foreign key.
-
-    Returns ``{"synced": N, "failed": N}``.
-    """
-    synced = 0
-    failed = 0
-
-    try:
-        _, _entity = await _resolve_runtime_entity(
-            db, "capa_plan_track", direction="pull"
-        )
-    except AppException:
-        logger.exception("capa_plan_track 飞书 Base 未启用，无法同步 CAPA 计划跟踪")
-        return {"synced": 0, "failed": 0}
-
-    try:
-        records = await _search_entity_records(db, "capa_plan_track")
-    except Exception:
-        logger.exception("从飞书拉取 CAPA 计划跟踪记录失败")
-        return {"synced": 0, "failed": 0}
-
-    normalize_text = feishu_sync_service._normalize_text
-    parse_datetime = feishu_sync_service._parse_feishu_datetime
-    normalize_bool = feishu_sync_service._normalize_bool_from_yes_no
-
-    for record in records:
-        try:
-            fields = record.get("fields") or {}
-
-            capa_code = normalize_text(fields.get("CAPA编号"))
-            plan_content = normalize_text(fields.get("计划内容"))
-            if not capa_code or not plan_content:
-                failed += 1
-                continue
-
-            owner_name = normalize_text(fields.get("责任人"))
-            department = normalize_text(fields.get("部门"))
-            department_head = normalize_text(fields.get("部门负责人"))
-            progress = normalize_text(fields.get("进度"))
-            reminder_status = normalize_text(fields.get("提醒状态"))
-
-            owner_confirmed = bool(normalize_bool(fields.get("责任人确认")))
-            department_head_confirmed = bool(
-                normalize_bool(fields.get("部门负责人确认"))
-            )
-
-            due_datetime = parse_datetime(
-                fields.get("预计完成时间") or fields.get("完成时间")
-            )
-            due_date = due_datetime.date() if due_datetime else None
-
-            feishu_record_id = str(record.get("record_id") or "")
-            sync_at = datetime.now(UTC)
-
-            capa = await repository.get_capa_by_code(db, capa_code)
-            if not capa:
-                failed += 1
-                continue
-
-            result = await db.execute(
-                select(CapaPlanTrack).where(
-                    CapaPlanTrack.capa_code == capa_code,
-                    CapaPlanTrack.plan_content == plan_content,
-                    CapaPlanTrack.is_deleted.is_(False),
-                )
-            )
-            existing = result.scalar_one_or_none()
-
-            if existing:
-                existing.capa_id = capa.id
-                existing.due_date = due_date
-                existing.owner_name = owner_name
-                existing.department = department
-                existing.owner_confirmed = owner_confirmed
-                existing.department_head = department_head
-                existing.department_head_confirmed = department_head_confirmed
-                existing.progress = progress
-                existing.reminder_status = reminder_status or existing.reminder_status
-                existing.feishu_base_record_id = feishu_record_id or None
-                existing.feishu_sync_status = "synced"
-                existing.feishu_synced_at = sync_at
-                existing.feishu_last_sync_direction = "base_to_system"
-                existing.feishu_last_sync_error = None
-                existing.updated_at = sync_at
-            else:
-                track = CapaPlanTrack(
-                    capa_id=capa.id,
-                    capa_code=capa_code,
-                    plan_content=plan_content,
-                    due_date=due_date,
-                    owner_name=owner_name,
-                    department=department,
-                    owner_confirmed=owner_confirmed,
-                    department_head=department_head,
-                    department_head_confirmed=department_head_confirmed,
-                    progress=progress,
-                    reminder_status=reminder_status or "pending",
-                    feishu_base_record_id=feishu_record_id or None,
-                    feishu_sync_status="synced",
-                    feishu_synced_at=sync_at,
-                    feishu_last_sync_direction="base_to_system",
-                )
-                db.add(track)
-
-            await db.commit()
-            synced += 1
-        except Exception:
-            try:
-                await db.rollback()
-            except Exception:
-                logger.warning("rollback 失败", exc_info=True)
-            logger.exception("同步 CAPA 计划跟踪记录失败: %s", record.get("record_id"))
-            failed += 1
-
-    return {"synced": synced, "failed": failed}

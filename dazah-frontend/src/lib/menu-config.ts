@@ -3,6 +3,7 @@ import reviewedPageRouteAliases from "./page-route-aliases.json"
 import { registrationDeclarationProgressSheets } from "./registration-declaration-progress"
 import { registrationProjectLedgerSheets } from "./registration-project-ledger"
 import { warehouseHardwarePages } from "./warehouse-hardware-pages"
+import { formatLoginTarget, parseBusinessLoginTarget } from "./login-target"
 
 export interface SubMenuItem {
   key: string
@@ -43,22 +44,6 @@ export function getPermissionModuleName(moduleCode: string): string {
     } as Record<string, string>)[moduleCode]
     || "未命名模块"
 }
-
-/** 设备管理车间常量：页面数据隔离与车间切换块使用（菜单已收敛为功能单页）。 */
-export const EQUIPMENT_WORKSHOPS: ReadonlyArray<{ code: string; label: string }> = [
-  { code: "101-1", label: "101一车间" },
-  { code: "101-2", label: "101二车间" },
-  { code: "102-1", label: "102一车间" },
-  { code: "102-2", label: "102二车间" },
-  { code: "103", label: "103车间" },
-  { code: "201-1", label: "201一车间" },
-  { code: "201-2", label: "201二车间（MC）" },
-  { code: "201-2-dr", label: "201二车间（DR）" },
-  { code: "201-3", label: "201三车间" },
-  { code: "203", label: "203车间" },
-  { code: "power", label: "动力部" },
-  { code: "wastewater", label: "污水车间" },
-]
 
 /** 设备统一工作台聚合的功能模块授权 key（无 ?module= 进入时的深链校验用） */
 const EQUIPMENT_CONSOLE_MODULE_KEYS = [
@@ -1139,12 +1124,10 @@ export function getFirstAuthorizedModulePath(user: ModuleLandingAccess): string 
 }
 
 /** Keep a permitted business deep link through SSO, including its task query. */
-export function getPostLoginPath(user: ModuleLandingAccess, nextPath?: string): string {
+export function getPostLoginPath(user: ModuleLandingAccess, nextPath?: string | string[]): string {
   const fallback = getFirstAuthorizedModulePath(user)
-  if (!nextPath?.startsWith('/') || nextPath.startsWith('//') || /[\\\u0000-\u001f\u007f]/.test(nextPath)) return fallback
-  const origin = 'https://dazah.invalid'
-  const target = new URL(nextPath, origin)
-  if (target.origin !== origin || /^\/(?:api|auth|login)(?:\/|$)/.test(target.pathname)) return fallback
+  const target = parseBusinessLoginTarget(nextPath)
+  if (!target) return fallback
   if (user.role !== 'admin') {
     const grants = expandEquipmentPagePermissions(user.page_permissions)
     const pageKey = getPageKeyByPath(target.pathname)
@@ -1158,7 +1141,7 @@ export function getPostLoginPath(user: ModuleLandingAccess, nextPath?: string): 
       : grants.find((item) => item.page_key === pageKey)
     if (!pageKey || !grant?.permissions?.includes('access') || !grant.permissions.includes('query')) return fallback
   }
-  return target.pathname + target.search + target.hash
+  return formatLoginTarget(target)
 }
 
 function collectPageRoutes(

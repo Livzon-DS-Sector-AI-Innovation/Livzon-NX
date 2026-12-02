@@ -5,7 +5,6 @@ from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
@@ -147,23 +146,24 @@ async def test_quality_statistics_cover_local_and_feishu_branches(
         ),
     ]
     db = SimpleNamespace(execute=AsyncMock(return_value=_Result(scalars=deviations)))
+
     async def fake_fill_missing_analysis(_db, records, **_kwargs):
         for record in records:
             record.root_cause_category = record.root_cause_category or "其它"
         return None
 
     monkeypatch.setattr(
-        "app.modules.quality.service.deviation_cause_analysis."
-        "fill_missing_analysis",
+        "app.modules.quality.service.deviation_cause_analysis.fill_missing_analysis",
         fake_fill_missing_analysis,
     )
     deviation_stats = await quality_statistics.get_deviation_statistics(db)
     assert deviation_stats.total == 2
     assert deviation_stats.closed_count == 1
     assert deviation_stats.major_count == 1
-    assert {
-        item.name for item in deviation_stats.department_distribution
-    } == {"质量部", "未知"}
+    assert {item.name for item in deviation_stats.department_distribution} == {
+        "质量部",
+        "未知",
+    }
     assert deviation_stats.root_cause_distribution[0].name in {
         "设施/设备",
         "其它",
@@ -218,19 +218,9 @@ async def test_quality_statistics_cover_local_and_feishu_branches(
                 ),
                 _Result(rows=[("质量部", 3), (None, 1)]),
                 _Result(rows=[("工艺", 4)]),
-                _Result(scalar_value=6),
-                _Result(scalar_value=2),
-                _Result(scalar_value=3),
+                SimpleNamespace(one=lambda: (6, 2, 3)),
             ]
         )
-    )
-    async def _fake_due_status(_db: Any, **_kwargs: Any) -> dict[str, Any]:
-        # 变更计划指标读真实计划表，这里固定计数保持聚合断言稳定
-        return {"total_count": 6, "overdue": [{}, {}], "confirmed_count": 3}
-
-    monkeypatch.setattr(
-        "app.modules.quality.service.change_action_plan.get_change_action_plan_due_status",
-        _fake_due_status,
     )
     change_stats = await quality_statistics.get_change_statistics(change_db)
     assert change_stats.total == 4

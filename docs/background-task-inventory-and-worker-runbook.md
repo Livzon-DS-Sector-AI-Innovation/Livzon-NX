@@ -11,7 +11,7 @@
 | 平台审计 | audit.user-operation-retention | 02:00 | 清理超期操作记录；按保留策略核对下轮处理量 |
 | Agent | agent_automation_scheduler | 5 秒 | 领取已保存的触发窗口并执行；按调度运行记录复核 |
 | Agent | agent_push_delivery_scheduler | 5 秒 | 对账网关回执并重试投递；核对持久尝试记录与收件方 |
-| 生产 | production.plan_feishu_sync | 10 分钟 | 按到期配置读取飞书并写入生产计划；核对同步结果 |
+| 生产 | production.plan_feishu_sync | 10 分钟 | 补偿生产计划、销售计划和 FL 批次月表；每个配置独立提交 |
 | 设备 | equipment.inspection_feishu_mirror_sync | 5 分钟 | 巡检增量镜像；核对同步游标 |
 | 设备 | equipment.inspection_feishu_mirror_full_sync | 03:10 | 巡检全量镜像；与增量路径一起核对 |
 | 设备 | equipment.repair_ledger_mirror_sync | 30 分钟 | 维修台账镜像；核对当前数据版本 |
@@ -69,19 +69,25 @@
 | 平台身份 | member_sync_loop | 飞书成员日同步；设置 stop_member_sync_flag 后取消 |
 | HR | hr_member_sync_loop | HR 合同应用成员周期同步，默认间隔 12 小时；取消任务，核对最近同步结果 |
 | 仓储 | start_ws_from_db | 按仓储飞书配置建立连接，分发仓储事件；调用仓储 stop_ws |
-| 生产 | start_ws_from_db | 按生产飞书配置监听计划、产销及 FL 表事件；有模块 stop_ws，主生命周期未显式调用 |
+| 生产 | start_ws_from_db | 每个生产飞书应用单独连接，仅订阅本应用配置的 Base。按应用、Base 和表匹配后提交通知回执，再确认接收。API 停止时关闭接收。 |
+| 生产 | production.feishu_event_sync | 每 5 秒查找待处理配置。单配置合并通知并读取快照，失败按 30 秒至 15 分钟退避。发布暂停时保留已入库回执。 |
+| 生产 | production.feishu_event_receipt_retention | 每小时清理已完成超过 24 小时的回执，每轮最多 1,000 条。 |
 | 设备 | start_equipment_ws | 凭据启用时建立设备飞书连接；调用 stop_equipment_ws 并取消 |
 | 安全 | start_ws | 安全飞书回调，含承诺、表格和作业票；调用 stop_ws 并取消 |
 | 安全 | start_sign_relay_poller_task | 网关启用时拉取签署结果，检查签署落库并确认投递；取消轮询任务 |
 | HR | start_hr_ws_if_configured | 飞书卡片审批回调；调用 stop_hr_ws |
 | 安全 | scheduled_task_loop | 30 秒扫描可配置定时任务；设置停止标志并取消 |
 | 安全 | mirror_sync_loop | 15 分钟同步页面镜像，失败短间隔重试；设置停止标志并取消 |
-| 生产 | start_mc_sync_scheduler | 10 分钟 MC 表格同步；独立调度器，调用 stop_mc_sync_scheduler |
-| 生产 | start_fa_sync_scheduler | 10 分钟 FA 表格同步；独立调度器，调用 stop_fa_sync_scheduler |
-| 生产 | start_dr_sync_scheduler | 10 分钟 DR 表格同步；独立调度器，调用 stop_dr_sync_scheduler |
+| 生产 | production.mc_feishu_sync | 启动后第 10 分钟首次运行，之后每 10 分钟检查。逐工段提交，血链单独提交后再执行异常检测。 |
+| 生产 | production.fa_feishu_sync | 启动后第 10 分钟首次运行，之后每 10 分钟检查。手动、定时及两个独立命令共用工段锁，逐工段提交。 |
+| 生产 | production.dr_feishu_sync | 启动后第 10 分钟首次运行，之后每 10 分钟检查。按配置提交，全台账的各工段用保存点隔离，手动和定时同步使用同一工段锁。 |
 | Agent 与身份 | create_access_scope_sync_engine | 独立引擎每 5 秒按待处理权限 outbox 领取，失败有下次时间；停止引擎并等退出 |
 
-API 启动时另执行 schema 检查、本地用户初始化、权限及菜单填充、采购物料中断状态恢复与陈旧锁处理、质量验证审核孤儿恢复和仓储事件注册。这些是启动操作。生产只读镜像兼容生成器仍在代码中，当前 API 生命周期未注册。飞书连接的线程、回调任务和心跳属于其连接所有者。连接重启前应分别核对回执、最近数据和重复事件处理。[生命周期](../dazah-backend/app/main.py) · [飞书连接管理](../dazah-backend/app/platform/integrations/feishu/ws_client.py) · [读镜像调度](../dazah-backend/app/platform/integrations/feishu/read_scheduler.py)
+API 启动时另执行 schema 检查、本地用户初始化、权限及菜单填充、采购物料中断状态恢复与陈旧锁处理、质量验证审核孤儿恢复和仓储事件注册。这些是启动操作。质量只读镜像由质量模块注册，API 或 worker 根据配置承接任务。飞书连接的线程、回调任务和心跳属于其连接所有者。连接重启前应分别核对回执、最近数据和重复事件处理。[生命周期](../dazah-backend/app/main.py) · [飞书连接管理](../dazah-backend/app/platform/integrations/feishu/ws_client.py) · [读镜像调度](../dazah-backend/app/modules/quality/read_mirror.py)
+
+生产通知积压可按 `production.feishu_sync_events` 中 `completed_at` 为空的记录核对配置、下次尝试时间和错误类别。同步结果与回执状态在同一事务提交。已停用或换源的配置会结束旧来源回执。降级前先停止接收并处理已接收的通知，存在待同步回执时迁移会阻止降级。[生产事件处理](../dazah-backend/app/modules/production/feishu_sync_events.py)
+
+MC、FA 和 DR 各由独立的平台调度引擎执行。发布暂停会阻止新一轮执行，并保留到期状态。停机先停止接纳下一轮，等待在途任务退出，超出运行时等待窗口会取消在途任务。开发热重载会恢复各引擎上次尝试的时间。[生产任务注册](../dazah-backend/app/modules/production/scheduled.py) · [启停与历史恢复](../dazah-backend/app/main.py)
 
 ## 请求触发与 API 外的后台工作
 

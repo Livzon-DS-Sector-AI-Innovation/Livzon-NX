@@ -2,15 +2,14 @@
 
 import { qualityTokens } from './themeTokens'
 import { useState, useCallback } from 'react'
-import { Button, Input, Select, Space, Table, Tag, Tooltip, DatePicker, App, Avatar } from 'antd'
+import { Button, Input, Select, Space, Table, Tag, Tooltip, DatePicker, Avatar } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { DeleteOutlined, EditOutlined, PlusOutlined, ReloadOutlined, FilterOutlined, EyeOutlined } from '@ant-design/icons'
-import type { ValidationListItem } from '@/types/quality'
+import type { FeishuValidationListItem } from '@/types/quality'
 import { TableEmptyState } from './TableEmptyState'
 import dayjs, { Dayjs } from 'dayjs'
 
-interface ValidationTableFilters {
-  record_code: string
+export interface ValidationTableFilters {
   keyword: string
   status: string
   department: string
@@ -25,8 +24,7 @@ interface ValidationTableFilters {
 
 interface ValidationTableProps {
   mode: 'master' | 'child'
-  validationType?: string
-  items: ValidationListItem[]
+  items: FeishuValidationListItem[]
   total: number
   loading: boolean
   page: number
@@ -35,11 +33,14 @@ interface ValidationTableProps {
   onFilterChange: (patch: Partial<ValidationTableFilters>) => void
   onPageChange: (page: number, pageSize: number) => void
   onRefresh: () => void
-  onCreate: () => void
-  onDetail?: (record: ValidationListItem) => void
-  onEdit: (record: ValidationListItem) => void
-  onDelete: (record: ValidationListItem) => void
-  onBatchDelete?: (recordIds: string[]) => void
+  onCreate?: () => void
+  onDetail?: (record: FeishuValidationListItem) => void
+  onEdit?: (record: FeishuValidationListItem) => void
+  onDelete?: (record: FeishuValidationListItem) => void
+  selectedRecordIds?: string[]
+  onSelectionChange?: (recordIds: string[]) => void
+  onBatchDelete?: () => void
+  deleting?: boolean
 }
 
 const statusOptions = [
@@ -57,7 +58,7 @@ const statusLabelMap: Record<string, string> = {
   pending: '待完成',
 }
 
-const validationTypeLabelMap: Record<string, string> = {
+export const validationTypeLabelMap: Record<string, string> = {
   equipment_qualification: '设备确认',
   process_validation: '工艺验证',
   cleaning_validation: '清洁验证',
@@ -184,7 +185,6 @@ function renderParticipants(value: unknown): React.ReactNode {
 
 export function ValidationTable({
   mode,
-  validationType,
   items,
   total,
   loading,
@@ -198,11 +198,12 @@ export function ValidationTable({
   onDetail,
   onEdit,
   onDelete,
+  selectedRecordIds = [],
+  onSelectionChange,
   onBatchDelete,
+  deleting,
 }: ValidationTableProps) {
-  const { message, modal } = App.useApp()
   const [showAdvancedFilters, setShowAdvancedFilters] = useState(false)
-  const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([])
 
   // 年度选项：2024-2028（未配置的年度表列表为空，可在质量设置-飞书设置中绑定）
   const yearOptions = [
@@ -237,38 +238,9 @@ export function ValidationTable({
     { label: '其他验证', value: 'other_validation' },
   ]
 
-  // 批量删除
-  const handleBatchDelete = useCallback(() => {
-    if (selectedRowKeys.length === 0) {
-      message.warning('请先选择要删除的记录')
-      return
-    }
-    modal.confirm({
-      title: '确认批量删除',
-      content: `确定要删除选中的 ${selectedRowKeys.length} 条记录吗？`,
-      okText: '确认',
-      cancelText: '取消',
-      okButtonProps: { danger: true },
-      onOk: async () => {
-        try {
-          if (onBatchDelete) {
-            await onBatchDelete(selectedRowKeys)
-          }
-          message.success(`成功删除 ${selectedRowKeys.length} 条记录`)
-          setSelectedRowKeys([])
-          onRefresh()
-        } catch (error: unknown) {
-          const msg = error instanceof Error ? error.message : '批量删除失败'
-          message.error(msg)
-        }
-      },
-    })
-  }, [selectedRowKeys, onBatchDelete, onRefresh, message, modal])
-
   // 重置筛选
   const handleResetFilters = useCallback(() => {
     onFilterChange({
-      record_code: '',
       keyword: '',
       status: '',
       department: '',
@@ -282,12 +254,12 @@ export function ValidationTable({
   }, [onFilterChange])
 
   // 验证计划页面列配置：各列保持内容单行可读，确认名称给固定合理宽度
-  const planColumns: ColumnsType<ValidationListItem> = [
+  const planColumns: ColumnsType<FeishuValidationListItem> = [
     {
       title: '确认名称',
       dataIndex: 'title',
       width: 300,
-      render: (value: string, record: ValidationListItem) => (
+      render: (value: string, record: FeishuValidationListItem) => (
         <Tooltip title={value}>
           <div style={{ whiteSpace: 'normal', wordBreak: 'break-all' }}>
             {onDetail ? (
@@ -301,7 +273,7 @@ export function ValidationTable({
     },
     {
       title: '验证类别',
-      dataIndex: 'validation_type' as never,
+      dataIndex: 'validation_type',
       width: 100,
       render: (value: string | null) => validationTypeLabelMap[value ?? ''] ?? value ?? '-',
     },
@@ -327,7 +299,7 @@ export function ValidationTable({
     },
     {
       title: '验证到期时间',
-      dataIndex: 'planned_end_date' as never,
+      dataIndex: 'planned_end_date',
       width: 105,
       render: (value: string | null | undefined) => renderTruncatedText(formatDate(value)),
     },
@@ -341,7 +313,7 @@ export function ValidationTable({
 
   // 设备确认/工艺验证/清洁验证/其他验证 列配置：
   // 表格只展示确认名称到批准时间，报告编号/起草时间1/批准时间1/再验证周期收进详情抽屉
-  const detailColumns: ColumnsType<ValidationListItem> = [
+  const detailColumns: ColumnsType<FeishuValidationListItem> = [
     {
       title: '确认名称',
       dataIndex: 'title',
@@ -423,7 +395,7 @@ export function ValidationTable({
       title: '操作',
       key: 'action',
       width: 133,
-      render: (_: unknown, record: ValidationListItem) => (
+      render: (_: unknown, record: FeishuValidationListItem) => (
         <Space size={0} wrap>
           {onDetail && (
             <Button
@@ -434,38 +406,40 @@ export function ValidationTable({
               onClick={() => onDetail(record)}
             />
           )}
-          <Button
-            size="small"
-            type="text"
-            icon={<EditOutlined />}
-            style={{ paddingInline: 4 }}
-            onClick={() => onEdit(record)}
-          />
-          <Button
-            size="small"
-            type="text"
-            danger
-            icon={<DeleteOutlined />}
-            style={{ paddingInline: 4 }}
-            onClick={() => onDelete(record)}
-          />
+          {onEdit && (
+            <Button
+              aria-label="编辑记录"
+              size="small"
+              type="text"
+              icon={<EditOutlined />}
+              style={{ paddingInline: 4 }}
+              onClick={() => onEdit(record)}
+            />
+          )}
+          {onDelete && (
+            <Button
+              aria-label="删除记录"
+              size="small"
+              type="text"
+              danger
+              disabled={deleting}
+              icon={<DeleteOutlined />}
+              style={{ paddingInline: 4 }}
+              onClick={() => onDelete(record)}
+            />
+          )}
         </Space>
       ),
     },
   ]
 
   // 行选择配置
-  const rowSelection = {
-    selectedRowKeys,
-    onChange: (keys: React.Key[]) => setSelectedRowKeys(keys as string[]),
-  }
-
   return (
     <div>
       {/* 基础筛选 */}
       <Space wrap style={{ marginBottom: 12 }}>
         <Input
-          placeholder="确认名称/设备编码/方案编码"
+          placeholder="确认名称/设备编码/方案编码/报告编号"
           style={{ width: 280 }}
           value={filters.keyword}
           onChange={(e) => onFilterChange({ keyword: e.target.value })}
@@ -513,13 +487,6 @@ export function ValidationTable({
       {/* 高级筛选 */}
       {showAdvancedFilters && (
         <Space wrap style={{ marginBottom: 12, padding: 12, background: qualityTokens.bgSoft, borderRadius: 6 }}>
-          <Input
-            placeholder="记录编号"
-            style={{ width: 200 }}
-            value={filters.record_code}
-            onChange={(e) => onFilterChange({ record_code: e.target.value })}
-            allowClear
-          />
           {mode === 'master' && (
             <>
               <DatePicker
@@ -570,15 +537,17 @@ export function ValidationTable({
 
       {/* 操作按钮 */}
       <Space style={{ marginBottom: 12 }}>
-        <Button type="primary" icon={<PlusOutlined />} onClick={onCreate}>
-          新增
-        </Button>
+        {onCreate && (
+          <Button type="primary" icon={<PlusOutlined />} onClick={onCreate}>
+            新增
+          </Button>
+        )}
         <Button icon={<ReloadOutlined />} onClick={onRefresh}>
           刷新
         </Button>
-        {selectedRowKeys.length > 0 && (
-          <Button danger icon={<DeleteOutlined />} onClick={handleBatchDelete}>
-            批量删除 ({selectedRowKeys.length})
+        {onBatchDelete && selectedRecordIds.length > 0 && (
+          <Button danger loading={deleting} icon={<DeleteOutlined />} onClick={onBatchDelete}>
+            批量删除 ({selectedRecordIds.length})
           </Button>
         )}
       </Space>
@@ -595,7 +564,11 @@ export function ValidationTable({
           ),
         }}
         columns={columnsWithAction}
-        rowSelection={rowSelection}
+        rowSelection={onSelectionChange ? {
+          selectedRowKeys: selectedRecordIds,
+          onChange: (keys) => onSelectionChange(keys.map(String)),
+          getCheckboxProps: () => ({ disabled: deleting }),
+        } : undefined}
         tableLayout="fixed"
         pagination={{
           current: page,

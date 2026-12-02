@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -27,12 +27,13 @@ from app.modules.quality.schemas.feishu_settings import (
     UpdateQualityFeishuEntitySettingRequest,
 )
 from app.modules.quality.service import person_directory, quality_feishu_pages
+from app.modules.quality.service import quality_capa as capa_service
+from app.modules.quality.service import quality_change as change_service
 from app.modules.quality.service import quality_deviation as deviation_service
 from app.modules.quality.service import (
     quality_feishu_settings as feishu_settings_service,
 )
 from app.modules.quality.service import quality_feishu_sync as feishu_sync_service
-from app.modules.quality.service import quality_management as service
 from app.platform.integrations.feishu import bitable as feishu_bitable
 from tests.modules.quality.ddl_lock_guard import execute_ddl_with_lock_timeout
 
@@ -213,14 +214,14 @@ async def test_get_deviation_list_delegates_filters_to_repository(
         updated_at=now,
     )
     repo_mock: Any = AsyncMock(return_value=([deviation], 1))
-    monkeypatch.setattr(service.repository, "get_deviations", repo_mock)  # type: ignore[attr-defined]
+    monkeypatch.setattr(deviation_service.repository, "get_deviations", repo_mock)
     monkeypatch.setattr(
-        service.repository,  # type: ignore[attr-defined]
+        deviation_service.repository,
         "get_related_capas_for_deviation",
         AsyncMock(return_value=[linked_capa]),
     )
 
-    result = await service.get_deviation_list(
+    result = await deviation_service.get_deviation_list(
         db_session,
         status="pending_investigation",
         level="major",
@@ -275,14 +276,14 @@ async def test_get_change_list_builds_action_plan_counts(
     )
     get_changes_mock: Any = AsyncMock(return_value=([change], 1))
     get_counts_mock: Any = AsyncMock(return_value={str(change.id): 3})
-    monkeypatch.setattr(service.repository, "get_changes", get_changes_mock)  # type: ignore[attr-defined]
+    monkeypatch.setattr(repository, "get_changes", get_changes_mock)
     monkeypatch.setattr(
-        service.repository,  # type: ignore[attr-defined]
+        repository,
         "get_change_action_plan_counts_by_change_ids",
         get_counts_mock,
     )
 
-    result = await service.get_change_list(
+    result = await change_service.get_change_list(
         db_session,
         change_code="BG-2026",
         application_date_from="2026-07-01",
@@ -314,14 +315,14 @@ async def test_get_capa_list_converts_datetime_range_before_query(
         updated_at=now,
     )
     repo_mock: Any = AsyncMock(return_value=([capa], 1))
-    monkeypatch.setattr(service.repository, "get_capas", repo_mock)  # type: ignore[attr-defined]
+    monkeypatch.setattr(capa_service.repository, "get_capas", repo_mock)  # type: ignore[attr-defined]
     monkeypatch.setattr(
-        service.repository,  # type: ignore[attr-defined]
+        capa_service.repository,  # type: ignore[attr-defined]
         "get_capa_plan_tracks_by_capa_ids",
         AsyncMock(return_value=[]),
     )
 
-    result = await service.get_capa_list(
+    result = await capa_service.get_capa_list(
         db_session,
         status="open",
         closure_date_from="2026-07-01T00:00:00+00:00",
@@ -462,7 +463,7 @@ async def test_get_deviation_report_record_list_reads_feishu_report_records(
     db_session.add(linked_deviation)
     await db_session.commit()
 
-    result = await service.get_deviation_report_record_list(
+    result = await deviation_service.get_deviation_report_record_list(
         db_session,
         page=1,
         page_size=20,
@@ -609,10 +610,13 @@ async def test_pull_quality_records_from_feishu_updates_push_record_snapshot(
     async def _fake_search_records(
         _db: AsyncSession,
         entity_code: str,
-        table_id: str,
+        table_id: str | None = None,
         *,
         filter_str: str | None = None,
+        runtime: feishu_sync_service.QualityFeishuRuntimeConfig | None = None,
     ) -> list[dict[Any, Any]]:
+        if entity_code == "capa_plan_track":
+            assert runtime is not None
         if entity_code == "deviation_investigation_push_record":
             return [
                 {
@@ -747,7 +751,9 @@ async def test_upsert_record_maps_push_fields_and_search_filter(
             {"field_name": "真实原因", "type": 1},
         ]
 
-    search_mock: Any = AsyncMock(return_value=[])
+    search_mock: Any = AsyncMock(
+        return_value={"items": [], "total": 0, "has_more": False}
+    )
     create_calls: list[tuple[str, dict[str, object]]] = []
 
     async def fake_create_record(
@@ -756,12 +762,17 @@ async def test_upsert_record_maps_push_fields_and_search_filter(
         fields: dict[str, Any],
         *,
         user_id_type: str | None = None,
+        retry: bool,
+        client_token: str | None,
     ) -> dict[str, Any]:
+        assert retry is False and client_token is not None
         create_calls.append((table_id, fields))
         return {"record_id": "rec_mapped_deviation"}
 
     monkeypatch.setattr(feishu_bitable.BitableClient, "list_fields", fake_list_fields)
-    monkeypatch.setattr(feishu_bitable.BitableClient, "search_records", search_mock)
+    monkeypatch.setattr(
+        feishu_bitable.BitableClient, "search_records_page", search_mock
+    )
     monkeypatch.setattr(
         feishu_bitable.BitableClient, "create_record", fake_create_record
     )
@@ -787,6 +798,82 @@ async def test_upsert_record_maps_push_fields_and_search_filter(
             {"偏差编码": "DEV-MAP-001", "真实原因": "飞书字段映射"},
         )
     ]
+
+    with pytest.raises(AppException) as incomplete_key:
+        await feishu_sync_service.feishu_sync._upsert_record(
+            db_session,
+            "deviation_ledger",
+            None,
+            None,
+            {"偏差编号": "DEV-MAP-001", "第N次推送": "1"},
+            search_conditions=[("偏差编号", "DEV-MAP-001"), ("第N次推送", "1")],
+        )
+    assert incomplete_key.value.status_code == 409
+    search_mock.assert_awaited_once()
+    assert len(create_calls) == 1
+
+
+@pytest.mark.anyio
+async def test_change_write_checks_both_codes_before_selecting_a_record(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runtime = feishu_sync_service.QualityFeishuRuntimeConfig(
+        app_id="test-app",
+        app_secret="synthetic",
+        is_app_enabled=True,
+        legacy_app_token=None,
+        entities={
+            "change_ledger": feishu_sync_service.QualityFeishuEntityRuntimeConfig(
+                app_token="test-base",
+                table_id="test-table",
+                is_enabled=True,
+                enable_push_to_feishu=True,
+                enable_pull_from_feishu=True,
+                field_mappings={"变更控制号": "映射编号"},
+            )
+        },
+    )
+    monkeypatch.setattr(
+        feishu_sync_service.feishu_sync,
+        "_resolve_runtime",
+        AsyncMock(return_value=runtime),
+    )
+    names = AsyncMock(return_value=[{"field_name": "映射编号", "type": 1}])
+    create = AsyncMock()
+    update = AsyncMock(return_value={"record_id": "rec-old"})
+    old = {"record_id": "rec-old", "fields": {"映射编号": "BG-1001"}}
+    new = {"record_id": "rec-new", "fields": {"映射编号": "BG-1002"}}
+    lookup = AsyncMock(
+        side_effect=[
+            {"items": [new], "total": 1, "has_more": False},
+            {"items": [old], "total": 1, "has_more": False},
+            {"items": [], "total": 0, "has_more": False},
+            {"items": [old], "total": 1, "has_more": False},
+        ]
+    )
+    monkeypatch.setattr(feishu_bitable.BitableClient, "list_fields", names)
+    monkeypatch.setattr(feishu_bitable.BitableClient, "create_record", create)
+    monkeypatch.setattr(feishu_bitable.BitableClient, "update_record", update)
+    monkeypatch.setattr(feishu_bitable.BitableClient, "search_records_page", lookup)
+    change = ChangeControl(change_code="BG-1002")
+    with pytest.raises(AppException) as conflicting_codes:
+        await quality_feishu_pages.sync_change_to_feishu(
+            db_session, change, previous_code="BG-1001"
+        )
+    assert conflicting_codes.value.status_code == 409
+    update.assert_not_awaited()
+
+    assert await quality_feishu_pages.sync_change_to_feishu(
+        db_session, change, previous_code="BG-1001"
+    ) == {"record_id": "rec-old", "table_id": "test-table"}
+    update.assert_awaited_once_with(
+        "test-table",
+        "rec-old",
+        {"映射编号": "BG-1002"},
+        user_id_type="open_id",
+        retry=False,
+    )
+    create.assert_not_awaited()
 
 
 @pytest.mark.anyio
@@ -878,10 +965,13 @@ async def test_pull_quality_records_from_feishu_reads_mapped_report_fields(
     async def fake_search_records(
         _db: AsyncSession,
         entity_code: str,
-        table_id: str,
+        table_id: str | None = None,
         *,
         filter_str: str | None = None,
+        runtime: feishu_sync_service.QualityFeishuRuntimeConfig | None = None,
     ) -> list[dict[Any, Any]]:
+        if entity_code == "capa_plan_track":
+            assert runtime is not None
         if entity_code == "deviation_investigation_push_record":
             return [
                 {
@@ -1876,8 +1966,8 @@ async def test_list_validation_records_from_feishu_applies_page_filters(
         resolve_mock,
     )
     monkeypatch.setattr(
-        quality_feishu_pages,
-        "_search_entity_records",
+        feishu_sync_service.feishu_sync,
+        "search_records",
         AsyncMock(
             return_value=[
                 {
@@ -1938,10 +2028,10 @@ async def test_list_validation_records_from_feishu_applies_page_filters(
         status="完成",
         department="生产管理部",
         keyword="PV-001",
-        planned_end_date_from="2026-07-01",
-        planned_end_date_to="2026-07-31",
-        drafted_at_from="2026-07-01",
-        drafted_at_to="2026-07-31",
+        planned_end_date_from=date(2026, 7, 1),
+        planned_end_date_to=date(2026, 7, 31),
+        drafted_at_from=date(2026, 7, 1),
+        drafted_at_to=date(2026, 7, 31),
         page=1,
         page_size=20,
     )
@@ -2013,7 +2103,7 @@ async def test_ensure_deviation_from_report_record_creates_local_deviation(
         fake_search_records,
     )
 
-    result = await service.ensure_deviation_from_report_record(
+    result = await deviation_service.ensure_deviation_from_report_record(
         db_session,
         "rec_report_bridge_001",
     )
@@ -2141,136 +2231,3 @@ async def test_sync_investigation_push_uses_actual_table_fields(
         ("偏差编号", "DEV-PUSH-001"),
         ("第N次推送", "第2次"),
     ]
-
-
-@pytest.mark.anyio
-@pytest.mark.anyio
-async def test_change_statistics_prefers_ledger_then_legacy_fields(
-    db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    runtime = feishu_sync_service.QualityFeishuRuntimeConfig(
-        app_id="cli_app_id",
-        app_secret="cli_secret",
-        is_app_enabled=True,
-        legacy_app_token=None,
-        entities={
-            "change_ledger": feishu_sync_service.QualityFeishuEntityRuntimeConfig(
-                app_token="basc_change",
-                table_id="tbl_change_real",
-                is_enabled=True,
-                enable_push_to_feishu=True,
-                enable_pull_from_feishu=True,
-                field_mappings={
-                    "变更申请部门": "申请部门别名",
-                    "变更等级": "风险等级",
-                    "变更申请日期": "申请时间",
-                    "变更计划批准日期": "计划批准时间",
-                    "变更正式执行日期": "正式执行时间",
-                    "变更关闭日期": "关闭时间",
-                },
-            ),
-        },
-    )
-    monkeypatch.setattr(
-        feishu_sync_service.feishu_sync,
-        "_resolve_runtime",
-        AsyncMock(return_value=runtime),
-    )
-
-    def _to_ms(year: int, month: int, day: int) -> int:
-        return int(datetime(year, month, day, tzinfo=UTC).timestamp() * 1000)
-
-    async def fake_search_records(
-        self: Any,
-        table_id: str,
-        *,
-        filter_str: str | None = None,
-        page_size: int = 500,
-        automatic_fields: bool = False,
-    ) -> list[dict[Any, Any]]:
-        assert table_id == "tbl_change_real"
-        assert filter_str is None
-        assert page_size == 9999
-        assert automatic_fields is True
-        return [
-            {
-                "record_id": "rec_change_001",
-                "fields": {
-                    "申请部门别名": "质量部",
-                    "风险等级": "一级",
-                    "申请时间": _to_ms(2026, 7, 1),
-                    "计划批准时间": _to_ms(2026, 7, 2),
-                    "正式执行时间": _to_ms(2026, 7, 3),
-                    "关闭时间": _to_ms(2026, 7, 4),
-                },
-            },
-            {
-                "record_id": "rec_change_002",
-                "fields": {
-                    "变更申请部门": "生产部",
-                    "变更级别": "二级",
-                    "变更状态": "执行中",
-                    "变更类型": "工艺",
-                    "变更计划批准日期": _to_ms(2026, 7, 2),
-                    "变更正式执行日期": _to_ms(2026, 7, 5),
-                },
-            },
-            {
-                "record_id": "rec_change_003",
-                "fields": {
-                    "变更申请部门": "工程部",
-                    "变更等级": "三级",
-                    "变更状态": "待审批",
-                    "是否延期": "是",
-                },
-            },
-            {
-                "record_id": "rec_change_004",
-                "fields": {
-                    "变更申请部门": "",
-                    "变更等级": "unknown",
-                    "变更类型": "",
-                },
-            },
-        ]
-
-    monkeypatch.setattr(
-        feishu_bitable.BitableClient, "search_records", fake_search_records
-    )
-
-    async def _fake_due_status(_db: AsyncSession, **_kwargs: Any) -> dict[str, Any]:
-        # 变更计划指标已改为读真实计划表（due-status 同源），这里固定计数验证聚合口径
-        return {"total_count": 2, "overdue": [{}, {}, {}], "confirmed_count": 1}
-
-    monkeypatch.setattr(
-        "app.modules.quality.service.change_action_plan.get_change_action_plan_due_status",
-        _fake_due_status,
-    )
-
-    result = await service.get_change_statistics(db_session)
-
-    assert result.total == 4
-    assert result.closed_count == 1
-    assert result.delay_count == 3
-    assert result.action_plan_total == 2
-    assert result.action_plan_overdue == 3
-    assert result.action_plan_confirmed == 1
-    assert {item["status"]: item["count"] for item in result.status_distribution} == {
-        "closed": 1,
-        "in_progress": 1,
-        "pending": 2,
-    }
-    assert {item["level"]: item["count"] for item in result.level_distribution} == {
-        "一级": 1,
-        "二级": 1,
-        "三级": 1,
-    }
-    assert {item["type"]: item["count"] for item in result.type_distribution} == {
-        "工艺": 1,
-    }
-    assert {item["name"]: item["count"] for item in result.department_distribution} == {
-        "质量部": 1,
-        "生产部": 1,
-        "工程部": 1,
-    }

@@ -8,6 +8,9 @@ import pytest
 from openpyxl import Workbook, load_workbook  # type: ignore[import-untyped]
 
 from app.modules.hr import api
+from app.modules.hr.feishu.departure_datasource import DepartureRecord
+from app.modules.hr.feishu.employee_datasource import EmployeeRecord
+from app.modules.hr.feishu.onboarding_datasource import OnboardingRecord
 from app.modules.hr.models import Employee
 from app.modules.hr.service import (
     DepartmentService,
@@ -45,6 +48,63 @@ def test_extract_text(value: object, expected: str) -> None:
 )
 def test_extract_number(value: object, expected: int | None) -> None:
     assert _extract_number(value) == expected
+
+
+def test_employee_bitable_record_preserves_number_and_multi_select_semantics() -> None:
+    record = EmployeeRecord.from_api(
+        {
+            "fields": {
+                "年龄": {"value": [30.5, 31]},
+                "工作年限": ["3", 4],
+                "职称／职业资格": ["A", 2, "A"],
+                "备注": "B",
+            },
+        }
+    )
+
+    assert record.age == 30.5
+    assert record.work_years is None
+    assert record.qualifications == ["A", "2", "A"]
+    assert record.remarks == ["B"]
+
+
+def test_onboarding_bitable_record_only_truncates_integer_fields() -> None:
+    record = OnboardingRecord.from_api(
+        {
+            "fields": {
+                "编号": {"value": [7.8]},
+                "月": [3.9],
+                "日": {"value": ["12"]},
+                "年龄": 30.5,
+                "工作年限": {"value": []},
+            },
+        }
+    )
+
+    assert record.seq_number == 7
+    assert record.birth_month == 3
+    assert record.birth_day is None
+    assert record.age == 30.5
+    assert record.work_years is None
+    assert record.remarks == []
+
+
+def test_departure_bitable_record_distinguishes_multi_select_and_text_remarks() -> None:
+    record = DepartureRecord.from_api(
+        {
+            "fields": {
+                "离职原因": ["A", 2, "A"],
+                "离职原因2": "B",
+                "离职备注": None,
+                "备注": [{"text": "C"}],
+            },
+        }
+    )
+
+    assert record.offboarding_reason == ["A", "2", "A"]
+    assert record.offboarding_reason_2 == ["B"]
+    assert record.offboarding_remarks == []
+    assert record.remarks == "C"
 
 
 def test_hr_date_parsers_support_feishu_formats() -> None:
@@ -97,7 +157,7 @@ def test_parse_feishu_record_maps_full_employee_payload_and_fallbacks() -> None:
     assert parsed["hire_date"] == date(2026, 8, 20)
     assert parsed["phone"] == "13800000000"
     assert parsed["remarks"] == ["重点培养"]
-    assert parsed["status"] == "离职"
+    assert parsed["status"] is None
     assert parsed["feishu_synced_at"] == date(2026, 8, 20)
 
 
@@ -107,7 +167,7 @@ def test_parse_feishu_record_uses_today_for_missing_or_invalid_update_time() -> 
 
     assert missing["feishu_synced_at"] == date.today()
     assert invalid["feishu_synced_at"] == date.today()
-    assert missing["status"] == "离职"
+    assert missing["status"] is None
 
 
 def test_department_mapping_serializes_timestamps() -> None:

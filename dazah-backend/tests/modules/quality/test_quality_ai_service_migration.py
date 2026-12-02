@@ -238,11 +238,8 @@ async def test_quality_ai_analysis_success_and_provider_mapping(
     monkeypatch.setattr(
         service, "_require_quality_ai_config", AsyncMock(return_value=config)
     )
-    monkeypatch.setattr(
-        type(service.llm_client),
-        "chat_json",
-        AsyncMock(return_value=_llm_result()),
-    )
+    chat_json = AsyncMock(return_value=_llm_result())
+    monkeypatch.setattr(service, "llm_client", SimpleNamespace(chat_json=chat_json))
     log = SimpleNamespace(
         id=uuid4(),
         entity_type="deviation",
@@ -303,17 +300,11 @@ async def test_quality_ai_analysis_success_and_provider_mapping(
     ).entity_type == "change"
 
     for error in (LLMOutputError("bad"), LLMProviderError("provider")):
-        monkeypatch.setattr(
-            type(service.llm_client), "chat_json", AsyncMock(side_effect=error)
-        )
+        chat_json.side_effect = error
         db.get.return_value = change
         with pytest.raises(RuntimeError):
             await service.analyze_change_record(db, change.id, "system")
-    monkeypatch.setattr(
-        type(service.llm_client),
-        "chat_json",
-        AsyncMock(side_effect=LLMRateLimitError("rate")),
-    )
+    chat_json.side_effect = LLMRateLimitError("rate")
     with pytest.raises(RuntimeError):
         await service.analyze_change_record(db, change.id, "system")
 

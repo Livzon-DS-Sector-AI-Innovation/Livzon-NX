@@ -17,7 +17,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.hr.models import (
     Employee,
     HrDepartment,
-    OffboardingRecord,
     PositionTransferRecord,
     TrainingLedger,
 )
@@ -400,64 +399,6 @@ async def hr_query_training_records(
             "地点": r.location or "",
             "讲师": r.trainer or "",
             "考核结果": r.assessment_result or "",
-        }
-        for r in records
-    ]
-
-
-# ═══════════════════════════════════════════════════════════════════
-# Tool 6: 离职记录查询
-# ═══════════════════════════════════════════════════════════════════
-
-HR_QUERY_OFFBOARDING_SCHEMA = {
-    "type": "function",
-    "function": {
-        "name": "hr_query_offboarding",
-        "description": (
-            "查询离职记录。可按姓名/工号搜索特定人员，"
-            "不传 keyword 则返回最近的全部离职记录（最多 50 条）。"
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "keyword": {
-                    "type": "string",
-                    "description": "员工姓名或工号（可选，不传则查全部）",
-                },
-            },
-        },
-    },
-}
-
-
-async def hr_query_offboarding(
-    session: AsyncSession,
-    keyword: str | None = None,
-) -> list[dict[str, Any]]:
-    """查询离职记录。"""
-    stmt = select(OffboardingRecord).where(OffboardingRecord.is_deleted.is_(False))
-
-    if keyword:
-        pattern = f"%{keyword}%"
-        stmt = stmt.where(
-            OffboardingRecord.name.ilike(pattern)
-            | OffboardingRecord.employee_number.ilike(pattern)
-        )
-
-    stmt = stmt.order_by(OffboardingRecord.offboarding_date.desc()).limit(MAX_RESULTS)
-    result = await session.execute(stmt)
-    records = result.scalars().all()
-
-    return [
-        {
-            "姓名": r.name or "",
-            "工号": r.employee_number or "",
-            "部门": r.department or "",
-            "职位": r.position or "",
-            "最后工作日": r.offboarding_date.isoformat() if r.offboarding_date else "",
-            "离职类型": r.offboarding_type or "",
-            "离职原因": r.reason or "",
-            "状态": r.status or "",
         }
         for r in records
     ]
@@ -993,75 +934,6 @@ async def hr_create_training_record(
 
 
 # ═══════════════════════════════════════════════════════════════════
-# Tool 16: 创建离职记录（写操作）
-# ═══════════════════════════════════════════════════════════════════
-
-HR_CREATE_OFFBOARDING_SCHEMA = {
-    "type": "function",
-    "function": {
-        "name": "hr_create_offboarding_record",
-        "description": (
-            "创建一条离职记录。⚠️ 此操作会将员工状态改为'离职'，请务必先与用户确认。"
-            "需要提供工号、离职日期、离职类型和原因。"
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "employee_number": {
-                    "type": "string",
-                    "description": "员工工号（必填）",
-                },
-                "offboarding_date": {
-                    "type": "string",
-                    "description": "离职日期（最后工作日），格式 YYYY-MM-DD（必填）",
-                },
-                "offboarding_type": {
-                    "type": "string",
-                    "description": "离职类型：辞职/辞退/合同到期/退休/其他（必填）",
-                },
-                "reason": {"type": "string", "description": "离职原因（必填）"},
-                "notes": {"type": "string", "description": "备注（可选）"},
-            },
-            "required": [
-                "employee_number",
-                "offboarding_date",
-                "offboarding_type",
-                "reason",
-            ],
-        },
-    },
-}
-
-
-async def hr_create_offboarding_record(
-    session: AsyncSession,
-    employee_number: str,
-    offboarding_date: str,
-    offboarding_type: str,
-    reason: str,
-    notes: str | None = None,
-) -> dict[str, Any]:
-    """创建离职记录。"""
-    from app.modules.hr.schemas import OffboardingRecordCreate
-    from app.modules.hr.service import OffboardingRecordService
-
-    data = OffboardingRecordCreate(
-        employee_number=employee_number,
-        offboarding_date=date.fromisoformat(offboarding_date),
-        offboarding_type=offboarding_type,
-        reason=reason,
-        notes=notes,
-    )
-    service = OffboardingRecordService(session)
-    record = await service.create_record(data)
-    return {
-        "success": True,
-        "id": str(record.id),
-        "message": f"已为 {employee_number} 创建离职记录，员工状态已更新为离职",
-    }
-
-
-# ═══════════════════════════════════════════════════════════════════
 # Tool 17: 更新员工基本信息（写操作）
 # ═══════════════════════════════════════════════════════════════════
 
@@ -1139,7 +1011,6 @@ ALL_TOOL_SCHEMAS = [
     HR_QUERY_DEPARTMENTS_SCHEMA,
     HR_QUERY_CONTRACT_EXPIRING_SCHEMA,
     HR_QUERY_TRAINING_SCHEMA,
-    HR_QUERY_OFFBOARDING_SCHEMA,
     HR_QUERY_TRANSFERS_SCHEMA,
     HR_QUERY_ONBOARDING_SCHEMA,
     HR_LIST_TEAMS_SCHEMA,
@@ -1149,7 +1020,6 @@ ALL_TOOL_SCHEMAS = [
     HR_LIST_PLAN_TRACKING_SCHEMA,
     HR_LIST_CONTRACTS_SCHEMA,
     HR_CREATE_TRAINING_SCHEMA,
-    HR_CREATE_OFFBOARDING_SCHEMA,
     HR_UPDATE_EMPLOYEE_SCHEMA,
 ]
 
@@ -1160,7 +1030,6 @@ TOOL_EXECUTORS: dict[str, Any] = {
     "hr_query_departments": hr_query_departments,
     "hr_query_contract_expiring": hr_query_contract_expiring,
     "hr_query_training_records": hr_query_training_records,
-    "hr_query_offboarding": hr_query_offboarding,
     "hr_query_position_transfers": hr_query_position_transfers,
     "hr_query_onboarding": hr_query_onboarding,
     "hr_list_teams": hr_list_teams,
@@ -1170,6 +1039,5 @@ TOOL_EXECUTORS: dict[str, Any] = {
     "hr_list_plan_tracking": hr_list_plan_tracking,
     "hr_list_contracts": hr_list_contracts,
     "hr_create_training_record": hr_create_training_record,
-    "hr_create_offboarding_record": hr_create_offboarding_record,
     "hr_update_employee_basic": hr_update_employee_basic,
 }

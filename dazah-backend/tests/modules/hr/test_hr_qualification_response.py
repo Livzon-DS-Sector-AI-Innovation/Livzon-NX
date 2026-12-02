@@ -12,7 +12,9 @@ from pydantic import ValidationError
 
 from app.core.database import get_db
 from app.modules.hr import api
+from app.modules.hr.models import OffboardingRecord
 from app.modules.hr.schemas import EmployeeResponse, OffboardingRecordResponse
+from app.modules.hr.service import OffboardingRecordService
 from app.platform.identity.deps import get_current_user
 
 LONG_QUALIFICATION = "测试职业资格及技能证书说明；" * 6
@@ -51,24 +53,29 @@ def read_app(monkeypatch: pytest.MonkeyPatch) -> FastAPI:
     "qualification", [None, "工程师", "职" * 32, "职" * 33, LONG_QUALIFICATION]
 )
 async def test_hr_lists_and_details_preserve_qualification_text(
-    read_app: FastAPI, qualification: str | None, path: str
+    read_app: FastAPI, qualification: str | None, path: str,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     employee = _employee(qualification)
-    record = SimpleNamespace(
+    record = OffboardingRecord(
         id=uuid4(),
         name="测试员工",
+        offboarding_type="辞职",
+        offboarding_date=date(2026, 1, 2),
         qualification_type=qualification,
-        employee=employee,
     )
+    # Supply the eager-loaded employee projection without involving a session.
+    record.__dict__["employee"] = employee
     employees = SimpleNamespace(
         list_employees=AsyncMock(return_value=([employee], 1)),
         get_employee=AsyncMock(return_value=employee),
         session=None,
     )
-    offboarding = SimpleNamespace(
-        list_records=AsyncMock(return_value=([record], 1)),
-        get_record=AsyncMock(return_value=record),
+    offboarding = OffboardingRecordService.__new__(OffboardingRecordService)
+    monkeypatch.setattr(
+        offboarding, "list_records", AsyncMock(return_value=([record], 1))
     )
+    monkeypatch.setattr(offboarding, "get_record", AsyncMock(return_value=record))
     read_app.dependency_overrides[api.get_employee_service] = lambda: employees
     read_app.dependency_overrides[api.get_offboarding_service] = lambda: offboarding
     async with AsyncClient(

@@ -16,7 +16,11 @@ export function handleModuleOverlays(request, response, token) {
   }
   else if (path.endsWith('/return-application')) data = [{ record_id: 'overlay-return', product_name: '浮层验收退货', batch_number: 'LOCAL-OVERLAY-TEST' }]
   else if (path.endsWith('/person-directory') || path.endsWith('/person-options')) data = [{ open_id: 'overlay-person', id: 'overlay-person', name: '浮层验收联系人', department: '质量保证' }]
-  else if (path.endsWith('/feishu/validations')) data = []
+  else if (path.endsWith('/feishu/validations')) data = [{
+    record_id: 'overlay-validation', validation_type: 'equipment_qualification',
+    title: '浮层验收设备确认', status: '进行中',
+    created_at: '2026-10-19T08:00:00Z', updated_at: '2026-10-19T08:00:00Z',
+  }]
   else if (path.endsWith('/dept-mappings')) data = [{
     id: 'overlay-mapping', source_name: 'LOCAL-OVERLAY-TEST'.repeat(8), target_name: '质量保证',
     mapping_type: 'person', match_level: 'both', priority: 1, enabled: true, remark: '仅用于浮层布局验收',

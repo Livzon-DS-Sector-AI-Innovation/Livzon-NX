@@ -20,7 +20,8 @@ import httpx
 import pytest
 
 from app.platform.integrations.feishu.auth import FeishuAuth
-from app.platform.integrations.feishu.client import FeishuClient
+from app.platform.integrations.feishu.bitable import BitableClient
+from app.platform.integrations.feishu.client import FeishuApiError, FeishuClient
 
 
 class _FakeResponse:
@@ -107,6 +108,45 @@ async def test_retry_on_429_then_success(
     assert result == {"ok": True}
     assert sum(c.calls for c in created) == 2
     fast_sleep.assert_awaited_once_with(1.0)
+
+
+async def test_bitable_delete_without_retry_does_not_replay_after_server_error(
+    monkeypatch: pytest.MonkeyPatch, fake_auth: None, fast_sleep: AsyncMock
+) -> None:
+    created = _install_client(monkeypatch, [_FakeResponse(503)])
+
+    with pytest.raises(httpx.HTTPStatusError):
+        await BitableClient(app_token="test-base").delete_record(
+            "test-table", "test-record", retry=False
+        )
+
+    assert sum(c.calls for c in created) == 1
+    fast_sleep.assert_not_awaited()
+
+
+async def test_bitable_delete_returns_the_receipt_and_numeric_rejection(
+    monkeypatch: pytest.MonkeyPatch, fake_auth: None
+) -> None:
+    receipt = {"deleted": True, "record_id": "test-record"}
+    _install_client(
+        monkeypatch,
+        [
+            _FakeResponse(200, {"code": 0, "data": receipt}),
+            _FakeResponse(200, {"code": 1254043, "msg": "private provider diagnostic"}),
+            _FakeResponse(200, {"code": False, "data": receipt}),
+        ],
+    )
+    client = BitableClient(app_token="test-base")
+
+    assert (
+        await client.delete_record("test-table", "test-record", retry=False) == receipt
+    )
+    with pytest.raises(FeishuApiError) as failure:
+        await client.delete_record("test-table", "test-record", retry=False)
+    assert failure.value.code == 1254043
+    assert str(failure.value) == "Feishu API error: code=1254043"
+    with pytest.raises(RuntimeError, match="did not include a numeric code"):
+        await client.delete_record("test-table", "test-record", retry=False)
 
 
 async def test_retry_on_connect_error_then_success(

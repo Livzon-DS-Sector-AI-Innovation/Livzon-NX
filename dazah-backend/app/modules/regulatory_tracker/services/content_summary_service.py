@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 from typing import Any
@@ -10,7 +11,19 @@ from typing import Any
 import httpx
 from lxml import html  # type: ignore[import-untyped]
 
-from app.core.llm import llm_client
+from app.core.llm import (
+    LLMConfigError,
+    LLMOutputError,
+    LLMProviderError,
+    LLMRateLimitError,
+    llm_client,
+)
+from app.modules.regulatory_tracker.services.model_request_coordination import (
+    ModelOutcome,
+    ModelResult,
+    coordinate_model_request,
+)
+from app.modules.regulatory_tracker.summary_text import looks_like_placeholder_summary
 
 logger = logging.getLogger(__name__)
 
@@ -23,13 +36,7 @@ DEFAULT_HTTP_HEADERS = {
     "Accept-Language": "en-US,en;q=0.9,zh-CN;q=0.8",
 }
 DEFAULT_HTTP_TIMEOUT = 20.0
-PLACEHOLDER_SUMMARY_MARKERS = (
-    "系统已完成抓取整理",
-    "概述gmp实施要求",
-    "检查重点及生产企业质量体系要求",
-    "inspection focus and quality system expectations",
-    "this guideline explains gmp implementation",
-)
+_SUMMARY_TEMPERATURE = 0.2
 
 
 def contains_cjk(text: str | None) -> bool:
@@ -43,13 +50,6 @@ def normalize_summary_length(text: str, *, max_length: int = 100) -> str:
     if len(normalized) <= max_length:
         return normalized
     return normalized[:max_length].rstrip(" ，,。；;：:") + "。"
-
-
-def looks_like_placeholder_summary(text: str | None) -> bool:
-    normalized = re.sub(r"\s+", " ", text or "").strip().lower()
-    if not normalized:
-        return False
-    return any(marker in normalized for marker in PLACEHOLDER_SUMMARY_MARKERS)
 
 
 def extract_detail_payload_from_html(
@@ -165,41 +165,46 @@ async def generate_short_summary(
         },
     ]
 
+    request = json.dumps([messages, _SUMMARY_TEMPERATURE], sort_keys=True)
+    result = await coordinate_model_request(
+        "summary", request.encode("utf-8"), lambda: _request_short_summary(messages),
+    )
+    if result.value is ModelOutcome.EMPTY:
+        return None
+    if isinstance(result.value, str):
+        return result.value
+    fallback = summarize_english_text(source_text, title=title, max_length=100)
+    return None if looks_like_placeholder_summary(fallback) else fallback
+
+
+async def _request_short_summary(messages: list[dict[str, str]]) -> ModelResult:
     try:
         result = await llm_client.chat_json(
-            messages, expected_keys=["summary"], temperature=0.2
+            messages, expected_keys=["summary"], temperature=_SUMMARY_TEMPERATURE,
         )
+    except LLMConfigError:
+        failure = "missing configuration"
+    except LLMRateLimitError:
+        failure = "rate limit"
+    except LLMOutputError:
+        failure = "invalid output"
+    except TimeoutError:
+        failure = "timeout"
+    except LLMProviderError as exc:
+        failure = "timeout" if exc.status_code == 504 else "provider failure"
     except Exception as exc:
-        logger.warning("Failed to generate summary via LLM for %s: %s", title, exc)
-        summary = summarize_english_text(source_text, title=title, max_length=100)
-        return None if looks_like_placeholder_summary(summary) else summary
-
-    summary = result.get("summary")
-    if not isinstance(summary, str) or not summary.strip():
-        fallback_summary = summarize_english_text(
-            source_text, title=title, max_length=100
-        )
-        return (
-            None
-            if looks_like_placeholder_summary(fallback_summary)
-            else fallback_summary
-        )
-    if not contains_cjk(summary):
-        fallback_summary = summarize_english_text(
-            source_text, title=title, max_length=100
-        )
-        return (
-            None
-            if looks_like_placeholder_summary(fallback_summary)
-            else fallback_summary
-        )
-
-    normalized_summary = normalize_summary_length(summary, max_length=100)
-    return (
-        None
-        if looks_like_placeholder_summary(normalized_summary)
-        else normalized_summary
-    )
+        failure = type(exc).__name__
+    else:
+        summary = result.get("summary")
+        if isinstance(summary, str) and contains_cjk(summary):
+            normalized = normalize_summary_length(summary, max_length=100)
+            if normalized:
+                if looks_like_placeholder_summary(normalized):
+                    return ModelOutcome.EMPTY
+                return normalized
+        failure = "invalid output"
+    logger.warning("Regulatory summary model request failed: %s", failure)
+    return ModelOutcome.FALLBACK
 
 
 def summarize_cjk_text(
@@ -349,7 +354,7 @@ def _build_source_text(raw_data: dict[str, Any], existing_summary: str | None) -
         if (
             isinstance(value, str)
             and value.strip()
-            and not _looks_like_placeholder_text(value)
+            and not looks_like_placeholder_summary(value)
         ):
             parts.append(value.strip())
 
@@ -424,7 +429,3 @@ def _looks_like_invalid_detail_page(
             "we apologize for any inconvenience",
         )
     )
-
-
-def _looks_like_placeholder_text(text: str) -> bool:
-    return looks_like_placeholder_summary(text)

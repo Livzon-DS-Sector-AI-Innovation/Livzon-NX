@@ -1,12 +1,13 @@
-"""回归：药审核对报告生成格式与问题保存幂等。
+"""回归：验证审核的报告格式与问题版本归属。
 
-1. generate_report 是自然语言 Markdown，必须显式 response_format=None，
+1. _render_report 是自然语言 Markdown，必须显式 response_format=None，
    否则 llm_client 默认 json_object 会把报告内容损坏（AGENTS.md LLM 边界）。
-2. save_issues 必须先清空该任务旧问题再插入，重试审核不得重复插入。
+2. 审核问题与其生成时的报告绑定。
 """
 
 from __future__ import annotations
 
+from collections import Counter
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 from uuid import uuid4
@@ -25,6 +26,8 @@ def _make_result() -> AuditResult:
     return AuditResult(
         conclusion=TaskConclusion.CONDITIONAL_PASS,
         risk_level="medium",
+        compliant_count=3,
+        non_compliant_count=1,
         summary="总结",
         issues=[
             AuditIssueItem(
@@ -60,75 +63,41 @@ def _make_task() -> SimpleNamespace:
 def _make_service() -> tuple[ValidationAuditService, SimpleNamespace]:
     session = SimpleNamespace()
     service = ValidationAuditService(session)  # type: ignore[arg-type]
-    service.issue_repo.delete_by_task_id = AsyncMock()  # type: ignore[method-assign]
-    service.issue_repo.list_by_task_id = AsyncMock(return_value=[])  # type: ignore[method-assign]
     return service, session
 
 
 @pytest.mark.asyncio
-async def test_generate_report_requests_markdown_not_json(tmp_path) -> None:
-    """报告必须以非 JSON 模式请求 LLM，且 markdown 正常落盘。"""
-    service, session = _make_service()
+async def test_render_report_requests_markdown_with_current_result() -> None:
+    service, _ = _make_service()
     task = _make_task()
     result = _make_result()
-
-    captured: dict = {}
-
-    async def _fake_chat(messages, **kwargs):
-        captured.update(kwargs)
-        return "# 审核报告\n\n正文内容"
-
-    service.report_repo = SimpleNamespace(
-        get_by_task_id=AsyncMock(return_value=None),
-        create=AsyncMock(side_effect=lambda report: report),
-    )
-    service.task_repo = SimpleNamespace(update=AsyncMock())
 
     with patch(
         "app.modules.registration.service.validation_audit.llm_client"
     ) as fake_llm:
-        fake_llm.chat = AsyncMock(side_effect=_fake_chat)
-        with patch(
-            "app.modules.registration.service.validation_audit._task_storage_path",
-            return_value=tmp_path,
-        ):
-            report = await service.generate_report(task, result)
+        fake_llm.chat = AsyncMock(return_value="# 审核报告\n\n正文内容")
+        markdown = await service._render_report(
+            task, result, Counter(issue.issue_type for issue in result.issues)
+        )
 
-    assert captured.get("response_format") is None, (
-        "generate_report 必须显式传 response_format=None（Markdown 报告），"
-        "否则 llm_client 默认 json_object 会损坏报告内容"
-    )
-    assert report.report_markdown.startswith("# 审核报告")
-    service.task_repo.update.assert_awaited_once()
+    assert markdown.startswith("# 审核报告")
+    assert fake_llm.chat.await_args.kwargs["response_format"] is None
+    prompt = fake_llm.chat.await_args.args[0][-1]["content"]
+    assert "conditional_pass" in prompt
+    assert "P001" in prompt
 
 
 @pytest.mark.asyncio
-async def test_save_issues_clears_existing_issues_before_insert() -> None:
-    """重新审核时先删旧问题再插入，保证幂等不重复。"""
-    service, session = _make_service()
+async def test_saved_issues_use_the_published_report_identity() -> None:
+    service, _ = _make_service()
     task = _make_task()
     result = _make_result()
+    report = SimpleNamespace(id=uuid4(), task_id=str(task.id))
 
-    service.issue_repo.create_batch = AsyncMock(
-        side_effect=lambda issues: list(issues)
-    )
-    service.task_repo = SimpleNamespace(update=AsyncMock())
+    service.issue_repo.create_batch = AsyncMock()
+    await service._save_report_issues(report, result)
 
-    await service.save_issues(task, result)
-
-    service.issue_repo.delete_by_task_id.assert_awaited_once_with(task.id)
     service.issue_repo.create_batch.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_mark_failed_sets_failed_status() -> None:
-    """报告/保存环节失败后任务必须置 FAILED，不能停留 COMPLETED。"""
-    service, session = _make_service()
-    task = _make_task()
-    update = AsyncMock()
-    service.task_repo = SimpleNamespace(update=update)
-
-    await service.mark_failed(task)
-
-    update.assert_awaited_once()
-    assert update.await_args.kwargs["status"] == "failed"
+    saved_issue = service.issue_repo.create_batch.await_args.args[0][0]
+    assert (saved_issue.issue_no, saved_issue.issue_type) == ("P001", "general")
+    assert (saved_issue.task_id, saved_issue.report_id) == (report.task_id, report.id)

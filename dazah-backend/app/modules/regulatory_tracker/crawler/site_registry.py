@@ -17,7 +17,10 @@ from app.modules.regulatory_tracker.crawler.adapters import (
     NmpaCrawlerAdapter,
     WhoCrawlerAdapter,
 )
-from app.modules.regulatory_tracker.crawler.types import BaseRegulationCrawlerAdapter
+from app.modules.regulatory_tracker.crawler.types import (
+    BaseRegulationCrawlerAdapter,
+    CdeListingOptions,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +52,13 @@ def get_site_registry_entry(site_code: str) -> SiteRegistryEntry:
     return SITE_REGISTRY[site_code]
 
 
-def create_site_adapter(site_code: str) -> BaseRegulationCrawlerAdapter:
+def create_site_adapter(
+    site_code: str, *, cde_options: CdeListingOptions | None = None,
+) -> BaseRegulationCrawlerAdapter:
     """Instantiate the adapter registered for the given site code."""
+    if cde_options is not None:
+        if site_code != "cde":
+            raise ValueError("页范围仅适用于 CDE 回填")
+        return CdeCrawlerAdapter(cde_options)
     entry = get_site_registry_entry(site_code)
     return entry.adapter_class()

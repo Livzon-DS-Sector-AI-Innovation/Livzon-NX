@@ -69,7 +69,7 @@ class ContractRepository:
         result = await self.session.execute(stmt)
         return list(result.scalars().all()), total
 
-    async def get_by_id(self, record_id: UUID) -> Any:
+    async def get_by_id(self, record_id: UUID, *, for_update: bool = False) -> Any:
         statement = select(ContractManagement).where(
             ContractManagement.id == record_id,
             ContractManagement.is_deleted.is_(False),
@@ -84,6 +84,10 @@ class ContractRepository:
                         ContractManagement.dept_level2.in_(scope.department_names),
                     )
                 )
+        if for_update:
+            statement = statement.with_for_update().execution_options(
+                populate_existing=True
+            )
         result = await self.session.execute(statement)
         return result.scalar_one_or_none()
 

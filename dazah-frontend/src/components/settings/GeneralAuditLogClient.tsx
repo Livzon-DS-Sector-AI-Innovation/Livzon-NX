@@ -66,7 +66,7 @@ function resultTag(record: GeneralAuditLogItem) {
       ? 'success'
       : ['failed', 'rejected', 'denied'].includes(status)
         ? 'error'
-        : 'processing'
+        : status === 'unknown' ? 'warning' : 'processing'
     return <Tag color={color}>{auditStatusLabel(status)}</Tag>
   }
   if (record.status_code === undefined || record.status_code === null) return <Text type="secondary">-</Text>
@@ -322,11 +322,15 @@ export default function GeneralAuditLogClient({ category }: { category: GeneralA
         commonActorColumn,
         { title: '结果', key: 'result', width: 110, render: (_: unknown, record) => resultTag(record) },
         {
-          title: '消息/卡片标识',
-          key: 'message',
+          title: '记录/消息标识',
+          key: 'feishuIdentifier',
           width: 240,
           ellipsis: true,
-          render: (_: unknown, record) => String(summaryOf(record).message_id || summaryOf(record).card_id || summaryOf(record).feishu_log_id || summaryOf(record).run_id || '-'),
+          render: (_: unknown, record) => {
+            const summary = summaryOf(record)
+            return String(summary.feishu_record_id || summary.message_id || summary.card_id ||
+              summary.feishu_log_id || summary.run_id || '-')
+          },
         },
         commonTimeColumn,
         viewColumn,

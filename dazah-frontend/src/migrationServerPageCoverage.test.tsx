@@ -16,7 +16,10 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/api/server/hr', () => mocks)
-vi.mock('@/lib/api/server/registration', () => mocks)
+vi.mock('@/lib/api/server/registration', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/server/registration')>()),
+  ...mocks,
+}))
 vi.mock('@/components/hr', () => ({
   EmployeeDashboardClient: () => React.createElement('div', null, 'employee dashboard'),
 }))
@@ -100,15 +103,15 @@ describe('migrated server page coverage', () => {
   })
 
   it('covers authorization fallback and partial declaration progress', async () => {
-    mocks.fetchAuthorizationLedgerServer.mockResolvedValueOnce({
-      records: [],
-      overview: {},
-    })
-    mocks.fetchAuthorizationFdaServer.mockRejectedValueOnce(new Error('offline'))
+    mocks.fetchAuthorizationLedgerServer.mockResolvedValueOnce([])
+    const { ServerApiError } = await import('@/lib/api/server/registration')
+    mocks.fetchAuthorizationFdaServer.mockRejectedValueOnce(new ServerApiError('offline', 503))
     const { default: AuthorizationLetterPage } = await import(
       './app/(dashboard)/registration/authorization-letter/page'
     )
-    expect(await AuthorizationLetterPage()).toBeTruthy()
+    const authorizationPage = await AuthorizationLetterPage()
+    expect(authorizationPage.props.initialLedger).toMatchObject({ ok: true, data: [] })
+    expect(authorizationPage.props.initialFda).toMatchObject({ ok: false })
 
     mocks.fetchDeclarationProgressWorkbookServer.mockResolvedValueOnce({
       sheets: [{ sheet_key: 'ok' }, { sheet_key: 'slow' }],

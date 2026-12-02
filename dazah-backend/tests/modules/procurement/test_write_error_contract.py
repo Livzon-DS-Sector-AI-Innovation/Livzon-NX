@@ -56,7 +56,9 @@ async def test_purchase_workflow_separates_conflict_missing_and_correctable_data
     procurement_http, monkeypatch
 ) -> None:
     path = f"/api/v1/procurement/purchase-requests/{uuid4()}"
-    request = SimpleNamespace(status="draft", category="hardware")
+    request = SimpleNamespace(
+        status="draft", category="hardware", status_updated_at=None
+    )
     repo = SimpleNamespace(
         get=AsyncMock(return_value=request),
         get_for_update=AsyncMock(return_value=request),
@@ -83,6 +85,7 @@ async def test_purchase_workflow_separates_conflict_missing_and_correctable_data
         "approval_role": "department_head",
         "approver_name": "测试审批人",
         "result": "approved",
+        "expected_status_updated_at": None,
     }
     conflict = await procurement_http.post(f"{path}/approve", json=approval)
     assert conflict.status_code == conflict.json()["code"] == 409

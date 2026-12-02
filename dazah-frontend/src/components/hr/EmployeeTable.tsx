@@ -45,15 +45,12 @@ export default function EmployeeTable({
     setLoading(true)
     try {
       const result = await deleteEmployee(id)
-      const syncStatus = result.meta?.feishu_sync_status
-      if (syncStatus === 'success') {
-        message.success('删除成功，已同步到飞书')
-      } else if (syncStatus?.startsWith('failed')) {
-        message.warning(`删除成功，但飞书同步失败：${syncStatus.replace('failed: ', '')}`)
+      if (result.ok) {
+        message.success(result.data.message || '员工删除成功')
+        onRefresh()
       } else {
-        message.success('删除成功')
+        message.error(result.message)
       }
-      onRefresh()
     } catch (err) {
       message.error(getUserErrorMessage((err instanceof Error ? err.message : '') || '删除失败'))
     } finally {
@@ -148,7 +145,7 @@ export default function EmployeeTable({
           <Popconfirm
             disabled={!canDelete}
             title="确认删除"
-            description={`确定要删除员工 ${record.name} 吗？`}
+            description={`删除 ${record.name} 的档案？若飞书存在对应记录，也将删除。`}
             onConfirm={() => handleDelete(record.id)}
             okText="确定"
             cancelText="取消"

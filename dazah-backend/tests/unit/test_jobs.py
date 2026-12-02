@@ -1,6 +1,7 @@
 import asyncio
 import json
 from collections.abc import Coroutine
+from contextlib import asynccontextmanager
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -76,3 +77,54 @@ async def test_update_job_progress_ignores_missing_or_finished_jobs_and_updates_
 
 def test_jobs_module_keeps_asyncio_available() -> None:
     assert jobs.asyncio is asyncio
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("fail", [False, True])
+async def test_terminal_state_is_published_before_heartbeat_is_removed(
+    monkeypatch: pytest.MonkeyPatch, fail: bool,
+) -> None:
+    values: dict[str, str] = {}
+    job_id = "terminal-test"
+
+    @asynccontextmanager
+    async def activity(_activity_id):
+        yield
+
+    async def save(key: str, value: str, *, ex: int) -> None:
+        values[key] = value
+
+    async def remove(key: str) -> None:
+        terminal = json.loads(values[job_id])
+        assert terminal["state"] == ("failed" if fail else "completed")
+        del values[key]
+
+    async def work() -> str:
+        if fail:
+            raise ValueError("synthetic failure")
+        return "done"
+
+    monkeypatch.setattr(jobs, "admit_activity", AsyncMock(return_value="fixture"))
+    monkeypatch.setattr(jobs, "admitted_activity", activity)
+    monkeypatch.setattr(jobs, "cache_set", save)
+    monkeypatch.setattr(jobs, "cache_delete", remove)
+    await jobs.submit_job(work, task_id=job_id)
+    await asyncio.gather(*jobs._running_tasks)
+    assert f"{job_id}:hb" not in values
+
+
+@pytest.mark.asyncio
+async def test_live_job_status_detects_an_orphan_without_hiding_redis_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    running = json.dumps({"state": "running", "result": None})
+    read = AsyncMock(side_effect=[(running, "1"), (running, None), TimeoutError()])
+    monkeypatch.setattr(jobs.redis_client, "mget", read)
+
+    assert (await jobs.get_live_job_status("demo")) == json.loads(running)
+    assert (await jobs.get_live_job_status("demo")) == {
+        "state": "interrupted", "result": None,
+    }
+    with pytest.raises(TimeoutError):
+        await jobs.get_live_job_status("demo")
+    read.assert_awaited_with(["demo", "demo:hb"])

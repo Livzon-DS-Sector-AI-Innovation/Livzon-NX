@@ -4,10 +4,21 @@ import uuid
 from datetime import UTC, date, datetime
 from typing import Any
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import (
+    ARRAY,
+    ColumnElement,
+    Select,
+    String,
+    and_,
+    any_,
+    bindparam,
+    func,
+    or_,
+    select,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
-from app.core.exceptions import NotFoundException
 from app.modules.quality.models import (
     CAPA,
     AttachmentReview,
@@ -18,6 +29,7 @@ from app.modules.quality.models import (
     Deviation,
     DeviationInvestigationPushRecord,
 )
+from app.modules.quality.page_access import AttachmentReviewScope
 from app.platform.identity.data_scope import DepartmentScope, department_in_clause
 
 
@@ -534,14 +546,17 @@ async def get_change_action_plan_counts_by_change_ids(
         return {}
     q = (
         select(
-            ChangeActionPlan.change_id,
+            ChangeControl.id,
             func.count(ChangeActionPlan.id),
         )
+        .select_from(ChangeActionPlan)
+        .join(ChangeControl, _change_plan_owner_join())
         .where(
-            ChangeActionPlan.change_id.in_(change_ids),
+            ChangeControl.id.in_(change_ids),
+            ChangeControl.is_deleted.is_(False),
             ChangeActionPlan.is_deleted.is_(False),
         )
-        .group_by(ChangeActionPlan.change_id)
+        .group_by(ChangeControl.id)
     )
     rows = (await db.execute(q)).all()
     return {str(row[0]): row[1] for row in rows}
@@ -557,25 +572,35 @@ async def create_change_action_plan(
 
 
 async def get_change_action_plan_by_id(
-    db: AsyncSession, plan_id: uuid.UUID
+    db: AsyncSession,
+    plan_id: uuid.UUID,
+    *,
+    scope: DepartmentScope | None = None,
+    change_type: str | None = None,
+    for_update: bool = False,
 ) -> ChangeActionPlan | None:
-    result = await db.execute(
-        select(ChangeActionPlan).where(
-            ChangeActionPlan.id == plan_id,
-            ChangeActionPlan.is_deleted.is_(False),
-        )
+    query = select(ChangeActionPlan).where(
+        ChangeActionPlan.id == plan_id,
+        ChangeActionPlan.is_deleted.is_(False),
     )
+    query = scope_change_action_plans(query, scope, change_type)
+    if for_update:
+        query = query.with_for_update(of=ChangeActionPlan).execution_options(
+            populate_existing=True
+        )
+    result = await db.execute(query)
     return result.scalar_one_or_none()
 
 
 async def get_change_action_plan_by_feishu_record_id(
     db: AsyncSession, feishu_record_id: str
 ) -> ChangeActionPlan | None:
+    """Lock the linked plan for pull, including soft-deleted plans."""
     result = await db.execute(
-        select(ChangeActionPlan).where(
-            ChangeActionPlan.feishu_record_id == feishu_record_id,
-            ChangeActionPlan.is_deleted.is_(False),
-        )
+        select(ChangeActionPlan)
+        .where(ChangeActionPlan.feishu_record_id == feishu_record_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     return result.scalar_one_or_none()
 
@@ -587,15 +612,101 @@ async def get_change_action_plan_by_match_fields(
     project_name: str,
     related_work: str | None,
 ) -> ChangeActionPlan | None:
+    """Only an unlinked, active plan may claim a remote ID by field matching."""
     result = await db.execute(
-        select(ChangeActionPlan).where(
+        select(ChangeActionPlan)
+        .where(
             ChangeActionPlan.change_code == change_code,
             ChangeActionPlan.project_name == project_name,
             ChangeActionPlan.related_work == related_work,
             ChangeActionPlan.is_deleted.is_(False),
+            or_(
+                ChangeActionPlan.feishu_create_fields.is_(None),
+                ChangeActionPlan.feishu_create_fields == {},
+            ),
+            or_(
+                ChangeActionPlan.feishu_record_id.is_(None),
+                ChangeActionPlan.feishu_record_id == "",
+            ),
         )
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     return result.scalar_one_or_none()
+
+
+async def has_unconfirmed_change_plan_creation(
+    db: AsyncSession, source_key: str, field_values: dict[str, str | None]
+) -> bool:
+    fields = ChangeActionPlan.feishu_create_fields
+    query = select(ChangeActionPlan.id).where(
+        ChangeActionPlan.feishu_source_key == source_key,
+        ChangeActionPlan.feishu_record_id.is_(None),
+        fields.is_not(None),
+        fields != {},
+        *(
+            func.nullif(func.btrim(fields[label].astext), "") == value
+            for label, value in field_values.items()
+        ),
+    )
+    return await db.scalar(query.limit(1)) is not None
+
+
+def _change_plan_owner_join() -> ColumnElement[bool]:
+    code_owner = aliased(ChangeControl)
+    has_code = func.trim(ChangeActionPlan.change_code) != ""
+    conflicting_code = (
+        select(code_owner.id)
+        .where(
+            has_code,
+            code_owner.change_code == ChangeActionPlan.change_code,
+            code_owner.id != ChangeActionPlan.change_id,
+        )
+        .correlate(ChangeActionPlan)
+        .exists()
+    )
+    return or_(
+        and_(
+            ChangeActionPlan.change_id.is_(None),
+            has_code,
+            ChangeActionPlan.change_code == ChangeControl.change_code,
+        ),
+        and_(ChangeActionPlan.change_id == ChangeControl.id, ~conflicting_code),
+    )
+
+
+def scope_change_action_plans(
+    query: Select[Any],
+    scope: DepartmentScope | None,
+    change_type: str | None = None,
+    change_id: uuid.UUID | None = None,
+) -> Select[Any]:
+    department_filter = (
+        department_in_clause(ChangeControl.applicant_department, scope)
+        if scope is not None
+        else None
+    )
+    if scope is None and change_type is None and change_id is None:
+        return query
+    owner = _change_plan_owner_join()
+    if department_filter is None and change_type != "file" and change_id is None:
+        linked: list[ColumnElement[bool]] = [ChangeControl.is_deleted.is_(False)]
+        if change_type is not None:
+            linked.append(ChangeControl.change_type == change_type)
+        return query.outerjoin(ChangeControl, owner).where(
+            or_(
+                and_(ChangeControl.id.is_(None), ChangeActionPlan.change_id.is_(None)),
+                and_(*linked),
+            )
+        )
+    query = query.join(ChangeControl, owner).where(ChangeControl.is_deleted.is_(False))
+    if change_id is not None:
+        query = query.where(ChangeControl.id == change_id)
+    if change_type is not None:
+        query = query.where(ChangeControl.change_type == change_type)
+    if department_filter is not None:
+        query = query.where(department_filter)
+    return query
 
 
 async def get_change_action_plans(
@@ -615,6 +726,7 @@ async def get_change_action_plans(
     page: int = 1,
     page_size: int = 20,
     scope: DepartmentScope | None = None,
+    change_type: str | None = None,
 ) -> tuple[list[ChangeActionPlan], int]:
     query = select(ChangeActionPlan).where(ChangeActionPlan.is_deleted.is_(False))
     count_query = (
@@ -622,24 +734,10 @@ async def get_change_action_plans(
         .select_from(ChangeActionPlan)
         .where(ChangeActionPlan.is_deleted.is_(False))
     )
-    if scope is not None and not scope.is_all:
-        query = query.join(
-            ChangeControl, ChangeActionPlan.change_code == ChangeControl.change_code
-        )
-        count_query = count_query.join(
-            ChangeControl, ChangeActionPlan.change_code == ChangeControl.change_code
-        )
-        department_filter = department_in_clause(
-            ChangeControl.applicant_department, scope
-        )
-        query = query.where(ChangeControl.is_deleted.is_(False), department_filter)
-        count_query = count_query.where(
-            ChangeControl.is_deleted.is_(False), department_filter
-        )
+    query = scope_change_action_plans(query, scope, change_type, change_id)
+    count_query = scope_change_action_plans(count_query, scope, change_type, change_id)
 
-    filters = []
-    if change_id:
-        filters.append(ChangeActionPlan.change_id == change_id)
+    filters: list[ColumnElement[bool]] = []
     if change_code:
         filters.append(
             ChangeActionPlan.change_code.ilike(f"%{_escape_like(change_code)}%")
@@ -875,25 +973,108 @@ async def create_capa_plan_track(
     return record
 
 
-async def delete_capa_plan_track(db: AsyncSession, track_id: uuid.UUID) -> None:
-    """软删除 CAPA 计划跟踪"""
-    record = await get_capa_plan_track_by_id(db, track_id)
-    if not record or record.is_deleted:
-        raise NotFoundException(resource="CAPA计划跟踪", resource_id=str(track_id))
+async def delete_capa_plan_track(db: AsyncSession, record: CapaPlanTrack) -> None:
+    """Soft-delete the locked track while retaining its Feishu identity."""
     record.is_deleted = True
     await db.flush()
 
 
 async def get_capa_plan_track_by_id(
-    db: AsyncSession, track_id: uuid.UUID
+    db: AsyncSession, track_id: uuid.UUID, *, for_update: bool = False
+) -> CapaPlanTrack | None:
+    query = select(CapaPlanTrack).where(
+        CapaPlanTrack.id == track_id,
+        CapaPlanTrack.is_deleted.is_(False),
+    )
+    if for_update:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    result = await db.execute(query)
+    return result.scalar_one_or_none()
+
+
+async def lock_capa_plan_track_by_feishu_id(
+    db: AsyncSession, record_id: str
 ) -> CapaPlanTrack | None:
     result = await db.execute(
-        select(CapaPlanTrack).where(
-            CapaPlanTrack.id == track_id,
-            CapaPlanTrack.is_deleted.is_(False),
-        )
+        select(CapaPlanTrack)
+        .where(CapaPlanTrack.feishu_base_record_id == record_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     return result.scalar_one_or_none()
+
+
+async def visible_capa_plan_feishu_ids(
+    db: AsyncSession,
+    record_ids: set[str],
+    table_id: str,
+    scope: DepartmentScope,
+) -> set[str]:
+    """Check the local binding, including tombstones, before exposing source rows."""
+    if not record_ids:
+        return set()
+    visible = and_(
+        CapaPlanTrack.is_deleted.is_(False),
+        CAPA.id.is_not(None),
+        or_(
+            CapaPlanTrack.feishu_base_table_id.is_(None),
+            CapaPlanTrack.feishu_base_table_id.in_(["", table_id]),
+        ),
+    )
+    department = department_in_clause(CAPA.department, scope)
+    if department is not None:
+        visible = and_(visible, department)
+    stmt = (
+        select(CapaPlanTrack.feishu_base_record_id, visible)
+        .outerjoin(
+            CAPA, and_(CAPA.id == CapaPlanTrack.capa_id, CAPA.is_deleted.is_(False))
+        )
+        .where(
+            CapaPlanTrack.feishu_base_record_id
+            == any_(bindparam("record_ids", list(record_ids), type_=ARRAY(String)))
+        )
+    )
+    bindings = {record_id: allowed for record_id, allowed in await db.execute(stmt)}
+    return {
+        record_id for record_id in record_ids if bindings.get(record_id, scope.is_all)
+    }
+
+
+async def find_unlinked_capa_plan_tracks(
+    db: AsyncSession, capa_id: uuid.UUID, plan_content: str, *, for_update: bool = False
+) -> list[CapaPlanTrack]:
+    stmt = (
+        select(CapaPlanTrack)
+        .where(
+            CapaPlanTrack.capa_id == capa_id,
+            CapaPlanTrack.plan_content == plan_content,
+            CapaPlanTrack.is_deleted.is_(False),
+            or_(
+                CapaPlanTrack.feishu_base_record_id.is_(None),
+                CapaPlanTrack.feishu_base_record_id == "",
+            ),
+        )
+        .order_by(CapaPlanTrack.id)
+        .limit(2)
+    )
+    if for_update:
+        stmt = stmt.with_for_update().execution_options(populate_existing=True)
+    result = await db.scalars(stmt)
+    return list(result)
+
+
+async def has_unconfirmed_capa_plan_creation(
+    db: AsyncSession, source_key: str, capa_code: str, plan_content: str
+) -> bool:
+    request = CapaPlanTrack.feishu_create_request
+    local_fields = request["local_fields"]
+    query = select(CapaPlanTrack.id).where(
+        request["source_key"].astext == source_key,
+        func.btrim(local_fields["capa_code"].astext) == capa_code.strip(),
+        func.btrim(local_fields["plan_content"].astext) == plan_content.strip(),
+        CapaPlanTrack.feishu_base_record_id.is_(None),
+    )
+    return await db.scalar(query.limit(1)) is not None
 
 
 async def get_capa_plan_tracks(
@@ -1074,14 +1255,46 @@ async def delete_weekly_confirmation(
 
 
 # Attachment Review repository
+def _attachment_review_filters(
+    scope: AttachmentReviewScope | None,
+) -> list[ColumnElement[bool]]:
+    filters: list[ColumnElement[bool]] = []
+    for parent, parent_id, parent_scope in (
+        (Deviation, AttachmentReview.deviation_id, scope.deviation if scope else None),
+        (CAPA, AttachmentReview.capa_id, scope.capa if scope else None),
+    ):
+        visible_parent = select(parent.id).where(
+            parent.id == parent_id, parent.is_deleted.is_(False)
+        )
+        if parent_scope is not None:
+            department_filter = department_in_clause(parent.department, parent_scope)
+            if department_filter is not None:
+                visible_parent = visible_parent.where(department_filter)
+        filters.append(or_(parent_id.is_(None), visible_parent.exists()))
+    if scope is not None:
+        filters.append(
+            or_(
+                AttachmentReview.deviation_id.is_not(None),
+                AttachmentReview.capa_id.is_not(None),
+                AttachmentReview.reviewer_id == scope.reviewer_id,
+            )
+        )
+    return filters
+
+
 async def get_attachment_review_by_id(
-    db: AsyncSession, review_id: uuid.UUID
+    db: AsyncSession,
+    review_id: uuid.UUID,
+    *,
+    scope: AttachmentReviewScope | None,
 ) -> AttachmentReview | None:
     result = await db.execute(
-        select(AttachmentReview).where(
+        select(AttachmentReview)
+        .where(
             AttachmentReview.id == review_id,
-            AttachmentReview.is_deleted.is_(False),
+            *_attachment_review_filters(scope),
         )
+        .with_for_update(of=AttachmentReview)
     )
     return result.scalar_one_or_none()
 
@@ -1091,37 +1304,24 @@ async def get_attachment_reviews(
     deviation_id: uuid.UUID | None = None,
     capa_id: uuid.UUID | None = None,
     attachment_url: str | None = None,
-    page: int = 1,
-    page_size: int = 20,
-) -> tuple[list[AttachmentReview], int]:
-    query = select(AttachmentReview).where(AttachmentReview.is_deleted.is_(False))
-    count_query = (
-        select(func.count())
-        .select_from(AttachmentReview)
-        .where(AttachmentReview.is_deleted.is_(False))
+    *,
+    scope: AttachmentReviewScope | None,
+) -> list[AttachmentReview]:
+    query = select(AttachmentReview).where(
+        AttachmentReview.is_deleted.is_(False),
+        *_attachment_review_filters(scope),
     )
 
     if deviation_id:
         query = query.where(AttachmentReview.deviation_id == deviation_id)
-        count_query = count_query.where(AttachmentReview.deviation_id == deviation_id)
     if capa_id:
         query = query.where(AttachmentReview.capa_id == capa_id)
-        count_query = count_query.where(AttachmentReview.capa_id == capa_id)
     if attachment_url:
         query = query.where(AttachmentReview.attachment_url == attachment_url)
-        count_query = count_query.where(
-            AttachmentReview.attachment_url == attachment_url
-        )
-
-    total = (await db.execute(count_query)).scalar_one()
-
-    query = (
-        query.order_by(AttachmentReview.review_time.desc())
-        .offset((page - 1) * page_size)
-        .limit(page_size)
+    result = await db.scalars(
+        query.order_by(AttachmentReview.review_time.desc(), AttachmentReview.id)
     )
-    result = await db.execute(query)
-    return list(result.scalars().all()), total
+    return list(result.all())
 
 
 async def create_attachment_review(
@@ -1129,15 +1329,6 @@ async def create_attachment_review(
 ) -> AttachmentReview:
     review = AttachmentReview(**data)
     db.add(review)
-    await db.flush()
-    return review
-
-
-async def update_attachment_review(
-    db: AsyncSession, review: AttachmentReview, data: dict[str, Any]
-) -> AttachmentReview:
-    for key, value in data.items():
-        setattr(review, key, value)
     await db.flush()
     return review
 

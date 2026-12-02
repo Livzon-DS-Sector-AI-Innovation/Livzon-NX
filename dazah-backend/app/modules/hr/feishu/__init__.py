@@ -1,6 +1,6 @@
 """HR module Feishu Bitable integration — self-contained within the HR module."""
 
-from app.modules.hr.feishu.bitable import BitableClient, FeishuBitableSync
+from app.modules.hr.feishu.bitable import BitableClient
 from app.modules.hr.feishu.client import FeishuClient
 from app.modules.hr.feishu.datasource import BitableDataSource
 from app.modules.hr.feishu.employee_datasource import (
@@ -14,7 +14,6 @@ __all__ = [
     "BitableDataSource",
     "EmployeeBitableDataSource",
     "EmployeeRecord",
-    "FeishuBitableSync",
     "FeishuClient",
     "FeishuIM",
 ]

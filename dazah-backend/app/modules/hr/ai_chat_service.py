@@ -27,7 +27,7 @@ _PAGE_LABELS: dict[str, str] = {
 # ── 系统提示词 ───────────────────────────────────────
 
 _SYSTEM_PROMPT = """你是工厂人事管理系统的 AI
-智能助手，名字叫"小H"。你可以查询 HR 全部数据并执行部分写入操作。
+智能助手，名字叫"小H"。使用下列工具协助处理人事事务。
 
 ## 你可以使用的工具
 
@@ -56,7 +56,6 @@ end_date, department)** — 查询某期间合同到期人员
 - **hr_list_plan_tracking(is_completed)** — 查询培训计划完成跟踪
 
 ### 🔄 异动工具
-- **hr_query_offboarding(keyword)** — 查询离职记录（不传参数则查全部）
 - **hr_query_position_transfers(keyword)** — 查询岗位调动（不传参数则查全部）
 - **hr_query_onboarding(keyword)** — 查询入职记录（最近入职员工，
     不传参数则按入职日期倒序）
@@ -64,8 +63,6 @@ end_date, department)** — 查询某期间合同到期人员
 ### ✏️ 写入工具
 - **hr_create_training_record(employee_number, training_date, training_subject, ...)** —
 创建培训台账
-- **hr_create_offboarding_record(employee_number, offboarding_date, type, reason)** —
-创建离职记录（⚠️ 会将员工状态改为离职）
 - **hr_update_employee_basic(employee_number, phone, email)** — 更新员工手机/邮箱
 
 ---
@@ -78,6 +75,7 @@ end_date, department)** — 查询某期间合同到期人员
 3. **日期处理**：用户说"本月""最近"时，用当前日期计算范围。
 4. **工具返回上限 50 条**，如果可能超过，提醒用户缩小范围。
 5. **回答用中文**，数据用表格呈现，给出简要分析洞察。
+6. 查询离职记录或登记离职待办时，请引导用户前往「离职管理」。
 """
 
 
@@ -111,7 +109,7 @@ def build_welcome_message() -> str:
         "• 👤 查询员工、部门、班组、培训师\n"
         "• 📋 合同管理：到期提醒、合同查询\n"
         "• 📝 培训管理：计划、台账、评估、考核、跟踪\n"
-        "• 🔄 异动管理：离职记录、岗位调动、入职记录\n"
-        "• ✏️ 数据写入：创建培训记录、离职记录、更新联系方式\n\n"
+        "• 🔄 异动管理：岗位调动、入职记录\n"
+        "• ✏️ 数据写入：创建培训记录、更新联系方式\n\n"
         "直接输入你的问题！"
     )

@@ -1,10 +1,13 @@
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
 import { proxy } from './proxy'
 import { MENU_PAGE_UNAVAILABLE, PAGE_ACCESS_NOTICE_HEADER, PAGE_ACCESS_NOTICE_PATH, PAGE_NOT_FOUND, QUERY_PERMISSION_REQUIRED } from '@/lib/page-access-notice'
 
-vi.mock('@/lib/server-api', () => ({ getServerApiBaseUrl: () => 'http://backend.test' }))
-afterEach(() => vi.unstubAllGlobals())
+beforeEach(() => vi.stubEnv('API_BASE_URL', 'http://backend.test'))
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+})
 
 function sessionRequest(url: string, init: ConstructorParameters<typeof NextRequest>[1] = {}) {
   const headers = new Headers(init.headers)
@@ -25,6 +28,16 @@ function expectAccessNotice(response: Response) {
 it('keeps the previous Feishu login URL working through the frontend login handler', async () => {
   const response = await proxy(new NextRequest('http://frontend.test/api/v1/identity/auth/login?next=%2Fproduction'))
   expect(response.headers.get('x-middleware-rewrite')).toBe('http://frontend.test/auth/login?next=%2Fproduction')
+})
+
+it('forwards regulatory analysis status reads with the session and ledger context', async () => {
+  const path = '/api/v1/regulatory-documents/document-id/analysis-jobs/job-id'
+  const result = await proxy(sessionRequest(`http://frontend.test${path}`, {
+    headers: { referer: 'http://frontend.test/registration/regulation' },
+  }))
+  expect(result.headers.get('x-middleware-rewrite')).toBe(`http://backend.test${path}`)
+  expect(result.headers.get('x-middleware-request-authorization')).toBe('Bearer session-fixture')
+  expect(result.headers.get('x-middleware-request-x-dazah-page-path')).toBe('/registration/regulation')
 })
 
 it.each([undefined, 'expired-fixture'])('设备页未登录或会话失效时进入登录页：%s', async token => {
@@ -56,6 +69,23 @@ it('重新登录后使用新会话恢复设备页访问', async () => {
   const options = fetchMock.mock.calls[0][1]
   expect(new Headers(options.headers).get('Authorization')).toBe('Bearer renewed-fixture')
   expect(fetchMock).toHaveBeenCalledOnce()
+})
+
+it('fails closed when identity verification returns an invalid user', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ data: { unexpected: true } })))
+  const response = await proxy(sessionRequest('https://frontend.test/equipment?module=assets'))
+  expect(response.status).toBe(503)
+  expect(response.headers.get('x-middleware-next')).toBeNull()
+  expect(response.headers.get('location')).toBeNull()
+})
+
+it('does not follow upstream redirects with the session credential', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(Response.json({ data: { role: 'admin' } }))
+  vi.stubGlobal('fetch', fetchMock)
+  await proxy(sessionRequest('https://frontend.test/equipment?module=assets'))
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+    'http://backend.test/api/v1/identity/me', expect.objectContaining({ redirect: 'error' }),
+  )
 })
 
 it('从设备工作台 URL 提取权限上下文，并忽略客户端伪造的模块头', async () => {

@@ -129,16 +129,21 @@ export async function updateEmployee(id: string, data: EmployeeUpdateInput) {
 }
 
 export async function deleteEmployee(id: string) {
-  const res = await authedFetch(`${API_BASE}/api/v1/hr/employees/${id}`, {
-    method: 'DELETE',
-  })
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}))
-    throw new Error(err.message || '删除员工失败')
-  }
-  const result = await res.json()
-  revalidatePath('/hr/profile')
-  return result
+  return hrMutation<null>(
+    'employees.delete',
+    '删除员工档案',
+    () => authedFetch(`${API_BASE}/api/v1/hr/employees/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+    { revalidate: '/hr/profile', businessMessages: {
+      409: {
+        employee_delete_blocked: '飞书员工表未启用推送，员工档案已保留',
+        employee_feishu_source_unconfirmed: '员工飞书关联待核对，请先同步名册',
+      },
+      502: { employee_delete_unconfirmed: '飞书员工删除结果待核对，员工档案已保留' },
+      503: { employee_delete_unconfirmed: '本地员工删除结果待核对，请刷新员工台账' },
+    } },
+  )
 }
 
 // ─── Feishu Sync Actions ───
@@ -385,15 +390,33 @@ export async function updateOffboardingRecord(id: string, data: OffboardingRecor
 }
 
 export async function deleteOffboardingRecord(id: string) {
-  const res = await authedFetch(`${API_BASE}/api/v1/hr/offboarding-records/${id}`, {
-    method: 'DELETE',
-  })
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}))
-    throw new Error(err.message || '删除离职记录失败')
-  }
-  revalidatePath('/hr/offboarding')
-  return res.json()
+  return hrMutation<components['schemas']['OffboardingDeleteResult']>(
+    'offboarding.delete', '删除离职记录',
+    () => authedFetch(`${API_BASE}/api/v1/hr/offboarding-records/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }),
+    { revalidate: '/hr/offboarding' },
+  )
+}
+
+export async function reviewOffboardingFeishuWrite(
+  id: string, review: components['schemas']['OffboardingWriteReview'],
+) {
+  return hrMutation<components['schemas']['OffboardingRecordResponse']>(
+    'offboarding.reviewFeishuWrite', '核对离职台账飞书待写任务',
+    () => authedFetch(`${API_BASE}/api/v1/hr/offboarding-records/${encodeURIComponent(id)}/feishu-write-review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(review),
+      cache: 'no-store',
+    }), {
+      businessMessages: { 409: {
+        HR_OFFBOARDING_REVIEW_STALE: '待写任务已变化，请刷新台账后核对',
+        HR_OFFBOARDING_WRITE_NOT_CONFIRMED: '飞书当前值与待写内容不一致或无法核实',
+      } },
+      revalidate: '/hr/offboarding',
+    },
+  )
 }
 
 // ─── Annual Training Plan Actions ───
@@ -1031,14 +1054,15 @@ export async function initDeptApprovalConfigsAction() {
   return res.json()
 }
 
-export async function syncOffboardingFromFeishuAction(): Promise<{ code: number; message: string; data: { created: number; updated: number; failed: number; total: number } }> {
-  const res = await authedFetch(`${API_BASE}/api/v1/hr/offboarding-records/sync-from-feishu`, {
-    method: 'POST',
-    cache: 'no-store',
-  })
-  if (!res.ok) throw new Error('从飞书同步离职管理数据失败')
-  revalidatePath('/hr/offboarding')
-  return res.json()
+export async function syncOffboardingFromFeishuAction() {
+  return hrMutation<components['schemas']['OffboardingSyncResult']>(
+    'offboarding.syncFromFeishu', '同步离职台账',
+    () => authedFetch(`${API_BASE}/api/v1/hr/offboarding-records/sync-from-feishu`, {
+      method: 'POST',
+      cache: 'no-store',
+    }),
+    { revalidate: '/hr/offboarding' },
+  )
 }
 
 export async function generateOffboardingCertificateAction(
@@ -1433,14 +1457,20 @@ export async function saveContractTemplateAction(payload: Record<string, unknown
   return res.json()
 }
 
-export async function deleteContractAction(id: string): Promise<{ code: number; message: string }> {
-  const res = await authedFetch(`${API_BASE}/api/v1/hr/contracts/${id}`, {
-    method: 'DELETE',
-    cache: 'no-store',
-  })
-  if (!res.ok) throw new Error('删除合同失败')
-  revalidatePath('/hr/contracts')
-  return res.json()
+export async function deleteContractAction(id: string) {
+  return hrMutation<null>(
+    'contracts.delete',
+    '删除合同',
+    () => authedFetch(`${API_BASE}/api/v1/hr/contracts/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      cache: 'no-store',
+    }),
+    { revalidate: '/hr/contracts', businessMessages: {
+      409: { contract_delete_blocked: '无法确认或删除对应的飞书合同，原记录已保留' },
+      502: { contract_delete_unconfirmed: '合同删除结果待核对，请先刷新台账并核对飞书记录' },
+      503: { contract_delete_unconfirmed: '本地合同删除结果待核对，请刷新合同台账' },
+    } },
+  )
 }
 
 export async function updateContractAction(

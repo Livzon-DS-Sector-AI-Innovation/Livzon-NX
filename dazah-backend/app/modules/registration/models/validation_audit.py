@@ -1,7 +1,9 @@
 """Validation Audit ORM models."""
 
-from sqlalchemy import Index, Integer, String, Text
-from sqlalchemy.dialects.postgresql import UUID
+import uuid
+
+from sqlalchemy import Boolean, ForeignKey, Index, Integer, String, Text, false
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.shared.base_model import BaseModel
@@ -106,11 +108,20 @@ class ValidationAuditIssue(BaseModel):
     __table_args__ = (
         Index("ix_validation_audit_issues_task_id", "task_id"),
         Index("ix_validation_audit_issues_file_id", "file_id"),
+        Index("ix_validation_audit_issues_task_report_id", "task_id", "report_id"),
         {"schema": "registration"},
     )
 
     task_id: Mapped[str] = mapped_column(
         UUID(as_uuid=True), nullable=False, comment="任务ID（逻辑关联）"
+    )
+    report_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "registration.validation_audit_reports.id",
+            name="fk_registration_validation_audit_issue_report_id",
+        ),
+        nullable=True,
     )
     file_id: Mapped[str | None] = mapped_column(
         UUID(as_uuid=True), nullable=True, comment="文件ID（逻辑关联）"
@@ -160,8 +171,16 @@ class ValidationAuditReport(BaseModel):
     report_file_path: Mapped[str | None] = mapped_column(
         String(500), nullable=True, comment="报告文件路径"
     )
+    source_files: Mapped[list[dict[str, str]] | None] = mapped_column(
+        JSONB(none_as_null=True),
+        nullable=True,
+        comment="报告生成时实际审核的文件与解析正文校验值",
+    )
     version: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="1", comment="报告版本"
+    )
+    issues_recorded: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=false()
     )
 
 

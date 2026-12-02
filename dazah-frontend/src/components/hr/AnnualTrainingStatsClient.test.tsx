@@ -132,6 +132,7 @@ vi.mock('antd', async () => {
 })
 
 import AnnualTrainingStatsClient from './AnnualTrainingStatsClient'
+import { useAuthStore } from '@/stores/auth'
 
 describe('AnnualTrainingStatsClient', () => {
   let container: HTMLDivElement
@@ -146,6 +147,7 @@ describe('AnnualTrainingStatsClient', () => {
 
   afterEach(() => {
     act(() => root.unmount())
+    useAuthStore.getState().clearUser()
     container.remove()
   })
 
@@ -203,5 +205,13 @@ describe('AnnualTrainingStatsClient', () => {
     // 详情抽屉展示参训人员统计（3 人）
     expect(container.textContent).toContain('参训人员统计')
     expect(container.textContent).toContain('3 人')
+    const documentsButton = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '资料')
+    expect(documentsButton).toBeDefined()
+    await act(async () => documentsButton?.click())
+    expect(container.textContent).not.toContain('导入笔试成绩')
+    act(() => useAuthStore.getState().setUser({ id: 'employee-1', name: '工作区用户', department: '质量部' }))
+    expect(container.textContent).toContain('导入笔试成绩')
+    act(() => useAuthStore.getState().setUser({ id: 'employee-2', name: '其他部门用户', department: '设备部' }))
+    expect(container.textContent).not.toContain('导入笔试成绩')
   })
 })

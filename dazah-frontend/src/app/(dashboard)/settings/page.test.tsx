@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
-  getCurrentUser: vi.fn(),
+  getCurrentSession: vi.fn(),
   notFound: vi.fn(() => {
     throw new Error('NOT_FOUND')
   }),
@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   serverFetchMenus: vi.fn(),
 }))
 
-vi.mock('@/actions/auth', () => ({ getCurrentUser: mocks.getCurrentUser }))
+vi.mock('@/lib/auth', () => ({ getCurrentSession: mocks.getCurrentSession }))
 vi.mock('next/navigation', () => ({ notFound: mocks.notFound }))
 vi.mock('@/components/settings/SettingsAdminClient', () => ({ default: () => null }))
 vi.mock('@/lib/api/server/admin', () => ({
@@ -27,7 +27,7 @@ describe('settings page access', () => {
   beforeEach(() => vi.clearAllMocks())
 
   it('does not fetch settings data for an ordinary administrator', async () => {
-    mocks.getCurrentUser.mockResolvedValue({ role: 'admin', roles: ['ordinary_admin'] })
+    mocks.getCurrentSession.mockResolvedValue({ status: 'authenticated', user: { role: 'admin', roles: ['ordinary_admin'] } })
 
     await expect(SettingsPage({ searchParams: Promise.resolve({}) })).rejects.toThrow('NOT_FOUND')
     expect(mocks.serverFetchRoles).not.toHaveBeenCalled()
@@ -35,7 +35,7 @@ describe('settings page access', () => {
   })
 
   it('loads the default user tab without fetching permission data', async () => {
-    mocks.getCurrentUser.mockResolvedValue({ role: 'admin', roles: ['super_admin'] })
+    mocks.getCurrentSession.mockResolvedValue({ status: 'authenticated', user: { role: 'admin', roles: ['super_admin'] } })
 
     const result = await SettingsPage({ searchParams: Promise.resolve({}) })
     expect(result.props.activeTab).toBe('users')
@@ -45,7 +45,7 @@ describe('settings page access', () => {
   })
 
   it('loads permission data only for its direct URL', async () => {
-    mocks.getCurrentUser.mockResolvedValue({ role: 'admin', roles: ['super_admin'] })
+    mocks.getCurrentSession.mockResolvedValue({ status: 'authenticated', user: { role: 'admin', roles: ['super_admin'] } })
     mocks.serverFetchRoles.mockResolvedValue(['role'])
     mocks.serverFetchDepartments.mockResolvedValue(['department'])
     mocks.serverFetchDeptRules.mockResolvedValue(['rule'])
@@ -63,7 +63,7 @@ describe('settings page access', () => {
   })
 
   it('propagates permission data failures instead of showing an empty authorization panel', async () => {
-    mocks.getCurrentUser.mockResolvedValue({ role: 'admin', roles: ['super_admin'] })
+    mocks.getCurrentSession.mockResolvedValue({ status: 'authenticated', user: { role: 'admin', roles: ['super_admin'] } })
     mocks.serverFetchRoles.mockRejectedValueOnce(new Error('角色服务不可用'))
 
     await expect(SettingsPage({ searchParams: Promise.resolve({ tab: 'permissions' }) })).rejects.toThrow('角色服务不可用')

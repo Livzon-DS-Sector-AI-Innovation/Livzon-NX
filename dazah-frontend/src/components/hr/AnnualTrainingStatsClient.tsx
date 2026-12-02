@@ -13,6 +13,7 @@ import { fetchSessionDocuments, fetchTrainingSession } from '@/lib/api/client/hr
 import { updateTrainingLedger, deleteTrainingLedger, batchDeleteTrainingLedgers, createSecondLevelTraining, generateOralExamResult, generatePracticalExamResult, createTrainingLedger } from '@/actions/hr'
 import { downloadBytes } from '@/lib/download'
 import { unwrapServerActionResult } from '@/lib/server-action-result'
+import { useAuthStore } from '@/stores/auth'
 import ImportExamScoresModal from './ImportExamScoresModal'
 
 const DOC_TYPE_LABELS: Record<string, string> = {
@@ -97,15 +98,7 @@ export default function AnnualTrainingStatsClient({ department, dateFrom, dateTo
   const [examScoreRecordId, setExamScoreRecordId] = useState<string | null>(null)
   // ── 权限控制：只有主办部门（落款部门）的用户才能导入成绩 ──
   const [sessionDept, setSessionDept] = useState<string | null>(null)
-  const [userDept, setUserDept] = useState<string>('')
-
-  // 获取当前用户部门（组件挂载时一次）
-  useEffect(() => {
-    fetch('/api/v1/identity/me', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => setUserDept(j?.data?.department || ''))
-      .catch(() => {})
-  }, [])
+  const userDept = useAuthStore((state) => state.user?.department)
 
   const openDocs = async (record: TrainingLedgerRecord) => {
     setDocsRecord(record)

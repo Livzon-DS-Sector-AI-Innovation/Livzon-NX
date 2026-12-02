@@ -6,9 +6,10 @@ import { App, ConfigProvider } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { useAuthStore } from '@/stores/auth'
 
-const mocks = vi.hoisted(() => ({ report: vi.fn(), investigation: vi.fn(), capa: vi.fn(), createPlan: vi.fn(), saveDetail: vi.fn(), product: vi.fn(), fetch: vi.fn() }))
-vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(), useParams: () => ({ id: 'capa' }), useRouter: () => ({ push: vi.fn() }) }))
+const mocks = vi.hoisted(() => ({ report: vi.fn(), investigation: vi.fn(), capa: vi.fn(), createPlan: vi.fn(), saveDetail: vi.fn(), product: vi.fn(), fetch: vi.fn(), pullCapaPlans: vi.fn(), pushCapaPlan: vi.fn() }))
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(), useParams: () => ({ id: 'capa' }), usePathname: () => '/quality/capas/plans', useRouter: () => ({ push: vi.fn() }) }))
 vi.mock('next/link', () => ({ default: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }))
 vi.mock('@/actions/quality', () => ({
   updateOosOotReportRecord: mocks.report, updateOosOotInvestigationPushRecord: mocks.investigation,
@@ -17,7 +18,7 @@ vi.mock('@/actions/quality', () => ({
   updateProductDepartmentRecord: mocks.product, createProductDepartmentRecord: vi.fn(),
   pullProductDepartmentRecords: vi.fn(), deleteProductDepartmentRecord: vi.fn(),
 }))
-vi.mock('@/actions/quality-capa', () => ({ updateCapaPlanTrack: mocks.capa, createCapaPlanTrack: mocks.createPlan, updateCapa: mocks.saveDetail, deleteCapa: vi.fn(), deleteCapaPlanTrack: vi.fn(), syncCapaPlanTracksFromFeishu: vi.fn() }))
+vi.mock('@/actions/quality-capa', () => ({ updateCapaPlanTrack: mocks.capa, createCapaPlanTrack: mocks.createPlan, updateCapa: mocks.saveDetail, deleteCapa: vi.fn(), deleteCapaPlanTrack: vi.fn(), syncCapaPlanTracksFromFeishu: mocks.pullCapaPlans, syncCapaPlanTrackToFeishu: mocks.pushCapaPlan }))
 vi.mock('@/lib/api/client/quality', () => ({
   fetchQualityFeishuAppSettings: async () => ({}),
   fetchQualityPersonDirectory: async () => [
@@ -40,7 +41,7 @@ vi.mock('@/lib/api/client/quality', () => ({
   fetchCapas: async () => ({ items: [{ id: 'capa', capa_code: 'CA-1', title: '措施' }] }),
   fetchProductDepartmentRecords: async () => ({ data: [{ record_id: 'rec_product', product_code: 'MV', fermentation_department: 'QC', fermentation_head: '原人员', extraction_department: 'QC', extraction_head: '主管' }] }),
 }))
-vi.mock('./FeishuAttachmentPreviewModal', () => ({ FeishuAttachmentPreviewModal: ({ previewSrc, downloadSrc }: { previewSrc: string; downloadSrc: string }) => <div role="document" data-preview={previewSrc} data-download={downloadSrc} /> }))
+vi.mock('@/components/shared/FeishuAttachmentPreviewModal', () => ({ FeishuAttachmentPreviewModal: ({ previewSrc, downloadSrc }: { previewSrc: string; downloadSrc: string }) => <div role="document" data-preview={previewSrc} data-download={downloadSrc} /> }))
 vi.mock('./CapaImportDrawer', () => ({ CapaImportDrawer: () => null }))
 
 import { feishuColumnLayouts } from './feishuColumnLayout'
@@ -68,6 +69,7 @@ beforeEach(() => {
 })
 afterEach(async () => {
   await act(async () => root.unmount())
+  useAuthStore.getState().clearUser()
   client.clear()
   container.remove()
   vi.restoreAllMocks()
@@ -101,6 +103,48 @@ async function setInput(field: string, value: string) {
   })
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)) })
 }
+
+it('CAPA plan pull requires the page action grant and reports partial results', async () => {
+  await renderPage(<CapaPlanTrackPage />)
+  expect(container.textContent).not.toContain('拉取飞书')
+  expect(container.textContent).not.toContain('删除')
+  await button('详情')
+  expect(document.body.textContent).not.toContain('回写飞书')
+
+  mocks.pullCapaPlans.mockResolvedValueOnce({
+    ok: true,
+    data: {
+      synced: 2, failed: 1, conflicts: 3, skipped_deleted: 4,
+      skipped_unchanged: 5, skipped_unversioned: 6,
+    },
+  })
+  await act(async () => useAuthStore.getState().setUser({
+    id: 'sync-operator',
+    name: '同步操作员',
+    page_permissions: [{
+      page_key: 'quality:capas:capa-plans',
+      module_code: 'quality',
+      permissions: ['access', 'query', 'operate'],
+      sensitive_actions: ['sync_config'],
+      data_scope: { scope_type: 'all' },
+      source: 'user',
+    }],
+  }))
+
+  await button('拉取飞书')
+  expect(mocks.pullCapaPlans).toHaveBeenCalledOnce()
+  expect(document.querySelector('.ant-message-warning')?.textContent).toContain(
+    '同步 2 条，失败 1 条，冲突 3 条，跳过本地已删除 4 条，跳过旧版或重复记录 5 条，跳过无法核对版本的记录 6 条',
+  )
+  expect(container.textContent).not.toContain('删除')
+
+  mocks.pushCapaPlan.mockResolvedValueOnce({ ok: true })
+  await button('回写飞书')
+  expect(document.body.textContent).toContain('以本地计划回写飞书？')
+  expect(mocks.pushCapaPlan).not.toHaveBeenCalled()
+  await button('确定')
+  expect(mocks.pushCapaPlan).toHaveBeenCalledExactlyOnceWith('plan')
+})
 
 it('OOS report changes reporter without sending attachment fields', async () => {
   await renderPage(<OosOotReportRecordPage />)
@@ -240,12 +284,15 @@ it('product departments change one person without rewriting the other existing p
   expect(mocks.product.mock.calls[0][1]).not.toHaveProperty('extraction_head')
 })
 
-it('CAPA save reports Feishu sync failure instead of reporting full success', async () => {
-  mocks.capa.mockResolvedValue({ feishu_sync_status: 'failed' })
+it.each([
+  ['failed', '计划已保存，但飞书同步失败'],
+  ['conflict', '本地计划已保存，请在详情中核对飞书同步冲突'],
+])('CAPA save reports the Feishu %s status', async (status, message) => {
+  mocks.capa.mockResolvedValue({ feishu_sync_status: status })
   await renderPage(<CapaPlanTrackPage />)
   await button('编辑')
   await button('确定')
-  expect(document.body.textContent).toContain('计划已保存，但飞书同步失败')
+  expect(document.body.textContent).toContain(message)
   expect(document.body.textContent).not.toContain('CAPA计划跟踪已更新')
 })
 

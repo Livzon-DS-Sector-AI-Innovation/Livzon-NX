@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from app.modules.regulatory_tracker import repository as repo
+from app.modules.regulatory_tracker.models import RegulatoryDocument
 
 
 def _id() -> uuid.UUID:
@@ -61,9 +62,9 @@ async def test_update_document_missing_and_update_sync_job_page_missing() -> Non
     assert await repo.update_sync_job(session, _id(), {"status": "x"}) is None
     assert await repo.update_sync_job_page(session, _id(), {"status": "x"}) is None
     assert await repo.list_documents_by_ids(session, []) == []
-    assert await repo.notification_record_exists(
-        session, document_id=_id(), recipient_open_id="ou", content_hash=None
-    ) is False
+    assert await repo.list_notification_versions(
+        session, recipient_open_id="ou", versions=[], confirmed_only=True,
+    ) == set()
     assert await repo.get_document_by_source_channel_document_id(
         session, source_id=None, channel_id=None, document_id=None
     ) is None
@@ -120,13 +121,14 @@ def _existing_doc(**kw: Any) -> Any:
         "publish_date": date(2024, 1, 1),
         "status_text": "旧状态",
         "source_site_code": "nmpa",
+        "source_url": "https://x/1",
         "content_hash": "old-hash",
         "is_new": True,
         "is_deleted": False,
         "last_checked_at": None,
     }
     base.update(kw)
-    return SimpleNamespace(**base)
+    return RegulatoryDocument(**base)
 
 
 def _doc_data(**kw: Any) -> dict[str, Any]:

@@ -1,13 +1,18 @@
 import { redirect } from 'next/navigation'
-import { getCurrentUser } from '@/actions/auth'
+import { IdentityUnavailable } from '@/components/auth/IdentityUnavailable'
+import { getCurrentSession } from '@/lib/auth'
 import { WorkshopNavBlocks } from '@/components/equipment'
-import { EQUIPMENT_WORKSHOPS } from '@/lib/menu-config'
+import { EquipmentQueryFailure } from '@/components/equipment/EquipmentQueryFailure'
+import { WorkshopDirectoryNotice } from '@/components/equipment/WorkshopDirectoryNotice'
 import {
   EQUIPMENT_MODULES,
   EQUIPMENT_PAGE_KEYS,
   firstAccessibleEquipmentModule,
   isEquipmentModule,
+  visibleEquipmentWorkshops,
 } from '@/lib/equipment-page-permissions'
+import { readEnabledEquipmentWorkshops } from '@/lib/equipment-workshop-registry'
+import { isEquipmentWorkshopCode } from '@/types/equipment-workshops'
 import AssetsView from './_modules/assets-view'
 import InspectionView from './_modules/inspection-view'
 import RepairView from './_modules/repair-view'
@@ -15,9 +20,6 @@ import SummaryView from './_modules/summary-view'
 
 export const dynamic = 'force-dynamic'
 
-// 车间代码格式（与后端 WORKSHOP_QUERY / 车间注册表一致）；车间清单由
-// WorkshopNavBlocks 客户端从注册表接口读取，服务端只做格式兜底。
-const WORKSHOP_CODE_RE = /^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$/
 const DEFAULT_WORKSHOP_CODE = '201-1'
 
 // 设备管理工作台：车间块行 + 左侧菜单选定的功能模块（巡检 / 检修 / 台账）。
@@ -26,38 +28,59 @@ const DEFAULT_WORKSHOP_CODE = '201-1'
 export default async function EquipmentConsolePage({
   searchParams,
 }: {
-  searchParams: Promise<{ workshop?: string; module?: string }>
+  searchParams: Promise<{ workshop?: string | string[]; module?: string | string[] }>
 }) {
-  const { workshop, module } = await searchParams
-  const known = EQUIPMENT_WORKSHOPS.find((item) => item.code === workshop)
-  const workshopCode = known
-    ? known.code
-    : workshop && WORKSHOP_CODE_RE.test(workshop)
-      ? workshop
-      : DEFAULT_WORKSHOP_CODE
-  const workshopLabel = known?.label ?? workshopCode
-
-  if (!isEquipmentModule(module)) {
-    const user = await getCurrentUser()
+  const { workshop, module: moduleParam } = await searchParams
+  const selectedModule = typeof moduleParam === 'string' ? moduleParam : undefined
+  const requestedCode = isEquipmentWorkshopCode(workshop) ? workshop : undefined
+  const { user, status } = await getCurrentSession()
+  if (status === 'unavailable') return <IdentityUnavailable />
+  if (!isEquipmentModule(selectedModule)) {
     const query = new URLSearchParams({ module: firstAccessibleEquipmentModule(user) })
-    if (workshop) query.set('workshop', workshop)
+    if (requestedCode) query.set('workshop', requestedCode)
     redirect(`/equipment?${query.toString()}`)
   }
-  const pageKey = EQUIPMENT_MODULES.find((item) => item.module === module)?.key
+  if (!user) return <EquipmentQueryFailure status={401} />
+
+  const pageKey = EQUIPMENT_MODULES.find((item) => item.module === selectedModule)?.key ?? EQUIPMENT_PAGE_KEYS.inspection
+  const allowedCodes = visibleEquipmentWorkshops(user, pageKey)
+  if (selectedModule !== 'summary' && requestedCode && allowedCodes && !allowedCodes.includes(requestedCode)) {
+    return <EquipmentQueryFailure status={403} />
+  }
+
+  const registry = await readEnabledEquipmentWorkshops()
+  if (registry.status === 'denied') return <EquipmentQueryFailure status={registry.httpStatus} />
+
+  const enabled = registry.status === 'ready' ? registry.workshops : null
+  const visibleWorkshops = enabled?.filter(({ code }) => allowedCodes == null || allowedCodes.includes(code)) ?? null
+
+  if (selectedModule === 'summary') {
+    return (
+      <>
+        {visibleWorkshops === null && <WorkshopDirectoryNotice status="unavailable" />}
+        <SummaryView workshops={visibleWorkshops} />
+      </>
+    )
+  }
+
+  if (visibleWorkshops === null) return <WorkshopDirectoryNotice status="unavailable" />
+  if (enabled?.length === 0) return <WorkshopDirectoryNotice status="empty" />
+  if (visibleWorkshops.length === 0) return <EquipmentQueryFailure status={403} />
+
+  const selected = requestedCode
+    ? visibleWorkshops.find(({ code }) => code === requestedCode)
+    : visibleWorkshops.find(({ code }) => code === DEFAULT_WORKSHOP_CODE) ?? visibleWorkshops[0]
 
   return (
     <>
-      {/* 汇总页是跨车间视角，不展示车间切换块 */}
-      {module !== 'summary' && (
-        <WorkshopNavBlocks pageKey={pageKey ?? EQUIPMENT_PAGE_KEYS.inspection} />
+      <WorkshopNavBlocks workshops={visibleWorkshops} selectedCode={selected?.code} restoreSelection={workshop === undefined} />
+      {!selected && <WorkshopDirectoryNotice status="missing" />}
+      {selected && selectedModule === 'assets' && <AssetsView workshopCode={selected.code} />}
+      {selected && selectedModule === 'inspection' && (
+        <InspectionView workshopCode={selected.code} workshopLabel={selected.name} />
       )}
-      {module === 'summary' && <SummaryView />}
-      {module === 'assets' && <AssetsView workshopCode={workshopCode} />}
-      {module === 'inspection' && (
-        <InspectionView workshopCode={workshopCode} workshopLabel={workshopLabel} />
-      )}
-      {module === 'maintenance' && (
-        <RepairView workshopCode={workshopCode} workshopLabel={workshopLabel} />
+      {selected && selectedModule === 'maintenance' && (
+        <RepairView workshopCode={selected.code} workshopLabel={selected.name} />
       )}
     </>
   )

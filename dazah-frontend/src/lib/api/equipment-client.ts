@@ -1,9 +1,12 @@
 'use client'
 
 import {
+  EQUIPMENT_DEPARTMENTS_PATH, equipmentLedgerPath, equipmentStatisticsPath,
+  readEquipmentDepartments, readEquipmentLedger, readEquipmentStatistics, type EquipmentLedgerFilters,
+} from '@/lib/api/equipment-ledger'
+import {
   EquipmentCategory,
   Location,
-  EquipmentListResponse, EquipmentStatistics,
   FailureCode, WorkOrderFilters, WorkOrderListResponse, WorkOrderStatistics, WorkOrder,
   CalibrationPlanFilters, CalibrationPlanListResponse,
   CalibrationRecordFilters, CalibrationRecordListResponse,
@@ -15,57 +18,17 @@ import {
   PurchaseSuggestion, PurchaseSuggestionStatus, LaborRate, CostReport, WorkOrderEvent,
 } from '@/types/equipment'
 
-interface FetchEquipmentsParams {
-  workshop?: string
-  category_id?: string | null
-  location_id?: string | null
-  department_id?: string | null
-  status?: string
-  keyword?: string
-  page?: number
-  page_size?: number
+function fetchLedgerResource(path: string, signal?: AbortSignal): Promise<Response> {
+  const timeout = AbortSignal.timeout(10_000)
+  return fetch(path, { cache: 'no-store', redirect: 'error', signal: signal ? AbortSignal.any([signal, timeout]) : timeout })
 }
 
-export async function fetchEquipmentsClient(params: FetchEquipmentsParams = {}): Promise<EquipmentListResponse> {
-  const searchParams = new URLSearchParams()
-
-  if (params.workshop) searchParams.append('workshop', params.workshop)
-  if (params.category_id) searchParams.append('category_id', params.category_id)
-  if (params.location_id) searchParams.append('location_id', params.location_id)
-  if (params.department_id) searchParams.append('department_id', params.department_id)
-  if (params.status) searchParams.append('status', params.status)
-  if (params.keyword) searchParams.append('keyword', params.keyword)
-  if (params.page && params.page > 0) searchParams.append('page', params.page.toString())
-  if (params.page_size && params.page_size > 0) searchParams.append('page_size', params.page_size.toString())
-
-  const queryString = searchParams.toString()
-  const url = queryString
-    ? `/api/v1/equipment/equipments?${queryString}`
-    : `/api/v1/equipment/equipments`
-
-  const response = await fetch(url)
-  if (!response.ok) {
-    throw new Error(`请求失败: ${response.status} ${response.statusText}`)
-  }
-
-  const result = await response.json()
-  return {
-    items: result.data || [],
-    total: result.meta?.total || 0,
-    page: result.meta?.page || 1,
-    page_size: result.meta?.page_size || 20,
-  }
+export async function fetchEquipmentsClient(params: EquipmentLedgerFilters = {}, signal?: AbortSignal) {
+  return readEquipmentLedger(await fetchLedgerResource(equipmentLedgerPath(params), signal))
 }
 
-export async function fetchEquipmentStatisticsClient(workshop?: string): Promise<EquipmentStatistics> {
-  const qs = workshop ? `?workshop=${encodeURIComponent(workshop)}` : ''
-  const response = await fetch(`/api/v1/equipment/equipments/statistics${qs}`)
-  if (!response.ok) {
-    throw new Error(`请求失败: ${response.status} ${response.statusText}`)
-  }
-
-  const result = await response.json()
-  return result.data || { total: 0, by_status: {}, by_category: {}, by_location: {} }
+export async function fetchEquipmentStatisticsClient(workshop?: string, signal?: AbortSignal) {
+  return readEquipmentStatistics(await fetchLedgerResource(equipmentStatisticsPath(workshop), signal))
 }
 
 // ==================== 故障代码 ====================
@@ -316,11 +279,8 @@ export async function fetchClaimTimeoutConfigClient(): Promise<ClaimTimeoutConfi
 }
 
 // ==================== 部门列表 ====================
-export async function fetchDepartmentsClient(): Promise<import('@/types/equipment').DepartmentOption[]> {
-  const response = await fetch(`/api/v1/equipment/departments`)
-  if (!response.ok) throw new Error(`请求失败: ${response.status}`)
-  const result = await response.json()
-  return result.data || []
+export async function fetchDepartmentsClient() {
+  return readEquipmentDepartments(await fetchLedgerResource(EQUIPMENT_DEPARTMENTS_PATH))
 }
 
 // ==================== 设备健康档案与维修知识库（方案B） ====================

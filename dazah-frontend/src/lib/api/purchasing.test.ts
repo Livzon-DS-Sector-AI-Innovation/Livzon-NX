@@ -2,11 +2,12 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { fetchMaterialCatalog, fetchMaterialOptions } from './purchasing'
+import { fetchInvoiceRecognitionRecords, fetchMaterialCatalog, fetchMaterialOptions } from './purchasing'
 
 describe('purchasing API client', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.unstubAllEnvs()
   })
 
   it('fetches material options and the material catalog through the client fetch helper', async () => {
@@ -43,5 +44,34 @@ describe('purchasing API client', () => {
       '/api/v1/procurement/material-catalog?page=1&page_size=20',
       expect.objectContaining({ cache: 'no-store' }),
     )
+  })
+
+  it('reads the invoice envelope once from the configured server with request headers', async () => {
+    vi.stubGlobal('window', undefined)
+    vi.stubEnv('API_BASE_URL', 'http://trusted.test:8000/')
+    const payload = { code: 200, message: 'success', data: { items: [] } }
+    const fetchMock = vi.fn().mockResolvedValue(Response.json(payload))
+    vi.stubGlobal('fetch', fetchMock)
+    const headers = { 'X-Dazah-Page-Key': 'purchasing:invoice-recognition' }
+
+    await expect(fetchInvoiceRecognitionRecords({ page: 2 }, headers)).resolves.toEqual(payload)
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      'http://trusted.test:8000/api/v1/procurement/invoices/recognition-records?page=2',
+      expect.objectContaining({ cache: 'no-store', headers }),
+    )
+  })
+
+  it('reads invoices through the same-origin proxy in a browser', async () => {
+    const payload = { code: 200, message: 'success', data: { items: [] } }
+    const fetchMock = vi.fn().mockResolvedValue(Response.json(payload))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(fetchInvoiceRecognitionRecords({ page: 2 }, { 'X-Dazah-Page-Key': 'server-only' }))
+      .resolves.toEqual(payload)
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      '/api/v1/procurement/invoices/recognition-records?page=2',
+      expect.objectContaining({ cache: 'no-store' }),
+    )
+    expect(fetchMock.mock.calls[0][1].headers).toBeUndefined()
   })
 })

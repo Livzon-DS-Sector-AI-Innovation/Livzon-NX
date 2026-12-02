@@ -28,6 +28,14 @@ def _is_retryable(method: str, status_code: int) -> bool:
     return method == "GET" and status_code == 400
 
 
+class FeishuApiError(RuntimeError):
+    """An explicit Feishu business rejection with a numeric code."""
+
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 class FeishuClient(IntegrationClient):
     system_name = "feishu"
     base_url = "https://open.feishu.cn/open-apis"
@@ -55,6 +63,7 @@ class FeishuClient(IntegrationClient):
         json: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
         timeout: float | None = None,
+        retry: bool = True,
     ) -> dict[str, Any]:
         token = await FeishuAuth.get_tenant_access_token(self.app_id, self.app_secret)
         headers = {
@@ -63,7 +72,8 @@ class FeishuClient(IntegrationClient):
         }
 
         data: dict[str, Any] = {}
-        for attempt in range(_MAX_RETRIES + 1):
+        max_retries = _MAX_RETRIES if retry else 0
+        for attempt in range(max_retries + 1):
             try:
                 async with httpx.AsyncClient(base_url=self.base_url) as client:
                     resp = await client.request(
@@ -74,7 +84,7 @@ class FeishuClient(IntegrationClient):
                         params=params,
                         timeout=timeout if timeout is not None else 15.0,
                     )
-                if _is_retryable(method, resp.status_code) and attempt < _MAX_RETRIES:
+                if attempt < max_retries and _is_retryable(method, resp.status_code):
                     delay = _BACKOFF_SECONDS[attempt]
                     logger.warning(
                         "Feishu API %s %s returned %s, retry %s/%s in %.0fs",
@@ -82,7 +92,7 @@ class FeishuClient(IntegrationClient):
                         path,
                         resp.status_code,
                         attempt + 1,
-                        _MAX_RETRIES,
+                        max_retries,
                         delay,
                         extra={"mod": "feishu"},
                     )
@@ -91,7 +101,7 @@ class FeishuClient(IntegrationClient):
                 resp.raise_for_status()
                 data = resp.json()
             except _RETRYABLE_EXC as exc:
-                if attempt >= _MAX_RETRIES:
+                if attempt >= max_retries:
                     raise
                 delay = _BACKOFF_SECONDS[attempt]
                 logger.warning(
@@ -100,7 +110,7 @@ class FeishuClient(IntegrationClient):
                     path,
                     exc.__class__.__name__,
                     attempt + 1,
-                    _MAX_RETRIES,
+                    max_retries,
                     delay,
                     extra={"mod": "feishu"},
                 )
@@ -109,11 +119,16 @@ class FeishuClient(IntegrationClient):
             break
 
         if not isinstance(data, dict):
-            raise RuntimeError(f"Feishu API response was not an object: path={path}")
-        if data.get("code") != 0:
-            raise RuntimeError(
-                f"Feishu API error: code={data.get('code')}, msg={data.get('msg')}, "
-                f"path={path}"
-            )
+            raise RuntimeError("Feishu API response was not an object")
+        code = data.get("code")
+        if type(code) is not int:
+            raise RuntimeError("Feishu API response did not include a numeric code")
+        if code != 0:
+            message = f"Feishu API error: code={code}"
+            if retry:
+                # Older callers inspect the diagnostic text when their API returns
+                # a business rejection. The no-retry path keeps only the numeric code.
+                message += f", msg={data.get('msg')}, path={path}"
+            raise FeishuApiError(code, message)
         payload = data.get("data", {})
         return payload if isinstance(payload, dict) else {}

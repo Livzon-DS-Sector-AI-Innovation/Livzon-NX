@@ -28,7 +28,7 @@ import {
   UploadOutlined,
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
-import { FeishuAttachmentPreviewModal } from '@/components/quality'
+import { FeishuAttachmentPreviewModal } from '@/components/shared/FeishuAttachmentPreviewModal'
 import {
   createHazardousChemical,
   deleteChemicalMsdsFile,

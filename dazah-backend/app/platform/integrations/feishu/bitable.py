@@ -98,6 +98,8 @@ class BitableClient:
         fields: dict[str, Any],
         *,
         user_id_type: str = "open_id",
+        retry: bool = True,
+        client_token: str | None = None,
     ) -> dict[str, Any]:
         """Create a single record.
 
@@ -109,11 +111,14 @@ class BitableClient:
         params: dict[str, str] = {}
         if user_id_type:
             params["user_id_type"] = user_id_type
+        if client_token is not None:
+            params["client_token"] = client_token
         data = await self.client.request(
             "POST",
             self._path(table_id, "/records"),
             json={"fields": fields},
             params=params,
+            retry=retry,
         )
         record = data.get("record", {})
         return record if isinstance(record, dict) else {}
@@ -125,6 +130,7 @@ class BitableClient:
         fields: dict[str, Any],
         *,
         user_id_type: str = "open_id",
+        retry: bool = True,
     ) -> dict[str, Any]:
         """Update a single record（user_id_type 语义同 create_record）。"""
         if not self.app_token or not table_id:
@@ -137,17 +143,21 @@ class BitableClient:
             self._path(table_id, f"/records/{record_id}"),
             json={"fields": fields},
             params=params,
+            retry=retry,
         )
         record = data.get("record", {})
         return record if isinstance(record, dict) else {}
 
-    async def delete_record(self, table_id: str, record_id: str) -> None:
-        """Delete a single record."""
+    async def delete_record(
+        self, table_id: str, record_id: str, *, retry: bool = True
+    ) -> dict[str, Any]:
+        """Delete a single record and return its receipt."""
         if not self.app_token or not table_id:
             raise RuntimeError("Bitable app_token or table_id not configured")
-        await self.client.request(
+        return await self.client.request(
             "DELETE",
             self._path(table_id, f"/records/{record_id}"),
+            retry=retry,
         )
 
     async def get_record(
@@ -156,6 +166,8 @@ class BitableClient:
         record_id: str,
         *,
         user_id_type: str = "open_id",
+        automatic_fields: bool = False,
+        retry: bool = True,
     ) -> dict[str, Any]:
         """Fetch one Bitable record.
 
@@ -168,10 +180,14 @@ class BitableClient:
             raise RuntimeError(
                 "Bitable app_token, table_id or record_id not configured"
             )
+        params: dict[str, str | bool] = {"user_id_type": user_id_type}
+        if automatic_fields:
+            params["automatic_fields"] = True
         data = await self.client.request(
             "GET",
             self._path(table_id, f"/records/{record_id}"),
-            params={"user_id_type": user_id_type},
+            params=params,
+            retry=retry,
         )
         record = data.get("record")
         return record if isinstance(record, dict) else {}
@@ -270,6 +286,7 @@ class BitableClient:
         automatic_fields: bool = False,
         timeout: float | None = None,
         user_id_type: str = "open_id",
+        strict: bool = False,
     ) -> BitableRecordPage:
         """Search one record page and preserve Feishu pagination metadata.
 
@@ -319,15 +336,30 @@ class BitableClient:
                 params=params,
                 timeout=timeout,
             )
-        raw_items = data.get("items") or []
-        items = raw_items if isinstance(raw_items, list) else []
+        raw_items = data.get("items")
+        raw_has_more = data.get("has_more")
         raw_page_token = data.get("page_token")
         raw_total = data.get("total")
+        if strict and (
+            type(raw_total) is not int
+            or raw_total < 0
+            or not isinstance(raw_has_more, bool)
+            or (raw_page_token is not None and not isinstance(raw_page_token, str))
+            or (
+                (raw_items is not None or raw_total != 0)
+                and (
+                    not isinstance(raw_items, list)
+                    or any(not isinstance(item, dict) for item in raw_items)
+                )
+            )
+        ):
+            raise RuntimeError("Invalid Feishu record page")
+        items = raw_items if isinstance(raw_items, list) else []
         return {
             "items": [item for item in items if isinstance(item, dict)],
-            "has_more": bool(data.get("has_more")),
+            "has_more": bool(raw_has_more),
             "page_token": (str(raw_page_token) if raw_page_token is not None else None),
-            "total": int(raw_total) if isinstance(raw_total, (int, float)) else None,
+            "total": raw_total if type(raw_total) is int else None,
         }
 
     async def upload_media(

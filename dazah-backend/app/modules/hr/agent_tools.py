@@ -26,7 +26,7 @@ from app.modules.hr.schemas import (
     AnnualTrainingPlanResponse,
     DepartmentResponse,
     EmployeeResponse,
-    OffboardingRecordResponse,
+    OffboardingRecordCreate,
     PlanTrackingRecordResponse,
     PositionTrainingListResponse,
     PositionTransferRecordResponse,
@@ -43,7 +43,10 @@ from app.modules.hr.service import (
 )
 from app.modules.hr.trainer_service import TrainerService
 from app.modules.hr.training_dept_resolver import resolve_training_department
-from app.platform.identity.data_scope import resolve_user_department_scope
+from app.platform.identity.data_scope import (
+    DepartmentScope,
+    resolve_user_department_scope,
+)
 
 
 class PageInput(BaseModel):
@@ -135,6 +138,16 @@ class CandidateInput(KeywordInput):
 
 class EmployeeRecordInput(KeywordInput):
     employee_id: UUID | None = None
+
+
+class OffboardingDraftInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    employee_id: UUID = Field(description="当前任职的员工档案 ID")
+    offboarding_date: date = Field(description="最后工作日")
+    offboarding_type: str = Field(min_length=1, max_length=16, description="离职类型")
+    reason: str = Field(min_length=1, max_length=512, description="离职原因")
+    notes: str | None = Field(default=None, description="备注")
 
 
 class TransferInput(EmployeeRecordInput):
@@ -392,11 +405,44 @@ async def list_onboarding(context: ToolContext, data: KeywordInput) -> dict[str,
 async def list_offboarding(
     context: ToolContext, data: EmployeeRecordInput
 ) -> dict[str, Any]:
-    scope = await _department_scope(context)
-    rows, total = await OffboardingRecordService(context.db).list_records(
-        **data.model_dump(), dept_alias_set=scope
+    service = await _offboarding_service(context)
+    rows, total = await service.list_records(**data.model_dump())
+    return _page_result(
+        [service.record_payload(record) for record in rows], total, data
     )
-    return _page_result(rows, total, data, OffboardingRecordResponse)
+
+
+async def _offboarding_service(context: ToolContext) -> OffboardingRecordService:
+    aliases = await _department_scope(context)
+    scope = DepartmentScope(department_names=aliases) if aliases is not None else None
+    return OffboardingRecordService(context.db, department_scope=scope)
+
+
+@agent_tool(
+    name="hr.create_offboarding_record",
+    summary="登记离职待办并安排离职材料通知",
+    input_model=OffboardingDraftInput,
+    write=True,
+    confirmation_required=True,
+    runtime_write="transaction",
+    workflow_allowed=False,
+    method="POST",
+    path="/hr/offboarding-records",
+    page_keys=("hr:offboarding",),
+    risk_level="medium",
+    sensitivity="restricted",
+    output_hint="按员工档案 ID 登记离职待办。保留员工在职状态，材料通知由后台处理。",
+)
+async def create_offboarding_record(
+    context: ToolContext, data: OffboardingDraftInput,
+) -> dict[str, str]:
+    if context.confirmation_id is None:
+        raise HTTPException(403, "登记离职待办需要确认")
+    service = await _offboarding_service(context)
+    record = await service.create_record(
+        OffboardingRecordCreate(**data.model_dump(), status="在职")
+    )
+    return {"id": str(record.id), "status": record.status}
 
 
 @agent_tool(

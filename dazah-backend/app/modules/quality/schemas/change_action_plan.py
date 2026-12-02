@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -11,8 +12,8 @@ from pydantic import BaseModel, ConfigDict
 class ChangeActionPlanListItem(BaseModel):
     id: uuid.UUID
     change_id: uuid.UUID | None = None
-    change_code: str
-    project_name: str
+    change_code: str | None
+    project_name: str | None
     related_work: str | None = None
     owner_name: str | None = None
     owner_user_id: str | None = None
@@ -89,6 +90,15 @@ class UpdateChangeActionPlanRequest(BaseModel):
 class ChangeActionPlanSyncResult(BaseModel):
     synced: int
     failed: int
+    skipped_pending: int = 0
+    skipped_stale: int = 0
+
+
+class ChangeActionPlanDeleteResult(BaseModel):
+    success: Literal[True] = True
+    feishu_status: Literal[
+        "not_linked", "not_configured", "deleted", "already_absent", "failed", "unknown"
+    ]
 
 
 class ChangeActionPlanReminderRunResult(BaseModel):

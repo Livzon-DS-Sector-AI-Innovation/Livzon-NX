@@ -1,21 +1,26 @@
 import asyncio
-from datetime import UTC, datetime
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace as _SimpleNamespace
-from typing import Any, cast
+from typing import Any
 from unittest.mock import ANY, AsyncMock
 from uuid import uuid4
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.database import get_db
 from app.main import app
 from app.modules.procurement import api as procurement_api
 from app.modules.procurement.material_source import (
+    MATERIAL_SYNC_LEASE,
     MaterialSourcePermissionError,
     MaterialSourceTimeoutError,
 )
+from app.modules.procurement.models import MaterialCatalogRecord, MaterialSourceConfig
+from app.modules.procurement.repository import MaterialSourceConfigRepository
 from app.platform.identity.deps import get_current_user
 from app.platform.identity.models import User, UserModuleGrant, UserPageGrant
 from app.platform.identity.rbac import seed_menus
@@ -191,75 +196,36 @@ def _install_fake_sync_session(monkeypatch: pytest.MonkeyPatch) -> _FakeSyncSess
 
 
 @pytest.mark.anyio
-async def test_material_sync_lock_heartbeat_renews_lock_until_cancelled(
-    monkeypatch: Any,
-) -> None:
-    renew: Any = AsyncMock()
-    monkeypatch.setattr(procurement_api, "renew_lock", renew)
-    sleeps = 0
-
-    async def fake_sleep(_seconds: Any) -> Any:
-        nonlocal sleeps
-        sleeps += 1
-        if sleeps >= 3:
-            raise asyncio.CancelledError
-
-    monkeypatch.setattr(procurement_api.asyncio, "sleep", fake_sleep)  # type: ignore[attr-defined]
-
-    with pytest.raises(asyncio.CancelledError):
-        await procurement_api._lock_heartbeat("lock-key")
-
-    assert sleeps == 3
-    assert renew.await_count == 2
-    renew.assert_awaited_with(
-        "lock-key",
-        procurement_api.MATERIAL_SYNC_LOCK_TTL_SECONDS,
-    )
-
-
-@pytest.mark.anyio
 async def test_admin_can_sync_material_source_and_records_audit(
     admin_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     config = _config()
-    result: Any = SimpleNamespace(
-        config=_config(),
-        synced_count=24,
-        deactivated_count=3,
-    )
-
-    async def sync(_db: Any, *, user_id: Any) -> Any:
-        assert user_id
-        return result
-
-    monkeypatch.setattr(
-        procurement_api,
-        "get_material_source_config",
-        lambda _db: _async_value(config),
-    )
+    run_id = uuid4()
+    config.sync_status = "syncing"
+    config.sync_run_id = run_id
+    config.sync_heartbeat_at = datetime.now(UTC)
+    claimed = AsyncMock(return_value=(config, run_id))
+    sync = AsyncMock(return_value=SimpleNamespace(
+        config=_config(), synced_count=24, deactivated_count=3,
+    ))
+    monkeypatch.setattr(procurement_api, "claim_material_source_sync", claimed)
     monkeypatch.setattr(procurement_api, "sync_material_source", sync)
-    monkeypatch.setattr(
-        procurement_api,
-        "acquire_lock",
-        AsyncMock(return_value=True),
-    )
-    release = _async_mock()
-    monkeypatch.setattr(procurement_api, "release_lock", release)
-    audit: Any = AsyncMock()
+    audit = AsyncMock()
     monkeypatch.setattr(procurement_api, "record_audit_log", audit)
     fake_session = _install_fake_sync_session(monkeypatch)
 
     response = await admin_client.post(
-        "/api/v1/procurement/material-source-config/sync",
-        json={},
+        "/api/v1/procurement/material-source-config/sync"
     )
 
     assert response.status_code == 200
     assert response.json()["message"] == "采购物料数据同步已启动"
+    assert response.json()["data"]["config"]["sync_status"] == "syncing"
+    assert "sync_run_id" not in response.json()["data"]["config"]
     assert response.json()["data"]["synced_count"] == 0
     assert response.json()["data"]["deactivated_count"] == 0
-    assert response.json()["data"]["config"]["sync_status"] == "syncing"
+    sync.assert_awaited_once_with(fake_session, run_id=run_id, user_id=ANY)
     audit.assert_awaited_once_with(
         fake_session,
         action="procurement_material_source_synced",
@@ -273,186 +239,6 @@ async def test_admin_can_sync_material_source_and_records_audit(
         },
     )
     fake_session.commit.assert_awaited_once()
-    release.assert_awaited_once()
-
-
-@pytest.mark.anyio
-async def test_sync_conflict_when_sync_already_running(
-    admin_client: AsyncClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    config = _config()
-    config.sync_status = "syncing"
-    monkeypatch.setattr(
-        procurement_api,
-        "get_material_source_config",
-        lambda _db: _async_value(config),
-    )
-    monkeypatch.setattr(
-        procurement_api,
-        "acquire_lock",
-        AsyncMock(return_value=False),
-    )
-    sync = _async_mock()
-    monkeypatch.setattr(procurement_api, "sync_material_source", sync)
-
-    response = await admin_client.post(
-        "/api/v1/procurement/material-source-config/sync",
-        json={},
-    )
-
-    assert response.status_code == 409
-    assert response.json()["message"] == "物料数据同步正在进行中，请稍后重试"
-    sync.assert_not_awaited()
-
-
-@pytest.mark.anyio
-async def test_sync_recovers_stale_lock_when_status_is_clear(
-    admin_client: AsyncClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    config = _config()
-    monkeypatch.setattr(
-        procurement_api,
-        "get_material_source_config",
-        lambda _db: _async_value(config),
-    )
-    monkeypatch.setattr(
-        procurement_api,
-        "acquire_lock",
-        AsyncMock(side_effect=[False, True]),
-    )
-    release = _async_mock()
-    monkeypatch.setattr(procurement_api, "release_lock", release)
-
-    async def sync(_db: Any, *, user_id: Any) -> Any:
-        return SimpleNamespace(
-            config=_config(),
-            synced_count=0,
-            deactivated_count=0,
-        )
-
-    monkeypatch.setattr(procurement_api, "sync_material_source", sync)
-    monkeypatch.setattr(procurement_api, "record_audit_log", _async_mock())
-    _install_fake_sync_session(monkeypatch)
-
-    response = await admin_client.post(
-        "/api/v1/procurement/material-source-config/sync",
-        json={},
-    )
-
-    assert response.status_code == 200
-    assert response.json()["message"] == "采购物料数据同步已启动"
-    # 陈旧锁释放一次，后台任务结束后释放一次
-    assert release.await_count == 2
-
-
-@pytest.mark.anyio
-async def test_clear_stale_material_sync_lock_releases_residual_lock(
-    monkeypatch: Any,
-) -> None:
-    config = _config()
-
-    class FakeSession:
-        async def __aenter__(self: Any) -> Any:
-            return self
-
-        async def __aexit__(self: Any, *_args: Any) -> Any:
-            return None
-
-    monkeypatch.setattr(
-        procurement_api,
-        "async_session_factory",
-        lambda: cast(Any, FakeSession)(),
-    )
-    monkeypatch.setattr(
-        procurement_api,
-        "get_material_source_config",
-        AsyncMock(return_value=config),
-    )
-    release: Any = AsyncMock()
-    monkeypatch.setattr(procurement_api, "release_lock", release)
-
-    await procurement_api.clear_stale_material_sync_lock()
-
-    release.assert_awaited_once_with(procurement_api._material_sync_lock_key(config.id))
-
-    monkeypatch.setattr(
-        procurement_api,
-        "get_material_source_config",
-        AsyncMock(return_value=None),
-    )
-    await procurement_api.clear_stale_material_sync_lock()
-    release.assert_awaited_once()
-
-
-@pytest.mark.anyio
-async def test_sync_conflict_when_redis_down_and_status_syncing(
-    admin_client: AsyncClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    config = _config()
-    config.sync_status = "syncing"
-    monkeypatch.setattr(
-        procurement_api,
-        "get_material_source_config",
-        lambda _db: _async_value(config),
-    )
-
-    async def unavailable(*_args: Any, **_kwargs: Any) -> Any:
-        raise ConnectionError("redis down")
-
-    monkeypatch.setattr(procurement_api, "acquire_lock", unavailable)
-    sync = _async_mock()
-    monkeypatch.setattr(procurement_api, "sync_material_source", sync)
-
-    response = await admin_client.post(
-        "/api/v1/procurement/material-source-config/sync",
-        json={},
-    )
-
-    assert response.status_code == 409
-    assert response.json()["message"] == "同步依赖的 Redis 当前不可用，请稍后重试"
-    sync.assert_not_awaited()
-
-
-@pytest.mark.anyio
-async def test_sync_proceeds_when_redis_down_but_status_clear(
-    admin_client: AsyncClient,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        procurement_api,
-        "get_material_source_config",
-        lambda _db: _async_value(_config()),
-    )
-
-    async def unavailable(*_args: Any, **_kwargs: Any) -> Any:
-        raise ConnectionError("redis down")
-
-    monkeypatch.setattr(procurement_api, "acquire_lock", unavailable)
-    release = _async_mock()
-    monkeypatch.setattr(procurement_api, "release_lock", release)
-
-    async def sync(_db: Any, *, user_id: Any) -> Any:
-        return SimpleNamespace(
-            config=_config(),
-            synced_count=0,
-            deactivated_count=0,
-        )
-
-    monkeypatch.setattr(procurement_api, "sync_material_source", sync)
-    monkeypatch.setattr(procurement_api, "record_audit_log", _async_mock())
-    _install_fake_sync_session(monkeypatch)
-
-    response = await admin_client.post(
-        "/api/v1/procurement/material-source-config/sync",
-        json={},
-    )
-
-    assert response.status_code == 409
-    assert response.json()["message"] == "同步依赖的 Redis 当前不可用，请稍后重试"
-    release.assert_not_awaited()
 
 
 @pytest.mark.anyio
@@ -505,6 +291,73 @@ async def test_authorized_user_can_list_material_catalog_with_filters(
         "sync_heartbeat_at": None,
         "last_successful_modified_time": None,
     }
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("symbol", ["%", "_", "\\", "%_"])
+async def test_catalog_and_options_search_material_symbols_literally(
+    admin_client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    symbol: str,
+) -> None:
+    config = MaterialSourceConfig(
+        config_key=f"literal-material-test-{uuid4()}",
+        source_url="https://feishu.cn/base/appFixture?table=tblFixture",
+        app_token="appFixture",
+        table_id="tblFixture",
+        material_code_field="物料编码",
+        material_description_field="物料说明",
+        rule_model_field="规格型号",
+        last_synced_at=datetime.now(UTC),
+    )
+    db_session.add(config)
+    await db_session.flush()
+    monkeypatch.setattr(MaterialSourceConfigRepository, "CONFIG_KEY", config.config_key)
+    term = f"mat{symbol}"
+    records = [
+        ("similar", "MAT-001", "说明A", "规格A"),
+        ("exact", term.upper(), f"说明{symbol}", f"规格{symbol}"),
+        ("prefix", f"{term.upper()}X", "其他说明", "其他规格"),
+        ("contains", f"A{term.upper()}", "其他说明", "其他规格"),
+    ]
+    db_session.add_all([
+        MaterialCatalogRecord(
+            source_config_id=config.id,
+            feishu_record_id=record_id,
+            material_code=code,
+            material_description=description,
+            rule_model=rule,
+        )
+        for record_id, code, description, rule in records
+    ])
+    await db_session.flush()
+
+    async def override_db() -> AsyncIterator[AsyncSession]:
+        yield db_session
+
+    monkeypatch.setitem(app.dependency_overrides, get_db, override_db)
+    base = "/api/v1/procurement"
+    for field, value, expected in (
+        ("keyword", term, {"exact", "prefix", "contains"}),
+        ("material_code", term, {"exact", "prefix", "contains"}),
+        ("material_description", f"说明{symbol}", {"exact"}),
+        ("rule_model", f"规格{symbol}", {"exact"}),
+    ):
+        catalog = await admin_client.get(
+            f"{base}/material-catalog", params={field: value}
+        )
+        assert catalog.status_code == 200, catalog.text
+        assert catalog.json()["meta"]["total"] == len(expected)
+        assert {row["feishu_record_id"] for row in catalog.json()["data"]} == expected
+
+    options = await admin_client.get(
+        f"{base}/material-options", params={"keyword": term, "limit": 3}
+    )
+    assert options.status_code == 200, options.text
+    assert [row["record_id"] for row in options.json()["data"]] == [
+        "exact", "prefix", "contains",
+    ]
 
 
 @pytest.mark.anyio
@@ -667,119 +520,71 @@ async def _async_value(value: Any) -> Any:
     return value
 
 
-async def test_sync_endpoint_serializes_real_orm_config_after_commit(
-    client: AsyncClient,
+async def test_sync_route_serializes_claim_and_recovers_expired_run(
+    admin_client: AsyncClient,
+    mirror_session_factory: async_sessionmaker[AsyncSession],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """真实 ORM 配置在 commit 后序列化不触发异步懒加载（回归 MissingGreenlet）。
-
-    测试配置由数据库生成 updated_at（onupdate），模拟生产数据特征；
-    SimpleNamespace mock 无法覆盖此场景。
-    """
-    from sqlalchemy import delete, select
-
-    from app.core.database import async_session_factory, engine
-    from app.modules.procurement.models import (
-        MaterialCatalogRecord,
-        MaterialSourceConfig,
+    config_key = f"lease-test-{uuid4()}"
+    monkeypatch.setattr(MaterialSourceConfigRepository, "CONFIG_KEY", config_key)
+    dispatched = AsyncMock()
+    monkeypatch.setattr(procurement_api, "_run_material_source_sync", dispatched)
+    config = MaterialSourceConfig(
+        config_key=config_key,
+        source_url="https://feishu.cn/base/appToken123456?table=tbl123456",
+        app_token="appToken123456",
+        table_id="tbl123456",
+        material_code_field="物料编码",
+        material_description_field="物料说明",
+        rule_model_field="规格型号",
     )
-    from app.platform.identity.deps import get_current_user
+    async with mirror_session_factory() as session:
+        session.add(config)
+        await session.commit()
 
-    # The application engine uses a QueuePool in production, while pytest
-    # creates a fresh event loop for async tests.  Drop idle connections that
-    # may belong to a previous loop before opening the real ORM session, and
-    # again after the test so they cannot be reused by a later loop.
-    await engine.dispose(close=False)
+    route = "/api/v1/procurement/material-source-config"
+    previous_db = app.dependency_overrides[get_db]
+
+    async def request_session():
+        async with mirror_session_factory() as session:
+            yield session
+
+    app.dependency_overrides[get_db] = request_session
     try:
-        async with async_session_factory() as session:
+        attempts = await asyncio.gather(
+            admin_client.post(f"{route}/sync"), admin_client.post(f"{route}/sync")
+        )
+        assert sorted(response.status_code for response in attempts) == [200, 409]
+        started = next(response for response in attempts if response.status_code == 200)
+        assert started.status_code == 200, started.text
+        assert started.json()["data"]["config"]["sync_status"] == "syncing"
+        assert started.json()["data"]["config"]["updated_at"]
+        first_run = dispatched.await_args.kwargs["run_id"]
+        dispatched.assert_awaited_once()
 
-            async def _override_get_db() -> Any:
-                try:
-                    yield session
-                finally:
-                    pass
-
-            app.dependency_overrides[get_db] = _override_get_db
-            app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
-                role="admin",
-                status="active",
-                id=uuid4(),
+        async with mirror_session_factory() as session:
+            active = await session.get(MaterialSourceConfig, config.id)
+            assert active is not None and active.sync_run_id == first_run
+            active.sync_heartbeat_at = datetime.now(UTC) - (
+                MATERIAL_SYNC_LEASE + timedelta(seconds=1)
             )
-            try:
-                await session.execute(
-                    delete(MaterialCatalogRecord).where(
-                        MaterialCatalogRecord.source_config_id.in_(
-                            select(MaterialSourceConfig.id).where(
-                                MaterialSourceConfig.config_key == "material-master"
-                            )
-                        )
-                    )
-                )
-                await session.execute(
-                    delete(MaterialSourceConfig).where(
-                        MaterialSourceConfig.config_key == "material-master"
-                    )
-                )
-                await session.commit()
+            await session.commit()
 
-                session.add(
-                    MaterialSourceConfig(
-                        config_key="material-master",
-                        source_url="https://feishu.cn/base/appToken123456?table=tbl123456",
-                        app_token="appToken123456",
-                        table_id="tbl123456",
-                        material_code_field="物料编码",
-                        material_description_field="物料说明",
-                        rule_model_field="规格型号",
-                        last_test_status="success",
-                        sync_status="not_synced",
-                        sync_phase="idle",
-                        last_sync_record_count=0,
-                        sync_persisted_count=0,
-                    )
-                )
-                await session.commit()
-
-                monkeypatch.setattr(
-                    procurement_api,
-                    "acquire_lock",
-                    AsyncMock(return_value=True),
-                )
-                monkeypatch.setattr(procurement_api, "release_lock", AsyncMock())
-                monkeypatch.setattr(procurement_api, "record_audit_log", AsyncMock())
-                monkeypatch.setattr(
-                    procurement_api,
-                    "_run_material_source_sync",
-                    AsyncMock(),
-                )
-
-                response = await client.post(
-                    "/api/v1/procurement/material-source-config/sync",
-                    json={},
-                )
-                assert response.status_code == 200
-                assert response.json()["message"] == "采购物料数据同步已启动"
-                assert response.json()["data"]["config"]["sync_status"] == "syncing"
-            finally:
-                await session.execute(
-                    delete(MaterialCatalogRecord).where(
-                        MaterialCatalogRecord.source_config_id.in_(
-                            select(MaterialSourceConfig.id).where(
-                                MaterialSourceConfig.config_key == "material-master"
-                            )
-                        )
-                    )
-                )
-                await session.execute(
-                    delete(MaterialSourceConfig).where(
-                        MaterialSourceConfig.config_key == "material-master"
-                    )
-                )
-                await session.commit()
-                app.dependency_overrides.pop(get_db, None)
-                app.dependency_overrides.pop(get_current_user, None)
+        expired = await admin_client.get(route)
+        assert expired.status_code == 200
+        assert expired.json()["data"]["sync_status"] == "error"
+        restarted = await admin_client.post(f"{route}/sync")
+        assert restarted.status_code == 200
+        assert restarted.json()["data"]["config"]["sync_status"] == "syncing"
+        assert dispatched.await_args.kwargs["run_id"] != first_run
+        assert dispatched.await_count == 2
     finally:
-        await engine.dispose(close=False)
+        app.dependency_overrides[get_db] = previous_db
+        async with mirror_session_factory() as session:
+            await session.execute(delete(MaterialSourceConfig).where(
+                MaterialSourceConfig.id == config.id
+            ))
+            await session.commit()
 
 
 @pytest.mark.anyio

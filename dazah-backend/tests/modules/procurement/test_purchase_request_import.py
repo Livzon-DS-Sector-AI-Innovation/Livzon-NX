@@ -1,15 +1,21 @@
 """采购申请表格导入（xlsx/xls/csv）解析与导入测试。"""
 
+import asyncio
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
 from typing import Any, cast
+from uuid import uuid4
 
 import pytest
 from openpyxl import Workbook  # type: ignore[import-untyped]
+from sqlalchemy import delete, select, text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.modules.procurement import service as procurement_service
+from app.modules.procurement.models import PurchaseRequest, PurchaseRequestItem
+from app.modules.procurement.repository import PurchaseRequestRepository
 from app.modules.procurement.schemas import PurchaseRequestCategory
 from tests.modules.procurement.test_purchase_requests import (
     FakeDb,
@@ -400,14 +406,11 @@ async def test_import_any_row_error_blocks_whole_sheet() -> None:
     )
 
     assert result.imported_requests == []
-    assert len(result.failed_rows) == 1
-    error = result.failed_rows[0]
-    assert error.row is None
-    assert "整张工作表未导入" in error.message
-    assert "请修改后重新提交" in error.message
-    assert "缺少物料编码" in error.message
-    assert "数量无效" in error.message
-    assert "数量不能为负数" in error.message
+    assert [(error.row, error.message) for error in result.failed_rows] == [
+        (3, "缺少物料编码"),
+        (4, "数量无效"),
+        (5, "数量不能为负数"),
+    ]
 
 
 @pytest.mark.anyio
@@ -480,9 +483,8 @@ async def test_import_urgent_sheet_with_item_category_per_row() -> None:
     assert result.imported_requests == []
     assert len(result.failed_rows) == 1
     error = result.failed_rows[0]
-    assert error.row is None
+    assert error.row == 4
     assert "缺少申请类型" in error.message
-    assert "整张工作表未导入" in error.message
 
 
 @pytest.mark.anyio
@@ -510,9 +512,8 @@ async def test_import_normal_sheet_item_category_mismatch_blocks_whole_sheet() -
     assert result.imported_requests == []
     assert len(result.failed_rows) == 1
     error = result.failed_rows[0]
-    assert error.row is None
+    assert error.row == 2
     assert "与采购分类不一致" in error.message
-    assert "整张工作表未导入" in error.message
 
 
 @pytest.mark.anyio
@@ -1634,13 +1635,10 @@ async def test_import_validates_total_amount_against_quantity_price() -> None:
     )
 
     assert result.imported_requests == []
-    assert len(result.failed_rows) == 1
-    error = result.failed_rows[0]
-    assert error.row is None
-    assert "整张工作表未导入" in error.message
-    assert "请修改后重新提交" in error.message
-    assert "预估总价（300）与数量×单价（600）不一致" in error.message
-    assert "预估总价（160）与数量×单价（80）不一致" in error.message
+    assert [(error.row, error.message) for error in result.failed_rows] == [
+        (6, "预估总价（300）与数量×单价（600）不一致"),
+        (7, "预估总价（160）与数量×单价（80）不一致"),
+    ]
 
 
 @pytest.mark.anyio
@@ -1724,8 +1722,7 @@ async def test_import_electrical_total_amount_header_with_parentheses() -> None:
     assert result.imported_requests == []
     assert len(result.failed_rows) == 1
     error = result.failed_rows[0]
-    assert error.row is None
-    assert "整张工作表未导入" in error.message
+    assert error.row == 6
     assert "预估总价（400）与数量×单价（300）不一致" in error.message
 
 
@@ -1901,3 +1898,82 @@ async def test_import_same_file_after_soft_delete_allows_reimport() -> None:
     )
     assert len(second.imported_requests) == 1
     assert second.failed_rows == []
+
+
+@pytest.mark.anyio
+async def test_concurrent_identical_imports_create_one_draft(
+    mirror_session_factory: async_sessionmaker[AsyncSession],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        procurement_service, "PurchaseRequestRepository", PurchaseRequestRepository
+    )
+    department = f"查重测试-{uuid4()}"
+    file_bytes = _build_xlsx(
+        [("五金", [HARDWARE_HEADERS, _hardware_row(department=department)])]
+    )
+    ready: asyncio.Future[int] = asyncio.get_running_loop().create_future()
+
+    async def import_again():
+        async with mirror_session_factory.begin() as session:
+            backend_pid = await session.scalar(text("SELECT pg_backend_pid()"))
+            ready.set_result(backend_pid)
+            return await procurement_service.import_purchase_request_table_file(
+                session, file_bytes, file_name="采购申请.xlsx"
+            )
+
+    try:
+        async with mirror_session_factory() as session:
+            first = await procurement_service.import_purchase_request_table_file(
+                session, file_bytes, file_name="采购申请.xlsx"
+            )
+            assert len(first.imported_requests) == 1
+            retry = asyncio.create_task(import_again())
+            try:
+                pid = await asyncio.wait_for(ready, timeout=5)
+                async with asyncio.timeout(10):
+                    while not retry.done():
+                        waiting = await session.scalar(
+                            text(
+                                "SELECT EXISTS(SELECT 1 FROM pg_locks "
+                                "WHERE pid = :pid AND locktype = 'advisory' "
+                                "AND NOT granted)"
+                            ),
+                            {"pid": pid},
+                        )
+                        if waiting:
+                            break
+                        await asyncio.sleep(0.02)
+                await session.commit()
+                second = await asyncio.wait_for(retry, timeout=5)
+            finally:
+                if not retry.done():
+                    retry.cancel()
+                    await asyncio.gather(retry, return_exceptions=True)
+        assert second.imported_requests == []
+        assert len(second.failed_rows) == 1
+        assert "已导入过" in second.failed_rows[0].message
+        async with mirror_session_factory() as verify:
+            saved = await verify.scalars(
+                select(PurchaseRequest.id).where(
+                    PurchaseRequest.request_department == department
+                )
+            )
+            assert saved.all() == [first.imported_requests[0].request_id]
+    finally:
+        async with mirror_session_factory.begin() as cleanup:
+            rows = await cleanup.scalars(
+                select(PurchaseRequest.id).where(
+                    PurchaseRequest.request_department == department
+                )
+            )
+            ids = rows.all()
+            item_request_ids = [str(item) for item in ids]
+            await cleanup.execute(
+                delete(PurchaseRequestItem).where(
+                    PurchaseRequestItem.purchase_request_id.in_(item_request_ids)
+                )
+            )
+            await cleanup.execute(
+                delete(PurchaseRequest).where(PurchaseRequest.id.in_(ids))
+            )

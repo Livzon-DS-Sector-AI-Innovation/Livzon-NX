@@ -1,6 +1,7 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useTransition } from 'react'
+import { useRouter } from 'next/navigation'
 import { App, Button, Select, Space, Table, Tag } from 'antd'
 import type { TableProps } from 'antd'
 import {
@@ -8,31 +9,28 @@ import {
   ReloadOutlined,
   SearchOutlined,
 } from '@ant-design/icons'
-import {
-  exportPurchaseOrdersExcel,
-  fetchPurchaseOrders,
-} from '@/lib/api/purchasing'
+import { exportPurchaseOrdersExcel } from '@/lib/api/purchasing'
+import { formatMoney, formatUnitPrice, sumMoney } from '@/lib/purchasing/decimal'
+import { useListUrlState } from '@/lib/useListUrlState'
 import type {
   PurchaseOrderLineResponse,
   PurchaseRequestCategory,
 } from '@/types/purchasing'
 import {
-  formatMoney,
   purchaseCategories,
   purchaseCategoryLabels,
   usesMaterialFields,
 } from './purchaseRequestConstants'
 
+type PurchaseOrderFilters = Parameters<typeof exportPurchaseOrdersExcel>[0]
+
 type PurchaseOrderClientProps = {
-  initialLines: PurchaseOrderLineResponse[]
-  initialTotal: number
-  initialYear: number
-  initialMonth: number
+  filters: PurchaseOrderFilters
+  page: number
+  pageSize: number
+  records: PurchaseOrderLineResponse[] | null
+  total: number
 }
-
-type CategoryFilter = PurchaseRequestCategory | 'all'
-
-const DEFAULT_PAGE_SIZE = 20
 
 function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob)
@@ -46,23 +44,19 @@ function downloadBlob(blob: Blob, filename: string) {
 }
 
 export function PurchaseOrderClient({
-  initialLines,
-  initialTotal,
-  initialYear,
-  initialMonth,
+  filters,
+  page,
+  pageSize,
+  records,
+  total,
 }: PurchaseOrderClientProps) {
   const { message } = App.useApp()
-  const [category, setCategory] = useState<CategoryFilter>('all')
-  const [year, setYear] = useState(initialYear)
-  const [month, setMonth] = useState(initialMonth)
-  const [records, setRecords] = useState(initialLines)
-  const [total, setTotal] = useState(initialTotal)
-  const [page, setPage] = useState(1)
-  const [loading, setLoading] = useState(false)
+  const router = useRouter()
+  const { setListQuery } = useListUrlState()
+  const [loading, startTransition] = useTransition()
   const [exporting, setExporting] = useState(false)
 
-  const selectedCategory =
-    category === 'all' ? undefined : (category as PurchaseRequestCategory)
+  const { category: selectedCategory, year, month } = filters
   const selectedCategoryLabel = selectedCategory
     ? purchaseCategoryLabels[selectedCategory]
     : '全部类别'
@@ -73,51 +67,43 @@ export function PurchaseOrderClient({
       : usesMaterialFields(selectedCategory)
     : null
 
-  const yearOptions = useMemo(() => {
-    const currentYear = new Date().getFullYear()
-    return Array.from({ length: 9 }, (_, index) => currentYear - 4 + index).map(
-      (value) => ({ label: `${value}年`, value })
-    )
-  }, [])
-
   const totalAmount = useMemo(
-    () =>
-      records.reduce((sum, record) => sum + Number(record.total_amount ?? 0), 0),
+    () => records === null ? null : sumMoney(records.map((record) => record.total_amount)),
     [records]
   )
 
-  const loadRecords = async (nextPage = page) => {
-    setLoading(true)
-    try {
-      const response = await fetchPurchaseOrders({
-        category: selectedCategory,
-        year,
-        month,
-        page: nextPage,
-        page_size: DEFAULT_PAGE_SIZE,
-      })
-      setRecords(response.data ?? [])
-      setTotal(Number(response.meta?.total ?? response.data?.length ?? 0))
-      setPage(nextPage)
-    } catch {
-      message.error('采购订单汇总加载失败')
-    } finally {
-      setLoading(false)
+  const refresh = () => startTransition(() => router.refresh())
+
+  const handleSearch = (draft: PurchaseOrderFilters) => {
+    if (
+      page === 1
+      && draft.category === selectedCategory
+      && draft.year === year
+      && draft.month === month
+    ) {
+      refresh()
+      return
     }
+    startTransition(() => {
+      setListQuery({ ...draft, page_size: pageSize }, true)
+    })
   }
 
-  const handleSearch = () => {
-    void loadRecords(1)
+  const handlePageChange = (nextPage: number) => {
+    startTransition(() => {
+      setListQuery({
+        ...filters,
+        page: nextPage,
+        page_size: pageSize,
+      })
+    })
   }
 
   const handleExport = async () => {
+    if (records === null) return
     setExporting(true)
     try {
-      const { blob, filename } = await exportPurchaseOrdersExcel({
-        category: selectedCategory,
-        year,
-        month,
-      })
+      const { blob, filename } = await exportPurchaseOrdersExcel(filters)
       downloadBlob(blob, filename)
       message.success('Excel 已导出')
     } catch {
@@ -284,14 +270,16 @@ export function PurchaseOrderClient({
       dataIndex: 'unit_price',
       key: 'unit_price',
       width: 110,
-      render: (value: string | number) => formatMoney(value),
+      ellipsis: true,
+      render: formatUnitPrice,
     },
     {
       title: '金额',
       dataIndex: 'total_amount',
       key: 'total_amount',
       width: 110,
-      render: (value: string | number) => formatMoney(value),
+      ellipsis: true,
+      render: formatMoney,
     },
     {
       title: '备注',
@@ -322,7 +310,7 @@ export function PurchaseOrderClient({
           <Button
             icon={<ReloadOutlined />}
             loading={loading}
-            onClick={() => loadRecords(page)}
+            onClick={refresh}
           >
             刷新
           </Button>
@@ -330,6 +318,7 @@ export function PurchaseOrderClient({
             type="primary"
             icon={<DownloadOutlined />}
             loading={exporting}
+            disabled={records === null}
             onClick={handleExport}
           >
             导出 Excel
@@ -338,72 +327,24 @@ export function PurchaseOrderClient({
       </div>
 
       <section className="rounded-[12px] border border-[var(--color-hairline)] bg-[var(--color-canvas)]">
-        <div className="grid gap-4 border-b border-[var(--color-hairline)] bg-[var(--color-surface-soft)] px-4 py-4 md:grid-cols-[minmax(180px,240px)_160px_160px_auto]">
-          <div>
-            <label className="mb-2 block text-[13px] font-medium text-[var(--color-charcoal)]">
-              采购类别
-            </label>
-            <Select
-              className="w-full"
-              value={category}
-              options={[
-                { label: '全部类别', value: 'all' },
-                ...purchaseCategories.map((item) => ({
-                  label: purchaseCategoryLabels[item],
-                  value: item,
-                })),
-              ]}
-              onChange={(value) => setCategory(value as CategoryFilter)}
-            />
-          </div>
-          <div>
-            <label className="mb-2 block text-[13px] font-medium text-[var(--color-charcoal)]">
-              年份
-            </label>
-            <Select
-              className="w-full"
-              value={year}
-              options={yearOptions}
-              onChange={setYear}
-            />
-          </div>
-          <div>
-            <label className="mb-2 block text-[13px] font-medium text-[var(--color-charcoal)]">
-              月份
-            </label>
-            <Select
-              className="w-full"
-              value={month}
-              options={Array.from({ length: 12 }, (_, index) => ({
-                label: `${index + 1}月`,
-                value: index + 1,
-              }))}
-              onChange={setMonth}
-            />
-          </div>
-          <div className="flex items-end">
-            <Button
-              type="primary"
-              icon={<SearchOutlined />}
-              loading={loading}
-              onClick={handleSearch}
-            >
-              查询
-            </Button>
-          </div>
-        </div>
+        <PurchaseOrderFilterForm
+          key={`${selectedCategory ?? 'all'}:${year}:${month}`}
+          filters={filters}
+          loading={loading}
+          onSearch={handleSearch}
+        />
 
         <div className="grid gap-3 border-b border-[var(--color-hairline-soft)] px-4 py-3 md:grid-cols-3">
           <div>
             <p className="text-[12px] text-[var(--color-stone)]">明细行数</p>
             <p className="text-[18px] font-semibold text-[var(--color-charcoal)]">
-              {total}
+              {records === null ? '—' : total}
             </p>
           </div>
           <div>
             <p className="text-[12px] text-[var(--color-stone)]">当前页金额</p>
             <p className="text-[18px] font-semibold text-[var(--color-charcoal)]">
-              {formatMoney(totalAmount)}
+              {totalAmount ?? '—'}
             </p>
           </div>
           <div>
@@ -416,21 +357,108 @@ export function PurchaseOrderClient({
 
         <Table
           columns={columns}
-          dataSource={records}
+          dataSource={records ?? []}
           rowKey="item_id"
           loading={loading}
           scroll={{ x: 1580 }}
-          pagination={{
+          pagination={records !== null && {
             current: page,
-            pageSize: DEFAULT_PAGE_SIZE,
+            pageSize,
             total,
             showSizeChanger: false,
             showTotal: (value) => `共 ${value} 条`,
-            onChange: (nextPage) => loadRecords(nextPage),
+            onChange: handlePageChange,
           }}
-          locale={{ emptyText: '暂无符合条件的已通过采购申请明细' }}
+          locale={{
+            emptyText: records === null
+              ? '采购订单汇总加载失败，请刷新重试'
+              : '暂无符合条件的已通过采购申请明细',
+          }}
         />
       </section>
     </div>
+  )
+}
+
+function PurchaseOrderFilterForm({ filters, loading, onSearch }: {
+  filters: PurchaseOrderFilters
+  loading: boolean
+  onSearch: (draft: PurchaseOrderFilters) => void
+}) {
+  const [draft, setDraft] = useState(filters)
+  const currentYear = new Date().getFullYear()
+  const years = Array.from({ length: 9 }, (_, index) => currentYear - 4 + index)
+  if (!years.includes(filters.year)) years.push(filters.year)
+  const yearOptions = years.sort((left, right) => left - right).map(
+    (value) => ({ label: `${value}年`, value }),
+  )
+
+  return (
+    <form
+      className="grid gap-4 border-b border-[var(--color-hairline)] bg-[var(--color-surface-soft)] px-4 py-4 md:grid-cols-[minmax(180px,240px)_160px_160px_auto]"
+      onSubmit={(event) => {
+        event.preventDefault()
+        if (!loading) onSearch(draft)
+      }}
+    >
+      <div>
+        <label htmlFor="purchase-order-category" className="mb-2 block text-[13px] font-medium text-[var(--color-charcoal)]">
+          采购类别
+        </label>
+        <Select<PurchaseRequestCategory | 'all'>
+          id="purchase-order-category"
+          className="w-full"
+          value={draft.category ?? 'all'}
+          options={[
+            { label: '全部类别', value: 'all' },
+            ...purchaseCategories.map((category) => ({
+              label: purchaseCategoryLabels[category],
+              value: category,
+            })),
+          ]}
+          disabled={loading}
+          onChange={(category) => setDraft({ ...draft, category: category === 'all' ? undefined : category })}
+        />
+      </div>
+      <div>
+        <label htmlFor="purchase-order-year" className="mb-2 block text-[13px] font-medium text-[var(--color-charcoal)]">
+          年份
+        </label>
+        <Select<number>
+          id="purchase-order-year"
+          className="w-full"
+          value={draft.year}
+          options={yearOptions}
+          disabled={loading}
+          onChange={(year) => setDraft({ ...draft, year })}
+        />
+      </div>
+      <div>
+        <label htmlFor="purchase-order-month" className="mb-2 block text-[13px] font-medium text-[var(--color-charcoal)]">
+          月份
+        </label>
+        <Select<number>
+          id="purchase-order-month"
+          className="w-full"
+          value={draft.month}
+          options={Array.from({ length: 12 }, (_, index) => ({
+            label: `${index + 1}月`,
+            value: index + 1,
+          }))}
+          disabled={loading}
+          onChange={(month) => setDraft({ ...draft, month })}
+        />
+      </div>
+      <div className="flex items-end">
+        <Button
+          type="primary"
+          htmlType="submit"
+          icon={<SearchOutlined />}
+          loading={loading}
+        >
+          查询
+        </Button>
+      </div>
+    </form>
   )
 }

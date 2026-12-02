@@ -1,6 +1,5 @@
 import type {
   DeviationAiSession,
-  FeishuValidationItem,
   QualityFeishuAppSettingsDetail,
   QualityFeishuEntityFieldMappingBundle,
   QualityFeishuEntitySettingItem,
@@ -210,11 +209,6 @@ export async function fetchQualitySyncConflicts(params?: QueryParams): Promise<{
   const result = await apiFetch<{ items: QualitySyncConflictItem[]; total: number } | QualitySyncConflictItem[]>(
     withQuery('/api/v1/quality/feishu-sync/conflicts', params)
   )
-  return Array.isArray(result) ? { items: result, total: result.length } : result
-}
-
-export async function fetchFeishuValidations(params?: QueryParams): Promise<{ items: FeishuValidationItem[]; total: number }> {
-  const result = await apiFetch<{ items: FeishuValidationItem[]; total: number } | FeishuValidationItem[]>(withQuery('/api/v1/quality/feishu/validations', params))
   return Array.isArray(result) ? { items: result, total: result.length } : result
 }
 

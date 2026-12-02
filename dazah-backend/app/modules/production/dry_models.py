@@ -3,19 +3,21 @@
 from sqlalchemy import Float, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.modules.production.production_feishu_models import (
+    FeishuSnapshotSource,
+    feishu_snapshot_index,
+)
 from app.shared.base_model import BaseModel
 
 
-class Dry(BaseModel):
+class Dry(FeishuSnapshotSource, BaseModel):
     __tablename__ = "dry"
     __table_args__ = (
         Index("ix_dry_batch", "batch_no"),
-        Index("ix_dry_frid", "feishu_record_id", unique=True),
+        feishu_snapshot_index("dry"),
         {"schema": "production"},
     )
-    feishu_record_id: Mapped[str | None] = mapped_column(
-        String(64), nullable=True, unique=True
-    )
+    feishu_record_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     seq_no: Mapped[int | None] = mapped_column(Integer, nullable=True)
     workshop: Mapped[str] = mapped_column(String(32), nullable=False, default="203")
     batch_no: Mapped[str] = mapped_column(String(128), nullable=False, comment="批次")

@@ -1,22 +1,29 @@
 """Unit tests for Feishu datasource success and failure isolation."""
 
 from datetime import date
+from importlib.util import find_spec
 from types import SimpleNamespace as _SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 
-from app.platform.integrations.feishu.datasource import BitableDataSource
-from app.platform.integrations.feishu.employee_datasource import (
+from app.core.exceptions import AppException
+from app.modules.hr.feishu.employee_datasource import (
     EmployeeBitableDataSource,
     EmployeeRecord,
-    _extract_multi_select,
-    _extract_number,
     _extract_text,
 )
+from app.platform.integrations import feishu
+from app.platform.integrations.feishu.datasource import BitableDataSource
 
 SimpleNamespace: Any = _SimpleNamespace
+
+
+def test_feishu_platform_leaves_employee_datasource_in_hr() -> None:
+    assert find_spec("app.platform.integrations.feishu.employee_datasource") is None
+    assert not hasattr(feishu, "EmployeeBitableDataSource")
+    assert not hasattr(feishu, "EmployeeRecord")
 
 
 def _datasource() -> BitableDataSource:
@@ -142,13 +149,24 @@ def test_employee_value_extractors_cover_malformed_values() -> None:
     assert _extract_text("C") == "C"
     assert _extract_text(4) == "4"
     assert _extract_text(None) == ""
-    assert _extract_number(3) == 3
-    assert _extract_number({"value": [4]}) == 4
-    assert _extract_number([5]) == 5
-    assert _extract_number({}) is None
-    assert _extract_multi_select(["A", 2]) == ["A", "2"]
-    assert _extract_multi_select(None) == []
-    assert _extract_multi_select("A") == ["A"]
+
+
+def test_employee_record_parses_bitable_number_and_multi_select_fields() -> None:
+    record = EmployeeRecord.from_api(
+        {
+            "fields": {
+                "年龄": {"value": [30.5]},
+                "工作年限": ["3", 4],
+                "职称／职业资格": ["A", 2, "A"],
+                "备注": "B",
+            },
+        }
+    )
+
+    assert record.age == 30.5
+    assert record.work_years is None
+    assert record.qualifications == ["A", "2", "A"]
+    assert record.remarks == ["B"]
 
 
 @pytest.mark.asyncio
@@ -188,6 +206,21 @@ async def test_employee_datasource_query_filters_and_find_failures(
 
 
 @pytest.mark.asyncio
+async def test_employee_lookup_verifies_numeric_identity(monkeypatch: Any) -> None:
+    datasource = _employee_datasource()
+    monkeypatch.setattr(
+        datasource,
+        "_search",
+        AsyncMock(return_value=[{"record_id": "one", "fields": {"工号": 1001.0}}]),
+    )
+
+    assert (await datasource.find_by_employee_number("1001")).record_id == "one"
+    with pytest.raises(AppException) as rejected:
+        await datasource.find_by_employee_number("1002")
+    assert rejected.value.status_code == 409
+
+
+@pytest.mark.asyncio
 async def test_employee_datasource_crud_and_upsert_paths(monkeypatch: Any) -> None:
     datasource = _employee_datasource()
     datasource.client.create_record.return_value = {"record_id": "created"}  # type: ignore[attr-defined]
@@ -203,8 +236,13 @@ async def test_employee_datasource_crud_and_upsert_paths(monkeypatch: Any) -> No
         )
         == "created"
     )
+    datasource.client.update_record.return_value = {"record_id": "record"}  # type: ignore[attr-defined]
     await datasource.update("record", {"姓名": "张三"})
     await datasource.update("record", {"年龄": 30})
+    datasource.client.delete_record.return_value = {
+        "record_id": "record",
+        "deleted": True,
+    }  # type: ignore[attr-defined]
     await datasource.delete("record")
 
     existing: Any = SimpleNamespace(record_id="existing")
@@ -215,10 +253,10 @@ async def test_employee_datasource_crud_and_upsert_paths(monkeypatch: Any) -> No
     )
     monkeypatch.setattr(datasource, "update", AsyncMock())
     monkeypatch.setattr(datasource, "create", AsyncMock(return_value="new"))
-    assert await datasource.upsert_by_employee_number({"工号": "E1"}) == "existing"
-    assert await datasource.upsert_by_employee_number({"工号": "E2"}) == "new"
-    with pytest.raises(ValueError, match="工号"):
-        await datasource.upsert_by_employee_number({})
+    assert await datasource.sync_record({"工号": "E1"}) == ("existing", False)
+    assert await datasource.sync_record({"工号": "E2"}) == ("new", True)
+    with pytest.raises(AppException, match="员工同步标识"):
+        await datasource.sync_record({})
 
 
 @pytest.mark.asyncio
@@ -227,22 +265,12 @@ async def test_employee_bulk_sync_contains_each_record_failure(
 ) -> None:
     datasource = _employee_datasource()
 
-    async def upsert(data: Any) -> Any:
+    async def sync_record(data: Any) -> Any:
         if data["工号"] == "bad":
             raise RuntimeError("Feishu unavailable")
-        return data["工号"]
+        return data["工号"], data["工号"] == "E2"
 
-    monkeypatch.setattr(datasource, "upsert_by_employee_number", upsert)
-    monkeypatch.setattr(
-        datasource,
-        "find_by_employee_number",
-        AsyncMock(
-            side_effect=[
-                SimpleNamespace(record_id="E1"),
-                None,
-            ]
-        ),
-    )
+    monkeypatch.setattr(datasource, "sync_record", sync_record)
     result = await datasource.sync_from_db(
         [{"工号": "E1"}, {"工号": "E2"}, {"工号": "bad"}]
     )

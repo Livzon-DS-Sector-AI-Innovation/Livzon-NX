@@ -1,6 +1,6 @@
 'use client'
 
-import { getUserErrorMessage } from '@/lib/user-error'
+import { getUserErrorMessage, UserFacingError } from '@/lib/user-error'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import dayjs, { type Dayjs } from 'dayjs'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -9,23 +9,46 @@ import Alert from '@/components/shared/PlatformNotice'
 import type { ColumnsType } from 'antd/es/table'
 import { EyeOutlined, LinkOutlined, ReloadOutlined } from '@ant-design/icons'
 
+import { analyzeRegulatoryDocument, manualSyncRegulatoryTracker } from '@/actions/regulatory-tracker'
+import { usePagePermissions } from '@/hooks/usePagePermissions'
+import { getActionErrorMessage, unwrapServerActionResult } from '@/lib/server-action-result'
+import { useAuthStore } from '@/stores/auth'
 import {
-  analyzeRegulatoryDocumentClient,
+  fetchRegulatoryTrackerAnalysisJobClient,
   fetchRegulatoryTrackerDocumentDetailClient,
   fetchRegulatoryTrackerDocumentsClient,
+  fetchRegulatoryTrackerNotificationStatusClient,
   fetchRegulatoryTrackerSyncStatusClient,
-  manualSyncRegulatoryTrackerClient,
   type RegulatoryTrackerDetail,
   type RegulatoryTrackerListItem,
   type RegulatoryTrackerListParams,
-  type RegulatoryTrackerManualSyncResult,
-  type RegulatoryTrackerNotificationSetting,
+  type RegulatoryTrackerNotificationStatus,
   type RegulatoryTrackerPagedResult,
+  type RegulatoryTrackerSyncState,
 } from '@/lib/api/client/regulatoryTracker'
 
 const { RangePicker } = DatePicker
 const DEFAULT_RECENT_WEEK_RANGE: [Dayjs, Dayjs] = [dayjs().subtract(6, 'day'), dayjs()]
 const DEFAULT_SYNC_RECENT_DAYS = 7
+const SYNC_POLL_INTERVAL_MS = 5_000
+const SYNC_STATUS_REQUEST_TIMEOUT_MS = 10_000
+const SYNC_STATUS_READ_GRACE_MS = 2 * (SYNC_POLL_INTERVAL_MS + SYNC_STATUS_REQUEST_TIMEOUT_MS)
+const EMPTY_DOCUMENTS: RegulatoryTrackerListItem[] = []
+const ANALYSIS_POLL_INTERVAL_MS = 2_000
+const ANALYSIS_POLL_TIMEOUT_MS = 165_000
+
+function waitForPoll(signal: AbortSignal, intervalMs: number): Promise<void> {
+  if (signal.aborted) return Promise.resolve()
+  return new Promise((resolve) => {
+    function finish() {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', finish)
+      resolve()
+    }
+    const timer = setTimeout(finish, intervalMs)
+    signal.addEventListener('abort', finish, { once: true })
+  })
+}
 
 type DayRange = [Dayjs | null, Dayjs | null] | null
 type TrackerFilters = {
@@ -46,7 +69,7 @@ const INITIAL_FILTERS: TrackerFilters = {
 
 interface RegulationTrackerPageProps {
   initialResult: RegulatoryTrackerPagedResult<RegulatoryTrackerListItem>
-  initialNotificationSettings: RegulatoryTrackerNotificationSetting
+  initialNotificationSettings: RegulatoryTrackerNotificationStatus | null
 }
 
 export function formatDate(value?: string | null, withTime?: boolean) {
@@ -126,9 +149,12 @@ export default function RegulationTrackerPage({
   initialNotificationSettings,
 }: RegulationTrackerPageProps) {
   const { message } = App.useApp()
+  const { canOperate, canSync } = usePagePermissions('registration:regulation')
+  const actorId = useAuthStore((state) => state.user?.id)
   const queryClient = useQueryClient()
 
-  const syncPollRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const syncRunRef = useRef<AbortController | null>(null)
+  const analysisRunRef = useRef<AbortController | null>(null)
 
   const [page, setPage] = useState(initialResult.page)
   const [pageSize, setPageSize] = useState(initialResult.pageSize)
@@ -143,10 +169,17 @@ export default function RegulationTrackerPage({
   const [isNew, setIsNew] = useState<boolean>()
   const [appliedFilters, setAppliedFilters] = useState<TrackerFilters>(INITIAL_FILTERS)
 
-  const [notificationSettingSnapshot, setNotificationSettingSnapshot] =
-    useState<RegulatoryTrackerNotificationSetting>(initialNotificationSettings)
+  const notificationStatus = useQuery({
+    queryKey: ['registration-regulation', 'notification-status', actorId],
+    queryFn: fetchRegulatoryTrackerNotificationStatusClient,
+    initialData: initialNotificationSettings ?? undefined,
+    enabled: false,
+    retry: false,
+  })
+  const notificationSettingSnapshot = notificationStatus.data
 
   const [selectedDocumentId, setSelectedDocumentId] = useState<string | null>(null)
+  const selectedDocumentRef = useRef<string | null>(null)
   const [detailOpen, setDetailOpen] = useState(false)
 
   const isInitialListState =
@@ -190,7 +223,7 @@ export default function RegulationTrackerPage({
     enabled: !!selectedDocumentId && detailOpen,
   })
 
-  const documents = listQuery.data?.items ?? []
+  const documents = listQuery.data?.items ?? EMPTY_DOCUMENTS
   const total = listQuery.data?.total ?? 0
   const loading = listQuery.isFetching
   const detailRecord = (detailQuery.data ?? selectedRecordFromList(documents, selectedDocumentId)) as RegulatoryTrackerDetail | null
@@ -199,7 +232,6 @@ export default function RegulationTrackerPage({
     () => documents.find((item) => item.id === selectedDocumentId) ?? null,
     [documents, selectedDocumentId]
   )
-  const hasDocuments = documents.length > 0
 
   const sourceSiteOptions = useMemo(
     () =>
@@ -217,10 +249,6 @@ export default function RegulationTrackerPage({
   )
 
   useEffect(() => {
-    setNotificationSettingSnapshot(initialNotificationSettings)
-  }, [initialNotificationSettings])
-
-  useEffect(() => {
     if (listQuery.error) {
       message.error(listQuery.error instanceof Error ? listQuery.error.message : '加载法规台账失败')
     }
@@ -234,15 +262,22 @@ export default function RegulationTrackerPage({
 
   useEffect(() => {
     return () => {
-      if (syncPollRef.current) {
-        clearTimeout(syncPollRef.current)
-        syncPollRef.current = null
-      }
+      if (!syncRunRef.current) return
+      syncRunRef.current.abort()
+      syncRunRef.current = null
+      setSyncing(false)
     }
-  }, [])
+  }, [actorId])
+
+  useEffect(() => () => analysisRunRef.current?.abort(), [actorId])
+
+  function selectDocument(id: string | null) {
+    selectedDocumentRef.current = id
+    setSelectedDocumentId(id)
+  }
 
   function clearSelectionAndDetail() {
-    setSelectedDocumentId(null)
+    selectDocument(null)
     setDetailOpen(false)
   }
 
@@ -267,122 +302,154 @@ export default function RegulationTrackerPage({
   }
 
   async function handleTriggerSync() {
-    if (syncPollRef.current) {
-      clearTimeout(syncPollRef.current)
-      syncPollRef.current = null
-    }
+    if (!canSync || syncRunRef.current) return
+    const controller = new AbortController()
+    const { signal } = controller
+    syncRunRef.current = controller
     setSyncing(true)
     try {
-      try {
-        const started = await manualSyncRegulatoryTrackerClient(DEFAULT_SYNC_RECENT_DAYS)
-        if (started?.status === 'started') {
-          message.success('法规抓取任务已在后台启动')
-        } else {
-          message.success('法规抓取任务已触发')
-        }
-      } catch (triggerError) {
-        const triggerErrMsg = triggerError instanceof Error ? triggerError.message : ''
-        // 409: 已有任务正在执行，继续轮询其进度
-        if (triggerErrMsg.includes('已有抓取任务正在执行')) {
-          message.info('法规抓取任务正在执行中，正在获取进度')
-        } else {
-          throw triggerError
-        }
+      const response = await manualSyncRegulatoryTracker(DEFAULT_SYNC_RECENT_DAYS)
+      signal.throwIfAborted()
+      const started = unwrapServerActionResult(response)
+      if (started.status === 'running') {
+        message.info('法规抓取任务正在执行中，正在获取进度')
+      } else {
+        message.success('法规抓取任务已在后台启动')
       }
 
-      const SYNC_POLL_INTERVAL = 5000
-      const SYNC_POLL_MAX_ATTEMPTS = 120 // 最长轮询 10 分钟
-      let attempts = 0
-
-      const pollStatus = async () => {
-        attempts += 1
+      const pollBudgetMs = started.max_wait_ms + SYNC_STATUS_READ_GRACE_MS
+      const deadline = AbortSignal.timeout(pollBudgetMs)
+      const pollSignal = AbortSignal.any([signal, deadline])
+      let state: RegulatoryTrackerSyncState | null = null
+      let delayMs = SYNC_POLL_INTERVAL_MS
+      while (!pollSignal.aborted) {
+        await waitForPoll(pollSignal, delayMs)
+        if (pollSignal.aborted) break
+        delayMs = SYNC_POLL_INTERVAL_MS
+        const requestSignal = AbortSignal.any([
+          pollSignal, AbortSignal.timeout(SYNC_STATUS_REQUEST_TIMEOUT_MS),
+        ])
         try {
-          const state = await fetchRegulatoryTrackerSyncStatusClient()
-          if (!state) {
-            if (attempts >= SYNC_POLL_MAX_ATTEMPTS) {
-              syncPollRef.current = null
-              message.warning('法规抓取任务状态查询超时，请稍后手动刷新查看结果')
-              setSyncing(false)
-              return
-            }
-            syncPollRef.current = setTimeout(pollStatus, SYNC_POLL_INTERVAL)
+          const observation = await fetchRegulatoryTrackerSyncStatusClient(started.job_id, requestSignal)
+          if (observation && 'retryAfterMs' in observation) {
+            delayMs = Math.max(delayMs, Math.min(observation.retryAfterMs, pollBudgetMs))
+            continue
+          }
+          state = observation
+        } catch (error) {
+          if (!pollSignal.aborted && error instanceof UserFacingError) {
+            message.error(getUserErrorMessage(error))
             return
           }
-          if (state.status === 'completed') {
-            syncPollRef.current = null
-            const result = state.result as RegulatoryTrackerManualSyncResult | null
-            if (result) {
-              message.success(
-                `法规抓取完成：新增 ${result.totals.inserted} 条，更新 ${result.totals.updated} 条，自动分析 ${result.analysis.analyzed} 条`
-              )
-            } else {
-              message.success('法规抓取任务已完成')
-            }
-            setPage(1)
-            clearSelectionAndDetail()
-            await queryClient.invalidateQueries({ queryKey: ['registration-regulation', 'list'] })
-            setSyncing(false)
-          } else if (state.status === 'failed') {
-            syncPollRef.current = null
-            message.error(state.error ? `法规抓取失败：${state.error}` : '法规抓取任务失败')
-            setSyncing(false)
-          } else {
-            // running / idle，继续轮询
-            if (attempts >= SYNC_POLL_MAX_ATTEMPTS) {
-              syncPollRef.current = null
-              message.warning('法规抓取任务执行时间较长，请稍后手动刷新查看结果')
-              setSyncing(false)
-              return
-            }
-            syncPollRef.current = setTimeout(pollStatus, SYNC_POLL_INTERVAL)
-          }
-        } catch {
-          if (attempts >= SYNC_POLL_MAX_ATTEMPTS) {
-            syncPollRef.current = null
-            message.warning('法规抓取任务状态查询超时，请稍后手动刷新查看结果')
-            setSyncing(false)
-            return
-          }
-          syncPollRef.current = setTimeout(pollStatus, SYNC_POLL_INTERVAL)
+          continue
         }
+        if (state?.status !== 'running') break
       }
-      syncPollRef.current = setTimeout(pollStatus, SYNC_POLL_INTERVAL)
+      if (pollSignal.aborted) {
+        if (!signal.aborted) message.warning('法规抓取任务状态查询超时，请稍后手动刷新查看结果')
+        return
+      }
+      if (!state) {
+        message.warning('法规抓取任务记录不存在或已过期，请刷新台账查看结果')
+        return
+      }
+      const result = state.result
+      const problems = result?.sites
+        .filter(site => site.error)
+        .map(site => `${site.site_name || site.site_code} ${site.error}`)
+        .join('、')
+      if (state.status === 'failed') {
+        message.error([state.error || '法规抓取任务失败', problems].filter(Boolean).join('。'))
+        return
+      }
+
+      if (result) {
+        const counts = [
+          `新增 ${result.totals.inserted} 条`,
+          `更新 ${result.totals.updated} 条`,
+          result.analysis.analyzed !== null ? `自动分析 ${result.analysis.analyzed} 条` : null,
+          result.analysis.failed ? `自动分析失败 ${result.analysis.failed} 条` : null,
+        ].filter(Boolean).join('，')
+        if (state.status === 'partial' || problems) {
+          const label = problems ? '法规抓取未全部完成' : '法规同步部分完成'
+          message.warning([label, counts, state.error, problems].filter(Boolean).join('。'))
+        } else {
+          message.success(`法规抓取完成。${counts}`)
+        }
+      } else if (state.status === 'partial') {
+        message.warning(state.error || '法规同步部分完成')
+      } else {
+        message.success('法规抓取任务已完成')
+      }
+      setPage(1)
+      clearSelectionAndDetail()
+      try {
+        await queryClient.invalidateQueries({ queryKey: ['registration-regulation', 'list'] })
+      } catch {
+        if (!signal.aborted) message.warning('法规台账刷新失败，请手动刷新')
+      }
     } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : '触发法规抓取失败'
-      message.error(errorMessage)
-      setSyncing(false)
+      if (!signal.aborted) message.error(getActionErrorMessage(error, '触发法规抓取'))
+    } finally {
+      if (syncRunRef.current === controller) {
+        syncRunRef.current = null
+        setSyncing(false)
+      }
     }
   }
 
   async function handleAnalyzeSelected() {
+    if (!canOperate || analysisRunRef.current) return
     if (!selectedRecord) {
       message.warning('请先选中一条法规记录')
       return
     }
 
+    const { id, title } = selectedRecord
+    const controller = new AbortController()
+    analysisRunRef.current = controller
+    const { signal } = controller
     setAnalyzingSelected(true)
     try {
       const detail = await queryClient.fetchQuery({
-        queryKey: ['registration-regulation', 'detail', selectedRecord.id],
-        queryFn: () => fetchRegulatoryTrackerDocumentDetailClient(selectedRecord.id),
+        queryKey: ['registration-regulation', 'detail', id],
+        queryFn: () => fetchRegulatoryTrackerDocumentDetailClient(id),
       })
+      signal.throwIfAborted()
       if (detail && hasCompletedAnalysis(detail)) {
-        setDetailOpen(true)
+        if (selectedDocumentRef.current === id) setDetailOpen(true)
         return
       }
 
-      const result = await analyzeRegulatoryDocumentClient(selectedRecord.id)
-      if (!result?.analyzed) {
-        message.warning('法规分析未返回成功结果，请稍后刷新确认')
-        return
+      const { job_id: jobId } = unwrapServerActionResult(await analyzeRegulatoryDocument(id))
+      signal.throwIfAborted()
+      const deadline = AbortSignal.timeout(ANALYSIS_POLL_TIMEOUT_MS)
+      const pollSignal = AbortSignal.any([signal, deadline])
+      while (!pollSignal.aborted) {
+        const result = await fetchRegulatoryTrackerAnalysisJobClient(id, jobId, pollSignal)
+        pollSignal.throwIfAborted()
+        if (result.status === 'completed') {
+          await queryClient.invalidateQueries({ queryKey: ['registration-regulation'] })
+          signal.throwIfAborted()
+          message.success(`《${title}》分析已完成`)
+          if (selectedDocumentRef.current === id) setDetailOpen(true)
+          return
+        }
+        if (result.status !== 'running') {
+          message.warning(`《${title}》分析${result.status === 'interrupted' ? '已中断' : '未完成'}，请刷新详情后重试`)
+          return
+        }
+        await waitForPoll(pollSignal, ANALYSIS_POLL_INTERVAL_MS)
       }
-
-      message.success(`已触发《${selectedRecord.title}》分析`)
-      await queryClient.invalidateQueries({ queryKey: ['registration-regulation'] })
-      setDetailOpen(true)
+      pollSignal.throwIfAborted()
     } catch (error) {
-      message.error(getUserErrorMessage(error instanceof Error ? error.message : '触发法规分析失败'))
+      if (!signal.aborted) {
+        message.error(error instanceof DOMException && error.name === 'TimeoutError'
+          ? `《${title}》分析状态查询超时，请稍后刷新详情`
+          : getActionErrorMessage(error, '查看法规分析结果'))
+      }
     } finally {
+      analysisRunRef.current = null
       setAnalyzingSelected(false)
     }
   }
@@ -586,9 +653,11 @@ export default function RegulationTrackerPage({
             <Button icon={<ReloadOutlined />} loading={refreshing} onClick={() => void handleRefresh()}>
               刷新数据
             </Button>
-            <Button loading={syncing} onClick={() => void handleTriggerSync()}>
-              触发抓取
-            </Button>
+            {canSync && (
+              <Button loading={syncing} onClick={() => void handleTriggerSync()}>
+                触发抓取
+              </Button>
+            )}
             <Button
               type="primary"
               icon={<EyeOutlined />}
@@ -597,14 +666,16 @@ export default function RegulationTrackerPage({
             >
               查看详情
             </Button>
-            <Button
-              type="default"
-              disabled={!selectedRecord}
-              loading={analyzingSelected}
-              onClick={() => void handleAnalyzeSelected()}
-            >
-              查看/分析当前选中
-            </Button>
+            {canOperate && (
+              <Button
+                type="default"
+                disabled={!selectedRecord}
+                loading={analyzingSelected}
+                onClick={() => void handleAnalyzeSelected()}
+              >
+                查看/分析当前选中
+              </Button>
+            )}
           </Space>
         }
       >
@@ -642,10 +713,10 @@ export default function RegulationTrackerPage({
             type: 'radio',
             selectedRowKeys: selectedDocumentId ? [selectedDocumentId] : [],
             onChange: (selectedRowKeys) =>
-              setSelectedDocumentId((selectedRowKeys[0] as string | undefined) ?? null),
+              selectDocument((selectedRowKeys[0] as string | undefined) ?? null),
           }}
           onRow={(record) => ({
-            onClick: () => setSelectedDocumentId(record.id),
+            onClick: () => selectDocument(record.id),
           })}
         />
       </Card>
@@ -658,6 +729,7 @@ export default function RegulationTrackerPage({
             title="系统会在每天 00:10 自动抓取法规网站更新内容，02:00 自动 AI 分析；若存在新增或更新法规，将在每天 10:00 推送到指定 QA 接收人。"
           />
           <Space wrap size={[8, 8]} align="center">
+            {notificationSettingSnapshot ? <>
             <Tag color={notificationSettingSnapshot.is_enabled ? 'processing' : 'default'}>
               {notificationSettingSnapshot.is_enabled ? '已启用' : '未启用'}
             </Tag>
@@ -671,6 +743,14 @@ export default function RegulationTrackerPage({
                   : ''}
               </Tag>
             ) : null}
+            </> : (
+              <Space>
+                <Typography.Text>推送状态暂不可用</Typography.Text>
+                <Button loading={notificationStatus.isFetching} onClick={() => void notificationStatus.refetch()}>
+                  重试
+                </Button>
+              </Space>
+            )}
             <Typography.Text type="secondary">
               推送开关、接收人与消息模板请在「注册管理 → 注册设置 → 通知设置」中维护。
             </Typography.Text>

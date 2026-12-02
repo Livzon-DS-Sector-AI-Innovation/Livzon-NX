@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 from functools import lru_cache
 from pathlib import Path
 
-from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from alembic import command
+from app.core.config import get_settings
 from app.modules.quality.models.validation_record import ValidationRecord
+from tests.db_safety import get_pytest_database_url
 
 _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 _EXECUTION_TABLES = (
@@ -19,15 +22,23 @@ _EXECUTION_TABLES = (
 )
 
 
-def _build_alembic_config() -> Config:
-    config = Config(str(_PROJECT_ROOT / "alembic.ini"))
-    config.set_main_option("script_location", str(_PROJECT_ROOT / "alembic"))
-    return config
-
-
 @lru_cache(maxsize=1)
 def ensure_validation_records_migrated() -> None:
-    command.upgrade(_build_alembic_config(), "head")
+    settings = get_settings()
+    if not settings.TEST_DATABASE_URL:
+        raise RuntimeError("Validation migrations require TEST_DATABASE_URL")
+    database_url = get_pytest_database_url(settings)
+    # Alembic configures logging at startup. Keep it outside the pytest process.
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=_PROJECT_ROOT,
+        env={
+            **os.environ,
+            "DATABASE_URL": database_url,
+            "TEST_DATABASE_URL": database_url,
+        },
+        check=True,
+    )
 
 
 async def reset_validation_records_table(db_session: AsyncSession) -> None:

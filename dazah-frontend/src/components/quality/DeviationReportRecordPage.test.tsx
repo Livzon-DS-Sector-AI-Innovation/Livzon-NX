@@ -83,6 +83,24 @@ async function clickButton(text: string) {
   expect(button).toBeTruthy()
   await act(async () => button!.click())
 }
+it('resizes the fixed actions column without changing its position', async () => {
+  await renderPage()
+  const header = [...container.querySelectorAll('th')].find((cell) => cell.textContent === '操作')
+  expect(header?.style.width).toBe('220px')
+  expect(header?.classList.contains('ant-table-cell-fix-end')).toBe(true)
+  const handle = header?.querySelector('div[style*="col-resize"]')
+  expect(handle).toBeInstanceOf(HTMLDivElement)
+
+  await act(async () => {
+    handle?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, clientX: 220 }))
+    document.dispatchEvent(new MouseEvent('mousemove', { clientX: 260 }))
+    document.dispatchEvent(new MouseEvent('mouseup'))
+  })
+
+  expect(header?.style.width).toBe('260px')
+  expect(header?.classList.contains('ant-table-cell-fix-end')).toBe(true)
+})
+
 it('shows attachments in both the list and details with the narrower columns', async () => {
   await renderPage()
   expect(Array.from(container.querySelectorAll('th')).map(el => el.textContent)).toEqual([...feishuColumnLayouts.deviationReport, '操作'])

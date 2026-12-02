@@ -93,9 +93,11 @@ async def test_purchase_replay_keeps_one_application_and_outbox(db_session, deci
                 approver_name="人工测试审批人",
                 result=PurchaseApprovalResult.rejected,
                 opinion="测试驳回",
+                expected_status_updated_at=created.status_updated_at,
             ),
         )
     else:
+        reviewed = created
         for role in get_purchase_approval_workflow(created.category):
             reviewed = await approve_purchase_request(
                 db_session,
@@ -104,6 +106,7 @@ async def test_purchase_replay_keeps_one_application_and_outbox(db_session, deci
                     approval_role=role,
                     approver_name="人工测试审批人",
                     result=PurchaseApprovalResult.approved,
+                    expected_status_updated_at=reviewed.status_updated_at,
                 ),
             )
     assert reviewed.status == decision
@@ -113,7 +116,9 @@ async def test_purchase_replay_keeps_one_application_and_outbox(db_session, deci
 async def test_purchase_basis_drift_requires_new_confirmation(db_session):
     action_id = uuid4()
     data = await _test_commit_input(db_session)
-    await commit_replenishment(db_session, data, action_id=action_id, trace_id=uuid4())
+    created = await commit_replenishment(
+        db_session, data, action_id=action_id, trace_id=uuid4()
+    )
     previous = await read_basis(db_session, data)
     await approve_purchase_request(
         db_session,
@@ -122,6 +127,7 @@ async def test_purchase_basis_drift_requires_new_confirmation(db_session):
             approval_role=PurchaseApprovalRole.department_head,
             approver_name="人工测试审批人",
             result=PurchaseApprovalResult.approved,
+            expected_status_updated_at=created.status_updated_at,
         ),
     )
     current = await read_basis(db_session, data)

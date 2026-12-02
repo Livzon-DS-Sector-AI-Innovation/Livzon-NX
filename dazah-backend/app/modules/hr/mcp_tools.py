@@ -15,7 +15,6 @@ from sqlalchemy import select
 from app.modules.hr.models import (
     Employee,
     HrDepartment,
-    OffboardingRecord,
     PositionTransferRecord,
     TrainingLedger,
 )
@@ -200,51 +199,6 @@ async def hr_query_departments(keyword: str | None = None) -> list[dict[str, Any
             "description": getattr(d, "description", "") or "",
         }
         for d in depts
-    ]
-
-
-# ── Tool 4: 查询离职记录 ──────────────────────────────────
-
-
-@mcp.tool()
-async def hr_query_offboarding(keyword: str) -> list[dict[str, Any]]:
-    """
-    查询离职记录，按姓名或工号搜索。
-
-    Args:
-        keyword: 员工姓名或工号
-    """
-    db = get_db()
-
-    pattern = f"%{keyword}%"
-    stmt = (
-        select(OffboardingRecord)
-        .where(
-            OffboardingRecord.is_deleted == False,  # noqa: E712
-            (
-                OffboardingRecord.name.ilike(pattern)
-                | OffboardingRecord.employee_number.ilike(pattern)
-            ),
-        )
-        .limit(20)
-    )
-    result = await db.execute(stmt)
-    records = result.scalars().all()
-    return [
-        {
-            "id": str(r.id),
-            "employee_name": r.name or "",
-            "employee_number": r.employee_number or "",
-            "department": r.department or "",
-            "position": r.position or "",
-            "last_working_day": r.offboarding_date.isoformat()
-            if r.offboarding_date
-            else "",
-            "offboarding_type": r.offboarding_type or "",
-            "offboarding_reason": r.reason or "",
-            "status": r.status or "",
-        }
-        for r in records
     ]
 
 

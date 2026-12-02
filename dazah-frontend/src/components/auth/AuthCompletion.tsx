@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 
 import type { User } from '@/types/user'
+import { IDENTITY_ME_PATH, readIdentitySession } from '@/lib/identity-session'
 import { getPostLoginPath } from '@/lib/menu-config'
 
 import { AuthLayout } from './AuthLayout'
@@ -14,10 +15,6 @@ import styles from './AuthLayout.module.css'
 
 interface AuthCompletionProps {
   nextPath: string
-}
-
-interface CurrentUserResponse {
-  data?: User | null
 }
 
 const READY_DURATION_MS = 650
@@ -116,25 +113,21 @@ export function AuthCompletion({ nextPath }: AuthCompletionProps) {
     controller.signal.addEventListener('abort', () => clearTimeout(verificationTimeout), { once: true })
 
     try {
-      const response = await fetch('/api/v1/identity/me', {
-        cache: 'no-store',
+      const session = await readIdentitySession(IDENTITY_ME_PATH, {
         credentials: 'same-origin',
         signal: controller.signal,
       })
-      const payload = (await response.json().catch(() => null)) as
-        | CurrentUserResponse
-        | null
       if (controller.signal.aborted) return
 
-      if (!response.ok || !payload?.data) {
+      if (session.status !== 'authenticated') {
         throw new Error(
-          response.status === 401 || response.status === 403
+          session.status === 'anonymous' || session.upstreamStatus === 403
             ? '登录状态已失效，请返回登录后重试。'
             : '暂时无法确认登录状态，请重新验证。',
         )
       }
 
-      const verifiedUser = payload.data
+      const verifiedUser = session.user
       setUser(verifiedUser)
       const landingPath = getPostLoginPath(verifiedUser, nextPath)
       router.prefetch(landingPath)

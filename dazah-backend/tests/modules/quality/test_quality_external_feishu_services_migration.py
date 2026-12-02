@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
+from httpx import AsyncClient, ReadTimeout
 
-from app.core.exceptions import AppException, NotFoundException
+from app.core.exceptions import AppException
+from app.modules.quality.service import feishu_record_writing, quality_feishu_sync
 from app.modules.quality.service import (
     quality_feishu_pages_complaint_return as complaint,
 )
@@ -13,6 +16,7 @@ from app.modules.quality.service import quality_feishu_pages_supplier as supplie
 from app.modules.quality.service.quality_feishu_sync import (
     QualityFeishuEntityRuntimeConfig,
 )
+from app.platform.integrations.feishu.client import FeishuApiError
 
 
 def _entity() -> QualityFeishuEntityRuntimeConfig:
@@ -39,27 +43,179 @@ def _record(fields: dict[str, object], record_id: str = "rec-1") -> dict[str, ob
     }
 
 
-class _BitableClient:
-    record: dict[str, object] | None = None
-    updated: list[tuple[str, str, dict[str, object]]] = []
-
-    def __init__(self, **_kwargs: object) -> None:
-        pass
-
-    async def get_record(
-        self, _table_id: str, _record_id: str
-    ) -> dict[str, object] | None:
-        return self.record
-
-    async def update_record(
-        self, table_id: str, record_id: str, fields: dict[str, object]
-    ) -> dict[str, object]:
-        self.updated.append((table_id, record_id, fields))
-        return {"record_id": record_id}
+def _bind_feishu(
+    monkeypatch: pytest.MonkeyPatch,
+    entity_code: str,
+    entity: QualityFeishuEntityRuntimeConfig,
+    remote: SimpleNamespace,
+) -> AsyncMock:
+    runtime = quality_feishu_sync.QualityFeishuRuntimeConfig(
+        app_id="app-id",
+        app_secret="app-secret",
+        is_app_enabled=True,
+        legacy_app_token=None,
+        entities={entity_code: entity},
+    )
+    monkeypatch.setattr(
+        quality_feishu_sync.feishu_sync,
+        "_resolve_runtime",
+        AsyncMock(return_value=runtime),
+    )
+    for module in (complaint, quality_feishu_sync):
+        monkeypatch.setattr(module, "BitableClient", lambda **_: remote)
+    audit = AsyncMock(return_value=SimpleNamespace(id=uuid4()))
+    monkeypatch.setattr(feishu_record_writing, "record_audit_log", audit)
+    return audit
 
 
 @pytest.mark.anyio
-async def test_external_feishu_mappers_and_field_builders_cover_business_fields() -> None:  # noqa: E501
+@pytest.mark.parametrize(
+    ("entity_code", "path", "payload", "field"),
+    [
+        (
+            "complaint_ledger",
+            "complaint-ledger",
+            {"complaint_content": "新投诉"},
+            "投诉内容",
+        ),
+        (
+            "return_application",
+            "return-application",
+            {"product_name": "产品乙"},
+            "品名",
+        ),
+        ("return_ledger", "return-ledger", {"product_name": "产品乙"}, "品名"),
+    ],
+)
+@pytest.mark.parametrize("operation", ["create", "update"])
+async def test_external_feishu_write_returns_confirmed_record_without_list_readback(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    entity_code: str,
+    path: str,
+    payload: dict[str, str],
+    field: str,
+    operation: str,
+) -> None:
+    entity = _entity()
+    remote_field = f"同步{field}"
+    entity.field_mappings[field] = remote_field
+    entity.enable_pull_from_feishu = operation == "update"
+    current = _record({remote_field: "原内容", "序号": "S-1"})
+    receipt = {"record_id": "rec-1", "fields": {"序号": "自动编号"}}
+    remote = SimpleNamespace(
+        list_fields=AsyncMock(
+            return_value=[{"field_name": remote_field, "ui_type": "Text"}]
+        ),
+        search_records=AsyncMock(
+            side_effect=ReadTimeout("synthetic private diagnostic")
+        ),
+        get_record=AsyncMock(return_value=current),
+        create_record=AsyncMock(return_value=receipt),
+        update_record=AsyncMock(return_value={"record_id": "rec-1"}),
+    )
+    audit = _bind_feishu(monkeypatch, entity_code, entity, remote)
+
+    url = f"/api/v1/quality/{path}"
+    if operation == "update":
+        response = await client.put(f"{url}/rec-1", json=payload)
+        write = remote.update_record
+    else:
+        response = await client.post(url, json=payload)
+        write = remote.create_record
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["record_id"] == "rec-1"
+    assert all(data[key] == value for key, value in payload.items())
+    if operation == "update":
+        assert data["serial_number"] == "S-1"
+        remote.get_record.assert_awaited_once_with(
+            "table-id", "rec-1", automatic_fields=True, retry=False
+        )
+    else:
+        assert data["serial_number"] == "自动编号"
+        remote.get_record.assert_not_awaited()
+    remote.search_records.assert_not_awaited()
+    write.assert_awaited_once()
+    assert write.call_args.args[-1] == {remote_field: next(iter(payload.values()))}
+    assert write.call_args.kwargs["retry"] is False
+    assert [call.kwargs["action"] for call in audit.await_args_list] == [
+        "feishu_record_write_requested",
+        "feishu_record_created" if operation == "create" else "feishu_record_updated",
+    ]
+    assert audit.call_args.kwargs["user_id"] is not None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("scenario", "status"),
+    [
+        ("missing", 404),
+        ("wrong_target", 502),
+        ("read_timeout", 502),
+        ("pull_disabled", 400),
+        ("no_op", 200),
+        ("wrong_receipt", 502),
+        ("invalid_receipt_fields", 200),
+    ],
+)
+async def test_complaint_update_requires_target_and_preserves_a_confirmed_write(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch, scenario: str, status: int
+) -> None:
+    entity = _entity()
+    entity.enable_pull_from_feishu = scenario != "pull_disabled"
+    get_record = AsyncMock(
+        return_value=_record(
+            {"投诉内容": "原投诉"},
+            "rec-other" if scenario == "wrong_target" else "rec-1",
+        )
+    )
+    if scenario == "missing":
+        get_record.side_effect = FeishuApiError(1254043, "synthetic private diagnostic")
+    elif scenario == "read_timeout":
+        get_record.side_effect = ReadTimeout("synthetic private diagnostic")
+    receipt: dict[str, object] = {"record_id": "rec-1"}
+    if scenario == "wrong_receipt":
+        receipt["record_id"] = "rec-other"
+    elif scenario == "invalid_receipt_fields":
+        receipt["fields"] = {"回复日期": "invalid remote timestamp"}
+    remote = SimpleNamespace(
+        get_record=get_record,
+        list_fields=AsyncMock(
+            return_value=[{"field_name": "投诉内容", "ui_type": "Text"}]
+        ),
+        update_record=AsyncMock(return_value=receipt),
+    )
+    audit = _bind_feishu(monkeypatch, complaint.ENTITY_COMPLAINT_LEDGER, entity, remote)
+
+    response = await client.put(
+        "/api/v1/quality/complaint-ledger/rec-1",
+        json={} if scenario == "no_op" else {"complaint_content": "新投诉"},
+    )
+
+    assert response.status_code == status
+    assert "synthetic private diagnostic" not in response.text
+    if scenario == "pull_disabled":
+        get_record.assert_not_awaited()
+    if scenario in ("wrong_receipt", "invalid_receipt_fields"):
+        remote.update_record.assert_awaited_once()
+        outcome = audit.call_args.kwargs["extra"]
+        assert outcome["feishu_record_id"] == "rec-1"
+        assert outcome["status"] == ("unknown" if status == 502 else "succeeded")
+    else:
+        remote.update_record.assert_not_awaited()
+        audit.assert_not_awaited()
+    if scenario == "no_op":
+        assert response.json()["data"]["complaint_content"] == "原投诉"
+    if scenario == "invalid_receipt_fields":
+        assert response.json()["data"] == {"record_id": "rec-1"}
+
+
+@pytest.mark.anyio
+async def test_external_feishu_mappers_and_field_builders_cover_business_fields() -> (
+    None
+):  # noqa: E501
     entity = _entity()
     complaint_row = complaint._map_complaint_ledger(
         _record(
@@ -198,7 +354,7 @@ async def test_external_feishu_mappers_and_field_builders_cover_business_fields(
 
 
 @pytest.mark.anyio
-async def test_external_feishu_services_cover_list_crud_pull_and_statistics(
+async def test_external_feishu_services_cover_list_delete_pull_and_statistics(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     runtime = _runtime()
@@ -240,58 +396,6 @@ async def test_external_feishu_services_cover_list_crud_pull_and_statistics(
     returns = await complaint.list_return_application_records(db, keyword="破损")
     ledgers = await complaint.list_return_ledger_records(db, keyword="产品A")
     assert complaints["total"] == returns["total"] == ledgers["total"] == 1
-
-    for service, entity_code, payload, record_id in (
-        (
-            complaint,
-            complaint.ENTITY_COMPLAINT_LEDGER,
-            {"complaint_content": "投诉内容", "complaint_number": "CMP-003"},
-            "complaint-1",
-        ),
-        (
-            complaint,
-            complaint.ENTITY_RETURN_APPLICATION,
-            {"product_name": "产品A", "return_reason": "破损"},
-            "return-1",
-        ),
-        (
-            complaint,
-            complaint.ENTITY_RETURN_LEDGER,
-            {"product_name": "产品A", "quantity": "2"},
-            "ledger-1",
-        ),
-    ):
-        monkeypatch.setattr(
-            service,
-            "_create_entity_record",
-            AsyncMock(return_value={"record_id": record_id}),
-        )
-        if entity_code == complaint.ENTITY_COMPLAINT_LEDGER:
-            created = await complaint.create_complaint_ledger_record(db, payload)
-            assert created["record_id"] == "complaint-1"
-        elif entity_code == complaint.ENTITY_RETURN_APPLICATION:
-            created = await complaint.create_return_application_record(db, payload)
-            assert created["record_id"] == "return-1"
-        else:
-            created = await complaint.create_return_ledger_record(db, payload)
-            assert created["record_id"] == "ledger-1"
-
-    monkeypatch.setattr(complaint, "BitableClient", _BitableClient)
-    _BitableClient.record = complaint_rows[0]
-    updated_complaint = await complaint.update_complaint_ledger_record(
-        db, "complaint-1", {"complaint_content": "已处理"}
-    )
-    assert updated_complaint["record_id"] == "complaint-1"
-    _BitableClient.record = return_rows[0]
-    updated_return = await complaint.update_return_application_record(
-        db, "return-1", {"return_reason": "破损"}
-    )
-    assert updated_return["record_id"] == "return-1"
-    _BitableClient.record = ledger_rows[0]
-    updated_ledger = await complaint.update_return_ledger_record(
-        db, "ledger-1", {"quantity": "3"}
-    )
-    assert updated_ledger["record_id"] == "ledger-1"
 
     for service, entity_code, record_id in (
         (complaint, complaint.ENTITY_COMPLAINT_LEDGER, "complaint-1"),
@@ -336,17 +440,6 @@ async def test_external_feishu_services_cover_list_crud_pull_and_statistics(
     db.execute = AsyncMock(side_effect=AppException(message="disabled"))
     assert (await supplier.get_supplier_statistics(db))["total"] == 0
 
-    monkeypatch.setattr(
-        complaint,
-        "_search_entity_records",
-        AsyncMock(return_value=[]),
-    )
-    with pytest.raises(NotFoundException):
-        await complaint.get_complaint_ledger_record(db, "missing")
-    with pytest.raises(NotFoundException):
-        await complaint.get_return_application_record(db, "missing")
-    with pytest.raises(NotFoundException):
-        await complaint.get_return_ledger_record(db, "missing")
     with pytest.raises(AppException, match="投诉内容不能为空"):
         await complaint.create_complaint_ledger_record(db, {})
     with pytest.raises(AppException, match="供应商名称不能为空"):

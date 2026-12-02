@@ -129,6 +129,15 @@ class CapaPlanTrackDetail(CapaPlanTrackListItem):
     updated_by: uuid.UUID | None = None
 
 
+class CapaPlanTrackPullResult(BaseModel):
+    synced: int = 0
+    failed: int = 0
+    conflicts: int = 0
+    skipped_deleted: int = 0
+    skipped_unchanged: int = 0
+    skipped_unversioned: int = 0
+
+
 class CreateCapaPlanTrackRequest(BaseModel):
     capa_id: uuid.UUID | None = None
     capa_code: str | None = None

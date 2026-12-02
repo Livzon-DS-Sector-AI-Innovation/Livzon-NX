@@ -82,8 +82,6 @@ def test_certificate_normalizers_cover_date_text_and_placeholders() -> None:
     assert cert._preserve_text(None) == ""
     assert cert._preserve_text(date(2026, 8, 20)) == "2026.08.20"
     assert cert._preserve_text(" a\r\nb ") == " a\nb "
-    assert cert._slugify("Hello World") == "hello_world"
-    assert len(cert._slugify("证书")) == 12
     assert cert._normalize_optional(None) is None
     assert cert._normalize_optional(" -- ") is None
     assert cert._normalize_optional(" value ") == "value"

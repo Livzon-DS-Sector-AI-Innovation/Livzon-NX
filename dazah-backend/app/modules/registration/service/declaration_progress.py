@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 import re
 import shutil
@@ -12,6 +11,7 @@ from collections import Counter, defaultdict
 from copy import copy
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 
@@ -48,8 +48,20 @@ from app.modules.registration.schemas.declaration_progress import (
     DeclarationProgressWorkbookImportResult,
     DeclarationProgressWorkbookOverview,
 )
+from app.modules.registration.service.export_files import (
+    save_export_workbook,
+    temporary_export_path,
+)
+from app.modules.registration.service.workbook_keys import build_unique_column_key
+from app.modules.registration.service.workbook_persistence import (
+    ensure_workbook_seeded,
+    prepare_workbook_write,
+)
+from app.modules.registration.service.workbook_templates import publish_import_template
 from app.modules.registration.service.workbook_validation import (
     load_registration_workbook,
+    retain_workbook_worksheets,
+    validate_workbook_sheet_titles,
 )
 from app.modules.registration.workbook_error_contract import (
     RegistrationWorkbookErrorCode,
@@ -329,24 +341,6 @@ def _normalize_optional_text(value: str | None) -> str | None:
     return text or None
 
 
-def _slugify(text: str) -> str:
-    ascii_text = re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
-    if ascii_text:
-        return ascii_text
-    return hashlib.md5(text.encode("utf-8")).hexdigest()[:12]
-
-
-def _build_column_key(label: str, used_keys: set[str]) -> str:
-    base_key = _slugify(label)
-    candidate = base_key
-    suffix = 2
-    while candidate in used_keys:
-        candidate = f"{base_key}_{suffix}"
-        suffix += 1
-    used_keys.add(candidate)
-    return candidate
-
-
 def _extract_sequence_number(value: str | None) -> int | None:
     if not value:
         return None
@@ -411,7 +405,7 @@ def _build_columns(
     for index, label in enumerate(template.column_labels):
         columns.append(
             DeclarationProgressColumn(
-                key=_build_column_key(label, used_keys),
+                key=build_unique_column_key(label, used_keys),
                 label=label,
                 is_main=(not template.supports_sub_records) or index <= main_end_index,
             )
@@ -624,34 +618,14 @@ def _load_versions_from_workbook_path(
     workbook_path: Path,
 ) -> list[RegistrationDeclarationProgressWorkbookVersion]:
     definitions, _ = _parse_workbook_definitions()
-    definition_map = {
-        definition.worksheet_title: definition for definition in definitions
-    }
 
     workbook = load_registration_workbook(workbook_path, data_only=False)
     try:
-        missing_sheet_titles = [
-            definition.worksheet_title
-            for definition in definitions
-            if definition.worksheet_title not in workbook.sheetnames
-        ]
-        if missing_sheet_titles:
-            raise workbook_validation_error(
-                RegistrationWorkbookErrorCode.TEMPLATE_MISMATCH,
-                f"导入失败：缺少子表《{missing_sheet_titles[0]}》",
-            )
-
-        unexpected_sheet_titles = [
-            worksheet.title
-            for worksheet in workbook.worksheets
-            if worksheet.title not in DECLARATION_PROGRESS_EXCLUDED_SHEETS
-            and worksheet.title not in definition_map
-        ]
-        if unexpected_sheet_titles:
-            raise workbook_validation_error(
-                RegistrationWorkbookErrorCode.TEMPLATE_MISMATCH,
-                f"导入失败：存在未定义子表《{unexpected_sheet_titles[0]}》",
-            )
+        validate_workbook_sheet_titles(
+            workbook,
+            [definition.worksheet_title for definition in definitions],
+            ignored_titles=DECLARATION_PROGRESS_EXCLUDED_SHEETS,
+        )
 
         for template in DECLARATION_PROGRESS_SHEET_TEMPLATES:
             worksheet = workbook[template.worksheet_title]
@@ -1022,11 +996,10 @@ class DeclarationProgressWorkbookService:
         self.repository = RegistrationDeclarationProgressWorkbookRepository(session)
 
     async def ensure_seeded(self) -> None:
-        if await self.repository.count_versions() == 0:
-            versions = _load_seed_versions()
-            if versions:
-                await self.repository.create_versions(versions)
-                await self.session.commit()
+        await ensure_workbook_seeded(self.session, self.repository, _load_seed_versions)
+
+    async def _prepare_write(self) -> None:
+        await prepare_workbook_write(self.repository, _load_seed_versions)
 
     async def get_workbook_detail(self) -> DeclarationProgressWorkbookDetail:
         overview = await self.get_overview()
@@ -1139,26 +1112,17 @@ class DeclarationProgressWorkbookService:
             finally:
                 shutil.rmtree(temp_dir, ignore_errors=True)
 
-            await self.ensure_seeded()
             try:
+                await self._prepare_write()
                 await self.repository.replace_all_versions(versions)
                 await self.session.commit()
             except Exception:
                 await self.session.rollback()
                 raise
 
-            # 配置文件缺失时，将本次上传落盘到配置路径（create-if-missing，绝不覆盖）
-            config_path = _get_workbook_path()
-            if not config_path.exists():
-                try:
-                    config_path.parent.mkdir(parents=True, exist_ok=True)
-                    config_path.write_bytes(content)
-                    logger.info("申报进度配置文件已从上传创建: %s", config_path)
-                except OSError as exc:
-                    logger.warning(
-                        "申报进度配置文件落盘失败（%s），数据已入库但导出/种子将不可用",
-                        exc,
-                    )
+            await publish_import_template(
+                _get_workbook_path(), content, workbook_key="declaration-progress"
+            )
 
             sheet_record_counts = Counter(
                 version.sheet_key for version in versions if version.version_number == 1
@@ -1182,29 +1146,32 @@ class DeclarationProgressWorkbookService:
                 )
 
             definitions, _ = _parse_workbook_definitions()
-            temp_dir = Path(tempfile.mkdtemp(prefix="declaration-progress-export-"))
-            export_path = temp_dir / DECLARATION_PROGRESS_EXPORT_NAME
-            await asyncio.to_thread(shutil.copyfile, workbook_path, export_path)
-
-            workbook = await asyncio.to_thread(load_workbook, export_path)
-            try:
-                for excluded_sheet in DECLARATION_PROGRESS_EXCLUDED_SHEETS:
-                    if excluded_sheet in workbook.sheetnames:
-                        workbook.remove(workbook[excluded_sheet])
-
-                for definition in definitions:
-                    versions = await self.repository.list_active_versions_by_sheet(
-                        definition.sheet_key
+            with temporary_export_path(
+                "declaration-progress-export-", DECLARATION_PROGRESS_EXPORT_NAME,
+            ) as export_path:
+                workbook = await asyncio.to_thread(load_workbook, workbook_path)
+                try:
+                    retain_workbook_worksheets(
+                        workbook,
+                        [definition.worksheet_title for definition in definitions],
                     )
-                    rows = _build_export_rows(definition, versions)
-                    _fill_declaration_progress_sheet(
-                        workbook[definition.worksheet_title],
-                        definition,
-                        rows,
-                    )
-                await asyncio.to_thread(workbook.save, export_path)
-            finally:
-                workbook.close()
+                    versions = await self.repository.list_versions()
+                    versions_by_sheet = {
+                        key: list(sheet_versions)
+                        for key, sheet_versions in groupby(
+                            versions, key=lambda item: item.sheet_key
+                        )
+                    }
+                    for definition in definitions:
+                        rows = _build_export_rows(
+                            definition, versions_by_sheet.get(definition.sheet_key, [])
+                        )
+                        _fill_declaration_progress_sheet(
+                            workbook[definition.worksheet_title], definition, rows,
+                        )
+                    await save_export_workbook(workbook, export_path)
+                finally:
+                    workbook.close()
 
             return export_path, DECLARATION_PROGRESS_EXPORT_NAME
 
@@ -1213,7 +1180,7 @@ class DeclarationProgressWorkbookService:
         data: DeclarationProgressEntryInput,
     ) -> DeclarationProgressEntryResponse:
         await authorize_sheet(self.session, "declaration-progress", data.sheet_key)
-        await self.ensure_seeded()
+        await self._prepare_write()
         definition = _find_sheet_definition(data.sheet_key)
         values = _normalize_entry_values(definition, data.values)
         sequence_key = definition.columns[0].key
@@ -1254,7 +1221,7 @@ class DeclarationProgressWorkbookService:
         data: DeclarationProgressEntryInput,
     ) -> DeclarationProgressEntryResponse:
         await authorize_sheet(self.session, "declaration-progress", data.sheet_key)
-        await self.ensure_seeded()
+        await self._prepare_write()
         latest = await self.repository.get_latest_version_by_group(record_id)
         if latest is None:
             raise NotFoundException("申报进度记录", str(record_id))
@@ -1303,7 +1270,7 @@ class DeclarationProgressWorkbookService:
         data: DeclarationProgressEntryInput,
     ) -> DeclarationProgressEntryResponse:
         await authorize_sheet(self.session, "declaration-progress", data.sheet_key)
-        await self.ensure_seeded()
+        await self._prepare_write()
         latest = await self.repository.get_latest_version_by_group(record_id)
         if latest is None:
             raise NotFoundException("申报进度记录", str(record_id))
@@ -1357,7 +1324,7 @@ class DeclarationProgressWorkbookService:
         return _build_entry_response(created)
 
     async def delete_entry(self, record_id: Any) -> None:
-        await self.ensure_seeded()
+        await self._prepare_write()
         latest = await self.repository.get_latest_version_by_group(record_id)
         if latest is None:
             raise NotFoundException("申报进度记录", str(record_id))

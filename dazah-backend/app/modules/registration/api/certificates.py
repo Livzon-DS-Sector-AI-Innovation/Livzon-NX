@@ -2,19 +2,17 @@
 
 import logging
 import uuid
-from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, File, Query, UploadFile
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.background import BackgroundTask
 
 from app.core.database import get_db
 from app.core.deps import CurrentUser
 from app.core.response import success_response
 from app.modules.registration.api._common import (
-    cleanup_export_dir,
+    XLSX_MEDIA_TYPE,
+    TemporaryExportResponse,
 )
 from app.modules.registration.api._common import (
     require_user as _require_user,
@@ -23,7 +21,10 @@ from app.modules.registration.schemas.certificate import (
     CertificateEntryCreate,
     CertificateEntryResponse,
     CertificateEntryUpdate,
+    CertificateReminderDispatchReviewPage,
     CertificateReminderRecipientOption,
+    CertificateReminderReviewInput,
+    CertificateReminderReviewResult,
     CertificateReminderSettingResponse,
     CertificateReminderSettingUpdate,
     CertificateReminderTestRequest,
@@ -34,6 +35,10 @@ from app.modules.registration.schemas.certificate import (
     CertificateWorkbookOverview,
 )
 from app.modules.registration.service.certificate import CertificateWorkbookService
+from app.modules.registration.service.certificate_reminder_review import (
+    list_certificate_reminder_reviews,
+    review_certificate_reminder,
+)
 from app.modules.registration.workbook_error_contract import (
     RegistrationWorkbookErrorCode,
     workbook_import_errors,
@@ -96,12 +101,7 @@ async def export_certificate_workbook(
 ) -> Any:
     _require_user(current_user)
     file_path, download_name = await CertificateWorkbookService(db).export_workbook()
-    return FileResponse(
-        path=file_path,
-        filename=download_name,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        background=BackgroundTask(cleanup_export_dir, str(Path(file_path).parent)),
-    )
+    return TemporaryExportResponse(file_path, download_name, media_type=XLSX_MEDIA_TYPE)
 
 
 @router.get(
@@ -164,6 +164,38 @@ async def test_certificate_reminder_settings(
         footer_template=data.footer_template,
     )
     return success_response(data=CertificateReminderTestResult(**result))
+
+
+@router.get(
+    "/reminder-dispatches",
+    summary="查询证书提醒待核对批次",
+    response_model=ApiResponseEnvelope[CertificateReminderDispatchReviewPage],
+)
+async def list_certificate_reminder_dispatches(
+    current_user: CurrentUser,
+    page: int = Query(1, ge=1, le=1_000_000),
+    page_size: int = Query(20, ge=1, le=50),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    _require_user(current_user)
+    items = await list_certificate_reminder_reviews(db, page=page, page_size=page_size)
+    return success_response(data=items)
+
+
+@router.post(
+    "/reminder-dispatches/{dispatch_id}/review",
+    summary="记录证书提醒发送核对结果",
+    response_model=ApiResponseEnvelope[CertificateReminderReviewResult],
+)
+async def review_certificate_reminder_dispatch(
+    dispatch_id: uuid.UUID,
+    data: CertificateReminderReviewInput,
+    current_user: CurrentUser,
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    actor_id = _require_user(current_user)
+    result = await review_certificate_reminder(db, dispatch_id, actor_id, data)
+    return success_response(message="核对结果已记录", data=result)
 
 
 @router.get(

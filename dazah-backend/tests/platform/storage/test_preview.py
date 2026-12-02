@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import os
 import subprocess
+from pathlib import Path
 
 import pytest
 
 from app.platform.storage.preview import (
     PREVIEWABLE_EXTS,
+    OfficePreviewConversionError,
     _find_soffice,
     _flatten_file_name,
     convert_office_to_pdf,
@@ -78,7 +80,7 @@ def test_resolve_preview_content_office_failure_raises(
     monkeypatch.setattr(
         "app.platform.storage.preview.convert_office_to_pdf", lambda *_: b""
     )
-    with pytest.raises(ValueError, match="转 PDF 失败"):
+    with pytest.raises(OfficePreviewConversionError, match="转 PDF 失败"):
         resolve_preview_content(b"doc-bytes", "检测报告.doc")
 
 
@@ -124,18 +126,26 @@ def test_convert_office_to_pdf_retries_then_empty_on_timeout(
     monkeypatch.setattr(
         "app.platform.storage.preview._find_soffice", lambda: "/usr/bin/soffice"
     )
-    calls: list[int] = []
+    observed: list[tuple[Path, Path]] = []
 
-    def fake_run(_cmd, **_kwargs):
-        calls.append(1)
+    def fake_run(cmd, **kwargs):
+        src = Path(cmd[-1])
+        output = Path(cmd[cmd.index("--outdir") + 1])
+        assert src.name == "记录.doc"
+        assert src.parent == output.parent
+        assert kwargs["timeout"] == 60
+        assert kwargs["start_new_session"] is True
+        observed.append((src, output))
         raise subprocess.TimeoutExpired(cmd="soffice", timeout=60)
 
     monkeypatch.setattr(
         "app.platform.storage.preview.subprocess.run", fake_run
     )
-    assert convert_office_to_pdf(b"doc", "a.doc") == b""
-    # 首次超时 + 重试一次
-    assert len(calls) == 2
+    assert convert_office_to_pdf(b"doc", "共享文件夹/记录.doc") == b""
+    first, retry = observed
+    assert first[1] != retry[1]
+    assert not first[0].parent.exists()
+    assert not retry[0].parent.exists()
 
 
 def test_convert_office_to_pdf_nonzero_returncode_retries(

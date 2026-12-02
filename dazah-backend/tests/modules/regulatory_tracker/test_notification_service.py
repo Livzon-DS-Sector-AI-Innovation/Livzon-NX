@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -172,8 +172,8 @@ async def test_count_pending_documents(monkeypatch) -> None:
         )
     )
     monkeypatch.setattr(
-        "app.modules.regulatory_tracker.repository.notification_record_exists",
-        AsyncMock(side_effect=[True, False, False]),
+        "app.modules.regulatory_tracker.repository.list_notification_covered_document_ids",
+        AsyncMock(return_value={1}),
     )
     service = _service(session)
     assert (
@@ -347,7 +347,28 @@ def _patch_send_chain(
         "app.modules.regulatory_tracker.services.notification_service.send_user_card",
         send_mock,
     )
+    monkeypatch.setattr(
+        notification_module, "send_user_card_with_message_id",
+        AsyncMock(return_value="om_test"),
+    )
     return send_mock
+
+
+def _patch_dispatch_readback(monkeypatch, service) -> None:
+    service.session.add = MagicMock()
+
+    async def read_dispatch(session, dispatch_id):
+        dispatch = session.add.call_args.args[0]
+        assert dispatch.id == dispatch_id
+        dispatch.created_at = datetime.now(UTC)
+        return dispatch
+
+    monkeypatch.setattr(
+        notification_module.repo, "get_notification_dispatch_for_update", read_dispatch,
+    )
+    monkeypatch.setattr(
+        notification_module.repo, "mark_notification_records_sent", AsyncMock(),
+    )
 
 
 @pytest.mark.anyio
@@ -401,13 +422,13 @@ async def test_send_update_notifications_missing_credentials_fails(
         AsyncMock(return_value=[_doc("11111111-1111-1111-1111-111111111111")]),
     )
     monkeypatch.setattr(
-        "app.modules.regulatory_tracker.repository.notification_record_exists",
-        AsyncMock(return_value=False),
+        "app.modules.regulatory_tracker.repository.list_notification_covered_document_ids",
+        AsyncMock(return_value=set()),
     )
     _patch_send_chain(monkeypatch, credentials=("", ""), resolved=None)
-    send_mock = AsyncMock(return_value=True)
+    send_mock = AsyncMock(return_value="om_test")
     monkeypatch.setattr(
-        "app.modules.regulatory_tracker.services.notification_service.send_user_card",
+        notification_module, "send_user_card_with_message_id",
         send_mock,
     )
     result = await service.send_update_notifications(
@@ -431,8 +452,8 @@ async def test_send_update_notifications_unresolvable_recipient_fails(
         AsyncMock(return_value=[_doc("11111111-1111-1111-1111-111111111111")]),
     )
     monkeypatch.setattr(
-        "app.modules.regulatory_tracker.repository.notification_record_exists",
-        AsyncMock(return_value=False),
+        "app.modules.regulatory_tracker.repository.list_notification_covered_document_ids",
+        AsyncMock(return_value=set()),
     )
     _patch_send_chain(
         monkeypatch,
@@ -460,8 +481,8 @@ async def test_send_update_notifications_recipient_outside_qa_list_still_sends(
         AsyncMock(return_value=[_doc("11111111-1111-1111-1111-111111111111")]),
     )
     monkeypatch.setattr(
-        "app.modules.regulatory_tracker.repository.notification_record_exists",
-        AsyncMock(return_value=False),
+        "app.modules.regulatory_tracker.repository.list_notification_covered_document_ids",
+        AsyncMock(return_value=set()),
     )
     create_mock = AsyncMock()
     monkeypatch.setattr(
@@ -473,9 +494,10 @@ async def test_send_update_notifications_recipient_outside_qa_list_still_sends(
         credentials=("cli_app", "secret"),
         resolved=("zhangqizhi01", "user_id"),
     )
-    send_mock = AsyncMock(return_value=True)
+    _patch_dispatch_readback(monkeypatch, service)
+    send_mock = AsyncMock(return_value="om_test")
     monkeypatch.setattr(
-        "app.modules.regulatory_tracker.services.notification_service.send_user_card",
+        notification_module, "send_user_card_with_message_id",
         send_mock,
     )
     result = await service.send_update_notifications(
@@ -503,8 +525,8 @@ async def test_send_update_notifications_send_and_records(monkeypatch) -> None:
         AsyncMock(return_value=docs),
     )
     monkeypatch.setattr(
-        "app.modules.regulatory_tracker.repository.notification_record_exists",
-        AsyncMock(side_effect=[True, False]),
+        "app.modules.regulatory_tracker.repository.list_notification_covered_document_ids",
+        AsyncMock(return_value={docs[0].id}),
     )
     create_mock = AsyncMock()
     monkeypatch.setattr(
@@ -516,9 +538,10 @@ async def test_send_update_notifications_send_and_records(monkeypatch) -> None:
         credentials=("cli_app", "secret"),
         resolved=("zhangqizhi01", "user_id"),
     )
-    send_mock = AsyncMock(return_value=True)
+    _patch_dispatch_readback(monkeypatch, service)
+    send_mock = AsyncMock(return_value="om_test")
     monkeypatch.setattr(
-        "app.modules.regulatory_tracker.services.notification_service.send_user_card",
+        notification_module, "send_user_card_with_message_id",
         send_mock,
     )
     result = await service.send_update_notifications(
@@ -527,15 +550,16 @@ async def test_send_update_notifications_send_and_records(monkeypatch) -> None:
             "22222222-2222-2222-2222-222222222222",
         ]
     )
-    assert result == {"sent": 1, "skipped": 0, "failed": 0}
+    assert result == {"sent": 1, "skipped": 1, "failed": 0}
     send_mock.assert_awaited_once()
     kwargs = send_mock.await_args.kwargs
     assert kwargs["open_id"] == "zhangqizhi01"
     assert kwargs["receive_id_type"] == "user_id"
     assert kwargs["app_id"] == "cli_app"
     assert kwargs["app_secret"] == "secret"
-    assert create_mock.await_args is not None
-    session.commit.assert_awaited_once()
+    (receipt,) = create_mock.await_args.args[1]
+    assert str(receipt.dispatch_id) == kwargs["request_uuid"]
+    assert session.commit.await_count == 2
 
 
 @pytest.mark.anyio
@@ -550,17 +574,18 @@ async def test_send_update_notifications_send_failure(monkeypatch) -> None:
         AsyncMock(return_value=[_doc("11111111-1111-1111-1111-111111111111")]),
     )
     monkeypatch.setattr(
-        "app.modules.regulatory_tracker.repository.notification_record_exists",
-        AsyncMock(return_value=False),
+        "app.modules.regulatory_tracker.repository.list_notification_covered_document_ids",
+        AsyncMock(return_value=set()),
     )
     _patch_send_chain(
         monkeypatch,
         credentials=("cli_app", "secret"),
         resolved=("zhangqizhi01", "user_id"),
     )
+    _patch_dispatch_readback(monkeypatch, service)
     monkeypatch.setattr(
-        "app.modules.regulatory_tracker.services.notification_service.send_user_card",
-        AsyncMock(return_value=False),
+        notification_module, "send_user_card_with_message_id",
+        AsyncMock(return_value=None),
     )
     result = await service.send_update_notifications(
         document_ids=["11111111-1111-1111-1111-111111111111"]
@@ -590,8 +615,8 @@ async def test_send_update_notifications_all_already_notified(monkeypatch) -> No
         AsyncMock(return_value=[_doc("11111111-1111-1111-1111-111111111111")]),
     )
     monkeypatch.setattr(
-        "app.modules.regulatory_tracker.repository.notification_record_exists",
-        AsyncMock(return_value=True),
+        "app.modules.regulatory_tracker.repository.list_notification_covered_document_ids",
+        AsyncMock(return_value={"11111111-1111-1111-1111-111111111111"}),
     )
     result = await service.send_update_notifications(
         document_ids=["11111111-1111-1111-1111-111111111111"]

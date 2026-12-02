@@ -1,10 +1,17 @@
 """HR business request and response schemas live here."""
 
 from datetime import date, datetime
-from typing import Any, Literal, Self
+from typing import Any, Literal, Self, TypedDict
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 # ─── Department-level Approval Config Schemas ───
 
@@ -1081,6 +1088,39 @@ class OffboardingRecordResponse(OffboardingRecordBase):
     employee: EmployeeResponse | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    feishu_sync_state: Literal[
+        "unlinked", "linked", "synced", "pending", "review_required", "deleting",
+    ]
+    feishu_sync_reason: Literal[
+        "legacy_intent", "missing_baseline", "field_changed", "target_missing",
+    ] | None = None
+    feishu_can_confirm_write: bool = False
+
+
+class OffboardingWriteReview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["confirm_applied", "cancel"]
+    expected_updated_at: AwareDatetime
+
+
+class OffboardingDeleteResult(BaseModel):
+    state: Literal["deleted", "pending"]
+
+
+class OffboardingSyncResult(TypedDict):
+    created: int
+    updated: int
+    deleted: int
+    failed: int
+    total: int
+    skipped: int
+    row_failed: int
+    dedup_deleted: int
+    dedup_pending: int
+    reconciliation: Literal[
+        "applied", "empty_snapshot", "invalid_rows", "unverified_rows",
+    ]
 
 
 # ─── PositionTransferRecord Schemas ───

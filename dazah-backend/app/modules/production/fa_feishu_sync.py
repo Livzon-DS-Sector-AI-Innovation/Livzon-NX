@@ -8,71 +8,21 @@ spreadsheet_token / app_id / app_secret 由调用方从数据库 production_feis
 """
 import asyncio
 import logging
-import os
 import re
-from pathlib import Path
 from typing import Any
 
-import httpx
-from dotenv import load_dotenv
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.sql_safety import quote_literal
-
-# 加载 .env（仅用于独立运行时 DATABASE_URL）
-env_path = Path(__file__).resolve().parents[1] / ".env"
-load_dotenv(env_path)
+from app.modules.production.feishu_sheet_source import read_text_sheet
+from app.modules.production.feishu_sheet_transaction import sheet_sync_transaction
 
 logger = logging.getLogger(__name__)
 
 # ========== 飞书配置 ==========
-OPEN_API_BASE_URL = "https://open.feishu.cn/open-apis"
 SHEET_ID = "0ZjmOv"
 
-# ========== Token 缓存 ==========
-_token_cache: dict[str, str] = {}
-
-
-async def _get_token(app_id: str, app_secret: str) -> str:
-    cache_key = f"fa_sync:{app_id}"
-    if cache_key in _token_cache:
-        return _token_cache[cache_key]
-    async with httpx.AsyncClient(base_url=OPEN_API_BASE_URL, timeout=30) as client:
-        resp = await client.post(
-            "/auth/v3/tenant_access_token/internal",
-            json={"app_id": app_id, "app_secret": app_secret},
-        )
-        resp.raise_for_status()
-        token = resp.json()["tenant_access_token"]
-        _token_cache[cache_key] = str(token)
-        return str(token)
-
-
-async def _read_sheet(
-    spreadsheet_token: str, app_id: str, app_secret: str
-) -> list[list[Any]]:
-    """读取整个工作表，返回二维数组（每行是一个 list）"""
-    token = await _get_token(app_id, app_secret)
-
-    path = f"/sheets/v2/spreadsheets/{spreadsheet_token}/values/{SHEET_ID}"
-    params = {
-        "valueRenderOption": "ToString",
-        "dateTimeRenderOption": "FormattedString",
-    }
-    async with httpx.AsyncClient(base_url=OPEN_API_BASE_URL, timeout=60) as client:
-        resp = await client.get(
-            path,
-            params=params,
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        resp.raise_for_status()
-        data = resp.json()
-
-    value_range = data.get("data", {}).get("valueRange", {})
-    values = value_range.get("values", [])
-    # 每个 cell 转为字符串，None → ""
-    return [[str(c) if c is not None else "" for c in row] for row in values]
 
 
 def _get(row: list[Any], idx: int) -> str:
@@ -127,7 +77,12 @@ async def sync_fermentation(
     logger.info("FA 发酵液放罐同步开始...")
 
     # 1. 读取飞书数据
-    rows = await _read_sheet(spreadsheet_token, app_id, app_secret)
+    rows = await read_text_sheet(
+        app_id=app_id,
+        app_secret=app_secret,
+        spreadsheet_token=spreadsheet_token,
+        sheet_id=SHEET_ID,
+    )
     logger.info(f"飞书读取完成，共 {len(rows)} 行")
 
     # 2. 解析数据
@@ -263,9 +218,8 @@ async def sync_fermentation(
         else:
             created_s += 1
 
-    await session.commit()
     logger.info(
-        f"同步完成 — 主批: 新增{created_b}, 更新{updated_b} | "
+        f"写入统计 — 主批: 新增{created_b}, 更新{updated_b} | "
         f"子批: 新增{created_s}, 更新{updated_s}"
     )
     return {
@@ -278,36 +232,34 @@ async def sync_fermentation(
     }
 
 
-async def main() -> Any:
-    """独立运行入口（从命令行直接执行）"""
+async def main() -> None:
+    from app.core.database import async_session_factory, engine
+    from app.core.schema_guard import assert_database_schema_current
+    from app.modules.production.fa_feishu_scheduler import _get_fa_spreadsheet_config
+
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
-
-    db_url = os.getenv(
-        "DATABASE_URL", "postgresql+asyncpg://postgres:postgres@db:5432/dazah"
-    )
-    engine = create_async_engine(db_url)
-    async_session = async_sessionmaker(engine, expire_on_commit=False)
-
-    async with async_session() as session:
-        from app.modules.production.fa_feishu_scheduler import (
-            _get_fa_spreadsheet_config,
-        )
-
-        cfg = await _get_fa_spreadsheet_config(session)
-        result = await sync_fermentation(
-            session, cfg["spreadsheet_token"], cfg["app_id"], cfg["app_secret"]
-        )
-        print(f"\n[DONE] {result}")
-        print(
-            f"  Parent batches: {result['batches']} (new={result['created_batches']}, updated={result['updated_batches']})"  # noqa: E501
-        )
-        print(
-            f"  Sub batches: {result['sub_batches']} (new={result['created_subs']}, updated={result['updated_subs']})"  # noqa: E501
-        )
-
-    await engine.dispose()
+    try:
+        async with async_session_factory() as session:
+            await assert_database_schema_current(session)
+            async with sheet_sync_transaction(session, "fa:fermentation"):
+                cfg = await _get_fa_spreadsheet_config(session)
+                result = await sync_fermentation(
+                    session, cfg["spreadsheet_token"], cfg["app_id"], cfg["app_secret"]
+                )
+            print(f"\n[DONE] {result}")
+            print(
+                f"  Parent batches: {result['batches']} "
+                f"(new={result['created_batches']}, "
+                f"updated={result['updated_batches']})"
+            )
+            print(
+                f"  Sub batches: {result['sub_batches']} "
+                f"(new={result['created_subs']}, updated={result['updated_subs']})"
+            )
+    finally:
+        await engine.dispose()
 
 
 if __name__ == "__main__":

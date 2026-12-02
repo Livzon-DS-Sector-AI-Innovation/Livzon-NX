@@ -10,6 +10,7 @@ import pytest
 
 from app.core.exceptions import AppException, NotFoundException
 from app.modules.hr import service
+from app.modules.hr.feishu.bitable import feishu_table_key
 from app.modules.hr.schemas import (
     TeamCreate,
     TeamUpdate,
@@ -457,27 +458,29 @@ def _offboarding_record(**overrides: object) -> SimpleNamespace:
         "notes": "备注",
         "feishu_record_id": None,
         "feishu_synced_at": None,
+        "feishu_create_attempt": None,
+        "feishu_write_source_key": None,
     }
     values.update(overrides)
     return SimpleNamespace(**values)
 
 
 @pytest.mark.asyncio
-async def test_offboarding_feishu_mapping_create_update_delete_and_list() -> None:
+async def test_offboarding_feishu_mapping_delete_and_list() -> None:
     record = _offboarding_record()
     employee = SimpleNamespace(
         status="离职",
         planned_probation_date=date(2026, 9, 1),
     )
     client = SimpleNamespace(
-        create_record=AsyncMock(return_value={"record_id": "off-1"}),
-        update_record=AsyncMock(),
-        delete_record=AsyncMock(),
+        app_token="app",
+        delete_record=AsyncMock(return_value={"record_id": "off-1", "deleted": True}),
     )
     repo = SimpleNamespace(
         update=AsyncMock(),
         list_records=AsyncMock(return_value=([record], 1)),
         soft_delete=AsyncMock(),
+        feishu_record_has_other_owner=AsyncMock(return_value=False),
     )
     instance = service.OffboardingRecordService.__new__(
         service.OffboardingRecordService
@@ -485,37 +488,39 @@ async def test_offboarding_feishu_mapping_create_update_delete_and_list() -> Non
     instance.repo = repo
     instance._get_offboarding_bitable = AsyncMock(return_value=(client, "tbl-off"))
 
-    await instance._sync_to_feishu(record, employee, is_create=True)
-    assert record.feishu_record_id == "off-1"
-    assert repo.update.await_count == 1
-    fields = client.create_record.await_args.args[1]
+    fields = instance.offboarding_feishu_fields(record, employee)
     assert fields["姓名"] == "张三"
     assert fields["出生年月"] == "1990-01-02"
     assert fields["技能证书"] == "GMP、安全员"
 
     record.feishu_record_id = "off-1"
-    await instance._sync_to_feishu(record, employee, is_create=False)
-    client.update_record.assert_awaited_once()
+    record.feishu_write_source_key = feishu_table_key("app", "tbl-off")
+    record.feishu_delete_keeper_id = None
     await instance._delete_from_feishu(record)
     client.delete_record.assert_awaited_once_with("tbl-off", "off-1")
+    assert record.feishu_delete_confirmed
     await instance._delete_from_feishu(_offboarding_record(feishu_record_id=None))
     assert await instance.list_records(employee_id=record.employee_id) == ([record], 1)
 
 
 @pytest.mark.asyncio
-async def test_offboarding_sync_from_feishu_upserts_and_marks_missing(
+async def test_offboarding_sync_from_feishu_upserts_without_archiving_on_partial_pull(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    setting = SimpleNamespace(app_token="app", base_table_id="tbl")
+    setting = SimpleNamespace(
+        app_token="app", base_table_id="tbl", enable_pull_from_feishu=True
+    )
     execute_result = SimpleNamespace(scalar_one_or_none=lambda: setting)
     stale = SimpleNamespace(
         feishu_record_id="off-old",
+        feishu_write_pending=False,
+        feishu_write_source_key=None,
         is_deleted=False,
         employee_number="1001",
         name="张三",
         reason="正常离职",
     )
-    employee = SimpleNamespace(id=uuid4())
+    employee = SimpleNamespace(id=uuid4(), name="张三", hire_date=date(2020, 1, 1))
     record = {
         "record_id": "off-1",
         "fields": {
@@ -527,7 +532,7 @@ async def test_offboarding_sync_from_feishu_upserts_and_marks_missing(
     }
     client = SimpleNamespace(search_records=AsyncMock(return_value=[record, {}]))
     monkeypatch.setattr(
-        "app.modules.hr.feishu.bitable.BitableClient", lambda **_kwargs: client
+        "app.modules.hr.service.BitableClient", lambda **_kwargs: client
     )
     monkeypatch.setattr(
         service,
@@ -535,7 +540,8 @@ async def test_offboarding_sync_from_feishu_upserts_and_marks_missing(
         AsyncMock(return_value=("id", "secret")),
     )
     repo = SimpleNamespace(
-        get_by_employee_number=AsyncMock(return_value=employee),
+        lock_feishu_sync=AsyncMock(),
+        get_employee_for_departure=AsyncMock(return_value=employee),
         get_by_feishu_record_id=AsyncMock(return_value=None),
         list_all=AsyncMock(return_value=[stale]),
     )
@@ -551,20 +557,24 @@ async def test_offboarding_sync_from_feishu_upserts_and_marks_missing(
     instance.session = session
     instance.repo = repo
     instance.employee_repo = SimpleNamespace(
-        get_by_employee_number=repo.get_by_employee_number
+        get_employee_for_departure=repo.get_employee_for_departure
     )
 
     stats = await instance.sync_from_feishu()
     assert stats == {
         "created": 1,
         "updated": 0,
-        "deleted": 1,
+        "deleted": 0,
         "failed": 1,
         "total": 2,
+        "skipped": 0,
+        "row_failed": 1,
         "dedup_deleted": 0,
+        "dedup_pending": 0,
+        "reconciliation": "invalid_rows",
     }
     session.add.assert_called_once()
-    assert stale.is_deleted is True
+    assert not stale.is_deleted
     session.commit.assert_awaited_once()
 
 

@@ -14,7 +14,7 @@ from typing import Any, cast
 from uuid import uuid4
 
 from app.core.maintenance import admit_activity, admitted_activity, finish_activity
-from app.core.redis import cache_delete, cache_get, cache_set
+from app.core.redis import cache_delete, cache_get, cache_set, redis_client
 
 logger = logging.getLogger(__name__)
 _running_tasks: set[asyncio.Task[None]] = set()
@@ -80,7 +80,7 @@ async def submit_job(
 
     async def _execute() -> None:
         hb = asyncio.create_task(_heartbeat())
-        status: dict[str, Any]
+        status: dict[str, Any] | None = None
         try:
             result = await fn(**kwargs)
             status = {"state": "completed", "progress": "完成", "result": result}
@@ -111,11 +111,15 @@ async def submit_job(
                 if detail:
                     status["detail"] = detail
         finally:
-            hb.cancel()
-            await cache_delete(_heartbeat_key(job_id))
-        await cache_set(
-            job_id, json.dumps(status, ensure_ascii=False), ex=min(ttl, 300)
-        )
+            try:
+                if status is not None:
+                    await cache_set(
+                        job_id, json.dumps(status, ensure_ascii=False), ex=min(ttl, 300)
+                    )
+            finally:
+                hb.cancel()
+                await asyncio.gather(hb, return_exceptions=True)
+                await cache_delete(_heartbeat_key(job_id))
 
     async def _run() -> None:
         async with admitted_activity(activity_id):
@@ -169,6 +173,17 @@ async def get_job_status(job_id: str) -> dict[str, Any] | None:
     if not raw:
         return None
     return cast(dict[str, Any], json.loads(raw))
+
+
+async def get_live_job_status(job_id: str) -> dict[str, Any] | None:
+    """Read job status and heartbeat together, propagating Redis failures."""
+    raw, heartbeat = await redis_client.mget([job_id, _heartbeat_key(job_id)])
+    if not raw:
+        return None
+    status = cast(dict[str, Any], json.loads(raw))
+    if status["state"] == "running" and heartbeat is None:
+        status["state"] = "interrupted"
+    return status
 
 
 async def update_job_progress(job_id: str, progress: str, *, ttl: int = 600) -> None:

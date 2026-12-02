@@ -3,12 +3,11 @@
 目标文件: app/modules/production/mc_feishu_sheets_sync.py
 覆盖 CI 门禁中仍未触达的可执行行（增量补充，不修改业务源码）：
   * _get_mc_spreadsheet_config 无配置报错
-  * _read_sheet_range HTTP 非200 与 业务错误分支
   * _sync_crude 新批次 / 子罐2 暂存数据 / 收率继承 / 追加步骤 / 行解析错误回滚
   * _sync_extraction / _sync_refinement / _sync_blending / _sync_qc 的更新与跳过分支
   * _sync_ba 交叉表解析分支
   * run_mc_sync 的 handler 成功/失败、lineage、异常自动检测成功与失败
-  * _mc_scheduled_sync_job 成功与异常路径
+  * run_scheduled_mc_sync 成功与异常路径
 
 feishu 客户端与 DB 会话均使用 mock，不触网、不碰真实数据库。
 """
@@ -19,7 +18,6 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -126,74 +124,6 @@ async def test_get_mc_spreadsheet_config_with_config() -> None:
     }
 
 
-# ═══════════ _read_sheet_range ═══════════
-
-
-def _install_httpx(handler: Any) -> Any:
-    real_async_client = httpx.AsyncClient
-
-    def fake_async_client(*, base_url: Any = None, timeout: Any = 30) -> Any:
-        return real_async_client(
-            transport=httpx.MockTransport(handler), timeout=timeout, base_url=base_url
-        )
-
-    return patch.object(getattr(sync, "httpx"), "AsyncClient", fake_async_client)
-
-
-@pytest.mark.anyio
-async def test_read_sheet_range_http_error() -> None:
-    """Sheets API 返回非 200 → RuntimeError 且带状态码。"""
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/tenant_access_token/internal"):
-            return httpx.Response(200, json={"tenant_access_token": "tok-500"})
-        return httpx.Response(500, text="spreadsheet boom")
-
-    with _install_httpx(handler):
-        with pytest.raises(RuntimeError, match="500"):
-            await sync._read_sheet_range("s1", "A4:AI5000", "spt", "app-500", "sec-500")
-
-
-@pytest.mark.anyio
-async def test_read_sheet_range_business_error() -> None:
-    """HTTP 200 但 code != 0 → RuntimeError 且带 code。"""
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/tenant_access_token/internal"):
-            return httpx.Response(200, json={"tenant_access_token": "tok-code"})
-        return httpx.Response(200, json={"code": 2, "msg": "bad sheet"})
-
-    with _install_httpx(handler):
-        with pytest.raises(RuntimeError, match="2"):
-            await sync._read_sheet_range("s1", "A1:C9", "spt", "code-app", "sec")
-
-
-@pytest.mark.anyio
-async def test_read_sheet_range_success() -> None:
-    """正常读取 → 单元格转字符串，None 变空串。"""
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/tenant_access_token/internal"):
-            return httpx.Response(200, json={"tenant_access_token": "tok-ok"})
-        return httpx.Response(
-            200,
-            json={
-                "code": 0,
-                "msg": "success",
-                "data": {
-                    "valueRange": {
-                        "values": [[1.5, None, "甲"], ["乙", "丙", "丁"]],
-                    }
-                },
-            },
-        )
-
-    with _install_httpx(handler):
-        rows = await sync._read_sheet_range("s1", "A1:C500", "spt", "app-ok", "sec")
-    assert rows[0] == ["1.5", "", "甲"]
-    assert rows[1] == ["乙", "丙", "丁"]
-
-
 # ═══════════ _sync_crude ═══════════
 
 
@@ -273,7 +203,7 @@ async def test_sync_crude_full_path_with_skip() -> None:
         ),
     ]
     session = _BranchDB()
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
         stats = await sync._sync_crude(_as_session(session), "tok", "app", "sec")
     assert stats["created_fl"] == 1
     assert stats["created_rb"] == 1
@@ -386,7 +316,7 @@ async def test_sync_crude_st2_pending_and_yield_inherit() -> None:
     db = _BranchDB(
         matchers=[("tank_no = :tank_no_1", SimpleNamespace(id="t1", yield_rate=91.0))]
     )
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
         stats = await sync._sync_crude(
             session=_as_session(db),
             spreadsheet_token="tok",
@@ -485,7 +415,7 @@ async def test_sync_crude_existing_subtank_skips_create() -> None:
         ),
     ]
     db = _BranchDB(matchers=[("sub_tank_records.batch_no = :batch_no_1", existing)])
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
         stats = await sync._sync_crude(_as_session(db), "tok", "app", "sec")
     assert stats["created_st"] == 0
     assert stats["created_sodium"] >= 1
@@ -497,8 +427,8 @@ async def test_sync_crude_existing_subtank_skips_create() -> None:
 
 
 @pytest.mark.anyio
-async def test_sync_crude_row_error_rolls_back() -> None:
-    """行解析/写入异常 → 计入 errors 并回滚。"""
+async def test_sync_crude_propagates_row_write_failure() -> None:
+    """写入失败由工段事务处理。"""
     rows = [
         _row(
             "2026-03-03",
@@ -540,10 +470,10 @@ async def test_sync_crude_row_error_rolls_back() -> None:
     ]
     db = _BranchDB()
     setattr(db, "flush", AsyncMock(side_effect=RuntimeError("flush boom")))
-    setattr(db, "rollback", AsyncMock(side_effect=RuntimeError("rollback boom")))
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
-        stats = await sync._sync_crude(_as_session(db), "batch", "app", "sec")
-    assert stats["errors"] >= 1
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
+        with pytest.raises(RuntimeError, match="flush boom"):
+            await sync._sync_crude(_as_session(db), "batch", "app", "sec")
+    assert db.committed == db.rolled_back == 0
 
 
 @pytest.mark.anyio
@@ -594,7 +524,7 @@ async def test_sync_crude_append_steps_partial() -> None:
         ),
     ]
     session = _BranchDB()
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
         stats = await sync._sync_crude(_as_session(session), "tok", "app", "sec")
     # 第一批创建了钠化；第二批只命中酸化创建
     assert stats["created_sodium"] == 1
@@ -641,7 +571,7 @@ async def test_sync_crude_existing_steps_return_early() -> None:
             ("sub_tank_acid_steps", existing_step),
         ]
     )
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
         stats = await sync._sync_crude(_as_session(db), "tok", "app", "sec")
     assert stats["created_sodium"] == 0
     assert stats["created_acid"] == 0
@@ -757,7 +687,7 @@ async def test_sync_extraction_update_and_skip() -> None:
             ("extraction_inputs", SimpleNamespace(id="ei-1")),
         ]
     )
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
         stats = await sync._sync_extraction(_as_session(db), "tok", "app", "sec")
     assert stats["updated_records"] == 1
     assert stats["updated_inputs"] == 2
@@ -797,9 +727,10 @@ async def test_sync_extraction_error() -> None:
         matchers=[("extraction_records", SimpleNamespace(id="er-1"))],
         raise_on="extraction_records",
     )
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
-        stats = await sync._sync_extraction(_as_session(db), "tok", "app", "sec")
-    assert stats["errors"] == 1
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
+        with pytest.raises(RuntimeError, match="db boom"):
+            await sync._sync_extraction(_as_session(db), "tok", "app", "sec")
+    assert db.committed == db.rolled_back == 0
 
 
 # ═══════════ _sync_refinement ═══════════
@@ -908,7 +839,7 @@ async def test_sync_refinement_update_and_skip() -> None:
             ("mc_refinement_inputs", SimpleNamespace(id="ri-1")),
         ]
     )
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
         stats = await sync._sync_refinement(_as_session(db), "tok", "app", "sec")
     assert stats["updated_records"] == 1
     assert stats["updated_inputs"] == 2
@@ -965,7 +896,7 @@ async def test_sync_blending_create_path() -> None:
         ],
     ]
     db = _BranchDB()
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
         stats = await sync._sync_blending(_as_session(db), "tok", "app", "sec")
     assert stats["created_records"] == 1
     assert stats["created_inputs"] == 2
@@ -1024,7 +955,7 @@ async def test_sync_blending_update_path() -> None:
             ("blending_inputs", SimpleNamespace(id="bi-1")),
         ]
     )
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
         stats = await sync._sync_blending(_as_session(db), "tok", "app", "sec")
     assert stats["updated_records"] == 1
     assert stats["updated_inputs"] == 2
@@ -1066,7 +997,7 @@ async def test_sync_qc_create_and_skip() -> None:
         ["", "", "MC-F2-2", "12", "", "", "", "", "", "", ""],
     ]
     db = _BranchDB()
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
         stats = await sync._sync_qc(_as_session(db), "tok", "app", "sec")
     assert stats["created_records"] == 1
     assert stats["created_inputs"] == 2
@@ -1096,7 +1027,7 @@ async def test_sync_qc_update_path() -> None:
             ("qc_inspection_inputs", SimpleNamespace(id="qc-i-1")),
         ]
     )
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
         stats = await sync._sync_qc(_as_session(db), "tok", "app", "sec")
     assert stats["updated_records"] == 1
     assert stats["updated_inputs"] == 1
@@ -1111,14 +1042,15 @@ async def test_sync_qc_error() -> None:
         matchers=[("qc_inspections", SimpleNamespace(id="qc-1"))],
         raise_on="qc_inspections",
     )
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
-        stats = await sync._sync_qc(_as_session(db), "tok", "app", "sec")
-    assert stats["errors"] == 1
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
+        with pytest.raises(RuntimeError, match="db boom"):
+            await sync._sync_qc(_as_session(db), "tok", "app", "sec")
+    assert db.committed == db.rolled_back == 0
 
 
 @pytest.mark.anyio
 async def test_sync_refinement_row_error() -> None:
-    """二精制同步查询异常 → 计入 errors。"""
+    """查询异常交给上层工段事务回滚。"""
     rows = [
         ["2026-03-09", "MC-F2-90", "WET-90", "22", "12", "1", "84", "20"],
     ]
@@ -1126,14 +1058,15 @@ async def test_sync_refinement_row_error() -> None:
         matchers=[("mc_refinement_records", SimpleNamespace(id="rr-2"))],
         raise_on="mc_refinement_records",
     )
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
-        stats = await sync._sync_refinement(_as_session(db), "tok", "app", "sec")
-    assert stats["errors"] == 1
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
+        with pytest.raises(RuntimeError, match="db boom"):
+            await sync._sync_refinement(_as_session(db), "tok", "app", "sec")
+    assert db.committed == db.rolled_back == 0
 
 
 @pytest.mark.anyio
 async def test_sync_blending_skip_and_row_error() -> None:
-    """混粉：无混合批号跳过 + 主表查询异常计入 errors。"""
+    """混粉跳过空行，查询异常交给工段事务回滚。"""
     rows = [
         ["", "", "", "", ""],
         ["", "", "MC-C60", "9", "20kg/桶", "", "", "80", "", "", "", "", ""],
@@ -1156,11 +1089,17 @@ async def test_sync_blending_skip_and_row_error() -> None:
             "0.5",
         ],
     ]
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows[:2])):
+        skipped = await sync._sync_blending(
+            _as_session(_BranchDB()), "tok", "app", "sec"
+        )
+    assert skipped["skipped"] == 2
+
     db = _BranchDB(raise_on="blending_records")
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
-        stats = await sync._sync_blending(_as_session(db), "tok", "app", "sec")
-    assert stats["skipped"] == 2
-    assert stats["errors"] == 1
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
+        with pytest.raises(RuntimeError, match="db boom"):
+            await sync._sync_blending(_as_session(db), "tok", "app", "sec")
+    assert db.committed == db.rolled_back == 0
 
 
 # ═══════════ _sync_ba ═══════════
@@ -1170,7 +1109,7 @@ async def test_sync_blending_skip_and_row_error() -> None:
 async def test_sync_ba_header_only_error() -> None:
     rows = [["消耗记录", "日期"]]
     db = _BranchDB()
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
         stats = await sync._sync_ba(_as_session(db), "tok", "app", "sec")
     assert stats["errors"] == 1
 
@@ -1187,7 +1126,7 @@ async def test_sync_ba_cross_table_create() -> None:
         ["", "", "9", ""],
     ]
     db = _BranchDB()
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
         stats = await sync._sync_ba(_as_session(db), "tok", "app", "sec")
     assert stats["created_records"] == 4
     assert stats["errors"] == 0
@@ -1207,7 +1146,7 @@ async def test_sync_ba_cross_table_update() -> None:
     db = _BranchDB(
         matchers=[("butyl_acetate_records", SimpleNamespace(id="ba-1"))],
     )
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
         stats = await sync._sync_ba(_as_session(db), "tok", "app", "sec")
     assert stats["updated_records"] == 4
     assert stats["created_records"] == 0
@@ -1221,9 +1160,10 @@ async def test_sync_ba_row_error() -> None:
         ["", "入库B", "6.6"],
     ]
     db = _BranchDB(raise_on="butyl_acetate_records")
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
-        stats = await sync._sync_ba(_as_session(db), "tok", "app", "sec")
-    assert stats["errors"] >= 1
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
+        with pytest.raises(RuntimeError, match="db boom"):
+            await sync._sync_ba(_as_session(db), "tok", "app", "sec")
+    assert db.committed == db.rolled_back == 0
 
 
 # ═══════════ run_mc_sync ═══════════
@@ -1258,6 +1198,7 @@ async def test_run_mc_sync_handler_success_with_anomalies() -> None:
     assert out["crude"] == {"created_fl": 3}
     assert out["lineage"] == {"updated": 2}
     assert out["anomaly_detection"]["detected"] == 2
+    assert session.commit.await_count == 2
 
 
 @pytest.mark.anyio
@@ -1280,7 +1221,8 @@ async def test_run_mc_sync_handler_error_is_captured() -> None:
         ),
     ):
         out = await sync.run_mc_sync(["extraction"], session)
-    assert out["extraction"] == {"error": "boom-x"}
+    assert out["extraction"] == {"error": "MC 工段同步失败（RuntimeError）"}
+    session.rollback.assert_awaited_once()
 
 
 @pytest.mark.anyio
@@ -1299,7 +1241,8 @@ async def test_run_mc_sync_anomaly_failure_is_captured() -> None:
         ),
     ):
         out = await sync.run_mc_sync(["crude"], session)
-    assert out["anomaly_detection"] == {"error": "anom-fail"}
+    assert out["anomaly_detection"] == {"error": "异常检测失败（RuntimeError）"}
+    session.rollback.assert_awaited_once()
 
 
 @pytest.mark.anyio
@@ -1324,10 +1267,11 @@ async def test_run_mc_sync_lineage_error_is_captured() -> None:
     ):
         out = await sync.run_mc_sync(["crude"], session)
     assert out["crude"] == {}
-    assert out["lineage"] == {"error": "lineage-fail"}
+    assert out["lineage"] == {"error": "批次血链更新失败（RuntimeError）"}
+    session.rollback.assert_awaited_once()
 
 
-# ═══════════ _mc_scheduled_sync_job ═══════════
+# ═══════════ run_scheduled_mc_sync ═══════════
 
 
 @pytest.mark.anyio
@@ -1351,7 +1295,7 @@ async def test_scheduled_job_success_path() -> None:
         patch.object(sync, "run_mc_sync", run_mock),
         patch("app.core.database.async_session_factory", SessionContext),
     ):
-        await sync._mc_scheduled_sync_job()
+        await sync.run_scheduled_mc_sync()
     run_mock.assert_awaited_once()
 
 
@@ -1370,5 +1314,5 @@ async def test_scheduled_job_exception_path() -> None:
         ),
         patch("app.core.database.async_session_factory", SessionContext),
     ):
-        # 异常应被吞掉，不扩散到调用方
-        await sync._mc_scheduled_sync_job()
+        with pytest.raises(RuntimeError, match="sync-boom"):
+            await sync.run_scheduled_mc_sync()

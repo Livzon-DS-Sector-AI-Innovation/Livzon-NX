@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 import uuid
-from datetime import date, timedelta
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime, timedelta
+from hashlib import sha256
 from typing import Any
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, null, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
@@ -15,6 +19,7 @@ from app.modules.quality.public_api import get_module_feishu_app_credentials
 from app.modules.regulatory_tracker import repository as repo
 from app.modules.regulatory_tracker.models import (
     RegulatoryDocument,
+    RegulatoryTrackerNotificationDispatch,
     RegulatoryTrackerNotificationRecord,
 )
 from app.modules.regulatory_tracker.schemas.notification import (
@@ -23,7 +28,10 @@ from app.modules.regulatory_tracker.schemas.notification import (
     RegulatoryTrackerNotificationSettingUpdate,
 )
 from app.platform.identity.public_api import resolve_feishu_notification_recipient
-from app.platform.integrations.feishu.notification import send_user_card
+from app.platform.integrations.feishu.notification import (
+    send_user_card,
+    send_user_card_with_message_id,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +58,23 @@ def _resolve_display_summary(document: RegulatoryDocument) -> str:
 
 _DEFAULT_NOTIFICATION_HEADER = "以下为今日法规跟踪自动抓取到的更新内容，请及时查看："
 _PREVIEW_LIMIT = 10
+_NOTIFICATION_TITLE = "法规跟踪更新提醒"
+_SEND_TIMEOUT_SECONDS = 30
+# Feishu deduplicates a request UUID for one hour. Leave time for the last call.
+NOTIFICATION_RETRY_WINDOW = timedelta(minutes=59)
+
+
+@dataclass(frozen=True, slots=True)
+class _NotificationDestination:
+    app_id: str
+    app_secret: str = field(repr=False)
+    receive_id: str
+    receive_id_type: str
+
+    @property
+    def key(self) -> str:
+        target = json.dumps([self.app_id, self.receive_id_type, self.receive_id])
+        return sha256(target.encode()).hexdigest()
 
 
 def _render_template(
@@ -176,17 +201,13 @@ class RegulatoryTrackerNotificationService:
             )
         )
         documents = list(result.scalars().all())
-        pending = 0
-        for document in documents:
-            if await repo.notification_record_exists(
-                self.session,
-                document_id=document.id,
-                recipient_open_id=normalized_open_id,
-                content_hash=document.content_hash,
-            ):
-                continue
-            pending += 1
-        return pending
+        confirmed = await repo.list_notification_covered_document_ids(
+            self.session,
+            recipient_open_id=normalized_open_id,
+            documents=documents,
+            confirmed_only=True,
+        )
+        return len(documents) - len(confirmed)
 
     async def get_notification_settings(
         self,
@@ -267,92 +288,83 @@ class RegulatoryTrackerNotificationService:
         document_ids: list[str],
         trigger_type: str = "daily_auto_sync",
     ) -> dict[str, Any]:
-        setting = await repo.get_notification_setting(self.session)
+        try:
+            dispatch_id, count, skipped = await self._queue_update_notification(
+                document_ids, trigger_type,
+            )
+            await self.session.commit()
+        except BaseException:
+            await self.session.rollback()
+            raise
+
+        delivered = (
+            dispatch_id is not None
+            and await self.deliver_notification_dispatch(dispatch_id)
+        )
+        return {
+            "sent": count if delivered else 0,
+            "skipped": skipped,
+            "failed": 0 if delivered else count,
+        }
+
+    async def _queue_update_notification(
+        self, document_ids: list[str], trigger_type: str,
+    ) -> tuple[uuid.UUID | None, int, int]:
+        setting = await repo.get_notification_setting(self.session, for_update=True)
         if (
             setting is None
             or not setting.is_enabled
             or not (setting.recipient_open_id or "").strip()
         ):
-            return {"sent": 0, "skipped": len(document_ids), "failed": 0}
+            return None, 0, len(document_ids)
 
-        recipient_open_id = str(setting.recipient_open_id).strip()
-
-        resolved_document_ids = [
-            document_id for document_id in document_ids if document_id
-        ]
-        if not resolved_document_ids:
-            return {"sent": 0, "skipped": 0, "failed": 0}
-
+        recipient = str(setting.recipient_open_id).strip()
+        unique_document_ids = dict.fromkeys(
+            uuid.UUID(document_id) for document_id in document_ids if document_id
+        )
         documents = await repo.list_documents_by_ids(
+            self.session, list(unique_document_ids),
+        )
+        claimed = await repo.list_notification_covered_document_ids(
             self.session,
-            [uuid.UUID(document_id) for document_id in resolved_document_ids],
+            recipient_open_id=recipient,
+            documents=documents,
+            confirmed_only=False,
         )
+        documents_to_send = [
+            document for document in documents
+            if document.id not in claimed
+        ]
+        count = len(documents_to_send)
+        skipped = len(documents) - count
+        if not count:
+            return None, 0, skipped
 
-        documents_to_send: list[RegulatoryDocument] = []
-        for document in documents:
-            if await repo.notification_record_exists(
-                self.session,
-                document_id=document.id,
-                recipient_open_id=recipient_open_id,
-                content_hash=document.content_hash,
-            ):
-                continue
-            documents_to_send.append(document)
+        destination = await self._resolve_update_destination(recipient)
+        if destination is None:
+            return None, count, skipped
 
-        if not documents_to_send:
-            return {"sent": 0, "skipped": len(documents), "failed": 0}
-
-        # 发送借用质量模块飞书应用；接收人 open_id 属登录应用命名空间，
-        # 须经平台标识解析换出跨应用可用的 user_id/邮箱后再发送。
-        app_id, app_secret = await get_module_feishu_app_credentials(self.session)
-        if not app_id or not app_secret:
-            logger.warning("质量模块飞书应用未配置或已停用，法规跟踪推送失败")
-            return {"sent": 0, "skipped": 0, "failed": len(documents_to_send)}
-
-        resolved = await resolve_feishu_notification_recipient(
-            self.session, recipient_open_id, "open_id"
-        )
-        if resolved is None:
-            logger.warning(
-                "法规跟踪推送接收人缺少可用飞书标识（open_id=%s…）",
-                recipient_open_id[:16],
-            )
-            return {"sent": 0, "skipped": 0, "failed": len(documents_to_send)}
-
-        receive_id, receive_id_type = resolved
-        # 无平台用户账号时 open_id 无法跨应用发送：回退人员目录企业邮箱
-        if receive_id_type == "open_id":
-            option = await self._get_recipient_by_open_id(recipient_open_id)
-            if option and option.enterprise_email:
-                receive_id, receive_id_type = option.enterprise_email, "email"
-            else:
-                logger.warning(
-                    "法规跟踪推送接收人缺少跨应用可用的飞书标识（open_id=%s…）",
-                    recipient_open_id[:16],
-                )
-                return {"sent": 0, "skipped": 0, "failed": len(documents_to_send)}
-
-        success = await send_user_card(
-            open_id=receive_id,
-            title="法规跟踪更新提醒",
-            content=_build_notification_content(
+        dispatch_id = uuid.uuid4()
+        self.session.add(RegulatoryTrackerNotificationDispatch(
+            id=dispatch_id,
+            recipient_open_id=recipient,
+            destination_key=destination.key,
+            created_at=func.clock_timestamp(),
+            updated_at=func.clock_timestamp(),
+            card_title=_NOTIFICATION_TITLE,
+            card_content=_build_notification_content(
                 documents_to_send,
                 header_template=setting.header_template,
                 footer_template=setting.footer_template,
             ),
-            receive_id_type=receive_id_type,
-            app_id=app_id,
-            app_secret=app_secret,
-        )
-        if not success:
-            return {"sent": 0, "skipped": 0, "failed": len(documents_to_send)}
-
+        ))
+        await self.session.flush()
         await repo.create_notification_records(
             self.session,
             [
                 RegulatoryTrackerNotificationRecord(
                     document_id=document.id,
-                    recipient_open_id=recipient_open_id,
+                    recipient_open_id=recipient,
                     recipient_name=setting.recipient_name,
                     content_hash=document.content_hash or "",
                     document_title=document.title,
@@ -361,12 +373,108 @@ class RegulatoryTrackerNotificationService:
                     source_url=document.source_url or document.original_url,
                     summary_text=_resolve_display_summary(document),
                     trigger_type=trigger_type,
+                    dispatch_id=dispatch_id,
+                    notified_at=null(),
                 )
                 for document in documents_to_send
             ],
         )
-        await self.session.commit()
-        return {"sent": len(documents_to_send), "skipped": 0, "failed": 0}
+        return dispatch_id, count, skipped
+
+    async def _resolve_update_destination(
+        self, recipient: str,
+    ) -> _NotificationDestination | None:
+        app_id, app_secret = await get_module_feishu_app_credentials(self.session)
+        if not app_id or not app_secret:
+            logger.warning("质量模块飞书应用未配置或已停用，法规跟踪推送无法发送")
+            return None
+
+        resolved = await resolve_feishu_notification_recipient(
+            self.session, recipient, "open_id",
+        )
+        if resolved and resolved[1] == "open_id":
+            # 登录应用的 open_id 不能直接交给质量应用。
+            option = await self._get_recipient_by_open_id(recipient)
+            resolved = (
+                (option.enterprise_email, "email")
+                if option and option.enterprise_email else None
+            )
+        if resolved is None:
+            logger.warning("法规跟踪推送接收人缺少跨应用可用的标识")
+            return None
+        return _NotificationDestination(app_id, app_secret, *resolved)
+
+    async def deliver_notification_dispatch(self, dispatch_id: uuid.UUID) -> bool:
+        try:
+            delivered = await self._deliver_notification_dispatch(dispatch_id)
+            await self.session.commit()
+        except BaseException:
+            await self.session.rollback()
+            raise
+        return delivered
+
+    async def _deliver_notification_dispatch(self, dispatch_id: uuid.UUID) -> bool:
+        setting = await repo.get_notification_setting(self.session, for_update=True)
+        dispatch = await repo.get_notification_dispatch_for_update(
+            self.session, dispatch_id,
+        )
+        if dispatch is None or dispatch.review_reason is not None:
+            return False
+        if dispatch.message_id is not None:
+            return True
+
+        deadline = dispatch.created_at + NOTIFICATION_RETRY_WINDOW
+        if datetime.now(UTC) >= deadline:
+            return self._mark_dispatch_for_review(dispatch, "retry_window_expired")
+        if (
+            setting is None or not setting.is_enabled
+            or (setting.recipient_open_id or "").strip() != dispatch.recipient_open_id
+        ):
+            return self._mark_dispatch_for_review(dispatch, "recipient_setting_changed")
+
+        destination = await self._resolve_update_destination(dispatch.recipient_open_id)
+        if destination is None:
+            return False
+        if destination.key != dispatch.destination_key:
+            return self._mark_dispatch_for_review(dispatch, "destination_changed")
+        if datetime.now(UTC) >= deadline:
+            return self._mark_dispatch_for_review(dispatch, "retry_window_expired")
+
+        try:
+            async with asyncio.timeout(_SEND_TIMEOUT_SECONDS):
+                message_id = await send_user_card_with_message_id(
+                    open_id=destination.receive_id,
+                    title=dispatch.card_title,
+                    content=dispatch.card_content,
+                    receive_id_type=destination.receive_id_type,
+                    app_id=destination.app_id,
+                    app_secret=destination.app_secret,
+                    request_uuid=str(dispatch.id),
+                )
+        except TimeoutError:
+            message_id = None
+        if (
+            not isinstance(message_id, str) or not message_id.startswith("om_")
+            or not 3 < len(message_id) <= 128 or message_id.strip() != message_id
+        ):
+            logger.warning("法规跟踪推送回执未确认 dispatch_id=%s", dispatch.id)
+            return False
+
+        dispatch.message_id = message_id
+        await repo.mark_notification_records_sent(
+            self.session, dispatch.id, datetime.now(UTC),
+        )
+        return True
+
+    @staticmethod
+    def _mark_dispatch_for_review(
+        dispatch: RegulatoryTrackerNotificationDispatch, reason: str,
+    ) -> bool:
+        dispatch.review_reason = reason
+        logger.warning(
+            "法规跟踪推送回执待核对 dispatch_id=%s reason=%s", dispatch.id, reason,
+        )
+        return False
 
     async def _list_sample_documents(self) -> list[RegulatoryDocument]:
         """测试消息样例：最近 3 条 accepted 法规，无数据时用合成样例。"""

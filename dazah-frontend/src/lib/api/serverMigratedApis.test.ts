@@ -132,7 +132,6 @@ describe('migrated server API contracts', () => {
     await registration.serverApiGet('/api/v1/registration/ping')
     await registration.serverApiPost('/api/v1/registration/items', { name: '项目' })
     await registration.serverApiPut('/api/v1/registration/items/1', { name: '项目2' })
-    await registration.serverApiPatch('/api/v1/registration/items/1', { status: 'active' })
     await registration.serverApiDelete('/api/v1/registration/items/1')
     await registration.serverApiPostFormData('/api/v1/registration/import', new FormData())
     await registration.fetchAuthorizationLedgerServer({
@@ -177,10 +176,12 @@ describe('migrated server API contracts', () => {
     await regulatory.fetchRegulatoryTrackerSyncJobsServer(2, 50)
     await regulatory.fetchRegulatoryTrackerNotificationSettingsServer()
     await regulatory.fetchRegulatoryTrackerNotificationRecipientsServer()
+    await regulatory.fetchRegulatoryTrackerNotificationStatusServer()
 
     const calls = vi.mocked(fetch).mock.calls
     expect(calls.some(([url]) => String(url).includes('/registration/authorization-letters/ledger'))).toBe(true)
     expect(calls.some(([url]) => String(url).includes('/regulatory-documents?'))).toBe(true)
+    expect(calls.some(([url]) => String(url).endsWith('/regulatory-documents/notification-status'))).toBe(true)
     expect(calls.some(([, init]) => init?.method === 'POST' && init?.body === JSON.stringify({ name: '项目' }))).toBe(true)
     expect(calls.some(([, init]) => init?.body instanceof FormData)).toBe(true)
   })

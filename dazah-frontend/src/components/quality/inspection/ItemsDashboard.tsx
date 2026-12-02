@@ -10,7 +10,7 @@ import { fetchItemsDashboard } from '@/lib/api/client/quality'
 import { pushItemsLowStock } from '@/actions/quality-inspection'
 import type { ColumnsType } from 'antd/es/table'
 import type { ItemsStockAlertItemRow } from '@/types/quality'
-import { renderFeishuValue } from './renderFeishuValue'
+import { renderQualityFeishuValue } from '../renderQualityFeishuValue'
 
 const { Title } = Typography
 
@@ -149,7 +149,7 @@ export function ItemsDashboard() {
         <Descriptions bordered size="small" column={1} styles={{ label: { width: 180 } }}>
           {detailEntries.map(([field, value]) => (
             <Descriptions.Item key={field} label={field}>
-              {renderFeishuValue(
+              {renderQualityFeishuValue(
                 value,
                 (detailItem?.fields ?? {}) as Record<string, unknown>,
                 ENTITY,

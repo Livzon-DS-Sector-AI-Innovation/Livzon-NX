@@ -21,7 +21,6 @@ from app.modules.quality.schemas import (
     CapaEvaluationRequest,
     CompleteAiAnalysisRequest,
     CompletePartRequest,
-    CreateAttachmentReviewRequest,
     CreateCapaPlanTrackRequest,
     CreateCapaRequest,
     CreateChangeActionPlanRequest,
@@ -1646,42 +1645,6 @@ async def get_capa_statistics(db: AsyncSession = Depends(get_db)) -> Any:
 async def get_change_statistics(db: AsyncSession = Depends(get_db)) -> Any:
     stats = await service.get_change_statistics(db)
     return {"data": stats.model_dump()}
-
-
-# ============ Attachment Reviews ============
-
-
-@router.get("/attachment-reviews", summary="获取附件审阅列表")
-async def list_attachment_reviews(
-    deviation_id: uuid.UUID | None = None,
-    capa_id: uuid.UUID | None = None,
-    attachment_url: str | None = None,
-    db: AsyncSession = Depends(get_db),
-) -> Any:
-    items = await service.list_attachment_reviews(
-        db, deviation_id, capa_id, attachment_url
-    )
-    return {"data": items}
-
-
-@router.post("/attachment-reviews", summary="创建附件审阅")
-async def create_attachment_review(
-    data: CreateAttachmentReviewRequest,
-    db: AsyncSession = Depends(get_db),
-) -> Any:
-    result = await service.create_attachment_review(db, data, "system")
-    return {"data": result}
-
-
-@router.delete("/attachment-reviews/{review_id}", summary="删除附件审阅")
-async def delete_attachment_review(
-    review_id: uuid.UUID, db: AsyncSession = Depends(get_db)
-) -> Any:
-    try:
-        await service.delete_attachment_review(db, review_id)
-        return {"data": {"success": True}}
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
 
 
 # ============ CAPA Import/Export ============
