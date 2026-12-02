@@ -371,7 +371,7 @@ async def test_material_price_apis_keep_units_separate(
 
     original_live = price_service.list_live_prices
 
-    async def mixed_live_prices(db, *, material_codes):
+    async def mixed_live_prices(db, *, material_codes=None, keyword=None, limit=None):
         (piece,) = await original_live(db, material_codes=material_codes)
         return [
             replace(
