@@ -143,7 +143,7 @@ async def test_ai_session_regenerate_and_apply_updates_business_fields(
         AsyncMock(return_value=SimpleNamespace(model_name="m")),
     )
     monkeypatch.setattr(
-        type(service.llm_client),
+        service.llm_client,
         "chat_json",
         AsyncMock(return_value=generated),
     )
@@ -197,7 +197,7 @@ async def test_image_storage_and_attachment_helpers_cover_local_and_vision_fallb
         service.Image, "open", Mock(side_effect=RuntimeError("ocr unavailable"))
     )
     monkeypatch.setattr(
-        type(service.llm_client),
+        service.llm_client,
         "chat_vision_json",
         AsyncMock(return_value={"text": "视觉文字", "summary": "视觉摘要"}),
     )

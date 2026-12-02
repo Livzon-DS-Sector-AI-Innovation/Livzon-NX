@@ -1395,15 +1395,23 @@ async def test_offboarding_delete_route_keeps_record_until_source_and_receipt_co
     from app.main import app
     from app.modules.hr.api import get_offboarding_service
     from app.platform.audit.models import AuditLog
+    from app.platform.identity.deps import get_current_user
+    from app.platform.identity.models import User
     from app.platform.integrations.feishu.client import FeishuApiError
 
     await _seed_entity_setting(db_session)
+    actor = User(name="离职审计测试管理员", role="admin", auth_source="local")
     record = OffboardingRecord(
         name="待核对", employee_number="DELETE-01",
         offboarding_date=date(2023, 11, 15), feishu_record_id="delete_me",
     )
-    db_session.add(record)
+    db_session.add_all([actor, record])
     await db_session.flush()
+
+    async def authenticated_actor() -> User:
+        return actor
+
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, authenticated_actor)
     delete = AsyncMock(side_effect=[
         TimeoutError(),
         FeishuApiError(1254043, "RecordIdNotFound"),
@@ -1462,7 +1470,8 @@ async def test_offboarding_delete_route_keeps_record_until_source_and_receipt_co
             AuditLog.resource_id == record.id, AuditLog.action == "登记离职台账删除",
         )
     )).all()
-    assert len(delete_audits) == 1 and delete_audits[0].user_id is not None
+    assert len(delete_audits) == 1
+    assert delete_audits[0].user_id == actor.id
 
     pulled = await client.post(f"{path}/sync-from-feishu")
     assert pulled.status_code == 200, pulled.text
