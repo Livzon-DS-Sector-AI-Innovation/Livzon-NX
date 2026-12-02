@@ -414,8 +414,8 @@ write_success_marker() {
 }
 
 apply_release() {
-  local version="$1" release_path="$2" backup_path="$3"
-  local release_tar before target
+  local version="$1" release_path="$2" previous_version="$3" action="$4"
+  local release_tar before target backup_path
   release_tar="$(resolve_release_tar "$version" "$release_path" || true)"
   require_file "$CONTROL_SCRIPT"
   python3 "$CONTROL_SCRIPT" release-preflight || return 1
@@ -423,6 +423,10 @@ apply_release() {
   before="$(database_revision)" || return 1
   target="$(preflight_release "$version" "$release_path" "$before")" || return 1
   log "发布预检通过，数据库版本计划: $before -> $target"
+  if [[ "$action" == preflight ]]; then
+    return 0
+  fi
+  backup_path="$(backup_current_files "$previous_version")" || return 1
   python3 "$CONTROL_SCRIPT" prepare-release --notice-seconds "$NOTICE_SECONDS" --lock-held || return 1
   quiesce_traffic "$before" || return 1
 
@@ -443,21 +447,23 @@ apply_release() {
     return 1
   fi
 
-  maintenance_off
+  maintenance_off || return 1
+  write_success_marker "$version" "$backup_path"
 }
 
 switch_version() {
   local action="$1" version="$2" release_path="$3"
-  local previous_version backup_path
+  local previous_version
   validate_version "$version"
   check_release_store || return 1
   require_file "$ENV_FILE"
   require_file "$COMPOSE_FILE"
   validate_maintenance_release "$release_path" || return 1
   previous_version="$(current_version)" || return 1
-  backup_path="$(backup_current_files "$previous_version")" || return 1
-  apply_release "$version" "$release_path" "$backup_path" || return 1
-  write_success_marker "$version" "$backup_path"
+  apply_release "$version" "$release_path" "$previous_version" "$action" || return 1
+  if [[ "$action" == preflight ]]; then
+    return 0
+  fi
   if [[ "$action" == rollback ]]; then
     log "回滚成功: $previous_version -> $version"
     log "注意：回滚只切换应用镜像和 Compose 配置，不会自动回滚数据库迁移"
@@ -480,10 +486,12 @@ status() {
 }
 
 verify() {
+  local images
   require_file "$ENV_FILE"
   require_file "$COMPOSE_FILE"
   compose config --quiet
-  verify_compose_images
+  images="$(compose config --images)" || return 1
+  verify_compose_images "$images"
   wait_for_healthy "${1:-180}"
   check_nginx
   verify_proxy_routes
@@ -503,6 +511,7 @@ usage() {
   cat <<'EOF'
 用法:
   deploy-production.sh deploy <version> [release-directory]
+  deploy-production.sh preflight <version> [release-directory]
   deploy-production.sh rollback <version> [release-directory]
   deploy-production.sh status
   deploy-production.sh verify
@@ -510,26 +519,19 @@ usage() {
   deploy-production.sh maintenance-off
 
 发布目录默认位于 /opt/dazah/releases/<version>。
+按当前版本校验时使用 <deploy|preflight|rollback>-if-current <version> <release-directory> <notice-seconds> <expected-current-version>。
 EOF
 }
 
 action="${1:-}"
 case "$action" in
-  deploy|deploy-if-current)
-    [[ $# -ge 2 ]] || die "deploy 需要版本号"
-    if [[ "$action" == "deploy-if-current" ]]; then
-      [[ $# -eq 5 ]] || die "条件发布需要当前版本"
+  deploy|rollback|preflight|deploy-if-current|rollback-if-current|preflight-if-current)
+    [[ $# -ge 2 ]] || die "$action 需要版本号"
+    if [[ "$action" == *-if-current ]]; then
+      [[ $# -eq 5 ]] || die "$action 需要当前版本"
       check_expected_version "$5"
     fi
-    switch_version deploy "$2" "${3:-$RELEASE_DIR/$2}"
-    ;;
-  rollback|rollback-if-current)
-    [[ $# -ge 2 ]] || die "rollback 需要版本号"
-    if [[ "$action" == "rollback-if-current" ]]; then
-      [[ $# -eq 5 ]] || die "条件回滚需要当前版本"
-      check_expected_version "$5"
-    fi
-    switch_version rollback "$2" "${3:-$RELEASE_DIR/$2}"
+    switch_version "${action%-if-current}" "$2" "${3:-$RELEASE_DIR/$2}"
     ;;
   status)
     status

@@ -1,6 +1,7 @@
 """Authorization letter schemas."""
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -36,16 +37,6 @@ class AuthorizationOverview(BaseModel):
     fda_products: int = Field(..., description="FDA 产品数")
     fda_records: int = Field(..., description="FDA 授权记录数")
     ledger_records: int = Field(..., description="市场台账记录数")
-
-
-class AuthorizationLedgerOverview(BaseModel):
-    """授权台账总览"""
-
-    total_entries: int = Field(..., description="授权总记录数")
-    total_products: int = Field(..., description="产品数")
-    total_markets: int = Field(..., description="市场数")
-    submitted_entries: int = Field(..., description="已递交记录数")
-    pending_entries: int = Field(..., description="未递交记录数")
 
 
 class AuthorizationMaterialListItem(BaseModel):
@@ -88,6 +79,20 @@ class AuthorizationFdaRecord(BaseModel):
     loa_date: str | None = Field(None, description="授权日期")
     submission_date: str | None = Field(None, description="DMF/VMF 递交日期")
     referenced_sections: str | None = Field(None, description="授权引用章节")
+
+
+class AuthorizationSourceUnavailable(BaseModel):
+    """注册授权来源或模板暂不可用时的响应。"""
+
+    code: Literal[503]
+    message: str
+
+
+class GeneratedDocumentUnavailable(BaseModel):
+    """已生成的注册文档暂不可用。"""
+
+    code: Literal[503]
+    message: str
 
 
 class AuthorizationFdaEntryCreate(BaseModel):
@@ -166,44 +171,6 @@ class AuthorizationProductDetail(BaseModel):
     ledger_records: list[AuthorizationLedgerRecord] = Field(
         default_factory=list, description="市场授权台账记录"
     )
-
-
-class AuthorizationLedgerEntryCreate(BaseModel):
-    """创建授权台账记录"""
-
-    product_name: str = Field(..., min_length=1, max_length=128, description="产品名称")
-    market_name: str | None = Field(None, max_length=128, description="市场/地区")
-    source_sequence: str | None = Field(None, max_length=64, description="来源序号")
-    authorization_file_name: str = Field(
-        ..., min_length=1, max_length=512, description="授权文件名称"
-    )
-    quality_standard: str | None = Field(None, max_length=128, description="质量标准")
-    company_name: str | None = Field(None, max_length=512, description="单位名称")
-    country: str | None = Field(None, max_length=128, description="国家")
-    customer_code: str | None = Field(None, max_length=128, description="客户编号")
-    purpose: str | None = Field(None, description="用途")
-    authorization_date: str | None = Field(None, max_length=64, description="授权日期")
-    handler: str | None = Field(None, max_length=128, description="经手人")
-    status: str | None = Field(None, max_length=64, description="授权状态")
-    remarks: str | None = Field(None, description="备注")
-
-
-class AuthorizationLedgerEntryUpdate(BaseModel):
-    """更新授权台账记录"""
-
-    product_name: str | None = Field(None, min_length=1, max_length=128)
-    market_name: str | None = Field(None, max_length=128)
-    source_sequence: str | None = Field(None, max_length=64)
-    authorization_file_name: str | None = Field(None, min_length=1, max_length=512)
-    quality_standard: str | None = Field(None, max_length=128)
-    company_name: str | None = Field(None, max_length=512)
-    country: str | None = Field(None, max_length=128)
-    customer_code: str | None = Field(None, max_length=128)
-    purpose: str | None = None
-    authorization_date: str | None = Field(None, max_length=64)
-    handler: str | None = Field(None, max_length=128)
-    status: str | None = Field(None, max_length=64)
-    remarks: str | None = None
 
 
 class AuthorizationLedgerUpdateCreate(BaseModel):
@@ -303,7 +270,7 @@ class AuthorizationLedgerMainRead(BaseModel):
     created_at: datetime
     updated_at: datetime
     updates: list[AuthorizationLedgerUpdateRead] = Field(
-        default_factory=list, description="更新子行"
+        ..., description="更新子行"
     )
 
 
@@ -316,6 +283,17 @@ class AuthorizationLedgerGroupedOverview(BaseModel):
     total_markets: int = Field(..., description="市场数")
     submitted_main_records: int = Field(..., description="已递交主记录数")
     pending_main_records: int = Field(..., description="未递交主记录数")
+
+
+class AuthorizationLedgerListMeta(BaseModel):
+    summary: AuthorizationLedgerGroupedOverview
+
+
+class AuthorizationLedgerListResponse(BaseModel):
+    code: Literal[200] = 200
+    message: str = "success"
+    data: list[AuthorizationLedgerMainRead]
+    meta: AuthorizationLedgerListMeta
 
 
 class AuthorizationLetterCreate(BaseModel):

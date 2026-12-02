@@ -13,9 +13,9 @@ from app.modules.regulatory_tracker.schemas.data_source import (
 from app.modules.regulatory_tracker.schemas.manual_sync import (
     TrackerManualSyncAnalysisRead,
     TrackerManualSyncBootstrapRead,
-    TrackerManualSyncResponse,
     TrackerManualSyncResultRead,
     TrackerManualSyncSiteResultRead,
+    TrackerManualSyncStateRead,
     TrackerManualSyncTotalsRead,
 )
 from app.modules.regulatory_tracker.schemas.notification import (
@@ -56,9 +56,9 @@ __all__ = [
     "RegulatoryTrackerNotificationTestResult",
     "TrackerManualSyncAnalysisRead",
     "TrackerManualSyncBootstrapRead",
-    "TrackerManualSyncResponse",
     "TrackerManualSyncResultRead",
     "TrackerManualSyncSiteResultRead",
+    "TrackerManualSyncStateRead",
     "TrackerManualSyncTotalsRead",
     "TrackerLedgerDetailRead",
     "TrackerLedgerDetailResponse",

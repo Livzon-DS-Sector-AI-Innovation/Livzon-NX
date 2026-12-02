@@ -12,6 +12,8 @@ from unittest.mock import AsyncMock
 import pytest
 from httpx import AsyncClient
 
+from app.modules.quality.service import feishu_record_writing
+
 
 class _FakeEntity:
     app_token = "app_token_anomaly"
@@ -40,7 +42,13 @@ class _FakeBitable:
         ]
 
     async def create_record(
-        self, table_id: str, fields: dict, *, user_id_type: str | None = None
+        self,
+        table_id: str,
+        fields: dict,
+        *,
+        user_id_type: str | None = None,
+        retry: bool = True,
+        client_token: str | None = None,
     ) -> dict:
         self.created.append(fields)
         return {"record_id": "rec_new"}
@@ -52,6 +60,7 @@ class _FakeBitable:
         fields: dict,
         *,
         user_id_type: str | None = None,
+        retry: bool = True,
     ) -> dict:
         return {"record_id": record_id}
 
@@ -178,7 +187,7 @@ async def test_create_update_delete_route_to_year_entity(
 
     monkeypatch.setattr(svc, "_resolve_runtime_entity", _resolve)
     monkeypatch.setattr(svc, "BitableClient", _FakeBitable)
-    monkeypatch.setattr(svc, "record_audit_log", AsyncMock())
+    monkeypatch.setattr(feishu_record_writing, "record_audit_log", AsyncMock())
 
     # 删除链路在 inspection_feishu_crud 内直连 _delete_entity_record，直接打桩
     async def _fake_delete(db, entity_code, record_id, actor_user_id=None):
@@ -327,11 +336,11 @@ async def test_attachment_preview_pdf_passthrough_inline(
 async def test_attachment_preview_office_converted_to_pdf(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import app.modules.quality.service.feishu_attachment_preview as preview_mod
+    from app.platform.storage import preview
 
     _patch_record_with_file(monkeypatch, "调查报告.docx")
     monkeypatch.setattr(
-        preview_mod, "convert_office_to_pdf", lambda content, name: b"%PDF-converted"
+        preview, "convert_office_to_pdf", lambda content, name: b"%PDF-converted"
     )
     resp = await client.get(
         "/api/v1/quality/finished-product-anomaly/records/rec-1/attachments/ft_doc/preview?year=2026"
@@ -348,10 +357,10 @@ async def test_attachment_preview_office_converted_to_pdf(
 async def test_attachment_preview_office_convert_failure_returns_502(
     client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    import app.modules.quality.service.feishu_attachment_preview as preview_mod
+    from app.platform.storage import preview
 
     _patch_record_with_file(monkeypatch, "调查报告.wps")
-    monkeypatch.setattr(preview_mod, "convert_office_to_pdf", lambda content, name: b"")
+    monkeypatch.setattr(preview, "convert_office_to_pdf", lambda content, name: b"")
     resp = await client.get(
         "/api/v1/quality/finished-product-anomaly/records/rec-1/attachments/ft_doc/preview?year=2026"
     )

@@ -167,6 +167,25 @@ def test_feishu_resource_item_exposes_external_result_identifiers() -> None:
     }
 
 
+def test_feishu_delete_summary_exposes_status_and_record_id() -> None:
+    log = _log(
+        action="feishu_record_delete_result",
+        resource_type="quality.feishu.validation_master_plan_2026",
+        method=None,
+    )
+    log.extra = {
+        "status": "unknown",
+        "feishu_record_id": "rec-test",
+        "feishu_table_id": "table-test",
+        "attempt_id": "audit-attempt-id",
+    }
+
+    item = GeneralAuditLogService._item(log, actor_name=None, actor_username=None)
+
+    assert item.category == "feishu"
+    assert item.summary == {"status": "unknown", "feishu_record_id": "rec-test"}
+
+
 def test_operation_list_item_exposes_target_without_request_body() -> None:
     log = _log(action="platform_api_request", resource_type="quality")
     log.extra = {

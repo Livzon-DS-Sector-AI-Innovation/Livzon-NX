@@ -6,8 +6,9 @@ import { App, Button, Card, DatePicker, Descriptions, Form, Input, Modal, Select
 import { ArrowLeftOutlined, DeleteOutlined, EditOutlined, SyncOutlined } from '@ant-design/icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import dayjs from 'dayjs'
-import { createChangeActionPlan, deleteChange, deleteChangeActionPlan, syncChangeActionPlanToFeishu, syncChangeActionPlansFromFeishu, updateChange, updateChangeActionPlan } from '@/actions/quality-change'
+import { createChangeActionPlan, deleteChange, syncChangeActionPlanToFeishu, syncChangeActionPlansFromFeishu, updateChange, updateChangeActionPlan } from '@/actions/quality-change'
 import { fetchChange, fetchChangeActionPlansByChange } from '@/lib/api/client/quality'
+import { getActionErrorMessage, unwrapServerActionResult } from '@/lib/server-action-result'
 
 import type { ChangeActionPlanListItem, ChangeDetail as ChangeDetailType } from '@/types/quality'
 import { ChangeActionPlanEditModal } from './ChangeActionPlanEditModal'
@@ -139,7 +140,11 @@ export function ChangeDetail() {
   const handleSyncPlans = useCallback(async () => {
     try {
       const result = await syncChangeActionPlansFromFeishu()
-      message.success(`同步完成：成功 ${result.synced} 条，失败 ${result.failed} 条`)
+      const pending = result.skipped_pending ? `，保留本地待回写计划 ${result.skipped_pending} 条` : ''
+      const stale = result.skipped_stale ? `，跳过未更新的快照 ${result.skipped_stale} 条` : ''
+      const feedback = `同步完成。成功 ${result.synced} 条，失败 ${result.failed} 条${pending}${stale}。`
+      if (result.failed || result.skipped_pending) message.warning(feedback)
+      else message.success(feedback)
       queryClient.invalidateQueries({ queryKey: ['quality-change-plan', 'by-change', changeId] })
     } catch (error: unknown) {
       message.error(getErrorMessage(error, '同步飞书失败'))
@@ -155,12 +160,15 @@ export function ChangeDetail() {
         change_id: change.id,
         change_code: String(values.change_code || change.change_code),
       }
-      if (editingPlan) {
-        await updateChangeActionPlan(editingPlan.id, payload)
-        message.success('变更计划已更新')
+      const saved = editingPlan
+        ? await updateChangeActionPlan(editingPlan.id, payload)
+        : await createChangeActionPlan(payload)
+      if (saved?.sync_status === 'synced') {
+        message.success(editingPlan ? '变更计划已更新' : '变更计划已创建')
+      } else if (saved) {
+        message.warning(`本地变更计划已保存。${saved.sync_error || '飞书回写待处理。'}`)
       } else {
-        await createChangeActionPlan(payload)
-        message.success('变更计划已创建')
+        message.warning('保存结果待核对，请刷新变更详情')
       }
       setPlanEditorOpen(false)
       setEditingPlan(null)
@@ -172,34 +180,16 @@ export function ChangeDetail() {
     }
   }, [change, changeId, editingPlan, getErrorMessage, message, queryClient])
 
-  const handlePlanDelete = useCallback((record: ChangeActionPlanListItem) => {
-    modal.confirm({
-      title: '确认删除',
-      content: `确定要删除变更计划 "${record.project_name}" 吗？`,
-      okText: '删除',
-      okType: 'danger',
-      cancelText: '取消',
-      onOk: async () => {
-        try {
-          await deleteChangeActionPlan(record.id)
-          message.success('变更计划已删除')
-          queryClient.invalidateQueries({ queryKey: ['quality-change-plan', 'by-change', changeId] })
-        } catch (error: unknown) {
-          message.error(getErrorMessage(error, '删除变更计划失败'))
-        }
-      },
-    })
-  }, [changeId, getErrorMessage, message, modal, queryClient])
-
   const handlePlanSyncSingle = useCallback(async (record: ChangeActionPlanListItem) => {
     try {
-      await syncChangeActionPlanToFeishu(record.id)
+      unwrapServerActionResult(await syncChangeActionPlanToFeishu(record.id))
       message.success('已回写飞书')
-      queryClient.invalidateQueries({ queryKey: ['quality-change-plan', 'by-change', changeId] })
     } catch (error: unknown) {
-      message.error(getErrorMessage(error, '回写飞书失败'))
+      message.error(getActionErrorMessage(error, '回写变更计划'))
+    } finally {
+      void queryClient.invalidateQueries({ queryKey: ['quality-change-plan', 'by-change', changeId] })
     }
-  }, [changeId, getErrorMessage, message, queryClient])
+  }, [changeId, message, queryClient])
 
   const planColumns = [
     { title: '项目名称', dataIndex: 'project_name', width: 180 },
@@ -229,7 +219,6 @@ export function ChangeDetail() {
         <Space>
           <Button type="text" icon={<EditOutlined />} onClick={() => { setEditingPlan(record); setPlanEditorOpen(true) }} />
           <Button type="text" icon={<SyncOutlined />} onClick={() => handlePlanSyncSingle(record)} />
-          <Button type="text" danger icon={<DeleteOutlined />} onClick={() => handlePlanDelete(record)} />
         </Space>
       ),
     },

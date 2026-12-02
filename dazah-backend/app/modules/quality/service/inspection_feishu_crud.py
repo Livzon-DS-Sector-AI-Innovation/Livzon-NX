@@ -24,7 +24,11 @@ from app.modules.quality.service import quality_feishu_sync as feishu_sync_servi
 from app.modules.quality.service.feishu_attachment_preview import (
     resolve_preview_content,
 )
+from app.modules.quality.service.feishu_record_writing import (
+    write_audited_feishu_record,
+)
 from app.modules.quality.service.inspection_helpers import _base_map, _pull_count
+from app.modules.quality.service.person_directory import fill_missing_feishu_avatars
 from app.modules.quality.service.quality_feishu_finished_groups import (
     FINISHED_PRODUCT_GROUP_ENTITY_MAP,
 )
@@ -39,7 +43,6 @@ from app.modules.quality.service.quality_feishu_pages import (
 from app.modules.quality.service.warehouse_result_sync import (
     maybe_sync_result_to_warehouse,
 )
-from app.platform.audit.service import record_audit_log
 from app.platform.integrations.feishu.attachment_cache import get_attachment_cache
 from app.platform.integrations.feishu.auth import FeishuAuth
 from app.platform.integrations.feishu.bitable import (
@@ -485,46 +488,9 @@ async def create_inspection_feishu_record(
     fields: dict[str, Any],
     actor_user_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
-    validate_bitable_crud_entity(entity_code)
-    client, entity, runtime = await _resolve_write_client(db, entity_code)
-    remote_field_map = await _list_remote_field_map(client, entity.table_id)
-    union_mode = _entity_uses_union_user_ids(entity_code)
-    await _resolve_user_field_open_ids(
-        db,
-        remote_field_map,
-        fields,
-        union_mode=union_mode,
-        fallback_credentials=(runtime.app_id, runtime.app_secret),
+    return await _write_inspection_feishu_record(
+        db, entity_code, fields, actor_user_id=actor_user_id
     )
-    coerced = _coerce_write_fields(remote_field_map, fields)
-    try:
-        record = await client.create_record(
-            _entity_table_id(entity),
-            coerced,
-            user_id_type=_write_user_id_type(coerced, union_mode),
-        )
-    except RuntimeError as exc:
-        # 飞书写入拒绝（如 1254066 人员命名空间不符）：转业务错误透出原因，
-        # 不作为 500 吞掉
-        raise AppException(message=f"飞书写入失败：{exc}", status_code=502) from exc
-    record_id = str(record.get("record_id") or "")
-    await record_audit_log(
-        db,
-        action="feishu_record_created",
-        user_id=actor_user_id,
-        resource_type=f"quality.feishu.{entity_code}",
-        extra={
-            "feishu_record_id": record_id,
-            "feishu_table_id": entity.table_id,
-            "fields": sorted(coerced.keys()),
-        },
-    )
-    await db.commit()
-    # 质量检验结果 → 仓储入库台账 即时联动（best-effort，失败不影响质量写入）
-    await maybe_sync_result_to_warehouse(
-        db, entity_code=entity_code, record_id=record_id, fields=fields
-    )
-    return {"record_id": record_id}
 
 
 async def update_inspection_feishu_record(
@@ -533,6 +499,19 @@ async def update_inspection_feishu_record(
     record_id: str,
     fields: dict[str, Any],
     actor_user_id: uuid.UUID | None = None,
+) -> dict[str, Any]:
+    return await _write_inspection_feishu_record(
+        db, entity_code, fields, actor_user_id=actor_user_id, record_id=record_id
+    )
+
+
+async def _write_inspection_feishu_record(
+    db: AsyncSession,
+    entity_code: str,
+    fields: dict[str, Any],
+    *,
+    actor_user_id: uuid.UUID | None,
+    record_id: str | None = None,
 ) -> dict[str, Any]:
     validate_bitable_crud_entity(entity_code)
     client, entity, runtime = await _resolve_write_client(db, entity_code)
@@ -546,35 +525,21 @@ async def update_inspection_feishu_record(
         fallback_credentials=(runtime.app_id, runtime.app_secret),
     )
     coerced = _coerce_write_fields(remote_field_map, fields)
-    try:
-        record = await client.update_record(
-            _entity_table_id(entity),
-            record_id,
-            coerced,
-            user_id_type=_write_user_id_type(coerced, union_mode),
-        )
-    except RuntimeError as exc:
-        # 飞书写入拒绝（如 1254066 人员命名空间不符）：转业务错误透出原因，
-        # 不作为 500 吞掉
-        raise AppException(message=f"飞书写入失败：{exc}", status_code=502) from exc
-    next_record_id = str(record.get("record_id") or record_id)
-    await record_audit_log(
+    receipt = await write_audited_feishu_record(
         db,
-        action="feishu_record_updated",
-        user_id=actor_user_id,
-        resource_type=f"quality.feishu.{entity_code}",
-        extra={
-            "feishu_record_id": next_record_id,
-            "feishu_table_id": entity.table_id,
-            "fields": sorted(coerced.keys()),
-        },
+        client=client,
+        entity_code=entity_code,
+        table_id=_entity_table_id(entity),
+        fields=coerced,
+        user_id_type=_write_user_id_type(coerced, union_mode),
+        actor_user_id=actor_user_id,
+        record_id=record_id,
     )
-    await db.commit()
-    # 质量检验结果 → 仓储入库台账 即时联动（best-effort，失败不影响质量写入）
+    accepted_id = receipt["record_id"]
     await maybe_sync_result_to_warehouse(
-        db, entity_code=entity_code, record_id=next_record_id, fields=fields
+        db, entity_code=entity_code, record_id=accepted_id, fields=coerced
     )
-    return {"record_id": next_record_id}
+    return {"record_id": accepted_id}
 
 
 async def delete_inspection_feishu_record(
@@ -622,7 +587,7 @@ async def get_inspection_feishu_record(
         if item.get("field_name")
     )
     item = _base_map(record, entity, remote_field_names)
-    await _enrich_bitable_record_avatars(db, [item])
+    await fill_missing_feishu_avatars(db, item.values())
     return item
 
 
@@ -668,44 +633,6 @@ async def get_bitable_entity_reference(
 def build_feishu_base_url(app_token: str, table_id: str) -> str:
     """拼接多维表格链接：https://www.feishu.cn/base/{app_token}?table={table_id}"""
     return f"https://www.feishu.cn/base/{app_token}?table={table_id}"
-
-
-async def _enrich_bitable_record_avatars(
-    db: AsyncSession,
-    items: list[dict[str, Any]],
-) -> None:
-    """用 HR 飞书人员缓存按姓名补全人员字段头像（飞书 user 字段无头像）。"""
-    try:
-        from sqlalchemy import select as _select
-
-        from app.modules.hr.models import HrFeishuMember
-
-        rows = (await db.execute(_select(HrFeishuMember))).scalars().all()
-    except Exception:
-        logger.warning("读取 HR 飞书人员缓存失败，QC 人员头像跳过", exc_info=True)
-        return
-    avatar_by_name: dict[str, str] = {}
-    for member in rows:
-        name = str(member.name or "").strip()
-        avatar = str(member.avatar_url or "").strip()
-        if name and avatar and name not in avatar_by_name:
-            avatar_by_name[name] = avatar
-    if not avatar_by_name:
-        return
-
-    def _fill(person_list: Any) -> None:
-        if not isinstance(person_list, list):
-            return
-        for person in person_list:
-            if not isinstance(person, dict):
-                continue
-            name = str(person.get("name") or "").strip()
-            if not person.get("avatar_url") and name in avatar_by_name:
-                person["avatar_url"] = avatar_by_name[name]
-
-    for item in items:
-        for value in item.values():
-            _fill(value)
 
 
 async def batch_create_record_share_links(
@@ -807,7 +734,9 @@ async def list_bitable_feishu_records(
             return False
 
         items = [row for row in items if _matches(row)]
-    await _enrich_bitable_record_avatars(db, items)
+    await fill_missing_feishu_avatars(
+        db, (value for item in items for value in item.values())
+    )
     total = len(items)
     start = (page - 1) * page_size
     return {

@@ -8,6 +8,7 @@
 2. 02:00 AI 分析：对近 50 篇未分析文档执行 LLM 筛选与摘要（推送前完成）；
 3. 10:00 定时推送：把近 ``recent_days`` 天新增/更新的已接受文档推送给
    配置的 QA 接收人（按 content_hash 去重）。
+4. 每分钟恢复未确认的推送批次，沿用原批次 UUID 和内容。
 """
 
 from __future__ import annotations
@@ -15,6 +16,9 @@ from __future__ import annotations
 import logging
 from datetime import date, timedelta
 from typing import Any
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.regulatory_tracker import repository as repo
 from app.modules.regulatory_tracker.services.ai_analysis_service import (
@@ -23,7 +27,7 @@ from app.modules.regulatory_tracker.services.ai_analysis_service import (
 from app.modules.regulatory_tracker.services.notification_service import (
     RegulatoryTrackerNotificationService,
 )
-from app.modules.regulatory_tracker.services.sync_service import run_all_sites
+from app.modules.regulatory_tracker.services.sync_service import ingest_all_sites
 from app.platform.scheduler import ScheduleConfig, ScheduleStrategy, TaskGenerator
 
 logger = logging.getLogger(__name__)
@@ -52,17 +56,26 @@ class RegulatoryTrackerNightlySyncGenerator(TaskGenerator):
         return [True]
 
     async def execute_one(self, session: Any, item: Any) -> None:
-        result = await run_all_sites(
-            session,
-            recent_days=_NIGHTLY_SYNC_RECENT_DAYS,
-            analyze=False,
+        result = await ingest_all_sites(session, recent_days=_NIGHTLY_SYNC_RECENT_DAYS)
+        status = result["status"]
+        totals = result["totals"]
+        incomplete = ", ".join(
+            site["site_code"] for site in result["sites"]
+            if site["status"] in {"partial", "failed"}
         )
-        logger.info(
-            "法规夜间抓取完成: checked=%s new=%s updated=%s",
-            result.get("totals", {}).get("checked"),
-            result.get("totals", {}).get("inserted"),
-            result.get("totals", {}).get("updated"),
-        )
+        if status == "failed":
+            detail = f"（{incomplete}）" if incomplete else ""
+            raise RuntimeError(f"{result['error']}{detail}")
+        if status == "partial":
+            logger.warning(
+                "法规夜间抓取部分完成: sites=%s checked=%s new=%s updated=%s",
+                incomplete, totals["checked"], totals["inserted"], totals["updated"],
+            )
+        else:
+            logger.info(
+                "法规夜间抓取完成: checked=%s new=%s updated=%s",
+                totals["checked"], totals["inserted"], totals["updated"],
+            )
 
 
 class RegulatoryTrackerDailyAnalysisGenerator(TaskGenerator):
@@ -130,3 +143,17 @@ class RegulatoryTrackerDailyNotifyGenerator(TaskGenerator):
             result.get("skipped", 0),
             result.get("failed", 0),
         )
+
+
+class RegulatoryTrackerNotificationRecoveryGenerator(TaskGenerator):
+    """在飞书请求去重窗口内恢复尚未确认的批次。"""
+
+    name = "regulatory_tracker.notification_recovery"
+    schedule = ScheduleConfig(interval_seconds=60)
+
+    async def find_due(self, session: AsyncSession) -> list[UUID]:
+        return await repo.list_pending_notification_dispatch_ids(session)
+
+    async def execute_one(self, session: AsyncSession, item: UUID) -> None:
+        service = RegulatoryTrackerNotificationService(session)
+        await service.deliver_notification_dispatch(item)

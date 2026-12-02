@@ -8,7 +8,9 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     ForeignKey,
@@ -25,7 +27,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.platform.identity.models import User  # noqa: F401
-from app.shared.base_model import BaseModel
+from app.shared.base_model import Base, BaseModel
 
 
 class InvoiceRecognitionRecord(BaseModel):
@@ -488,6 +490,11 @@ class MaterialSourceConfig(BaseModel):
             "config_key",
             name="uq_procurement_material_source_config_key",
         ),
+        CheckConstraint(
+            "sync_run_id IS NULL OR "
+            "(sync_status = 'syncing' AND sync_heartbeat_at IS NOT NULL)",
+            name="ck_material_source_active_sync_run",
+        ),
         Index(
             "ix_procurement_material_source_config_active",
             "config_key",
@@ -638,8 +645,9 @@ class MaterialSourceConfig(BaseModel):
         nullable=True,
         comment="同步最近心跳时间",
     )
+    sync_run_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
     last_successful_modified_time: Mapped[int | None] = mapped_column(
-        Integer,
+        BigInteger,
         nullable=True,
         comment="最近成功同步观察到的飞书最大修改时间；未启用可靠过滤前仅作水位记录",
     )
@@ -746,12 +754,12 @@ class MaterialCatalogRecord(BaseModel):
         comment="物料成本大类",
     )
     feishu_created_time: Mapped[int | None] = mapped_column(
-        Integer,
+        BigInteger,
         nullable=True,
         comment="飞书创建时间",
     )
     feishu_last_modified_time: Mapped[int | None] = mapped_column(
-        Integer,
+        BigInteger,
         nullable=True,
         comment="飞书最近修改时间",
     )
@@ -761,6 +769,17 @@ class MaterialCatalogRecord(BaseModel):
         server_default=func.now(),
         comment="最近同步时间",
     )
+
+
+class MaterialCatalogSnapshotStage(Base):
+    """Unpublished projected catalog rows for one claimed sync run."""
+
+    __tablename__ = "material_catalog_snapshot_stage"
+    __table_args__ = {"schema": "procurement"}
+
+    run_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    feishu_record_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    payload: Mapped[dict[str, str | int | None]] = mapped_column(JSONB, nullable=False)
 
 
 class PurchaseRequestApproval(BaseModel):

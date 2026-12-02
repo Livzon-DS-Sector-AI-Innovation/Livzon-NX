@@ -1,12 +1,14 @@
 """Procurement business workflows live here."""
 
 import csv
+import json
 import re
-from collections.abc import Sequence
-from datetime import UTC, date, datetime
-from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from collections.abc import Iterator, Sequence
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from io import BytesIO, StringIO
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -14,6 +16,8 @@ from zipfile import BadZipFile
 
 import xlrd  # type: ignore[import-untyped]
 from openpyxl import Workbook, load_workbook
+from openpyxl.cell.cell import Cell, MergedCell
+from openpyxl.comments import Comment
 from openpyxl.styles import (
     Alignment,
     Border,
@@ -24,10 +28,12 @@ from openpyxl.styles import (
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.worksheet._read_only import ReadOnlyWorksheet
+from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.page import PageMargins
 from openpyxl.worksheet.properties import (
     PageSetupProperties,
 )
+from openpyxl.worksheet.worksheet import Worksheet
 from pydantic import ValidationError
 from pypdf import PdfReader
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -48,11 +54,20 @@ from app.modules.procurement.models import (
     PurchaseRequestItem,
     Supplier,
 )
+from app.modules.procurement.page_access import (
+    PurchaseRequestScopeDenied,
+    assert_approval_responsibility,
+    assert_request_scope,
+)
 from app.modules.procurement.repository import (
     ContractRecordRepository,
     InvoiceRecognitionRepository,
     PurchaseRequestRepository,
     SupplierRepository,
+)
+from app.modules.procurement.request_amounts import (
+    calculate_purchase_line_amount,
+    normalize_purchase_amount,
 )
 from app.modules.procurement.schemas import (
     MATERIAL_FIELD_PURCHASE_CATEGORIES,
@@ -77,10 +92,13 @@ from app.modules.procurement.schemas import (
     SupplierImportResult,
     SupplierResponse,
 )
+from app.platform.identity.data_scope import current_page_actor
 
 MONEY_PATTERN = r"[¥￥]?\s*([0-9]+(?:\.[0-9]+)?)"
 NUMBER_PATTERN = r"[0-9]+(?:\.[0-9]+)?"
-MONEY_QUANT = Decimal("0.01")
+IMPORT_DECIMAL_PATTERN = re.compile(
+    r"[+-]?(?:(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+)
 
 APPROVAL_ROLE_TO_PENDING_STATUS = {
     PurchaseApprovalRole.hardware_warehouse: (
@@ -522,6 +540,10 @@ async def import_supplier_table_file(
     )
 
 
+class DuplicatePurchaseRequestImportError(ValueError):
+    """A visible active request already uses this import key."""
+
+
 async def import_purchase_request_table_file(
     db: AsyncSession,
     file_bytes: bytes,
@@ -557,6 +579,7 @@ async def import_purchase_request_table_file(
             422, "无法读取采购申请表格", ProcurementErrorCode.INVALID_TABLE
         ) from exc
     result = PurchaseRequestImportResult(file_name=file_name, total_sheets=len(sheets))
+    file_hash = sha256(file_bytes)
     for sheet_name, rows, parse_error, title_department in sheets:
         if parse_error is not None:
             result.failed_rows.append(
@@ -569,26 +592,15 @@ async def import_purchase_request_table_file(
             continue
         if not rows:
             continue
-        duplicate_key = sha256(file_bytes + f"|{sheet_name}".encode()).hexdigest()
-        existing = await PurchaseRequestRepository(db).find_by_import_duplicate_key(
-            duplicate_key
-        )
-        if existing is not None:
-            result.failed_rows.append(
-                PurchaseRequestImportError(
-                    sheet_name=sheet_name,
-                    row=None,
-                    message=f"工作表“{sheet_name}”已导入过（相同文件），已跳过重复导入",
-                )
-            )
-            continue
+        sheet_hash = file_hash.copy()
+        sheet_hash.update(f"|{sheet_name}".encode())
         summary, errors = await _import_purchase_request_sheet(
             db,
             sheet_name=sheet_name,
             rows=rows,
             file_name=file_name,
             title_department=title_department,
-            duplicate_key=duplicate_key,
+            duplicate_key=sheet_hash.hexdigest(),
         )
         result.failed_rows.extend(errors)
         if summary is not None:
@@ -603,7 +615,7 @@ async def _import_purchase_request_sheet(
     rows: list[tuple[int, dict[str, object]]],
     file_name: str,
     title_department: str = "",
-    duplicate_key: str = "",
+    duplicate_key: str,
 ) -> tuple[PurchaseRequestImportSummary | None, list[PurchaseRequestImportError]]:
     errors: list[PurchaseRequestImportError] = []
 
@@ -627,40 +639,37 @@ async def _import_purchase_request_sheet(
     request_date = _parse_import_request_date(rows)
 
     items: list[PurchaseRequestItemInput] = []
+    sheet_amount = Decimal("0")
     for row_number, raw_data in rows:
         try:
-            items.append(
-                _build_import_item(
-                    raw_data,
-                    row_number=row_number,
-                    category_value=category_value,
-                )
+            item, line_amount = _build_import_item(
+                raw_data, category_value=category_value
             )
+            sheet_amount = normalize_purchase_amount(
+                sheet_amount + line_amount, "采购申请总额"
+            )
+            items.append(item)
         except (ValueError, ValidationError) as exc:
+            message = (
+                "；".join(
+                    error["msg"].removeprefix("Value error, ")
+                    for error in exc.errors(
+                        include_input=False, include_context=False, include_url=False
+                    )
+                )
+                if isinstance(exc, ValidationError)
+                else str(exc)
+            )
             errors.append(
                 PurchaseRequestImportError(
                     sheet_name=sheet_name,
                     row=row_number,
-                    message=str(exc),
+                    message=message,
                 )
             )
 
     if errors:
-        # 任一明细错误（如总额计算不一致）→ 整张工作表不导入，
-        # 避免错误明细被静默跳过导致提交后才发现问题
-        detail = "；".join(error.message for error in errors[:5])
-        if len(errors) > 5:
-            detail = f"{detail}；等共{len(errors)}处"
-        return None, [
-            PurchaseRequestImportError(
-                sheet_name=sheet_name,
-                row=None,
-                message=(
-                    f"工作表“{sheet_name}”存在{len(errors)}处明细错误，"
-                    f"整张工作表未导入，请修改后重新提交：{detail}"
-                ),
-            )
-        ]
+        return None, errors
 
     if not items:
         return None, errors + [
@@ -672,17 +681,34 @@ async def _import_purchase_request_sheet(
         ]
 
     try:
-        created = await create_purchase_request(
-            db,
-            PurchaseRequestCreate(
-                category=PurchaseRequestCategory(category_value),
-                request_department=request_department,
-                request_date=request_date,
-                attachment_note=f"通过表格导入（{sheet_name}）",
-                import_duplicate_key=duplicate_key or None,
-                items=items,
-            ),
-        )
+        async with db.begin_nested():
+            created = await create_purchase_request(
+                db,
+                PurchaseRequestCreate(
+                    category=PurchaseRequestCategory(category_value),
+                    request_department=request_department,
+                    request_date=request_date,
+                    attachment_note=f"通过表格导入（{sheet_name}）",
+                    items=items,
+                ),
+                import_duplicate_key=duplicate_key,
+            )
+    except DuplicatePurchaseRequestImportError:
+        return None, [
+            PurchaseRequestImportError(
+                sheet_name=sheet_name,
+                row=None,
+                message=f"工作表“{sheet_name}”已导入过（相同文件），已跳过重复导入",
+            )
+        ]
+    except PurchaseRequestScopeDenied:
+        return None, [
+            PurchaseRequestImportError(
+                sheet_name=sheet_name,
+                row=None,
+                message="工作表不在当前页面授权的采购类型或部门范围内",
+            )
+        ]
     except (ValueError, ValidationError) as exc:
         return None, errors + [
             PurchaseRequestImportError(
@@ -831,24 +857,22 @@ def _fallback_import_department(sheet_name: str, file_name: str) -> str:
 def _build_import_item(
     raw_data: dict[str, object],
     *,
-    row_number: int,
     category_value: str,
-) -> PurchaseRequestItemInput:
-    """按行构建明细；任何字段问题抛出带行号的 ValueError。"""
+) -> tuple[PurchaseRequestItemInput, Decimal]:
     item_category: PurchaseRequestCategory | None = None
     item_category_value = _get_import_field(raw_data, "item_category")
     if item_category_value:
         normalized_item_category = _match_import_category(item_category_value)
         if normalized_item_category is None:
-            raise ValueError(f"第{row_number}行申请类型无法识别：{item_category_value}")
+            raise ValueError(f"申请类型无法识别：{item_category_value}")
         item_category = PurchaseRequestCategory(normalized_item_category)
 
     if category_value == PurchaseRequestCategory.urgent.value:
         if item_category is None:
-            raise ValueError(f"第{row_number}行加急单明细缺少申请类型")
+            raise ValueError("加急单明细缺少申请类型")
     elif item_category is not None and item_category.value != category_value:
         raise ValueError(
-            f"第{row_number}行申请类型“{item_category.value}”与采购分类不一致"
+            f"申请类型“{item_category.value}”与采购分类不一致"
         )
 
     item_uses_material_fields = (
@@ -859,45 +883,32 @@ def _build_import_item(
     material_description = _get_import_field(raw_data, "material_description")
     if item_uses_material_fields:
         if not material_code:
-            raise ValueError(f"第{row_number}行缺少物料编码")
+            raise ValueError("缺少物料编码")
         # 原辅料/包材等表格常见“商品名称”列代替“物料说明”列
         material_description = material_description or product_name
         if not material_description:
-            raise ValueError(f"第{row_number}行缺少物料说明")
+            raise ValueError("缺少物料说明")
     elif not product_name:
         # 办公用品等表格常见“物料描述”列代替“商品名称”列
         product_name = material_description
         if not product_name:
-            raise ValueError(f"第{row_number}行缺少商品名称")
+            raise ValueError("缺少商品名称")
 
     quantity = _parse_import_number(_get_import_field(raw_data, "quantity"))
     if quantity is None:
-        raise ValueError(f"第{row_number}行数量无效")
+        raise ValueError("数量无效")
     if quantity < 0:
-        raise ValueError(f"第{row_number}行数量不能为负数")
+        raise ValueError("数量不能为负数")
     unit_price_value = _get_import_field(raw_data, "unit_price")
     unit_price = _parse_import_number(unit_price_value)
     if unit_price is None:
         if unit_price_value:
-            raise ValueError(f"第{row_number}行单价无效")
+            raise ValueError("单价无效")
         unit_price = Decimal("0")
     elif unit_price < 0:
-        raise ValueError(f"第{row_number}行单价不能为负数")
+        raise ValueError("单价不能为负数")
 
-    total_amount_value = _get_import_field(raw_data, "total_amount")
-    if total_amount_value:
-        table_total = _parse_import_number(total_amount_value)
-        if table_total is None:
-            raise ValueError(f"第{row_number}行预估总价无效")
-        if unit_price_value:
-            calculated_total = _calculate_line_amount(quantity, unit_price)
-            if calculated_total != table_total:
-                raise ValueError(
-                    f"第{row_number}行预估总价（{_format_decimal(table_total)}）"
-                    f"与数量×单价（{_format_decimal(calculated_total)}）不一致"
-                )
-
-    return PurchaseRequestItemInput(
+    item = PurchaseRequestItemInput(
         item_category=item_category,
         product_name=product_name,
         specification=_get_import_field(raw_data, "specification"),
@@ -912,6 +923,19 @@ def _build_import_item(
         unit_price=unit_price,
         remarks=_get_import_field(raw_data, "remarks"),
     )
+    calculated_total = calculate_purchase_line_amount(item.quantity, item.unit_price)
+    total_amount_value = _get_import_field(raw_data, "total_amount")
+    if total_amount_value:
+        table_total = _parse_import_number(total_amount_value)
+        if table_total is None:
+            raise ValueError("预估总价无效")
+        table_total = normalize_purchase_amount(table_total, "预估总价")
+        if unit_price_value and calculated_total != table_total:
+            raise ValueError(
+                f"预估总价（{_format_decimal(table_total)}）"
+                f"与数量×单价（{_format_decimal(calculated_total)}）不一致"
+            )
+    return item, calculated_total
 
 
 def _get_import_field(raw_data: dict[str, object], field_name: str) -> str:
@@ -938,11 +962,13 @@ def _first_sheet_field_value(
 
 
 def _parse_import_number(value: str) -> Decimal | None:
-    text = value.strip().replace(",", "").replace("¥", "").replace("￥", "")
-    if not text:
+    text = value.strip()
+    if text.startswith(("¥", "￥")):
+        text = text[1:].strip()
+    if not IMPORT_DECIMAL_PATTERN.fullmatch(text):
         return None
     try:
-        return Decimal(text)
+        return Decimal(text.replace(",", ""))
     except InvalidOperation:
         return None
 
@@ -988,8 +1014,15 @@ async def create_purchase_request(
     data: PurchaseRequestCreate,
     *,
     request_id: UUID | None = None,
+    import_duplicate_key: str | None = None,
 ) -> PurchaseRequestResponse:
     repository = PurchaseRequestRepository(db)
+    if import_duplicate_key is not None:
+        await assert_request_scope(
+            db, category=data.category.value, department=data.request_department
+        )
+        if await repository.lock_and_check_import_duplicate(import_duplicate_key):
+            raise DuplicatePurchaseRequestImportError
     items, total_amount = _build_purchase_request_items(
         data.items,
         category=data.category.value,
@@ -1000,7 +1033,7 @@ async def create_purchase_request(
         request_department=data.request_department,
         request_date=data.request_date,
         attachment_note=data.attachment_note,
-        import_duplicate_key=data.import_duplicate_key or None,
+        import_duplicate_key=import_duplicate_key,
         status=PurchaseRequestStatus.draft.value,
         total_amount=total_amount,
         status_updated_at=now,
@@ -1085,38 +1118,39 @@ async def list_purchase_requests(
     page_size: int = 20,
 ) -> tuple[list[PurchaseRequestResponse], int]:
     repository = PurchaseRequestRepository(db)
-    if approval_role:
-        if approval_view == PurchaseApprovalView.pending:
+    if approval_role and approval_view != PurchaseApprovalView.pending:
+        approval_result = (
+            PurchaseApprovalResult.approved
+            if approval_view == PurchaseApprovalView.completed
+            else PurchaseApprovalResult.rejected
+        )
+        requests, total = await repository.list_requests_by_approval(
+            approval_role=approval_role.value,
+            result=approval_result.value,
+            category=category,
+            keyword=keyword,
+            page=page,
+            page_size=page_size,
+        )
+    else:
+        if approval_role:
             status = APPROVAL_ROLE_TO_PENDING_STATUS[approval_role].value
-        else:
-            approval_result = (
-                PurchaseApprovalResult.approved
-                if approval_view == PurchaseApprovalView.completed
-                else PurchaseApprovalResult.rejected
-            )
-            requests, total = await repository.list_requests_by_approval(
-                approval_role=approval_role.value,
-                result=approval_result.value,
-                category=category,
-                keyword=keyword,
-                page=page,
-                page_size=page_size,
-            )
-            responses = [
-                await _get_purchase_request_response(repository, request.id)
-                for request in requests
-            ]
-            return responses, total
-
-    requests, total = await repository.list_requests(
-        category=category,
-        status=status,
-        keyword=keyword,
-        page=page,
-        page_size=page_size,
+        requests, total = await repository.list_requests(
+            category=category,
+            status=status,
+            keyword=keyword,
+            page=page,
+            page_size=page_size,
+        )
+    items_by_request, approvals_by_request = await repository.list_page_children(
+        requests
     )
     responses = [
-        await _get_purchase_request_response(repository, request.id)
+        _serialize_purchase_request(
+            request,
+            items_by_request.get(str(request.id), []),
+            approvals_by_request.get(str(request.id), []),
+        )
         for request in requests
     ]
     return responses, total
@@ -1302,7 +1336,16 @@ async def submit_purchase_request(
             422, "采购申请至少需要一条明细", ProcurementErrorCode.ITEMS_MISSING
         )
     for item in items:
-        calculated_total = _calculate_line_amount(item.quantity, item.unit_price)
+        try:
+            calculated_total = calculate_purchase_line_amount(
+                item.quantity, item.unit_price
+            )
+        except ValueError as exc:
+            raise ProcurementOperationError(
+                422,
+                f"第{item.sequence}条明细{exc}，请修改后重新提交",
+                ProcurementErrorCode.AMOUNT_MISMATCH,
+            ) from exc
         if calculated_total != item.total_amount:
             raise ProcurementOperationError(
                 422,
@@ -1312,11 +1355,10 @@ async def submit_purchase_request(
                 ProcurementErrorCode.AMOUNT_MISMATCH,
             )
 
-    now = datetime.now(UTC)
     first_role = get_purchase_approval_workflow(request.category)[0]
     request.status = APPROVAL_ROLE_TO_PENDING_STATUS[first_role].value
     request.rejected_step = None
-    request.status_updated_at = now
+    request.status_updated_at = _next_purchase_event_time(request.status_updated_at)
     await db.flush()
     return await _get_purchase_request_response(repository, request_id)
 
@@ -1346,11 +1388,11 @@ async def _review_purchase_request(
     request_id: UUID,
     data: PurchaseApprovalRequest,
 ) -> PurchaseRequestResponse:
-    from app.modules.procurement.page_access import assert_approval_responsibility
-
     approver_name = assert_approval_responsibility(
         data.approval_role.value, data.approver_name
     )
+    actor = current_page_actor.get()
+    actor_id = actor.id if actor is not None else None
     repository = PurchaseRequestRepository(db)
     request = await repository.get_for_update(request_id)
     if not request:
@@ -1363,11 +1405,35 @@ async def _review_purchase_request(
         raise ProcurementOperationError(409, "该采购类型不包含此审批步骤") from exc
 
     expected_status = APPROVAL_ROLE_TO_PENDING_STATUS[data.approval_role].value
+    if request.status_updated_at != data.expected_status_updated_at:
+        raise ProcurementOperationError(
+            409,
+            "采购申请已变更，本次审批未保存，请刷新后重新核对",
+            ProcurementErrorCode.APPROVAL_STALE,
+        )
     if request.status != expected_status:
         raise ProcurementOperationError(409, "当前采购申请不在该审批步骤")
 
+    required_count = PURCHASE_APPROVAL_REQUIRED_COUNTS.get(data.approval_role, 1)
+    if required_count > 1 and actor_id is None:
+        raise ProcurementOperationError(403, "设备动力部会签需要登录账号身份")
+
     approvals = await repository.list_approvals(request_id)
-    now = datetime.now(UTC)
+    approved_count = 1
+    if required_count > 1 and data.result == PurchaseApprovalResult.approved:
+        signed_ids = _current_round_approver_ids(approvals, data.approval_role)
+        if actor_id in signed_ids:
+            raise ProcurementOperationError(
+                409,
+                "你已完成本轮会签，请由另一名有审批权限的人员处理",
+                ProcurementErrorCode.APPROVAL_ALREADY_SIGNED,
+            )
+        approved_count += len(signed_ids)
+
+    now = _next_purchase_event_time(request.status_updated_at)
+    # The request lock serializes decisions, even with equal or skewed clocks.
+    if approvals and now <= approvals[-1].approval_time:
+        now = approvals[-1].approval_time + timedelta(microseconds=1)
     approval = PurchaseRequestApproval(
         purchase_request_id=str(request_id),
         approval_role=data.approval_role.value,
@@ -1375,6 +1441,7 @@ async def _review_purchase_request(
         opinion=data.opinion,
         approver_name=approver_name,
         approval_time=now,
+        created_by=actor_id,
     )
     await repository.add_approval(approval)
 
@@ -1382,28 +1449,27 @@ async def _review_purchase_request(
         request.status = PurchaseRequestStatus.rejected.value
         request.rejected_step = data.approval_role.value
     else:
-        approvals.append(approval)
-        required_count = PURCHASE_APPROVAL_REQUIRED_COUNTS.get(
-            data.approval_role,
-            1,
-        )
-        approved_count = _count_current_round_approvals(
-            approvals,
-            approval_role=data.approval_role,
-        )
-        if approved_count < required_count:
-            request.status = expected_status
-            request.rejected_step = None
-        elif workflow_index + 1 < len(workflow):
-            next_role = workflow[workflow_index + 1]
-            request.status = APPROVAL_ROLE_TO_PENDING_STATUS[next_role].value
-            request.rejected_step = None
-        else:
-            request.status = PurchaseRequestStatus.approved.value
-            request.rejected_step = None
-    request.status_updated_at = now
+        request.rejected_step = None
+        if approved_count >= required_count:
+            if workflow_index + 1 < len(workflow):
+                next_role = workflow[workflow_index + 1]
+                request.status = APPROVAL_ROLE_TO_PENDING_STATUS[next_role].value
+            else:
+                request.status = PurchaseRequestStatus.approved.value
+    if request.status != expected_status:
+        request.status_updated_at = now
+    else:
+        # A partial co-sign changes the audit history, not the pending step.
+        request.updated_at = now
     await db.flush()
     return await _get_purchase_request_response(repository, request_id)
+
+
+def _next_purchase_event_time(previous: datetime | None) -> datetime:
+    now = datetime.now(UTC)
+    if previous is not None and now <= previous:
+        return previous + timedelta(microseconds=1)
+    return now
 
 
 def get_purchase_approval_workflow(
@@ -1418,22 +1484,22 @@ def get_purchase_approval_workflow(
     )
 
 
-def _count_current_round_approvals(
+def _current_round_approver_ids(
     approvals: list[PurchaseRequestApproval],
-    *,
     approval_role: PurchaseApprovalRole,
-) -> int:
-    """统计最近一次驳回后同角色已批准的人数（基于记录顺序，避免同一时刻时间戳歧义）。"""
-    count = 0
+) -> set[UUID]:
+    """Collect authenticated signatures after the last rejection."""
+    approver_ids: set[UUID] = set()
     for approval in reversed(approvals):
         if approval.result == PurchaseApprovalResult.rejected.value:
             break
         if (
             approval.approval_role == approval_role.value
             and approval.result == PurchaseApprovalResult.approved.value
+            and approval.created_by is not None
         ):
-            count += 1
-    return count
+            approver_ids.add(approval.created_by)
+    return approver_ids
 
 
 def _build_purchase_request_items(
@@ -1463,8 +1529,10 @@ def _build_purchase_request_items(
         elif not item.product_name.strip():
             raise ValueError(f"第{index}条明细缺少商品名称")
 
-        line_amount = _calculate_line_amount(item.quantity, item.unit_price)
-        total_amount += line_amount
+        line_amount = calculate_purchase_line_amount(item.quantity, item.unit_price)
+        total_amount = normalize_purchase_amount(
+            total_amount + line_amount, "采购申请总额"
+        )
         items.append(
             PurchaseRequestItem(
                 purchase_request_id="",
@@ -1485,7 +1553,7 @@ def _build_purchase_request_items(
                 remarks=item.remarks,
             )
         )
-    return items, total_amount.quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
+    return items, total_amount
 
 
 def _resolve_item_category(
@@ -1505,10 +1573,6 @@ def _resolve_item_category(
     if resolved and resolved != request_category:
         raise ValueError(f"第{index}条明细申请类型与采购分类不一致")
     return request_category
-
-
-def _calculate_line_amount(quantity: Decimal, unit_price: Decimal) -> Decimal:
-    return (quantity * unit_price).quantize(MONEY_QUANT, rounding=ROUND_HALF_UP)
 
 
 def _month_date_range(year: int, month: int) -> tuple[date, date]:
@@ -1550,6 +1614,19 @@ def _build_purchase_order_line(
     )
 
 
+# Excel numbers preserve at most 15 significant digits. This amount bound keeps
+# every cent, including intermediate sums, within that precision.
+_EXCEL_SIGNIFICANT_DIGITS = 15
+_EXCEL_CENT_SUM_AMOUNT_LIMIT = Decimal(10) ** (_EXCEL_SIGNIFICANT_DIGITS - 2)
+_EXCEL_CELL_TEXT_LIMIT = 32767
+_EXCEL_CELL_LINE_FEED_LIMIT = 253
+_EXCEL_UNSAFE_TEXT_CHARACTERS = re.compile(
+    r"[\x00-\x08\x0b-\x1f\ud800-\udfff\ufffe\uffff]"
+)
+_EXCEL_ESCAPE_PREFIX = re.compile(r"_(?=x[0-9a-fA-F]{4}_)")
+_PURCHASE_ORDER_TEXT_SHEET = "原文附表"
+
+
 def _build_purchase_order_workbook(
     lines: list[PurchaseOrderLineResponse],
     *,
@@ -1583,10 +1660,16 @@ def _build_purchase_order_workbook(
         column_count,
     )
 
-    row_index = 4
-    total_rows: list[int] = []
-    for department, department_lines in _group_purchase_order_lines_by_department(
-        lines
+    absolute_total = sum((abs(line.total_amount) for line in lines), Decimal("0.00"))
+    use_formulas = absolute_total < _EXCEL_CENT_SUM_AMOUNT_LIMIT
+    amount_letter = get_column_letter(amount_column)
+    amount_width = worksheet.column_dimensions[amount_letter]
+    amount_width.width = max(amount_width.width, len(format(absolute_total, ".2f")) + 3)
+    first_department_row = 4
+    row_index = first_department_row
+    grand_total = Decimal("0.00")
+    for department, department_lines in groupby(
+        lines, key=lambda line: line.request_department
     ):
         _write_department_row(worksheet, row_index, department, column_count)
         row_index += 1
@@ -1594,6 +1677,7 @@ def _build_purchase_order_workbook(
         row_index += 1
 
         first_detail_row = row_index
+        department_total = Decimal("0.00")
         for index, line in enumerate(department_lines, start=1):
             _write_purchase_order_detail_row(
                 worksheet,
@@ -1602,41 +1686,61 @@ def _build_purchase_order_workbook(
                 line,
                 material_field_mode,
                 amount_column,
+                headers,
             )
+            department_total += line.total_amount
             row_index += 1
 
-        total_row = row_index
-        total_rows.append(total_row)
+        grand_total += department_total
+        subtotal: Decimal | str = department_total
+        if use_formulas:
+            subtotal = _purchase_order_cent_sum_formula(
+                f"{amount_letter}{first_detail_row}:{amount_letter}{row_index - 1}"
+            )
         _write_purchase_order_total_row(
             worksheet,
-            total_row,
+            row_index,
             "合计",
-            f"=SUM({get_column_letter(amount_column)}{first_detail_row}:"
-            f"{get_column_letter(amount_column)}{row_index - 1})",
+            subtotal,
             column_count,
             amount_column,
         )
         row_index += 1
 
-    total_formula = (
-        "=SUM("
-        f"{','.join(f'{get_column_letter(amount_column)}{row}' for row in total_rows)}"
-        ")"
-        if total_rows
-        else "0"
-    )
+    total: Decimal | str = grand_total
+    if lines and use_formulas:
+        total = _purchase_order_cent_sum_formula(
+            f"{amount_letter}{first_department_row}:{amount_letter}{row_index - 1}",
+            subtotal_labels=f"A{first_department_row}:A{row_index - 1}",
+        )
     _write_purchase_order_total_row(
         worksheet,
         row_index,
         "总计",
-        total_formula,
+        total,
         column_count,
         amount_column,
     )
+    if not use_formulas:
+        worksheet.cell(row_index, amount_column).comment = Comment(
+            "各部门合计和总计按导出时的明细精确计算。"
+            "手工修改明细后，此处金额不会自动更新。",
+            "Dazah",
+        )
     row_index += 1
     _write_signature_row(worksheet, row_index, column_count)
     worksheet.print_area = f"A1:{get_column_letter(column_count)}{row_index}"
     return workbook
+
+
+def _purchase_order_cent_sum_formula(
+    amount_range: str, *, subtotal_labels: str | None = None
+) -> str:
+    # SUMPRODUCT adds integer cents before the only division back to yuan.
+    cents = f"ROUND(IF(ISNUMBER({amount_range}),{amount_range},0)*100,0)"
+    if subtotal_labels is not None:
+        cents = f'--({subtotal_labels}="合计"),{cents}'
+    return f"=SUMPRODUCT({cents})/100"
 
 
 def _build_purchase_order_row_values(
@@ -1709,24 +1813,6 @@ def _build_purchase_order_row_values(
     ]
 
 
-def _group_purchase_order_lines_by_department(
-    lines: list[PurchaseOrderLineResponse],
-) -> list[tuple[str, list[PurchaseOrderLineResponse]]]:
-    groups: dict[str, list[PurchaseOrderLineResponse]] = {}
-    for line in sorted(
-        lines,
-        key=lambda item: (
-            item.request_department,
-            item.request_date,
-            item.category,
-            str(item.request_id),
-            item.item_sequence,
-        ),
-    ):
-        groups.setdefault(line.request_department, []).append(line)
-    return list(groups.items())
-
-
 def _get_purchase_order_export_headers(
     material_field_mode: bool | None | str,
 ) -> list[str]:
@@ -1789,13 +1875,15 @@ def _write_merged_title(
 
 
 def _write_department_row(
-    worksheet: Any,
+    worksheet: Worksheet,
     row_index: int,
     department: str,
     column_count: int,
 ) -> None:
     worksheet.row_dimensions[row_index].height = 32.15
-    worksheet.cell(row_index, 1, f"申购部门：{department}")
+    _write_purchase_order_text(
+        worksheet, row_index, 1, department, field="申购部门", prefix="申购部门："
+    )
     fill = PatternFill("solid", fgColor="D9E1F4")
     border = _purchase_order_border(top=True, bottom=True)
     for cell in worksheet[row_index][0:column_count]:
@@ -1826,20 +1914,126 @@ def _write_purchase_order_header_row(
         cell.border = _purchase_order_border()
 
 
+def _write_purchase_order_number(
+    worksheet: Worksheet,
+    row: int,
+    column_index: int,
+    value: Decimal,
+    *,
+    number_format: str,
+) -> Cell | MergedCell:
+    exact_text = format(value, "f")
+    significant_digits = len(exact_text.replace(".", "").strip("-").strip("0"))
+    if significant_digits > _EXCEL_SIGNIFICANT_DIGITS:
+        cell = worksheet.cell(row, column_index, exact_text)
+        cell.number_format = "@"
+    else:
+        cell = worksheet.cell(row, column_index, value)
+        cell.number_format = number_format
+    column = worksheet.column_dimensions[get_column_letter(column_index)]
+    column.width = max(column.width, len(exact_text) + 2)
+    return cell
+
+
+def _split_purchase_order_text(value: str) -> Iterator[str]:
+    start = units = line_feeds = 0
+    for index, char in enumerate(value):
+        char_units = 2 if ord(char) > 0xFFFF else 1
+        char_line_feeds = int(char == "\n")
+        if (
+            units + char_units > _EXCEL_CELL_TEXT_LIMIT
+            or line_feeds + char_line_feeds > _EXCEL_CELL_LINE_FEED_LIMIT
+        ):
+            yield value[start:index]
+            start = index
+            units = line_feeds = 0
+        units += char_units
+        line_feeds += char_line_feeds
+    yield value[start:]
+
+
+def _write_purchase_order_text(
+    worksheet: Worksheet,
+    row: int,
+    column: int,
+    value: str,
+    *,
+    field: str,
+    prefix: str = "",
+) -> Cell | MergedCell:
+    display = prefix + value
+    needs_encoding = _EXCEL_UNSAFE_TEXT_CHARACTERS.search(
+        value
+    ) or _EXCEL_ESCAPE_PREFIX.search(value)
+    cell = worksheet.cell(row, column)
+    if (
+        not needs_encoding
+        and len(display.encode("utf-16-le")) // 2 <= _EXCEL_CELL_TEXT_LIMIT
+        and display.count("\n") <= _EXCEL_CELL_LINE_FEED_LIMIT
+    ):
+        cell.value = display
+    else:
+        workbook = worksheet.parent
+        assert workbook is not None
+        if _PURCHASE_ORDER_TEXT_SHEET in workbook:
+            original = workbook[_PURCHASE_ORDER_TEXT_SHEET]
+        else:
+            original = workbook.create_sheet(_PURCHASE_ORDER_TEXT_SHEET)
+            original.append(("主表单元格", "字段", "分段序号", "保存方式", "原文片段"))
+            original.freeze_panes = "A2"
+            original.column_dimensions["E"].width = 84
+        first_row = original.max_row + 1
+        cell.value = f"{prefix}见原文附表第 {first_row} 行"
+        cell.hyperlink = Hyperlink(
+            ref=cell.coordinate, location=f"'{_PURCHASE_ORDER_TEXT_SHEET}'!A{first_row}"
+        )
+        storage = "原文"
+        if needs_encoding:
+            storage = "JSON 字符串"
+            # Keep escape-like sequences literal in spreadsheet readers.
+            value = _EXCEL_ESCAPE_PREFIX.sub(r"\\u005f", json.dumps(value))
+        for part, chunk in enumerate(_split_purchase_order_text(value), start=1):
+            part_row = first_row + part - 1
+            original.append((cell.coordinate, field, part, storage, chunk))
+            original.cell(part_row, 5).data_type = "s"
+    # openpyxl otherwise infers formulas and error codes from business strings.
+    cell.data_type = "s"
+    return cell
+
+
 def _write_purchase_order_detail_row(
-    worksheet: Any,
+    worksheet: Worksheet,
     row_index: int,
     index: int,
     line: PurchaseOrderLineResponse,
     material_field_mode: bool | None | str,
     amount_column: int,
+    headers: list[str],
 ) -> None:
     worksheet.row_dimensions[row_index].height = 32.15
+    number_formats = {amount_column - 1: "0.00##", amount_column: "0.00"}
     for column_index, value in enumerate(
         _build_purchase_order_row_values(index, line, material_field_mode),
         start=1,
     ):
-        cell = worksheet.cell(row_index, column_index, value)
+        if isinstance(value, Decimal):
+            cell = _write_purchase_order_number(
+                worksheet,
+                row_index,
+                column_index,
+                value,
+                number_format=number_formats.get(column_index, "General"),
+            )
+        elif isinstance(value, str):
+            cell = _write_purchase_order_text(
+                worksheet,
+                row_index,
+                column_index,
+                value,
+                field=headers[column_index - 1],
+            )
+        else:
+            cell = worksheet.cell(row_index, column_index, value)
         cell.font = Font(name="宋体", size=12)
         cell.alignment = Alignment(
             horizontal="center",
@@ -1856,31 +2050,34 @@ def _write_purchase_order_detail_row(
             vertical="center",
             wrap_text=True,
         )
-    worksheet.cell(row_index, amount_column - 1).number_format = "0.00"
-    worksheet.cell(row_index, amount_column).number_format = "0.00"
 
 
 def _write_purchase_order_total_row(
-    worksheet: Any,
+    worksheet: Worksheet,
     row_index: int,
     label: str,
-    total_formula: str,
+    total: Decimal | str,
     column_count: int,
     amount_column: int,
 ) -> None:
     worksheet.row_dimensions[row_index].height = 32.15
     worksheet.cell(row_index, 1, label)
-    worksheet.cell(row_index, amount_column, total_formula)
+    if isinstance(total, Decimal):
+        total_cell = _write_purchase_order_number(
+            worksheet, row_index, amount_column, total, number_format="0.00"
+        )
+    else:
+        total_cell = worksheet.cell(row_index, amount_column, total)
+        total_cell.number_format = "0.00"
     for cell in worksheet[row_index][0:column_count]:
         cell.font = Font(name="宋体", size=12, bold=(label == "合计"))
         cell.alignment = Alignment(horizontal="center", vertical="center")
         cell.border = _purchase_order_border(top=True, bottom=True)
-    worksheet.cell(row_index, amount_column).font = Font(
+    total_cell.font = Font(
         name="宋体",
         size=12,
         bold=True,
     )
-    worksheet.cell(row_index, amount_column).number_format = "0.00"
 
 
 def _write_signature_row(worksheet: Any, row_index: int, column_count: int) -> None:
@@ -1921,6 +2118,14 @@ async def _get_purchase_request_response(
         raise ValueError("采购申请不存在")
     items = await repository.list_items(request_id)
     approvals = await repository.list_approvals(request_id)
+    return _serialize_purchase_request(request, items, approvals)
+
+
+def _serialize_purchase_request(
+    request: PurchaseRequest,
+    items: list[PurchaseRequestItem],
+    approvals: list[PurchaseRequestApproval],
+) -> PurchaseRequestResponse:
     serialized_items = [
         {
             **item.__dict__,

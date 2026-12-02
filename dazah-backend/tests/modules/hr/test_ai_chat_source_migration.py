@@ -18,12 +18,10 @@ from app.modules.hr.ai_tools import (
     ALL_TOOL_SCHEMAS,
     TOOL_EXECUTORS,
     hr_count_by_field,
-    hr_create_offboarding_record,
     hr_create_training_record,
     hr_list_contracts,
     hr_query_contract_expiring,
     hr_query_employee,
-    hr_query_offboarding,
     hr_query_position_transfers,
     hr_update_employee_basic,
 )
@@ -70,14 +68,10 @@ def test_build_welcome_message():
 # ── Tool Schema Tests ────────────────────────────────────
 
 
-def test_all_tool_schemas_count():
-    """应有 16 个工具 Schema。"""
-    assert len(ALL_TOOL_SCHEMAS) == 17  # 新增 hr_query_onboarding
-
-
 def test_all_tool_executors_match():
-    """Schema 数量和 executor 数量应一致。"""
-    assert len(ALL_TOOL_SCHEMAS) == len(TOOL_EXECUTORS)
+    names = [schema["function"]["name"] for schema in ALL_TOOL_SCHEMAS]
+    assert len(names) == len(set(names))
+    assert set(names) == set(TOOL_EXECUTORS)
 
 
 def test_each_schema_has_name():
@@ -95,12 +89,6 @@ def test_write_tools_have_required_params():
             "employee_number",
             "training_date",
             "training_subject",
-        ],
-        "hr_create_offboarding_record": [
-            "employee_number",
-            "offboarding_date",
-            "offboarding_type",
-            "reason",
         ],
         "hr_update_employee_basic": ["employee_number"],
     }
@@ -132,14 +120,6 @@ async def test_hr_count_by_field_total():
         with patch("app.modules.hr.ai_tools.query_employees", return_value=([], 68)):
             result = await hr_count_by_field(session, field=None)
             assert result["总人数"] == 68
-
-
-@pytest.mark.asyncio
-async def test_hr_query_offboarding_no_keyword():
-    """不传 keyword 应查询全部离职记录。"""
-    session = _mock_session(return_rows=[])
-    result = await hr_query_offboarding(session, keyword=None)
-    assert isinstance(result, list)
 
 
 @pytest.mark.asyncio
@@ -352,27 +332,6 @@ async def test_hr_create_training_record_mocked():
         )
         assert result["success"] is True
         assert result["id"] == "test-id"
-
-
-@pytest.mark.asyncio
-async def test_hr_create_offboarding_record_mocked():
-    """创建离职记录应返回 success。"""
-    session = AsyncMock()
-    mock_record = MagicMock()
-    mock_record.id = "test-id"
-
-    with patch(
-        "app.modules.hr.service.OffboardingRecordService.create_record",
-        new=AsyncMock(return_value=mock_record),
-    ):
-        result = await hr_create_offboarding_record(
-            session,
-            employee_number="10001",
-            offboarding_date="2026-07-30",
-            offboarding_type="辞职",
-            reason="个人原因",
-        )
-        assert result["success"] is True
 
 
 @pytest.mark.asyncio

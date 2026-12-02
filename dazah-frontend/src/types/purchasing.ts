@@ -21,7 +21,10 @@ export type ContractRecordResponse = components['schemas']['ContractRecordRespon
 export type ContractTemplateMetadata = components['schemas']['ContractTemplateMetadata']
 export type PurchaseApprovalRecordResponse =
   components['schemas']['PurchaseApprovalRecordResponse']
-export type PurchaseApprovalRequest = components['schemas']['PurchaseApprovalRequest']
+export type PurchaseApprovalRequest = Pick<
+  components['schemas']['PurchaseApprovalRequest'],
+  'approval_role' | 'opinion' | 'result' | 'expected_status_updated_at'
+>
 export type PurchaseApprovalResult = components['schemas']['PurchaseApprovalResult']
 export type PurchaseApprovalRole = components['schemas']['PurchaseApprovalRole']
 export type PurchaseApprovalView = components['schemas']['PurchaseApprovalView']

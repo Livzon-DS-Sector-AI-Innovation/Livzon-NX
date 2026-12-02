@@ -6,12 +6,15 @@
 from __future__ import annotations
 
 import importlib
+from datetime import date
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.modules.production import feishu_snapshot_sync
 
 SYNC_MODULES = [
     "broth_receive_sync",
@@ -37,6 +40,16 @@ SYNC_MODULES = [
     "pretreatment_sync",
     "recrystallize_sync",
     "seed_culture_sync",
+]
+SNAPSHOT_MODULES = [
+    name
+    for name in SYNC_MODULES
+    if not name.startswith("dr_") and name != "seed_culture_sync"
+]
+RECONCILIATION_MODULES = [
+    name
+    for name in SNAPSHOT_MODULES
+    if name not in {"broth_receive_sync", "pretreatment_sync"}
 ]
 
 # seed_culture_sync 新链路会先 list_fields 解析候选列名，测试需一并 mock
@@ -75,20 +88,18 @@ FUNC_NAMES = {
 }
 
 
-def _session(existing: Any = None) -> AsyncMock:
-    """返回 mock session：execute 的 fetchone 为同步方法（真实 Result.fetchone 非 async）。"""  # noqa: E501
+def _session(existing: Any = None, record_id: str = "r1") -> AsyncMock:
     session = AsyncMock()
-    result = AsyncMock()
-    result.fetchone = SimpleNamespace  # placeholder replaced below
-    from unittest.mock import MagicMock
-
+    result = MagicMock()
     result.fetchone = MagicMock(return_value=existing)
+    if existing is not None:
+        result.__iter__.return_value = [(existing[0], existing[1], record_id, None)]
     session.execute.return_value = result
     return session
 
 
 def _config() -> SimpleNamespace:
-    return SimpleNamespace(
+    config = SimpleNamespace(
         app_id="app-id",
         encrypted_app_secret="encrypted-secret",
         bitable_app_token="token",
@@ -96,6 +107,8 @@ def _config() -> SimpleNamespace:
         sync_target="local",
         product_name="多拉菌素",
     )
+    config.legacy_snapshot_source_key = feishu_snapshot_sync.snapshot_source_key(config)
+    return config
 
 
 def _batch_no_field(module: Any) -> str:
@@ -113,26 +126,190 @@ def _batch_no_field(module: Any) -> str:
 def _load_module(module_name: str) -> Any:
     module = importlib.import_module(f"app.modules.production.{module_name}")
     func = getattr(module, FUNC_NAMES[module_name], None)
-    client = getattr(module, "ProductionFeishuClient", None)
+    client = getattr(_transport_owner(module), "ProductionFeishuClient", None)
     if func is None or client is None:
         pytest.skip(f"{module_name} 结构不同，跳过")
     return module, func
+
+
+def _transport_owner(module: Any) -> Any:
+    return feishu_snapshot_sync if hasattr(module, "sync_owned_snapshot") else module
+
+
+def _assert_no_snapshot_writes(session: AsyncMock, module_name: str) -> None:
+    if module_name in RECONCILIATION_MODULES:
+        session.execute.assert_awaited_once()
+        assert "pg_advisory_xact_lock" in str(session.execute.await_args.args[0])
+    else:
+        session.execute.assert_not_awaited()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("module_name", SNAPSHOT_MODULES)
+async def test_sync_reads_all_snapshot_pages_before_writing(module_name: str) -> None:
+    module, sync = _load_module(module_name)
+    owner = _transport_owner(module)
+    session = _session()
+    key = _batch_no_field(module)
+
+    async def fetch(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        _assert_no_snapshot_writes(session, module_name)
+        cursor = kwargs.get("page_token")
+        if cursor is None:
+            return {
+                "items": [{"record_id": "first", "fields": {key: "DEMO-A"}}],
+                "has_more": True,
+                "page_token": "next",
+                "total": 2,
+            }
+        assert cursor == "next"
+        return {
+            "items": [{"record_id": "last", "fields": {key: "DEMO-B"}}],
+            "has_more": False,
+            "total": 2,
+        }
+
+    fetch_page = AsyncMock(side_effect=fetch)
+    with (
+        patch.object(owner, "decrypt_secret", return_value="demo-secret"),
+        patch.object(owner.ProductionFeishuClient, "list_records", new=fetch_page),
+    ):
+        await sync(_config(), session)
+
+    assert [call.kwargs.get("page_token") for call in fetch_page.await_args_list] == [
+        None, "next"
+    ]
+    writes = [
+        call.args[1]
+        for call in session.execute.await_args_list
+        if str(call.args[0]).lstrip().startswith("INSERT")
+    ]
+    column = module.FIELD_MAPPING[key]
+    written_batches = {
+        value
+        for params in writes
+        for bind, value in params.items()
+        if bind == column or bind.startswith(f"{column}_")
+    }
+    assert written_batches == {"DEMO-A", "DEMO-B"}
+    reconciliations = [
+        call.args[1]["ids"]
+        for call in session.execute.await_args_list
+        if "SET is_deleted" in str(call.args[0])
+    ]
+    if module_name in RECONCILIATION_MODULES:
+        assert len(reconciliations) == 1
+        assert set(reconciliations[0]) == {"first", "last"}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("module_name", SNAPSHOT_MODULES)
+async def test_snapshot_stays_untouched_after_later_page_failure(
+    module_name: str,
+) -> None:
+    module, sync = _load_module(module_name)
+    owner = _transport_owner(module)
+    session = _session()
+    key = _batch_no_field(module)
+    fetch_page = AsyncMock(side_effect=[
+        {
+            "items": [{"record_id": "first", "fields": {key: "DEMO"}}],
+            "has_more": True, "page_token": "next", "total": 2,
+        },
+        RuntimeError("模拟第二页失败"),
+    ])
+    with (
+        patch.object(owner, "decrypt_secret", return_value="demo-secret"),
+        patch.object(owner.ProductionFeishuClient, "list_records", new=fetch_page),
+        pytest.raises(RuntimeError, match="第二页失败"),
+    ):
+        await sync(_config(), session)
+
+    assert fetch_page.await_count == 2
+    _assert_no_snapshot_writes(session, module_name)
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("module_name", RECONCILIATION_MODULES)
+async def test_sync_preserves_existing_soft_deletions(module_name: str) -> None:
+    module, sync = _load_module(module_name)
+    owner = _transport_owner(module)
+    session = _session(existing=(1, True), record_id="archived-row")
+    key = _batch_no_field(module)
+    with (
+        patch.object(owner, "decrypt_secret", return_value="demo-secret"),
+        patch.object(
+            owner.ProductionFeishuClient, "list_records", new=AsyncMock(return_value={
+                "items": [{"record_id": "archived-row", "fields": {key: "DEMO"}}],
+                "has_more": False,
+            }),
+        ),
+    ):
+        result = await sync(_config(), session)
+
+    assert result["created"] == result["updated"] == 0
+    sql = [str(call.args[0]).strip() for call in session.execute.await_args_list]
+    assert len(sql) == 3
+    assert [line for line in sql if line.startswith(("INSERT", "UPDATE"))] == [sql[-1]]
+    assert "SET is_deleted" in sql[-1]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "module_name", ["broth_receive_sync", "pretreatment_sync", "seed_culture_sync"]
+)
+async def test_full_import_limits_bulk_insert_size(module_name: str) -> None:
+    module, sync = _load_module(module_name)
+    owner = _transport_owner(module)
+    session = _session()
+    key = (
+        module.FIELD_CANDIDATES["batch_no"][0]
+        if module_name == "seed_culture_sync"
+        else _batch_no_field(module)
+    )
+    pages = [
+        {"record_id": f"rec-{n}", "fields": {key: f"DEMO-{n}"}}
+        for n in range(201)
+    ]
+    fetch_page = AsyncMock(side_effect=[
+        {"items": pages[:151], "has_more": True, "page_token": "next", "total": 201},
+        {"items": pages[151:], "has_more": False, "total": 201},
+    ])
+    with (
+        patch.object(owner, "decrypt_secret", return_value="demo-secret"),
+        patch.object(owner.ProductionFeishuClient, "list_records", new=fetch_page),
+        patch.object(
+            owner.ProductionFeishuClient,
+            "list_fields",
+            new=AsyncMock(return_value=list(FIELD_FIELD_ITEMS)),
+        ),
+    ):
+        result = await sync(_config(), session)
+
+    assert result["created"] == 201
+    rows_per_insert = [
+        str(call.args[0]).count("gen_random_uuid()")
+        for call in session.execute.await_args_list
+    ]
+    assert rows_per_insert == [100, 100, 1]
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("module_name", SYNC_MODULES)
 async def test_sync_empty_records(module_name: str) -> None:
     module, func = _load_module(module_name)
+    owner = _transport_owner(module)
     session = _session()
-    with patch.object(module, "decrypt_secret", return_value="secret"):
+    with patch.object(owner, "decrypt_secret", return_value="secret"):
         with (
             patch.object(
-                module.ProductionFeishuClient,
+                owner.ProductionFeishuClient,
                 "list_records",
                 new=AsyncMock(return_value={"items": []}),
             ),
             patch.object(
-                module.ProductionFeishuClient,
+                owner.ProductionFeishuClient,
                 "list_fields",
                 new=AsyncMock(return_value=list(FIELD_FIELD_ITEMS)),
             ),
@@ -145,13 +322,14 @@ async def test_sync_empty_records(module_name: str) -> None:
 @pytest.mark.parametrize("module_name", SYNC_MODULES)
 async def test_sync_creates_records(module_name: str) -> None:
     module, func = _load_module(module_name)
+    owner = _transport_owner(module)
     # 查询不存在 → 走 INSERT 路径
     session = _session(existing=None)
     batch_key = _batch_no_field(module)
-    with patch.object(module, "decrypt_secret", return_value="secret"):
+    with patch.object(owner, "decrypt_secret", return_value="secret"):
         with (
             patch.object(
-                module.ProductionFeishuClient,
+                owner.ProductionFeishuClient,
                 "list_records",
                 new=AsyncMock(
                     return_value={
@@ -160,7 +338,7 @@ async def test_sync_creates_records(module_name: str) -> None:
                 ),  # noqa: E501
             ),
             patch.object(
-                module.ProductionFeishuClient,
+                owner.ProductionFeishuClient,
                 "list_fields",
                 new=AsyncMock(return_value=list(FIELD_FIELD_ITEMS)),
             ),
@@ -171,16 +349,66 @@ async def test_sync_creates_records(module_name: str) -> None:
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize(
+    "module_name",
+    [
+        name
+        for name in SYNC_MODULES
+        if not name.startswith("dr_") and name != "seed_culture_sync"
+    ],
+)
+async def test_sync_projects_feishu_values_before_persisting(module_name: str) -> None:
+    module, sync = _load_module(module_name)
+    owner = _transport_owner(module)
+    session = _session()
+    mapping = module.FIELD_MAPPING
+    key = _batch_no_field(module)
+    number_field = next(
+        (source for source, dest in mapping.items() if dest in module.NUMBER_FIELDS),
+        None,
+    )
+    fields = {key: [{"name": " demo-record ", "text": "unused"}]}
+    expected: dict[str, str | float | date] = {key: "demo-record"}
+    if number_field is not None:
+        fields[number_field] = [{"text": " 1.25 "}, {"text": "9.99"}]
+        expected[number_field] = 1.25
+    for source, dest in mapping.items():
+        if dest in module.DATE_FIELDS:
+            fields[source] = [{"text": "2026-03-05"}, {"text": "2026-03-06"}]
+            expected[source] = date(2026, 3, 5)
+    item = {"record_id": "record-1", "fields": fields}
+    with (
+        patch.object(owner, "decrypt_secret", return_value="test-secret"),
+        patch.object(
+            owner.ProductionFeishuClient,
+            "list_records",
+            new=AsyncMock(return_value={"items": [item]}),
+        ),
+    ):
+        await sync(_config(), session)
+
+    params = next(
+        call.args[1]
+        for call in session.execute.await_args_list
+        if str(call.args[0]).lstrip().startswith("INSERT")
+    )
+    for field, expected_value in expected.items():
+        column = mapping[field]
+        assert params.get(column, params.get(f"{column}_0")) == expected_value
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize("module_name", SYNC_MODULES)
 async def test_sync_updates_existing_records(module_name: str) -> None:
     module, func = _load_module(module_name)
+    owner = _transport_owner(module)
     # 查询已存在 → 走 UPDATE 路径
-    session = _session(existing=(1,))
+    session = _session(existing=(1, False))
     batch_key = _batch_no_field(module)
-    with patch.object(module, "decrypt_secret", return_value="secret"):
+    with patch.object(owner, "decrypt_secret", return_value="secret"):
         with (
             patch.object(
-                module.ProductionFeishuClient,
+                owner.ProductionFeishuClient,
                 "list_records",
                 new=AsyncMock(
                     return_value={
@@ -189,7 +417,7 @@ async def test_sync_updates_existing_records(module_name: str) -> None:
                 ),  # noqa: E501
             ),
             patch.object(
-                module.ProductionFeishuClient,
+                owner.ProductionFeishuClient,
                 "list_fields",
                 new=AsyncMock(return_value=list(FIELD_FIELD_ITEMS)),
             ),
@@ -202,11 +430,12 @@ async def test_sync_updates_existing_records(module_name: str) -> None:
 @pytest.mark.parametrize("module_name", SYNC_MODULES)
 async def test_sync_skips_records_without_batch_no(module_name: str) -> None:
     module, func = _load_module(module_name)
+    owner = _transport_owner(module)
     session = _session()
-    with patch.object(module, "decrypt_secret", return_value="secret"):
+    with patch.object(owner, "decrypt_secret", return_value="secret"):
         with (
             patch.object(
-                module.ProductionFeishuClient,
+                owner.ProductionFeishuClient,
                 "list_records",
                 new=AsyncMock(
                     return_value={
@@ -215,7 +444,7 @@ async def test_sync_skips_records_without_batch_no(module_name: str) -> None:
                 ),  # noqa: E501
             ),
             patch.object(
-                module.ProductionFeishuClient,
+                owner.ProductionFeishuClient,
                 "list_fields",
                 new=AsyncMock(return_value=list(FIELD_FIELD_ITEMS)),
             ),
@@ -242,16 +471,30 @@ DR_FUNCS = {
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("module_name", DR_SYNC_MODULES)
+@pytest.mark.parametrize("module_name", [*DR_SYNC_MODULES, "dr_feishu_sync"])
 async def test_dr_sync_empty_sheet(module_name: str) -> None:
     module = importlib.import_module(f"app.modules.production.{module_name}")
-    func = getattr(module, DR_FUNCS[module_name])
+    config = _config()
+    func = getattr(module, DR_FUNCS.get(module_name, "sync_dr_extraction"))
     session = _session()
+    read = AsyncMock(return_value=[])
     with patch.object(module, "decrypt_secret", return_value="secret"):
-        with patch.object(module, "_get_token", new=AsyncMock(return_value="token")):
-            with patch.object(module, "_read_sheet", new=AsyncMock(return_value=[])):
-                result = await func(_config(), session)
+        with patch.object(module, "read_text_sheet", read):
+            result = await func(config, session)
     assert isinstance(result, dict)
+    sheet_id = getattr(
+        module,
+        "REFINEMENT_SHEET",
+        getattr(module, "CHROMATOGRAPHY_SHEET", config.table_id),
+    )
+    read.assert_awaited_once_with(
+        app_id=config.app_id,
+        app_secret="secret",
+        spreadsheet_token=config.bitable_app_token,
+        sheet_id=sheet_id,
+        cell_range=module.SHEET_RANGE,
+    )
+    session.execute.assert_not_awaited()
 
 
 @pytest.mark.anyio
@@ -261,22 +504,10 @@ async def test_dr_sync_empty_rows_skipped(module_name: str) -> None:
     func = getattr(module, DR_FUNCS[module_name])
     session = _session()
     with patch.object(module, "decrypt_secret", return_value="secret"):
-        with patch.object(module, "_get_token", new=AsyncMock(return_value="token")):
-            with patch.object(
-                module, "_read_sheet", new=AsyncMock(return_value=[["", ""]])
-            ):  # noqa: E501
-                result = await func(_config(), session)
-    assert isinstance(result, dict)
-
-
-@pytest.mark.anyio
-async def test_dr_feishu_sync_empty_sheet() -> None:
-    module = importlib.import_module("app.modules.production.dr_feishu_sync")
-    session = _session()
-    with patch.object(module, "decrypt_secret", return_value="secret"):
-        with patch.object(module, "_get_token", new=AsyncMock(return_value="token")):
-            with patch.object(module, "_read_sheet", new=AsyncMock(return_value=[])):
-                result = await module.sync_dr_extraction(_config(), session)
+        with patch.object(
+            module, "read_text_sheet", new=AsyncMock(return_value=[["", ""]])
+        ):  # noqa: E501
+            result = await func(_config(), session)
     assert isinstance(result, dict)
 
 
@@ -285,39 +516,46 @@ async def test_fa_acid_sync_run_empty() -> None:
     module = importlib.import_module("app.modules.production.fa_acid_sync")
     session = _session()
     with (
-        patch.object(module, "_read", new=AsyncMock(return_value=[])),
+        patch.object(module, "read_text_sheet", new=AsyncMock(return_value=[])),
         patch(
             "app.modules.production.fa_feishu_scheduler._get_fa_spreadsheet_config",
             new=AsyncMock(
-                return_value={"app_id": "app-id", "app_secret": "app-secret"}
+                return_value={
+                    "spreadsheet_token": "configured-workbook",
+                    "app_id": "app-id",
+                    "app_secret": "app-secret",
+                }
             ),
         ),
     ):
         result = await module.run(session)
-    assert isinstance(result, dict)
+    assert result == {"total_rows": 0, "batches": 0}
+    session.execute.assert_not_awaited()
+    session.commit.assert_not_awaited()
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("module_name", SYNC_MODULES)
-async def test_sync_filters_non_dict_items(module_name: str) -> None:
-    """list_records 返回非 dict 元素时过滤，不抛异常。"""
+@pytest.mark.parametrize("module_name", [*SNAPSHOT_MODULES, "seed_culture_sync"])
+async def test_sync_rejects_malformed_provider_records_before_writing(
+    module_name: str,
+) -> None:
+    from app.platform.integrations.feishu.bitable_sync_client import BitableSyncClient
+
     module, func = _load_module(module_name)
+    owner = _transport_owner(module)
     session = _session()
-    with patch.object(module, "decrypt_secret", return_value="secret"):
-        with (
-            patch.object(
-                module.ProductionFeishuClient,
-                "list_records",
-                new=AsyncMock(return_value={"items": [None, "text", 42]}),
-            ),
-            patch.object(
-                module.ProductionFeishuClient,
-                "list_fields",
-                new=AsyncMock(return_value=list(FIELD_FIELD_ITEMS)),
-            ),
-        ):
-            result = await func(_config(), session)
-    assert isinstance(result, dict)
+    with (
+        patch.object(owner, "decrypt_secret", return_value="demo-secret"),
+        patch.object(
+            BitableSyncClient,
+            "request",
+            new=AsyncMock(return_value={"items": [None, "text", 42]}),
+        ),
+        pytest.raises(RuntimeError, match="飞书响应格式无效"),
+    ):
+        await func(_config(), session)
+
+    _assert_no_snapshot_writes(session, module_name)
 
 
 # ═══════════ mc_feishu_sheets_sync 服务主路径（db+network 走 mock） ═══════════
@@ -339,7 +577,7 @@ class _FakeResult:
         return self._session.fetchone_val
 
     def all(self) -> Any:
-        # run_dr_sync 用 result.scalars().all()
+        # run_dr_sync 用 result.all()
         return self._session.existing or []
 
 
@@ -417,46 +655,6 @@ async def test_mc_sync_config_missing_secret_ok() -> Any:
 
 
 @pytest.mark.anyio
-async def test_mc_get_tenant_token_and_read_sheet_range() -> Any:
-    """用 httpx.MockTransport 覆盖 _get_tenant_token 与 _read_sheet_range 的分支。"""
-    import httpx
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/tenant_access_token/internal"):
-            return httpx.Response(200, json={"tenant_access_token": "tok-1"})
-        if "/values/" in request.url.path:
-            return httpx.Response(
-                200,
-                json={
-                    "code": 0,
-                    "msg": "success",
-                    "data": {"valueRange": {"values": [[1, 2, None], ["a", "b", "c"]]}},
-                },
-            )
-        return httpx.Response(200, json={"code": 0, "msg": "success"})
-
-    transport = httpx.MockTransport(handler)
-    real_async_client = httpx.AsyncClient
-
-    from app.modules.production import mc_feishu_sheets_sync as syncmod
-
-    def fake_async_client(*, base_url: Any = None, timeout: Any = 30) -> Any:
-        return real_async_client(
-            transport=transport, timeout=timeout, base_url=base_url
-        )
-
-    with patch.object(getattr(syncmod, "httpx"), "AsyncClient", fake_async_client):
-        token = await syncmod._get_tenant_token("app-1", "secret-1")
-        assert token == "tok-1"
-        assert await syncmod._get_tenant_token("app-1", "secret-1") == "tok-1"
-        rows = await syncmod._read_sheet_range(
-            "sheet1", "A1:C3", "spt", "app-1", "secret-1"
-        )  # noqa: E501
-        assert rows[0] == ["1", "2", ""]
-        assert rows[1] == ["a", "b", "c"]
-
-
-@pytest.mark.anyio
 async def test_dr_run_sync_no_config_returns_error() -> Any:
     """DR 同步无配置时返回 error 而非异常。"""
     from app.modules.production import dr_feishu_sync as drsync
@@ -471,35 +669,22 @@ async def test_dr_run_sync_with_configs_runs_rollback_on_error() -> Any:
     """DR 同步遍历配置，某个 target 失败时记录 error 并回滚。"""
     from app.modules.production import dr_feishu_sync as dr
 
-    # existing 为两个配置（scalars().all() 由 _FakeResult 序列化）
     cfg1 = SimpleNamespace(id="c1", sync_target="production_plan")
     cfg2 = SimpleNamespace(id="c2", sync_target="dr_plan")
-
-    class _ResultAll:
-        def scalars(self) -> Any:
-            return self
-
-        def all(self) -> Any:
-            return [cfg1, cfg2]
-
-    class _SessionAll:
-        def __init__(self) -> None:
-            self.rolled = 0
-
-        async def execute(self, stmt: Any, *a: Any, **k: Any) -> Any:
-            return _ResultAll()
-
-        async def rollback(self) -> Any:
-            self.rolled += 1
-
-    session_all = _SessionAll()
+    result = MagicMock()
+    result.all.return_value = [(cfg1.id, cfg1.sync_target), (cfg2.id, cfg2.sync_target)]
+    session = AsyncMock()
+    session.execute.return_value = result
+    session.scalar.side_effect = [cfg1, cfg2]
     with patch(
         "app.modules.production.production_plan_service.sync_config_by_target",
-        new=AsyncMock(side_effect=RuntimeError("boom")),
+        new=AsyncMock(return_value={"error": "simulated failure"}),
     ):
-        result = await dr.run_dr_sync(cast(AsyncSession, session_all))
-    assert result[cfg1.sync_target]["error"]
-    assert session_all.rolled == 2
+        result = await dr.run_dr_sync(session)
+    assert result[cfg1.sync_target]["error"] == "simulated failure"
+    assert result[cfg2.sync_target]["error"] == "simulated failure"
+    assert session.rollback.await_count == 2
+    session.commit.assert_not_awaited()
 
 
 # ═══════════ dr_lineage_api 辅助查询（SQL mock） ═══════════
@@ -660,7 +845,7 @@ async def test_fa_feishu_sync_fermentation_parse_and_upsert() -> Any:
     session.execute.return_value = result
     from unittest.mock import patch as _patch
 
-    with _patch.object(fafsync, "_read_sheet", new=AsyncMock(return_value=rows)):
+    with _patch.object(fafsync, "read_text_sheet", new=AsyncMock(return_value=rows)):
         out = await fafsync.sync_fermentation(session, "token", "app", "sec")
     assert out["batches"] >= 1
     assert out["sub_batches"] >= 1
@@ -778,23 +963,11 @@ async def test_mc_sync_extraction_full_path() -> Any:
     session.execute.return_value = result
     session.flush = AsyncMock()
     session.commit = AsyncMock()
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=rows)):
         stats = await sync._sync_extraction(session, "tok", "app", "sec")
     assert stats["created_records"] >= 1
     assert stats["created_inputs"] >= 1
     assert stats["skipped"] >= 1
-
-
-@pytest.mark.anyio
-async def test_mc_sync_scheduler_defaults() -> Any:
-    from app.modules.production import mc_feishu_sheets_sync as sync_module
-
-    sync_module._mc_sync_scheduler = None
-    sync_module.start_mc_sync_scheduler()
-    sync_module.start_mc_sync_scheduler()  # 二次调用不进
-    assert getattr(sync_module, "_mc_sync_scheduler", None) is not None
-    sync_module.stop_mc_sync_scheduler()
-    assert getattr(sync_module, "_mc_sync_scheduler", None) is None
 
 
 @pytest.mark.anyio
@@ -880,7 +1053,7 @@ async def test_mc_sync_refinement_and_ba() -> Any:
     session.execute.return_value = result
     session.flush = AsyncMock()
     session.commit = AsyncMock()
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=ref_rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=ref_rows)):
         stats = await sync._sync_refinement(session, "tok", "app", "sec")
     assert stats["created_records"] >= 1
     assert stats["created_inputs"] >= 1
@@ -898,7 +1071,7 @@ async def test_mc_sync_refinement_and_ba() -> Any:
     result2 = MagicMock()
     result2.scalar_one_or_none.return_value = None
     session2.execute.return_value = result2
-    with patch.object(sync, "_read_sheet_range", new=AsyncMock(return_value=ba_rows)):
+    with patch.object(sync, "read_text_sheet", new=AsyncMock(return_value=ba_rows)):
         stats2 = await sync._sync_ba(session2, "tok", "app", "sec")
     assert stats2["created_records"] >= 1
     assert stats2["skipped"] == 0
@@ -916,7 +1089,7 @@ async def test_run_dr_sync_no_config() -> Any:
 
     session = AsyncMock()
     result = MagicMock()
-    result.scalars.return_value.all.return_value = []
+    result.all.return_value = []
     session.execute.return_value = result
     res = await drsync.run_dr_sync(session)
     assert "error" in res
@@ -931,9 +1104,10 @@ async def test_run_dr_sync_with_config() -> Any:
 
     session = AsyncMock()
     result = MagicMock()
-    cfg = SimpleNamespace(sync_target="extraction")
-    result.scalars.return_value.all.return_value = [cfg]
+    cfg = SimpleNamespace(id="config-id", sync_target="extraction")
+    result.all.return_value = [(cfg.id, cfg.sync_target)]
     session.execute.return_value = result
+    session.scalar.return_value = cfg
 
     with patch(
         "app.modules.production.production_plan_service.sync_config_by_target",
@@ -941,45 +1115,10 @@ async def test_run_dr_sync_with_config() -> Any:
     ):
         res = await drsync.run_dr_sync(session)
     assert res["extraction"] == {"created": 5}
+    session.commit.assert_awaited_once()
 
 
-@pytest.mark.anyio
-async def test_dr_sync_scheduler_start_stop() -> Any:
-    """启动/停止 DR 飞书同步定时任务。"""
-    from app.modules.production import dr_feishu_sync as drsync
-
-    drsync._dr_sync_scheduler = None
-    drsync.start_dr_sync_scheduler()
-    assert drsync._dr_sync_scheduler is not None
-    drsync.stop_dr_sync_scheduler()
-    assert drsync._dr_sync_scheduler is None
-
-
-# ═══════════ dr_*_refinement_sync 纯函数 + 带数据路径 ═══════════
-
-
-@pytest.mark.parametrize("module_name", DR_SYNC_MODULES)
-def test_dr_refinement_sync_pure_functions(module_name: str) -> Any:
-    """覆盖 _g/_f/_is_empty 纯函数的各类输入。"""
-    module = importlib.import_module(f"app.modules.production.{module_name}")
-    c = getattr(module, "COL", {})
-    if not c:
-        pytest.skip("no COL")
-    first_key = next(iter(c))
-    idx = c[first_key]
-    row = [""] * (idx + 3)
-    row[idx] = "  ABC  "
-    assert module._g(row, first_key) == "ABC"
-    assert module._g([], first_key) == ""
-    if hasattr(module, "_f"):
-        row2 = [""] * (idx + 3)
-        row2[idx] = "12.5"
-        assert module._f(row2, first_key) == 12.5
-        row3 = [""] * (idx + 3)
-        row3[idx] = "-"
-        assert module._f(row3, first_key) is None
-    assert module._is_empty(["", "  ", ""]) is True
-    assert module._is_empty(["x", "", ""]) is False
+# ═══════════ dr_*_refinement_sync ═══════════
 
 
 @pytest.mark.anyio
@@ -1002,7 +1141,7 @@ async def test_dr_refinement_sync_with_data(module_name: str) -> Any:
         row[col[feed_key]] = "DR-FB-001"
     session = _session()
     with patch.object(module, "decrypt_secret", return_value="secret"):
-        with patch.object(module, "_get_token", new=AsyncMock(return_value="token")):
-            with patch.object(module, "_read_sheet", new=AsyncMock(return_value=[row])):
-                result = await func(_config(), session)
+        with patch.object(module, "read_text_sheet", new=AsyncMock(return_value=[row])):
+            result = await func(_config(), session)
     assert isinstance(result, dict)
+    session.commit.assert_not_awaited()

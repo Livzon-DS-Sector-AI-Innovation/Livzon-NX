@@ -15,6 +15,16 @@ describe('audit presentation labels', () => {
     expect(auditRequestLabel({ operation: 'unknown_agent_query', resource_type: 'agent', method: 'GET' })).toBe('查询智能助手信息')
   })
 
+  it('distinguishes legacy attempts and the new Feishu deletion results', () => {
+    expect(auditActionLabel('feishu_record_deleted')).toBe('发起飞书删除（旧记录）')
+    expect(auditActionLabel('feishu_record_delete_requested')).toBe('发起飞书记录删除')
+    expect(auditActionLabel('feishu_record_delete_result')).toBe('记录飞书删除结果')
+    expect(auditActionLabel('change_action_plan_deleted')).toBe('删除本地变更计划')
+    expect(auditActionLabel('capa_plan_track_deleted')).toBe('删除本地CAPA计划跟踪')
+    expect(auditStatusLabel('requested')).toBe('已发起')
+    expect(auditStatusLabel('unknown')).toBe('待核对')
+  })
+
   it('names tool calls, statuses and risks in Chinese', () => {
     expect(auditToolLabel('quality.list_deviations')).toBe('查询偏差记录')
     expect(auditToolLabel('agent.run_automation')).toBe('立即运行自动化')

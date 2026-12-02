@@ -64,12 +64,16 @@ async def test_capa_plan_choices_use_feishu_field_types(monkeypatch):
         progress="in_progress",
         reminder_status="reminded",
         feishu_base_record_id="rec_plan",
+        feishu_base_table_id="table",
+        feishu_create_request=None,
     )
     monkeypatch.setattr(
         sync.repository, "get_capa_plan_track_by_id", AsyncMock(return_value=track)
     )
     monkeypatch.setattr(
-        sync.repository, "get_capa_by_id", AsyncMock(return_value=None)
+        sync.repository,
+        "get_capa_by_id",
+        AsyncMock(return_value=SimpleNamespace(department="QA")),
     )
     monkeypatch.setattr(
         sync,
@@ -78,8 +82,10 @@ async def test_capa_plan_choices_use_feishu_field_types(monkeypatch):
     )
     monkeypatch.setattr(sync, "_mark_sync_success", AsyncMock())
     monkeypatch.setattr(sync, "_refresh_capa_plan_derived_fields", AsyncMock())
-    write = AsyncMock(return_value=("rec_plan", "table"))
-    monkeypatch.setattr(sync.feishu_sync, "_upsert_record", write)
+    write = AsyncMock(
+        return_value=sync.FeishuRecordWriteReceipt("rec_plan", "table", {})
+    )
+    monkeypatch.setattr(sync.feishu_sync, "_upsert_record_with_receipt", write)
     await sync.sync_capa_plan_track_to_feishu(SimpleNamespace(), "plan")
     assert write.await_args.args[4]["进度"] == "正在进行"
     assert write.await_args.args[4]["提醒状态"] == "已提醒"

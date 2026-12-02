@@ -2,13 +2,17 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any, cast
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import httpx
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.secrets import encrypt_secret
+from app.modules.energy import wiki_service
 from app.modules.energy.feishu_client import (
     EnergyFeishuClient,
     EnergyFeishuRequestError,
@@ -385,6 +389,38 @@ def test_config_response_never_exposes_plaintext_app_secret() -> Any:
     assert response.app_secret_configured is True
     assert response.app_secret_masked != secret
     assert secret not in response.model_dump_json()
+
+
+@pytest.mark.asyncio
+async def test_bitable_connectivity_uses_only_energy_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = EnergyWikiService(AsyncMock(spec=AsyncSession))
+    config = SimpleNamespace(
+        id=uuid4(), app_id="energy-app", encrypted_app_secret="wrapped-test-value"
+    )
+    root = SimpleNamespace(is_active=True, source_type="base", root_token="energy-base")
+    monkeypatch.setattr(service, "_config_or_raise", AsyncMock(return_value=config))
+    monkeypatch.setattr(
+        service.repo, "list_source_roots", AsyncMock(return_value=[root])
+    )
+    decrypt = Mock(return_value="synthetic-energy-credential")
+    monkeypatch.setattr(wiki_service, "decrypt_secret", decrypt)
+    list_tables = AsyncMock(return_value=[{"table_id": "tbl1"}])
+    factory = Mock(return_value=SimpleNamespace(list_tables=list_tables))
+    monkeypatch.setattr(wiki_service, "BitableSyncClient", factory)
+
+    result = await service.test_connectivity()
+
+    assert result.ok
+    assert len(result.steps) == 1 and result.steps[0].message == "可读取 1 张数据表"
+    decrypt.assert_called_once_with(config.encrypted_app_secret)
+    factory.assert_called_once_with(
+        app_id="energy-app",
+        app_secret="synthetic-energy-credential",
+        app_token="energy-base",
+    )
+    list_tables.assert_awaited_once_with(page_size=100)
 
 
 def test_period_is_inherited_from_nearest_monthly_ancestor() -> Any:

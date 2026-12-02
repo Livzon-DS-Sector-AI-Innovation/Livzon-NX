@@ -62,10 +62,16 @@ async def test_bitable_client_crud_upload_and_paginated_reads() -> None:
     client.client = SimpleNamespace(
         request=AsyncMock(
             side_effect=[
-                {"items": [{"record_id": "r1"}], "has_more": True, "page_token": "p2"},
                 {
-                    "items": [{"record_id": "r1"}, {"record_id": "r2"}],
+                    "items": [{"record_id": "r1"}],
+                    "has_more": True,
+                    "page_token": "p2",
+                    "total": 2,
+                },
+                {
+                    "items": [{"record_id": "r2"}],
                     "has_more": False,
+                    "total": 2,
                 },
             ]
         )
@@ -75,15 +81,20 @@ async def test_bitable_client_crud_upload_and_paginated_reads() -> None:
 
     client.client.request = AsyncMock(
         side_effect=[
-            {"items": [{"record_id": "r1"}], "has_more": True, "page_token": "p2"},
-            {"items": [{"record_id": "r2"}], "has_more": False},
+            {
+                "items": [{"record_id": "r1"}],
+                "has_more": True,
+                "page_token": "p2",
+                "total": 2,
+            },
+            {"items": [{"record_id": "r2"}], "has_more": False, "total": 2},
         ]
     )
     records = await client.search_records("table")
     assert [row["record_id"] for row in records] == ["r1", "r2"]
 
     client.client.request = AsyncMock(
-        return_value={"items": [{"record_id": "r3"}], "has_more": False}
+        return_value={"items": [{"record_id": "r3"}], "has_more": False, "total": 1}
     )
     assert await client.list_all_records(
         "table", field_names=["名称"], automatic_fields=True
@@ -103,28 +114,3 @@ async def test_bitable_client_configuration_and_sync_branches() -> None:
     client.app_token = "app"
     client.client = SimpleNamespace(upload_file=AsyncMock(return_value={}))
     assert await client.upload_attachment("a.txt", b"x") is None
-
-    sync = bitable.FeishuBitableSync.__new__(bitable.FeishuBitableSync)
-    sync.bitable = SimpleNamespace(
-        app_token="app",
-        delete_record=AsyncMock(),
-        search_records=AsyncMock(return_value=[{"record_id": "found"}]),
-    )
-    sync.employee_table = "employee"
-    assert await sync._find_employee_record("E1") == "found"
-    assert await sync._find_employee_record(None) is None
-    await sync.sync_employee_deleted("E1")
-    assert sync.bitable.delete_record.await_count == 1
-
-    # 部门台账镜像推送已下线：FeishuBitableSync 不再提供 department 方法
-    assert not hasattr(bitable.FeishuBitableSync, "sync_department_created")
-    assert not hasattr(bitable.FeishuBitableSync, "sync_department_updated")
-    assert not hasattr(bitable.FeishuBitableSync, "sync_department_deleted")
-
-    # 绑定缺失（空 token）时静默跳过删除联动
-    disabled = bitable.FeishuBitableSync.__new__(bitable.FeishuBitableSync)
-    disabled.bitable = SimpleNamespace(app_token="")
-    disabled.employee_table = "employee"
-    disabled.bitable.delete_record = AsyncMock()
-    await disabled.sync_employee_deleted("E1")
-    assert disabled.bitable.delete_record.await_count == 0

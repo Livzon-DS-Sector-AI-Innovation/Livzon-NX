@@ -1,24 +1,53 @@
 'use client'
 
-import { Drawer, Descriptions, Divider, Tag, Button } from 'antd'
+import { App, Drawer, Descriptions, Divider, Tag, Button, Space } from 'antd'
 import { UserOutlined } from '@ant-design/icons'
 import Link from 'next/link'
+import { reviewOffboardingFeishuWrite } from '@/actions/hr'
+import { getActionErrorMessage, unwrapServerActionResult } from '@/lib/server-action-result'
+import type { components } from '@/types/generated/schema'
 import { OffboardingRecord } from '@/types/hr'
+import { getOffboardingFeishuStatus } from './offboardingStatus'
 
 interface OffboardingDetailDrawerProps {
   open: boolean
   record: OffboardingRecord | null
   onClose: () => void
+  onReviewCompleted?: () => void
 }
 
-export default function OffboardingDetailDrawer({ open, record, onClose }: OffboardingDetailDrawerProps) {
+export default function OffboardingDetailDrawer({ open, record, onClose, onReviewCompleted }: OffboardingDetailDrawerProps) {
+  const { modal, message } = App.useApp()
   if (!record) return null
-
-  const get = (field: string) => {
-    const val = (record as any)[field]
-    const empVal = record.employee ? (record.employee as any)[field] : undefined
-    return val || empVal || '-'
+  const feishuStatus = getOffboardingFeishuStatus(record)
+  const reviewWrite = (decision: components['schemas']['OffboardingWriteReview']['decision']) => {
+    if (!onReviewCompleted || !record.updated_at || record.feishu_sync_state !== 'review_required') return
+    const confirm = decision === 'confirm_applied'
+    const label = confirm ? '核对飞书当前值' : '取消待写任务'
+    const payload = { decision, expected_updated_at: record.updated_at }
+    modal.confirm({
+      title: label,
+      content: confirm
+        ? `将读取 ${record.name || '该离职记录'} 的原飞书行。当前值与待写内容一致时结束任务。`
+        : `将停止 ${record.name || '该离职记录'} 的待写任务。本地记录保留，后续飞书拉取可更新该记录。`,
+      okText: confirm ? '开始核对' : '确认取消',
+      cancelText: '返回',
+      async onOk() {
+        try {
+          unwrapServerActionResult(await reviewOffboardingFeishuWrite(record.id, payload))
+          message.success(confirm ? '已核对并确认飞书更新' : '已取消待写任务')
+          onReviewCompleted()
+        } catch (error) {
+          message.error(getActionErrorMessage(error, label))
+          onReviewCompleted()
+        }
+      },
+    })
   }
+
+  const get = (field: keyof OffboardingRecord & keyof NonNullable<OffboardingRecord['employee']>) => (
+    record[field] || record.employee?.[field] || '-'
+  )
 
   return (
     <Drawer
@@ -41,11 +70,25 @@ export default function OffboardingDetailDrawer({ open, record, onClose }: Offbo
           <Tag>{record.offboarding_type}</Tag>
         </Descriptions.Item>
         <Descriptions.Item label="离职原因" span={2}>{record.reason || '-'}</Descriptions.Item>
-        <Descriptions.Item label="在职状态">
+        <Descriptions.Item label="在职状态" span={1}>
           <Tag color={record.status === '离职' ? 'red' : record.status === '在职' ? 'green' : 'default'}>
             {record.status || '-'}
           </Tag>
         </Descriptions.Item>
+        {feishuStatus && (
+          <Descriptions.Item label="飞书同步" span={1}>
+            <Tag color={feishuStatus.color}>{feishuStatus.label}</Tag>
+            {feishuStatus.reason}
+            {onReviewCompleted && record.updated_at && record.feishu_sync_state === 'review_required' && (
+              <Space size="small" wrap>
+                {record.feishu_can_confirm_write && (
+                  <Button size="small" onClick={() => reviewWrite('confirm_applied')}>核对飞书当前值</Button>
+                )}
+                <Button size="small" onClick={() => reviewWrite('cancel')}>取消待写任务</Button>
+              </Space>
+            )}
+          </Descriptions.Item>
+        )}
       </Descriptions>
 
       <Divider />

@@ -6,12 +6,15 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
+from httpx import AsyncClient, ReadTimeout
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.quality.models.external_quality import SupplierQualificationMirror
+from app.modules.quality.service import feishu_record_writing
 from app.modules.quality.service import quality_feishu_pages_supplier as supplier
 from app.modules.quality.service.quality_feishu_pages_supplier import (
     get_supplier_statistics,
@@ -199,12 +202,21 @@ class _FakeClient:
         self.created: list[tuple[str, dict[str, Any], str]] = []
         self.updated: list[tuple[str, str, dict[str, Any], str]] = []
 
-    async def get_record(self, table_id: str, record_id: str) -> dict[str, Any] | None:
+    async def get_record(
+        self, table_id: str, record_id: str, **kwargs: Any
+    ) -> dict[str, Any] | None:
         return self.record
 
     async def create_record(
-        self, table_id: str, fields: dict[str, Any], *, user_id_type: str = "open_id"
+        self,
+        table_id: str,
+        fields: dict[str, Any],
+        *,
+        user_id_type: str = "open_id",
+        retry: bool = True,
+        client_token: str | None = None,
     ) -> dict[str, Any]:
+        assert retry is False
         self.created.append((table_id, fields, user_id_type))
         return {"record_id": _FakeClient.created_record_id}
 
@@ -215,13 +227,22 @@ class _FakeClient:
         fields: dict[str, Any],
         *,
         user_id_type: str = "open_id",
+        retry: bool = True,
     ) -> dict[str, str]:
+        assert retry is False
         self.updated.append((table_id, record_id, fields, user_id_type))
         return {"record_id": record_id}
 
 
 @pytest.fixture
-async def cleanup_writeback_rows(db_session: AsyncSession) -> Any:
+async def cleanup_writeback_rows(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> Any:
+    monkeypatch.setattr(
+        feishu_record_writing,
+        "record_audit_log",
+        AsyncMock(return_value=SimpleNamespace(id=uuid4())),
+    )
     await db_session.execute(
         delete(SupplierQualificationMirror).where(
             SupplierQualificationMirror.feishu_record_id.like("wb-%")
@@ -268,6 +289,50 @@ async def test_create_writes_back_mirror_row(
     assert row.supplier_name == "供应商写"
     assert row.remark == "远端备注"
     assert row.is_deleted is False
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("readback", ["timeout", "wrong_id"])
+async def test_supplier_create_keeps_confirmed_id_when_mirror_readback_cannot_be_used(
+    client: AsyncClient,
+    cleanup_writeback_rows: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    readback: str,
+) -> None:
+    get_record = (
+        AsyncMock(side_effect=ReadTimeout("synthetic private diagnostic"))
+        if readback == "timeout"
+        else AsyncMock(return_value=_remote_record("wb-other"))
+    )
+    remote = SimpleNamespace(
+        create_record=AsyncMock(return_value={"record_id": "wb-ack"}),
+        get_record=get_record,
+    )
+    monkeypatch.setattr(
+        supplier,
+        "_resolve_runtime_entity",
+        AsyncMock(return_value=(_runtime(), _entity())),
+    )
+    monkeypatch.setattr(supplier, "BitableClient", lambda **_: remote)
+
+    response = await client.post(
+        "/api/v1/quality/supplier-qualification",
+        json={"supplier_name": "供应商写", "qualification_name": "营业执照"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"]["record_id"] == "wb-ack"
+    assert response.json()["data"]["supplier_name"] == "供应商写"
+    assert "synthetic private diagnostic" not in response.text
+    remote.create_record.assert_awaited_once()
+    assert remote.create_record.call_args.kwargs["retry"] is False
+    get_record.assert_awaited_once()
+    rows = await cleanup_writeback_rows.scalars(
+        select(SupplierQualificationMirror).where(
+            SupplierQualificationMirror.feishu_record_id.in_(("wb-ack", "wb-other"))
+        )
+    )
+    assert rows.all() == []
 
 
 @pytest.mark.anyio

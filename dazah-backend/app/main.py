@@ -89,14 +89,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     except Exception:
         logger.exception("RBAC menu seed failed (non-fatal)")
 
-    from app.modules.procurement.material_source import reset_interrupted_syncs
-
-    try:
-        async with async_session_factory() as session:
-            await reset_interrupted_syncs(session)
-    except Exception:
-        logger.exception("Failed to reset interrupted procurement material sync status")
-
     # 验证 AI 审核：重启会杀死后台审核 job，孤儿 processing 翻 failed
     from app.modules.quality.service.validation_review import (
         reconcile_orphaned_reviews,
@@ -107,10 +99,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             await reconcile_orphaned_reviews(session)
     except Exception:
         logger.exception("Validation review orphan reconciliation failed (non-fatal)")
-
-    from app.modules.procurement.api import clear_stale_material_sync_lock
-
-    await clear_stale_material_sync_lock()
 
     from app.modules.warehouse.feishu_events import register_feishu_event_handlers
 
@@ -156,13 +144,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # ── 生产计划/产销计划/FL 批次月表飞书 WebSocket（记录变更秒级同步）──
     try:
         from app.modules.production.ws_client import (
-            set_main_loop as set_production_ws_main_loop,
-        )
-        from app.modules.production.ws_client import (
             start_ws_from_db as start_production_ws,
         )
 
-        set_production_ws_main_loop(asyncio.get_running_loop())
         await start_production_ws()
     except Exception:
         logger.exception("生产飞书长连接启动失败（不阻断启动）")
@@ -208,7 +192,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     safety_mirror_sync_task = asyncio.create_task(mirror_sync_loop())
 
     # ── 统一调度引擎（平台级，各模块可渐进迁移）──
-    from app.platform.scheduler import SchedulerEngine, SchedulerRegistry
+    from app.platform.scheduler import (
+        ScheduleConfig,
+        SchedulerEngine,
+        SchedulerRegistry,
+        TaskDefinition,
+    )
 
     scheduler_registry = SchedulerRegistry()
     scheduler_engine = SchedulerEngine(scheduler_registry)
@@ -242,7 +231,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     )
     from app.modules.production.scheduled import (
         ProductionPlanFeishuSyncGenerator,
+        create_production_sheet_engines,
     )
+    from app.modules.quality.read_mirror import register_quality_read_mirror
     from app.modules.quality.scheduled import (
         AttachmentCacheWarmupGenerator,
         ChangeActionPlanReminderGenerator,
@@ -264,9 +255,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     from app.modules.warehouse.scheduler import (
         WarehouseFeishuAnalysisGenerator,
         WarehouseFeishuDailySyncGenerator,
-    )
-    from app.platform.integrations.feishu.read_scheduler import (
-        register_quality_read_mirror,
     )
     from app.modules.agent.scheduled import (
         AgentAutomationGenerator,
@@ -378,6 +366,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             RegulatoryTrackerDailyAnalysisGenerator,
             RegulatoryTrackerDailyNotifyGenerator,
             RegulatoryTrackerNightlySyncGenerator,
+            RegulatoryTrackerNotificationRecoveryGenerator,
         )
 
         scheduler_registry.register_generator(
@@ -388,6 +377,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         )
         scheduler_registry.register_generator(
             RegulatoryTrackerDailyNotifyGenerator()
+        )
+        scheduler_registry.register_generator(
+            RegulatoryTrackerNotificationRecoveryGenerator()
         )
     except Exception:
         logger.exception(
@@ -405,44 +397,66 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     except Exception:
         logger.exception("Warehouse scheduled sync could not register (non-fatal)")
 
-    # ── 生产模块飞书电子表格定时同步（MC/FA/DR）──
-    from app.modules.production.mc_feishu_sheets_sync import start_mc_sync_scheduler
+    from app.modules.production.feishu_sync_events import (
+        ProductionFeishuEventSyncGenerator,
+        prune_completed_feishu_events,
+    )
 
-    start_mc_sync_scheduler()
-    from app.modules.production.fa_feishu_scheduler import start_fa_sync_scheduler
-
-    start_fa_sync_scheduler()
-    from app.modules.production.dr_feishu_sync import start_dr_sync_scheduler
-
-    start_dr_sync_scheduler()
+    production_event_registry = SchedulerRegistry()
+    production_event_registry.register_generator(ProductionFeishuEventSyncGenerator())
+    production_event_registry.register_task(
+        TaskDefinition(
+            name="production.feishu_event_receipt_retention",
+            schedule=ScheduleConfig(interval_seconds=3600),
+            coro=prune_completed_feishu_events,
+            timeout_seconds=30,
+        )
+    )
+    scheduler_engines = {
+        "main": scheduler_engine,
+        "access_scope": access_scope_sync_engine,
+        "production_events": SchedulerEngine(production_event_registry),
+        **create_production_sheet_engines(),
+    }
 
     if settings.APP_ENV == "development":
         history = getattr(app.state, "dev_schedule_history", {})
-        scheduler_engine.restore_run_history(history.get("main", {}))
-        access_scope_sync_engine.restore_run_history(history.get("access_scope", {}))
+        for name, engine in scheduler_engines.items():
+            engine.restore_run_history(history.get(name, {}))
 
-    scheduler_engine_task = asyncio.create_task(scheduler_engine.run())
-    access_scope_sync_task = asyncio.create_task(access_scope_sync_engine.run())
+    scheduler_engine_tasks = [
+        asyncio.create_task(engine.run(), name=f"scheduler:{name}")
+        for name, engine in scheduler_engines.items()
+    ]
 
     async def drain_scheduler_engines() -> dict[str, dict[str, datetime]]:
-        scheduler_engine.stop()
-        access_scope_sync_engine.stop()
-        for task in (scheduler_engine_task, access_scope_sync_task):
-            try:
-                await asyncio.wait_for(task, timeout=10)
-            except (TimeoutError, asyncio.CancelledError):
-                pass
+        for engine in scheduler_engines.values():
+            engine.stop()
+        outcomes = await asyncio.gather(
+            *(asyncio.wait_for(task, timeout=10) for task in scheduler_engine_tasks),
+            return_exceptions=True,
+        )
+        for outcome in outcomes:
+            if isinstance(outcome, BaseException) and not isinstance(
+                outcome, (TimeoutError, asyncio.CancelledError)
+            ):
+                raise outcome
         return {
-            "main": scheduler_engine.get_run_history(),
-            "access_scope": access_scope_sync_engine.get_run_history(),
+            name: engine.get_run_history() for name, engine in scheduler_engines.items()
         }
 
     if settings.APP_ENV == "development":
         app.state.dev_drain_schedulers = drain_scheduler_engines
 
-    logger.info("Background tasks started")
+    from app.modules.hr.offboarding_delivery import offboarding_delivery_loop
 
-    yield
+    offboarding_delivery_task = asyncio.create_task(offboarding_delivery_loop())
+    logger.info("Background tasks started")
+    try:
+        yield
+    finally:
+        offboarding_delivery_task.cancel()
+        await asyncio.gather(offboarding_delivery_task, return_exceptions=True)
 
     stop_maintenance_plan_flag.set()
     stop_timeout_flag.set()
@@ -464,6 +478,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     _mirror_sync_stop.set()
     safety_mirror_sync_task.cancel()
+
+    from app.modules.production.ws_client import stop_ws as stop_production_ws
+
+    await stop_production_ws()
 
     # ── 停止统一调度引擎 ──
     await drain_scheduler_engines()
@@ -487,17 +505,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         stop_hr_ws()
     except Exception:
         logger.exception("人事飞书长连接停止失败")
-
-    # ── 停止生产模块飞书同步调度器 ──
-    from app.modules.production.mc_feishu_sheets_sync import stop_mc_sync_scheduler
-
-    stop_mc_sync_scheduler()
-    from app.modules.production.fa_feishu_scheduler import stop_fa_sync_scheduler
-
-    stop_fa_sync_scheduler()
-    from app.modules.production.dr_feishu_sync import stop_dr_sync_scheduler
-
-    stop_dr_sync_scheduler()
 
     maintenance_plan_task.cancel()
     timeout_task.cancel()

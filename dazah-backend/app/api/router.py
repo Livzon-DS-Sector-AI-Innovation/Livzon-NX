@@ -19,6 +19,9 @@ from app.modules.production.label_verification_api import (
 from app.modules.quality import router as quality_router
 from app.modules.registration import router as registration_router
 from app.modules.regulatory_tracker import router as regulatory_tracker_router
+from app.modules.regulatory_tracker.api.notification_review import (
+    router as regulatory_notification_review_router,
+)
 from app.modules.research import router as research_router
 from app.modules.safety import router as safety_router
 from app.modules.safety.api.commitment_sign_public import (
@@ -175,7 +178,13 @@ include_business_router(
 )
 include_business_router(
     regulatory_tracker_router,
-    module_code="regulatory_tracker",
+    module_code="registration",
+    tags=["法规追踪"],
+)
+include_business_router(
+    regulatory_notification_review_router,
+    module_code="registration",
+    prefix="/registration/regulatory-notification-dispatches",
     tags=["法规追踪"],
 )
 include_business_router(

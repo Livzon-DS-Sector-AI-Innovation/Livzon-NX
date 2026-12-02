@@ -7,27 +7,15 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.deps import CurrentUser, get_current_user
 from app.core.exceptions import AppException
-from app.core.llm.encryption import decrypt_api_key
 from app.core.maintenance import BackgroundPausedError, business_activity
-from app.modules.quality.models import (
-    QualityFeishuAppSettings,
-    QualityFeishuReadField,
-    QualityFeishuReadPageBinding,
-    QualityFeishuReadRecord,
-    QualityFeishuReadResource,
-    QualityFeishuReadSourceRoot,
-    QualityFeishuReadSyncRun,
-)
-from app.platform.integrations.feishu.read_mirror import (
-    ModuleFeishuReadMirrorService,
-    ReadMirrorModels,
-)
+from app.modules.quality.models import QualityFeishuAppSettings
+from app.modules.quality.read_mirror import configured_read_mirror
+from app.platform.integrations.feishu.read_mirror import ModuleFeishuReadMirrorService
 from app.shared.schemas import ApiResponse
 
 router = APIRouter()
@@ -38,16 +26,6 @@ QUALITY_READ_PAGE_KEYS = {
     "quality.validation",
     "quality.inspection",
 }
-
-MODELS = ReadMirrorModels(
-    root=QualityFeishuReadSourceRoot,
-    resource=QualityFeishuReadResource,
-    field=QualityFeishuReadField,
-    record=QualityFeishuReadRecord,
-    binding=QualityFeishuReadPageBinding,
-    sync_run=QualityFeishuReadSyncRun,
-    fence_sync_runs=True,
-)
 
 
 class SourceRootInput(BaseModel):
@@ -72,26 +50,10 @@ class BindingReplace(BaseModel):
 async def _service(
     db: AsyncSession,
 ) -> tuple[ModuleFeishuReadMirrorService, QualityFeishuAppSettings]:
-    config = await db.scalar(
-        select(QualityFeishuAppSettings)
-        .where(
-            QualityFeishuAppSettings.is_enabled.is_(True),
-            QualityFeishuAppSettings.is_deleted.is_(False),
-        )
-        .order_by(QualityFeishuAppSettings.updated_at.desc())
-    )
-    if config is None or not config.app_id or not config.app_secret:
+    configured = await configured_read_mirror(db)
+    if configured is None:
         raise AppException(message="质量飞书应用凭据未配置", status_code=400)
-    return (
-        ModuleFeishuReadMirrorService(
-            db,
-            module_code="quality",
-            app_id=config.app_id,
-            app_secret=decrypt_api_key(config.app_secret),
-            models=MODELS,
-        ),
-        config,
-    )
+    return configured
 
 
 def _root_payload(item: Any) -> dict[str, Any]:

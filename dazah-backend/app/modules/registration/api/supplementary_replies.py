@@ -9,9 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.core.exceptions import NotFoundException
 from app.core.response import paginated_response, success_response
 from app.core.upload_security import read_upload_secure
+from app.modules.registration.api._common import (
+    DOCX_MEDIA_TYPE,
+    TemporaryExportResponse,
+    generated_document_responses,
+)
 from app.modules.registration.service import SupplementaryReplyService
 from app.shared.schemas import PageParams
 
@@ -97,24 +101,18 @@ async def get_supplementary_reply(
     return success_response(data=reply.model_dump(mode="json"))
 
 
-@router.get("/{reply_id}/download", summary="下载生成的发补回复文件")
+@router.get(
+    "/{reply_id}/download",
+    summary="下载生成的发补回复文件",
+    response_class=FileResponse,
+    responses=generated_document_responses(DOCX_MEDIA_TYPE),
+)
 async def download_supplementary_reply(
     reply_id: UUID,
     service: SupplementaryReplyService = Depends(get_service),
-) -> Any:
-    reply_model = await service.repo.get_by_id(reply_id)
-    if not reply_model:
-        raise NotFoundException("发补回复记录", str(reply_id))
-
-    file_path = service.get_output_file_path(reply_model)
-    if not file_path.exists():
-        raise NotFoundException("发补回复文件")
-
-    return FileResponse(
-        path=str(file_path),
-        filename=reply_model.output_file_name,
-        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    )
+) -> FileResponse:
+    artifact = await service.download_reply(reply_id)
+    return TemporaryExportResponse.from_document(artifact, media_type=DOCX_MEDIA_TYPE)
 
 
 @router.delete("/{reply_id}", summary="删除发补回复记录")

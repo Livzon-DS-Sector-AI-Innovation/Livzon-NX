@@ -12,6 +12,7 @@
     "/admin/tobacco-gift/items",
     "/admin/tobacco-gift/records",
     "/auth/impersonation",
+    "/auth/logout",
     "/energy",
     "/energy/entry",
     "/energy/reports",

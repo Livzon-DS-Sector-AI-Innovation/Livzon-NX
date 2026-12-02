@@ -210,11 +210,13 @@ describe('RepairSummaryPage', () => {
     document.querySelectorAll('.ant-message').forEach((node) => node.remove())
   })
 
-  const renderPage = async () => {
+  const renderPage = async (hasRegistry = true) => {
     await act(async () => {
       root.render(
         <AntApp>
-          <RepairSummaryPage />
+          <RepairSummaryPage workshops={hasRegistry ? summaryFixture().workshops.map((row) => ({
+            code: row.workshop_code, name: row.workshop_name, is_enabled: true,
+          })) : null} />
         </AntApp>,
       )
     })
@@ -240,6 +242,14 @@ describe('RepairSummaryPage', () => {
     })
     await flush()
   }
+
+  it('keeps historical rows visible during a registry outage and hides workshop configuration links', async () => {
+    await renderPage(false)
+    await click(buttonNamed('展开未接入车间（1）'))
+    expect(container.textContent).toContain('101二车间')
+    expect(container.textContent).not.toContain('去配置')
+    expect(container.textContent).toContain('维修明细')
+  })
 
   it('renders KPI, workshop comparison, rankings and the not-configured banner', async () => {
     await renderPage()

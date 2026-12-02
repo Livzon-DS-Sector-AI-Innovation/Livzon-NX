@@ -16,11 +16,6 @@ import os
 import sys
 from typing import Any
 
-from app.platform.identity.models import User  # noqa: F401
-
-# 设置环境
-os.environ["PLAYWRIGHT_BROWSERS_PATH"] = "/tmp/playwright-browsers"
-
 # 添加项目根目录到 path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -28,6 +23,7 @@ from sqlalchemy import select, text
 
 from app.core.database import async_session_factory
 from app.modules.regulatory_tracker import repository as repo
+from app.modules.regulatory_tracker.crawler.types import CdeListingOptions
 from app.modules.regulatory_tracker.models import (
     DataChannel,
     DataSource,
@@ -35,6 +31,7 @@ from app.modules.regulatory_tracker.models import (
     SyncJob,
 )
 from app.modules.regulatory_tracker.services.sync_service import run_sync_job
+from app.platform.identity.models import User  # noqa: F401
 
 logging.basicConfig(
     level=logging.INFO,
@@ -89,9 +86,7 @@ async def test_sync_page_1(source: DataSource, channel: DataChannel) -> Any:
             source=source,
             channel=channel,
             job_type="test",
-            start_page=1,
-            end_page=1,
-            headless=True,
+            cde_options=CdeListingOptions(end_page=1),
         )
 
         logger.info(f"结果: {result}")
@@ -110,9 +105,7 @@ async def test_sync_pages_1_3(source: DataSource, channel: DataChannel) -> Any:
             source=source,
             channel=channel,
             job_type="test",
-            start_page=1,
-            end_page=3,
-            headless=True,
+            cde_options=CdeListingOptions(end_page=3),
         )
 
         logger.info(f"结果: {result}")
@@ -180,14 +173,14 @@ async def show_db_stats() -> Any:
                 )
 
 
-async def main() -> Any:
+async def main() -> bool:
     logger.info("Regulatory Tracker 同步测试")
     logger.info("=" * 60)
 
     # 检查前置条件
     result = await check_prerequisites()
     if not result:
-        return
+        return False
 
     source, channel = result
 
@@ -212,7 +205,8 @@ async def main() -> Any:
         f"测试 2 (第 1-3 页): {'✅' if result2['status'] == 'success' else '❌'} "
         f"new={result2['new']} checked={result2['checked']}"
     )
+    return result1["status"] == result2["status"] == "success"
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    sys.exit(0 if asyncio.run(main()) else 1)

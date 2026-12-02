@@ -18,6 +18,7 @@ from app.platform.identity.menu_seed_data import SEED_MENUS
 from app.platform.identity.page_lifecycle import page_lifecycle_errors
 from app.platform.identity.page_route_catalog import load_reviewed_route_aliases
 from app.platform.identity.quality_api_contract import QUALITY_REVIEWED_API_ROUTES
+from app.platform.identity.rbac import REGISTRATION_TRACKER_API_PREFIXES
 from app.platform.identity.safety_api_contract import (
     SAFETY_DECISION_ROUTES,
     SAFETY_SIGNATURE_ROUTES,
@@ -347,7 +348,10 @@ def collect_http_route_catalog(
 
 def _api_prefixes(module_code: str) -> tuple[str, ...]:
     if module_code == "registration":
-        return ("/api/v1/registration", "/api/v1/dossier-writer")
+        return (
+            "/api/v1/registration", "/api/v1/dossier-writer",
+            *REGISTRATION_TRACKER_API_PREFIXES,
+        )
     return (f"/api/v1/{module_code}",)
 
 
@@ -400,6 +404,11 @@ def _api_binding_errors(binding: PageApiBinding) -> list[str]:
         module_code = "registration"
         if binding.page_keys != ("registration:dossier-writer",):
             errors.append("申报资料接口必须绑定独立撰写页面")
+    if any(
+        binding.route_path == prefix or binding.route_path.startswith(prefix + "/")
+        for prefix in REGISTRATION_TRACKER_API_PREFIXES
+    ):
+        module_code = "registration"
     if module_code not in PAGES_BY_MODULE:
         errors.append("业务模块未登记")
     if binding.method not in {
@@ -709,6 +718,7 @@ def _sensitive_actions(
         "registration:dossier-writer": ("delete", "sensitive_export", "sync_config"),
         "registration:fees:inspection-contacts": ("delete",),
         "registration:knowledge": ("delete", "sensitive_export"),
+        "registration:regulation": ("sync_config",),
         "registration:registration-settings": ("delete",),
         # 行政管理：飞书设置页停用数据入口属于破坏性动作
         "admin:feishu-settings": ("delete",),
@@ -5553,6 +5563,38 @@ def _registration_api_bindings() -> tuple[PageApiBinding, ...]:
         ),
         (
             "GET",
+            "/certificate-management/reminder-dispatches",
+            settings_page,
+            "query",
+            None,
+            "registration.settings",
+        ),
+        (
+            "POST",
+            "/certificate-management/reminder-dispatches/{dispatch_id}/review",
+            settings_page,
+            "operate",
+            "sync_config",
+            "registration.settings",
+        ),
+        (
+            "GET",
+            "/regulatory-notification-dispatches",
+            settings_page,
+            "query",
+            None,
+            "registration.settings",
+        ),
+        (
+            "POST",
+            "/regulatory-notification-dispatches/{dispatch_id}/review",
+            settings_page,
+            "operate",
+            "sync_config",
+            "registration.settings",
+        ),
+        (
+            "GET",
             "/fees/dashboard",
             fee_ledger_page,
             "query",
@@ -5980,6 +6022,14 @@ def _registration_api_bindings() -> tuple[PageApiBinding, ...]:
         ),
         (
             "GET",
+            "/validation-audit/tasks/{task_id}/detail",
+            declaration_pages,
+            "query",
+            None,
+            "registration.validation_audit",
+        ),
+        (
+            "GET",
             "/validation-audit/tasks/{task_id}/files",
             declaration_pages,
             "query",
@@ -6064,6 +6114,70 @@ def _registration_api_bindings() -> tuple[PageApiBinding, ...]:
 
 PAGE_API_BINDINGS += _warehouse_api_bindings()
 PAGE_API_BINDINGS += _registration_api_bindings()
+
+
+def _regulatory_tracker_api_bindings() -> tuple[PageApiBinding, ...]:
+    ledger_page = ("registration:regulation",)
+    settings_page = ("registration:registration-settings",)
+    rules = (
+        ("GET", "/regulatory-tracker/summary", ledger_page, "query", None),
+        ("GET", "/regulatory-documents", ledger_page, "query", None),
+        ("GET", "/regulatory-documents/{doc_id}", ledger_page, "query", None),
+        ("GET", "/sync-jobs", ledger_page, "query", None),
+        ("GET", "/regulatory-documents/sync/status", ledger_page, "query", None),
+        (
+            "GET", "/regulatory-documents/notification-status", ledger_page,
+            "query", None,
+        ),
+        ("PATCH", "/regulatory-documents/{doc_id}/read", ledger_page, "operate", None),
+        (
+            "POST", "/regulatory-documents/{doc_id}/analyze", ledger_page,
+            "operate", None,
+        ),
+        (
+            "GET", "/regulatory-documents/{doc_id}/analysis-jobs/{job_id}", ledger_page,
+            "operate", None,
+        ),
+        ("POST", "/regulatory-documents/sync", ledger_page, "operate", "sync_config"),
+        (
+            "POST", "/regulatory-documents/analyze", ledger_page,
+            "operate", "sync_config",
+        ),
+        (
+            "GET", "/regulatory-documents/analysis-jobs/{job_id}", ledger_page,
+            "operate", "sync_config",
+        ),
+        (
+            "POST", "/regulatory-documents/backfill-summaries", ledger_page,
+            "operate", "sync_config",
+        ),
+        (
+            "GET", "/regulatory-documents/backfill-summaries/{job_id}", ledger_page,
+            "operate", "sync_config",
+        ),
+        ("GET", "/regulatory-documents/notification-settings", settings_page,
+         "query", None),
+        ("GET", "/regulatory-documents/notification-recipients", settings_page,
+         "query", None),
+        ("PUT", "/regulatory-documents/notification-settings", settings_page,
+         "operate", "sync_config"),
+        ("POST", "/regulatory-documents/notification-settings/test", settings_page,
+         "operate", "sync_config"),
+    )
+    return tuple(
+        PageApiBinding(
+            route_path=f"/api/v1{path}",
+            method=method,
+            page_keys=pages,
+            permission=permission,
+            sensitive_action=action,
+            scope_adapter="regulatory_tracker.global",
+        )
+        for method, path, pages, permission, action in rules
+    )
+
+
+PAGE_API_BINDINGS += _regulatory_tracker_api_bindings()
 
 
 def _dossier_writer_api_bindings() -> tuple[PageApiBinding, ...]:
@@ -6471,6 +6585,14 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
             "/departure-records/sync-from-feishu",
             "/offboarding-records/sync-from-feishu",
         ),
+        offboarding,
+        permission="operate",
+        sensitive_action="sync_config",
+        scope_adapter="hr.employee_department",
+    )
+    add(
+        "POST",
+        "/offboarding-records/{record_id}/feishu-write-review",
         offboarding,
         permission="operate",
         sensitive_action="sync_config",

@@ -48,7 +48,10 @@ from app.modules.quality.schemas.material_inspection import (
     SolidMaterialInspectionOut,
 )
 from app.modules.quality.schemas.oos_oot import OosOotRecordOut
-from app.modules.quality.schemas.validation import UpdateValidationExecutionRequest
+from app.modules.quality.schemas.validation import (
+    FeishuValidationListQuery,
+    UpdateValidationExecutionRequest,
+)
 from app.modules.quality.service import (
     agent_queries,
     change_action_plan,
@@ -64,11 +67,12 @@ from app.modules.quality.service import (
     inspection_feishu_crud,
     inspection_items_mirror,
     oos_oot,
+    quality_capa,
+    quality_change,
     quality_deviation,
     quality_feishu_pages,
     quality_feishu_pages_oos_oot,
     quality_feishu_sync,
-    quality_management,
     quality_statistics,
     validation,
 )
@@ -415,8 +419,8 @@ class FeishuRecordIdInput(BaseModel):
     record_id: str
 
 
-class FeishuValidationListInput(ValidationListInput):
-    pass
+class FeishuValidationListInput(FeishuValidationListQuery):
+    page_size: int = Field(default=20, ge=1, le=100)
 
 
 class FeishuValidationIdInput(BaseModel):
@@ -424,8 +428,9 @@ class FeishuValidationIdInput(BaseModel):
     validation_type: str | None = None
 
 
-class FeishuValidationPullInput(BaseModel):
+class FeishuValidationSnapshotInput(BaseModel):
     validation_type: str | None = None
+    year: int | None = Field(default=None, ge=2000, le=2100)
 
 
 _QUALITY_TOOL_PAGE_KEYS: dict[str, tuple[str, ...]] = {
@@ -559,7 +564,7 @@ async def list_deviation_report_records(
     context: ToolContext, data: PageInput
 ) -> dict[str, Any]:
     return _dump_object(
-        await quality_management.get_deviation_report_record_list(
+        await quality_deviation.get_deviation_report_record_list(
             context.db,
             page=data.page,
             page_size=data.page_size,
@@ -691,7 +696,7 @@ async def submit_deviation(
     context: ToolContext, data: DeviationIdInput
 ) -> dict[str, Any]:
     return _dump_object(
-        await quality_management.submit_for_review(
+        await quality_deviation.submit_for_review(
             context.db,
             data.deviation_id,
             _user_id(context),
@@ -713,7 +718,7 @@ async def submit_deviation_investigation(
 ) -> dict[str, Any]:
     payload = SubmitInvestigationRequest.model_validate(_without(data, "deviation_id"))
     return _dump_object(
-        await quality_management.submit_investigation(
+        await quality_deviation.submit_investigation(
             context.db,
             data.deviation_id,
             payload,
@@ -735,7 +740,7 @@ async def resubmit_deviation(
     context: ToolContext, data: DeviationIdInput
 ) -> dict[str, Any]:
     return _dump_object(
-        await quality_management.resubmit_deviation(
+        await quality_deviation.resubmit_deviation(
             context.db,
             data.deviation_id,
             _user_id(context),
@@ -752,7 +757,7 @@ async def resubmit_deviation(
 )
 async def list_capas(context: ToolContext, data: CapaListInput) -> dict[str, Any]:
     return _dump_object(
-        await quality_management.get_capa_list(context.db, **data.model_dump())
+        await quality_capa.get_capa_list(context.db, **data.model_dump())
     )
 
 
@@ -765,7 +770,7 @@ async def list_capas(context: ToolContext, data: CapaListInput) -> dict[str, Any
 )
 async def get_capa(context: ToolContext, data: CapaIdInput) -> dict[str, Any]:
     return _dump_object(
-        await quality_management.get_capa_detail(context.db, data.capa_id)
+        await quality_capa.get_capa_detail(context.db, data.capa_id)
     )
 
 
@@ -776,7 +781,7 @@ async def get_capa(context: ToolContext, data: CapaIdInput) -> dict[str, Any]:
     path="/quality/capas/departments",
 )
 async def list_capa_departments(context: ToolContext, _: BaseModel) -> list[str]:
-    return await quality_management.get_capa_departments(context.db)
+    return await quality_capa.get_capa_departments(context.db)
 
 
 @agent_tool(
@@ -790,7 +795,7 @@ async def auto_fill_capa_from_deviation(
     context: ToolContext, data: DeviationIdInput
 ) -> dict[str, Any]:
     return _dump_object(
-        await quality_management.auto_fill_from_deviation(context.db, data.deviation_id)
+        await quality_capa.auto_fill_from_deviation(context.db, data.deviation_id)
     )
 
 
@@ -802,9 +807,6 @@ async def auto_fill_capa_from_deviation(
     path="/quality/statistics/capas",
 )
 async def get_capa_statistics(context: ToolContext, _: BaseModel) -> dict[str, Any]:
-    # CAPA 台账已本地化，统计与 /statistics/capas 同源（本地表）
-    from app.modules.quality.service import quality_statistics
-
     return _dump_object(await quality_statistics.get_capa_statistics(context.db))
 
 
@@ -819,7 +821,7 @@ async def get_capa_statistics(context: ToolContext, _: BaseModel) -> dict[str, A
 )
 async def create_capa(context: ToolContext, data: CreateCapaRequest) -> dict[str, Any]:
     return _dump_object(
-        await quality_management.create_capa(context.db, data, _user_id(context))
+        await quality_capa.create_capa(context.db, data, _user_id(context))
     )
 
 
@@ -835,7 +837,7 @@ async def create_capa(context: ToolContext, data: CreateCapaRequest) -> dict[str
 async def update_capa(context: ToolContext, data: CapaUpdateInput) -> dict[str, Any]:
     payload = UpdateCapaRequest.model_validate(_without(data, "capa_id"))
     return _dump_object(
-        await quality_management.update_capa(
+        await quality_capa.update_capa(
             context.db,
             data.capa_id,
             payload,
@@ -855,7 +857,7 @@ async def update_capa(context: ToolContext, data: CapaUpdateInput) -> dict[str, 
 )
 async def submit_capa(context: ToolContext, data: CapaIdInput) -> dict[str, Any]:
     return _dump_object(
-        await quality_management.submit_capa(
+        await quality_capa.submit_capa(
             context.db, data.capa_id, _user_id(context)
         )
     )
@@ -872,7 +874,7 @@ async def submit_capa(context: ToolContext, data: CapaIdInput) -> dict[str, Any]
 )
 async def resubmit_capa(context: ToolContext, data: CapaIdInput) -> dict[str, Any]:
     return _dump_object(
-        await quality_management.resubmit_capa(
+        await quality_capa.resubmit_capa(
             context.db, data.capa_id, _user_id(context)
         )
     )
@@ -891,7 +893,7 @@ async def link_capa_deviation(
     context: ToolContext, data: CapaLinkDeviationInput
 ) -> dict[str, Any]:
     return _dump_object(
-        await quality_management.link_deviation(
+        await quality_capa.link_deviation(
             context.db,
             data.capa_id,
             data.deviation_id,
@@ -913,7 +915,7 @@ async def complete_capa_part(
     context: ToolContext, data: CapaCompletePartInput
 ) -> dict[str, Any]:
     return _dump_object(
-        await quality_management.complete_part(
+        await quality_capa.complete_part(
             context.db,
             data.capa_id,
             data.part,
@@ -935,7 +937,7 @@ async def add_capa_execution_track(
     context: ToolContext, data: CapaExecutionTrackInput
 ) -> dict[str, Any]:
     return _dump_object(
-        await quality_management.add_execution_track(
+        await quality_capa.add_execution_track(
             context.db,
             data.capa_id,
             data.data,
@@ -953,7 +955,7 @@ async def add_capa_execution_track(
 )
 async def list_changes(context: ToolContext, data: ChangeListInput) -> dict[str, Any]:
     return _dump_object(
-        await quality_management.get_change_list(context.db, **data.model_dump())
+        await quality_change.get_change_list(context.db, **data.model_dump())
     )
 
 
@@ -966,7 +968,7 @@ async def list_changes(context: ToolContext, data: ChangeListInput) -> dict[str,
 )
 async def get_change(context: ToolContext, data: ChangeIdInput) -> dict[str, Any]:
     return _dump_object(
-        await quality_management.get_change_detail(context.db, data.change_id)
+        await quality_change.get_change_detail(context.db, data.change_id)
     )
 
 
@@ -978,7 +980,7 @@ async def get_change(context: ToolContext, data: ChangeIdInput) -> dict[str, Any
 )
 async def get_next_change_code(context: ToolContext, _: BaseModel) -> dict[str, str]:
     return {
-        "change_code": await quality_management.generate_next_change_code(context.db)
+        "change_code": await quality_change.generate_next_change_code(context.db)
     }
 
 
@@ -990,7 +992,7 @@ async def get_next_change_code(context: ToolContext, _: BaseModel) -> dict[str, 
     path="/quality/statistics/changes",
 )
 async def get_change_statistics(context: ToolContext, _: BaseModel) -> dict[str, Any]:
-    return _dump_object(await quality_management.get_change_statistics(context.db))
+    return _dump_object(await quality_statistics.get_change_statistics(context.db))
 
 
 @agent_tool(
@@ -1006,7 +1008,9 @@ async def create_change(
     context: ToolContext, data: CreateChangeRequest
 ) -> dict[str, Any]:
     return _dump_object(
-        await quality_management.create_change(context.db, data, _user_id(context))
+        await quality_change.create_change(
+            context.db, data, _user_id(context), sync_to_feishu=True
+        )
     )
 
 
@@ -1024,11 +1028,12 @@ async def update_change(
 ) -> dict[str, Any]:
     payload = UpdateChangeRequest.model_validate(_without(data, "change_id"))
     return _dump_object(
-        await quality_management.update_change(
+        await quality_change.update_change(
             context.db,
             data.change_id,
             payload,
             _user_id(context),
+            sync_to_feishu=True,
         )
     )
 
@@ -1626,7 +1631,7 @@ async def sync_capa_plan_track_to_feishu(
     summary="查询飞书CAPA计划跟踪",
     input_model=FeishuCapaPlanTrackListInput,
     method="GET",
-    path="/quality/feishu-capa/capa-plan-tracks",
+    path="/quality/feishu/capa-plan-tracks",
 )
 async def list_feishu_capa_plan_tracks(
     context: ToolContext, data: FeishuCapaPlanTrackListInput
@@ -1641,7 +1646,7 @@ async def list_feishu_capa_plan_tracks(
     summary="查看飞书CAPA计划跟踪详情",
     input_model=FeishuRecordIdInput,
     method="GET",
-    path="/quality/feishu-capa/capa-plan-tracks/{record_id}",
+    path="/quality/feishu/capa-plan-tracks/{record_id}",
 )
 async def get_feishu_capa_plan_track(
     context: ToolContext, data: FeishuRecordIdInput
@@ -1690,20 +1695,21 @@ async def get_feishu_validation(
 
 @agent_tool(
     name="quality.pull_feishu_validations",
-    summary="从飞书回拉验证记录",
-    input_model=FeishuValidationPullInput,
+    summary="刷新飞书验证台账快照",
+    input_model=FeishuValidationSnapshotInput,
     write=True,
     risk_level="medium",
     method="POST",
     path="/quality/feishu-sync/validations/pull",
 )
 async def pull_feishu_validations(
-    context: ToolContext, data: FeishuValidationPullInput
+    context: ToolContext, data: FeishuValidationSnapshotInput
 ) -> dict[str, Any]:
     return _dump_object(
-        await quality_feishu_pages.pull_validation_records_from_feishu(
+        await quality_feishu_pages.refresh_validation_snapshot_from_feishu(
             context.db,
             validation_type=data.validation_type,
+            year=data.year,
         )
     )
 

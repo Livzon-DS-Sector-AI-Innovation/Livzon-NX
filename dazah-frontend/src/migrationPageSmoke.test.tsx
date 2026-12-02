@@ -71,6 +71,8 @@ vi.mock('@/actions/registration', () => ({
   deleteAuthorizationFdaEntry: vi.fn(),
   deleteAuthorizationLedgerMain: vi.fn(),
   deleteAuthorizationLedgerUpdate: vi.fn(),
+  readAuthorizationFdaRecords: vi.fn(),
+  readAuthorizationLedgerRecords: vi.fn(),
   updateAuthorizationFdaEntry: vi.fn(),
   updateAuthorizationLedgerMain: vi.fn(),
   updateAuthorizationLedgerUpdate: vi.fn(),
@@ -109,8 +111,8 @@ describe('migrated page smoke contracts', () => {
     )
     const html = renderWithAntdApp(
       React.createElement(AuthorizationLetterClient, {
-        initialRecords: [],
-        initialFdaRecords: [],
+        initialLedger: { ok: true, data: [] },
+        initialFda: { ok: true, data: [] },
       })
     )
     expect(html).toContain('授权')
@@ -198,8 +200,6 @@ describe('migrated page smoke contracts', () => {
       initialResult: { items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 },
       initialNotificationSettings: {
         is_enabled: false,
-        recent_days: 7,
-        recipient_open_id: null,
         recipient_name: null,
         recipient_department: null,
         schedule_time: '09:00',

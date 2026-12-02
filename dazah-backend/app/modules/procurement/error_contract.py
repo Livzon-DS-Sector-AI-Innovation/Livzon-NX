@@ -12,6 +12,8 @@ class ProcurementErrorCode(StrEnum):
     INVALID_TABLE = "PROCUREMENT_IMPORT_TABLE_INVALID"
     ITEMS_MISSING = "PROCUREMENT_SUBMIT_ITEMS_MISSING"
     AMOUNT_MISMATCH = "PROCUREMENT_SUBMIT_AMOUNT_MISMATCH"
+    APPROVAL_ALREADY_SIGNED = "PROCUREMENT_APPROVAL_ALREADY_SIGNED"
+    APPROVAL_STALE = "PROCUREMENT_APPROVAL_STALE"
 
 
 class ProcurementErrorDetail(BaseModel):
@@ -37,8 +39,10 @@ class ProcurementOperationError(ValueError):
         return AppException(self.status, str(self), detail=detail)
 
 
-def procurement_error_response(*codes: ProcurementErrorCode) -> dict[str, Any]:
+def procurement_error_response(
+    *codes: ProcurementErrorCode, description: str = "请求校验失败"
+) -> dict[str, Any]:
     return {
         "model": ProcurementErrorResponse,
-        "description": f"请求校验失败。业务错误码：{', '.join(codes)}",
+        "description": f"{description}。业务错误码：{', '.join(codes)}",
     }

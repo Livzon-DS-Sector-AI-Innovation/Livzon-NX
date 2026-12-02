@@ -1,8 +1,7 @@
 import { requireActionResponse, type BusinessErrorMessages } from '@/lib/server-action-result'
+import type { paths } from '@/types/generated/schema'
 import {
   AuthorizationFdaRecord,
-  AuthorizationLedgerOverview,
-  AuthorizationLedgerRecord,
   CertificateReminderRecipientOption,
   CertificateReminderSetting,
   CertificateSheetDetail,
@@ -36,7 +35,6 @@ interface ApiEnvelope<T> {
   message: string
   data: T
   meta?: {
-    summary?: AuthorizationLedgerOverview
     page?: number
     page_size?: number
     total?: number
@@ -128,19 +126,6 @@ export async function serverApiPut<T>(path: string, body: unknown): Promise<T | 
   return handleServerApiResponse<T>(response)
 }
 
-export async function serverApiPatch<T>(path: string, body: unknown): Promise<T | null> {
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method: 'PATCH',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(await getAuthHeadersForServer()),
-    },
-    body: JSON.stringify(body),
-  })
-
-  return handleServerApiResponse<T>(response)
-}
-
 export async function serverApiDelete<T>(path: string): Promise<T | null> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: 'DELETE',
@@ -167,12 +152,34 @@ export async function serverApiPostFormData<T>(
   return handleServerApiResponse<T>(response)
 }
 
-export async function fetchAuthorizationLedgerServer(params?: {
-  product_name?: string
-  market_name?: string
-  status?: string
-  keyword?: string
-}): Promise<{ records: AuthorizationLedgerRecord[]; overview: AuthorizationLedgerOverview }> {
+export async function requestAuthorizationWrite(
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE', path: string, body?: unknown,
+): Promise<unknown> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/registration/authorization-letters${path}`, {
+    method,
+    headers: await getAuthHeadersForServer(),
+    cache: 'no-store',
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(REGISTRATION_SERVER_REQUEST_TIMEOUT_MS),
+  })
+  await requireActionResponse(response)
+
+  const envelope: unknown = await response.json()
+  if (!envelope || typeof envelope !== 'object' || !('code' in envelope) ||
+      envelope.code !== response.status || !('data' in envelope)) {
+    throw new Error('Invalid authorization write response')
+  }
+  return envelope.data
+}
+
+const AUTHORIZATION_LEDGER_PATH = '/api/v1/registration/authorization-letters/ledger'
+type AuthorizationLedgerRead = paths[typeof AUTHORIZATION_LEDGER_PATH]['get']
+type AuthorizationLedgerQuery = NonNullable<AuthorizationLedgerRead['parameters']['query']>
+type AuthorizationLedgerRows = AuthorizationLedgerRead['responses'][200]['content']['application/json']['data']
+
+export async function fetchAuthorizationLedgerServer(
+  params?: AuthorizationLedgerQuery,
+): Promise<AuthorizationLedgerRows> {
   const searchParams = new URLSearchParams()
   if (params?.product_name) searchParams.set('product_name', params.product_name)
   if (params?.market_name) searchParams.set('market_name', params.market_name)
@@ -180,21 +187,10 @@ export async function fetchAuthorizationLedgerServer(params?: {
   if (params?.keyword) searchParams.set('keyword', params.keyword)
 
   const suffix = searchParams.size ? `?${searchParams.toString()}` : ''
-  const result = await serverApiFetch<AuthorizationLedgerRecord[]>(
-    `/api/v1/registration/authorization-letters/ledger${suffix}`
+  const result = await serverApiFetch<AuthorizationLedgerRows>(
+    `${AUTHORIZATION_LEDGER_PATH}${suffix}`
   )
-
-  return {
-    records: result.data,
-    overview: result.meta?.summary || {
-      total_main_records: 0,
-      total_update_records: 0,
-      total_products: 0,
-      total_markets: 0,
-      submitted_main_records: 0,
-      pending_main_records: 0,
-    },
-  }
+  return result.data
 }
 
 export async function fetchAuthorizationFdaServer(params?: {

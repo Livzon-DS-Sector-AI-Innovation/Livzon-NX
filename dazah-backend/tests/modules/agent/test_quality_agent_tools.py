@@ -1,9 +1,13 @@
+from datetime import date
+from unittest.mock import AsyncMock
+
 import pytest
 
 from app.modules.agent.tool_registration import ensure_agent_tools_registered
 from app.modules.agent.tools import EmptyToolInput, ToolContext, tool_registry
 from app.modules.quality import agent_tools
 from app.modules.quality.schemas import DeviationStatistics
+from app.modules.quality.schemas.validation import FeishuValidationSnapshotResult
 from app.platform.identity.page_policy import (
     PAGES_BY_KEY,
     QUALITY_PRODUCT_PAGES,
@@ -14,9 +18,7 @@ from app.platform.identity.page_policy import (
 def test_quality_agent_tools_project_reviewed_page_contracts():
     ensure_agent_tools_registered()
 
-    quality_tools = [
-        spec for spec in tool_registry.list() if spec.module == "quality"
-    ]
+    quality_tools = [spec for spec in tool_registry.list() if spec.module == "quality"]
 
     assert quality_tools
     assert all(spec.page_keys for spec in quality_tools)
@@ -40,6 +42,7 @@ def test_quality_agent_tool_decorator_keeps_explicit_contracts():
     feishu_pull = tool_registry.require("quality.pull_feishu_validations")
     assert feishu_pull.page_keys == ("quality:validation:validation-plans",)
     assert feishu_pull.sensitive_action == "sync_config"
+    assert feishu_pull.write and feishu_pull.confirmation_required
 
 
 def test_deviation_statistics_tool_is_registered_read_only():
@@ -60,6 +63,80 @@ def _deviation_statistics_context() -> ToolContext:
         reason=None,
         raw_request=object(),
     )
+
+
+@pytest.mark.anyio
+async def test_feishu_validation_list_tool_passes_the_annual_date_filters(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ensure_agent_tools_registered()
+    context = _deviation_statistics_context()
+    page = {"items": [], "total": 0, "page": 1, "page_size": 20}
+    read = AsyncMock(return_value=page)
+    monkeypatch.setattr(
+        agent_tools.quality_feishu_pages, "list_validation_records_from_feishu", read
+    )
+    spec = tool_registry.require("quality.list_feishu_validations")
+    assert spec.write is False
+    assert "record_code" not in spec.input_model.model_fields
+    data = spec.input_model.model_validate(
+        {
+            "year": 2026,
+            "validation_type": "process_validation",
+            "planned_end_date_to": "2026-12-31",
+            "drafted_at_from": "2026-01-01",
+        }
+    )
+    assert await spec.handler(context, data) == page
+    read.assert_awaited_once_with(
+        context.db,
+        validation_type="process_validation",
+        status=None,
+        keyword=None,
+        department=None,
+        planned_end_date_from=None,
+        planned_end_date_to=date(2026, 12, 31),
+        drafted_at_from=date(2026, 1, 1),
+        drafted_at_to=None,
+        year=2026,
+        page=1,
+        page_size=20,
+    )
+
+
+@pytest.mark.anyio
+async def test_validation_refresh_tool_passes_ledger_year_and_returns_snapshot_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ensure_agent_tools_registered()
+    context = _deviation_statistics_context()
+    refresh = AsyncMock(
+        return_value=FeishuValidationSnapshotResult(
+            entity_code="validation_master_plan_2026",
+            validation_type="process_validation",
+            record_count=4,
+        )
+    )
+    monkeypatch.setattr(
+        agent_tools.quality_feishu_pages,
+        "refresh_validation_snapshot_from_feishu",
+        refresh,
+    )
+    spec = tool_registry.require("quality.pull_feishu_validations")
+    result = await spec.handler(
+        context,
+        spec.input_model.model_validate(
+            {"year": 2026, "validation_type": "process_validation"}
+        ),
+    )
+    refresh.assert_awaited_once_with(
+        context.db, validation_type="process_validation", year=2026
+    )
+    assert result == {
+        "entity_code": "validation_master_plan_2026",
+        "validation_type": "process_validation",
+        "record_count": 4,
+    }
 
 
 @pytest.mark.anyio

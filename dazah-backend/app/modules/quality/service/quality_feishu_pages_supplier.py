@@ -11,19 +11,25 @@
 from __future__ import annotations
 
 import logging
+import uuid
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy import TIMESTAMP, ColumnElement, String, cast, func, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import array
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException, NotFoundException
 from app.modules.hr import public_api as hr_public_api
 from app.modules.quality.models.external_quality import SupplierQualificationMirror
 from app.modules.quality.service import quality_feishu_sync as feishu_sync_service
+from app.modules.quality.service.feishu_record_writing import (
+    write_audited_feishu_record,
+)
+from app.modules.quality.service.quality_common import _build_page_result
 from app.modules.quality.service.quality_feishu_pages import (
-    _build_page_result,
     _delete_entity_record,
     _resolve_runtime_entity,
 )
@@ -246,35 +252,52 @@ async def _write_mirror_from_remote(
     db: AsyncSession,
     client: BitableClient,
     table_id: str,
-    record_id: str,
+    receipt: dict[str, Any],
     entity: feishu_sync_service.QualityFeishuEntityRuntimeConfig,
+    sent_fields: dict[str, Any],
 ) -> dict[str, Any]:
-    """从飞书读取指定记录并回写镜像表，返回响应行。
-
-    写路径（创建/更新后）即时回写，避免等到定时轮才可见；失败仅记录，
-    不阻断主写入（飞书为事实源，定时回拉兜底）。
-    """
-    record = await client.get_record(table_id, record_id)
-    if not record:
-        raise NotFoundException(resource="供应商资质记录")
-    mapped = map_record_to_mirror_fields(record, entity)
-    row = await _get_mirror_by_record_id(db, record_id)
-    if row is None:
-        row = SupplierQualificationMirror(feishu_record_id=record_id)
-        db.add(row)
-    for column, value in mapped.items():
-        setattr(row, column, value)
-    await db.flush()
-    await db.commit()
-    return _mirror_row(row)
-
-
-def _summarize_feishu_error(exc: Exception) -> str:
-    """从飞书客户端异常中提取 code/msg，给前端可读的业务错误。"""
-    message = str(exc)
-    if "code=" in message and "msg=" in message:
-        return message.split("msg=", 1)[1].split(",")[0].strip() or message
-    return "无法连接飞书或写入被拒绝"
+    """Refresh the validated record from Feishu after its write has been accepted."""
+    record_id = receipt["record_id"]
+    try:
+        record = await client.get_record(
+            table_id, record_id, automatic_fields=True, retry=False
+        )
+        if record.get("record_id") != record_id or not isinstance(
+            record.get("fields"), dict
+        ):
+            raise AppException(
+                message="飞书供应商资质回读与已确认记录不符", status_code=502
+            )
+        mapped = map_record_to_mirror_fields(record, entity)
+        row = await _get_mirror_by_record_id(db, record_id)
+        if row is None:
+            row = SupplierQualificationMirror(feishu_record_id=record_id)
+            db.add(row)
+        for column, value in mapped.items():
+            setattr(row, column, value)
+        await db.flush()
+        result = _mirror_row(row)
+        await db.commit()
+        return result
+    except Exception as exc:
+        logger.warning(
+            "Supplier qualification mirror refresh failed: record_id=%s error_type=%s",
+            record_id,
+            type(exc).__name__,
+        )
+        with suppress(SQLAlchemyError):
+            await db.rollback()
+    returned_fields = receipt.get("fields")
+    fallback_fields = {
+        **sent_fields,
+        **(returned_fields if isinstance(returned_fields, dict) else {}),
+    }
+    try:
+        return _map_supplier_qualification(
+            {**receipt, "fields": fallback_fields}, entity
+        )
+    except (TypeError, ValueError, OverflowError, OSError):
+        return {"record_id": record_id}
 
 
 async def _resolve_bitable_user_ids(
@@ -378,8 +401,7 @@ async def _build_supplier_qualification_fields(
 
 
 async def create_supplier_qualification_record(
-    db: AsyncSession,
-    payload: dict[str, Any],
+    db: AsyncSession, payload: dict[str, Any], *, actor_user_id: uuid.UUID | None = None
 ) -> dict[str, Any]:
     supplier_name = str(payload.get("supplier_name") or "").strip()
     if not supplier_name:
@@ -387,104 +409,50 @@ async def create_supplier_qualification_record(
     qualification_name = str(payload.get("qualification_name") or "").strip()
     if not qualification_name:
         raise AppException(message="资质名称不能为空")
-    runtime, entity = await _resolve_runtime_entity(
-        db, ENTITY_SUPPLIER_QUALIFICATION, direction="push"
-    )
-    fields = await _build_supplier_qualification_fields(db, payload, runtime)
-    client = BitableClient(
-        app_token=entity.app_token,
-        app_id=runtime.app_id,
-        app_secret=runtime.app_secret,
-    )
-    table_id = feishu_sync_service._require_table_id(entity)
-    try:
-        # 成员字段出现 on_ 前缀 union_id 时必须声明 union_id 命名空间
-        created = await client.create_record(
-            table_id,
-            fields,
-            user_id_type=(
-                "union_id" if fields_need_union_user_id(fields) else "open_id"
-            ),
-        )
-    except AppException:
-        raise
-    except Exception as exc:
-        logger.exception("supplier_qualification feishu create failed")
-        raise AppException(
-            status_code=502,
-            message=f"写入飞书失败：{_summarize_feishu_error(exc)}",
-        ) from exc
-    record_id = created.get("record_id") or ""
-    if not record_id:
-        raise AppException(
-            status_code=502, message="写入飞书失败：未返回记录 ID"
-        )
-    try:
-        return await _write_mirror_from_remote(
-            db, client, table_id, record_id, entity
-        )
-    except (NotFoundException, AppException):
-        # 飞书写入成功但镜像回写失败：返回飞书 record_id 兜底行，不重复写飞书
-        logger.exception("supplier_qualification create mirror write-back failed")
-        return {
-            "record_id": record_id,
-            "supplier_name": payload.get("supplier_name"),
-            "material_name": payload.get("material_name"),
-            "material_type": payload.get("material_type"),
-            "qualification_name": payload.get("qualification_name"),
-            "qualification_file": payload.get("qualification_file"),
-            "is_completed": bool(payload.get("is_completed")),
-            "deadline": payload.get("deadline"),
-            "responsible_person": payload.get("responsible_person"),
-            "remark": payload.get("remark"),
-            "expiry_status": None,
-            "created_at": None,
-            "updated_at": None,
-        }
+    return await _write_supplier_qualification(db, payload, actor_user_id=actor_user_id)
 
 
 async def update_supplier_qualification_record(
     db: AsyncSession,
     record_id: str,
     payload: dict[str, Any],
+    *,
+    actor_user_id: uuid.UUID | None = None,
 ) -> dict[str, Any]:
     current = await get_supplier_qualification_record(db, record_id)
-    merged = {**current, **payload}
+    return await _write_supplier_qualification(
+        db, {**current, **payload}, actor_user_id=actor_user_id, record_id=record_id
+    )
+
+
+async def _write_supplier_qualification(
+    db: AsyncSession,
+    payload: dict[str, Any],
+    *,
+    actor_user_id: uuid.UUID | None,
+    record_id: str | None = None,
+) -> dict[str, Any]:
     runtime, entity = await _resolve_runtime_entity(
         db, ENTITY_SUPPLIER_QUALIFICATION, direction="push"
     )
-    fields = await _build_supplier_qualification_fields(db, merged, runtime)
+    fields = await _build_supplier_qualification_fields(db, payload, runtime)
     client = BitableClient(
-        app_token=entity.app_token,
-        app_id=runtime.app_id,
-        app_secret=runtime.app_secret,
+        app_token=entity.app_token, app_id=runtime.app_id, app_secret=runtime.app_secret
     )
     table_id = feishu_sync_service._require_table_id(entity)
-    try:
-        # 成员字段出现 on_ 前缀 union_id 时必须声明 union_id 命名空间
-        await client.update_record(
-            table_id,
-            record_id,
-            fields,
-            user_id_type=(
-                "union_id" if fields_need_union_user_id(fields) else "open_id"
-            ),
-        )
-    except AppException:
-        raise
-    except Exception as exc:
-        logger.exception("supplier_qualification feishu update failed")
-        raise AppException(
-            status_code=502,
-            message=f"写入飞书失败：{_summarize_feishu_error(exc)}",
-        ) from exc
-    try:
-        return await _write_mirror_from_remote(
-            db, client, table_id, record_id, entity
-        )
-    except (NotFoundException, AppException):
-        logger.exception("supplier_qualification update mirror write-back failed")
-        return await get_supplier_qualification_record(db, record_id)
+    receipt = await write_audited_feishu_record(
+        db,
+        client=client,
+        table_id=table_id,
+        entity_code=ENTITY_SUPPLIER_QUALIFICATION,
+        fields=fields,
+        user_id_type="union_id" if fields_need_union_user_id(fields) else "open_id",
+        actor_user_id=actor_user_id,
+        record_id=record_id,
+    )
+    return await _write_mirror_from_remote(
+        db, client, table_id, receipt, entity, fields
+    )
 
 
 async def delete_supplier_qualification_record(

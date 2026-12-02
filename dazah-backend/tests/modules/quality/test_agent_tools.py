@@ -253,21 +253,20 @@ async def test_quality_write_tool_returns_confirmation_before_execution() -> Non
     assert repo.tool_calls[0].status == "confirmation_required"
 
 
-def test_quality_tools_are_exposed_to_workflow_capabilities() -> None:
-    service = AgentService(settings=SimpleNamespace())
+def test_registered_quality_tools_preserve_workflow_contracts() -> None:
+    ensure_agent_tools_registered()
 
-    capabilities = service._workflow_capabilities()["capabilities"]
-    by_operation = {item["operation"]: item for item in capabilities}
-
-    assert by_operation["quality.list_deviations"]["workflow_allowed"] is True
-    assert by_operation["quality.list_deviations"]["write"] is False
-    output_schema = tool_registry.require("quality.list_deviations").output_schema
+    deviations = tool_registry.require("quality.list_deviations")
+    assert deviations.workflow_allowed
+    assert not deviations.write
+    output_schema = deviations.output_schema
     assert output_schema["type"] == "object"
     assert set(output_schema["properties"]) == {"items", "total", "page", "page_size"}
     assert output_schema["properties"]["items"]["type"] == "array"
-    assert by_operation["quality.create_deviation"]["workflow_allowed"] is True
-    assert by_operation["quality.create_deviation"]["write"] is True
-    assert by_operation["quality.create_deviation"]["risk_level"] == "medium"
+    create_deviation = tool_registry.require("quality.create_deviation")
+    assert create_deviation.workflow_allowed
+    assert create_deviation.write
+    assert create_deviation.risk_level == "medium"
     for operation in {
         "quality.list_inspection_records",
         "quality.get_inspection_record",
@@ -278,8 +277,9 @@ def test_quality_tools_are_exposed_to_workflow_capabilities() -> None:
         "quality.list_return_recalls",
         "quality.list_product_quality_records",
     }:
-        assert by_operation[operation]["workflow_allowed"] is True
-        assert by_operation[operation]["write"] is False
+        spec = tool_registry.require(operation)
+        assert spec.workflow_allowed
+        assert not spec.write
 
 
 @pytest.mark.asyncio

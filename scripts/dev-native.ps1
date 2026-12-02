@@ -484,7 +484,6 @@ $BackendUrl = "http://127.0.0.1:$BackendPort"
 Set-ProcessEnvValue -Name "MINIO_ENABLED" -Value "true"
 Set-ProcessEnvValue -Name "MINIO_ENDPOINT" -Value "127.0.0.1:$MinioPort"
 Set-ProcessEnvValue -Name "MINIO_SECURE" -Value "false"
-Set-ProcessEnvValue -Name "AGENT_INTERNAL_API_BASE_URL" -Value "$BackendUrl/api/v1"
 Set-ProcessEnvValue -Name "INTERNAL_API_BASE_URL" -Value $BackendUrl
 Set-ProcessEnvValue -Name "API_BASE_URL" -Value $BackendUrl
 Set-ProcessEnvValue -Name "DAZAH_API_BASE_URL" -Value "$BackendUrl/api/v1"

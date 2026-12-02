@@ -1,9 +1,8 @@
 import { RegulationTrackerPage, RegistrationQueryProvider } from '@/components/registration'
 import {
   fetchRegulatoryTrackerDocumentsServer,
-  fetchRegulatoryTrackerNotificationSettingsServer,
+  fetchRegulatoryTrackerNotificationStatusServer,
 } from '@/lib/api/server/regulatoryTracker'
-import type { RegulatoryTrackerNotificationSetting } from '@/lib/api/client/regulatoryTracker'
 
 export const dynamic = 'force-dynamic'
 
@@ -22,20 +21,7 @@ export default async function Page() {
       publishDateFrom,
       publishDateTo,
     }),
-    // 辅助配置允许降级，但必须记录错误便于排查
-    fetchRegulatoryTrackerNotificationSettingsServer().catch((error) => {
-      console.error('获取法规跟踪通知设置失败，使用默认值降级:', error)
-      return {
-        is_enabled: false,
-        recent_days: 7,
-        recipient_open_id: null,
-        recipient_name: null,
-        recipient_department: null,
-        // schedule_time 语义为"每日推送时刻"（后端固定 10:00），非抓取时刻
-        schedule_time: '10:00',
-        pending_count: 0,
-      } satisfies RegulatoryTrackerNotificationSetting
-    }),
+    fetchRegulatoryTrackerNotificationStatusServer().catch(() => null),
   ])
 
   return (

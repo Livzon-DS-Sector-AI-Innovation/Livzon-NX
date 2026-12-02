@@ -102,15 +102,8 @@ export default function TrainingNotificationClient({
   }, [sessionData.topic, sessionData.trainee_departments, sessionData.training_time_start, sessionData.training_time_end, sessionData.location, sessionData.assessment_method, form])
 
   // 落款自动填充：部门=编辑信息的部门（公司级固定人事行政部），日期=填写的培训日期（未填则今天）；手动修改后不再覆盖
-  const [userDept, setUserDept] = useState('')
   const lastAutoDeptRef = useRef('')
   const lastAutoDateRef = useRef('')
-  useEffect(() => {
-    fetch('/api/v1/identity/me', { cache: 'no-store' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => setUserDept(j?.data?.department || ''))
-      .catch(() => {})
-  }, [])
   useEffect(() => {
     const patch: Record<string, unknown> = {}
     const curDept = form.getFieldValue('issuer_department') || ''
@@ -128,7 +121,7 @@ export default function TrainingNotificationClient({
       patch.issue_date = dayjs(wantDate)
     }
     if (Object.keys(patch).length) form.setFieldsValue(patch)
-  }, [sessionData.department, sessionData.training_date, userDept, form])
+  }, [sessionData.department, sessionData.training_date, form])
 
   // 注册草稿序列化函数，供顶部"保存"一键调用（时间区间拆成 start/end）
   useEffect(() => {

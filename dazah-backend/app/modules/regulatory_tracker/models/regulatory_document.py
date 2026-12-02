@@ -79,6 +79,7 @@ class RegulatoryDocument(BaseModel):
     capture_date: Mapped[date | None] = mapped_column(
         Date, nullable=True, comment="抓取日期"
     )
+    # Delivery version key. Existing receipts retain their original digest.
     content_hash: Mapped[str | None] = mapped_column(
         String(128), nullable=True, comment="正文内容哈希"
     )

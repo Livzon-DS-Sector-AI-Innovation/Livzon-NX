@@ -68,6 +68,7 @@ _CATEGORY_SUMMARY_KEYS: dict[AuditCategory, tuple[str, ...]] = {
         "message_id",
         "card_id",
         "feishu_log_id",
+        "feishu_record_id",
         "run_id",
     ),
     "business": (),
@@ -147,18 +148,19 @@ class GeneralAuditLogService:
         ]
         if keyword and keyword.strip():
             pattern = f"%{keyword.strip()}%"
-            filters.append(
-                or_(
-                    AuditLog.action.ilike(pattern),
-                    AuditLog.resource_type.ilike(pattern),
-                    AuditLog.path.ilike(pattern),
-                    AuditLog.extra["operation"].as_string().ilike(pattern),
-                    AuditLog.extra["target"].as_string().ilike(pattern),
-                    AuditLog.request_id.ilike(pattern),
-                    User.name.ilike(pattern),
-                    User.username.ilike(pattern),
-                )
-            )
+            keyword_fields = [
+                AuditLog.action,
+                AuditLog.resource_type,
+                AuditLog.path,
+                AuditLog.extra["operation"].as_string(),
+                AuditLog.extra["target"].as_string(),
+                AuditLog.request_id,
+                User.name,
+                User.username,
+            ]
+            if category == "feishu":
+                keyword_fields.append(AuditLog.extra["feishu_record_id"].as_string())
+            filters.append(or_(*(field.ilike(pattern) for field in keyword_fields)))
         if started_at:
             filters.append(AuditLog.created_at >= started_at)
         if ended_at:

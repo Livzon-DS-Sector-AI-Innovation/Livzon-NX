@@ -97,8 +97,8 @@ Useful local URLs:
 
 ## API Type Sync
 
-After backend API changes, regenerate the OpenAPI spec and frontend TypeScript
-types from the root:
+After backend API changes, install the backend and frontend development
+dependencies and regenerate the contract from the root:
 
 ```powershell
 .\scripts\generate-api.ps1
@@ -106,8 +106,9 @@ types from the root:
 
 This runs:
 
-1. `uv run python scripts/export_openapi.py` in `dazah-backend/`
-2. `pnpm generate:api` in `dazah-frontend/`
+1. `uv run --no-sync python scripts/export_openapi.py` writes `dazah-backend/openapi.json`.
+2. `node scripts/generate-api.mjs` uses that OpenAPI file to write the frontend
+   snapshot and TypeScript types in `dazah-frontend/src/types/generated/`.
 
 Commit the backend `openapi.json` and frontend generated schema together when
 the API contract changed.

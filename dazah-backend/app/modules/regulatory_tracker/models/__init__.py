@@ -3,6 +3,7 @@
 from app.modules.regulatory_tracker.models.data_channel import DataChannel
 from app.modules.regulatory_tracker.models.data_source import DataSource
 from app.modules.regulatory_tracker.models.notification import (
+    RegulatoryTrackerNotificationDispatch,
     RegulatoryTrackerNotificationRecord,
     RegulatoryTrackerNotificationSetting,
 )
@@ -16,6 +17,7 @@ __all__ = [
     "DataChannel",
     "RegulatoryDocument",
     "RegulatoryTrackerNotificationSetting",
+    "RegulatoryTrackerNotificationDispatch",
     "RegulatoryTrackerNotificationRecord",
     "SyncJob",
     "SyncJobPage",

@@ -82,6 +82,33 @@ Digest 或 lock 文件变化时，依赖层才需要重新构建。
 .\scripts\deploy-production.ps1 Deploy -Version 20260813-a1b2c3d
 ```
 
+如果需要提前上传和核对，把以下示例中的候选版本替换为已验证的发布包版本，并用 `Status`
+输出的 `current_version` 设置 `$current`。
+
+```powershell
+$candidate = '20260813-a1b2c3d'
+.\scripts\deploy-production.ps1 Status
+$current = '20260813-67bf77b'
+.\scripts\deploy-production.ps1 Deploy -Version $candidate -SkipDeploy
+.\scripts\deploy-production.ps1 Preflight -Version $candidate -ExpectedCurrentVersion $current
+```
+
+`-SkipDeploy` 将发布包上传到版本目录并安装包内的发布工具。`Preflight` 校验并加载服务器上的离线镜像包，
+或检查服务器已有的候选镜像，再核对候选 Compose 和数据库版本计划。预检期间沿用当前版本和流量状态。
+涉及数据库变更时，按本次批准的迁移计划核对目标 revision、可恢复的备份和兼容回滚版本。
+脚本的部署配置备份与数据库恢复点分别核对。
+
+到达已批准的发布窗口后，使用服务器上已经上传的包。`-SkipUpload` 可以从另一台运维电脑执行，
+无需保留本地发布包。服务端持部署锁重新核对当前版本，并重新执行预检和排空。
+
+```powershell
+.\scripts\deploy-production.ps1 Deploy -Version $candidate -SkipUpload -ExpectedCurrentVersion $current
+.\scripts\deploy-production.ps1 Verify
+```
+
+应用需要回退时，`Rollback` 同样支持 `-ExpectedCurrentVersion`。目标版本填准备好的回滚包版本，
+预期当前版本填回滚前 `Status` 查到的版本。
+
 发布和回滚共用两阶段排空流程。
 
 1. 公共入口开放时先检查活动任务、导入并核对离线镜像、校验候选 Compose 配置和迁移计划。
@@ -97,6 +124,16 @@ Digest 或 lock 文件变化时，依赖层才需要重新构建。
 当前页面不会因维护自动跳转或刷新；写操作结果待确认时先查询并核对业务记录，禁止自动补发。
 维护期间的排空、备份与恢复演练、告警与巡检等常驻运维操作见
 [单机运维](single-host-operations.md)。自动发布已退役，发布一律由运维手工执行。
+
+### 发布中断后的接续
+
+- 入口仍开放时，核实阻塞任务已结束，再对同一包执行 `Deploy -Version $candidate -SkipUpload -ExpectedCurrentVersion $current`。
+  发布流程会重新排空并发送维护预告。
+- 入口已进入维护，且确认仍是原版本、迁移尚未开始时，保留维护标记，等在途任务自然结束，再执行同一条命令。
+  已关闭的入口会保留，服务器重新核对候选和数据库版本并排空，无需重新上传或再次倒计时。
+- 版本配置已改动、迁移已开始或无法确认执行进度时，先通过 `Status`、`Verify` 和服务端发布日志确认实际状态。
+  若已经部署到目标版本，只在完整验证通过后使用 `MaintenanceOff` 恢复业务入口。迁移或容器启动失败时保留维护，
+  按本手册的回滚限制处理。
 
 如果只需要查看线上状态：
 
@@ -271,6 +308,7 @@ CD/watchdog timer 继续关闭。安装备份位于
 
 ```bash
 sudo /opt/dazah/current/deploy-production.sh status
+sudo /opt/dazah/current/deploy-production.sh preflight 20260813-a1b2c3d
 sudo /opt/dazah/current/deploy-production.sh verify
 sudo /opt/dazah/current/deploy-production.sh rollback 20260813-67bf77b
 ```

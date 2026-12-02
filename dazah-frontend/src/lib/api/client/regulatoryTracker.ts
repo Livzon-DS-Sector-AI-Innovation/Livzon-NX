@@ -1,5 +1,8 @@
 'use client'
 
+import { getUserErrorMessage, UserFacingError } from '@/lib/user-error'
+import type { components } from '@/types/generated/schema'
+
 interface ApiEnvelope<T> {
   code: number
   message: string
@@ -76,95 +79,20 @@ export interface RegulatoryTrackerDetail extends RegulatoryTrackerListItem {
   ai_analyzed_at?: string | null
 }
 
-export interface RegulatoryTrackerNotificationRecipientOption {
-  open_id: string
-  name: string
-  department?: string | null
-  enterprise_email?: string | null
-}
+export type RegulatoryTrackerNotificationRecipientOption =
+  components['schemas']['RegulatoryTrackerNotificationRecipientRead']
+export type RegulatoryTrackerNotificationSetting =
+  components['schemas']['RegulatoryTrackerNotificationSettingRead']
+export type RegulatoryTrackerNotificationStatus =
+  components['schemas']['RegulatoryTrackerNotificationStatusRead']
 
-export interface RegulatoryTrackerNotificationSetting {
-  is_enabled: boolean
-  recent_days: number
-  recipient_open_id?: string | null
-  recipient_name?: string | null
-  recipient_department?: string | null
-  schedule_time: string
-  pending_count: number
-  header_template?: string | null
-  footer_template?: string | null
-}
+export type RegulatoryTrackerSyncState = components['schemas']['TrackerManualSyncStateRead']
 
-export interface RegulatoryTrackerNotificationSettingInput {
-  is_enabled: boolean
-  recent_days: number
-  recipient_open_id?: string | null
-  header_template?: string | null
-  footer_template?: string | null
-}
-
-export interface RegulatoryTrackerAnalyzeSingleResult {
-  id: string
-  analyzed: boolean
-}
-
-export interface RegulatoryTrackerAnalyzeBatchResult {
-  analyzed: number
-  failed: number
-  skipped: number
-}
-
-export interface RegulatoryTrackerManualSyncTotals {
-  checked: number
-  accepted: number
-  inserted: number
-  updated: number
-  unchanged: number
-  rejected: number
-}
-
-export interface RegulatoryTrackerManualSyncAnalysis {
-  analyzed: number
-  failed: number
-  skipped: number
-}
-
-export interface RegulatoryTrackerManualSyncSiteResult {
-  site_code: string
-  site_name: string
-  totals: RegulatoryTrackerManualSyncTotals
-  rejection_reasons: Record<string, number>
-  error?: string | null
-}
-
-export interface RegulatoryTrackerManualSyncBootstrap {
-  created_sources: number
-  created_channels: number
-  site_count: number
-  sites: string[]
-}
-
-export interface RegulatoryTrackerManualSyncResult {
-  bootstrap: RegulatoryTrackerManualSyncBootstrap
-  totals: RegulatoryTrackerManualSyncTotals
-  sites: RegulatoryTrackerManualSyncSiteResult[]
-  analysis: RegulatoryTrackerManualSyncAnalysis
-}
-
-export interface RegulatoryTrackerSyncStarted {
-  status: 'started'
-  message: string
-}
-
-export type RegulatoryTrackerSyncStatus = 'idle' | 'running' | 'completed' | 'failed'
-
-export interface RegulatoryTrackerSyncState {
-  status: RegulatoryTrackerSyncStatus
-  started_at: number | null
-  completed_at: number | null
-  result: RegulatoryTrackerManualSyncResult | null
-  error: string | null
-}
+const HTTP_DATE_FORMATS = [
+  /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT$/,
+  /^(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-[A-Za-z]{3}-\d{2} \d{2}:\d{2}:\d{2} GMT$/,
+  /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun) [A-Za-z]{3} ( \d|\d{2}) \d{2}:\d{2}:\d{2} \d{4}$/,
+]
 
 interface TrackerLedgerPageRead {
   items: RegulatoryTrackerListItem[]
@@ -176,8 +104,7 @@ interface TrackerLedgerPageRead {
 
 async function parseApiResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    const errorText = await response.text().catch(() => '')
-    throw new Error(errorText || `请求失败: ${response.status} ${response.statusText}`)
+    throw new Error(getUserErrorMessage(undefined, undefined, response.status))
   }
 
   const json = (await response.json()) as ApiEnvelope<T>
@@ -241,6 +168,16 @@ export async function fetchRegulatoryTrackerDocumentDetailClient(
   return parseApiResponse<RegulatoryTrackerDetail | null>(response)
 }
 
+export async function fetchRegulatoryTrackerAnalysisJobClient(
+  docId: string, jobId: string, signal: AbortSignal,
+): Promise<components['schemas']['TrackerAnalysisJobRead']> {
+  const response = await fetch(
+    `/api/v1/regulatory-documents/${encodeURIComponent(docId)}/analysis-jobs/${encodeURIComponent(jobId)}`,
+    { cache: 'no-store', signal },
+  )
+  return parseApiResponse<components['schemas']['TrackerAnalysisJobRead']>(response)
+}
+
 export async function fetchRegulatoryTrackerSyncJobsClient(
   page: number = 1,
   pageSize: number = 20
@@ -256,45 +193,32 @@ export async function fetchRegulatoryTrackerSyncJobsClient(
   return parseApiResponse<RegulatoryTrackerPagedResult<RegulatoryTrackerSyncJob>>(response)
 }
 
-export async function analyzeRegulatoryDocumentClient(
-  docId: string
-): Promise<RegulatoryTrackerAnalyzeSingleResult | null> {
-  const response = await fetch(`/api/v1/regulatory-documents/${encodeURIComponent(docId)}/analyze`, {
-    method: 'POST',
+export async function fetchRegulatoryTrackerSyncStatusClient(
+  jobId: string, signal: AbortSignal,
+): Promise<RegulatoryTrackerSyncState | { retryAfterMs: number } | null> {
+  const params = new URLSearchParams({ jobId })
+  const response = await fetch(`/api/v1/regulatory-documents/sync/status?${params}`, {
+    cache: 'no-store', signal,
   })
 
-  return parseApiResponse<RegulatoryTrackerAnalyzeSingleResult | null>(response)
-}
-
-export async function analyzeRegulatoryDocumentsClient(
-  limit: number = 10
-): Promise<RegulatoryTrackerAnalyzeBatchResult | null> {
-  const searchParams = new URLSearchParams({
-    limit: String(limit),
-  })
-  const response = await fetch(`/api/v1/regulatory-documents/analyze?${searchParams.toString()}`, {
-    method: 'POST',
-  })
-
-  return parseApiResponse<RegulatoryTrackerAnalyzeBatchResult | null>(response)
-}
-
-export async function manualSyncRegulatoryTrackerClient(
-  recentDays: number
-): Promise<RegulatoryTrackerSyncStarted | null> {
-  const response = await fetch(`/api/v1/regulatory-documents/sync?recentDays=${recentDays}`, {
-    method: 'POST',
-  })
-
-  return parseApiResponse<RegulatoryTrackerSyncStarted | null>(response)
-}
-
-export async function fetchRegulatoryTrackerSyncStatusClient(): Promise<RegulatoryTrackerSyncState | null> {
-  const response = await fetch('/api/v1/regulatory-documents/sync/status', {
-    cache: 'no-store',
-  })
-
-  return parseApiResponse<RegulatoryTrackerSyncState | null>(response)
+  if (response.status === 404) return null
+  if (response.status === 429 || response.status === 503) {
+    const retryAfter = response.headers.get('retry-after')?.trim()
+    if (retryAfter) {
+      // HTTP-date starts with a weekday. Obsolete asctime dates still use UTC.
+      const retryAfterMs = /^\d+$/.test(retryAfter)
+        ? Number(retryAfter) * 1000
+        : HTTP_DATE_FORMATS.some(format => format.test(retryAfter))
+          ? Date.parse(retryAfter.endsWith('GMT') ? retryAfter : `${retryAfter} GMT`) - Date.now()
+          : NaN
+      if (retryAfterMs > 0) return { retryAfterMs }
+    }
+  }
+  if (response.status >= 400 && response.status < 500
+    && response.status !== 408 && response.status !== 429) {
+    throw new UserFacingError(getUserErrorMessage(undefined, undefined, response.status))
+  }
+  return parseApiResponse<RegulatoryTrackerSyncState>(response)
 }
 
 export async function fetchRegulatoryTrackerNotificationSettingsClient(): Promise<RegulatoryTrackerNotificationSetting> {
@@ -315,16 +239,9 @@ export async function fetchRegulatoryTrackerNotificationRecipientsClient(): Prom
   return parseApiResponse<RegulatoryTrackerNotificationRecipientOption[]>(response)
 }
 
-export async function updateRegulatoryTrackerNotificationSettingsClient(
-  data: RegulatoryTrackerNotificationSettingInput
-): Promise<RegulatoryTrackerNotificationSetting | null> {
-  const response = await fetch('/api/v1/regulatory-documents/notification-settings', {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(data),
+export async function fetchRegulatoryTrackerNotificationStatusClient(): Promise<RegulatoryTrackerNotificationStatus> {
+  const response = await fetch('/api/v1/regulatory-documents/notification-status', {
+    cache: 'no-store',
   })
-
-  return parseApiResponse<RegulatoryTrackerNotificationSetting | null>(response)
+  return parseApiResponse<RegulatoryTrackerNotificationStatus>(response)
 }

@@ -67,15 +67,15 @@ export default function ContractTableClient({ initialData, initialTotal }: Contr
   const handleDelete = async (record: ContractVM) => {
     if (!canDelete) return
     try {
-      const json = await deleteContractAction(record.id)
-      if (json.code === 200) {
-        message.success('删除成功（已同步飞书多维表格）')
+      const result = await deleteContractAction(record.id)
+      if (result.ok) {
+        message.success(result.data.message || '合同已删除')
         await load()
       } else {
-        message.error(json.message || '删除失败')
+        message.error(result.message)
       }
     } catch {
-      message.error('删除失败')
+      message.error('合同删除结果待核对，请先刷新合同台账')
     }
   }
 
@@ -232,7 +232,7 @@ export default function ContractTableClient({ initialData, initialTotal }: Contr
               </Popconfirm>
             </>
           )}
-          <Popconfirm disabled={!canDelete} title="确定删除该合同记录？将同步删除飞书多维表格数据" onConfirm={() => handleDelete(record)}>
+          <Popconfirm disabled={!canDelete} title={`删除 ${record.name} 的合同？若飞书存在对应记录，也将删除。`} onConfirm={() => handleDelete(record)}>
             <Button size="small" danger disabled={!canDelete} title={!canDelete ? '需要删除权限' : undefined} icon={<DeleteOutlined />}>删除</Button>
           </Popconfirm>
         </Space>

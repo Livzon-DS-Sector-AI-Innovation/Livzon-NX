@@ -33,7 +33,7 @@ import {
   updateSafetyPageTableRecord,
   uploadSafetyPageTableAttachment,
 } from '@/actions/safety'
-import { renderFeishuValue } from '@/components/quality/inspection/renderFeishuValue'
+import { renderFeishuValue } from '@/components/shared/renderFeishuValue'
 import PageDueReminderCard from '@/components/safety/PageDueReminderCard'
 import PageFeishuStatsBar from '@/components/safety/PageFeishuStatsBar'
 import PlatformNotice from '@/components/shared/PlatformNotice'
@@ -157,40 +157,34 @@ function buildPreferredSummaryColumns(
   return matched.length >= Math.min(3, preferredNames.length) ? matched : null
 }
 
-function attachmentUrl(
-  pageKey: string,
-  recordId: string,
-  fieldName: string,
-  fileToken: string,
-  tableId?: string | null
-): string {
-  // 以 /content 结尾：共享渲染器会把 /content 重写为 /thumbnail 取小图
-  return pageTableAttachmentUrl(pageKey, recordId, fieldName, fileToken, {
-    tableId: tableId || undefined,
-  })
-}
-
-/** 附件/人员单元格与详情统一走 QC 验证的共享渲染器（缩略图、头像）。 */
+/** 列表和详情复用飞书附件与人员的展示规则。 */
 function renderFeishuColumnValue(
   column: PageTableColumn,
   value: unknown,
   row: PageTableRecordRow,
   pageKey: string,
   message: ReturnType<typeof App.useApp>['message'],
-  tableId?: string | null
+  tableId?: string | null,
+  emptyAttachmentText = '—'
 ) {
   if (column.kind === 'attachment') {
     const items = asAttachmentList(value)
-    if (!items.length) return <Typography.Text type="secondary">—</Typography.Text>
-    return renderFeishuValue(items, { record_id: row.record_id }, undefined, message, {
-      attachmentUrlBuilder: (_entity, recordId, fileToken) =>
-        attachmentUrl(pageKey, recordId, column.name, fileToken, tableId),
+    if (!items.length) {
+      return <Typography.Text type="secondary">{emptyAttachmentText}</Typography.Text>
+    }
+    return renderFeishuValue(items, message, {
+      getAttachmentContentUrl: (fileToken) =>
+        row.record_id
+          ? pageTableAttachmentUrl(pageKey, row.record_id, column.name, fileToken, {
+              tableId: tableId || undefined,
+            })
+          : undefined,
     })
   }
   if (column.kind === 'person') {
     const people = asPersonList(value)
     if (!people.length) return <Typography.Text type="secondary">—</Typography.Text>
-    return renderFeishuValue(people, { record_id: row.record_id }, undefined, message)
+    return renderFeishuValue(people, message)
   }
   return undefined
 }
@@ -1354,32 +1348,19 @@ export default function PageFeishuTable({
             </Form>
 
             {/* 附件区只在编辑已有记录时展示（新建记录先保存后再传附件） */}
-            {!createOpen
-              ? attachmentColumns.map((column) => {
-              const items = asAttachmentList(detail?.fields[column.name])
-              return (
+            {!createOpen && detail
+              ? attachmentColumns.map((column) => (
                 <div key={column.name}>
                   <Typography.Text strong>{column.name}</Typography.Text>
                   <div style={{ marginTop: 8 }}>
-                    {items.length ? (
-                      renderFeishuValue(
-                        items,
-                        { record_id: detail?.record_id ?? '' },
-                        undefined,
-                        message,
-                        {
-                          attachmentUrlBuilder: (_entity, recordId, fileToken) =>
-                            attachmentUrl(
-                              pageKey,
-                              recordId,
-                              column.name,
-                              fileToken,
-                              activeTableId
-                            ),
-                        }
-                      )
-                    ) : (
-                      <Typography.Text type="secondary">暂无附件</Typography.Text>
+                    {renderFeishuColumnValue(
+                      column,
+                      detail.fields[column.name],
+                      detail,
+                      pageKey,
+                      message,
+                      activeTableId,
+                      '暂无附件'
                     )}
                   </div>
                   <Upload
@@ -1401,8 +1382,7 @@ export default function PageFeishuTable({
                     </Button>
                   </Upload>
                 </div>
-              )
-            })
+              ))
               : null}
           </Space>
         ) : null}

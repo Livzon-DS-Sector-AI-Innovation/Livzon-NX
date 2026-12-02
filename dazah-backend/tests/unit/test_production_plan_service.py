@@ -485,7 +485,7 @@ def test_sync_config_by_target_dr_and_fallback() -> Any:
 
     with (
         patch(
-            "app.modules.production.dr_feishu_sync.sync_dr_extraction",
+            "app.modules.production.dr_feishu_sync.sync_dr_sheet",
             AsyncMock(return_value={"created": 1, "updated": 0}),
         ) as mock_dr,
         patch(
@@ -504,6 +504,7 @@ def test_sync_config_by_target_dr_and_fallback() -> Any:
     assert r1["created"] == 1
     assert r3["updated"] == 3
     mock_dr.assert_awaited_once()
+    assert mock_dr.await_args.args[0] == "dr_extraction"
     mock_auto.assert_awaited_once()
 
 

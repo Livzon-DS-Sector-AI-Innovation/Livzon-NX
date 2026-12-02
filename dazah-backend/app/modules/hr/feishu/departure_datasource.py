@@ -12,6 +12,7 @@ from typing import Any
 
 from app.core.config import get_settings
 from app.modules.hr.feishu.bitable import BitableClient, _to_ms_timestamp
+from app.platform.integrations.feishu.fields import extract_multi_select
 
 logger = logging.getLogger(__name__)
 _settings = get_settings()
@@ -26,28 +27,6 @@ def _extract_text(value: Any) -> str:
     if isinstance(value, str):
         return value
     return str(value) if value is not None else ""
-
-
-def _extract_number(value: Any) -> int | float | None:
-    """Extract number from Feishu number/array format."""
-    if isinstance(value, (int, float)):
-        return value
-    if isinstance(value, dict) and "value" in value:
-        v = value["value"]
-        if isinstance(v, list) and len(v) > 0:
-            return v[0] if isinstance(v[0], (int, float)) else None
-    if isinstance(value, list) and len(value) > 0:
-        return value[0] if isinstance(value[0], (int, float)) else None
-    return None
-
-
-def _extract_multi_select(value: Any) -> list[str]:
-    """Extract multi-select options."""
-    if isinstance(value, list):
-        return [str(v) for v in value]
-    if value is None:
-        return []
-    return [str(value)]
 
 
 def _ms_to_date(value: Any) -> date | None:
@@ -185,13 +164,13 @@ class DepartureRecord:
 
         # Offboarding specific
         self.offboarding_type: str = _extract_text(fields.get("离职类型"))
-        self.offboarding_reason: list[str] = _extract_multi_select(
+        self.offboarding_reason: list[str] = extract_multi_select(
             fields.get("离职原因")
         )
-        self.offboarding_reason_2: list[str] = _extract_multi_select(
+        self.offboarding_reason_2: list[str] = extract_multi_select(
             fields.get("离职原因2")
         )
-        self.offboarding_remarks: list[str] = _extract_multi_select(
+        self.offboarding_remarks: list[str] = extract_multi_select(
             fields.get("离职备注")
         )
 

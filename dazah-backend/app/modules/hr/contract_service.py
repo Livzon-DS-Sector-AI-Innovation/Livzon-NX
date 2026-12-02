@@ -68,12 +68,11 @@ class ContractService:
         await self._authorize_department(data.dept_level1, data.dept_level2)
         record = await self.repo.create(data.model_dump())
         response = ContractManagementResponse.model_validate(record)
-        # 方向 A：新增 → 飞书多维表格（响应返回后异步同步）
-        await self._sync_push_create(record)
+        await self._sync_push(record)
         return response
 
     async def update(self, record_id: UUID, data: ContractManagementUpdate) -> Any:
-        record = await self.repo.get_by_id(record_id)
+        record = await self.repo.get_by_id(record_id, for_update=True)
         if not record:
             raise ValueError("合同记录不存在")
         changes = data.model_dump(exclude_unset=True)
@@ -86,18 +85,18 @@ class ContractService:
         await self._sync_back_to_employee(record)
         response = ContractManagementResponse.model_validate(record)
         # 方向 A：修改 → 飞书多维表格
-        await self._sync_push_update(record)
+        await self._sync_push(record)
         return response
 
-    async def delete(self, record_id: UUID) -> Any:
-        record = await self.repo.get_by_id(record_id)
+    async def delete(self, record_id: UUID) -> None:
+        from app.modules.hr.contract_sync_service import ContractSyncService
+
+        record = await self.repo.get_by_id(record_id, for_update=True)
         if not record:
             raise ValueError("合同记录不存在")
-        # 方向 A：删除 → 飞书多维表格（先同步后软删除）
-        try:
-            await self._sync_push_delete(record)
-        except Exception:
-            logger.exception("同步删除到飞书失败")
+        record.feishu_deleted_record_key = await ContractSyncService(
+            self.session
+        ).push_delete(record)
         await self.repo.soft_delete(record)
 
     # ─── 台账编辑回写员工档案 ───
@@ -173,35 +172,13 @@ class ContractService:
 
     # ─── 飞书同步内部方法 ───
 
-    async def _sync_push_create(self, record: Any) -> Any:
-        """异步同步新增到飞书多维表格（不阻塞响应）"""
+    async def _sync_push(self, record: Any) -> None:
         try:
             from app.modules.hr.contract_sync_service import ContractSyncService
 
-            sync_svc = ContractSyncService(self.session)
-            await sync_svc.push_create(record)
+            await ContractSyncService(self.session).push(record)
         except Exception:
-            logger.warning("ContractSync push_create failed", exc_info=True)
-
-    async def _sync_push_update(self, record: Any) -> Any:
-        """异步同步修改到飞书多维表格"""
-        try:
-            from app.modules.hr.contract_sync_service import ContractSyncService
-
-            sync_svc = ContractSyncService(self.session)
-            await sync_svc.push_update(record)
-        except Exception:
-            logger.warning("ContractSync push_update failed", exc_info=True)
-
-    async def _sync_push_delete(self, record: Any) -> Any:
-        """异步同步删除到飞书多维表格"""
-        try:
-            from app.modules.hr.contract_sync_service import ContractSyncService
-
-            sync_svc = ContractSyncService(self.session)
-            await sync_svc.push_delete(record)
-        except Exception:
-            logger.warning("ContractSync push_delete failed", exc_info=True)
+            logger.warning("ContractSync push failed", exc_info=True)
 
     async def sync_from_feishu(self) -> Any:
         """方向 B：从飞书多维表格拉取数据"""
@@ -382,7 +359,7 @@ class ContractService:
             from app.modules.hr.contract_sync_service import ContractSyncService
 
             sync_svc = ContractSyncService(self.repo.session)
-            await sync_svc.push_create(record)
+            await sync_svc.push(record)
         except Exception:
             logger.warning("合同管理飞书同步失败", exc_info=True)
 

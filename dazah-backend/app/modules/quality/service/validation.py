@@ -9,6 +9,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import NotFoundException
+from app.modules.quality.page_access import resolve_validation_page_type
 from app.modules.quality.repository import validation as repository
 from app.modules.quality.repository import validation_execution as execution_repository
 from app.modules.quality.schemas.validation import (
@@ -77,7 +78,7 @@ async def get_validation_list(
 ) -> dict[str, Any]:
     items, total = await repository.get_validations(
         db,
-        validation_type=validation_type,
+        validation_type=resolve_validation_page_type(validation_type),
         status=status,
         keyword=keyword,
         record_code=record_code,
@@ -107,6 +108,7 @@ async def get_validation_detail(
     record = await repository.get_validation_by_id(db, validation_id)
     if not record:
         raise ValueError(f"Validation {validation_id} not found")
+    resolve_validation_page_type(record.record_type)
     return ValidationDetail(**_build_validation_payload(record))
 
 
@@ -115,19 +117,24 @@ async def create_validation(
     data: CreateValidationRequest,
     user_id: str,
 ) -> dict[str, Any]:
+    record_type = (
+        resolve_validation_page_type(data.validation_type) or data.validation_type
+    )
     if await repository.exists_by_record_code(db, data.record_code):
         raise ValueError(f"验证记录编号已存在: {data.record_code}")
 
     payload = _build_validation_write_payload(data.model_dump())
+    payload["record_type"] = record_type
     if user_id != "system":
         payload["created_by"] = uuid.UUID(user_id)
         payload["updated_by"] = uuid.UUID(user_id)
 
     record = await repository.create_validation(db, payload)
     await execution_repository.upsert_execution_record_from_master(db, record)
+    result = ValidationDetail(**_build_validation_payload(record)).model_dump()
     await db.commit()
 
-    return ValidationDetail(**_build_validation_payload(record)).model_dump()
+    return result
 
 
 async def update_validation(
@@ -136,11 +143,17 @@ async def update_validation(
     data: UpdateValidationRequest,
     user_id: str,
 ) -> dict[str, Any]:
-    record = await repository.get_validation_by_id(db, validation_id)
+    record = await repository.get_validation_by_id(db, validation_id, for_update=True)
     if not record:
         raise ValueError(f"Validation {validation_id} not found")
+    resolve_validation_page_type(record.record_type)
 
     update_data = data.model_dump(exclude_unset=True)
+    if update_data.get("validation_type") is not None:
+        update_data["validation_type"] = (
+            resolve_validation_page_type(update_data["validation_type"])
+            or update_data["validation_type"]
+        )
     if "record_code" in update_data and await repository.exists_by_record_code(
         db,
         update_data["record_code"],
@@ -153,27 +166,32 @@ async def update_validation(
         payload["updated_by"] = uuid.UUID(user_id)
 
     updated = await repository.update_validation(db, record, payload)
-    await execution_repository.upsert_execution_record_from_master(db, updated)
+    await execution_repository.upsert_execution_record_from_master(
+        db, updated, changed_fields=set(payload)
+    )
+    result = ValidationDetail(**_build_validation_payload(updated)).model_dump()
     await db.commit()
 
-    return ValidationDetail(**_build_validation_payload(updated)).model_dump()
+    return result
 
 
 async def batch_delete_validations(
     db: AsyncSession,
     validation_ids: list[uuid.UUID],
+    user_id: str = "system",
 ) -> dict[str, int]:
-    records = []
-    for validation_id in validation_ids:
-        record = await repository.get_validation_by_id(db, validation_id)
-        if record:
-            records.append(record)
+    records = await repository.get_validations_for_update(db, validation_ids)
+    for record in records:
+        resolve_validation_page_type(record.record_type)
     if not records:
         return {"deleted": 0}
 
-    await repository.batch_delete_validation_records(db, records)
+    actor_id = uuid.UUID(user_id) if user_id != "system" else None
+    await repository.batch_delete_validation_records(db, records, updated_by=actor_id)
     for record in records:
-        await execution_repository.delete_execution_records_for_master(db, record.id)
+        await execution_repository.delete_execution_records_for_master(
+            db, record.id, updated_by=actor_id
+        )
     await db.commit()
 
     return {"deleted": len(records)}
@@ -182,13 +200,18 @@ async def batch_delete_validations(
 async def delete_validation(
     db: AsyncSession,
     validation_id: uuid.UUID,
+    user_id: str = "system",
 ) -> dict[str, bool]:
-    record = await repository.get_validation_by_id(db, validation_id)
+    record = await repository.get_validation_by_id(db, validation_id, for_update=True)
     if not record:
         raise ValueError(f"Validation {validation_id} not found")
+    resolve_validation_page_type(record.record_type)
 
-    await repository.delete_validation(db, record)
-    await execution_repository.delete_execution_records_for_master(db, validation_id)
+    actor_id = uuid.UUID(user_id) if user_id != "system" else None
+    await repository.delete_validation(db, record, updated_by=actor_id)
+    await execution_repository.delete_execution_records_for_master(
+        db, validation_id, updated_by=actor_id
+    )
     await db.commit()
 
     return {"success": True}
@@ -212,10 +235,10 @@ def _build_execution_payload(
     return {
         "id": execution_record.id,
         "master_validation_id": execution_record.master_validation_id,
-        "title": execution_record.title,
+        "title": master_record.title,
         "status": master_record.status,
-        "department": execution_record.department,
-        "product_codes": execution_record.product_codes,
+        "department": master_record.department,
+        "product_codes": master_record.product_codes,
         "group_chat": execution_record.group_chat,
         "participants": execution_record.participants,
         "owner_name": execution_record.owner_name,
@@ -244,6 +267,7 @@ async def get_validation_execution_list(
     page: int = 1,
     page_size: int = 20,
 ) -> dict[str, Any]:
+    validation_type = resolve_validation_page_type(validation_type) or validation_type
     rows, total = await execution_repository.list_execution_records(
         db,
         validation_type=validation_type,
@@ -276,11 +300,13 @@ async def update_validation_execution(
     data: UpdateValidationExecutionRequest,
     user_id: str,
 ) -> dict[str, Any]:
-    record = await execution_repository.get_execution_record(
+    validation_type = resolve_validation_page_type(validation_type) or validation_type
+    linked = await execution_repository.get_execution_record_for_update(
         db, validation_type, record_id
     )
-    if not record:
+    if linked is None:
         raise NotFoundException(resource="验证执行记录", resource_id=str(record_id))
+    record, master = linked
 
     update_data = data.model_dump(exclude_unset=True)
     if user_id != "system":
@@ -292,17 +318,11 @@ async def update_validation_execution(
         record,
         update_data,
     )
-    await db.commit()
-    master_record = await repository.get_validation_by_id(
-        db, updated.master_validation_id
-    )
-    if not master_record:
-        raise NotFoundException(
-            resource="验证记录", resource_id=str(updated.master_validation_id)
-        )
-    return ValidationExecutionListItem(
-        **_build_execution_payload(updated, master_record)
+    result = ValidationExecutionListItem(
+        **_build_execution_payload(updated, master)
     ).model_dump()
+    await db.commit()
+    return result
 
 
 async def get_validation_statistics(

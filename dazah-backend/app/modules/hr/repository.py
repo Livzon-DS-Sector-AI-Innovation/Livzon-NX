@@ -3,7 +3,7 @@
 from collections.abc import Collection, Sequence
 from datetime import date
 from datetime import datetime as dt
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import UUID
 
 from sqlalchemy import (
@@ -44,6 +44,7 @@ from app.modules.hr.models import (
 )
 from app.modules.hr.page_access import (
     assert_employee_filter,
+    department_owner_expression,
     employee_department_expression,
     employee_page_scope,
 )
@@ -55,6 +56,13 @@ if TYPE_CHECKING:
 # 员工状态存在两套取值：本地创建默认“在职”，飞书同步写入“正式/试用期/实习生”。
 # 在职判断统一按“非离职且非待审批”，两套取值都能命中。
 _INACTIVE_EMPLOYEE_STATUSES: tuple[str, ...] = ("离职", "待审批")
+_ROSTER_ACTIVE_STATUSES: tuple[str, ...] = (
+    "在职",
+    "正式",
+    "试用期",
+    "实习生",
+    "转正实习生",
+)
 _CONTRACT_DATE_FORMATS: tuple[str, ...] = ("%Y/%m/%d", "%Y-%m-%d", "%Y%m%d")
 _EMPLOYEE_CONTRACT_ROUNDS: tuple[tuple[str, str], ...] = (
     ("contract_start_date", "contract_end_date"),
@@ -216,30 +224,52 @@ class EmployeeRepository:
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
-    async def get_by_id_include_deleted(self, employee_id: UUID) -> Employee | None:
-        """按 ID 查员工，不区分是否软删（离职台账转抄员工档案时需要）。"""
-        result = await self.session.execute(
-            select(Employee).where(Employee.id == employee_id)
-        )
-        return result.scalar_one_or_none()
-
-    async def get_by_employee_number(self, employee_number: str) -> Employee | None:
-        result = await self.session.execute(
-            select(Employee).where(
-                Employee.employee_number == employee_number,
-                Employee.is_deleted.is_(False),
-            )
-        )
-        return result.scalar_one_or_none()
-
-    async def get_by_employee_number_include_deleted(
-        self, employee_number: str
+    async def get_by_id_include_deleted(
+        self, employee_id: UUID, *, for_update: bool = False
     ) -> Employee | None:
-        """按工号查员工，不区分是否软删（离职台账转抄员工档案时需要）。"""
-        result = await self.session.execute(
-            select(Employee).where(Employee.employee_number == employee_number)
-        )
+        """按 ID 查员工，不区分是否软删（离职台账转抄员工档案时需要）。"""
+        statement = select(Employee).where(Employee.id == employee_id)
+        if for_update:
+            statement = statement.with_for_update().execution_options(
+                populate_existing=True
+            )
+        result = await self.session.execute(statement)
         return result.scalar_one_or_none()
+
+    async def get_by_employee_number(
+        self, employee_number: str, *, for_update: bool = False
+    ) -> Employee | None:
+        statement = select(Employee).where(
+            Employee.employee_number == employee_number,
+            Employee.is_deleted.is_(False),
+        )
+        if for_update:
+            statement = statement.with_for_update().execution_options(
+                populate_existing=True
+            )
+        result = await self.session.execute(statement)
+        return result.scalar_one_or_none()
+
+    async def get_employee_for_departure(
+        self, employee_number: str, name: str, offboarding_date: date,
+        hire_date: date | None,
+        *,
+        for_update: bool = False,
+    ) -> Employee | None:
+        """Resolve an unlinked departure only when the employment is unambiguous."""
+        statement = select(Employee).where(
+            Employee.employee_number == employee_number,
+            Employee.name == name,
+            Employee.hire_date <= offboarding_date,
+        )
+        if hire_date is not None:
+            statement = statement.where(Employee.hire_date == hire_date)
+        if for_update:
+            statement = statement.with_for_update().execution_options(
+                populate_existing=True
+            )
+        matches = (await self.session.scalars(statement.limit(2))).all()
+        return matches[0] if len(matches) == 1 else None
 
     async def get_by_name(self, name: str) -> Employee | None:
         result = await self.session.execute(
@@ -484,86 +514,142 @@ class EmployeeRepository:
         await self.session.refresh(employee)
         return employee
 
-    async def upsert_by_employee_number(self, data: dict[str, Any]) -> Employee | None:
-        """Create or update employee by employee_number (used for Feishu sync).
-
-        以飞书为主：data 中显式携带的字段（含 None/空值）都会覆盖本地，
-        保证"飞书没有的字段，本地也清空"。
-        已离职（软删或状态=离职）的员工不被同步复活：即使飞书员工档案表里还有
-        该记录，也跳过（保持离职状态），避免离职后又被拉回员工管理。
-        """
-        emp = await self.get_by_employee_number_include_deleted(
-            data["employee_number"]
+    async def lock_feishu_snapshot(self) -> None:
+        await self.session.execute(
+            select(
+                func.pg_advisory_xact_lock(
+                    func.hashtextextended("hr.employee.snapshot", 0)
+                )
+            )
         )
-        if emp:
-            if getattr(emp, "is_deleted", False) or (
-                getattr(emp, "status", None) == "离职"
-            ):
-                # 本地已离职/已软删 → 跳过，不复活、不更新
-                return None
-            for key, value in data.items():
-                if key != "id":
-                    setattr(emp, key, value)
-            await self.session.flush()
-            await self.session.refresh(emp)
-            return emp
-        else:
+
+    async def lock_feishu_record(self, scoped_record_key: str) -> None:
+        await self.session.execute(
+            select(
+                func.pg_advisory_xact_lock(
+                    func.hashtextextended(f"hr.employee.record:{scoped_record_key}", 0)
+                )
+            )
+        )
+
+    async def feishu_record_has_other_owner(
+        self, employee_id: UUID, source_key: str, record_id: str
+    ) -> bool:
+        owner = await self.session.scalar(
+            select(Employee.id)
+            .where(
+                Employee.id != employee_id,
+                Employee.is_deleted.is_(False),
+                Employee.feishu_record_id == record_id,
+                or_(
+                    Employee.feishu_source_key == source_key,
+                    Employee.feishu_source_key.is_(None),
+                ),
+            )
+            .limit(1)
+        )
+        return owner is not None
+
+    async def pending_feishu_retirement_ids(self) -> list[UUID]:
+        ids = await self.session.scalars(
+            select(Employee.id)
+            .where(Employee.is_deleted, Employee.feishu_retirement_pending)
+            .order_by(Employee.id)
+        )
+        return list(ids)
+
+    async def unresolved_feishu_retirement_numbers(
+        self, source_key: str, employee_number: str | None = None
+    ) -> set[str]:
+        statement = select(Employee.employee_number).where(
+            Employee.is_deleted,
+            Employee.feishu_retirement_pending,
+            Employee.feishu_retirement_source_key == source_key,
+            Employee.feishu_retired_record_key.is_(None),
+        )
+        if employee_number is not None:
+            statement = statement.where(Employee.employee_number == employee_number)
+        numbers = await self.session.scalars(statement)
+        return {number for number in numbers if number}
+
+    async def upsert_by_employee_number(
+        self, data: dict[str, Any]
+    ) -> Literal["created", "updated", "skipped"]:
+        """Apply roster data while protecting local approval and departure."""
+        roster_status = data.get("status")
+        if roster_status in _INACTIVE_EMPLOYEE_STATUSES:
+            return "skipped"
+        has_active_status = roster_status in _ROSTER_ACTIVE_STATUSES
+
+        statement = (
+            select(Employee)
+            .where(Employee.employee_number == data["employee_number"])
+            .order_by(Employee.is_deleted)
+            .limit(1)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        emp = (await self.session.execute(statement)).scalar_one_or_none()
+        if emp is None:
+            if not has_active_status:
+                return "skipped"
             new_emp = Employee(
                 **{k: v for k, v in data.items() if v is not None and v != ""}
             )
             self.session.add(new_emp)
             await self.session.flush()
-            await self.session.refresh(new_emp)
-            return new_emp
+            return "created"
+        if emp.is_deleted or emp.status in _INACTIVE_EMPLOYEE_STATUSES:
+            return "skipped"
+        for key, value in data.items():
+            if key != "id" and (key != "status" or has_active_status):
+                setattr(emp, key, value)
+        await self.session.flush()
+        return "updated"
 
-    async def delete_not_in_feishu(self, feishu_record_ids: set[str]) -> int:
-        """软删除本地有但飞书中已不存在的员工记录（按 feishu_record_id 判断）。
-
-        以飞书为主：飞书没有的本地记录标记为软删除。
-        软删除前先清理引用该员工的外键记录（offboarding_records /
-        position_transfer_records）。
-        """
-        if not feishu_record_ids:
-            return 0
-        # 找出待删除的员工 id
-        target_subq = select(Employee.id).where(
-            Employee.feishu_record_id.isnot(None),
-            ~Employee.feishu_record_id.in_(feishu_record_ids),
-        )
-        # 先清理外键引用（离职记录 / 岗位调动记录）
-        await self.session.execute(
-            update(OffboardingRecord)
-            .where(OffboardingRecord.employee_id.in_(target_subq))
-            .values(employee_id=None)
-        )
-        await self.session.execute(
-            update(PositionTransferRecord)
-            .where(PositionTransferRecord.employee_id.in_(target_subq))
-            .values(employee_id=None)
-        )
-        # 软删除员工
-        result = cast(
-            CursorResult[Any],
-            await self.session.execute(
-                update(Employee)
-                .where(
-                    Employee.feishu_record_id.isnot(None),
-                    ~Employee.feishu_record_id.in_(feishu_record_ids),
-                )
-                .values(is_deleted=True)
-            ),
-        )
-        return result.rowcount
-
-    async def get_feishu_record_map(self) -> dict[str, str]:
-        """Return {employee_number: feishu_record_id} for all non-deleted employees."""
-        result = await self.session.execute(
-            select(Employee.employee_number, Employee.feishu_record_id).where(
-                Employee.is_deleted.is_(False),
-                Employee.feishu_record_id.isnot(None),
+    async def retired_feishu_records(
+        self, keys: set[str]
+    ) -> list[tuple[str, str | None]]:
+        if not keys:
+            return []
+        column = Employee.feishu_retired_record_key
+        rows = await self.session.execute(
+            select(column, Employee.employee_number).where(
+                Employee.is_deleted.is_(True), column.in_(keys)
             )
         )
-        return {row[0]: row[1] for row in result.all()}
+        return [(key, number) for key, number in rows if key is not None]
+
+    async def delete_not_in_feishu(
+        self,
+        feishu_record_ids: set[str],
+        *,
+        source_key: str,
+        protected_employee_numbers: frozenset[str] = frozenset(),
+    ) -> int:
+        """Archive absent linked employees while retaining local workflow history."""
+        if not feishu_record_ids:
+            return 0
+        statement = update(Employee).where(
+            Employee.is_deleted.is_(False),
+            active_employee_status_filter(),
+            Employee.feishu_source_key == source_key,
+            Employee.feishu_record_id.isnot(None),
+            Employee.feishu_record_id != "",
+            ~Employee.feishu_record_id.in_(feishu_record_ids),
+        )
+        if protected_employee_numbers:
+            statement = statement.where(
+                or_(
+                    Employee.employee_number.is_(None),
+                    ~Employee.employee_number.in_(protected_employee_numbers),
+                )
+            )
+        result = cast(
+            CursorResult[Any],
+            await self.session.execute(statement.values(is_deleted=True)),
+        )
+        return result.rowcount
 
     async def count_total(self) -> int:
         result = await self.session.execute(
@@ -884,11 +970,12 @@ class EmployeeRepository:
         rows = result.all()
         return [row[0] for row in rows if row[0] is not None]
 
-    async def count_synced(self) -> int:
+    async def count_synced(self, source_key: str) -> int:
         result = await self.session.execute(
             select(func.count()).where(
                 Employee.is_deleted.is_(False),
                 Employee.feishu_record_id.isnot(None),
+                Employee.feishu_source_key == source_key,
             )
         )
         return result.scalar() or 0
@@ -1115,8 +1202,10 @@ class OffboardingRecordRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def get_by_id(self, record_id: UUID) -> OffboardingRecord | None:
-        result = await self.session.execute(
+    async def get_by_id(
+        self, record_id: UUID, *, for_update: bool = False
+    ) -> OffboardingRecord | None:
+        statement = (
             select(OffboardingRecord)
             .where(
                 OffboardingRecord.id == record_id,
@@ -1124,7 +1213,57 @@ class OffboardingRecordRepository:
             )
             .options(selectinload(OffboardingRecord.employee))
         )
+        if for_update:
+            statement = statement.with_for_update().execution_options(
+                populate_existing=True
+            )
+        result = await self.session.execute(statement)
         return result.scalar_one_or_none()
+
+    async def lock_feishu_sync(self) -> None:
+        await self.session.execute(
+            select(
+                func.pg_advisory_xact_lock(
+                    func.hashtextextended("hr.offboarding.feishu", 0)
+                )
+            )
+        )
+
+    async def pending_feishu_ids(self) -> list[UUID]:
+        result = await self.session.scalars(
+            select(OffboardingRecord.id)
+            .where(
+                OffboardingRecord.feishu_write_pending,
+                or_(
+                    OffboardingRecord.feishu_record_id.is_(None),
+                    OffboardingRecord.feishu_update_fields.is_not(None),
+                ),
+                OffboardingRecord.feishu_delete_pending.is_(False),
+                OffboardingRecord.is_deleted.is_(False),
+            )
+            .order_by(OffboardingRecord.id)
+        )
+        return list(result)
+
+    async def pending_feishu_delete_ids(self) -> list[UUID]:
+        result = await self.session.scalars(
+            select(OffboardingRecord.id)
+            .where(OffboardingRecord.feishu_delete_pending)
+            .order_by(OffboardingRecord.id)
+        )
+        return list(result)
+
+    async def pending_materials_ids(self) -> list[UUID]:
+        result = await self.session.scalars(
+            select(OffboardingRecord.id)
+            .where(
+                OffboardingRecord.materials_delivery_pending,
+                OffboardingRecord.feishu_delete_pending.is_(False),
+                OffboardingRecord.is_deleted.is_(False),
+            )
+            .order_by(OffboardingRecord.id)
+        )
+        return list(result)
 
     async def list_records(
         self,
@@ -1142,17 +1281,17 @@ class OffboardingRecordRepository:
         )
 
         if dept_alias_set is not None:
-            # 部门级数据隔离：可见部门别名集合（档案口径）
             stmt = stmt.where(
-                (OffboardingRecord.department.in_(dept_alias_set))
-                | (OffboardingRecord.sub_department.in_(dept_alias_set))
+                department_owner_expression(
+                    OffboardingRecord.department, OffboardingRecord.sub_department
+                ).in_(dept_alias_set)
             )
         if employee_id:
             stmt = stmt.where(OffboardingRecord.employee_id == employee_id)
         if keyword:
-            stmt = stmt.join(Employee).where(
-                Employee.name.ilike(f"%{keyword}%")
-                | Employee.employee_number.ilike(f"%{keyword}%")
+            stmt = stmt.where(
+                OffboardingRecord.name.ilike(f"%{keyword}%")
+                | OffboardingRecord.employee_number.ilike(f"%{keyword}%")
             )
 
         count_stmt = select(func.count()).select_from(stmt.subquery())
@@ -1180,35 +1319,82 @@ class OffboardingRecordRepository:
         await self.session.flush()
 
     async def get_by_feishu_record_id(
-        self, feishu_record_id: str
+        self,
+        feishu_record_id: str,
+        *,
+        source_key: str | None,
+        include_confirmed_deletes: bool = False,
+        for_update: bool = False,
     ) -> OffboardingRecord | None:
-        result = await self.session.execute(
-            select(OffboardingRecord).where(
-                OffboardingRecord.feishu_record_id == feishu_record_id,
-                OffboardingRecord.is_deleted.is_(False),
-            )
+        active = OffboardingRecord.is_deleted.is_(False)
+        statement = select(OffboardingRecord).where(
+            OffboardingRecord.feishu_record_id == feishu_record_id,
+            OffboardingRecord.feishu_write_source_key == source_key,
+            or_(active, OffboardingRecord.feishu_delete_confirmed.is_(True))
+            if include_confirmed_deletes
+            else active,
         )
+        if for_update:
+            statement = statement.with_for_update().execution_options(
+                populate_existing=True
+            )
+        result = await self.session.execute(statement)
         return result.scalar_one_or_none()
 
-    async def get_active_by_employee_number_and_name(
-        self, employee_number: str, name: str
-    ) -> OffboardingRecord | None:
-        """按工号+姓名取未删除离职记录（最早一条），用于自动转离职防重"""
-        result = await self.session.execute(
-            select(OffboardingRecord)
+    async def feishu_record_has_other_owner(self, record: OffboardingRecord) -> bool:
+        """Check that no peer claims the same already resolved table row."""
+        other = await self.session.scalar(
+            select(OffboardingRecord.id)
             .where(
-                OffboardingRecord.employee_number == employee_number,
-                OffboardingRecord.name == name,
-                OffboardingRecord.is_deleted.is_(False),
+                OffboardingRecord.id != record.id,
+                OffboardingRecord.feishu_record_id == record.feishu_record_id,
+                OffboardingRecord.feishu_write_source_key
+                == record.feishu_write_source_key,
+                or_(
+                    OffboardingRecord.is_deleted.is_(False),
+                    OffboardingRecord.feishu_delete_confirmed,
+                ),
             )
-            .order_by(OffboardingRecord.created_at)
             .limit(1)
         )
+        return other is not None
+
+    async def get_existing_employee_departure(
+        self, employee: Employee
+    ) -> OffboardingRecord | None:
+        """Reuse a departure belonging to this employment, including a legacy match."""
+        record = OffboardingRecord
+        result = await self.session.execute(
+            select(record)
+            .where(
+                record.is_deleted.is_(False),
+                or_(
+                    record.employee_id == employee.id,
+                    and_(
+                        record.employee_id.is_(None),
+                        record.employee_number == employee.employee_number,
+                        record.name == employee.name,
+                        record.offboarding_date >= employee.hire_date,
+                    ),
+                ),
+            )
+            .order_by(record.employee_id.is_(None), record.created_at)
+            .limit(1)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         return result.scalar_one_or_none()
 
-    async def list_all(self) -> list[OffboardingRecord]:
-        """获取所有记录（含已软删残留，用于飞书主源同步对比后物理清理）"""
-        result = await self.session.execute(select(OffboardingRecord))
+    async def list_all(self, *, for_update: bool = False) -> list[OffboardingRecord]:
+        """获取飞书对账所需的全部离职记录，包括已确认删除的记录。"""
+        statement = select(OffboardingRecord)
+        if for_update:
+            statement = (
+                statement.order_by(OffboardingRecord.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        result = await self.session.execute(statement)
         return list(result.scalars().all())
 
 
@@ -1313,13 +1499,18 @@ class _LegacyFeishuRecordRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
 
-    async def get_by_id(self, record_id: UUID) -> Any | None:
-        result = await self.session.execute(
-            select(self.model).where(
-                self.model.id == record_id,
-                self.model.is_deleted.is_(False),
-            )
+    async def get_by_id(
+        self, record_id: UUID, *, for_update: bool = False,
+    ) -> Any | None:
+        statement = select(self.model).where(
+            self.model.id == record_id,
+            self.model.is_deleted.is_(False),
         )
+        if for_update:
+            statement = statement.with_for_update().execution_options(
+                populate_existing=True
+            )
+        result = await self.session.execute(statement)
         return result.scalar_one_or_none()
 
     async def get_by_feishu_record_id(self, feishu_record_id: str) -> Any | None:
@@ -1447,7 +1638,7 @@ class DepartureRecordRepository(_LegacyFeishuRecordRepository):
     ) -> tuple[list[DepartureRecord], int]:
         stmt = select(DepartureRecord).where(DepartureRecord.is_deleted.is_(False))
         if dept_alias_set is not None:
-            stmt = stmt.where(DepartureRecord.department.in_(dept_alias_set))
+            stmt = stmt.where(func.trim(DepartureRecord.department).in_(dept_alias_set))
         if department:
             stmt = stmt.where(DepartureRecord.department == department)
         if offboarding_type:

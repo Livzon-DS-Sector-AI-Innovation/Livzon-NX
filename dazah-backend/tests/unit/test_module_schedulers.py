@@ -4,15 +4,15 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace as _SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 
 from app.modules.equipment import scheduler as equipment_scheduler
 from app.modules.production.repository import ProductionRepository
+from app.modules.quality import read_mirror as quality_read_mirror
 from app.modules.warehouse import scheduler as warehouse_scheduler
 from app.platform.identity import scheduler as identity_scheduler
-from app.platform.integrations.feishu import read_scheduler
 
 SimpleNamespace: Any = _SimpleNamespace
 
@@ -72,82 +72,41 @@ async def test_warehouse_daily_scheduler_selects_due_tables(monkeypatch: Any) ->
 
 @pytest.mark.asyncio
 async def test_daily_read_mirror_finds_only_stale_resources(monkeypatch: Any) -> None:
-    stale_id = uuid4()
-    current_id = uuid4()
+    never_synced_id, current_id, stale_id = uuid4(), uuid4(), uuid4()
+    reference = datetime(2026, 1, 2, 3, tzinfo=UTC)
     resources = [
-        SimpleNamespace(id=stale_id, last_complete_sync_at=None),
-        SimpleNamespace(id=current_id, last_complete_sync_at=datetime.now(UTC)),
+        SimpleNamespace(id=never_synced_id, last_complete_sync_at=None),
+        SimpleNamespace(id=current_id, last_complete_sync_at=reference),
         SimpleNamespace(
-            id=uuid4(),
-            last_complete_sync_at=datetime.now(UTC) - timedelta(days=1),
+            id=stale_id,
+            last_complete_sync_at=reference - timedelta(days=1),
         ),
     ]
     result: Any = SimpleNamespace(
         scalars=lambda: SimpleNamespace(all=lambda: resources)
     )
     session: Any = SimpleNamespace(execute=AsyncMock(return_value=result))
-    generator = read_scheduler.ProductionFeishuReadDailySyncGenerator()
+    generator = quality_read_mirror.QualityFeishuReadDailySyncGenerator()
 
     class MorningDateTime:
         @classmethod
         def now(cls: Any, tz: Any = None) -> Any:
-            value = datetime(2026, 1, 2, 3, tzinfo=tz or UTC)
-            return value
+            return reference.astimezone(tz or UTC)
 
-    monkeypatch.setattr(read_scheduler, "datetime", MorningDateTime)
-    due = await generator.find_due(session)
-    assert str(stale_id) in due
-    assert str(current_id) not in due
+    monkeypatch.setattr(quality_read_mirror, "datetime", MorningDateTime)
+    assert await generator.find_due(session) == [str(never_synced_id), str(stale_id)]
+    statement = session.execute.await_args.args[0]
+    selected_model = statement.column_descriptions[0]["entity"]
+    assert selected_model is quality_read_mirror.QualityFeishuReadResource
 
     class EarlyDateTime:
         @classmethod
         def now(cls: Any, tz: Any = None) -> Any:
             return datetime(2026, 1, 2, 1, tzinfo=tz or UTC)
 
-    monkeypatch.setattr(read_scheduler, "datetime", EarlyDateTime)
+    monkeypatch.setattr(quality_read_mirror, "datetime", EarlyDateTime)
     assert await generator.find_due(session) == []
-
-
-@pytest.mark.asyncio
-async def test_read_mirror_execute_skips_missing_credentials(monkeypatch: Any) -> None:
-    production_session: Any = object()
-    production_repo: Any = SimpleNamespace(
-        get_active_feishu_config=AsyncMock(return_value=None)
-    )
-    monkeypatch.setattr(
-        read_scheduler,
-        "ProductionRepository",
-        lambda _session: production_repo,
-    )
-    await read_scheduler.ProductionFeishuReadDailySyncGenerator().execute_one(
-        production_session,
-        uuid4(),
-    )
-
-    config = SimpleNamespace(
-        app_id="production-app",
-        encrypted_app_secret="encrypted-secret",
-    )
-    production_repo.get_active_feishu_config.return_value = config
-    mirror = SimpleNamespace(sync_resource=AsyncMock())
-    monkeypatch.setattr(
-        read_scheduler,
-        "ModuleFeishuReadMirrorService",
-        lambda *_args, **_kwargs: mirror,
-    )
-    monkeypatch.setattr(read_scheduler, "decrypt_secret", lambda _value: "secret")
-    resource_id = uuid4()
-    await read_scheduler.ProductionFeishuReadDailySyncGenerator().execute_one(
-        production_session,
-        resource_id,
-    )
-    mirror.sync_resource.assert_awaited_once_with(UUID(str(resource_id)))
-
-    quality_session: Any = SimpleNamespace(scalar=AsyncMock(return_value=None))
-    await read_scheduler.QualityFeishuReadDailySyncGenerator().execute_one(
-        quality_session,
-        uuid4(),
-    )
+    session.execute.assert_awaited_once()
 
 
 @pytest.mark.asyncio

@@ -79,9 +79,9 @@ def test_match_module() -> None:
     cases = [
         ("/api/v1/hr/employees", "hr"),
         ("/api/v1/quality/deviations", "quality"),
-        ("/api/v1/regulatory-tracker/summary", "regulatory_tracker"),
-        ("/api/v1/regulatory-documents/sync/status", "regulatory_tracker"),
-        ("/api/v1/sync-jobs", "regulatory_tracker"),
+        ("/api/v1/regulatory-tracker/summary", "registration"),
+        ("/api/v1/regulatory-documents/sync/status", "registration"),
+        ("/api/v1/sync-jobs", "registration"),
         ("/api/v1/llm/configs", "llm"),
         ("/api/v1/identity/me", "identity"),
         ("/api/v1/identity/admin/roles", "identity"),

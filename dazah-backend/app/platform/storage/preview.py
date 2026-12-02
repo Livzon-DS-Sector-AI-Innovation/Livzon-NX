@@ -6,9 +6,7 @@
 - doc/docx/wps 等 office 文档用 LibreOffice headless 转 PDF 后返回；
 - 其余扩展名不支持在线预览，由调用方返回 4xx 提示下载。
 
-质量模块的飞书附件预览（feishu_attachment_preview）有同源实现；本模块
-面向后续新接入的业务附件（如安全模块 MSDS），业务侧语义（缓存/权限/审计）
-仍由所属模块负责。
+权限、缓存、审计和 HTTP 错误由调用方负责。
 """
 
 from __future__ import annotations
@@ -42,9 +40,14 @@ _IMAGE_MIME_BY_EXT = {
 
 __all__ = [
     "PREVIEWABLE_EXTS",
+    "OfficePreviewConversionError",
     "convert_office_to_pdf",
     "resolve_preview_content",
 ]
+
+
+class OfficePreviewConversionError(ValueError):
+    """An Office document could not be rendered as PDF."""
 
 
 def _find_soffice() -> str | None:
@@ -66,8 +69,7 @@ def _flatten_file_name(file_name: str) -> str:
 def convert_office_to_pdf(content: bytes, file_name: str) -> bytes:
     """LibreOffice headless office 文档 → PDF 字节；失败返回空字节。
 
-    独立 profile（容器 HOME 常不可写）、start_new_session 隔离进程组、
-    超时杀整组，崩溃换新 profile 重试一次。
+    每次调用使用独立的 profile 和会话。失败或超时后换新 profile 重试一次。
     """
     soffice = _find_soffice()
     if not soffice:
@@ -110,25 +112,35 @@ def convert_office_to_pdf(content: bytes, file_name: str) -> bytes:
 
 
 def resolve_preview_content(
-    content: bytes, file_name: str
+    content: bytes,
+    file_name: str,
+    *,
+    image_content_type: str = "",
+    preserve_file_name: bool = False,
 ) -> tuple[bytes, str, str]:
     """按扩展名把附件字节转换为浏览器可呈现内容。
 
-    返回 (content, content_type, filename)；office 文档转 PDF（文件名同步
-    改为 .pdf）。不支持预览的扩展名或不支持预览且转换失败时抛 ValueError，
-    由调用方转换为业务 4xx。
+    返回 (content, content_type, filename)。Office 转换失败抛出
+    OfficePreviewConversionError。不支持的扩展名抛出 ValueError。
+    调用方可保留响应文件名和已有图片 MIME 类型。写入转换临时目录前始终压平文件名。
     """
-    flat_name = _flatten_file_name(file_name)
-    ext = os.path.splitext(flat_name)[1].lower()
+    name = file_name if preserve_file_name else _flatten_file_name(file_name)
+    stem, suffix = os.path.splitext(name)
+    ext = suffix.lower()
     if ext in PREVIEW_IMAGE_EXTS:
-        mime = _IMAGE_MIME_BY_EXT.get(ext, "application/octet-stream")
-        return content, mime, flat_name
+        mime = (
+            image_content_type
+            if image_content_type.startswith("image/")
+            else _IMAGE_MIME_BY_EXT[ext]
+        )
+        return content, mime, name
     if ext in PREVIEW_PDF_EXTS:
-        return content, "application/pdf", flat_name
+        return content, "application/pdf", name
     if ext in PREVIEW_OFFICE_EXTS:
-        pdf_bytes = convert_office_to_pdf(content, flat_name)
+        pdf_bytes = convert_office_to_pdf(content, name)
         if not pdf_bytes:
-            raise ValueError(f"「{flat_name}」转 PDF 失败，暂不支持在线预览")
-        pdf_name = f"{os.path.splitext(flat_name)[0] or 'attachment'}.pdf"
-        return pdf_bytes, "application/pdf", pdf_name
-    raise ValueError(f"「{flat_name}」格式暂不支持在线预览，请下载后查看")
+            raise OfficePreviewConversionError(
+                f"「{name}」转 PDF 失败，暂不支持在线预览"
+            )
+        return pdf_bytes, "application/pdf", f"{stem or 'attachment'}.pdf"
+    raise ValueError(f"「{name}」格式暂不支持在线预览，请下载后查看")

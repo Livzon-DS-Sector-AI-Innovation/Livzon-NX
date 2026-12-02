@@ -132,6 +132,23 @@ async def test_catalog_confirmation_metadata_matches_draft_and_business_tools():
     assert (
         projected["procurement.create_purchase_request"].confirmation_required is True
     )
+    purchase_schema = projected["procurement.create_purchase_request"].input_schema
+    assert "import_duplicate_key" not in purchase_schema["properties"]
+    item_properties = purchase_schema["$defs"]["PurchaseRequestItemInput"]["properties"]
+    for field in ("quantity", "unit_price"):
+        assert any(
+            option.get("exclusiveMaximum") == 100_000_000_000_000
+            for option in item_properties[field]["anyOf"]
+        )
+    for decision in ("approve", "reject"):
+        operation = f"procurement.{decision}_purchase_request"
+        spec = tool_registry.require(operation)
+        assert spec.human_decision_required
+        assert not spec.workflow_allowed
+        assert (
+            "expected_status_updated_at"
+            in projected[operation].input_schema["required"]
+        )
     assert projected["quality.list_deviations"].confirmation_required is False
 
 

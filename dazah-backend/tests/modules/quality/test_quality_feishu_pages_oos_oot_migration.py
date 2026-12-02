@@ -302,6 +302,7 @@ async def test_list_filters_and_pagination_for_all_legacy_entities(
             ledger_records,
             ledger_records,
             product_records,
+            report_records,
         ]
     )
     monkeypatch.setattr(service, "_search_entity_records", search)
@@ -321,6 +322,11 @@ async def test_list_filters_and_pagination_for_all_legacy_entities(
         SimpleNamespace(), keyword="P-1"
     )
     assert oos_page["total"] == oot_page["total"] == product_page["total"] == 1
+
+    empty_page = await service.list_oos_oot_report_records(
+        SimpleNamespace(), keyword="命中", page=2, page_size=1
+    )
+    assert empty_page == {"items": [], "total": 1, "page": 2, "page_size": 1}
 
 
 @pytest.mark.anyio

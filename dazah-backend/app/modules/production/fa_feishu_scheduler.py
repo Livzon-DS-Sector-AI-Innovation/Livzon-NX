@@ -4,25 +4,23 @@
 """
 import logging
 import re
-from pathlib import Path
 from typing import Any
 
-import httpx
-from dotenv import load_dotenv
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.secrets import decrypt_secret
 from app.core.sql_safety import quote_literal
+from app.modules.production.feishu_sheet_source import read_text_sheet
+from app.modules.production.feishu_sheet_transaction import sheet_sync_transaction
 from app.modules.production.production_feishu_models import ProductionFeishuConfig
 
-load_dotenv(Path(__file__).resolve().parents[3] / ".env")
 logger = logging.getLogger(__name__)
 
-BASE_URL = "https://open.feishu.cn/open-apis"
 # 配置 key：从 production_feishu_configs 表查询 FA 的电子表格配置
 FA_CONFIG_PRODUCT = "L-苯丙氨酸"
 FA_CONFIG_SYNC_TARGET = "production_plan"
+FA_ACIDIFICATION_SHEET = "1ijZSR"
 
 FA_SYNC_MODULES = [
     "fermentation",
@@ -62,40 +60,6 @@ async def _get_fa_spreadsheet_config(session: AsyncSession) -> dict[str, Any]:
     }
 
 
-_token_cache: dict[str, str] = {}
-
-
-async def _get_token(app_id: str, app_secret: str) -> str:
-    cache_key = f"fa_sync:{app_id}"
-    if cache_key in _token_cache:
-        return _token_cache[cache_key]
-    async with httpx.AsyncClient(base_url=BASE_URL, timeout=30) as c:
-        r = await c.post(
-            "/auth/v3/tenant_access_token/internal",
-            json={"app_id": app_id, "app_secret": app_secret},
-        )
-        r.raise_for_status()
-        token = str(r.json()["tenant_access_token"])
-        _token_cache[cache_key] = token
-        return token
-
-
-async def _read_sheet(
-    spreadsheet_token: str, sheet_id: str, app_id: str, app_secret: str
-) -> list[list[Any]]:
-    t = await _get_token(app_id, app_secret)
-    async with httpx.AsyncClient(base_url=BASE_URL, timeout=60) as c:
-        r = await c.get(
-            f"/sheets/v2/spreadsheets/{spreadsheet_token}/values/{sheet_id}",
-            params={
-                "valueRenderOption": "ToString",
-                "dateTimeRenderOption": "FormattedString",
-            },
-            headers={"Authorization": f"Bearer {t}"},
-        )
-        r.raise_for_status()
-    vals = r.json().get("data", {}).get("valueRange", {}).get("values", [])
-    return [[str(c) if c is not None else "" for c in row] for row in vals]
 
 
 def _g(row: Any, i: Any) -> Any:
@@ -174,8 +138,11 @@ async def _sync_simple(
     date_fmt: Any="slash",
 ) -> Any:
     """通用简单表同步：读飞书 → 解析 → DELETE + INSERT"""
-    rows = await _read_sheet(
-        cfg["spreadsheet_token"], sheet_id, cfg["app_id"], cfg["app_secret"]
+    rows = await read_text_sheet(
+        app_id=cfg["app_id"],
+        app_secret=cfg["app_secret"],
+        spreadsheet_token=cfg["spreadsheet_token"],
+        sheet_id=sheet_id,
     )
     records: list[dict[str, Any]] = []
     in_data = False
@@ -257,7 +224,6 @@ async def _sync_simple(
                 f'INSERT INTO production.{table} ("{'", "'.join(names)}") VALUES ({vals})'  # noqa: E501
             )
         )
-    await session.commit()
     return {"rows": len(records)}
 
 
@@ -304,8 +270,11 @@ async def _sync_acidification(session: AsyncSession, cfg: dict[str, Any]) -> Any
         "平衡率",
     }
 
-    rows = await _read_sheet(
-        cfg["spreadsheet_token"], "1ijZSR", cfg["app_id"], cfg["app_secret"]
+    rows = await read_text_sheet(
+        app_id=cfg["app_id"],
+        app_secret=cfg["app_secret"],
+        spreadsheet_token=cfg["spreadsheet_token"],
+        sheet_id=FA_ACIDIFICATION_SHEET,
     )
     records: list[dict[str, Any]] = []
     in_data = False
@@ -353,7 +322,6 @@ async def _sync_acidification(session: AsyncSession, cfg: dict[str, Any]) -> Any
                 f'INSERT INTO production.fa_acidification_records ("{'", "'.join(names)}") VALUES ({vals})'  # noqa: E501
             )
         )
-    await session.commit()
     return {"rows": len(records)}
 
 
@@ -363,7 +331,6 @@ async def _sync_acidification(session: AsyncSession, cfg: dict[str, Any]) -> Any
 async def run_fa_sync(modules: list[str], session: AsyncSession) -> dict[str, Any]:
     """统一入口，同 MC 的 run_mc_sync"""
     cfg = await _get_fa_spreadsheet_config(session)
-    logger.info("[FA同步] 使用电子表格: %s", cfg["spreadsheet_token"])
 
     simple_modules = {
         "decolor1": (
@@ -545,29 +512,29 @@ async def run_fa_sync(modules: list[str], session: AsyncSession) -> dict[str, An
 
     results = {}
     for m in modules:
+        if m not in {"fermentation", "acidification"} and m not in simple_modules:
+            continue
         try:
-            if m == "fermentation":
-                results[m] = await _sync_fermentation(session, cfg)
-            elif m == "acidification":
-                results[m] = await _sync_acidification(session, cfg)
-            elif m in simple_modules:
-                sheet, table, cols, fmt = simple_modules[m]
-                results[m] = await _sync_simple(
-                    session, cfg, sheet, table, cols, simple_parser(cols, fmt), fmt
-                )
-        except Exception as e:
-            logger.exception(f"[FA同步] {m} 失败")
-            results[m] = {"error": str(e)}
+            async with sheet_sync_transaction(session, f"fa:{m}"):
+                if m == "fermentation":
+                    stats = await _sync_fermentation(session, cfg)
+                elif m == "acidification":
+                    stats = await _sync_acidification(session, cfg)
+                else:
+                    sheet, table, cols, fmt = simple_modules[m]
+                    stats = await _sync_simple(
+                        session, cfg, sheet, table, cols, simple_parser(cols, fmt), fmt
+                    )
+        except Exception as exc:
+            error = type(exc).__name__
+            logger.error("[FA同步] 工段 %s 失败：%s", m, error)
+            results[m] = {"error": f"FA 工段同步失败（{error}）"}
+        else:
+            results[m] = stats
     return results
 
 
-# ========== 定时任务 ==========
-
-_fa_scheduler = None
-
-
-async def _fa_scheduled_job() -> Any:
-    logger.info("[FA飞书同步] 定时任务触发")
+async def run_scheduled_fa_sync() -> None:
     from app.core.database import async_session_factory
 
     async with async_session_factory() as session:
@@ -581,40 +548,3 @@ async def _fa_scheduled_job() -> Any:
     if errors:
         logger.warning("[FA飞书同步] %d 模块失败: %s", len(errors), errors)
     logger.info("[FA飞书同步] 完成, 新增/更新 %d 条", total_new)
-
-
-def start_fa_sync_scheduler() -> Any:
-    global _fa_scheduler
-    from apscheduler.schedulers.asyncio import (  # type: ignore[import-untyped]
-        AsyncIOScheduler,
-    )
-    from apscheduler.triggers.interval import (  # type: ignore[import-untyped]
-        IntervalTrigger,
-    )
-
-    if _fa_scheduler is not None:
-        return
-    try:
-        _fa_scheduler = AsyncIOScheduler()
-        _fa_scheduler.add_job(
-            _fa_scheduled_job,
-            trigger=IntervalTrigger(minutes=10),
-            id="fa_feishu_sync",
-            name="FA 飞书同步（8模块）",
-            replace_existing=True,
-        )
-        _fa_scheduler.start()
-        logger.info("[FA飞书同步] 定时任务已启动，每 10 分钟同步一次")
-    except Exception as e:
-        logger.error(f"[FA飞书同步] 启动失败: {e}")
-
-
-def stop_fa_sync_scheduler() -> Any:
-    global _fa_scheduler
-    if _fa_scheduler is not None:
-        try:
-            _fa_scheduler.shutdown(wait=False)
-        except Exception:
-            pass
-        _fa_scheduler = None
-        logger.info("[FA飞书同步] 定时任务已停止")

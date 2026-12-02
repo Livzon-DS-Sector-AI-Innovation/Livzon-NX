@@ -9,6 +9,10 @@ import pytest
 from pydantic.warnings import PydanticDeprecatedSince20
 
 from app.main import app
+from app.modules.quality.service.quality_feishu_sync import (
+    QualityFeishuEntityRuntimeConfig,
+    QualityFeishuRuntimeConfig,
+)
 from app.platform.identity.deps import get_current_user
 from app.platform.identity.models import User
 
@@ -24,6 +28,21 @@ warnings.filterwarnings(
     message=r".*There is no current event loop.*",
     category=DeprecationWarning,
 )
+
+
+@pytest.fixture
+def validation_source() -> tuple[
+    QualityFeishuRuntimeConfig, QualityFeishuEntityRuntimeConfig
+]:
+    runtime = QualityFeishuRuntimeConfig(
+        app_id="fixture-app", app_secret="fixture-secret", is_app_enabled=True,
+        legacy_app_token=None, entities={},
+    )
+    entity = QualityFeishuEntityRuntimeConfig(
+        app_token="fixture-base", table_id="fixture-table", is_enabled=True,
+        enable_push_to_feishu=True, enable_pull_from_feishu=True, field_mappings={},
+    )
+    return runtime, entity
 
 
 @pytest.fixture

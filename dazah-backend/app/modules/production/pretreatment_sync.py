@@ -1,13 +1,21 @@
 """飞书 → pretreatments 同步服务"""
 import logging
-from datetime import date, datetime
+from itertools import batched
 from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.secrets import decrypt_secret
-from app.modules.production.production_feishu_client import ProductionFeishuClient
+from app.modules.production.feishu_sync_fields import (
+    extract_sync_number,
+    extract_sync_text,
+    parse_sync_date,
+)
+from app.modules.production.production_feishu_client import (
+    ProductionFeishuClient,
+    read_record_snapshot,
+)
 from app.modules.production.production_feishu_models import ProductionFeishuConfig
 
 logger = logging.getLogger(__name__)
@@ -54,60 +62,16 @@ NUMBER_FIELDS = {
 DATE_FIELDS: set[str] = set()
 
 
-def _extract_text(field_value: Any) -> str | None:
-    if field_value is None:
-        return None
-    if isinstance(field_value, str):
-        return field_value.strip() or None
-    if isinstance(field_value, dict):
-        return (
-            str(field_value.get("name") or field_value.get("text", "")).strip() or None
-        )
-    if isinstance(field_value, list) and field_value:
-        first = field_value[0]
-        if isinstance(first, str):
-            return first.strip() or None
-        if isinstance(first, dict):
-            return str(first.get("name") or first.get("text", "")).strip() or None
-    return str(field_value).strip() or None
-
-
-def _extract_number(field_value: Any) -> float | None:
-    if isinstance(field_value, (int, float)):
-        return float(field_value)
-    text = _extract_text(field_value)
-    if text is None:
-        return None
-    try:
-        return float(text)
-    except (ValueError, TypeError):
-        return None
-
-
-def _parse_date(v: Any) -> Any:
-    if v is None:
-        return None
-    if isinstance(v, (int, float)) and 0 < v < 1e15:
-        return datetime.fromtimestamp(v / 1000).date()
-    if isinstance(v, str):
-        try:
-            return date.fromisoformat(v)
-        except ValueError:
-            return None
-    return v
-
-
 async def sync_pretreatment(
     config: ProductionFeishuConfig, session: AsyncSession
 ) -> dict[str, Any]:
     app_secret = decrypt_secret(config.encrypted_app_secret)
     client = ProductionFeishuClient(config.app_id, app_secret, config.bitable_app_token)
 
-    records_data = await client.list_records(config.table_id, page_size=500)
-    items = [i for i in (records_data.get("items") or []) if isinstance(i, dict)]
+    snapshot = await read_record_snapshot(client, config.table_id)
 
     rows = []
-    for item in items:
+    for item in snapshot.values():
         fields = item.get("fields", {})
         mapped: dict[str, Any] = {}
         for feishu_name, db_col in FIELD_MAPPING.items():
@@ -116,14 +80,14 @@ async def sync_pretreatment(
                 continue
             val: Any
             if db_col in DATE_FIELDS:
-                val = _extract_text(raw)
+                val = extract_sync_text(raw)
                 if val is not None:
-                    mapped[db_col] = _parse_date(val)
+                    mapped[db_col] = parse_sync_date(val)
                 continue
             if db_col in NUMBER_FIELDS:
-                val = _extract_number(raw)
+                val = extract_sync_number(raw)
             else:
-                val = _extract_text(raw)
+                val = extract_sync_text(raw)
             if val is not None:
                 mapped[db_col] = val
         if not mapped.get("received_batch"):
@@ -134,22 +98,19 @@ async def sync_pretreatment(
         return {"created": 0, "updated": 0}
 
     all_cols = sorted(set().union(*(r.keys() for r in rows)))
-    params: dict[str, Any] = {}
-    values_clauses = []
-    for i, row in enumerate(rows):
-        vals = ", ".join(f":{c}_{i}" for c in all_cols)
-        values_clauses.append(f"(gen_random_uuid(), {vals})")
-        for c in all_cols:
-            params[f"{c}_{i}"] = row.get(c)
+    for batch in batched(rows, 100):
+        params: dict[str, Any] = {}
+        values_clauses = []
+        for i, row in enumerate(batch):
+            vals = ", ".join(f":{c}_{i}" for c in all_cols)
+            values_clauses.append(f"(gen_random_uuid(), {vals})")
+            for c in all_cols:
+                params[f"{c}_{i}"] = row.get(c)
 
-    ", ".join(
-        f"{c} = EXCLUDED.{c}" for c in all_cols if c != "received_batch"
-    )
-
-    sql = text(
-        f"INSERT INTO production.pretreatments (id, {', '.join(all_cols)}) VALUES "
-        + ", ".join(values_clauses)
-        + " ON CONFLICT DO NOTHING"
-    )
-    await session.execute(sql, params)
+        sql = text(
+            f"INSERT INTO production.pretreatments (id, {', '.join(all_cols)}) VALUES "
+            + ", ".join(values_clauses)
+            + " ON CONFLICT DO NOTHING"
+        )
+        await session.execute(sql, params)
     return {"created": len(rows), "updated": 0}

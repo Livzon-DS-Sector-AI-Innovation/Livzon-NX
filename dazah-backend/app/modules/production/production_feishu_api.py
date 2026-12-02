@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 from app.core.database import get_db  # noqa: E402
 from app.core.response import success_response  # noqa: E402
 from app.core.secrets import decrypt_secret, encrypt_secret  # noqa: E402
+from app.modules.production.feishu_sheet_source import read_text_sheet  # noqa: E402
 from app.modules.production.production_feishu_client import (  # noqa: E402
     ProductionFeishuClient,  # noqa: E402
 )
@@ -126,11 +127,11 @@ async def upsert_feishu_config(
     try:
         from app.modules.production.auto_sync_service import discover_and_save_mapping
 
-        discovery_result = await discover_and_save_mapping(config, session)
-        _ = discovery_result
-        await session.refresh(config)
+        async with session.begin_nested():
+            await discover_and_save_mapping(config, session)
     except Exception as e:
-        logger.warning("自动发现字段失败: %s", e)
+        logger.warning("自动发现字段失败（%s）", type(e).__name__)
+    await session.refresh(config)
     await session.commit()
     return success_response(_config_to_dict(config), message="配置已保存")
 
@@ -149,7 +150,7 @@ async def test_feishu_config(
             app_secret=body.app_secret,
             app_token=body.bitable_app_token,
         )
-        token = await client._get_token()
+        await client.check_credentials()
         steps.append(
             {
                 "name": "获取 tenant_access_token",
@@ -174,67 +175,34 @@ async def test_feishu_config(
                     "message": f"已发现 {len(fields)} 个字段",
                 }
             )
-        except Exception as e:
-            err_msg = str(e)
-            # 如果多维表格 API 报错（如 WrongBaseToken），尝试电子表格模式
-            logger.info("多维表格读取失败，尝试电子表格模式: %s", err_msg)
+        except Exception as exc:
+            logger.info("多维表格读取失败，尝试电子表格模式（%s）", type(exc).__name__)
             try:
-                import httpx
-
-                sheet_id = body.table_id
-                sheet_url = (
-                    f"https://open.feishu.cn/open-apis/sheets/v2/spreadsheets/"
-                    f"{body.bitable_app_token}/values/{sheet_id}"
+                values = await read_text_sheet(
+                    app_id=body.app_id,
+                    app_secret=body.app_secret,
+                    spreadsheet_token=body.bitable_app_token,
+                    sheet_id=body.table_id,
+                    timeout=30,
                 )
-                async with httpx.AsyncClient(timeout=30) as http_client:
-                    resp = await http_client.get(
-                        sheet_url,
-                        params={
-                            "valueRenderOption": "ToString",
-                            "dateTimeRenderOption": "FormattedString",
-                        },
-                        headers={"Authorization": f"Bearer {token}"},
-                    )
-                    if resp.status_code == 200:
-                        data = resp.json()
-                        if data.get("code") == 0:
-                            values = (
-                                data.get("data", {})
-                                .get("valueRange", {})
-                                .get("values", [])
-                            )
-                            steps.append(
-                                {
-                                    "name": "读取电子表格数据",
-                                    "status": "ok",
-                                    "message": f"电子表格模式 — 已读取 {len(values)} 行数据",  # noqa: E501
-                                }
-                            )
-                            is_spreadsheet = True
-                        else:
-                            steps.append(
-                                {
-                                    "name": "读取电子表格数据",
-                                    "status": "error",
-                                    "message": f"飞书返回错误 (code={data.get('code')}): {data.get('msg')}",  # noqa: E501
-                                }
-                            )
-                    else:
-                        steps.append(
-                            {
-                                "name": "读取电子表格数据",
-                                "status": "error",
-                                "message": f"HTTP {resp.status_code}: {resp.text[:200]}",  # noqa: E501
-                            }
-                        )
-            except Exception as e2:
+            except Exception as sheet_error:
+                logger.info("电子表格连通性检查失败（%s）", type(sheet_error).__name__)
                 steps.append(
                     {
                         "name": "读取电子表格数据",
                         "status": "error",
-                        "message": f"多维表格和电子表格均连接失败: {str(e2)}",
+                        "message": "飞书电子表格读取失败，请检查应用权限和表格配置",
                     }
                 )
+            else:
+                steps.append(
+                    {
+                        "name": "读取电子表格数据",
+                        "status": "ok",
+                        "message": f"电子表格模式 — 已读取 {len(values)} 行数据",
+                    }
+                )
+                is_spreadsheet = True
     else:
         steps.append(
             {

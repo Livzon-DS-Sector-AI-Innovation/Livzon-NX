@@ -1,28 +1,24 @@
-"""Feishu native CAPA service - direct bitable CRUD for CAPA ledger and plan track."""
+"""Read the Feishu source for CAPA plans using the local ownership boundary."""
 
 from __future__ import annotations
 
-import logging
-from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import AppException, NotFoundException
+from app.core.exceptions import AppException, ForbiddenException, NotFoundException
+from app.modules.quality import repository
+from app.modules.quality.page_access import quality_record_page_scope
+from app.modules.quality.service.quality_common import _build_page_result
 from app.modules.quality.service.quality_feishu_sync import (
     QualityFeishuEntityRuntimeConfig,
     QualityFeishuRuntimeConfig,
     _require_table_id,
-    _resolve_contact_bitable_user_value,
     feishu_sync,
 )
-from app.platform.integrations.feishu.bitable import (
-    BitableClient,
-    fields_need_union_user_id,
-)
-
-logger = logging.getLogger(__name__)
+from app.platform.identity.data_scope import DepartmentScope
+from app.platform.integrations.feishu.bitable import BitableClient
 
 # ──────────────────────────────────────────────
 #  Field-name constants (centralized Chinese field names)
@@ -41,7 +37,7 @@ class CapaPlanTrackFields:
 
 
 # ──────────────────────────────────────────────
-#  Field‑type descriptors (used for coercion)
+#  Field types used by the source response
 # ──────────────────────────────────────────────
 _CAPA_PLAN_DATETIME_FIELDS = {
     CapaPlanTrackFields.COMPLETE_TIME,
@@ -155,35 +151,19 @@ def _parse_capa_plan_track_fields(fields: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
-def _records_to_items(
-    records: list[dict[str, Any]],
-    parser: Callable[[dict[str, Any]], dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """将飞书原始记录列表转换为前端可用的 item 列表。
-
-    Args:
-        records: 飞书 bitable 返回的原始记录列表，每条包含 ``fields``、
-            ``record_id``、``created_time``、``last_modified_time`` 等字段。
-        parser: 字段解析回调，用于将单条记录的 ``fields`` 转换为干净的字段字典。
-
-    Returns:
-        转换后的 item 列表，每个 item 在 parser 输出的基础上追加 ``record_id``、
-        ``created_time``、``last_modified_time`` 三个元数据字段。
-    """
-    items: list[dict[str, Any]] = []
-    for record in records:
-        fields = record.get("fields") or {}
-        item = parser(fields)
-        item["record_id"] = str(record.get("record_id") or "")
-        item["created_time"] = record.get("created_time")
-        item["last_modified_time"] = record.get("last_modified_time")
-        items.append(item)
-    return items
+def _plan_item(record: dict[str, Any], record_id: str) -> dict[str, Any]:
+    item = _parse_capa_plan_track_fields(record.get("fields") or {})
+    item["record_id"] = record_id
+    item["created_time"] = record.get("created_time")
+    item["last_modified_time"] = record.get("last_modified_time")
+    return item
 
 
-# ──────────────────────────────────────────────
-#  Internal helpers
-# ──────────────────────────────────────────────
+async def _plan_read_scope(db: AsyncSession) -> DepartmentScope:
+    scope = await quality_record_page_scope(db)
+    if scope is None:
+        raise ForbiddenException(message="读取飞书CAPA计划跟踪需要可信页面授权")
+    return scope
 
 
 async def _resolve_entity(
@@ -214,74 +194,6 @@ def _make_client(
     )
 
 
-def _looks_like_bitable_user_id(value: str) -> bool:
-    normalized = value.strip()
-    if not normalized:
-        return False
-    return normalized.startswith(("ou_", "on_", "u_", "cli_"))
-
-
-async def _coerce_write_fields(
-    db: AsyncSession,
-    data: dict[str, Any],
-    *,
-    datetime_fields: set[str],
-    user_fields: set[str],
-    checkbox_fields: set[str],
-    readonly_fields: set[str],
-) -> dict[str, Any]:
-    """Prepare a fields dict for Feishu write (create / update)."""
-    fields: dict[str, Any] = {}
-    # 事件部门为计划跟踪飞书表使用的部门字段名
-    department = str(data.get("事件部门") or "").strip() or None
-    for key, value in data.items():
-        if key in readonly_fields:
-            continue
-        if key in datetime_fields:
-            if value in (None, ""):
-                continue
-            if isinstance(value, str):
-                fields[key] = int(
-                    datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=UTC).timestamp()
-                    * 1000
-                )
-            elif isinstance(value, (int, float)):
-                fields[key] = int(value)
-            continue
-        if key in user_fields:
-            if value in (None, ""):
-                continue
-            if isinstance(value, list):
-                fields[key] = value
-                continue
-            if isinstance(value, dict):
-                fields[key] = [value]
-                continue
-            normalized_value = str(value).strip()
-            if not normalized_value:
-                continue
-            resolved_user_value = await _resolve_contact_bitable_user_value(
-                db,
-                normalized_value,
-                department=department,
-            )
-            if resolved_user_value:
-                fields[key] = resolved_user_value
-                continue
-            if _looks_like_bitable_user_id(normalized_value):
-                fields[key] = [{"id": normalized_value}]
-                continue
-            raise AppException(
-                status_code=400,
-                message=f"{key}“{normalized_value}”不在人事飞书联系人目录中，无法写入飞书人员字段",
-            )
-        if key in checkbox_fields:
-            fields[key] = bool(value)
-            continue
-        fields[key] = value
-    return fields
-
-
 def _contains_keyword(item: dict[str, Any], keyword: str | None) -> bool:
     if not keyword:
         return True
@@ -294,22 +206,8 @@ def _contains_keyword(item: dict[str, Any], keyword: str | None) -> bool:
     return False
 
 
-def _build_page_result(
-    items: list[dict[str, Any]],
-    total: int,
-    page: int,
-    page_size: int,
-) -> dict[str, Any]:
-    return {
-        "items": items,
-        "total": total,
-        "page": page,
-        "page_size": page_size,
-    }
-
-
 # ══════════════════════════════════════════════
-#  CAPA 台账 CRUD
+#  飞书 CAPA 计划跟踪查询
 # ══════════════════════════════════════════════
 
 
@@ -330,15 +228,29 @@ async def list_capa_plan_tracks(
     Returns:
         分页结果字典，包含 ``items``、``total``、``page``、``page_size`` 四个键。
     """
+    scope = await _plan_read_scope(db)
     runtime, entity = await _resolve_entity(db, "capa_plan_track", direction="pull")
+    table_id = _require_table_id(entity)
     client = _make_client(runtime, entity)
     records = await client.search_records(
-        _require_table_id(entity),
+        table_id,
         automatic_fields=True,
         page_size=500,
         user_id_type="union_id",
     )
-    items = _records_to_items(records, _parse_capa_plan_track_fields)
+    identified = [
+        (record_id, record)
+        for record in records
+        if isinstance(record_id := record.get("record_id"), str) and record_id
+    ]
+    visible_ids = await repository.visible_capa_plan_feishu_ids(
+        db, {record_id for record_id, _ in identified}, table_id, scope
+    )
+    items = [
+        _plan_item(record, record_id)
+        for record_id, record in identified
+        if record_id in visible_ids
+    ]
 
     if keyword:
         items = [item for item in items if _contains_keyword(item, keyword)]
@@ -371,109 +283,18 @@ async def get_capa_plan_track_record(
     Raises:
         NotFoundException: 记录不存在时抛出。
     """
+    scope = await _plan_read_scope(db)
     runtime, entity = await _resolve_entity(db, "capa_plan_track", direction="pull")
-    client = _make_client(runtime, entity)
-    record = await client.get_record(
-        _require_table_id(entity), record_id, user_id_type="union_id"
+    table_id = _require_table_id(entity)
+    visible_ids = await repository.visible_capa_plan_feishu_ids(
+        db, {record_id}, table_id, scope
     )
+    if record_id not in visible_ids:
+        raise ForbiddenException(message="飞书CAPA计划跟踪不在当前页面可见范围内")
+    client = _make_client(runtime, entity)
+    record = await client.get_record(table_id, record_id, user_id_type="union_id")
     if not record:
         raise NotFoundException("飞书CAPA计划跟踪记录", record_id)
-    item = _parse_capa_plan_track_fields(record.get("fields") or {})
-    item["record_id"] = record_id
-    item["created_time"] = record.get("created_time")
-    item["last_modified_time"] = record.get("last_modified_time")
-    return item
-
-
-async def create_capa_plan_track_record(
-    db: AsyncSession,
-    data: dict[str, Any],
-) -> dict[str, Any]:
-    """在飞书CAPA计划跟踪表中创建一条新记录。
-
-    Args:
-        db: 异步数据库会话，用于解析飞书运行时配置及人员字段。
-        data: 待写入的字段字典，键为中文字段名。
-
-    Returns:
-        创建成功后重新读取并解析的计划跟踪记录字典。
-
-    Raises:
-        AppException: 人员字段值不在人事飞书联系人目录中时抛出 400 错误。
-    """
-    runtime, entity = await _resolve_entity(db, "capa_plan_track", direction="push")
-    client = _make_client(runtime, entity)
-    fields = await _coerce_write_fields(
-        db,
-        data,
-        datetime_fields=_CAPA_PLAN_DATETIME_FIELDS,
-        user_fields=_CAPA_PLAN_USER_FIELDS,
-        checkbox_fields=_CAPA_PLAN_CHECKBOX_FIELDS,
-        readonly_fields=_CAPA_PLAN_READONLY_FIELDS,
-    )
-    record = await client.create_record(
-        _require_table_id(entity),
-        fields,
-        user_id_type=(
-            "union_id" if fields_need_union_user_id(fields) else "open_id"
-        ),
-    )
-    record_id = str(record.get("record_id") or "")
-    logger.info("CAPA plan track record created", extra={"record_id": record_id})
-    return await get_capa_plan_track_record(db, record_id)
-
-
-async def update_capa_plan_track_record(
-    db: AsyncSession,
-    record_id: str,
-    data: dict[str, Any],
-) -> dict[str, Any]:
-    """根据记录 ID 更新飞书CAPA计划跟踪字段。
-
-    Args:
-        db: 异步数据库会话，用于解析飞书运行时配置及人员字段。
-        record_id: 飞书 bitable 记录 ID。
-        data: 待更新的字段字典，键为中文字段名。
-
-    Returns:
-        更新成功后重新读取并解析的计划跟踪记录字典。
-
-    Raises:
-        AppException: 人员字段值不在人事飞书联系人目录中时抛出 400 错误。
-    """
-    runtime, entity = await _resolve_entity(db, "capa_plan_track", direction="push")
-    client = _make_client(runtime, entity)
-    fields = await _coerce_write_fields(
-        db,
-        data,
-        datetime_fields=_CAPA_PLAN_DATETIME_FIELDS,
-        user_fields=_CAPA_PLAN_USER_FIELDS,
-        checkbox_fields=_CAPA_PLAN_CHECKBOX_FIELDS,
-        readonly_fields=_CAPA_PLAN_READONLY_FIELDS,
-    )
-    await client.update_record(
-        _require_table_id(entity),
-        record_id,
-        fields,
-        user_id_type=(
-            "union_id" if fields_need_union_user_id(fields) else "open_id"
-        ),
-    )
-    logger.info("CAPA plan track record updated", extra={"record_id": record_id})
-    return await get_capa_plan_track_record(db, record_id)
-
-
-async def delete_capa_plan_track_record(
-    db: AsyncSession,
-    record_id: str,
-) -> None:
-    """根据记录 ID 删除飞书CAPA计划跟踪记录。
-
-    Args:
-        db: 异步数据库会话，用于解析飞书运行时配置。
-        record_id: 飞书 bitable 记录 ID。
-    """
-    runtime, entity = await _resolve_entity(db, "capa_plan_track", direction="push")
-    client = _make_client(runtime, entity)
-    await client.delete_record(_require_table_id(entity), record_id)
-    logger.info("CAPA plan track record deleted", extra={"record_id": record_id})
+    if record.get("record_id") not in (None, "", record_id):
+        raise AppException(status_code=502, message="飞书返回的CAPA计划标识与请求不符")
+    return _plan_item(record, record_id)

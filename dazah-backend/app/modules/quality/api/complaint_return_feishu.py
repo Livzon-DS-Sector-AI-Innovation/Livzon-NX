@@ -84,8 +84,8 @@ async def api_create_complaint_ledger(
     current_user: CurrentUser = None,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    _require_user(current_user)
-    result = await create_complaint_ledger_record(db, data)
+    user_id = _require_user(current_user)
+    result = await create_complaint_ledger_record(db, data, actor_user_id=user_id)
     return success_response(data=result)
 
 
@@ -100,13 +100,15 @@ async def api_update_complaint_ledger(
     current_user: CurrentUser = None,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    _require_user(current_user)
+    user_id = _require_user(current_user)
     await _assert_quality_edit_scope(
         db,
         current_user,
         scope_permission=QUALITY_QA_SCOPE_PERMISSIONS["system_qa"],
     )
-    result = await update_complaint_ledger_record(db, record_id, data)
+    result = await update_complaint_ledger_record(
+        db, record_id, data, actor_user_id=user_id
+    )
     return success_response(data=result)
 
 
@@ -181,8 +183,8 @@ async def api_create_return_application(
     current_user: CurrentUser = None,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    _require_user(current_user)
-    result = await create_return_application_record(db, data)
+    user_id = _require_user(current_user)
+    result = await create_return_application_record(db, data, actor_user_id=user_id)
     return success_response(data=result)
 
 
@@ -197,9 +199,11 @@ async def api_update_return_application(
     current_user: CurrentUser = None,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    _require_user(current_user)
+    user_id = _require_user(current_user)
     await _assert_quality_edit_scope(db, current_user)
-    result = await update_return_application_record(db, record_id, data)
+    result = await update_return_application_record(
+        db, record_id, data, actor_user_id=user_id
+    )
     return success_response(data=result)
 
 
@@ -270,8 +274,8 @@ async def api_create_return_ledger(
     current_user: CurrentUser = None,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    _require_user(current_user)
-    result = await create_return_ledger_record(db, data)
+    user_id = _require_user(current_user)
+    result = await create_return_ledger_record(db, data, actor_user_id=user_id)
     return success_response(data=result)
 
 
@@ -286,9 +290,11 @@ async def api_update_return_ledger(
     current_user: CurrentUser = None,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    _require_user(current_user)
+    user_id = _require_user(current_user)
     await _assert_quality_edit_scope(db, current_user)
-    result = await update_return_ledger_record(db, record_id, data)
+    result = await update_return_ledger_record(
+        db, record_id, data, actor_user_id=user_id
+    )
     return success_response(data=result)
 
 

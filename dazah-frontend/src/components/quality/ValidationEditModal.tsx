@@ -1,10 +1,10 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo } from 'react'
 import { DatePicker, Form, Input, Modal, Select } from 'antd'
 import { useQuery } from '@tanstack/react-query'
 import dayjs from 'dayjs'
-import type { ValidationListItem } from '@/types/quality'
+import type { FeishuValidationListItem } from '@/types/quality'
 import { fetchValidationPersonOptions } from '@/lib/api/client/quality'
 import {
   FeishuPersonSelect,
@@ -14,18 +14,13 @@ import {
 interface ValidationEditModalProps {
   open: boolean
   saving: boolean
-  validationType?: string
   validationTypeLabel: string
-  initialValue?: ValidationListItem | null
+  initialValue?: FeishuValidationListItem | null
   /** 年度台账模式：真实年度表没有"验证类别"列，隐藏该字段 */
   hideCategory?: boolean
-  /** 当前选择的年度表；空 = 验证总表 */
-  year?: number
+  sourceLabel: string
   onCancel: () => void
-  onSubmit: (
-    values: Record<string, unknown>,
-    targetYear: number,
-  ) => Promise<void> | void
+  onSubmit: (values: Record<string, unknown>) => Promise<void> | void
 }
 
 const statusOptions = [
@@ -33,12 +28,6 @@ const statusOptions = [
   { label: '未完成', value: '未完成' },
   { label: '待完成', value: '待完成' },
 ]
-
-/** 可写入的验证年度台账（对应验证主计划 Base 的三张年度表） */
-const TARGET_YEAR_OPTIONS = [2024, 2025, 2026].map((y) => ({
-  label: `${y}年验证台账`,
-  value: y,
-}))
 
 /** 记录里的人员字段 → 选择器回显值（id 可能是飞书成员字段 id 或 open_id，也可能是纯姓名） */
 function toPersonValue(raw: unknown): FeishuPersonValue[] {
@@ -70,16 +59,14 @@ function toPersonValue(raw: unknown): FeishuPersonValue[] {
 export function ValidationEditModal({
   open,
   saving,
-  validationType,
   validationTypeLabel,
   initialValue,
   hideCategory,
-  year,
+  sourceLabel,
   onCancel,
   onSubmit,
 }: ValidationEditModalProps) {
   const [form] = Form.useForm()
-  const [selectedDepartment, setSelectedDepartment] = useState<string | null>(null)
 
   // 部门与人员候选统一来自人事管理-飞书联系人目录（中文/拼音搜索）
   const { data: directory = [], isLoading: directoryLoading } = useQuery({
@@ -110,19 +97,12 @@ export function ValidationEditModal({
     [initialValue],
   )
 
-  const handleDepartmentChange = (dept: string | undefined) => {
-    setSelectedDepartment(dept || null)
-  }
-
   useEffect(() => {
     if (!open) return
-    const dept = initialValue?.department || null
-    setSelectedDepartment(dept)
+    const groupChat = initialValue?.group_chat
     form.setFieldsValue({
-      target_year: year ?? new Date().getFullYear(),
       validation_type_label: validationTypeLabel,
-      validation_type: initialValue?.validation_type ?? validationType,
-      record_code: initialValue?.record_code ?? '',
+      validation_type: initialValue?.validation_type,
       title: initialValue?.title ?? '',
       status: initialValue?.status ?? undefined,
       department: initialValue?.department ?? '',
@@ -132,7 +112,9 @@ export function ValidationEditModal({
         initialValue?.planned_end_date
           ? dayjs(initialValue.planned_end_date)
           : null,
-      group_chat: initialValue?.group_chat ?? '验证群',
+      group_chat: Array.isArray(groupChat)
+        ? groupChat.map((group) => group.name).join('、')
+        : groupChat ?? '验证群',
       participants: participantExtras,
       owner_name: ownerExtras[0] ?? undefined,
       plan_name: initialValue?.plan_name ?? '',
@@ -144,11 +126,11 @@ export function ValidationEditModal({
       approved_at_1: initialValue?.approved_at_1 ? dayjs(initialValue.approved_at_1) : null,
       revalidation_cycle_years: initialValue?.revalidation_cycle_years ?? undefined,
     })
-  }, [form, initialValue, open, validationType, validationTypeLabel, participantExtras, ownerExtras])
+  }, [form, initialValue, open, validationTypeLabel, participantExtras, ownerExtras])
 
   return (
     <Modal
-      title={initialValue ? `编辑${validationTypeLabel}` : `新增${validationTypeLabel}`}
+      title={`编辑${validationTypeLabel}`}
       open={open}
       onCancel={onCancel}
       onOk={() => form.submit()}
@@ -170,36 +152,20 @@ export function ValidationEditModal({
           gap: 8,
         }}
       >
-        <span style={{ whiteSpace: 'nowrap' }}>将写入：</span>
-        <Form.Item name="target_year" noStyle>
-          <Select
-            style={{ width: 200 }}
-            disabled={Boolean(initialValue)}
-            options={TARGET_YEAR_OPTIONS}
-          />
-        </Form.Item>
-        {Boolean(initialValue) && (
-          <span>（编辑时不可更换年度表）</span>
-        )}
+        <span>将写入 {sourceLabel}</span>
       </div>
       <Form
         form={form}
         layout="vertical"
         onFinish={(values) => {
-          const { target_year, ...rest } = values as Record<string, unknown> & {
-            target_year?: number
-          }
-          const targetYear = Number(target_year) || new Date().getFullYear()
           return onSubmit({
             validation_type: values.validation_type,
-            record_code: values.record_code?.trim() || null,
             title: values.title?.trim() || null,
             status: values.status ?? null,
             department: values.department || null,
             equipment_code: values.equipment_code?.trim() || null,
             product_codes: values.product_codes?.length ? values.product_codes : null,
             planned_end_date: values.planned_end_date ? values.planned_end_date.format('YYYY-MM-DD') : null,
-            group_chat: values.group_chat?.trim() || null,
             // 人员：[{id, name}]（空数组=清空）；负责人：单条或空数组
             participants: (values.participants ?? []) as FeishuPersonValue[],
             owner_name: values.owner_name ? [values.owner_name as FeishuPersonValue] : [],
@@ -211,14 +177,11 @@ export function ValidationEditModal({
             drafted_at_1: values.drafted_at_1 ? values.drafted_at_1.format('YYYY-MM-DD') : null,
             approved_at_1: values.approved_at_1 ? values.approved_at_1.format('YYYY-MM-DD') : null,
             revalidation_cycle_years: values.revalidation_cycle_years ?? null,
-          }, targetYear)
+          })
         }}
       >
         <Form.Item label="台账类型" name="validation_type_label">
           <Input disabled />
-        </Form.Item>
-        <Form.Item label="记录编号" name="record_code" rules={[{ required: true, message: '请输入记录编号' }]}>
-          <Input maxLength={100} />
         </Form.Item>
         <Form.Item label="确认名称" name="title" rules={[{ required: true, message: '请输入确认名称' }]}>
           <Input maxLength={255} />
@@ -251,7 +214,6 @@ export function ValidationEditModal({
             placeholder="请选择部门"
             loading={directoryLoading}
             options={departmentOptions}
-            onChange={handleDepartmentChange}
             filterOption={(input, option) => (option?.label as string)?.toLowerCase().includes(input.toLowerCase())}
           />
         </Form.Item>

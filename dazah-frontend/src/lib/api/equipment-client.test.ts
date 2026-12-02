@@ -60,6 +60,20 @@ describe('equipment-client workshop scoping', () => {
     expect(lastUrl(fetchMock)).toBe('/api/v1/equipment/equipments/statistics?workshop=101-2')
   })
 
+  it('preserves a successful empty page and passes cancellation to the ledger request', async () => {
+    const response = jsonResponse({ data: [], meta: { total: 0, page: 1, page_size: 20 } })
+    const fetchMock = vi.fn<(path: string, options: RequestInit) => Promise<Response>>().mockResolvedValue(response)
+    vi.stubGlobal('fetch', fetchMock)
+    const controller = new AbortController()
+    expect(await fetchEquipmentsClient({ workshop: '101-2' }, controller.signal)).toEqual({
+      items: [], total: 0, page: 1, page_size: 20,
+    })
+    const options = fetchMock.mock.calls[0][1]
+    expect(options).toMatchObject({ cache: 'no-store', redirect: 'error' })
+    controller.abort()
+    expect(options.signal?.aborted).toBe(true)
+  })
+
   it('fetches work orders on the maintenance path with workshop filter', async () => {
     const fetchMock = vi.fn(() =>
       jsonResponse({ code: 200, data: [], meta: { total: 0, page: 1, page_size: 20 } }),

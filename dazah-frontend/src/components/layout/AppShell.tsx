@@ -55,6 +55,7 @@ export function AppShell({ children, user }: AppShellProps) {
     setUser({
       id: user.id,
       name: user.name,
+      department: user.department,
       role: user.role,
       roles: user.roles,
       permissions: user.permissions,
@@ -62,6 +63,7 @@ export function AppShell({ children, user }: AppShellProps) {
       page_permission_rollouts: user.page_permission_rollouts,
       grant_version: user.grant_version,
     })
+    return () => setUser(null)
   }, [setUser, user])
 
   const pathname = usePathname()

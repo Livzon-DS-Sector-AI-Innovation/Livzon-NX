@@ -4,6 +4,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ConfigProvider, theme } from 'antd'
 
 const actions = vi.hoisted(() => ({
   importPurchaseRequestTable: vi.fn(),
@@ -137,12 +138,19 @@ describe('PurchaseRequestImportButton', () => {
     container?.remove()
   })
 
-  it('uploads a table file and renders the import result', async () => {
+  it.each([
+    { appearance: 'light', algorithm: theme.defaultAlgorithm },
+    { appearance: 'dark', algorithm: theme.darkAlgorithm },
+  ])('uploads a table file and renders the import result in $appearance', async ({ algorithm }) => {
     actions.importPurchaseRequestTable.mockResolvedValue({ ok: true, data: importResult() })
     const onImported = vi.fn()
 
     act(() => {
-      root.render(<PurchaseRequestImportButton onImported={onImported} />)
+      root.render(
+        <ConfigProvider theme={{ algorithm }}>
+          <PurchaseRequestImportButton onImported={onImported} />
+        </ConfigProvider>,
+      )
     })
 
     const file = new File(['xlsx-bytes'], '采购申请.xlsx', {
@@ -163,6 +171,7 @@ describe('PurchaseRequestImportButton', () => {
     expect(container.textContent).toContain('五金材料（按字段推断）')
     expect(container.textContent).toContain('失败明细（1 条）')
     expect(container.textContent).toContain('第3行数量无效')
+    expect(container.textContent).toContain('含错误的工作表整表未导入')
   })
 
   it('rejects unsupported file extensions before uploading', async () => {

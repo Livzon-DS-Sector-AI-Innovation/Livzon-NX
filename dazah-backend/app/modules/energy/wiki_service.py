@@ -52,11 +52,9 @@ from app.modules.energy.schemas import (
     EnergySheetMappingUpsert,
 )
 from app.modules.energy.wiki_repository import EnergyWikiRepository
-from app.modules.warehouse.feishu_client import (
-    WarehouseFeishuClient,
-    parse_feishu_root_token,
-)
 from app.platform.integrations.feishu.auth import FeishuAuth
+from app.platform.integrations.feishu.bitable_sync_client import BitableSyncClient
+from app.platform.integrations.feishu.utils import parse_feishu_root_token
 
 logger = logging.getLogger(__name__)
 CST = ZoneInfo("Asia/Shanghai")
@@ -369,7 +367,7 @@ class EnergyWikiService:
                 )
                 return EnergyFeishuConnectivityResult(ok=True, steps=steps)
             if root.source_type == "base":
-                tables = await WarehouseFeishuClient(
+                tables = await BitableSyncClient(
                     app_id=config.app_id,
                     app_secret=decrypt_secret(config.encrypted_app_secret),
                     app_token=root.root_token,
@@ -1635,7 +1633,7 @@ class EnergyWikiService:
         root: EnergyFeishuSourceRoot,
         run: EnergySyncRun,
     ) -> None:
-        client = WarehouseFeishuClient(
+        client = BitableSyncClient(
             app_id=config.app_id,
             app_secret=decrypt_secret(config.encrypted_app_secret),
             app_token=root.root_token,
@@ -1675,7 +1673,7 @@ class EnergyWikiService:
         sheet: EnergyWorkbookSheet,
         run: EnergySyncRun,
     ) -> tuple[int, int, int]:
-        client = WarehouseFeishuClient(
+        client = BitableSyncClient(
             app_id=config.app_id,
             app_secret=decrypt_secret(config.encrypted_app_secret),
             app_token=document.document_token or "",
@@ -1701,7 +1699,7 @@ class EnergyWikiService:
     async def _sync_bitable_table(
         self,
         *,
-        client: WarehouseFeishuClient,
+        client: BitableSyncClient,
         document: EnergyWikiDocument,
         run: EnergySyncRun,
         raw_table: dict[str, Any],

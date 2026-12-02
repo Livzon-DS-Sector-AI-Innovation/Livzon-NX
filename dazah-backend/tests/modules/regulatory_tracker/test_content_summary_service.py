@@ -9,8 +9,16 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from app.core.llm import llm_client
+from app.core.llm import (
+    LLMConfigError,
+    LLMOutputError,
+    LLMProviderError,
+    LLMRateLimitError,
+)
 from app.modules.regulatory_tracker.services import content_summary_service as svc
+from app.modules.regulatory_tracker.services.model_request_coordination import (
+    CoordinatedResult,
+)
 
 # ── 纯函数 ──────────────────────────────────────────────
 
@@ -158,6 +166,14 @@ def test_extract_detail_payload_from_html() -> None:
 # ── LLM 摘要与回退 ──────────────────────────────────────
 
 
+@pytest.fixture
+def local_summary_generation(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def generate(_kind, _request, produce):
+        return CoordinatedResult(await produce(), executed=True)
+
+    monkeypatch.setattr(svc, "coordinate_model_request", generate)
+
+
 @pytest.mark.asyncio
 async def test_generate_short_summary_cjk_shortcut() -> None:
     out = await svc.generate_short_summary(
@@ -166,12 +182,13 @@ async def test_generate_short_summary_cjk_shortcut() -> None:
     assert out is not None and "要求落实" in out
 
 
+@pytest.mark.usefixtures("local_summary_generation")
 @pytest.mark.asyncio
 async def test_generate_short_summary_llm_success(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        llm_client,
+        svc.llm_client,
         "chat_json",
         AsyncMock(return_value={"summary": "这是一条符合要求的中文摘要。"}),
     )
@@ -183,13 +200,14 @@ async def test_generate_short_summary_llm_success(
     assert out == "这是一条符合要求的中文摘要"
 
 
+@pytest.mark.usefixtures("local_summary_generation")
 @pytest.mark.asyncio
 async def test_generate_short_summary_llm_failures_fall_back(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # LLM 抛异常 → 英文规则摘要回退
     monkeypatch.setattr(
-        llm_client, "chat_json", AsyncMock(side_effect=RuntimeError("down"))
+        svc.llm_client, "chat_json", AsyncMock(side_effect=RuntimeError("down"))
     )
     out = await svc.generate_short_summary(
         title="GDP 指南",
@@ -198,7 +216,7 @@ async def test_generate_short_summary_llm_failures_fall_back(
     assert out is not None and "流通" in out
     # LLM 返回非字符串 → 回退
     monkeypatch.setattr(
-        llm_client, "chat_json", AsyncMock(return_value={"summary": 123})
+        svc.llm_client, "chat_json", AsyncMock(return_value={"summary": 123})
     )
     out2 = await svc.generate_short_summary(
         title="x",
@@ -207,7 +225,7 @@ async def test_generate_short_summary_llm_failures_fall_back(
     assert out2 is not None
     # LLM 返回占位内容 → None
     monkeypatch.setattr(
-        llm_client,
+        svc.llm_client,
         "chat_json",
         AsyncMock(return_value={"summary": "系统已完成抓取整理"}),
     )
@@ -217,6 +235,28 @@ async def test_generate_short_summary_llm_failures_fall_back(
     assert out3 is None
     # 无可用源文本 → None
     assert await svc.generate_short_summary(title="x", raw_data={}) is None
+
+
+@pytest.mark.usefixtures("local_summary_generation")
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("error", "reason"), [
+    (LLMConfigError("private diagnostic"), "missing configuration"),
+    (LLMRateLimitError("private diagnostic"), "rate limit"),
+    (LLMOutputError("private diagnostic"), "invalid output"),
+    (LLMProviderError("private diagnostic", status_code=504), "timeout"),
+    (LLMProviderError("private diagnostic", status_code=502), "provider failure"),
+    (TimeoutError("private diagnostic"), "timeout"),
+])
+async def test_summary_error_falls_back_without_logging_provider_data(
+    error, reason, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    monkeypatch.setattr(svc.llm_client, "chat_json", AsyncMock(side_effect=error))
+    result = await svc.generate_short_summary(
+        title="fixture", raw_data={"detail_content": "good distribution practice."},
+    )
+    assert result is not None and "流通" in result
+    assert reason in caplog.text
+    assert "private diagnostic" not in caplog.text
 
 
 # ── 详情页抓取重试 ──────────────────────────────────────

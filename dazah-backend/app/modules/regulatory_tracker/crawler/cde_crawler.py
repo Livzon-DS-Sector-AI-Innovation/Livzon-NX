@@ -19,6 +19,8 @@ from urllib.parse import parse_qs, urlparse
 
 from playwright.async_api import async_playwright
 
+from app.modules.regulatory_tracker.crawler.types import SiteListingIssue
+
 logger = logging.getLogger(__name__)
 
 # 浏览器配置（通过环境变量覆盖，默认使用 Playwright 标准安装路径）
@@ -144,13 +146,15 @@ class CdeDomesticGuidelineAdapter:
             )
             return None
 
-        response_data = data.get("data", {})
+        response_data = data.get("data")
         if not isinstance(response_data, dict):
             return None
 
-        records = response_data.get("records", [])
+        records = response_data.get("records")
+        if not isinstance(records, list):
+            return None
         total = response_data.get("total", 0)
-        pages = response_data.get("pages", 0)
+        pages = response_data.get("pages")
         current = response_data.get("current", 0)
 
         # 从 URL 解析页码
@@ -286,165 +290,102 @@ class CdeDomesticGuidelineAdapter:
 
         return captured["result"]
 
+    @staticmethod
+    def _failed_page(
+        page_num: int,
+        message: str,
+        issue: SiteListingIssue = SiteListingIssue.UNAVAILABLE,
+    ) -> dict[str, Any]:
+        return {
+            "page_num": page_num,
+            "records": [],
+            "total": 0,
+            "pages": 0,
+            "success": False,
+            "error": message,
+            "issue": issue,
+        }
+
+    @staticmethod
+    def _page_matches(result: dict[str, Any], expected: int) -> bool:
+        current = result.get("current")
+        if type(current) is not int or current < 1:
+            current = result.get("page_num")
+        return type(current) is int and current == expected
+
     async def sync_page(self, page_num: int = 1) -> dict[str, Any]:
-        """同步指定页数据。
-
-        Args:
-            page_num: 页码（从 1 开始）
-
-        Returns:
-            {
-                "page_num": int,
-                "records": list[dict],
-                "total": int,
-                "pages": int,
-                "success": bool,
-                "error": str | None,
-            }
-        """
-        if page_num < 1:
-            return {
-                "page_num": page_num,
-                "records": [],
-                "total": 0,
-                "pages": 0,
-                "success": False,
-                "error": "页码必须 >= 1",
-            }
-
-        try:
-            # 第一页：直接打开页面
-            if page_num == 1:
-                result = await self._open_page_and_wait_for_first_response()
-                if not result:
-                    return {
-                        "page_num": 1,
-                        "records": [],
-                        "total": 0,
-                        "pages": 0,
-                        "success": False,
-                        "error": "未捕获到 getDomesticGuideList 响应",
-                    }
-                return {**result, "error": None}
-
-            # 非第一页：先打开页面到第 1 页，然后翻页
-            first_result = await self._open_page_and_wait_for_first_response()
-            if not first_result:
-                return {
-                    "page_num": page_num,
-                    "records": [],
-                    "total": 0,
-                    "pages": 0,
-                    "success": False,
-                    "error": "打开页面失败",
-                }
-
-            # 翻到目标页
-            current_page = 1
-            target_result = None
-            max_flips = page_num - 1
-
-            for _ in range(max_flips):
-                await asyncio.sleep(1)  # 避免请求过快
-                result = await self._click_next_page_and_capture()
-                if not result:
-                    return {
-                        "page_num": page_num,
-                        "records": [],
-                        "total": 0,
-                        "pages": 0,
-                        "success": False,
-                        "error": f"翻页到第 {current_page + 1} 页失败",
-                    }
-                current_page += 1
-                if current_page == page_num:
-                    target_result = result
-                    break
-
-            if not target_result:
-                return {
-                    "page_num": page_num,
-                    "records": [],
-                    "total": 0,
-                    "pages": 0,
-                    "success": False,
-                    "error": f"翻页到第 {page_num} 页失败",
-                }
-
-            return {**target_result, "error": None}
-
-        except Exception as e:
-            logger.exception(f"同步第 {page_num} 页异常")
-            return {
-                "page_num": page_num,
-                "records": [],
-                "total": 0,
-                "pages": 0,
-                "success": False,
-                "error": str(e),
-            }
+        """Synchronize one page using the same validation as a range."""
+        return (await self.sync_pages(start_page=page_num, end_page=page_num))[0]
 
     async def sync_pages(
-        self, start_page: int = 1, end_page: int = 3
+        self,
+        start_page: int = 1,
+        end_page: int | None = 3,
+        *,
+        timeout_seconds: float | None = None,
     ) -> list[dict[str, Any]]:
-        """同步指定范围的页数据。
+        """Read the inclusive range, using the reported count for a full backfill."""
+        if start_page < 1:
+            return [self._failed_page(start_page, "页码必须 >= 1")]
+        if end_page is not None and end_page < start_page:
+            return [self._failed_page(start_page, "结束页早于起始页")]
 
-        Args:
-            start_page: 起始页码
-            end_page: 结束页码（含）
+        results: list[dict[str, Any]] = []
+        deadline = asyncio.timeout(timeout_seconds)
+        try:
+            async with deadline:
+                await self._collect_pages(start_page, end_page, results)
+        except TimeoutError:
+            if not deadline.expired():
+                raise
+            next_page = results[-1]["page_num"] + 1 if results else start_page
+            results.append(self._failed_page(
+                next_page, "CDE 回填列表抓取超时", SiteListingIssue.TIMEOUT,
+            ))
+        return results
 
-        Returns:
-            每页结果的列表
-        """
-        results = []
-
-        # 打开页面获取第一页
-        first_result = await self._open_page_and_wait_for_first_response()
-        if not first_result:
-            return [
-                {
-                    "page_num": start_page,
-                    "records": [],
-                    "total": 0,
-                    "pages": 0,
-                    "success": False,
-                    "error": "打开页面失败",
-                }
-            ]
+    async def _collect_pages(
+        self,
+        start_page: int,
+        end_page: int | None,
+        results: list[dict[str, Any]],
+    ) -> None:
+        first = await self._open_page_and_wait_for_first_response()
+        if not first or not self._page_matches(first, 1):
+            results.append(self._failed_page(start_page, "未确认 CDE 首页"))
+            return
 
         if start_page == 1:
-            results.append({**first_result, "error": None})
-        else:
-            results.append(None)  # 占位，不记录第 1 页
+            results.append({**first, "page_num": 1, "error": None})
 
-        current_page = 1
+        reported = first.get("pages")
+        last_page = None
+        if type(reported) is int and (reported > 0 or (reported == 0 and not first["records"])):
+            last_page = max(1, reported)
 
-        # 翻页到目标范围
-        for target_page in range(max(start_page, 2), end_page + 1):
+        if end_page is None:
+            if last_page is None:
+                results.append(self._failed_page(
+                    max(start_page, 2), "无法确认 CDE 总页数",
+                    SiteListingIssue.INVALID_RESPONSE,
+                ))
+                return
+            end_page = last_page
+        elif last_page is not None:
+            end_page = min(end_page, last_page)
+
+        if start_page > end_page:
+            results.append(self._failed_page(start_page, "CDE 起始页超出可用页数"))
+            return
+
+        for target_page in range(2, end_page + 1):
             await asyncio.sleep(1)
             result = await self._click_next_page_and_capture()
-            current_page += 1
-
-            if not result:
-                results.append(
-                    {
-                        "page_num": target_page,
-                        "records": [],
-                        "total": 0,
-                        "pages": 0,
-                        "success": False,
-                        "error": f"翻页到第 {target_page} 页失败",
-                    }
-                )
-                break
-
+            if not result or not self._page_matches(result, target_page):
+                results.append(self._failed_page(target_page, f"未确认 CDE 第 {target_page} 页"))
+                return
             if target_page >= start_page:
-                results.append({**result, "error": None})
-            else:
-                results.append(None)
-
-        # 过滤掉占位
-        return [r for r in results if r is not None]
+                results.append({**result, "page_num": target_page, "error": None})
 
     async def get_total_pages(self) -> int | None:
         """获取总页数（需要先打开页面）"""

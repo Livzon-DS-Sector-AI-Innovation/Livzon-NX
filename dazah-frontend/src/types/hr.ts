@@ -275,7 +275,10 @@ export interface TeamListResponse {
   }
 }
 
-export interface OffboardingRecord {
+export interface OffboardingRecord extends Partial<Pick<
+  components['schemas']['OffboardingRecordResponse'],
+  'feishu_sync_state' | 'feishu_sync_reason' | 'feishu_can_confirm_write'
+>> {
   id: string
   employee_id: string
   employee?: Employee
@@ -369,16 +372,15 @@ export interface OffboardingRecord {
 export type OffboardingRecordCreateInput = components['schemas']['OffboardingRecordCreate']
 export type OffboardingRecordUpdateInput = components['schemas']['OffboardingRecordUpdate']
 
-// TODO: 生成 schema 未包含响应包装类型，待后端 OpenAPI 补充后替换
-export interface OffboardingRecordListResponse {
-  code: number
-  message: string
+export type OffboardingRecordListResponse = Omit<
+  components['schemas']['ApiResponseEnvelope_list_OffboardingRecordResponse__'], 'data' | 'meta'
+> & {
   data: OffboardingRecord[]
   meta?: {
     page: number
     page_size: number
     total: number
-  }
+  } | null
 }
 
 export interface OnboardingRecord {

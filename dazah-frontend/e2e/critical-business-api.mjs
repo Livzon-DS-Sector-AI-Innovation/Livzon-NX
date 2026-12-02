@@ -34,6 +34,8 @@ const hazardRecord = {
 }
 const decisions = new Map()
 const decisionAttempts = new Map()
+const equipmentRegistryReads = new Map()
+const equipmentLedgerReads = new Map()
 
 const grant = (moduleCode, pageKey, permissions, extra) => ({
   module_code: moduleCode, page_key: pageKey, permissions, source: 'user', data_scope: { scope_type: 'all' }, ...extra,
@@ -66,18 +68,51 @@ export async function handleCriticalBusiness(request, response, token, baseUser)
   }
 
   if (equipment) {
-    if (path === '/api/v1/equipment/workshops') return reply(workshops)
+    const registryScenario = token.startsWith('critical-equipment-registry-')
+    const counts = equipmentRegistryReads.get(token) ?? { registry: 0, ledgerWorkshops: [] }
+    if (registryScenario) equipmentRegistryReads.set(token, counts)
+    if (registryScenario && path === '/api/v1/equipment/__test/workshop-reads') return reply(counts)
+    const ledgerScenario = token.startsWith('critical-equipment-ledger-')
+    const ledgerReads = equipmentLedgerReads.get(token) ?? { ledger: [], statistics: [], completedFilters: [] }
+    if (ledgerScenario) equipmentLedgerReads.set(token, ledgerReads)
+    if (ledgerScenario && path === '/api/v1/equipment/__test/ledger-reads') return reply(ledgerReads)
+    if (path === '/api/v1/equipment/workshops') {
+      if (!registryScenario) return reply(workshops)
+      counts.registry += 1
+      if (token.startsWith('critical-equipment-registry-empty-')) return reply([])
+      if (token.startsWith('critical-equipment-registry-retry-')) {
+        if (counts.registry === 1) return reply(null, 503, '替身车间接口暂不可用')
+        return reply([{ ...workshops[0], name: '恢复后的201一车间' }])
+      }
+      if (counts.registry > 1) return reply([{ ...workshops[1], name: '更新后的201二车间' }])
+      return reply(workshops)
+    }
     if (['categories', 'locations', 'departments'].some((resource) => path === `/api/v1/equipment/${resource}`)) return reply([])
     if (path === '/api/v1/equipment/equipments/statistics') {
+      if (ledgerScenario) {
+        ledgerReads.statistics.push(url.searchParams.get('workshop'))
+        if (token.startsWith('critical-equipment-ledger-retry-')) {
+          if (ledgerReads.statistics.length < 3) return reply(null, 503, '设备统计暂不可用')
+          return reply({ ...emptyEquipmentStats, total: 7, by_status: { 在用: 7 } })
+        }
+      }
       return token.startsWith('critical-equipment-partial-')
         ? reply(null, 503, '设备统计暂不可用')
         : reply({ ...emptyEquipmentStats, total: 1, by_status: { 在用: 1 } })
     }
     if (path === '/api/v1/equipment/equipments') {
       const workshop = url.searchParams.get('workshop')
+      if (registryScenario) counts.ledgerWorkshops.push(workshop)
       if (!Object.hasOwn(equipmentNames, workshop)) return reply(null, 403, '当前账号无权查询该车间')
+      const keyword = url.searchParams.get('keyword')
+      if (ledgerScenario) {
+        ledgerReads.ledger.push({ workshop, keyword })
+        if (keyword === '旧筛选') await new Promise((resolve) => setTimeout(resolve, 850))
+        if (keyword) ledgerReads.completedFilters.push(keyword)
+      }
       return reply([{ id: `equipment-${workshop}`, equipment_no: `E2E-${workshop}`,
-        name: equipmentNames[workshop], status: '在用', importance: 'B', category_ids: [], location_id: 'test-location',
+        name: keyword && ledgerScenario ? `${keyword}设备` : equipmentNames[workshop],
+        status: '在用', importance: 'B', category_ids: [], location_id: 'test-location',
       }], 200, 'success', { total: 1, page: 1, page_size: 20 })
     }
     return false

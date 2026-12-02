@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/auth', () => ({ getAuthHeaders: mocks.getAuthHeaders }))
 
 import { ServerApiError, serverApiGet, serverApiPost, serverApiPostFormData } from './registration'
+import { readAuthorizationLedgerRecords } from '@/actions/registration'
 
 function jsonResponse(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), {
@@ -60,6 +61,53 @@ describe('registration server api client', () => {
     await expect(serverApiGet('/certificates/ledger?page=1')).resolves.toEqual(
       envelope,
     )
+  })
+
+  it('rejects a flat market ledger row instead of displaying a group without updates', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+      code: 200,
+      message: 'success',
+      data: [{
+        id: '7ded8c26-c0ff-48c5-ad4e-34fddf146acd',
+        product_name: '测试产品',
+        authorization_file_name: '测试授权书',
+        authorization_date: '2026-01-01',
+      }],
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(readAuthorizationLedgerRecords()).resolves.toMatchObject({
+      ok: false, message: '暂时无法加载市场授权台账，请稍后重试',
+      reference: expect.any(String),
+    })
+  })
+
+  it('keeps grouped market ledger records and active child data', async () => {
+    const row = {
+      id: '7ded8c26-c0ff-48c5-ad4e-34fddf146acd',
+      product_name: '测试产品',
+      authorization_file_name: '测试授权书',
+      updates: [{
+        id: '80fce5b4-6812-4b80-81e0-2e1ad49f5d46',
+        sort_order: 1,
+        remarks: '测试更新',
+      }],
+    }
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+      code: 200,
+      message: 'success',
+      data: [row],
+      meta: { summary: {
+        total_main_records: 1, total_update_records: 1, total_products: 1,
+        total_markets: 0, submitted_main_records: 0, pending_main_records: 0,
+      } },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(readAuthorizationLedgerRecords()).resolves.toEqual({ ok: true, data: [row] })
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toContain('/api/v1/registration/authorization-letters/ledger')
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer server-token')
   })
 
   it('lets fetch set the multipart boundary and maps the registered business error', async () => {

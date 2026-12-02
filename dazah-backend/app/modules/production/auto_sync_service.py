@@ -1,5 +1,4 @@
 """Auto-discover Feishu fields and sync generically — no manual field mapping needed."""
-import logging
 import re
 from datetime import datetime
 from typing import Any
@@ -9,10 +8,11 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.secrets import decrypt_secret
-from app.modules.production.production_feishu_client import ProductionFeishuClient
+from app.modules.production.production_feishu_client import (
+    ProductionFeishuClient,
+    iter_record_pages,
+)
 from app.modules.production.production_feishu_models import ProductionFeishuConfig
-
-logger = logging.getLogger(__name__)
 
 # Feishu type → PG type
 TYPE_MAP = {
@@ -84,8 +84,6 @@ async def discover_and_save_mapping(
             f"CREATE UNIQUE INDEX IF NOT EXISTS idx_{table_name}_feishu_id ON production.{table_name} (feishu_record_id)"  # noqa: E501
         )
     )
-    await session.commit()
-
     return {"table": table_name, "fields": len(cols), "mapping": mapping}
 
 
@@ -143,19 +141,13 @@ async def auto_sync_config(
 
     created = 0
     updated = 0
-    page_token = None
     # Map by both field_id and field_name (Feishu records use field names as keys)
     lookup = {}
     for fid, info in mapping.items():
         lookup[fid] = (info["db_column"], info["type"])
         lookup[info["name"]] = (info["db_column"], info["type"])
 
-    while True:
-        result = await client.list_records(config.table_id, page_token=page_token)
-        items = result.get("items") or []
-        logger.warning(
-            f"AUTO SYNC: page items={len(items)}, total={result.get('total')}"
-        )
+    async for items in iter_record_pages(client, config.table_id):
         for item in items:
             flds = item.get("fields") or {}
             record_id = item.get("record_id", "")
@@ -199,8 +191,5 @@ async def auto_sync_config(
                 created += 1
 
         await session.flush()
-        if not result["has_more"]:
-            break
-        page_token = result.get("page_token")
 
     return {"created": created, "updated": updated, "table": table_name}

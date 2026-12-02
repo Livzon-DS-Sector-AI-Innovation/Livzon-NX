@@ -54,13 +54,16 @@ async def create_validation(
 async def get_validation_by_id(
     db: AsyncSession,
     validation_id: uuid.UUID,
+    *,
+    for_update: bool = False,
 ) -> ValidationRecord | None:
-    result = await db.execute(
-        select(ValidationRecord).where(
-            ValidationRecord.id == validation_id,
-            ValidationRecord.is_deleted.is_(False),
-        )
+    query = select(ValidationRecord).where(
+        ValidationRecord.id == validation_id,
+        ValidationRecord.is_deleted.is_(False),
     )
+    if for_update:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    result = await db.execute(query)
     return result.scalar_one_or_none()
 
 
@@ -82,37 +85,46 @@ async def update_validation(
 async def delete_validation(
     db: AsyncSession,
     record: ValidationRecord,
+    *,
+    updated_by: uuid.UUID | None = None,
 ) -> None:
     record.is_deleted = True
+    if updated_by is not None:
+        record.updated_by = updated_by
     await db.flush()
 
 
 async def batch_delete_validation_records(
     db: AsyncSession,
     records: list[ValidationRecord],
+    *,
+    updated_by: uuid.UUID | None = None,
 ) -> int:
     for record in records:
         record.is_deleted = True
+        if updated_by is not None:
+            record.updated_by = updated_by
     await db.flush()
     return len(records)
 
 
-async def batch_delete_validations(
+async def get_validations_for_update(
     db: AsyncSession,
     ids: list[uuid.UUID],
-) -> int:
-    """批量软删除验证记录"""
-    result = await db.execute(
-        select(ValidationRecord).where(
+) -> list[ValidationRecord]:
+    if not ids:
+        return []
+    result = await db.scalars(
+        select(ValidationRecord)
+        .where(
             ValidationRecord.id.in_(ids),
             ValidationRecord.is_deleted.is_(False),
         )
+        .order_by(ValidationRecord.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
-    records = result.scalars().all()
-    for record in records:
-        record.is_deleted = True
-    await db.flush()
-    return len(records)
+    return list(result.all())
 
 
 async def get_validations(

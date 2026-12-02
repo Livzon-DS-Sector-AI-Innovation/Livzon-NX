@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import logging
 import re
 import shutil
@@ -12,6 +11,7 @@ from collections import Counter, defaultdict
 from copy import copy
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import groupby
 from pathlib import Path
 from typing import Any
 
@@ -44,8 +44,20 @@ from app.modules.registration.schemas.project_ledger import (
     ProjectLedgerWorkbookImportResult,
     ProjectLedgerWorkbookOverview,
 )
+from app.modules.registration.service.export_files import (
+    save_export_workbook,
+    temporary_export_path,
+)
+from app.modules.registration.service.workbook_keys import build_unique_column_key
+from app.modules.registration.service.workbook_persistence import (
+    ensure_workbook_seeded,
+    prepare_workbook_write,
+)
+from app.modules.registration.service.workbook_templates import publish_import_template
 from app.modules.registration.service.workbook_validation import (
     load_registration_workbook,
+    retain_workbook_worksheets,
+    validate_workbook_sheet_titles,
 )
 from app.modules.registration.workbook_error_contract import (
     RegistrationWorkbookErrorCode,
@@ -194,24 +206,6 @@ def _normalize_text(value: object) -> str:
     return "\n".join(line for line in lines if line)
 
 
-def _slugify(text: str) -> str:
-    ascii_text = re.sub(r"[^a-z0-9]+", "_", text.lower()).strip("_")
-    if ascii_text:
-        return ascii_text
-    return hashlib.md5(text.encode("utf-8")).hexdigest()[:12]
-
-
-def _build_column_key(label: str, used_keys: set[str]) -> str:
-    base_key = _slugify(label)
-    candidate = base_key
-    suffix = 2
-    while candidate in used_keys:
-        candidate = f"{base_key}_{suffix}"
-        suffix += 1
-    used_keys.add(candidate)
-    return candidate
-
-
 def _normalize_header_label(
     raw_label: str, previous_label: str | None, index: int
 ) -> str:
@@ -247,13 +241,6 @@ def _normalize_optional_text(value: str | None) -> str | None:
     return text or None
 
 
-def _resolve_sheet_key_and_name(worksheet_title: str) -> tuple[str, str]:
-    return PROJECT_LEDGER_SHEET_CONFIG.get(
-        worksheet_title,
-        (_slugify(worksheet_title), worksheet_title),
-    )
-
-
 def _parse_workbook_definitions(
     workbook_path: Path | None = None,
 ) -> tuple[list[ProjectLedgerSheetDefinition], datetime | None]:
@@ -282,7 +269,7 @@ def _parse_workbook_definitions(
                     worksheet_title=worksheet_title,
                     columns=[
                         ProjectLedgerColumn(
-                            key=_build_column_key(label, used_keys),
+                            key=build_unique_column_key(label, used_keys),
                             label=label,
                         )
                         for label in _normalize_header_labels(labels)
@@ -295,6 +282,9 @@ def _parse_workbook_definitions(
     try:
         definitions = []
         for worksheet in workbook.worksheets:
+            sheet_config = PROJECT_LEDGER_SHEET_CONFIG.get(worksheet.title)
+            if sheet_config is None:
+                continue
             raw_rows = [
                 [_normalize_text(cell) for cell in row]
                 for row in worksheet.iter_rows(values_only=True)
@@ -316,13 +306,13 @@ def _parse_workbook_definitions(
             used_keys = set()
             columns = [
                 ProjectLedgerColumn(
-                    key=_build_column_key(label, used_keys),
+                    key=build_unique_column_key(label, used_keys),
                     label=label,
                 )
                 for label in _normalize_header_labels(header_row)
             ]
 
-            sheet_key, sheet_name = _resolve_sheet_key_and_name(worksheet.title)
+            sheet_key, sheet_name = sheet_config
             definitions.append(
                 ProjectLedgerSheetDefinition(
                     sheet_key=sheet_key,
@@ -352,7 +342,7 @@ def _load_seed_versions() -> list[RegistrationProjectLedgerVersion]:
     if not workbook_path.exists():
         logger.info("注册台账种子文件缺失，跳过种子加载")
         return []
-    return _load_versions_from_workbook_path(workbook_path)
+    return _load_versions_from_workbook_path(workbook_path, ignore_extra_sheets=True)
 
 
 def _load_versions_from_worksheet(
@@ -463,6 +453,8 @@ def _load_versions_from_worksheet(
 def _load_versions_from_workbook_path(
     workbook_path: Path,
     definitions: list[ProjectLedgerSheetDefinition] | None = None,
+    *,
+    ignore_extra_sheets: bool = False,
 ) -> list[RegistrationProjectLedgerVersion]:
     workbook = load_registration_workbook(workbook_path, data_only=True)
     try:
@@ -475,37 +467,13 @@ def _load_versions_from_workbook_path(
                 definitions, _ = _parse_workbook_definitions(
                     workbook_path=workbook_path
                 )
-        if not definitions:
+        if ignore_extra_sheets and not definitions:
             return []
-        definition_map = {
-            definition.worksheet_title: definition for definition in definitions
-        }
-        missing_sheet_titles = [
-            definition.worksheet_title
-            for definition in definitions
-            if definition.worksheet_title not in workbook.sheetnames
-        ]
-        if missing_sheet_titles:
-            raise workbook_validation_error(
-                RegistrationWorkbookErrorCode.TEMPLATE_MISMATCH,
-                f"导入失败：缺少子表《{missing_sheet_titles[0]}》",
-            )
-
-        unexpected_sheet_titles = [
-            worksheet.title
-            for worksheet in workbook.worksheets
-            if worksheet.title not in definition_map
-            and any(
-                _normalize_text(cell)
-                for row in worksheet.iter_rows(values_only=True)
-                for cell in row
-            )
-        ]
-        if unexpected_sheet_titles:
-            raise workbook_validation_error(
-                RegistrationWorkbookErrorCode.TEMPLATE_MISMATCH,
-                f"导入失败：存在未定义子表《{unexpected_sheet_titles[0]}》",
-            )
+        validate_workbook_sheet_titles(
+            workbook,
+            [definition.worksheet_title for definition in definitions],
+            ignored_titles=workbook.sheetnames if ignore_extra_sheets else (),
+        )
 
         versions: list[RegistrationProjectLedgerVersion] = []
         for definition in definitions:
@@ -826,11 +794,10 @@ class ProjectLedgerWorkbookService:
         self.repository = RegistrationProjectLedgerRepository(session)
 
     async def ensure_seeded(self) -> None:
-        if await self.repository.count_versions() == 0:
-            versions = _load_seed_versions()
-            if versions:
-                await self.repository.create_versions(versions)
-                await self.session.commit()
+        await ensure_workbook_seeded(self.session, self.repository, _load_seed_versions)
+
+    async def _prepare_write(self) -> None:
+        await prepare_workbook_write(self.repository, _load_seed_versions)
 
     async def get_workbook_detail(self) -> ProjectLedgerWorkbookDetail:
         overview = await self.get_overview()
@@ -938,26 +905,17 @@ class ProjectLedgerWorkbookService:
             finally:
                 shutil.rmtree(temp_dir, ignore_errors=True)
 
-            await self.ensure_seeded()
             try:
+                await self._prepare_write()
                 await self.repository.replace_all_versions(versions)
                 await self.session.commit()
             except Exception:
                 await self.session.rollback()
                 raise
 
-            # 配置文件缺失时，将本次上传落盘到配置路径（create-if-missing，绝不覆盖）
-            config_path = _get_workbook_path()
-            if not config_path.exists():
-                try:
-                    config_path.parent.mkdir(parents=True, exist_ok=True)
-                    config_path.write_bytes(content)
-                    logger.info("注册台账配置文件已从上传创建: %s", config_path)
-                except OSError as exc:
-                    logger.warning(
-                        "注册台账配置文件落盘失败（%s），数据已入库但导出/种子将不可用",
-                        exc,
-                    )
+            await publish_import_template(
+                _get_workbook_path(), content, workbook_key="project-ledger"
+            )
 
             sheet_record_counts = Counter(
                 version.sheet_key for version in versions if version.version_number == 1
@@ -981,25 +939,32 @@ class ProjectLedgerWorkbookService:
                 )
 
             definitions, _ = _parse_workbook_definitions()
-            temp_dir = Path(tempfile.mkdtemp(prefix="project-ledger-export-"))
-            export_path = temp_dir / PROJECT_LEDGER_WORKBOOK_NAME
-            await asyncio.to_thread(shutil.copyfile, workbook_path, export_path)
-
-            workbook = await asyncio.to_thread(load_workbook, export_path)
-            try:
-                for definition in definitions:
-                    versions = await self.repository.list_active_versions_by_sheet(
-                        definition.sheet_key
+            with temporary_export_path(
+                "project-ledger-export-", PROJECT_LEDGER_WORKBOOK_NAME,
+            ) as export_path:
+                workbook = await asyncio.to_thread(load_workbook, workbook_path)
+                try:
+                    retain_workbook_worksheets(
+                        workbook,
+                        [definition.worksheet_title for definition in definitions],
                     )
-                    rows = _build_export_rows(definition, versions)
-                    _fill_project_ledger_sheet(
-                        workbook[definition.worksheet_title],
-                        definition,
-                        rows,
-                    )
-                await asyncio.to_thread(workbook.save, export_path)
-            finally:
-                workbook.close()
+                    versions = await self.repository.list_versions()
+                    versions_by_sheet = {
+                        key: list(sheet_versions)
+                        for key, sheet_versions in groupby(
+                            versions, key=lambda item: item.sheet_key
+                        )
+                    }
+                    for definition in definitions:
+                        rows = _build_export_rows(
+                            definition, versions_by_sheet.get(definition.sheet_key, [])
+                        )
+                        _fill_project_ledger_sheet(
+                            workbook[definition.worksheet_title], definition, rows,
+                        )
+                    await save_export_workbook(workbook, export_path)
+                finally:
+                    workbook.close()
 
             return export_path, PROJECT_LEDGER_WORKBOOK_NAME
 
@@ -1008,7 +973,7 @@ class ProjectLedgerWorkbookService:
         data: ProjectLedgerEntryInput,
     ) -> ProjectLedgerEntryResponse:
         await authorize_sheet(self.session, "project-ledger", data.sheet_key)
-        await self.ensure_seeded()
+        await self._prepare_write()
         definition = _find_sheet_definition(data.sheet_key)
         values = _normalize_entry_values(definition, data.values)
         sequence_key = definition.columns[0].key
@@ -1043,7 +1008,7 @@ class ProjectLedgerWorkbookService:
         data: ProjectLedgerEntryInput,
     ) -> ProjectLedgerEntryResponse:
         await authorize_sheet(self.session, "project-ledger", data.sheet_key)
-        await self.ensure_seeded()
+        await self._prepare_write()
         latest = await self.repository.get_latest_version_by_group(record_id)
         if latest is None:
             raise NotFoundException("申报台账记录", str(record_id))
@@ -1079,7 +1044,7 @@ class ProjectLedgerWorkbookService:
         data: ProjectLedgerEntryInput,
     ) -> ProjectLedgerEntryResponse:
         await authorize_sheet(self.session, "project-ledger", data.sheet_key)
-        await self.ensure_seeded()
+        await self._prepare_write()
         latest = await self.repository.get_latest_version_by_group(record_id)
         if latest is None:
             raise NotFoundException("申报台账记录", str(record_id))
@@ -1114,7 +1079,7 @@ class ProjectLedgerWorkbookService:
         return _build_entry_response(created)
 
     async def delete_entry(self, record_id: Any) -> None:
-        await self.ensure_seeded()
+        await self._prepare_write()
         latest = await self.repository.get_latest_version_by_group(record_id)
         if latest is None:
             raise NotFoundException("申报台账记录", str(record_id))

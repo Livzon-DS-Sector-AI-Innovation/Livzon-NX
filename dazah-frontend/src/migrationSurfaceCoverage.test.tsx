@@ -75,7 +75,8 @@ function propsFor(path: string, exportName: string): Record<string, unknown> {
     latest_style_marks: {}, history_count: 1, fields: [], history: [], attachments: [], comments: [],
   }
   const props: Record<string, unknown> = {
-    initialRecords: [record], initialFdaRecords: [record], initialDepartments: [{ id: 'dept-1', name: '质量部', sort_order: 1, document_count: 1 }], initialJobs: [candidate],
+    initialRecords: [record], initialDepartments: [{ id: 'dept-1', name: '质量部', sort_order: 1, document_count: 1 }], initialJobs: [candidate],
+    initialLedger: { ok: true, data: [record] }, initialFda: { ok: true, data: [record] },
     initialItems: [record], items: [record], records: [record], rows: [record], changes: [record], deviations: [record],
     total: 1, page: 1, pageSize: 20, totalPages: 1, open: false,
     onClose: vi.fn(), onApplied: vi.fn(), onCancel: vi.fn(), onSuccess: vi.fn(),
@@ -157,7 +158,7 @@ function propsFor(path: string, exportName: string): Record<string, unknown> {
 }
 
 function isComponentExport(name: string): boolean {
-  if (['normalizeLedgerRecord', 'replaceLedgerMainRecord', 'upsertLedgerUpdateRecord', 'removeLedgerUpdateRecord'].includes(name)) {
+  if (name === 'normalizeLedgerRecord') {
     return false
   }
   return name === 'default' || /(?:Page|Client|Panel|Table|Modal|Drawer|Form|View|Dashboard|Landing|List|Card|Section|Content|Sheet|Record|Detail|Config|Settings|Evaluation|Attachment|Ledger|Report|Editor|Provider|Banner|Header|Tree|Chart|Contacts|Qualification|Application|Management|Standard|Limit|Article|Overview|Hero)$/.test(name)

@@ -7,7 +7,7 @@
 import { act, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { App } from 'antd'
+import { App, ConfigProvider, theme } from 'antd'
 import { MaterialPriceClient } from './MaterialPriceClient'
 
 const api = vi.hoisted(() => ({
@@ -49,6 +49,7 @@ const detail = {
   years: [
     {
       data_year: 2024,
+      unit: '片',
       batch_count: 10,
       min_price: '30.00',
       max_price: '30.00',
@@ -57,6 +58,7 @@ const detail = {
     },
     {
       data_year: 2025,
+      unit: '片',
       batch_count: 12,
       min_price: '34.12',
       max_price: '34.51',
@@ -184,7 +186,7 @@ describe('MaterialPriceClient', () => {
     render(
       <MaterialPriceClient initialRecords={[summary]} initialTotal={1} />,
     )
-    const row = container.querySelector('tr[data-row-key="51069308"]')
+    const row = container.querySelector('tr[data-row-key]')
     expect(row).not.toBeNull()
     await act(async () => {
       row?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
@@ -197,6 +199,48 @@ describe('MaterialPriceClient', () => {
     expect(text).toContain('年度价格走势')
     expect(text).toContain('年度汇总')
     expect(text).toContain('B001')
+  })
+
+  it.each([
+    { mode: 'light', algorithm: theme.defaultAlgorithm },
+    { mode: 'dark', algorithm: theme.darkAlgorithm },
+  ])('keeps different units out of the same price trend in $mode mode', async ({ algorithm }) => {
+    const mixedDetail = {
+      ...detail,
+      unit: '片、盒',
+      years: [
+        ...detail.years,
+        { ...detail.years[1], unit: '盒', avg_price: '200.00' },
+        { ...detail.years[1], unit: '', avg_price: null, min_price: null, max_price: null, quantity: null },
+      ],
+    }
+    api.fetchMaterialPriceDetail.mockResolvedValue({ data: mixedDetail })
+    render(
+      <ConfigProvider theme={{ algorithm }}>
+        <MaterialPriceClient
+          initialRecords={[
+            summary,
+            { ...summary, unit: '盒', avg_price: '200' },
+            { ...summary, unit: '', avg_price: null, min_price: null, max_price: null },
+          ]}
+          initialTotal={3}
+        />
+      </ConfigProvider>,
+    )
+    const rows = [...container.querySelectorAll('tr[data-row-key]')]
+    expect(new Set(rows.map((row) => row.getAttribute('data-row-key'))).size).toBe(3)
+    const missingUnit = rows.find((row) => row.textContent?.includes('未记录'))
+    expect(missingUnit).toBeDefined()
+    expect(missingUnit?.textContent).not.toContain('0 ~ 0')
+    await act(async () => {
+      rows[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(document.body.textContent).toContain('年度汇总')
+    expect(document.body.querySelector('[data-testid="price-chart"]')).toBeNull()
+    const boxYear = [...document.body.querySelectorAll('tr[data-row-key]')].find(
+      (row) => row.textContent?.includes('2025盒200'),
+    )
+    expect(boxYear).toBeDefined()
   })
 
   it('keeps page empty until an ask, then searches', async () => {
@@ -251,7 +295,7 @@ describe('MaterialPriceClient', () => {
   it('reports a detail load failure through the message portal', async () => {
     api.fetchMaterialPriceDetail.mockRejectedValue(new Error('network down'))
     render(<MaterialPriceClient initialRecords={[summary]} initialTotal={1} />)
-    const row = container.querySelector('tr[data-row-key="51069308"]')
+    const row = container.querySelector('tr[data-row-key]')
     await act(async () => {
       row?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
       await Promise.resolve()
@@ -270,7 +314,7 @@ describe('MaterialPriceClient', () => {
       data: detail,
     })
     render(<MaterialPriceClient initialRecords={[summary]} initialTotal={1} />)
-    const row = container.querySelector('tr[data-row-key="51069308"]')
+    const row = container.querySelector('tr[data-row-key]')
     await act(async () => {
       row?.dispatchEvent(new MouseEvent("click", { bubbles: true }))
       await Promise.resolve()

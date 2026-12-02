@@ -2,23 +2,28 @@
 
 import hashlib
 import json
+import re
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select, tuple_, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.modules.regulatory_tracker.models import (
     DataChannel,
     DataSource,
     RegulatoryDocument,
+    RegulatoryTrackerNotificationDispatch,
     RegulatoryTrackerNotificationRecord,
     RegulatoryTrackerNotificationSetting,
     SyncJob,
     SyncJobPage,
 )
+from app.modules.regulatory_tracker.summary_text import has_summary_content
 
 
 @dataclass(slots=True, frozen=True)
@@ -27,6 +32,62 @@ class DocumentUpsertResult:
 
     document: RegulatoryDocument
     action: str
+
+
+@dataclass(slots=True, frozen=True)
+class DocumentContentVersion:
+    stored_hash: str | None
+    source_document_id: str
+    fingerprint: str
+
+
+_CLEARED_ANALYSIS = {
+    "ai_summary": None,
+    "ai_key_points": None,
+    "ai_relevance_score": None,
+    "ai_analyzed_at": None,
+    "ai_analysis_status": None,
+}
+
+_CONTENT_HASH_FIELDS = (
+    "title", "publish_date", "status_text", "classification", "source_site_code",
+    "source_site_name", "source_url", "version_text", "effective_date", "summary_text",
+    "filter_status", "filter_reason", "original_url", "raw_data",
+)
+
+_SOURCE_VERSION_FIELDS = (
+    "title", "publish_date", "status_text", "classification", "source_site_code",
+    "source_url", "version_text", "effective_date", "original_url",
+)
+_DETAIL_FIELDS = (
+    "detail_title", "detail_excerpt", "detail_content", "detail_paragraphs",
+)
+_LEGACY_CONTENT_HASH = r"^[a-f0-9]{64}$"
+
+
+def _source_revision(data: dict[str, Any], *, include_details: bool = True) -> str:
+    fields = {key: data.get(key) for key in _SOURCE_VERSION_FIELDS}
+    raw_data = dict(data.get("raw_data") or {})
+    raw_data.pop("list_page_url", None)
+    if data.get("source_site_code") == "ema":
+        # EMA redirects and general URLs change independently of the publication.
+        fields.pop("source_url")
+        fields.pop("original_url")
+        raw_data.pop("general_url", None)
+    if not include_details:
+        for key in _DETAIL_FIELDS:
+            raw_data.pop(key, None)
+    fields["raw_data"] = raw_data
+    return f"source-v1:{_hash_document_fields(fields)}"
+
+
+async def lock_ingestion(db: AsyncSession) -> None:
+    """Serialize source bootstrap and document deduplication across sync runs."""
+    await db.execute(
+        select(func.pg_advisory_xact_lock(
+            func.hashtextextended("regulatory_tracker.ingestion", 0),
+        ))
+    )
 
 
 async def list_recent_accepted_document_ids(
@@ -145,6 +206,33 @@ async def get_document_by_document_id(
     return result.scalar_one_or_none()
 
 
+async def list_documents_for_summary_backfill(
+    db: AsyncSession,
+    *,
+    site_codes: Sequence[str],
+    after: tuple[date | None, datetime, uuid.UUID] | None,
+    limit: int,
+) -> Sequence[RegulatoryDocument]:
+    """Read the next page in publication order, with a unique tie-breaker."""
+    doc = RegulatoryDocument
+    query = select(doc).where(~doc.is_deleted, doc.source_site_code.in_(site_codes))
+    if after is not None:
+        publish_date, created_at, document_id = after
+        older = tuple_(doc.created_at, doc.id) < (created_at, document_id)
+        same_date = and_(doc.publish_date == publish_date, older)
+        if publish_date is None:
+            query = query.where(same_date)
+        else:
+            query = query.where(or_(
+                doc.publish_date < publish_date, same_date, doc.publish_date.is_(None),
+            ))
+
+    query = query.order_by(
+        doc.publish_date.desc().nullslast(), doc.created_at.desc(), doc.id.desc(),
+    ).limit(limit)
+    return (await db.scalars(query)).all()
+
+
 async def create_document(db: AsyncSession, data: dict[str, Any]) -> RegulatoryDocument:
     """创建新文档"""
     doc = RegulatoryDocument(**data)
@@ -154,15 +242,34 @@ async def create_document(db: AsyncSession, data: dict[str, Any]) -> RegulatoryD
 
 
 async def update_document(
-    db: AsyncSession, doc_id: uuid.UUID, data: dict[str, Any]
+    db: AsyncSession,
+    doc_id: uuid.UUID,
+    data: dict[str, Any],
+    *,
+    content_version: DocumentContentVersion | None = None,
+    analysis_state: tuple[str | None, datetime | None] | None = None,
+    reset_analysis: bool = False,
 ) -> RegulatoryDocument | None:
-    """更新文档"""
-    result = await db.execute(
-        select(RegulatoryDocument).where(RegulatoryDocument.id == doc_id)
-    )
+    """Apply version-dependent writes against the current row under a row lock."""
+    query = select(RegulatoryDocument).where(RegulatoryDocument.id == doc_id)
+    if content_version is not None or analysis_state is not None:
+        query = (
+            query.where(~RegulatoryDocument.is_deleted)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+    result = await db.execute(query)
     doc = result.scalar_one_or_none()
     if not doc:
         return None
+    if content_version is not None and document_content_version(doc) != content_version:
+        return None
+    if analysis_state is not None and (
+        doc.ai_analysis_status, doc.ai_analyzed_at,
+    ) != analysis_state:
+        return None
+    if reset_analysis:
+        data = {**data, **_CLEARED_ANALYSIS}
     for key, value in data.items():
         if hasattr(doc, key):
             setattr(doc, key, value)
@@ -193,6 +300,9 @@ async def get_document_by_unique_fields(
     source_url: str | None,
 ) -> RegulatoryDocument | None:
     """根据业务唯一键查询文档。"""
+    _, _, _, source_url = _document_business_key(
+        source_site_code, title, publish_date, source_url,
+    )
     query = select(RegulatoryDocument).where(
         RegulatoryDocument.source_site_code == source_site_code,
         RegulatoryDocument.title == title,
@@ -209,7 +319,8 @@ async def get_document_by_unique_fields(
         query.order_by(
             RegulatoryDocument.capture_date.desc().nullslast(),
             RegulatoryDocument.created_at.desc(),
-        ).limit(1)
+            RegulatoryDocument.id.desc(),
+        ).limit(1).execution_options(populate_existing=True)
     )
     return result.scalar_one_or_none()
 
@@ -237,9 +348,121 @@ async def get_document_by_source_channel_document_id(
             RegulatoryDocument.source_id == source_id,
             RegulatoryDocument.channel_id == channel_id,
             RegulatoryDocument.document_id == document_id,
-        )
+        ).execution_options(populate_existing=True)
     )
     return result.scalar_one_or_none()
+
+
+_BusinessKey = tuple[str | None, str, date | None, str | None]
+
+
+def _document_business_key(
+    site_code: str | None,
+    title: str,
+    publish_date: date | None,
+    source_url: str | None,
+) -> _BusinessKey:
+    return site_code, title, publish_date, None if site_code == "ema" else source_url
+
+
+async def list_crawl_document_matches(
+    db: AsyncSession,
+    documents: Sequence[dict[str, Any]],
+    *,
+    target_ids: tuple[uuid.UUID, uuid.UUID] | None,
+) -> dict[int, RegulatoryDocument]:
+    """Batch the summary lookup, matching business identity before the database key."""
+    if not documents:
+        return {}
+    business_keys = [
+        _document_business_key(
+            doc["source_site_code"], doc["title"], doc["publish_date"],
+            doc["source_url"],
+        )
+        for doc in documents
+    ]
+    candidates = and_(
+        RegulatoryDocument.source_site_code == documents[0]["source_site_code"],
+        RegulatoryDocument.title.in_({key[1] for key in business_keys}),
+        ~RegulatoryDocument.is_deleted,
+    )
+    if target_ids is not None:
+        source_id, channel_id = target_ids
+        document_ids = {doc["document_id"] for doc in documents}
+        candidates = or_(candidates, and_(
+            RegulatoryDocument.source_id == source_id,
+            RegulatoryDocument.channel_id == channel_id,
+            RegulatoryDocument.document_id.in_(document_ids),
+        ))
+
+    rows = await db.scalars(select(RegulatoryDocument).where(candidates).order_by(
+        RegulatoryDocument.capture_date.desc().nullslast(),
+        RegulatoryDocument.created_at.desc(),
+        RegulatoryDocument.id.desc(),
+    ))
+    business: dict[_BusinessKey, RegulatoryDocument] = {}
+    stable: dict[str, RegulatoryDocument] = {}
+    for row in rows:
+        if not row.is_deleted:
+            key = _document_business_key(
+                row.source_site_code, row.title, row.publish_date, row.source_url,
+            )
+            business.setdefault(key, row)
+        if (row.source_id, row.channel_id) == target_ids:
+            stable[row.document_id] = row
+
+    matches: dict[int, RegulatoryDocument] = {}
+    for index, key in enumerate(business_keys):
+        match = business.get(key) or stable.get(documents[index]["document_id"])
+        if match is not None:
+            matches[index] = match
+    return matches
+
+
+def _stale_observation(existing: RegulatoryDocument, data: dict[str, Any]) -> bool:
+    observed_at = data.get("last_checked_at")
+    return (
+        observed_at is not None
+        and existing.last_checked_at is not None
+        and observed_at <= existing.last_checked_at
+    )
+
+
+def _crawl_changes(
+    existing: RegulatoryDocument, data: dict[str, Any],
+) -> tuple[dict[str, Any], str | None]:
+    previous = document_content_fields(existing)
+    changes = {
+        key: data[key]
+        for key in ("document_id", "capture_date", *_CONTENT_HASH_FIELDS)
+        if key in data and getattr(existing, key) != data[key]
+    }
+    current = {**previous, **changes}
+    if "raw_data" in changes and _source_revision(
+        previous, include_details=False,
+    ) == _source_revision(current, include_details=False):
+        # A sparse refresh of the same listing can retain previously read details.
+        previous_raw = previous["raw_data"] or {}
+        raw_data = dict(current["raw_data"] or {})
+        for key in _DETAIL_FIELDS:
+            if not raw_data.get(key) and (value := previous_raw.get(key)):
+                raw_data[key] = value
+        current["raw_data"] = raw_data
+        if raw_data == previous_raw:
+            changes.pop("raw_data")
+        else:
+            changes["raw_data"] = raw_data
+    version = _source_revision(current)
+    return changes, version if version != _source_revision(previous) else None
+
+
+def can_skip_crawl_summary(existing: RegulatoryDocument, data: dict[str, Any]) -> bool:
+    if _stale_observation(existing, data):
+        return True
+    if not has_summary_content(existing.summary_text):
+        return False
+    _, new_version = _crawl_changes(existing, data)
+    return new_version is None
 
 
 async def upsert_document_by_unique_fields(
@@ -270,93 +493,70 @@ async def upsert_document_by_unique_fields(
             db,
             {
                 **data,
-                "content_hash": data.get("content_hash")
-                or build_document_content_hash(data),
+                "content_hash": _source_revision(data),
             },
         )
         return DocumentUpsertResult(document=document, action="inserted")
 
-    content_fields = (
-        "document_id",
-        "status_text",
-        "classification",
-        "source_site_name",
-        "version_text",
-        "effective_date",
-        # publish_date 是业务键的一部分，但 EMA 更新型记录靠唯一键兜底命中，
-        # 日期刷新（如 last_updated_date 变化）需要随更新写入
-        "publish_date",
-        "summary_text",
-        "capture_date",
-        "filter_status",
-        "filter_reason",
-        "original_url",
-        "content_hash",
-        "raw_data",
-    )
+    if _stale_observation(existing, data):
+        return DocumentUpsertResult(document=existing, action="unchanged")
 
-    update_data: dict[str, Any] = {}
-    changed = False
-    for field_name in content_fields:
-        if field_name not in data:
-            continue
-        new_value = data[field_name]
-        if getattr(existing, field_name) != new_value:
-            update_data[field_name] = new_value
-            changed = True
+    changes, version = _crawl_changes(existing, data)
+    if version is not None:
+        changes["content_hash"] = version
+    elif not has_summary_content(changes.get("summary_text")) or has_summary_content(
+        existing.summary_text,
+    ):
+        # Equivalent snapshots can only fill a missing or placeholder summary.
+        if existing.summary_text:
+            changes.pop("summary_text", None)
+
+    content_changed = version is not None or "summary_text" in changes
+    if content_changed:
+        changes.update(_CLEARED_ANALYSIS)
 
     if existing.is_new:
-        update_data["is_new"] = False
+        changes["is_new"] = False
     if existing.is_deleted:
         # 兜底查回的是软删行（仍然占用唯一约束），复活并保留本次内容
-        update_data["is_deleted"] = False
-    if data.get("last_checked_at") is not None:
-        update_data["last_checked_at"] = data["last_checked_at"]
+        changes["is_deleted"] = False
+    if (observed_at := data.get("last_checked_at")) is not None:
+        changes["last_checked_at"] = observed_at
 
-    if changed:
-        update_data.update(
-            {
-                "ai_summary": None,
-                "ai_key_points": None,
-                "ai_relevance_score": None,
-                "ai_analyzed_at": None,
-                "ai_analysis_status": None,
-            }
+    if changes:
+        updated_doc = await update_document(db, existing.id, changes)
+        if updated_doc is None:
+            raise RuntimeError(f"文档更新失败: {existing.id}")
+        return DocumentUpsertResult(
+            document=updated_doc,
+            action="updated" if content_changed else "unchanged",
         )
-        updated_doc = await update_document(db, existing.id, update_data)
-        if updated_doc is None:
-            raise RuntimeError(f"文档更新失败: {existing.id}")
-        return DocumentUpsertResult(document=updated_doc, action="updated")
-
-    if update_data:
-        updated_doc = await update_document(db, existing.id, update_data)
-        if updated_doc is None:
-            raise RuntimeError(f"文档更新失败: {existing.id}")
-        return DocumentUpsertResult(document=updated_doc, action="unchanged")
 
     return DocumentUpsertResult(document=existing, action="unchanged")
 
 
+def document_content_fields(document: RegulatoryDocument) -> dict[str, Any]:
+    return {field: getattr(document, field) for field in _CONTENT_HASH_FIELDS}
+
+
+def document_content_version(document: RegulatoryDocument) -> DocumentContentVersion:
+    """Include stored input fields so legacy rows with a null hash can be compared."""
+    return DocumentContentVersion(
+        stored_hash=document.content_hash,
+        source_document_id=document.document_id,
+        fingerprint=build_document_content_hash(document_content_fields(document)),
+    )
+
+
 def build_document_content_hash(data: dict[str, Any]) -> str:
     """为文档内容生成稳定哈希。"""
-    payload = {
-        "title": data.get("title"),
-        "publish_date": _serialize_hash_value(data.get("publish_date")),
-        "status_text": data.get("status_text"),
-        "classification": data.get("classification"),
-        "source_site_code": data.get("source_site_code"),
-        "source_site_name": data.get("source_site_name"),
-        "source_url": data.get("source_url"),
-        "version_text": data.get("version_text"),
-        "effective_date": _serialize_hash_value(data.get("effective_date")),
-        "summary_text": data.get("summary_text"),
-        "filter_status": data.get("filter_status"),
-        "filter_reason": data.get("filter_reason"),
-        "original_url": data.get("original_url"),
-        "raw_data": data.get("raw_data"),
-    }
+    fields = {field: data.get(field) for field in _CONTENT_HASH_FIELDS}
+    return _hash_document_fields(fields)
+
+
+def _hash_document_fields(data: dict[str, Any]) -> str:
     serialized = json.dumps(
-        payload,
+        data,
         sort_keys=True,
         ensure_ascii=False,
         default=_serialize_hash_value,
@@ -578,14 +778,14 @@ async def get_documents_with_filters(
 
 
 async def get_document_by_id(
-    db: AsyncSession, doc_id: uuid.UUID
+    db: AsyncSession, doc_id: uuid.UUID, *, populate_existing: bool = False,
 ) -> RegulatoryDocument | None:
     """根据 ID 获取文档"""
     result = await db.execute(
         select(RegulatoryDocument).where(
             RegulatoryDocument.id == doc_id,
             RegulatoryDocument.is_deleted == False,  # noqa: E712
-        )
+        ).execution_options(populate_existing=populate_existing)
     )
     return result.scalar_one_or_none()
 
@@ -612,15 +812,18 @@ async def list_documents_by_ids(
 
 
 async def get_notification_setting(
-    db: AsyncSession,
+    db: AsyncSession, *, for_update: bool = False,
 ) -> RegulatoryTrackerNotificationSetting | None:
     """获取法规跟踪推送配置。"""
-    result = await db.execute(
+    query = (
         select(RegulatoryTrackerNotificationSetting)
         .where(RegulatoryTrackerNotificationSetting.is_deleted == False)  # noqa: E712
         .order_by(RegulatoryTrackerNotificationSetting.updated_at.desc())
         .limit(1)
     )
+    if for_update:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    result = await db.execute(query)
     return result.scalar_one_or_none()
 
 
@@ -665,26 +868,157 @@ async def save_notification_setting(
     return setting
 
 
-async def notification_record_exists(
+async def list_notification_versions(
     db: AsyncSession,
     *,
-    document_id: uuid.UUID,
     recipient_open_id: str,
-    content_hash: str | None,
-) -> bool:
-    """判断指定内容版本是否已经推送过。"""
-    if not content_hash:
-        return False
+    versions: list[tuple[uuid.UUID, str]],
+    confirmed_only: bool,
+) -> set[tuple[uuid.UUID, str]]:
+    if not versions:
+        return set()
 
-    result = await db.execute(
-        select(RegulatoryTrackerNotificationRecord.id).where(
-            RegulatoryTrackerNotificationRecord.document_id == document_id,
-            RegulatoryTrackerNotificationRecord.recipient_open_id == recipient_open_id,
-            RegulatoryTrackerNotificationRecord.content_hash == content_hash,
-            RegulatoryTrackerNotificationRecord.is_deleted == False,  # noqa: E712
-        )
+    record = RegulatoryTrackerNotificationRecord
+    query = select(record.document_id, record.content_hash).where(
+        record.recipient_open_id == recipient_open_id,
+        tuple_(record.document_id, record.content_hash).in_(versions),
+        record.released_at.is_(None),
     )
-    return result.scalar_one_or_none() is not None
+    if confirmed_only:
+        query = query.where(record.notified_at.is_not(None))
+    result = await db.execute(query)
+    return {(document_id, content_hash) for document_id, content_hash in result}
+
+
+async def list_notification_covered_document_ids(
+    db: AsyncSession,
+    *,
+    recipient_open_id: str,
+    documents: Sequence[RegulatoryDocument],
+    confirmed_only: bool,
+) -> set[uuid.UUID]:
+    """Resolve active receipt coverage using the current key or verified legacy data."""
+    exact = await list_notification_versions(
+        db,
+        recipient_open_id=recipient_open_id,
+        versions=[(document.id, document.content_hash or "") for document in documents],
+        confirmed_only=confirmed_only,
+    )
+    covered = {document_id for document_id, _ in exact}
+    legacy = {
+        document.id: document_content_fields(document)
+        for document in documents
+        if document.id not in covered
+        and re.fullmatch(_LEGACY_CONTENT_HASH, document.content_hash or "")
+    }
+    if not legacy:
+        return covered
+
+    record = RegulatoryTrackerNotificationRecord
+    query = select(record.document_id, record.content_hash, record.summary_text).where(
+        record.recipient_open_id == recipient_open_id,
+        record.document_id.in_(legacy),
+        record.content_hash.op("~")(_LEGACY_CONTENT_HASH),
+        record.released_at.is_(None),
+    )
+    if confirmed_only:
+        query = query.where(record.notified_at.is_not(None))
+
+    # The card may show a truncated or AI summary. It proves equivalence
+    # only when its stored text reproduces the complete historical digest.
+    for document_id, content_hash, summary in await db.execute(query):
+        if document_id in covered:
+            continue
+        data = {**legacy[document_id], "summary_text": summary}
+        if build_document_content_hash(data) == content_hash:
+            covered.add(document_id)
+    return covered
+
+
+async def list_pending_notification_dispatch_ids(db: AsyncSession) -> list[uuid.UUID]:
+    dispatch = RegulatoryTrackerNotificationDispatch
+    result = await db.scalars(
+        select(dispatch.id)
+        .where(
+            dispatch.message_id.is_(None),
+            dispatch.review_reason.is_(None),
+            dispatch.is_deleted.is_(False),
+        )
+        .order_by(dispatch.created_at, dispatch.id)
+    )
+    return list(result.all())
+
+
+async def get_notification_dispatch_for_update(
+    db: AsyncSession, dispatch_id: uuid.UUID,
+) -> RegulatoryTrackerNotificationDispatch | None:
+    dispatch = RegulatoryTrackerNotificationDispatch
+    result = await db.execute(
+        select(dispatch)
+        .where(dispatch.id == dispatch_id, dispatch.is_deleted.is_(False))
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one_or_none()
+
+
+async def mark_notification_records_sent(
+    db: AsyncSession, dispatch_id: uuid.UUID, confirmed_at: datetime,
+) -> int:
+    record = RegulatoryTrackerNotificationRecord
+    result = await db.execute(
+        update(record)
+        .where(
+            record.dispatch_id == dispatch_id, record.notified_at.is_(None),
+            record.released_at.is_(None),
+        )
+        .values(notified_at=confirmed_at)
+        .returning(record.id),
+    )
+    return len(result.scalars().all())
+
+
+async def release_notification_records(
+    db: AsyncSession, dispatch_id: uuid.UUID, released_at: datetime,
+) -> int:
+    record = RegulatoryTrackerNotificationRecord
+    result = await db.execute(
+        update(record)
+        .where(
+            record.dispatch_id == dispatch_id, record.notified_at.is_(None),
+            record.released_at.is_(None),
+        )
+        .values(released_at=released_at)
+        .returning(record.id),
+    )
+    return len(result.scalars().all())
+
+
+async def list_notification_dispatch_reviews(
+    db: AsyncSession, *, cutoff: datetime, reviewed: bool, page: int, page_size: int,
+) -> tuple[list[tuple[RegulatoryTrackerNotificationDispatch, str | None, int]], int]:
+    dispatch = RegulatoryTrackerNotificationDispatch
+    record = RegulatoryTrackerNotificationRecord
+    filters: list[ColumnElement[bool]] = [
+        dispatch.is_deleted.is_(False), dispatch.review_reason.is_not(None),
+    ]
+    if reviewed:
+        filters.append(dispatch.reviewed_at.is_not(None))
+        order_time = dispatch.reviewed_at
+    else:
+        filters.extend((dispatch.reviewed_at.is_(None), dispatch.created_at <= cutoff))
+        order_time = dispatch.created_at
+    total = await db.scalar(select(func.count()).select_from(dispatch).where(*filters))
+    result = await db.execute(
+        select(dispatch, func.min(record.recipient_name), func.count(record.id))
+        .outerjoin(record, record.dispatch_id == dispatch.id)
+        .where(*filters)
+        .group_by(dispatch.id)
+        .order_by(order_time.desc(), dispatch.id.desc())
+        .offset((page - 1) * page_size)
+        .limit(page_size),
+    )
+    return [(item, recipient, count) for item, recipient, count in result], total or 0
 
 
 async def create_notification_records(

@@ -103,7 +103,7 @@ async def test_contract_detail_and_update_keep_department_scope(
     try:
         service = contract_service.ContractService(db_session)
         push = AsyncMock()
-        monkeypatch.setattr(service, "_sync_push_update", push)
+        monkeypatch.setattr(service, "_sync_push", push)
         assert await service.repo.get_by_id(foreign.id) is None
         rows, _ = await service.repo.list()
         assert own in rows and foreign not in rows

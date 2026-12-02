@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { unwrapServerActionResult } from '@/lib/server-action-result'
+import { UserFacingError } from '@/lib/user-error'
 
 const mocks = vi.hoisted(() => {
   const functions = new Map<string, ReturnType<typeof vi.fn>>()
@@ -41,11 +42,13 @@ const mocks = vi.hoisted(() => {
     'fetchHrFeishuEntitySettings', 'fetchHrFeishuEntityTables', 'formatHrFeishuTestSummary',
     'createAuthorizationFdaEntry', 'createAuthorizationLedgerMain', 'createAuthorizationLedgerUpdate',
     'deleteAuthorizationFdaEntry', 'deleteAuthorizationLedgerMain', 'deleteAuthorizationLedgerUpdate',
+    'readAuthorizationFdaRecords', 'readAuthorizationLedgerRecords',
     'updateAuthorizationFdaEntry', 'updateAuthorizationLedgerMain', 'updateAuthorizationLedgerUpdate',
     'fetchAuthorizationFdaExport', 'fetchAuthorizationLedgerExport', 'fetchRegulatoryTrackerDocumentDetailClient',
+    'fetchRegulatoryTrackerAnalysisJobClient',
     'fetchRegulatoryTrackerDocumentsClient', 'fetchRegulatoryTrackerNotificationRecipientsClient',
-    'fetchRegulatoryTrackerSyncStatusClient', 'analyzeRegulatoryDocumentClient', 'manualSyncRegulatoryTrackerClient',
-    'updateRegulatoryTrackerNotificationSettingsClient', 'createProjectLedgerEntry', 'createProjectLedgerSubRecord',
+    'fetchRegulatoryTrackerSyncStatusClient', 'analyzeRegulatoryDocument', 'manualSyncRegulatoryTracker',
+    'saveRegulatoryTrackerNotificationSettings', 'createProjectLedgerEntry', 'createProjectLedgerSubRecord',
     'deleteProjectLedgerEntry', 'updateProjectLedgerEntry', 'fetchProjectLedgerRecordHistory',
     'createDeclarationProgressEntry', 'createDeclarationProgressSubRecord', 'deleteDeclarationProgressEntry',
     'updateDeclarationProgressEntry', 'fetchDeclarationProgressRecordHistory', 'createKnowledgeArticle',
@@ -140,6 +143,7 @@ vi.mock('@/actions/hr', () => mocks.moduleFactory('actions/hr'))
 vi.mock('@/actions/admin', () => mocks.moduleFactory('actions/admin'))
 vi.mock('@/actions/quality', () => mocks.moduleFactory('actions/quality'))
 vi.mock('@/actions/registration', () => mocks.moduleFactory('actions/registration'))
+vi.mock('@/actions/regulatory-tracker', () => mocks.moduleFactory('actions/regulatory-tracker'))
 vi.mock('@/actions/warehouse', () => mocks.moduleFactory('actions/warehouse'))
 vi.mock('@/actions/quality-capa', () => mocks.moduleFactory('actions/quality-capa'))
 vi.mock('@/actions/quality-change', () => mocks.moduleFactory('actions/quality-change'))
@@ -596,6 +600,7 @@ async function settle() {
 async function expectSafeRequestFailure(
   request: ReturnType<typeof vi.fn>,
   trigger: () => void | Promise<void>,
+  expectedMessage = '操作未完成，请稍后重试',
 ) {
   const details = 'TypeError: internal adapter failure'
   const requestCount = request.mock.calls.length
@@ -605,7 +610,7 @@ async function expectSafeRequestFailure(
   await settle()
   expect(request).toHaveBeenCalledTimes(requestCount + 1)
   expect(mocks.message.error).toHaveBeenCalledTimes(errorCount + 1)
-  expect(mocks.message.error).toHaveBeenLastCalledWith('操作未完成，请稍后重试')
+  expect(mocks.message.error).toHaveBeenLastCalledWith(expectedMessage)
 }
 
 function closeRendered(rendered: { root: Root; client: QueryClient; container: HTMLDivElement }) {
@@ -669,7 +674,8 @@ function interactivePropsFor(path: string): Record<string, unknown> {
     latest_style_marks: {}, history_count: 1,
   }
   const props: Record<string, unknown> = {
-    initialRecords: [record], initialFdaRecords: [record], initialItems: [record], items: [record],
+    initialRecords: [record], initialItems: [record], items: [record],
+    initialLedger: { ok: true, data: [record] }, initialFda: { ok: true, data: [record] },
     records: [record], rows: [record], dataSource: [record], total: 1, page: 1, pageSize: 20,
     initialTotal: 1, totalPages: 1, open: false, onClose: vi.fn(), onApplied: vi.fn(), onCancel: vi.fn(),
     onSuccess: vi.fn(), onRefresh: vi.fn(), onSubmit: vi.fn(), onChange: vi.fn(),
@@ -720,7 +726,7 @@ function interactivePropsFor(path: string): Record<string, unknown> {
 }
 
 function isInteractiveComponentExport(name: string): boolean {
-  if (['normalizeLedgerRecord', 'replaceLedgerMainRecord', 'upsertLedgerUpdateRecord', 'removeLedgerUpdateRecord'].includes(name)) return false
+  if (name === 'normalizeLedgerRecord') return false
   return name === 'default' || /(?:Page|Client|Panel|Table|Modal|Drawer|Form|View|Dashboard|Landing|List|Card|Section|Content|Sheet|Record|Detail|Config|Settings|Evaluation|Attachment|Ledger|Report|Editor|Banner|Header|Tree|Chart|Contacts|Qualification|Application|Management|Standard|Limit|Article|Overview|Hero)$/.test(name)
 }
 
@@ -732,7 +738,7 @@ describe('migrated component coverage', () => {
     localStorage.clear()
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ code: 200, data: [], meta: { total: 0 } }), { status: 200, headers: { 'content-type': 'application/json' } })))
     for (const moduleName of ['actions/hr', 'actions/quality', 'actions/registration', 'actions/warehouse', 'actions/quality-capa', 'actions/quality-change', 'actions/quality-deviation', 'lib/api/client/hr', 'lib/api/client/quality', 'lib/api/client/registration', 'lib/api/client/regulatoryTracker', 'lib/api/client/warehouse', 'lib/api/hr', 'lib/api/quality', 'lib/api/registration', 'lib/api/warehouse']) {
-      for (const name of ['fetch', 'list', 'get', 'load', 'fetchTrainingDepartments', 'fetchEmployeeDepartments', 'fetchDeptApprovalConfigNames', 'fetchTrainingPersonnelConfigs', 'fetchAnnualTrainingPlans', 'fetchPlanItems', 'fetchPlanAttachmentSections', 'fetchUsedTrainingContent', 'fetchTrainingSession', 'fetchSessionDocuments', 'fetchEmployeeTrainingMembers', 'fetchEmployeeTrainingRecords', 'fetchNewEmployeeTrainingList', 'fetchNewEmployeeTrainingStats', 'fetchPositionTrainingLists', 'fetchCustomTrainingDepartments', 'fetchTrainingDeptMappings', 'fetchHrFeishuAppSettings', 'fetchHrFeishuEntitySettings', 'fetchHrFeishuEntityFieldMappingBundle', 'fetchHrFeishuEntityTables', 'fetchEmailConfig', 'fetchDocumentDepartments', 'fetchDocumentEntries', 'fetchRegulatoryTrackerDocumentsClient', 'fetchRegulatoryTrackerNotificationRecipientsClient', 'fetchRegulatoryTrackerSyncStatusClient', 'fetchRegulatoryTrackerDocumentDetailClient', 'fetchProjectLedgerRecordHistory', 'fetchDeclarationProgressRecordHistory', 'fetchAuthorizationLedger', 'fetchAuthorizationFda', 'fetchWarehouseDashboard', 'fetchWarehouseMaterialPage', 'fetchWarehouseRecordDetail']) {
+      for (const name of ['fetch', 'list', 'get', 'load', 'fetchTrainingDepartments', 'fetchEmployeeDepartments', 'fetchDeptApprovalConfigNames', 'fetchTrainingPersonnelConfigs', 'fetchAnnualTrainingPlans', 'fetchPlanItems', 'fetchPlanAttachmentSections', 'fetchUsedTrainingContent', 'fetchTrainingSession', 'fetchSessionDocuments', 'fetchEmployeeTrainingMembers', 'fetchEmployeeTrainingRecords', 'fetchNewEmployeeTrainingList', 'fetchNewEmployeeTrainingStats', 'fetchPositionTrainingLists', 'fetchCustomTrainingDepartments', 'fetchTrainingDeptMappings', 'fetchHrFeishuAppSettings', 'fetchHrFeishuEntitySettings', 'fetchHrFeishuEntityFieldMappingBundle', 'fetchHrFeishuEntityTables', 'fetchEmailConfig', 'fetchDocumentDepartments', 'fetchDocumentEntries', 'fetchRegulatoryTrackerDocumentsClient', 'fetchRegulatoryTrackerNotificationRecipientsClient', 'fetchRegulatoryTrackerSyncStatusClient', 'fetchRegulatoryTrackerDocumentDetailClient', 'fetchProjectLedgerRecordHistory', 'fetchDeclarationProgressRecordHistory', 'fetchAuthorizationFda', 'fetchWarehouseDashboard', 'fetchWarehouseMaterialPage', 'fetchWarehouseRecordDetail']) {
         getMock(moduleName, name).mockResolvedValue([])
       }
     }
@@ -3543,8 +3549,12 @@ describe('migrated component coverage', () => {
       offboarding_date: '2026-08-30', offboarding_type: '辞职', handover_status: '待交接',
     }
     getMock('lib/api/hr', 'fetchOffboardingRecords').mockResolvedValue({ data: [record], meta: { total: 1 } })
-    getMock('actions/hr', 'syncOffboardingFromFeishuAction').mockResolvedValue({ message: '同步完成' })
-    getMock('actions/hr', 'deleteOffboardingRecord').mockResolvedValue({})
+    getMock('actions/hr', 'syncOffboardingFromFeishuAction').mockResolvedValue({
+      ok: true, data: { message: '同步完成', data: { reconciliation: 'applied' } },
+    })
+    getMock('actions/hr', 'deleteOffboardingRecord').mockResolvedValue({
+      ok: true, data: { data: { state: 'deleted' } },
+    })
     getMock('actions/hr', 'updateOffboardingRecord').mockResolvedValue({})
     getMock('actions/hr', 'generateOffboardingCertificateAction').mockResolvedValue({ bytes: new Uint8Array([1, 2]), filename: '离职证明.docx' })
     getMock('lib/api/hr', 'fetchEmployees').mockResolvedValue({ data: [{ id: 'employee-1', name: '李四', employee_number: 'E-001', department: '质量部' }] })
@@ -3557,10 +3567,12 @@ describe('migrated component coverage', () => {
       input.dispatchEvent(new Event('change', { bubbles: true }))
     }
     const textButton = (text: string) => Array.from(rendered.container.querySelectorAll('button')).find((item) => item.textContent?.includes(text))
-    await expectSafeRequestFailure(
-      getMock('actions/hr', 'syncOffboardingFromFeishuAction'),
-      () => textButton('同步飞书')?.click(),
-    )
+    getMock('actions/hr', 'syncOffboardingFromFeishuAction').mockResolvedValueOnce({
+      ok: false, message: '同步离职台账未完成，请先刷新核对结果',
+    })
+    textButton('同步飞书')?.click()
+    await settle()
+    expect(mocks.message.error).toHaveBeenLastCalledWith('同步离职台账未完成，请先刷新核对结果')
     textButton('同步飞书')?.click()
     await settle()
     textButton('新增离职记录')?.click()
@@ -3625,8 +3637,13 @@ describe('migrated component coverage', () => {
   it('renders registration ledgers, tracker, knowledge base and document catalog with records', async () => {
     const record = { id: 'record-1', record_id: 'record-1', project_name: '项目A', product_name: '产品A', status: '已递交', created_at: '2026-08-01', updated_at: '2026-08-02', latest_values: { project_name: '项目A', product_name: '产品A' }, latest_style_marks: {}, history_count: 2 }
     const detail = { ...record, fields: [{ field_name: '项目名称', value: '项目A' }], history: [] }
+    const ledger = {
+      id: record.id, product_name: record.product_name, authorization_file_name: '授权书A',
+      status: record.status, created_at: record.created_at, updated_at: record.updated_at, updates: [],
+    }
+    const fda = { id: record.id, product_name: record.product_name, sequence: 1, company_name: '客户A' }
     const rendered = renderClient(createElement('div', null,
-      createElement(AuthorizationLetterClient, { initialRecords: [record] as never, initialFdaRecords: [record] as never, key: 'auth' }),
+      createElement(AuthorizationLetterClient, { initialLedger: { ok: true, data: [ledger] }, initialFda: { ok: true, data: [fda] }, key: 'auth' }),
       createElement(RegulationTrackerPage, { key: 'reg', initialResult: { items: [record] as never, total: 1, page: 1, pageSize: 20, totalPages: 1 }, initialNotificationSettings: notificationSettings }),
       createElement(ProjectLedgerSheetPage, { key: 'project', detail: { sheet_key: 'projects', columns: [{ label: '项目名称', key: 'project_name' }, { label: '产品', key: 'product_name' }], records: [record] } as never }),
       createElement(DeclarationProgressPage, { key: 'declaration', detail: { sheet_key: 'declarations', columns: [{ label: '项目名称', key: 'project_name' }, { label: '产品名称', key: 'product_name' }], records: [record] } as never }),
@@ -3707,20 +3724,23 @@ describe('migrated component coverage', () => {
       id: 'fda-1', sequence: 1, product_name: '产品A', company_name: 'FDA机构', address: '美国地址',
       reference_number: 'REF-1', loa_date: '2026-07-01', submission_date: '2026-07-10', referenced_sections: '3.2',
     }
-    getMock('actions/registration', 'createAuthorizationFdaEntry').mockResolvedValue(fdaRecord)
-    getMock('actions/registration', 'updateAuthorizationFdaEntry').mockResolvedValue(fdaRecord)
-    getMock('actions/registration', 'deleteAuthorizationFdaEntry').mockResolvedValue({})
-    getMock('actions/registration', 'createAuthorizationLedgerMain').mockResolvedValue(ledgerRecord)
-    getMock('actions/registration', 'updateAuthorizationLedgerMain').mockResolvedValue(ledgerRecord)
-    getMock('actions/registration', 'deleteAuthorizationLedgerMain').mockResolvedValue({})
-    getMock('actions/registration', 'createAuthorizationLedgerUpdate').mockResolvedValue(ledgerRecord.updates[0])
-    getMock('actions/registration', 'updateAuthorizationLedgerUpdate').mockResolvedValue(ledgerRecord.updates[0])
-    getMock('actions/registration', 'deleteAuthorizationLedgerUpdate').mockResolvedValue({})
+    getMock('actions/registration', 'readAuthorizationFdaRecords').mockResolvedValue({ ok: true, data: [fdaRecord] })
+    getMock('actions/registration', 'readAuthorizationLedgerRecords').mockResolvedValue({ ok: true, data: [ledgerRecord] })
+    getMock('actions/registration', 'createAuthorizationFdaEntry').mockResolvedValue({ ok: true, data: { id: fdaRecord.id } })
+    getMock('actions/registration', 'updateAuthorizationFdaEntry').mockResolvedValue({ ok: true, data: { id: fdaRecord.id } })
+    getMock('actions/registration', 'deleteAuthorizationFdaEntry').mockResolvedValue({ ok: true, data: null })
+    const mainReceipt = { id: ledgerRecord.id, updates: ledgerRecord.updates.map(({ id }) => ({ id })) }
+    getMock('actions/registration', 'createAuthorizationLedgerMain').mockResolvedValue({ ok: true, data: mainReceipt })
+    getMock('actions/registration', 'updateAuthorizationLedgerMain').mockResolvedValue({ ok: true, data: mainReceipt })
+    getMock('actions/registration', 'deleteAuthorizationLedgerMain').mockResolvedValue({ ok: true, data: null })
+    getMock('actions/registration', 'createAuthorizationLedgerUpdate').mockResolvedValue({ ok: true, data: { id: 'update-1' } })
+    getMock('actions/registration', 'updateAuthorizationLedgerUpdate').mockResolvedValue({ ok: true, data: { id: 'update-1' } })
+    getMock('actions/registration', 'deleteAuthorizationLedgerUpdate').mockResolvedValue({ ok: true, data: null })
     getMock('lib/api/client/registration', 'fetchAuthorizationFdaExport').mockResolvedValue(new Blob(['fda']))
     getMock('lib/api/client/registration', 'fetchAuthorizationLedgerExport').mockResolvedValue(new Blob(['ledger']))
     const rendered = renderClient(createElement(AuthorizationLetterClient, {
-      initialRecords: [ledgerRecord] as never,
-      initialFdaRecords: [fdaRecord] as never,
+      initialLedger: { ok: true, data: [ledgerRecord] as never },
+      initialFda: { ok: true, data: [fdaRecord] as never },
     }))
     await settle()
     const clickText = async (text: string) => {
@@ -3730,20 +3750,30 @@ describe('migrated component coverage', () => {
         await settle()
       }
     }
-    await expectSafeRequestFailure(getMock('lib/api/client/registration', 'fetchAuthorizationFdaExport'), () => clickText('导出FDA授权'))
+    await expectSafeRequestFailure(
+      getMock('lib/api/client/registration', 'fetchAuthorizationFdaExport'),
+      () => clickText('导出FDA授权'),
+      'FDA授权导出失败，请稍后重试',
+    )
     await clickText('导出FDA授权')
-    await expectSafeRequestFailure(getMock('lib/api/client/registration', 'fetchAuthorizationLedgerExport'), () => clickText('导出市场授权'))
+    await expectSafeRequestFailure(
+      getMock('lib/api/client/registration', 'fetchAuthorizationLedgerExport'),
+      () => clickText('导出市场授权'),
+      '市场授权导出失败，请稍后重试',
+    )
     await clickText('导出市场授权')
     await clickText('编辑选中')
     await clickText('确定')
     await clickText('新增FDA授权')
-    await expectSafeRequestFailure(getMock('actions/registration', 'createAuthorizationFdaEntry'), () => clickText('确定'))
+    await expectSafeRequestFailure(getMock('actions/registration', 'createAuthorizationFdaEntry'), () => clickText('确定'),
+      '暂未确认FDA授权新增结果，请先查看业务记录后再决定是否重试')
     await clickText('确定')
     const nativeLedgerRows = Array.from(rendered.container.querySelectorAll('table')).at(-1)?.querySelectorAll('tbody tr')
     nativeLedgerRows?.[0]?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     await settle()
     await clickText('新增更新')
-    await expectSafeRequestFailure(getMock('actions/registration', 'createAuthorizationLedgerUpdate'), () => clickText('确定'))
+    await expectSafeRequestFailure(getMock('actions/registration', 'createAuthorizationLedgerUpdate'), () => clickText('确定'),
+      '暂未确认市场授权更新子行新增结果，请先查看业务记录后再决定是否重试')
     await clickText('确定')
     await clickText('编辑主记录')
     await clickText('确定')
@@ -3756,17 +3786,21 @@ describe('migrated component coverage', () => {
         statusSelect.value = '已递交'
         statusSelect.dispatchEvent(new Event('change', { bubbles: true }))
       }
-      await expectSafeRequestFailure(getMock('actions/registration', 'updateAuthorizationLedgerMain'), updateStatus)
+      await expectSafeRequestFailure(getMock('actions/registration', 'updateAuthorizationLedgerMain'), updateStatus,
+        '暂未确认市场授权主记录更新结果，请先查看业务记录后再决定是否重试')
       updateStatus()
       await settle()
     }
-    await expectSafeRequestFailure(getMock('actions/registration', 'deleteAuthorizationLedgerUpdate'), () => clickText('删除更新'))
+    await expectSafeRequestFailure(getMock('actions/registration', 'deleteAuthorizationLedgerUpdate'), () => clickText('删除更新'),
+      '暂未确认市场授权更新子行删除结果，请先查看业务记录后再决定是否重试')
     expect(rendered.container.textContent).toContain('再次授权')
     await clickText('删除更新')
-    await expectSafeRequestFailure(getMock('actions/registration', 'deleteAuthorizationLedgerMain'), () => clickText('删除主记录'))
+    await expectSafeRequestFailure(getMock('actions/registration', 'deleteAuthorizationLedgerMain'), () => clickText('删除主记录'),
+      '暂未确认市场授权主记录删除结果，请先查看业务记录后再决定是否重试')
     expect(rendered.container.textContent).toContain('授权文件.pdf')
     await clickText('删除主记录')
-    await expectSafeRequestFailure(getMock('actions/registration', 'deleteAuthorizationFdaEntry'), () => clickText('删除选中'))
+    await expectSafeRequestFailure(getMock('actions/registration', 'deleteAuthorizationFdaEntry'), () => clickText('删除选中'),
+      '暂未确认FDA授权删除结果，请先查看业务记录后再决定是否重试')
     expect(rendered.container.textContent).toContain('FDA机构')
     await clickText('删除选中')
     expect(getMock('actions/registration', 'updateAuthorizationLedgerMain')).toHaveBeenCalled()
@@ -4147,19 +4181,22 @@ describe('migrated component coverage', () => {
     })
     getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerDocumentDetailClient').mockResolvedValue(detail)
     getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerDocumentsClient').mockResolvedValue({ items: [record], total: 1, page: 1, pageSize: 20, totalPages: 1 })
-    getMock('lib/api/client/regulatoryTracker', 'analyzeRegulatoryDocumentClient').mockResolvedValue({ analyzed: true })
-    getMock('lib/api/client/regulatoryTracker', 'updateRegulatoryTrackerNotificationSettingsClient').mockResolvedValue({
-      is_enabled: true, recent_days: 14, recipient_open_id: 'qa-1', recipient_name: 'QA', recipient_department: '质量部', schedule_time: '10:00', pending_count: 1,
-    })
+    getMock('actions/regulatory-tracker', 'analyzeRegulatoryDocument').mockResolvedValue({ ok: true, data: { job_id: 'job-1' } })
+    getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerAnalysisJobClient')
+      .mockResolvedValueOnce({ status: 'failed' })
+      .mockResolvedValueOnce({ status: 'completed' })
     getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerNotificationRecipientsClient').mockResolvedValue([{ name: 'QA', open_id: 'qa-1', department: '质量部' }])
-    getMock('lib/api/client/regulatoryTracker', 'manualSyncRegulatoryTrackerClient').mockResolvedValue({ status: 'started', message: '已启动' })
-    getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerSyncStatusClient').mockResolvedValue({
-      status: 'completed', started_at: null, completed_at: null,
+    const startSync = getMock('actions/regulatory-tracker', 'manualSyncRegulatoryTracker')
+    startSync.mockResolvedValue({ ok: true, data: { job_id: 'sync-one', status: 'started', message: '已启动', max_wait_ms: 660_000 } })
+    const completedSync = {
+      job_id: 'sync-one', status: 'completed', started_at: null, completed_at: null,
       result: { bootstrap: { created_sources: 1, created_channels: 1, site_count: 1, sites: ['NMPA'] }, totals: { checked: 2, accepted: 2, inserted: 1, updated: 1, unchanged: 0, rejected: 0 }, sites: [], analysis: { analyzed: 1, failed: 0, skipped: 0 } }, error: null,
-    })
+    }
+    const syncStatus = getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerSyncStatusClient')
+    syncStatus.mockResolvedValue(completedSync)
     const rendered = renderClient(createElement(RegulationTrackerPage, {
       initialResult: { items: [record], total: 1, page: 1, pageSize: 20, totalPages: 1 },
-      initialNotificationSettings: { ...notificationSettings, is_enabled: false, recipient_open_id: null, pending_count: 0 },
+      initialNotificationSettings: { ...notificationSettings, is_enabled: false, pending_count: 0 },
     }))
     await settle()
     const invalidate = vi.spyOn(rendered.client, 'invalidateQueries')
@@ -4185,12 +4222,17 @@ describe('migrated component coverage', () => {
     await settle()
     Array.from(rendered.container.querySelectorAll('button')).find((button) => button.textContent?.includes('查看详情'))?.click()
     await settle()
-    await expectSafeRequestFailure(
-      getMock('lib/api/client/regulatoryTracker', 'analyzeRegulatoryDocumentClient'),
-      () => findBtn(rendered, '查看/分析当前选中')?.click(),
-    )
+    getMock('actions/regulatory-tracker', 'analyzeRegulatoryDocument')
+      .mockResolvedValueOnce({ ok: false, message: '法规分析未完成' })
     findBtn(rendered, '查看/分析当前选中')?.click()
     await settle()
+    expect(mocks.message.error).toHaveBeenLastCalledWith('法规分析未完成')
+    findBtn(rendered, '查看/分析当前选中')?.click()
+    await settle()
+    expect(mocks.message.warning).toHaveBeenLastCalledWith('《药品注册法规更新》分析未完成，请刷新详情后重试')
+    findBtn(rendered, '查看/分析当前选中')?.click()
+    await settle()
+    expect(mocks.message.success).toHaveBeenLastCalledWith('《药品注册法规更新》分析已完成')
     const keyword = Array.from(rendered.container.querySelectorAll('input')).find((input) => input.placeholder?.includes('关键词搜索'))
     if (keyword) {
       keyword.value = '法规'
@@ -4206,24 +4248,339 @@ describe('migrated component coverage', () => {
       return 1
     }) as typeof setTimeout)
     vi.stubGlobal('clearTimeout', vi.fn())
+    const refresh = vi.spyOn(rendered.client, 'invalidateQueries')
+      .mockRejectedValueOnce(new Error('TypeError: refresh failed'))
+    const initialPolls = syncStatus.mock.calls.length
     Array.from(rendered.container.querySelectorAll('button')).find((button) => button.textContent === '触发抓取')?.click()
     await settle()
-    getMock('lib/api/client/regulatoryTracker', 'manualSyncRegulatoryTrackerClient').mockRejectedValueOnce(new Error('后端暂未暴露法规跟踪手动同步 API'))
+    expect(mocks.message.success).toHaveBeenLastCalledWith('法规抓取完成。新增 1 条，更新 1 条，自动分析 1 条')
+    expect(mocks.message.warning).toHaveBeenLastCalledWith('法规台账刷新失败，请手动刷新')
+    expect(syncStatus).toHaveBeenLastCalledWith('sync-one', expect.any(AbortSignal))
+    expect(syncStatus).toHaveBeenCalledTimes(initialPolls + 1)
+    refresh.mockRestore()
+    syncStatus.mockResolvedValueOnce({
+      ...completedSync,
+      status: 'partial',
+      result: { ...completedSync.result, sites: [{ site_code: 'ema', site_name: '欧洲药品管理局', status: 'failed', error: '上游站点限流' }] },
+    })
+    findBtn(rendered, '触发抓取')?.click()
+    await settle()
+    expect(mocks.message.warning).toHaveBeenLastCalledWith('法规抓取未全部完成。新增 1 条，更新 1 条，自动分析 1 条。欧洲药品管理局 上游站点限流')
+    syncStatus.mockResolvedValueOnce({
+      ...completedSync,
+      status: 'partial',
+      error: '法规自动分析超时',
+      result: { ...completedSync.result, analysis: { analyzed: null, failed: null, skipped: null } },
+    })
+    await act(async () => findBtn(rendered, '触发抓取')?.click())
+    await settle()
+    expect(mocks.message.warning).toHaveBeenLastCalledWith('法规同步部分完成。新增 1 条，更新 1 条。法规自动分析超时')
+    syncStatus.mockResolvedValueOnce({
+      ...completedSync,
+      status: 'partial',
+      result: { ...completedSync.result, analysis: { analyzed: 1, failed: 1, skipped: 0 } },
+    })
+    await act(async () => findBtn(rendered, '触发抓取')?.click())
+    await settle()
+    expect(mocks.message.warning).toHaveBeenLastCalledWith('法规同步部分完成。新增 1 条，更新 1 条，自动分析 1 条，自动分析失败 1 条')
+    const pollsBeforeFailure = syncStatus.mock.calls.length
+    syncStatus.mockResolvedValueOnce({
+      ...completedSync,
+      status: 'failed',
+      error: '所有已接入的法规站点均未能完成同步',
+      result: { ...completedSync.result, sites: [{ site_code: 'ema', site_name: '欧洲药品管理局', status: 'failed', error: '上游站点限流' }] },
+    })
+    findBtn(rendered, '触发抓取')?.click()
+    await settle()
+    expect(mocks.message.error).toHaveBeenLastCalledWith('所有已接入的法规站点均未能完成同步。欧洲药品管理局 上游站点限流')
+    expect(syncStatus).toHaveBeenCalledTimes(pollsBeforeFailure + 1)
+    startSync.mockResolvedValueOnce({ ok: true, data: { job_id: 'sync-next', status: 'running', message: '已有任务', max_wait_ms: 310_000 } })
+    syncStatus.mockResolvedValueOnce(null)
+    await act(async () => findBtn(rendered, '触发抓取')?.click())
+    await settle()
+    expect(syncStatus).toHaveBeenLastCalledWith('sync-next', expect.any(AbortSignal))
+    expect(syncStatus).toHaveBeenCalledTimes(pollsBeforeFailure + 2)
+    expect(mocks.message.warning).toHaveBeenLastCalledWith('法规抓取任务记录不存在或已过期，请刷新台账查看结果')
+    getMock('actions/regulatory-tracker', 'manualSyncRegulatoryTracker').mockResolvedValueOnce({ ok: false, message: '法规抓取未启动' })
     Array.from(rendered.container.querySelectorAll('button')).find((button) => button.textContent === '触发抓取')?.click()
     await settle()
-    expect(getMock('lib/api/client/regulatoryTracker', 'analyzeRegulatoryDocumentClient')).toHaveBeenCalled()
+    expect(getMock('actions/regulatory-tracker', 'analyzeRegulatoryDocument')).toHaveBeenCalled()
     closeRendered(rendered)
+  })
+
+  it('polls the submitted regulation job and leaves a later selection closed', async () => {
+    const first = { id: 'reg-1', title: '首条法规', is_new: true, ai_analysis_status: 'pending' }
+    const second = { ...first, id: 'reg-2', title: '第二条法规' }
+    const records = { items: [first, second], total: 2, page: 1, pageSize: 20, totalPages: 1 }
+    getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerDocumentDetailClient').mockResolvedValue(first)
+    getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerDocumentsClient').mockResolvedValue(records)
+    getMock('actions/regulatory-tracker', 'analyzeRegulatoryDocument').mockResolvedValue({ ok: true, data: { job_id: 'job-1' } })
+    const status = getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerAnalysisJobClient')
+      .mockResolvedValueOnce({ status: 'running' })
+      .mockResolvedValueOnce({ status: 'completed' })
+    const schedule = globalThis.setTimeout
+    let poll: (() => void) | undefined
+    vi.stubGlobal('setTimeout', (callback: () => void, delay: number) => {
+      if (delay === 2_000) {
+        poll = callback
+        return schedule(() => {}, 60_000)
+      }
+      return schedule(callback, delay)
+    })
+
+    const rendered = renderClient(createElement(RegulationTrackerPage, {
+      initialResult: records,
+      initialNotificationSettings: notificationSettings,
+    }))
+    await settle()
+    const [firstRow, secondRow] = rendered.container.querySelectorAll<HTMLTableRowElement>('table tbody tr')
+    await act(async () => firstRow.click())
+    await settle()
+    findBtn(rendered, '查看/分析当前选中')?.click()
+    await settle()
+    expect(status).toHaveBeenCalledExactlyOnceWith('reg-1', 'job-1', expect.any(AbortSignal))
+    expect(mocks.message.success).not.toHaveBeenCalled()
+    expect(findBtn(rendered, '查看/分析当前选中')?.disabled).toBe(true)
+
+    await act(async () => secondRow.click())
+    await settle()
+    expect(poll).toBeDefined()
+    poll?.()
+    await settle()
+    expect(status).toHaveBeenLastCalledWith('reg-1', 'job-1', expect.any(AbortSignal))
+    expect(mocks.message.success).toHaveBeenCalledWith('《首条法规》分析已完成')
+    expect(rendered.container.textContent).not.toContain('法规详情')
+    expect(findBtn(rendered, '查看/分析当前选中')?.disabled).toBe(false)
+
+    status.mockResolvedValueOnce({ status: 'running' })
+    await act(async () => findBtn(rendered, '查看/分析当前选中')?.click())
+    const signal = status.mock.lastCall?.[2] as AbortSignal
+    expect(signal.aborted).toBe(false)
+    closeRendered(rendered)
+    expect(signal.aborted).toBe(true)
+    await settle()
+    expect(status).toHaveBeenCalledTimes(3)
+  })
+
+  it('polls regulation tracker through the queue and cleanup budget', async () => {
+    const start = getMock('actions/regulatory-tracker', 'manualSyncRegulatoryTracker')
+    start.mockResolvedValue({
+      ok: true, data: { job_id: 'sync-slow', status: 'started', message: '已启动', max_wait_ms: 660_000 },
+    })
+    const status = getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerSyncStatusClient')
+    let elapsed = 0
+    status.mockImplementation(async () => ({
+      status: elapsed < 650_000 ? 'running' : 'completed',
+      started_at: elapsed < 20_000 ? null : 20,
+      result: null,
+    }))
+    const rendered = renderClient(createElement(RegulationTrackerPage, {
+      initialResult: { items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 },
+      initialNotificationSettings: notificationSettings,
+    }))
+    const schedule = globalThis.setTimeout
+    vi.stubGlobal('setTimeout', (callback: () => void, delay: number) => {
+      if (delay === 5_000) {
+        elapsed += delay
+        queueMicrotask(callback)
+        return 1
+      }
+      return schedule(callback, delay)
+    })
+
+    await act(async () => findBtn(rendered, '触发抓取')?.click())
+    await settle()
+    expect(elapsed).toBe(650_000)
+    expect(status).toHaveBeenCalledTimes(130)
+    expect(mocks.message.success).toHaveBeenLastCalledWith('法规抓取任务已完成')
+    closeRendered(rendered)
+  })
+
+  it.each(['recovered', 'expired'])('bounds slow regulation tracker status requests when %s', async (ending) => {
+    getMock('actions/regulatory-tracker', 'manualSyncRegulatoryTracker').mockResolvedValue({
+      ok: true, data: { job_id: 'sync-wait', status: 'running', message: '已有任务', max_wait_ms: 5_000 },
+    })
+    const status = getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerSyncStatusClient')
+    const blockedRead = (_job: string, signal: AbortSignal) => new Promise((_, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    })
+    status.mockImplementationOnce(blockedRead)
+    status.mockImplementationOnce(ending === 'recovered'
+      ? async () => ({ status: 'completed', result: null })
+      : blockedRead)
+    const rendered = renderClient(createElement(RegulationTrackerPage, {
+      initialResult: { items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 },
+      initialNotificationSettings: notificationSettings,
+    }))
+    const overall = new AbortController()
+    const firstRead = new AbortController()
+    const nextRead = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+      .mockReturnValueOnce(overall.signal)
+      .mockReturnValueOnce(firstRead.signal)
+      .mockReturnValueOnce(nextRead.signal)
+    const schedule = globalThis.setTimeout
+    const polls: Array<() => void> = []
+    vi.stubGlobal('setTimeout', (callback: () => void, delay: number) => {
+      if (delay === 5_000) {
+        polls.push(callback)
+        return 1
+      }
+      return schedule(callback, delay)
+    })
+    const timeoutError = new DOMException('Timed out', 'TimeoutError')
+
+    await act(async () => findBtn(rendered, '触发抓取')?.click())
+    expect(timeout).toHaveBeenNthCalledWith(1, 35_000)
+    await act(async () => { polls.shift()?.() })
+    expect(timeout).toHaveBeenNthCalledWith(2, 10_000)
+    await act(async () => firstRead.abort(timeoutError))
+    expect(polls).toHaveLength(1)
+    await act(async () => { polls.shift()?.() })
+    expect(status).toHaveBeenCalledTimes(2)
+    if (ending === 'expired') {
+      await act(async () => overall.abort(timeoutError))
+      expect(mocks.message.warning)
+        .toHaveBeenLastCalledWith('法规抓取任务状态查询超时，请稍后手动刷新查看结果')
+    } else {
+      expect(mocks.message.success).toHaveBeenLastCalledWith('法规抓取任务已完成')
+    }
+    expect(polls).toHaveLength(0)
+    closeRendered(rendered)
+    timeout.mockRestore()
+  })
+
+  it('stops regulation tracker polling when access is revoked', async () => {
+    getMock('actions/regulatory-tracker', 'manualSyncRegulatoryTracker').mockResolvedValue({
+      ok: true, data: { job_id: 'sync-forbidden', status: 'started', message: '已启动', max_wait_ms: 660_000 },
+    })
+    const status = getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerSyncStatusClient')
+    const permissionError = '没有执行此操作的权限，请联系管理员'
+    status.mockRejectedValueOnce(new UserFacingError(permissionError))
+    const rendered = renderClient(createElement(RegulationTrackerPage, {
+      initialResult: { items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 },
+      initialNotificationSettings: notificationSettings,
+    }))
+    const schedule = globalThis.setTimeout
+    const polls: Array<() => void> = []
+    vi.stubGlobal('setTimeout', (callback: () => void, delay: number) => {
+      if (delay === 5_000) {
+        polls.push(callback)
+        return 1
+      }
+      return schedule(callback, delay)
+    })
+
+    await act(async () => findBtn(rendered, '触发抓取')?.click())
+    await act(async () => { polls.shift()?.() })
+    expect(polls).toHaveLength(0)
+    expect(status).toHaveBeenCalledTimes(1)
+    expect(mocks.message.error).toHaveBeenLastCalledWith(permissionError)
+    closeRendered(rendered)
+  })
+
+  it.each([
+    { retryAfterMs: 15_000, expectedDelay: 15_000 },
+    { retryAfterMs: 1_000, expectedDelay: 5_000 },
+    { retryAfterMs: Infinity, expectedDelay: 60_000 },
+  ])('waits for the regulation tracker backoff $expectedDelay', async ({ retryAfterMs, expectedDelay }) => {
+    getMock('actions/regulatory-tracker', 'manualSyncRegulatoryTracker').mockResolvedValue({
+      ok: true, data: { job_id: 'sync-throttled', status: 'running', message: '已有任务', max_wait_ms: 30_000 },
+    })
+    const status = getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerSyncStatusClient')
+    status.mockResolvedValueOnce({ retryAfterMs })
+      .mockRejectedValueOnce(new Error('brief network failure'))
+      .mockResolvedValueOnce({ status: 'completed', result: null })
+    const rendered = renderClient(createElement(RegulationTrackerPage, {
+      initialResult: { items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 },
+      initialNotificationSettings: notificationSettings,
+    }))
+    const overall = new AbortController()
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(overall.signal)
+    const schedule = globalThis.setTimeout
+    const polls: Array<{ callback: () => void; delay: number }> = []
+    vi.stubGlobal('setTimeout', (callback: () => void, delay: number) => {
+      if ([5_000, 15_000, 60_000].includes(delay)) {
+        polls.push({ callback, delay })
+        return 1
+      }
+      return schedule(callback, delay)
+    })
+    await act(async () => findBtn(rendered, '触发抓取')?.click())
+    expect(polls[0]?.delay).toBe(5_000)
+    await act(async () => { polls.shift()?.callback() })
+    expect(status).toHaveBeenCalledTimes(1)
+    expect(polls[0]?.delay).toBe(expectedDelay)
+    if (retryAfterMs === Infinity) {
+      await act(async () => overall.abort())
+      expect(mocks.message.warning)
+        .toHaveBeenLastCalledWith('法规抓取任务状态查询超时，请稍后手动刷新查看结果')
+      expect(status).toHaveBeenCalledTimes(1)
+    } else {
+      await act(async () => { polls.shift()?.callback() })
+      expect(polls[0]?.delay).toBe(5_000)
+      await act(async () => { polls.shift()?.callback() })
+      expect(status).toHaveBeenCalledTimes(3)
+      expect(mocks.message.success).toHaveBeenLastCalledWith('法规抓取任务已完成')
+    }
+    closeRendered(rendered)
+    timeout.mockRestore()
+  })
+
+  it.each(['submission', 'status', 'status error'])('stops regulation tracker polling after leaving during %s', async (phase) => {
+    const receipt = { ok: true, data: { job_id: 'sync-pending', status: 'started', message: '已启动', max_wait_ms: 660_000 } }
+    let complete!: (value: unknown) => void
+    let rejectRequest!: (reason: unknown) => void
+    const pending = new Promise((resolve, reject) => {
+      complete = resolve
+      rejectRequest = reject
+    })
+    const start = getMock('actions/regulatory-tracker', 'manualSyncRegulatoryTracker')
+    const status = getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerSyncStatusClient')
+    start.mockReturnValue(phase === 'submission' ? pending : Promise.resolve(receipt))
+    status.mockReturnValue(pending)
+    getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerDocumentsClient').mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 })
+    const rendered = renderClient(createElement(RegulationTrackerPage, {
+      initialResult: { items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 },
+      initialNotificationSettings: notificationSettings,
+    }))
+    const schedule = globalThis.setTimeout
+    const syncTimers: Array<() => void> = []
+    vi.stubGlobal('setTimeout', (callback: () => void, delay: number) => {
+      if (delay === 5_000) {
+        syncTimers.push(callback)
+        return 1
+      }
+      return schedule(callback, delay)
+    })
+
+    await act(async () => findBtn(rendered, '触发抓取')?.click())
+    if (phase !== 'submission') {
+      expect(syncTimers).toHaveLength(1)
+      await act(async () => { syncTimers.shift()?.() })
+      expect(status).toHaveBeenCalledTimes(1)
+    }
+
+    closeRendered(rendered)
+    await act(async () => {
+      if (phase === 'status error') rejectRequest(new Error('request interrupted'))
+      else complete(phase === 'submission' ? receipt : { status: 'running' })
+    })
+    expect(syncTimers).toHaveLength(0)
+    if (phase !== 'submission') {
+      const signal = status.mock.lastCall?.[1] as AbortSignal
+      expect(signal.aborted).toBe(true)
+    }
   })
 
   it('covers regulation tracker empty, query-error and running-task recovery states', async () => {
     getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerDocumentsClient').mockRejectedValue(new Error('法规台账加载失败'))
     getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerNotificationRecipientsClient').mockRejectedValue(new Error('通知人加载失败'))
-    getMock('lib/api/client/regulatoryTracker', 'manualSyncRegulatoryTrackerClient').mockRejectedValue(new Error('已有抓取任务正在执行'))
-    getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerSyncStatusClient').mockResolvedValue({ status: 'failed', started_at: null, completed_at: null, result: null, error: '上游抓取失败' })
-    getMock('lib/api/client/regulatoryTracker', 'updateRegulatoryTrackerNotificationSettingsClient').mockResolvedValue(null)
+    getMock('actions/regulatory-tracker', 'manualSyncRegulatoryTracker').mockResolvedValue({ ok: true, data: { job_id: 'sync-running', status: 'running', message: '已有抓取任务正在执行', max_wait_ms: 600_000 } })
+    getMock('lib/api/client/regulatoryTracker', 'fetchRegulatoryTrackerSyncStatusClient').mockResolvedValue({ job_id: 'sync-running', status: 'failed', started_at: null, completed_at: null, result: null, error: '上游抓取失败' })
     const rendered = renderClient(createElement(RegulationTrackerPage, {
       initialResult: { items: [], total: 0, page: 1, pageSize: 20, totalPages: 0 },
-      initialNotificationSettings: { ...notificationSettings, is_enabled: false, recipient_open_id: null, recipient_name: null, recipient_department: null },
+      initialNotificationSettings: { ...notificationSettings, is_enabled: false, recipient_name: null, recipient_department: null },
     }))
     await settle()
     const click = (text: string) => Array.from(rendered.container.querySelectorAll('button')).find((button) => button.textContent?.includes(text))?.click()
@@ -4239,7 +4596,6 @@ describe('migrated component coverage', () => {
     await settle()
     click('触发抓取')
     await settle()
-    getMock('lib/api/client/regulatoryTracker', 'updateRegulatoryTrackerNotificationSettingsClient').mockRejectedValueOnce(new Error('保存推送配置失败'))
     click('保存设置')
     await settle()
     closeRendered(rendered)
@@ -5543,12 +5899,12 @@ describe('sidebar navigation / onboarding attachment flow / validation audit she
       id: 't1', task_name: 'X 制剂工艺验证审核', product_name: '产品X', method_name: 'HPLC',
       source_company: '质量部', audit_mode: 'protocol', status: 'completed', conclusion: 'pass',
       risk_level: '低', serious_count: 0, general_count: 1, suggestion_count: 0,
-      compliant_count: 5, non_compliant_count: 1, report_path: null,
+      compliant_count: 5, non_compliant_count: 1,
       created_at: '2026-08-01', updated_at: '2026-08-02',
     }
     const files = [{
       id: 'f1', file_type: 'protocol', original_filename: '方案.docx', file_size: 10240,
-      parse_status: 'parsed', created_at: '2026-08-01',
+      parse_status: 'completed', created_at: '2026-08-01', selected_for_audit: true,
     }]
     const issues = [{
       id: 'i1', task_id: 't1', file_id: 'f1', issue_no: 'ISS-1', dimension: '方法学',
@@ -5557,12 +5913,9 @@ describe('sidebar navigation / onboarding attachment flow / validation audit she
     }]
     const report = {
       id: 'r1', task_id: 't1', report_title: '审核报告', report_markdown: '# 审核结论\n\n通过',
-      report_file_path: null, version: 1, created_at: '2026-08-02',
+      source_files: null, issues_recorded: false, version: 1, created_at: '2026-08-02',
     }
-    getMock('lib/api/validation-audit', 'fetchValidationAuditTaskById').mockResolvedValue({ data: task })
-    getMock('lib/api/validation-audit', 'fetchValidationAuditFiles').mockResolvedValue({ data: files })
-    getMock('lib/api/validation-audit', 'fetchValidationAuditIssues').mockResolvedValue({ data: issues })
-    getMock('lib/api/validation-audit', 'fetchValidationAuditReport').mockResolvedValue({ data: report })
+    getMock('lib/api/validation-audit', 'fetchValidationAuditDetail').mockResolvedValue({ data: { task, files, issues, report } })
     const rendered = renderClient(createElement(ValidationAuditDetailClient, {
       task, initialFiles: files, initialIssues: issues, initialReport: report,
     } as never))

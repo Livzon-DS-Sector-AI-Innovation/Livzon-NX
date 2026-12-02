@@ -9,7 +9,9 @@ from uuid import uuid4
 import pytest
 from docx import Document
 
+from app.core.exceptions import AppException
 from app.modules.hr import service
+from app.modules.hr.feishu.bitable import feishu_table_key
 
 
 class _Result:
@@ -167,36 +169,18 @@ def _modern_employee(**overrides: object) -> SimpleNamespace:
     return SimpleNamespace(**values)
 
 
-@pytest.mark.asyncio
-async def test_offboarding_feishu_sync_builds_all_fields_and_updates() -> None:
+def test_offboarding_feishu_sync_builds_all_fields() -> None:
     record = _offboarding_record()
     employee = SimpleNamespace(
         status="离职",
         planned_probation_date=date(2020, 4, 1),
     )
-    client = SimpleNamespace(
-        create_record=AsyncMock(return_value={"record_id": "rec-new"}),
-        update_record=AsyncMock(),
+    fields = service.OffboardingRecordService.offboarding_feishu_fields(
+        record, employee
     )
-    instance = service.OffboardingRecordService.__new__(
-        service.OffboardingRecordService
-    )
-    instance.repo = SimpleNamespace(update=AsyncMock())
-    instance._get_offboarding_bitable = AsyncMock(return_value=(client, "tbl-off"))
-
-    await instance._sync_to_feishu(record, employee, is_create=True)
-    assert record.feishu_record_id == "rec-new"
-    client.create_record.assert_awaited_once()
-    fields = client.create_record.await_args.args[1]
     assert fields["工号"] == 1001
     assert fields["出生年月"] == "1990-02-03"
     assert fields["技能证书"] == "质量管理体系内审员、注册安全工程师"
-    instance.repo.update.assert_awaited_once_with(record)
-
-    record.feishu_record_id = "rec-old"
-    await instance._sync_to_feishu(record, employee, is_create=False)
-    client.update_record.assert_awaited_once()
-    assert client.update_record.await_args.args[:2] == ("tbl-off", "rec-old")
 
 
 @pytest.mark.asyncio
@@ -205,18 +189,38 @@ async def test_offboarding_feishu_delete_handles_missing_and_errors() -> None:
         service.OffboardingRecordService
     )
     record = _offboarding_record(feishu_record_id=None)
+    record.feishu_create_attempt = None
+    record.feishu_write_source_key = None
+    record.feishu_delete_keeper_id = None
     instance._get_offboarding_bitable = AsyncMock()
+    instance.repo = SimpleNamespace(
+        feishu_record_has_other_owner=AsyncMock(return_value=False),
+    )
     await instance._delete_from_feishu(record)
     instance._get_offboarding_bitable.assert_not_awaited()
 
     record.feishu_record_id = "rec-1"
     client = SimpleNamespace(
+        app_token="app",
         delete_record=AsyncMock(side_effect=RuntimeError("failed"))
     )
     instance._get_offboarding_bitable.return_value = (client, "tbl-off")
-    with pytest.raises(RuntimeError):
+    with pytest.raises(AppException) as unverified:
         await instance._delete_from_feishu(record)
+    assert unverified.value.status_code == 409
+    client.delete_record.assert_not_awaited()
+
+    record.feishu_write_source_key = feishu_table_key("app", "tbl-off")
+    with pytest.raises(AppException) as failed:
+        await instance._delete_from_feishu(record)
+    assert failed.value.status_code == 502
     client.delete_record.assert_awaited_once_with("tbl-off", "rec-1")
+
+    instance.repo.feishu_record_has_other_owner.return_value = True
+    with pytest.raises(AppException) as conflict:
+        await instance._delete_from_feishu(record)
+    assert conflict.value.status_code == 409
+    assert client.delete_record.await_count == 1
 
 
 @pytest.mark.asyncio
@@ -301,18 +305,24 @@ def test_employee_bitable_fields_cover_modern_and_legacy_shapes() -> None:
 
 
 @pytest.mark.asyncio
-async def test_employee_sync_and_legacy_sync_paths(
+async def test_employee_sync_push_paths(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    employee = _modern_employee(feishu_record_id=None)
+    employee = _modern_employee(id=uuid4(), feishu_record_id=None)
     repo = SimpleNamespace(update=AsyncMock(), get_by_employee_number=AsyncMock())
     instance = service.EmployeeService.__new__(service.EmployeeService)
     instance.repo = repo
     instance.session = SimpleNamespace()
     bitable = SimpleNamespace(
-        find_by_employee_number=AsyncMock(return_value=None),
-        create=AsyncMock(return_value="rec-created"),
-        update=AsyncMock(),
+        client=SimpleNamespace(app_token="test-app"),
+        table_id="test-roster",
+        sync_record=AsyncMock(
+            side_effect=[
+                ("rec-created", True),
+                ("rec-existing", False),
+                ("rec-found", False),
+            ]
+        )
     )
     instance._get_bitable = AsyncMock(return_value=bitable)
     assert await instance._sync_single_to_feishu(employee) == "rec-created"
@@ -320,33 +330,9 @@ async def test_employee_sync_and_legacy_sync_paths(
 
     employee.feishu_record_id = "rec-existing"
     assert await instance._sync_single_to_feishu(employee) == "rec-existing"
-    bitable.update.assert_awaited()
-
-    bitable.find_by_employee_number.return_value = SimpleNamespace(
-        record_id="rec-found"
-    )
+    assert bitable.sync_record.call_args.kwargs["record_id"] == "rec-existing"
     employee.feishu_record_id = None
     assert await instance._sync_single_to_feishu(employee) == "rec-found"
-
-    legacy = service.EmployeeService.__new__(service.EmployeeService)
-    legacy.repo = SimpleNamespace(
-        upsert_by_employee_number=AsyncMock(),
-        get_by_employee_number=AsyncMock(return_value=SimpleNamespace(created_at=None)),
-    )
-    legacy.bitable = SimpleNamespace(
-        table_id="tbl-employee",
-        client=SimpleNamespace(
-            search_records=AsyncMock(
-                return_value=[
-                    {"record_id": "r1", "fields": {"工号": "1001", "姓名": "张三"}},
-                    {"record_id": "r2", "fields": {"姓名": "无工号"}},
-                ]
-            )
-        ),
-    )
-    result = await legacy.sync_from_feishu()
-    assert result["total"] == 2
-    assert result["failed"] == 1
 
 
 @pytest.mark.asyncio

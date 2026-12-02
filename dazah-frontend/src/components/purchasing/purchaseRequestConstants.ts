@@ -39,7 +39,7 @@ export function usesMaterialFields(category: PurchaseRequestCategory) {
 
 export const approvalRoleLabels: Record<PurchaseApprovalRole, string> = {
   hardware_warehouse: '五金库',
-  equipment_power: '设备动力部（何学斌、安伟）',
+  equipment_power: '设备动力部会签',
   safety_officer: '安全员',
   department_head: '部门负责人',
   responsible_leader: '分管领导',
@@ -127,7 +127,7 @@ export const approvalRoleRequiredApprovals: Partial<
 
 export const approvalRoleHints: Partial<Record<PurchaseApprovalRole, string>> = {
   equipment_power:
-    '设备动力部会签需何学斌、安伟分别完成同意；当前不校验登录身份，请按实际审批人填写姓名。',
+    '设备动力部会签需两名有审批权限的人员分别通过，系统会记录当前登录账号。',
 }
 
 export const approvalViewLabels: Record<PurchaseApprovalView, string> = {
@@ -190,44 +190,3 @@ export const purchaseCategories = Object.keys(
 export const normalPurchaseCategories = purchaseCategories.filter(
   (category) => category !== 'urgent'
 )
-
-export function formatMoney(value: string | number | null | undefined) {
-  const numberValue = Number(value ?? 0)
-  if (!Number.isFinite(numberValue)) return '¥0.00'
-  return `¥${numberValue.toFixed(2)}`
-}
-
-export function calculateLineAmount(
-  quantity: string | number | null | undefined,
-  unitPrice: string | number | null | undefined
-) {
-  const quantityValue = Number(quantity ?? 0)
-  const unitPriceValue = Number(unitPrice ?? 0)
-  if (!Number.isFinite(quantityValue) || !Number.isFinite(unitPriceValue)) {
-    return 0
-  }
-  return Number((quantityValue * unitPriceValue).toFixed(2))
-}
-
-type PurchaseAmountItem = Pick<PurchaseRequestItemInput, 'quantity' | 'unit_price'>
-type PurchaseAmountGroup = {
-  items?: ReadonlyArray<PurchaseAmountItem | null | undefined> | null
-}
-
-export function calculateItemsTotal(
-  items: ReadonlyArray<PurchaseAmountItem | null | undefined> | null | undefined,
-) {
-  return (items ?? []).reduce(
-    (sum, item) => sum + calculateLineAmount(item?.quantity, item?.unit_price),
-    0,
-  )
-}
-
-export function calculateGroupsTotal(
-  groups: ReadonlyArray<PurchaseAmountGroup | null | undefined> | null | undefined,
-) {
-  return (groups ?? []).reduce(
-    (sum, group) => sum + calculateItemsTotal(group?.items),
-    0,
-  )
-}

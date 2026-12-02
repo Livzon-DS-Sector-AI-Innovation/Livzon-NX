@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
 from app.core.redis import cache_get, cache_set
+from app.modules.hr import public_api as hr_public_api
+from app.platform.integrations.feishu.contact import get_user_union_id
 
 logger = logging.getLogger(__name__)
 
@@ -52,36 +54,27 @@ async def translate_hr_open_ids_to_union_ids(
     if not missing:
         return result
 
-    from app.modules.hr.feishu.contact import FeishuContact
-    from app.modules.hr.feishu_settings_service import (
-        HrFeishuNotConfigured,
-        get_hr_feishu_app_credentials,
-    )
-
-    try:
-        credentials = await get_hr_feishu_app_credentials(db, purpose="contact")
-    except HrFeishuNotConfigured as exc:
+    resolved = await hr_public_api.lookup_feishu_contact_union_ids(db, missing)
+    if resolved is None:
         if fallback_credentials is None:
             raise AppException(
                 message=(
                     "人事模块飞书应用未配置，无法解析所选人员的飞书身份；"
                     "请先在人事管理-设置中完成飞书应用配置"
                 )
-            ) from exc
-        credentials = fallback_credentials
-    contact = FeishuContact(*credentials)
-
-    def _missing_after_contact() -> list[str]:
-        return [oid for oid in missing if oid not in result]
+            )
+        resolved = {}
 
     for open_id in missing:
-        try:
-            union_id = await contact.get_user_union_id(open_id)
-        except Exception:
-            logger.warning(
-                "人事 open_id 换 union_id 失败: %s", open_id, exc_info=True
-            )
-            union_id = None
+        union_id = resolved.get(open_id)
+        if union_id is None and fallback_credentials is not None:
+            app_id, app_secret = fallback_credentials
+            try:
+                union_id = await get_user_union_id(
+                    open_id, app_id=app_id, app_secret=app_secret
+                )
+            except Exception as exc:
+                logger.warning("实体应用成员身份查询失败（%s）", type(exc).__name__)
         if union_id:
             result[open_id] = union_id
             await cache_set(
@@ -90,23 +83,4 @@ async def translate_hr_open_ids_to_union_ids(
                 ex=_UNION_ID_CACHE_TTL,
             )
 
-    # 人事应用不认识的 id（如记录里保存的实体应用命名空间 open_id）：
-    # 用签发方应用兜底再查一次，union_id 跨应用一致
-    if fallback_credentials is not None and _missing_after_contact():
-        entity_contact = FeishuContact(*fallback_credentials)
-        for open_id in _missing_after_contact():
-            try:
-                union_id = await entity_contact.get_user_union_id(open_id)
-            except Exception:
-                logger.warning(
-                    "实体应用兜底换 union_id 失败: %s", open_id, exc_info=True
-                )
-                union_id = None
-            if union_id:
-                result[open_id] = union_id
-                await cache_set(
-                    f"{_UNION_ID_CACHE_PREFIX}{open_id}",
-                    union_id,
-                    ex=_UNION_ID_CACHE_TTL,
-                )
     return result

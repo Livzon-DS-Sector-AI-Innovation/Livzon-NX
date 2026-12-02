@@ -1,7 +1,7 @@
 """质量统计业务逻辑（Q1 拆分自 quality_management.py）。"""
 
 import logging
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import func, select
@@ -13,11 +13,18 @@ from app.modules.quality.models import (
     ChangeControl,
     Deviation,
 )
+from app.modules.quality.page_access import (
+    current_change_ledger_type,
+    quality_record_page_scope,
+)
+from app.modules.quality.repository.quality_management import scope_change_action_plans
 from app.modules.quality.schemas import (
     CapaStatistics,
     ChangeStatistics,
     DeviationStatistics,
 )
+from app.modules.quality.service.change_action_plan import FINISHED_PLAN_STATUSES
+from app.modules.quality.service.quality_change import resolve_change_ledger_type
 from app.platform.identity.data_scope import DepartmentScope, department_in_clause
 
 logger = logging.getLogger(__name__)
@@ -140,6 +147,8 @@ async def get_capa_statistics(
     CAPA 台账已本地化：以 quality.capas 表为唯一数据源，按台账列口径统计
     （效果评估、事件部门、启动日期趋势），空值归入「未填」。
     """
+    if scope is None:
+        scope = await quality_record_page_scope(db)
     # 部门数据隔离（后台可配置可见部门范围），本地 department 列直接过滤
     scope_clause = department_in_clause(CAPA.department, scope) if scope else None
     scope_where = [scope_clause] if scope_clause is not None else []
@@ -217,8 +226,12 @@ async def get_capa_statistics(
 async def get_change_statistics(
     db: AsyncSession,
     scope: DepartmentScope | None = None,
-    change_type: str = "technical",
+    change_type: str | None = None,
 ) -> ChangeStatistics:
+    ledger_type = current_change_ledger_type()
+    change_type = resolve_change_ledger_type(change_type) or "technical"
+    if scope is None:
+        scope = await quality_record_page_scope(db)
     # 部门数据隔离（后台可配置可见部门范围）
     scope_clause = (
         department_in_clause(ChangeControl.applicant_department, scope)
@@ -269,7 +282,7 @@ async def get_change_statistics(
     }
     closed_count = 0
     delay_count = 0
-    today = date.today()
+    today = datetime.now(UTC).date()
     for closure_date, execution_date, planned_approval_date in rows.all():
         if closure_date:
             status_counter["closed"] += 1
@@ -317,36 +330,30 @@ async def get_change_statistics(
         {"name": row[0] or "未知", "count": row[1]} for row in type_result.all()
     ]
 
-    action_plan_total_result = await db.execute(
-        select(func.count())
+    effective_deadline = func.coalesce(
+        ChangeActionPlan.delayed_deadline_date, ChangeActionPlan.deadline_date
+    )
+    plan_query = (
+        select(
+            func.count(),
+            func.count().filter(
+                effective_deadline < today,
+                func.trim(func.coalesce(ChangeActionPlan.status, "")).not_in(
+                    FINISHED_PLAN_STATUSES
+                ),
+            ),
+            func.count().filter(ChangeActionPlan.reminder_confirmed_at.is_not(None)),
+        )
         .select_from(ChangeActionPlan)
         .where(ChangeActionPlan.is_deleted.is_(False))
     )
-    action_plan_total = action_plan_total_result.scalar_one()
-
-    action_plan_overdue_result = await db.execute(
-        select(func.count())
-        .select_from(ChangeActionPlan)
-        .where(
-            ChangeActionPlan.is_deleted.is_(False),
-            func.coalesce(
-                ChangeActionPlan.delayed_deadline_date, ChangeActionPlan.deadline_date
+    action_plan_total, action_plan_overdue, action_plan_confirmed = (
+        await db.execute(
+            scope_change_action_plans(
+                plan_query, scope or DepartmentScope(is_all=True), ledger_type
             )
-            < today,
-            ChangeActionPlan.reminder_confirmed_at.is_(None),
         )
-    )
-    action_plan_overdue = action_plan_overdue_result.scalar_one()
-
-    action_plan_confirmed_result = await db.execute(
-        select(func.count())
-        .select_from(ChangeActionPlan)
-        .where(
-            ChangeActionPlan.is_deleted.is_(False),
-            ChangeActionPlan.reminder_confirmed_at.is_not(None),
-        )
-    )
-    action_plan_confirmed = action_plan_confirmed_result.scalar_one()
+    ).one()
 
     return ChangeStatistics(
         total=total,

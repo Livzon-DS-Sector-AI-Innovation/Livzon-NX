@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime
 from types import SimpleNamespace as _SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock
+from uuid import UUID
 
 import pytest
 
@@ -14,6 +15,7 @@ from app.modules.quality.service import (
 from app.modules.quality.service import (
     quality_feishu_pages as pages,
 )
+from app.modules.quality.service.quality_common import _build_page_result
 
 SimpleNamespace: Any = _SimpleNamespace
 
@@ -29,8 +31,16 @@ def _entity() -> quality_feishu_sync.QualityFeishuEntityRuntimeConfig:
     )
 
 
+def test_page_result_keeps_the_items_and_unpaginated_total() -> None:
+    assert _build_page_result([{"id": 1}], 21, 2, 20) == {
+        "items": [{"id": 1}],
+        "total": 21,
+        "page": 2,
+        "page_size": 20,
+    }
+
+
 def test_page_helpers_cover_text_dates_aliases_and_validation_mapping() -> None:
-    assert pages._build_page_result([{"id": 1}], 1, 2, 20)["page"] == 2
     assert pages._contains_text("CAPA Record", "record")
     assert pages._contains_text(None, None)
     assert not pages._contains_text(None, "record")
@@ -220,47 +230,66 @@ async def test_entity_record_helpers_and_change_sync_paths(
     assert fields["变更控制号"] == "BG-001"
     assert fields["变更关闭日期"] is not None
 
-    find: Any = AsyncMock(return_value=None)
-    create_record: Any = AsyncMock(return_value={"record_id": "rec-new"})
-    update_record: Any = AsyncMock(return_value={"record_id": "rec-existing"})
-    delete_record: Any = AsyncMock()
-    monkeypatch.setattr(pages, "_find_change_feishu_record_id", find)
-    monkeypatch.setattr(pages, "_create_entity_record", create_record)
-    monkeypatch.setattr(pages, "_update_entity_record", update_record)
-    monkeypatch.setattr(pages, "_delete_entity_record", delete_record)
+    write: Any = AsyncMock(return_value=("rec-existing", "table"))
+    monkeypatch.setattr(quality_feishu_sync.feishu_sync, "_upsert_record", write)
 
-    assert await pages.sync_change_to_feishu(db, change) == {"record_id": "rec-new"}
-    find.return_value = "rec-existing"
     assert await pages.sync_change_to_feishu(db, change) == {
-        "record_id": "rec-existing"
+        "record_id": "rec-existing",
+        "table_id": "table",
     }
-    assert await pages.delete_change_from_feishu(db, "BG-001") is True
-    delete_record.assert_awaited_once_with(
-        db,
-        "change_ledger",
-        "rec-existing",
-    )
-
-    find.return_value = None
-    assert await pages.delete_change_from_feishu(db, "BG-404") is False
+    assert write.await_args.kwargs["previous_search_conditions"] is None
+    change.change_code = "BG-002"
+    assert await pages.sync_change_to_feishu(db, change, previous_code="BG-001") == {
+        "record_id": "rec-existing",
+        "table_id": "table",
+    }
+    assert write.await_args.args[4]["变更控制号"] == "BG-002"
+    assert write.await_args.kwargs["search_conditions"] == [("变更控制号", "BG-002")]
+    assert write.await_args.kwargs["previous_search_conditions"] == [
+        ("变更控制号", "BG-001")
+    ]
 
 
 @pytest.mark.anyio
-async def test_change_action_plan_upsert_uses_open_id_without_union_fields() -> None:
+async def test_change_action_plan_upsert_uses_open_id_without_union_fields(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fields = {"变更控制号": "BG-OPEN-ID", "项目名称": "普通字段"}
     client = SimpleNamespace(
-        create_record=AsyncMock(return_value={"record_id": "rec-open"}),
+        app_token="test-base",
+        create_record=AsyncMock(
+            return_value={
+                "record_id": "rec-open",
+                "last_modified_time": 1783650000000,
+                "fields": fields,
+            }
+        ),
         update_record=AsyncMock(),
     )
     sync = change_action_plan.ChangeActionPlanFeishuSync()
     sync._resolve_runtime = AsyncMock(return_value=(client, "tbl-change"))
-    sync.build_fields = AsyncMock(return_value={"项目名称": "普通字段"})
-    plan = SimpleNamespace(feishu_record_id=None)
+    monkeypatch.setattr(
+        change_action_plan.repository,
+        "get_change_action_plan_by_feishu_record_id",
+        AsyncMock(return_value=None),
+    )
+    plan = change_action_plan.ChangeActionPlan(
+        id=UUID("d91bccf6-3220-4be7-9548-fc75922a29b8"),
+        change_code="BG-OPEN-ID",
+        project_name="普通字段",
+        feishu_create_fields=fields,
+        feishu_source_key=change_action_plan._source_key(client, "tbl-change"),
+    )
 
-    result = await sync.upsert_record(object(), plan)
+    result = await sync.upsert_record(object(), plan, automatic=True)
 
     assert result == "rec-open"
     client.create_record.assert_awaited_once_with(
-        "tbl-change", {"项目名称": "普通字段"}, user_id_type="open_id"
+        "tbl-change",
+        fields,
+        user_id_type="open_id",
+        retry=False,
+        client_token=str(plan.id),
     )
 
 
@@ -368,16 +397,22 @@ async def test_change_action_plan_search_records_follows_pagination(
             "total": None,
         },
     ]
-    client = SimpleNamespace(search_records_page=AsyncMock(side_effect=pages_seq))
+    client = SimpleNamespace(
+        app_token="test-base",
+        search_records_page=AsyncMock(side_effect=pages_seq),
+    )
 
-    async def fake_resolve(_db: Any) -> tuple[Any, str]:
+    async def fake_resolve(_db: Any, *, direction: str) -> tuple[Any, str]:
+        assert direction == "pull"
         return client, "tbl_quality"
 
     monkeypatch.setattr(
         change_action_plan.feishu_sync, "_resolve_runtime", fake_resolve
     )
-    items = await change_action_plan.feishu_sync.search_records(object())
+    source_key, items = await change_action_plan.feishu_sync.search_records(object())
+    assert len(source_key) == 64
     assert [item["record_id"] for item in items] == ["r1", "r2", "r3"]
     first_call, second_call = client.search_records_page.await_args_list
     assert first_call.kwargs["page_token"] is None
+    assert first_call.kwargs["automatic_fields"] is True
     assert second_call.kwargs["page_token"] == "tok2"

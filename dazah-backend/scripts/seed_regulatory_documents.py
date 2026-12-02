@@ -15,6 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from sqlalchemy import select
 
 from app.core.database import async_session_factory
+from app.modules.regulatory_tracker import repository as repo
 from app.modules.regulatory_tracker.models import (
     DataChannel,
     DataSource,
@@ -47,6 +48,7 @@ async def seed_regulatory_documents() -> Any:
     print(f"📖 准备导入 {len(documents)} 条法规数据...")
 
     async with async_session_factory() as session:
+        await repo.lock_ingestion(session)
         # 验证 source 和 channel 存在
         source_result = await session.execute(
             select(DataSource).where(DataSource.id == source_id)

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import AppException
 from app.modules.quality.repository import inspection_items_mirror as repo
 from app.modules.quality.service import inspection_instrument_mirror as mirror
+from app.modules.quality.service import maintenance_schedule
 
 pytestmark = pytest.mark.anyio
 
@@ -196,6 +198,27 @@ def _install_feishu_mocks(
         "app.modules.quality.service.quality_feishu_sync._require_table_id",
         lambda entity: entity.table_id,
     )
+
+
+async def test_maintenance_mirror_with_push_disabled_performs_no_completion_write(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    records = [{"record_id": "rec-maint", "fields": {"维护日期": 1_800_000_000_000}}]
+    _install_feishu_mocks(
+        monkeypatch,
+        records,
+        [{"field_name": "维护日期", "ui_type": "DateTime", "type": 5}],
+    )
+    monkeypatch.setattr(_Entity, "enable_push_to_feishu", False)
+    spawn = AsyncMock()
+    monkeypatch.setattr(maintenance_schedule, "maybe_spawn_next_maintenance", spawn)
+
+    result = await mirror.sync_instrument_page(
+        db_session, "qc_instr_maintenance", incremental=False
+    )
+
+    assert result["synced"] == 1
+    spawn.assert_not_awaited()
 
 
 async def test_sync_full_writes_mirror_with_real_fields(

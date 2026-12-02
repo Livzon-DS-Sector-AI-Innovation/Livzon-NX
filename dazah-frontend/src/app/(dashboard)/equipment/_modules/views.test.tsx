@@ -1,6 +1,8 @@
 import type { ReactElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ComponentProps } from 'react'
+import type { EquipmentPage } from '@/components/equipment'
 import { ActionRequestError } from '@/lib/server-action-result'
 
 const actions = vi.hoisted(() => ({
@@ -12,15 +14,14 @@ const actions = vi.hoisted(() => ({
 vi.mock('@/actions/equipment', () => actions)
 // 台账页面本身另有测试；这里用占位组件暴露它拿到的 SSR 数据
 vi.mock('@/components/equipment', () => ({
-  EquipmentPage: (props: Record<string, unknown>) => (
+  EquipmentPage: (props: ComponentProps<typeof EquipmentPage>) => (
     <section
       data-testid="equipment-page"
       data-workshop={String(props.workshopCode)}
-      data-total={String(props.initialTotal)}
-      data-items={(props.initialEquipments as unknown[]).length}
-      data-first={(props.initialEquipments as Array<{ id: string }>)[0]?.id ?? ''}
-      data-categories={(props.initialCategories as unknown[]).length}
-      data-departments={(props.initialDepartments as unknown[]).length}
+      data-total={props.initialLedger?.total ?? 'unavailable'}
+      data-items={props.initialLedger?.items.length ?? 'unavailable'}
+      data-first={props.initialLedger?.items[0]?.id ?? ''}
+      data-departments={props.initialDepartments?.length ?? 'unavailable'}
       data-stats={JSON.stringify(props.initialStatistics)}
     />
   ),
@@ -52,51 +53,59 @@ import RepairView from './repair-view'
 const render = async (element: Promise<ReactElement> | ReactElement) =>
   renderToStaticMarkup(await element)
 
-const ok = (data: unknown) => ({ code: 200, data })
-
 beforeEach(() => {
-  vi.clearAllMocks()
+  vi.resetAllMocks()
 })
 
 describe('AssetsView（台账 SSR 预取）', () => {
   it('hands the fetched ledger, statistics and departments to the ledger page', async () => {
     const items = [{ id: 'e-1' }, { id: 'e-2' }]
     const statistics = { total: 2, by_status: { 在用: 2 }, by_category: {}, by_location: {} }
-    actions.fetchEquipments.mockResolvedValue(ok({ items, total: 2 }))
-    actions.fetchEquipmentStatistics.mockResolvedValue(ok(statistics))
+    actions.fetchEquipments.mockResolvedValue({ items, total: 2, page: 1, page_size: 20 })
+    actions.fetchEquipmentStatistics.mockResolvedValue(statistics)
     actions.fetchDepartments.mockResolvedValue([{ id: 'd-1' }])
 
     const html = await render(AssetsView({ workshopCode: '101-1' }))
 
-    expect(actions.fetchEquipments).toHaveBeenCalledWith({ workshop: '101-1', page: 1, page_size: 20 })
-    expect(actions.fetchEquipmentStatistics).toHaveBeenCalledWith('101-1')
+    expect(actions.fetchEquipments).toHaveBeenCalledExactlyOnceWith({ workshop: '101-1', page: 1, page_size: 20 })
+    expect(actions.fetchEquipmentStatistics).toHaveBeenCalledExactlyOnceWith('101-1')
     expect(html).toContain('data-testid="equipment-page" data-workshop="101-1" data-total="2" data-items="2" data-first="e-1"')
-    expect(html).toContain('data-categories="0" data-departments="1"')
+    expect(html).toContain('data-departments="1"')
     expect(html).toContain(`data-stats="${JSON.stringify(statistics).replaceAll('"', '&quot;')}"`)
   })
 
   it('shows the access-denied state when a fetch is rejected with 401 or 403', async () => {
     actions.fetchEquipments.mockRejectedValue(new ActionRequestError(403, '无权查询该车间'))
-    actions.fetchEquipmentStatistics.mockResolvedValue(ok({ total: 0 }))
+    actions.fetchEquipmentStatistics.mockResolvedValue({ total: 0, by_status: {} })
     actions.fetchDepartments.mockResolvedValue([])
     expect(await render(AssetsView({ workshopCode: '203' }))).toContain('data-testid="query-failure">403')
 
-    actions.fetchEquipments.mockResolvedValue(ok({ items: [], total: 0 }))
+    actions.fetchEquipments.mockRejectedValue(new Error('offline'))
     actions.fetchEquipmentStatistics.mockRejectedValue(new ActionRequestError(401, '登录已过期'))
     expect(await render(AssetsView({ workshopCode: '203' }))).toContain('data-testid="query-failure">401')
   })
 
-  it('degrades to empty data on server errors and failed optional requests', async () => {
+  it('marks missing data for browser recovery after failed prefetches', async () => {
     actions.fetchEquipments.mockRejectedValue(new ActionRequestError(500, 'boom'))
     actions.fetchEquipmentStatistics.mockRejectedValue(new Error('offline'))
     actions.fetchDepartments.mockRejectedValue(new Error('offline'))
 
     const html = await render(AssetsView({ workshopCode: '201-1' }))
 
-    expect(html).toContain('data-total="0" data-items="0" data-first=""')
-    expect(html).toContain('data-departments="0"')
-    expect(html).toContain('&quot;total&quot;:0')
+    expect(html).toContain('data-total="unavailable" data-items="unavailable" data-first=""')
+    expect(html).toContain('data-departments="unavailable" data-stats="null"')
     expect(html).not.toContain('query-failure')
+  })
+
+  it('preserves a successful empty ledger and department list when statistics are unavailable', async () => {
+    actions.fetchEquipments.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20 })
+    actions.fetchEquipmentStatistics.mockRejectedValue(new ActionRequestError(503, 'offline'))
+    actions.fetchDepartments.mockResolvedValue([])
+
+    const html = await render(AssetsView({ workshopCode: '201-1' }))
+
+    expect(html).toContain('data-total="0" data-items="0" data-first=""')
+    expect(html).toContain('data-departments="0" data-stats="null"')
   })
 })
 

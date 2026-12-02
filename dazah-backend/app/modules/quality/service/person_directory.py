@@ -12,11 +12,13 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
+from app.modules.hr import public_api as hr_public_api
 
 logger = logging.getLogger(__name__)
 
@@ -36,78 +38,51 @@ async def get_person_options(
     做中文/拼音本地过滤。departments 给定时只返回这些部门（精确匹配）的
     在职人员——质量检验表单的人员字段按部门收敛候选（QC/AI创新部）。
     """
-    from sqlalchemy import func, or_, select
-
-    from app.modules.hr.models import HrFeishuMember
-
-    normalized = (keyword or "").strip()
-    normalized_departments = [
-        str(item).strip() for item in (departments or []) if str(item).strip()
-    ]
-    query = (
-        select(
-            HrFeishuMember.open_id,
-            HrFeishuMember.name,
-            func.min(HrFeishuMember.department).label("department"),
-            func.min(HrFeishuMember.job_title).label("job_title"),
-            func.min(HrFeishuMember.email).label("email"),
-            func.min(HrFeishuMember.mobile).label("mobile"),
-            func.min(HrFeishuMember.enterprise_email).label("enterprise_email"),
-            func.min(HrFeishuMember.avatar_url).label("avatar_url"),
-        )
-        .where(
-            HrFeishuMember.is_deleted.is_(False),
-            HrFeishuMember.status == "1",  # 在职
-            HrFeishuMember.open_id != "",
-            HrFeishuMember.name != "",
-        )
-        .group_by(HrFeishuMember.open_id, HrFeishuMember.name)
-        .order_by(HrFeishuMember.name)
-        .limit(limit)
+    contacts = await hr_public_api.list_active_feishu_contacts(
+        db,
+        keyword=keyword,
+        limit=limit,
+        departments=departments,
+        department_keywords=department_keywords,
     )
-    if normalized:
-        query = query.where(HrFeishuMember.name.ilike(f"%{normalized}%"))
-    if normalized_departments:
-        query = query.where(HrFeishuMember.department.in_(normalized_departments))
-    if department_keywords:
-        # 在聚合前按部门筛选，避免 min(department) 选到兼属的非 QA 部门。
-        query = query.where(
-            or_(
-                *(
-                    HrFeishuMember.department.contains(item)
-                    for item in department_keywords
-                )
+    if contacts is None:
+        raise AppException(
+            message=(
+                "人事管理-飞书联系人尚未同步，"
+                "请先到「人事管理-飞书联系人」完成同步后再选择人员"
             )
         )
-    rows = (await db.execute(query)).all()
-    if not rows:
-        total = (
-            await db.execute(
-                select(func.count())
-                .select_from(HrFeishuMember)
-                .where(HrFeishuMember.is_deleted.is_(False))
-            )
-        ).scalar_one()
-        if total == 0:
-            raise AppException(
-                message=(
-                    "人事管理-飞书联系人尚未同步，"
-                    "请先到「人事管理-飞书联系人」完成同步后再选择人员"
-                )
-            )
-    return [
-        {
-            "open_id": row.open_id,
-            "name": row.name,
-            "department": row.department,
-            "job_title": row.job_title,
-            "email": row.email,
-            "mobile": row.mobile,
-            "enterprise_email": row.enterprise_email,
-            "avatar_url": row.avatar_url,
-        }
-        for row in rows
-    ]
+    return contacts
+
+
+async def fill_missing_feishu_avatars(
+    db: AsyncSession, values: Iterable[object]
+) -> None:
+    """Fill missing avatars in the caller's Feishu people fields."""
+    pending: list[tuple[str, dict[str, Any]]] = []
+    for value in values:
+        if not isinstance(value, list):
+            continue
+        for person in value:
+            if not isinstance(person, dict) or person.get("avatar_url"):
+                continue
+            name = str(person.get("name") or "").strip()
+            if name:
+                pending.append((name, person))
+    if not pending:
+        return
+
+    try:
+        avatars = await hr_public_api.get_cached_feishu_avatars_by_name(
+            db, {name for name, _ in pending}
+        )
+    except Exception:
+        logger.warning("读取 HR 飞书人员缓存失败，跳过质量记录头像补全", exc_info=True)
+        return
+
+    for name, person in pending:
+        if name in avatars:
+            person["avatar_url"] = avatars[name]
 
 
 async def resolve_person_by_open_id(

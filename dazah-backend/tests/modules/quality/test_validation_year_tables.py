@@ -40,6 +40,7 @@ def test_entity_code_for_validation_type_appends_year_suffix() -> None:
 @pytest.mark.usefixtures("uncached_validation_ledger")
 async def test_list_validation_records_uses_year_entity(
     monkeypatch: pytest.MonkeyPatch,
+    validation_source,
 ) -> None:
     seen_entity_codes: list[str] = []
 
@@ -48,9 +49,11 @@ async def test_list_validation_records_uses_year_entity(
         return []
 
     monkeypatch.setattr(
-        pages, "_resolve_runtime_entity", AsyncMock(return_value=(object(), object()))
+        pages, "_resolve_runtime_entity", AsyncMock(return_value=validation_source)
     )
-    monkeypatch.setattr(pages, "_search_entity_records", _fake_search)
+    monkeypatch.setattr(
+        pages.feishu_sync_service.feishu_sync, "search_records", _fake_search
+    )
 
     await pages.list_validation_records_from_feishu(
         SimpleNamespace(), year=2026, page=1, page_size=10
@@ -206,7 +209,10 @@ async def test_list_bitable_feishu_records_maps_and_paginates(
         {
             "record_id": f"rec-{i}",
             "created_time": "2026-08-01T00:00:00+00:00",
-            "fields": {"方案名称": f"方案{i}"},
+            "fields": {
+                "方案名称": f"方案{i}",
+                "人员": [{"id": "ou_qc", "name": "赵双"}],
+            },
         }
         for i in range(3)
     ]
@@ -219,13 +225,19 @@ async def test_list_bitable_feishu_records_maps_and_paginates(
     monkeypatch.setattr(
         crud_service, "_search_entity_records", AsyncMock(return_value=records)
     )
+    member = SimpleNamespace(name="赵双", avatar_url="https://avatar/zhao.png")
+    db = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(all=lambda: [member]))
+    )
     result = await crud_service.list_bitable_feishu_records(
-        SimpleNamespace(), "validation_qc_2026", page=2, page_size=2
+        db, "validation_qc_2026", page=2, page_size=2
     )
     assert result["table_configured"] is True
     assert result["total"] == 3
     assert [item["record_id"] for item in result["items"]] == ["rec-2"]
     assert result["items"][0]["方案名称"] == "方案2"
+    assert result["items"][0]["人员"][0]["avatar_url"] == "https://avatar/zhao.png"
+    db.execute.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -422,53 +434,39 @@ async def test_adapt_validation_fields_for_real_year_ledger(
 @pytest.mark.asyncio
 async def test_search_safe_retries_without_restricted_fields(
     monkeypatch: pytest.MonkeyPatch,
+    validation_source,
 ) -> None:
     """全字段搜索被受限字段拒绝时，排除后重试成功。"""
     calls: list = []
 
     async def _fake_search(
-        db, entity_code, *, field_names=None, user_id_type="open_id"
+        db, entity_code, *, field_names=None, user_id_type="open_id", runtime=None
     ):
+        assert runtime is validation_source[0]
+        assert user_id_type == "union_id"
         calls.append(field_names)
         if field_names is None:
             raise RuntimeError("Feishu API error: code=1254302 RolePermNotAllow")
         return [{"record_id": "rec-ok", "fields": {"确认名称": "X"}}]
-
-    class _FakeRuntime:
-        app_id = "cli"
-        app_secret = "s"
-
-    class _FakeEntity:
-        app_token = "t"
-        table_id = "tbl"
 
     class _FakeClient:
         def __init__(self, **_kwargs) -> None:
             pass
 
         async def list_fields(self, table_id: str) -> list[dict]:
+            assert table_id == validation_source[1].table_id
             return [
                 {"field_name": "确认名称", "type": 1},
                 {"field_name": "无权限访问字段", "type": 99},
             ]
 
-    async def _resolve_entity(db, code, *, direction):
-        return _FakeRuntime(), _FakeEntity()
-
-    async def _resolve_runtime(db):
-        return _FakeRuntime()
-
-    monkeypatch.setattr(pages, "_search_entity_records", _fake_search)
-    monkeypatch.setattr(pages, "_resolve_runtime_entity", _resolve_entity)
     monkeypatch.setattr(
-        pages.feishu_sync_service.feishu_sync, "_resolve_runtime", _resolve_runtime
+        pages.feishu_sync_service.feishu_sync, "search_records", _fake_search
     )
-    import app.platform.integrations.feishu.bitable as bitable_mod
-
-    monkeypatch.setattr(bitable_mod, "BitableClient", _FakeClient)
+    monkeypatch.setattr(pages, "BitableClient", _FakeClient)
 
     records = await pages._search_validation_records_safe(
-        SimpleNamespace(), "validation_master_plan_2026"
+        SimpleNamespace(), "validation_master_plan_2026", *validation_source
     )
     assert [r["record_id"] for r in records] == ["rec-ok"]
     assert calls[0] is None
@@ -479,6 +477,7 @@ async def test_search_safe_retries_without_restricted_fields(
 @pytest.mark.usefixtures("uncached_validation_ledger")
 async def test_list_applies_ai_categories_for_real_ledger(
     monkeypatch: pytest.MonkeyPatch,
+    validation_source,
 ) -> None:
     """真实台账记录（无验证类别列）由 AI 分类服务回填验证类别。"""
     records = [
@@ -498,10 +497,10 @@ async def test_list_applies_ai_categories_for_real_ledger(
         },
     ]
     monkeypatch.setattr(
-        pages, "_resolve_runtime_entity", AsyncMock(return_value=(object(), object()))
+        pages, "_resolve_runtime_entity", AsyncMock(return_value=validation_source)
     )
 
-    async def _fake_search(db, entity_code, **kwargs):
+    async def _fake_search(db, entity_code, runtime, entity, **kwargs):
         return records
 
     monkeypatch.setattr(pages, "_search_validation_records_safe", _fake_search)
@@ -589,20 +588,13 @@ def test_validation_mapping_group_chat_and_empty_row() -> None:
 
 
 @pytest.mark.asyncio
-async def test_enrich_participants_avatars_fills_and_tolerates(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_validation_records_fill_avatars_and_tolerate_lookup_failure() -> None:
     """头像补全：按姓名匹配填充；HR 表查询失败时优雅跳过。"""
     member = SimpleNamespace(name="张三", avatar_url="https://avatar/zhang.png")
     no_avatar = SimpleNamespace(name="李四", avatar_url=None)
-    empty_name = SimpleNamespace(name="", avatar_url="https://x")
-
     class _FakeResult:
-        def scalars(self):
-            return self
-
         def all(self):
-            return [member, no_avatar, empty_name]
+            return [member, no_avatar]
 
     class _FakeDb:
         async def execute(self, stmt):
@@ -617,16 +609,20 @@ async def test_enrich_participants_avatars_fills_and_tolerates(
             ],
             "owner_name": [
                 {"name": "张三", "avatar_url": "", "id": "ou_4"},
+                {"name": "张三", "avatar_url": "existing", "id": "ou_5"},
                 "纯文本",
             ],
+            "other": [{"name": "张三", "avatar_url": ""}],
         }
     ]
-    await pages._enrich_participants_avatars(_FakeDb(), items)
+    await pages._apply_ai_validation_categories(_FakeDb(), items)
     participants = items[0]["participants"]
     assert participants[0]["avatar_url"] == "https://avatar/zhang.png"  # 张三命中
     assert participants[1]["avatar_url"] == ""  # 李四无头像，保持空
     assert participants[2]["avatar_url"] == ""  # 王五未匹配
     assert items[0]["owner_name"][0]["avatar_url"] == "https://avatar/zhang.png"
+    assert items[0]["owner_name"][1]["avatar_url"] == "existing"
+    assert items[0]["other"][0]["avatar_url"] == ""
 
     # 查询失败 → 静默跳过不抛
     class _FakeDbErr:
@@ -634,33 +630,15 @@ async def test_enrich_participants_avatars_fills_and_tolerates(
             raise RuntimeError("db down")
 
     items2 = [{"participants": [{"name": "张三", "avatar_url": "", "id": "ou_1"}]}]
-    await pages._enrich_participants_avatars(_FakeDbErr(), items2)
+    await pages._apply_ai_validation_categories(_FakeDbErr(), items2)
     assert items2[0]["participants"][0]["avatar_url"] == ""
 
 
 @pytest.mark.asyncio
-async def test_crud_enrich_bitable_avatars_and_reference(
+async def test_crud_bitable_entity_reference(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """通用 CRUD 头像补全 + 实体引用/URL 拼接。"""
-    member = SimpleNamespace(name="赵双", avatar_url="https://avatar/zhao.png")
-
-    class _FakeResult:
-        def scalars(self):
-            return self
-
-        def all(self):
-            return [member]
-
-    class _FakeDb:
-        async def execute(self, stmt):
-            return _FakeResult()
-
-    item = {"人员": [{"name": "赵双", "avatar_url": "", "id": "ou_9"}]}
-    await crud_service._enrich_bitable_record_avatars(_FakeDb(), [item])
-    assert item["人员"][0]["avatar_url"] == "https://avatar/zhao.png"
-
-    # 实体引用：配置返回 token/table，未配置返回 None
+    """配置返回 token/table，未配置返回 None。"""
     class _Entity:
         app_token = "tok"
         table_id = "tbl"

@@ -4,38 +4,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx
 import pytest
-
-
-@pytest.mark.anyio
-async def test_fa_feishu_sync_token_and_read_sheet() -> Any:
-    mod = importlib.import_module("app.modules.production.fa_feishu_sync")
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path.endswith("/tenant_access_token/internal"):
-            return httpx.Response(200, json={"tenant_access_token": "ftok"})
-        if "/values/" in request.url.path:
-            return httpx.Response(
-                200,
-                json={"code": 0, "data": {"valueRange": {"values": [[1, None, "x"], ["a", "b", "c"]]}}},  # noqa: E501
-            )
-        return httpx.Response(200, json={"code": 0})
-
-    transport = httpx.MockTransport(handler)
-    real_client = httpx.AsyncClient
-
-    def fake_async_client(*, base_url: Any=None, timeout: Any=30, **kw: Any) -> Any:
-        return real_client(transport=transport, timeout=timeout, base_url=base_url)
-
-    mod._token_cache.clear()
-    with patch.object(mod.httpx, "AsyncClient", fake_async_client):
-        token = await mod._get_token("app", "sec")
-        assert token == "ftok"
-        assert await mod._get_token("app", "sec") == "ftok"  # cached
-        rows = await mod._read_sheet("spread", "app", "sec")
-        assert rows[0] == ["1", "", "x"]
-        assert rows[1] == ["a", "b", "c"]
 
 
 def _result(first: Any=None, scalar: Any=None) -> Any:
@@ -75,7 +44,7 @@ async def test_fa_scheduler_get_config_and_run_sync() -> Any:
     ws.execute.return_value = MagicMock()
     ws.flush = AsyncMock()
     ws.commit = AsyncMock()
-    with patch.object(sched, "_read_sheet", new=AsyncMock(return_value=[])):
+    with patch.object(sched, "read_text_sheet", new=AsyncMock(return_value=[])):
         with patch.object(sched, "_get_fa_spreadsheet_config",
                 new=AsyncMock(return_value=cfg_from_db)):
             result = await sched.run_fa_sync(["decolor1"], ws)
@@ -97,7 +66,7 @@ async def test_fa_scheduler_run_sync_simple() -> Any:
     session2 = AsyncMock()
     session2.flush = AsyncMock()
     session2.commit = AsyncMock()
-    with patch.object(sched, "_read_sheet", new=AsyncMock(return_value=rows)):
+    with patch.object(sched, "read_text_sheet", new=AsyncMock(return_value=rows)):
         with patch.object(sched, "_get_fa_spreadsheet_config",
                 new=AsyncMock(return_value=cfg)):
             res = await sched.run_fa_sync(["decolor1"], session2)
@@ -121,7 +90,7 @@ async def test_fa_scheduler_months_and_card() -> Any:
     session.flush = AsyncMock()
     session.commit = AsyncMock()
     # 走 run_fa_sync 的 decolor1（slash 简单表）拿到正确 wire 的 parse_row
-    with patch.object(sched, "_read_sheet", new=AsyncMock(return_value=rows)):
+    with patch.object(sched, "read_text_sheet", new=AsyncMock(return_value=rows)):
         with patch.object(sched, "_get_fa_spreadsheet_config",
                 new=AsyncMock(return_value=cfg)):
             res = await sched.run_fa_sync(["decolor1"], session)

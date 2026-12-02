@@ -39,6 +39,8 @@ vi.mock('./EquipmentImportModal', () => importModalMock)
 import { EquipmentTable } from './EquipmentTable'
 import type { Equipment } from '@/types/equipment'
 
+const ledgerProps = () => ({ equipments: storeMock.equipments, total: storeMock.total, page: 1, pageSize: 20, onRefresh: vi.fn() })
+
 const equipment = (overrides: Partial<Equipment> = {}): Equipment => ({
   id: 'eq-1',
   equipment_no: 'SB-2024-001',
@@ -106,7 +108,7 @@ describe('EquipmentTable ledger columns', () => {
     act(() => {
       root.render(
         <AntApp>
-          <EquipmentTable onPageChange={() => {}} resetKey={0} />
+          <EquipmentTable {...ledgerProps()} onPageChange={() => {}} />
         </AntApp>,
       )
     })
@@ -143,7 +145,7 @@ describe('EquipmentTable ledger columns', () => {
     act(() => {
       root.render(
         <AntApp>
-          <EquipmentTable onPageChange={() => {}} resetKey={0} />
+          <EquipmentTable {...ledgerProps()} onPageChange={() => {}} />
         </AntApp>,
       )
     })
@@ -162,7 +164,7 @@ describe('EquipmentTable ledger columns', () => {
     act(() => {
       root.render(
         <AntApp>
-          <EquipmentTable onPageChange={() => {}} resetKey={0} />
+          <EquipmentTable {...ledgerProps()} onPageChange={() => {}} />
         </AntApp>,
       )
     })
@@ -209,7 +211,7 @@ describe('EquipmentTable 导入入口', () => {
     act(() => {
       root.render(
         <AntApp>
-          <EquipmentTable onPageChange={() => {}} resetKey={0} workshopCode="103" />
+          <EquipmentTable {...ledgerProps()} onPageChange={() => {}} workshopCode="103" />
         </AntApp>,
       )
     })
@@ -237,7 +239,7 @@ describe('EquipmentTable 导入入口', () => {
     await act(async () => {
       root.render(
         <AntApp>
-          <EquipmentTable onPageChange={() => {}} resetKey={0} />
+          <EquipmentTable {...ledgerProps()} onPageChange={() => {}} />
         </AntApp>,
       )
     })
@@ -256,14 +258,14 @@ describe('EquipmentTable 导入入口', () => {
     expect(storeMock.openEquipmentDrawer).toHaveBeenCalledWith()
   })
 
-  it('tracks the keyword as typed and applies it with the enter key', async () => {
+  it('tracks the keyword as typed without issuing a second request on Enter', async () => {
     storeMock.equipments = [equipment()]
     storeMock.total = 1
     const onPageChange = vi.fn()
     await act(async () => {
       root.render(
         <AntApp>
-          <EquipmentTable onPageChange={onPageChange} resetKey={0} />
+          <EquipmentTable {...ledgerProps()} onPageChange={onPageChange} />
         </AntApp>,
       )
     })
@@ -276,6 +278,6 @@ describe('EquipmentTable 导入入口', () => {
     await act(async () => {
       search.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, bubbles: true }))
     })
-    expect(onPageChange).toHaveBeenCalledWith(1, 20)
+    expect(onPageChange).not.toHaveBeenCalled()
   })
 })

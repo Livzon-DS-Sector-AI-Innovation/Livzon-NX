@@ -7,7 +7,7 @@ import type { TableColumnsType } from 'antd'
 import { DeleteOutlined, EditOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons'
 import type { ChangeActionPlanListItem } from '@/types/quality'
 import { PersonCell } from './index'
-import { ResizableHeaderCell } from './ResizableTableHeader'
+import { ResizableHeaderCell } from '@/components/shared/ResizableTableHeader'
 
 interface ChangeActionPlanFilters {
   change_code: string
@@ -30,7 +30,7 @@ interface ChangeActionPlanTableProps {
   onSyncAll: () => void
   onEdit: (record: ChangeActionPlanListItem) => void
   onSyncSingle: (record: ChangeActionPlanListItem) => void
-  onDelete: (record: ChangeActionPlanListItem) => void
+  onDelete?: (record: ChangeActionPlanListItem) => void
 }
 
 const COLUMN_WIDTH_STORAGE_KEY = 'quality-change-action-plan-table-column-widths-v1'
@@ -251,7 +251,7 @@ export function ChangeActionPlanTable({
           <Space>
             <Button type="text" icon={<EditOutlined />} onClick={() => onEdit(record)} />
             <Button type="text" icon={<SyncOutlined />} onClick={() => onSyncSingle(record)} />
-            <Button type="text" danger icon={<DeleteOutlined />} onClick={() => onDelete(record)} />
+            {onDelete && <Button type="text" danger aria-label="删除变更计划" icon={<DeleteOutlined />} onClick={() => onDelete(record)} />}
           </Space>
         ),
       },

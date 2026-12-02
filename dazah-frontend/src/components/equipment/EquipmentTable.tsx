@@ -1,7 +1,7 @@
 'use client'
 
-import { useCallback, useState, useEffect } from 'react'
-import { App, Table, Space, Input, Select, Button, Descriptions, Tag } from 'antd'
+import { useState } from 'react'
+import { Table, Space, Input, Select, Button, Descriptions, Tag } from 'antd'
 import { EditOutlined, SearchOutlined, ToolOutlined, PlusOutlined, ImportOutlined } from '@ant-design/icons'
 import { Equipment, EquipmentStatus } from '@/types/equipment'
 import { useEquipmentStore } from '@/stores/equipment'
@@ -22,8 +22,12 @@ const STATUS_TAG_COLOR: Record<string, string> = {
 
 interface EquipmentTableProps {
   loading?: boolean
+  equipments: Equipment[]
+  total: number
+  page: number
+  pageSize: number
   onPageChange: (page: number, pageSize: number) => void
-  resetKey: number
+  onRefresh: () => void
   workshopCode?: string
 }
 
@@ -33,10 +37,8 @@ function renderTechParams(params: Record<string, unknown> | null | undefined) {
   return Object.entries(params).map(([k, v]) => `${k}：${String(v)}`).join('；')
 }
 
-export function EquipmentTable({ loading = false, onPageChange, resetKey, workshopCode }: EquipmentTableProps) {
-  const { message } = App.useApp()
+export function EquipmentTable({ loading = false, equipments, total, page, pageSize, onPageChange, onRefresh, workshopCode }: EquipmentTableProps) {
   const {
-    equipments, total,
     statusFilter, keyword,
     departments, departmentFilter,
     categories, locations,
@@ -47,11 +49,6 @@ export function EquipmentTable({ loading = false, onPageChange, resetKey, worksh
     openRepairDrawer,
     openEquipmentDrawer,
   } = useEquipmentStore()
-
-  const [localPage, setLocalPage] = useState(1)
-  const [localPageSize, setLocalPageSize] = useState(20)
-
-  useEffect(() => { setLocalPage(1) }, [resetKey])
 
   const [importOpen, setImportOpen] = useState(false)
 
@@ -109,7 +106,6 @@ export function EquipmentTable({ loading = false, onPageChange, resetKey, worksh
           style={{ width: 220 }}
           value={keyword}
           onChange={(e) => setKeyword(e.target.value)}
-          onPressEnter={() => onPageChange(1, localPageSize)}
           allowClear
         />
         <Select
@@ -153,16 +149,12 @@ export function EquipmentTable({ loading = false, onPageChange, resetKey, worksh
           loading={loading}
           expandable={{ expandedRowRender }}
           pagination={{
-            current: localPage,
-            pageSize: localPageSize,
+            current: page,
+            pageSize,
             total,
             showSizeChanger: true,
             showTotal: (t) => `共 ${t} 条`,
-            onChange: (p, ps) => {
-              setLocalPage(p)
-              if (ps !== localPageSize) setLocalPageSize(ps)
-              onPageChange(p, ps)
-            },
+            onChange: onPageChange,
           }}
         />
       </div>
@@ -170,7 +162,7 @@ export function EquipmentTable({ loading = false, onPageChange, resetKey, worksh
       <EquipmentImportModal
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        onImported={() => onPageChange(1, localPageSize)}
+        onImported={onRefresh}
         workshopCode={workshopCode}
       />
     </div>

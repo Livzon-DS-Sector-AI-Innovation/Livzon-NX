@@ -1,16 +1,22 @@
 """合同管理飞书多维表格双向同步 Service"""
 
+import json
 import logging
 from datetime import UTC, datetime
-from typing import Any
+from hashlib import sha256
+from typing import Any, Literal
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import AppException
+from app.modules.hr.feishu.bitable import feishu_record_key
 from app.modules.hr.feishu_settings_service import get_hr_feishu_app_credentials
 from app.modules.hr.models import ContractManagement, HrFeishuEntitySetting
 from app.platform.integrations.feishu.bitable import BitableClient, _to_ms_timestamp
+from app.platform.integrations.feishu.client import FeishuApiError
 
 # 飞书日期字段为用户时区（东八区）语义；按系统本地时区解析会在
 # UTC 运行环境（CI/生产容器）把跨零点的时刻少算一天
@@ -19,6 +25,60 @@ _CHINA_TIMEZONE = ZoneInfo("Asia/Shanghai")
 logger = logging.getLogger(__name__)
 
 ENTITY_CODE = "contract_management"
+
+
+def _is_feishu_managed_contract(record: ContractManagement) -> bool:
+    """Follow Feishu only while the contract has no local workflow history."""
+    return (
+        record.approval_status == "synced"
+        and record.signed_status == "待签署"
+        and not any(
+            (
+                record.contract_opinion,
+                record.dept_leader_name,
+                record.supervisor_name,
+                record.supervisor_open_id,
+                record.dept_approved_at,
+                record.supervisor_approved_at,
+                record.signed_at,
+                record.sign_reminded_at,
+            )
+        )
+    )
+
+
+def _employee_key(value: object) -> str | None:
+    if type(value) is int or (type(value) is float and value.is_integer()):
+        return str(int(value))
+    if not isinstance(value, str) or not value.strip():
+        return None
+    value = value.strip()
+    try:
+        return str(int(value))
+    except ValueError:
+        return value
+
+
+def _record_id(value: object) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("飞书合同记录缺少标识")
+    return value
+
+
+def _delete_unconfirmed() -> AppException:
+    return AppException(
+        status_code=502,
+        message="飞书删除结果待核对，本地合同已保留",
+        detail={"error_code": "contract_delete_unconfirmed"},
+    )
+
+
+def _delete_blocked(message: str) -> AppException:
+    return AppException(
+        status_code=409,
+        message=message,
+        detail={"error_code": "contract_delete_blocked"},
+    )
 
 
 def _build_contract_fields(record: ContractManagement) -> dict[str, Any]:
@@ -98,264 +158,302 @@ class ContractSyncService:
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
-        self._bitable: BitableClient | None = None
 
-    async def _get_bitable_config(
-        self,
-    ) -> tuple[str | None, str | None, str | None, str | None]:
-        """获取飞书多维表格配置：只认 DB entity setting，未配置返回空。"""
+    async def _get_bitable(
+        self, *, direction: Literal["push", "pull"]
+    ) -> tuple[BitableClient, str] | None:
         result = await self.session.execute(
             select(HrFeishuEntitySetting).where(
                 HrFeishuEntitySetting.entity_code == ENTITY_CODE
             )
         )
-        entity_row = result.scalar_one_or_none()
-
-        app_token = entity_row.app_token if entity_row else None
-        table_id = entity_row.base_table_id if entity_row else None
-
-        if not app_token or not table_id:
-            return None, None, None, None
-
+        entity = result.scalar_one_or_none()
+        if (
+            not entity
+            or not entity.is_enabled
+            or not entity.app_token
+            or not entity.base_table_id
+        ):
+            return None
+        if direction == "push" and not entity.enable_push_to_feishu:
+            return None
+        if direction == "pull" and not entity.enable_pull_from_feishu:
+            return None
         app_id, app_secret = await get_hr_feishu_app_credentials(self.session)
-        return app_token, table_id, app_id, app_secret
-
-    async def _get_bitable(self) -> BitableClient | None:
-        """懒加载 BitableClient"""
-        if self._bitable:
-            return self._bitable
-        app_token, table_id, app_id, app_secret = await self._get_bitable_config()
-        if not app_token or not table_id:
-            logger.warning("[ContractSync] 飞书多维表格未配置")
-            return None
-        self._bitable = BitableClient(
-            app_token=app_token,
-            app_id=app_id or None,
-            app_secret=app_secret or None,
+        return (
+            BitableClient(
+                app_token=entity.app_token,
+                app_id=app_id,
+                app_secret=app_secret,
+            ),
+            entity.base_table_id,
         )
-        self._table_id = table_id
-        return self._bitable
 
-    # ─── 方向 A：本地 PostgreSQL → 飞书多维表格 ───
-
-    async def push_create(self, record: ContractManagement) -> None:
-        """页面新增 → 飞书新增"""
-        bitable = await self._get_bitable()
-        if not bitable:
+    async def push(self, record: ContractManagement) -> None:
+        """Link a confirmed match or write a contract without transport replay."""
+        source = await self._get_bitable(direction="push")
+        if source is None:
+            return
+        client, table_id = source
+        employee_key = _employee_key(record.employee_number)
+        if employee_key is None:
             return
         try:
             fields = _build_contract_fields(record)
-            feishu_record = await bitable.create_record(self._table_id, fields)
-            feishu_record_id = feishu_record.get("record_id", "")
-            record.feishu_record_id = feishu_record_id
-            record.feishu_synced_at = datetime.now(UTC)
-            await self.session.flush()
-            logger.info(
-                "[ContractSync] push_create success: %s (%s) -> feishu %s",
-                record.name,
-                record.employee_number,
-                feishu_record_id,
+            record_id = await self._push_record(
+                client, table_id, employee_key, fields, record.feishu_record_id
             )
-        except Exception as e:
-            logger.error(
-                "[ContractSync] push_create failed: %s (%s): %s",
-                record.name,
-                record.employee_number,
-                e,
-            )
-
-    async def push_update(self, record: ContractManagement) -> None:
-        """页面修改 -> 飞书更新（更新失败时自动 fallback 到创建）"""
-        bitable = await self._get_bitable()
-        if not bitable:
+        except FeishuApiError as exc:
+            logger.warning("Feishu contract push unconfirmed: code=%s", exc.code)
             return
-        if not record.feishu_record_id:
-            record.feishu_record_id = await self._find_feishu_record(
-                record.employee_number
-            )
-            if not record.feishu_record_id:
-                await self.push_create(record)
-                return
-        try:
-            fields = _build_contract_fields(record)
-            await bitable.update_record(self._table_id, record.feishu_record_id, fields)
-            record.feishu_synced_at = datetime.now(UTC)
-            await self.session.flush()
-            logger.info(
-                "[ContractSync] push_update success: %s (%s)",
-                record.name,
-                record.employee_number,
-            )
-        except Exception as e:
-            logger.warning(
-                (
-                    "[ContractSync] push_update failed, fallb"
-                    "ack to push_create: %s (%s): %s"
-                ),
-                record.name,
-                record.employee_number,
-                e,
-            )
-            # 更新失败（飞书记录可能已删除），清除旧 record_id 重新创建
-            record.feishu_record_id = None
-            await self.push_create(record)
-
-    async def push_delete(self, record: ContractManagement) -> None:
-        """页面删除 → 飞书删除"""
-        bitable = await self._get_bitable()
-        if not bitable:
+        except Exception as exc:
+            logger.warning("Feishu contract push unconfirmed: %s", type(exc).__name__)
             return
-        if not record.feishu_record_id:
-            record.feishu_record_id = await self._find_feishu_record(
-                record.employee_number
-            )
-        if not record.feishu_record_id:
-            logger.info(
-                "[ContractSync] push_delete skipped: no feishu record for %s",
-                record.employee_number,
-            )
-            return
-        try:
-            await bitable.delete_record(self._table_id, record.feishu_record_id)
-            logger.info(
-                "[ContractSync] push_delete success: %s (%s)",
-                record.name,
-                record.employee_number,
-            )
-        except Exception as e:
-            logger.error(
-                "[ContractSync] push_delete failed: %s (%s): %s",
-                record.name,
-                record.employee_number,
-                e,
-            )
+        record.feishu_record_id = record_id
+        record.feishu_synced_at = datetime.now(UTC)
+        await self.session.flush()
 
-    async def _find_feishu_record(self, employee_number: str) -> str | None:
-        """按工号在飞书多维表格中查找 record_id（工号是 Number 类型）"""
-        bitable = await self._get_bitable()
-        if not bitable:
+    async def _push_record(
+        self,
+        client: BitableClient,
+        table_id: str,
+        employee_key: str,
+        fields: dict[str, Any],
+        linked_id: str | None,
+    ) -> str:
+        if linked_id:
+            try:
+                await self._update_record(client, table_id, linked_id, fields)
+            except FeishuApiError as exc:
+                if exc.code != 1254043:
+                    raise
+            else:
+                return linked_id
+
+        matched_id = await self._find_feishu_record(client, table_id, employee_key)
+        if matched_id:
+            if matched_id == linked_id:
+                raise ValueError("飞书合同标识的查询结果不一致")
+            await self._update_record(client, table_id, matched_id, fields)
+            return matched_id
+
+        key = json.dumps([client.app_token, table_id, employee_key, linked_id])
+        digest = sha256(key.encode()).digest()
+        client_token = str(UUID(bytes=digest[:16], version=4))
+        receipt = await client.create_record(
+            table_id, fields, client_token=client_token, retry=False
+        )
+        return _record_id(receipt.get("record_id"))
+
+    @staticmethod
+    async def _update_record(
+        client: BitableClient, table_id: str, record_id: str, fields: dict[str, Any]
+    ) -> None:
+        receipt = await client.update_record(table_id, record_id, fields, retry=False)
+        returned_id = receipt.get("record_id")
+        if returned_id is not None and returned_id != record_id:
+            raise ValueError("飞书合同更新回执与目标不符")
+
+    async def push_delete(self, record: ContractManagement) -> str | None:
+        """Return the confirmation key when a particular Feishu record is absent."""
+        record_id = record.feishu_record_id
+        source = await self._get_bitable(direction="push")
+        can_delete = source is not None
+        if source is None:
+            if record_id:
+                raise _delete_blocked("飞书合同推送未启用，关联记录未删除")
+            source = await self._get_bitable(direction="pull")
+            if source is None:
+                return None
+        client, table_id = source
+        employee_key = _employee_key(record.employee_number)
+        if not record_id and employee_key:
+            try:
+                record_id = await self._find_feishu_record(
+                    client, table_id, employee_key
+                )
+            except ValueError:
+                raise _delete_blocked("无法唯一确认飞书合同，原记录已保留") from None
+            except Exception as exc:
+                logger.warning("Feishu contract lookup failed: %s", type(exc).__name__)
+                raise _delete_unconfirmed() from None
+        if not record_id:
             return None
-        items = await bitable.search_records(
-            self._table_id,
+        if not can_delete:
+            raise _delete_blocked("飞书合同推送未启用，对应记录未删除")
+        try:
+            receipt = await client.delete_record(table_id, record_id, retry=False)
+        except FeishuApiError as exc:
+            if exc.code == 1254043:
+                return feishu_record_key(client.app_token, table_id, record_id)
+            logger.warning("Feishu contract delete unconfirmed: code=%s", exc.code)
+            raise _delete_unconfirmed() from None
+        except Exception as exc:
+            logger.warning("Feishu contract delete unconfirmed: %s", type(exc).__name__)
+            raise _delete_unconfirmed() from None
+        if receipt.get("record_id") != record_id or receipt.get("deleted") is not True:
+            raise _delete_unconfirmed()
+        return feishu_record_key(client.app_token, table_id, record_id)
+
+    @staticmethod
+    async def _find_feishu_record(
+        client: BitableClient, table_id: str, employee_key: str
+    ) -> str | None:
+        page = await client.search_records_page(
+            table_id,
             filter_info={
                 "conjunction": "and",
                 "conditions": [
-                    {
-                        "field_name": "工号",
-                        "operator": "is",
-                        "value": [str(employee_number)],
-                    }
+                    {"field_name": "工号", "operator": "is", "value": [employee_key]}
                 ],
             },
+            page_size=2,
         )
-        return items[0].get("record_id") if items else None
+        records = page["items"]
+        if page["has_more"] or page["total"] != len(records) or len(records) > 1:
+            raise ValueError("飞书工号匹配不唯一或查询不完整")
+        if not records:
+            return None
+        fields = records[0].get("fields")
+        if (
+            not isinstance(fields, dict)
+            or _employee_key(fields.get("工号")) != employee_key
+        ):
+            raise ValueError("飞书合同匹配记录的工号不符")
+        return _record_id(records[0].get("record_id"))
 
-    # ─── 方向 B：飞书多维表格 → 本地 PostgreSQL ───
+    async def _read_contract_snapshot(
+        self, client: BitableClient, table_id: str
+    ) -> tuple[dict[str, dict[str, Any]], int]:
+        contracts: dict[str, dict[str, Any]] = {}
+        record_ids: set[str] = set()
+        seen_tokens: set[str] = set()
+        page_token: str | None = None
+        expected_total: int | None = None
+        while True:
+            page = await client.search_records_page(
+                table_id, page_size=500, page_token=page_token
+            )
+            total = page["total"]
+            if (
+                total is None
+                or total < 0
+                or (expected_total is not None and total != expected_total)
+            ):
+                raise ValueError("飞书合同分页总数无效或发生变化")
+            expected_total = total
+            for record in page["items"]:
+                record_id = _record_id(record.get("record_id"))
+                if record_id in record_ids:
+                    raise ValueError("飞书合同记录在分页中重复")
+                record_ids.add(record_id)
+                fields = record.get("fields")
+                if not isinstance(fields, dict):
+                    raise ValueError("飞书合同记录缺少字段")
+                if all(value in (None, "", [], {}) for value in fields.values()):
+                    continue
+                employee_key = _employee_key(fields.get("工号"))
+                data = self._convert_feishu_to_local(fields)
+                if (
+                    employee_key is None
+                    or employee_key in contracts
+                    or not data.get("name")
+                ):
+                    raise ValueError("飞书合同记录缺少工号或姓名，或工号重复")
+                data["employee_number"] = employee_key
+                data["feishu_record_id"] = record_id
+                contracts[employee_key] = data
+            if not page["has_more"]:
+                if len(record_ids) != total:
+                    raise ValueError("飞书合同分页未返回全部记录")
+                return contracts, total
+            page_token = page["page_token"]
+            if not page_token or page_token in seen_tokens or len(record_ids) >= total:
+                raise ValueError("飞书合同分页游标无效")
+            seen_tokens.add(page_token)
 
     async def pull_from_feishu(self) -> dict[str, Any]:
-        """从飞书多维表格全量拉取合同数据，同步到本地 PostgreSQL
-
-        以飞书数据为主：
-        - 飞书有 -> 本地有：更新（覆盖）
-        - 飞书有 -> 本地无：创建
-        - 飞书无 -> 本地有：删除（软删除）
-        """
-        bitable = await self._get_bitable()
-        if not bitable:
-            return {
-                "created": 0,
-                "updated": 0,
-                "deleted": 0,
-                "total": 0,
-                "error": "飞书多维表格未配置",
-            }
+        """Reconcile local records only after receiving a complete Feishu snapshot."""
+        no_changes = {"created": 0, "updated": 0, "deleted": 0, "total": 0}
+        source = await self._get_bitable(direction="pull")
+        if source is None:
+            return {**no_changes, "error": "飞书合同拉取未配置或未启用"}
 
         try:
-            feishu_records = await bitable.search_records(self._table_id, page_size=500)
-            logger.info(
-                "[ContractSync] pull_from_feishu: fetched %d records",
-                len(feishu_records),
+            contracts, total = await self._read_contract_snapshot(*source)
+        except Exception as exc:
+            logger.warning(
+                "Feishu contract snapshot unavailable: %s", type(exc).__name__
             )
-        except Exception as e:
-            logger.exception("[ContractSync] pull_from_feishu fetch failed")
-            return {
-                "created": 0,
-                "updated": 0,
-                "deleted": 0,
-                "total": 0,
-                "error": str(e),
+            return {**no_changes, "error": "无法确认飞书合同快照完整性，未执行对账"}
+
+        created, updated = 0, 0
+        synced_at = datetime.now(UTC)
+        local_rows = (
+            await self.session.scalars(
+                select(ContractManagement)
+                .where(ContractManagement.is_deleted.is_(False))
+                .order_by(ContractManagement.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).all()
+        if contracts:
+            # Check confirmations after waiting on active-row locks. A deletion
+            # could have committed while this transaction held an older snapshot.
+            client, table_id = source
+            keys = {
+                employee_key: feishu_record_key(
+                    client.app_token, table_id, data["feishu_record_id"]
+                )
+                for employee_key, data in contracts.items()
             }
-
-        created, updated, deleted = 0, 0, 0
-        feishu_emp_nos = set()  # 收集飞书所有工号
-
-        for feishu_r in feishu_records:
-            try:
-                feishu_fields = feishu_r.get("fields", {})
-                emp_no = feishu_fields.get("工号", "")
-                if not emp_no:
-                    continue
-                emp_no = str(emp_no)  # 飞书 Number 类型转 string
-                feishu_emp_nos.add(emp_no)
-
-                existing = await self.session.execute(
-                    select(ContractManagement)
-                    .where(
-                        ContractManagement.employee_number == emp_no,
-                        ContractManagement.is_deleted.is_(False),
+            column = ContractManagement.feishu_deleted_record_key
+            deleted_keys = set(
+                await self.session.scalars(
+                    select(column).where(
+                        ContractManagement.is_deleted.is_(True),
+                        column.in_(keys.values()),
                     )
-                    .limit(1)
-                )
-                local_record = existing.scalars().first()
-
-                data = self._convert_feishu_to_local(feishu_fields)
-                data["feishu_record_id"] = feishu_r.get("record_id", "")
-                data["feishu_synced_at"] = datetime.now(UTC)
-                # 飞书同步来源标记（未走审批流程），台账列表据此与审批流程记录区分
-                data["approval_status"] = "synced"
-
-                if local_record:
-                    # 飞书有 -> 本地有：完全覆盖
-                    for k, v in data.items():
-                        setattr(local_record, k, v)
-                    updated += 1
-                else:
-                    # 飞书有 -> 本地无：创建
-                    local_record = ContractManagement(**data)
-                    self.session.add(local_record)
-                    created += 1
-            except Exception as e:
-                logger.error(
-                    "[ContractSync] pull_from_feishu error for %s: %s", emp_no, e
-                )
-
-        # 飞书无 -> 本地有：软删除（飞书为唯一数据源，飞书无对应数据即删除本地）
-        if feishu_emp_nos:
-            local_delete_stmt = select(ContractManagement).where(
-                or_(
-                    ~ContractManagement.employee_number.in_(feishu_emp_nos),
-                    ContractManagement.employee_number.is_(None),
                 )
             )
-        else:
-            # 飞书为空：本地全部软删除，保持平台与飞书一致
-            local_delete_stmt = select(ContractManagement).where(
-                ContractManagement.is_deleted.is_(False)
-            )
-        local_to_delete = await self.session.execute(local_delete_stmt)
-        for record in local_to_delete.scalars().all():
+            contracts = {
+                employee_key: data
+                for employee_key, data in contracts.items()
+                if keys[employee_key] not in deleted_keys
+            }
+        matched: dict[str, ContractManagement] = {}
+        absent: list[ContractManagement] = []
+        for row in local_rows:
+            employee_key = _employee_key(row.employee_number)
+            if employee_key is None or employee_key not in contracts:
+                if _is_feishu_managed_contract(row):
+                    absent.append(row)
+                continue
+            if employee_key in matched:
+                return {**no_changes, "error": "本地合同工号重复，未执行对账"}
+            matched[employee_key] = row
+
+        for employee_key, data in contracts.items():
+            local_record = matched.get(employee_key)
+            data["feishu_synced_at"] = synced_at
+            if local_record is None:
+                self.session.add(ContractManagement(**data, approval_status="synced"))
+                created += 1
+            elif _is_feishu_managed_contract(local_record):
+                data["employee_number"] = local_record.employee_number
+                for key, value in data.items():
+                    setattr(local_record, key, value)
+                updated += 1
+
+        for record in absent:
             record.is_deleted = True
-            deleted += 1
-
         await self.session.flush()
 
-        result = {
-            "created": created,
-            "updated": updated,
-            "deleted": deleted,
-            "total": len(feishu_records),
-        }
-        logger.info("[ContractSync] pull_from_feishu done: %s", result)
+        result = dict(
+            created=created, updated=updated, deleted=len(absent), total=total
+        )
+        logger.info("Feishu contract reconciliation completed: %s", result)
         return result
 
     def _convert_feishu_to_local(self, feishu_fields: dict[str, Any]) -> dict[str, Any]:

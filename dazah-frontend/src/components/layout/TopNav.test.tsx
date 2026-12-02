@@ -87,7 +87,7 @@ it('renders module navigation and account actions without page search', async ()
     expect(host.textContent?.indexOf('我的待办')).toBeLessThan(host.textContent?.indexOf('头像') || 0)
     expect(host.textContent).toContain('反馈')
     expect(host.textContent).not.toContain('外观')
-    expect(host.querySelector('a[href="/auth/logout"]')?.textContent).toBe('退出')
+    expect(host.querySelector('form[action="/auth/logout/session"][method="post"] button')?.textContent).toBe('退出')
     expect(getItem).not.toHaveBeenCalled()
     expect(setItem).not.toHaveBeenCalled()
   } finally {
@@ -107,7 +107,7 @@ describe('TopNav module feedback', () => {
         user: { ...user, impersonation: { expires_at: '2030-01-01T00:00:00Z' } }, modules,
         impersonationNotice: createElement('span', { 'data-simulation-notice': true }, '模拟视角 · 测试用户'),
       })))
-      expect(host.querySelector('a[href="/auth/logout"]')).toBeNull()
+      expect(host.querySelector('form[action="/auth/logout/session"]')).toBeNull()
       expect(host.querySelector('header [data-simulation-notice]')?.textContent).toContain('测试用户')
       expect(host.querySelectorAll('header nav a')).toHaveLength(modules.length)
       expect([...host.querySelectorAll('header button')].map((button) => button.textContent)).toEqual(['反馈', '我的待办'])
@@ -140,7 +140,7 @@ describe('TopNav module feedback', () => {
 
       await act(async () => root.render(createElement(TopNav, { user, modules })))
       expect(host.querySelector('img')).toBeNull()
-      expect(host.querySelector('a[href="/auth/logout"]')?.textContent).toBe('退出')
+      expect(host.querySelector('form[action="/auth/logout/session"][method="post"] button')?.textContent).toBe('退出')
     } finally {
       await act(async () => root.unmount())
     }

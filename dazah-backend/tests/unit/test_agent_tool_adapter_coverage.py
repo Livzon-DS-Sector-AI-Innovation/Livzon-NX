@@ -134,7 +134,9 @@ async def test_quality_agent_tool_adapters_forward_validated_inputs(
         "list_resource_records": 2,
         "list_oos_oot_records": 2,
     }
-    doubles: list[_ServiceDouble] = []
+    capa_double = _ServiceDouble()
+    monkeypatch.setattr(quality_tools, "quality_capa", capa_double)
+    doubles: list[_ServiceDouble] = [capa_double]
     for dependency_name in (
         "agent_queries",
         "change_action_plan",
@@ -154,7 +156,7 @@ async def test_quality_agent_tool_adapters_forward_validated_inputs(
         "quality_feishu_pages",
         "quality_feishu_pages_oos_oot",
         "quality_feishu_sync",
-        "quality_management",
+        "quality_change",
         "quality_statistics",
         "validation",
     ):
@@ -167,7 +169,6 @@ async def test_quality_agent_tool_adapters_forward_validated_inputs(
     excluded = {
         "quality.create_cpv_parameter",
         "quality.create_cpv_product",
-        "quality.get_capa_statistics",
         "quality.get_cpv_product",
         "quality.get_inspection_record",
         "quality.get_oos_oot_record",
@@ -184,6 +185,7 @@ async def test_quality_agent_tool_adapters_forward_validated_inputs(
     # 退休 5 个飞书 CAPA 台账/同步工具后（#109 台账本地化收尾），实际为 63 个。
     assert len(invoked) >= 60
     assert sum(len(double.calls) for double in doubles) >= len(invoked)
+    assert len(capa_double.calls) == 11
 
 
 @pytest.mark.anyio

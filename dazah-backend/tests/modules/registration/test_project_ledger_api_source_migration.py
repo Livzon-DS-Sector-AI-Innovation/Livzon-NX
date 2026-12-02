@@ -1,15 +1,16 @@
 from __future__ import annotations
 
+import asyncio
+from io import BytesIO
 from pathlib import Path
 
 import pytest
 from fastapi import UploadFile
 from httpx import AsyncClient
 from openpyxl import Workbook, load_workbook
-from sqlalchemy import update
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.registration.models import RegistrationProjectLedgerVersion
 from app.modules.registration.schemas.project_ledger import ProjectLedgerEntryInput
 from app.modules.registration.service import project_ledger as project_ledger_service
 
@@ -87,12 +88,11 @@ def patch_project_ledger_workbook_path(
     )
 
 
-async def reset_project_ledger_entries(db_session: AsyncSession) -> None:
-    """仅供 service 级测试（同一 db_session 会话内读写）使用。"""
-    await db_session.execute(
-        update(RegistrationProjectLedgerVersion).values(is_deleted=True)
-    )
-    await db_session.commit()
+async def import_project_ledger_fixture(
+    service: project_ledger_service.ProjectLedgerWorkbookService, workbook_path: Path
+) -> None:
+    with workbook_path.open("rb") as workbook:
+        await service.import_workbook(UploadFile(workbook, filename=workbook_path.name))
 
 
 PROJECT_LEDGER_SHEET_KEYS = [
@@ -103,31 +103,14 @@ PROJECT_LEDGER_SHEET_KEYS = [
 ]
 
 
-async def reset_project_ledger_entries_via_api(client: AsyncClient) -> None:
-    """通过 API 软删除现有台账记录，供 client 路径的测试使用。
-
-    必须与后续写操作共用同一 client 会话：client 与 db_session fixture 是两个
-    独立连接，跨连接批量 UPDATE 会持有行锁导致服务端写入阻塞（死锁）。
-    """
-    record_ids: list[str] = []
-    for sheet_key in PROJECT_LEDGER_SHEET_KEYS:
-        response = await client.get(
-            f"/api/v1/registration/project-ledger/sheets/{sheet_key}"
-        )
-        if response.status_code == 404:
-            continue
-        assert response.status_code == 200
-        record_ids.extend(
-            record["record_id"] for record in response.json()["data"]["records"]
-        )
-
-    # Collect all groups before deleting: after the last group is removed the
-    # next read may seed the patched workbook again, making the reset partial.
-    for record_id in record_ids:
-        delete_response = await client.delete(
-            f"/api/v1/registration/project-ledger/entries/{record_id}"
-        )
-        assert delete_response.status_code == 200
+async def import_project_ledger_fixture_via_api(
+    client: AsyncClient, workbook_path: Path
+) -> None:
+    response = await client.post(
+        "/api/v1/registration/project-ledger/workbook/import",
+        files={"file": (workbook_path.name, workbook_path.read_bytes())},
+    )
+    assert response.status_code == 200, response.text
 
 
 def get_column_key_by_label(columns: list[dict[str, str]], label: str) -> str:
@@ -160,7 +143,7 @@ async def test_get_project_ledger_workbook_returns_named_sheets(
         },
     )
     patch_project_ledger_workbook_path(monkeypatch, workbook_path)
-    await reset_project_ledger_entries_via_api(client)
+    await import_project_ledger_fixture_via_api(client, workbook_path)
 
     response = await client.get("/api/v1/registration/project-ledger/workbook")
 
@@ -187,7 +170,7 @@ async def test_export_project_ledger_workbook_endpoint_returns_xlsx_file(
         },
     )
     patch_project_ledger_workbook_path(monkeypatch, workbook_path)
-    await reset_project_ledger_entries_via_api(client)
+    await import_project_ledger_fixture_via_api(client, workbook_path)
 
     response = await client.get("/api/v1/registration/project-ledger/workbook/export")
 
@@ -222,7 +205,7 @@ async def test_get_project_ledger_overview_returns_all_named_sheets(
         },
     )
     patch_project_ledger_workbook_path(monkeypatch, workbook_path)
-    await reset_project_ledger_entries_via_api(client)
+    await import_project_ledger_fixture_via_api(client, workbook_path)
 
     response = await client.get("/api/v1/registration/project-ledger/overview")
 
@@ -268,7 +251,7 @@ async def test_get_project_ledger_sheet_detail_uses_new_endpoint(
         },
     )
     patch_project_ledger_workbook_path(monkeypatch, workbook_path)
-    await reset_project_ledger_entries_via_api(client)
+    await import_project_ledger_fixture_via_api(client, workbook_path)
 
     response = await client.get(
         "/api/v1/registration/project-ledger/sheets/international-associated-review"
@@ -300,7 +283,7 @@ async def test_create_project_ledger_entry_auto_increments_sequence(
         },
     )
     patch_project_ledger_workbook_path(monkeypatch, workbook_path)
-    await reset_project_ledger_entries_via_api(client)
+    await import_project_ledger_fixture_via_api(client, workbook_path)
 
     before_response = await client.get(
         "/api/v1/registration/project-ledger/sheets/domestic-associated-review"
@@ -359,7 +342,7 @@ async def test_update_project_ledger_entry_updates_latest_snapshot_in_place(
         },
     )
     patch_project_ledger_workbook_path(monkeypatch, workbook_path)
-    await reset_project_ledger_entries_via_api(client)
+    await import_project_ledger_fixture_via_api(client, workbook_path)
 
     before_response = await client.get(
         "/api/v1/registration/project-ledger/sheets/international-associated-review"
@@ -429,7 +412,7 @@ async def test_create_project_ledger_sub_record_appends_history_and_keeps_latest
         },
     )
     patch_project_ledger_workbook_path(monkeypatch, workbook_path)
-    await reset_project_ledger_entries_via_api(client)
+    await import_project_ledger_fixture_via_api(client, workbook_path)
 
     before_response = await client.get(
         "/api/v1/registration/project-ledger/sheets/international-associated-review"
@@ -482,12 +465,55 @@ async def test_create_project_ledger_sub_record_appends_history_and_keeps_latest
 
 
 @pytest.mark.asyncio
+async def test_project_ledger_cannot_import_or_export_unregistered_sheets(
+    client: AsyncClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    template = tmp_path / "configured.xlsx"
+    patch_project_ledger_workbook_path(monkeypatch, template)
+    upload = tmp_path / "upload.xlsx"
+    build_project_ledger_workbook_fixture(
+        upload, {"1.国际注册（关联审评机制）": [[1, "正式项目", "产品"]]}
+    )
+    invalid = tmp_path / "invalid.xlsx"
+    with_unknown = load_workbook(upload)
+    extra = with_unknown.create_sheet("未登记的子表")
+    extra.append(["未登记的子表"])
+    extra.append(["序号", "项目名称", "产品"])
+    extra.append([1, "未经登记的项目", "产品"])
+    with_unknown.save(invalid)
+    with_unknown.close()
+
+    base = "/api/v1/registration/project-ledger"
+    rejected = await client.post(
+        f"{base}/workbook/import", files={"file": (invalid.name, invalid.read_bytes())}
+    )
+    assert rejected.status_code == 422, rejected.text
+    assert rejected.json()["detail"] == {
+        "error_code": "REGISTRATION_WORKBOOK_TEMPLATE_MISMATCH"
+    }
+    assert not template.exists()
+
+    await import_project_ledger_fixture_via_api(client, upload)
+    # Simulate a template installed previously.
+    template.write_bytes(invalid.read_bytes())
+    response = await client.get(f"{base}/workbook/export")
+    assert response.status_code == 200, response.text
+    exported = load_workbook(BytesIO(response.content), data_only=True)
+    try:
+        assert exported.sheetnames == list(
+            project_ledger_service.PROJECT_LEDGER_SHEET_CONFIG
+        )
+        assert exported.worksheets[0].cell(3, 2).value == "正式项目"
+    finally:
+        exported.close()
+
+
+@pytest.mark.asyncio
 async def test_import_project_ledger_workbook_replaces_all_sheets(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     db_session: AsyncSession,
 ) -> None:
-    await reset_project_ledger_entries(db_session)
     template_path = tmp_path / "project-ledger-template.xlsx"
     build_project_ledger_workbook_fixture(
         template_path,
@@ -500,6 +526,7 @@ async def test_import_project_ledger_workbook_replaces_all_sheets(
     patch_project_ledger_workbook_path(monkeypatch, template_path)
 
     import_path = tmp_path / "project-ledger-import.xlsx"
+    original_template = template_path.read_bytes()
     build_project_ledger_workbook_fixture(
         import_path,
         {
@@ -513,6 +540,22 @@ async def test_import_project_ledger_workbook_replaces_all_sheets(
     )
 
     service = project_ledger_service.ProjectLedgerWorkbookService(db_session)
+    await import_project_ledger_fixture(service, template_path)
+    sheet_key = "international-associated-review"
+    before = await service.get_sheet_detail(sheet_key)
+    replace_versions = service.repository.replace_all_versions
+
+    async def fail_after_replace(versions):
+        await replace_versions(versions)
+        raise RuntimeError("write failed after replacing versions")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service.repository, "replace_all_versions", fail_after_replace)
+        with pytest.raises(RuntimeError, match="write failed after replacing versions"):
+            await import_project_ledger_fixture(service, import_path)
+    assert await service.get_sheet_detail(sheet_key) == before
+    assert template_path.read_bytes() == original_template
+
     with import_path.open("rb") as file_obj:
         result = await service.import_workbook(
             UploadFile(
@@ -522,6 +565,7 @@ async def test_import_project_ledger_workbook_replaces_all_sheets(
         )
 
     assert result.workbook_name == "1. 注册台账.xlsx"
+    assert template_path.read_bytes() == original_template
     assert result.imported_records == 2
     assert result.sheet_record_counts == {
         "international-associated-review": 1,
@@ -550,6 +594,86 @@ async def test_import_project_ledger_workbook_replaces_all_sheets(
     project_name_key = get_column_key_by_label(first_sheet_detail.columns, "项目名称")
     assert first_sheet_detail.records[0].latest_values[project_name_key] == "国际项目C"
 
+    fourth_sheet_detail = await service.get_sheet_detail("domestic-standalone-review")
+    await service.delete_entry(first_sheet_detail.records[0].record_id)
+    await service.delete_entry(fourth_sheet_detail.records[0].record_id)
+    assert (await service.get_overview()).total_records == 0
+
+
+@pytest.mark.asyncio
+async def test_concurrent_entries_allocate_distinct_sequences(
+    mirror_session_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    template_path = tmp_path / "project-ledger.xlsx"
+    sheet_key = "international-associated-review"
+    build_project_ledger_workbook_fixture(
+        template_path, {"1.国际注册（关联审评机制）": [[1, "已有项目", "产品"]]}
+    )
+    patch_project_ledger_workbook_path(monkeypatch, template_path)
+    async with mirror_session_factory() as session:
+        service = project_ledger_service.ProjectLedgerWorkbookService(session)
+        await import_project_ledger_fixture(service, template_path)
+        detail = await service.get_sheet_detail(sheet_key)
+        project_name_key = get_column_key_by_label(detail.columns, "项目名称")
+
+    first_allocated = asyncio.Event()
+    second_allocated = asyncio.Event()
+    release_first = asyncio.Event()
+
+    async with (
+        mirror_session_factory() as first_session,
+        mirror_session_factory() as second_session,
+        mirror_session_factory() as observer,
+    ):
+        first_pid = await first_session.scalar(select(func.pg_backend_pid()))
+        second_pid = await second_session.scalar(select(func.pg_backend_pid()))
+        first = project_ledger_service.ProjectLedgerWorkbookService(first_session)
+        second = project_ledger_service.ProjectLedgerWorkbookService(second_session)
+        first_max = first.repository.get_max_source_sequence
+        second_max = second.repository.get_max_source_sequence
+
+        async def pause_first(key: str) -> int:
+            sequence = await first_max(key)
+            first_allocated.set()
+            await release_first.wait()
+            return sequence
+
+        async def observe_second(key: str) -> int:
+            sequence = await second_max(key)
+            second_allocated.set()
+            return sequence
+
+        monkeypatch.setattr(first.repository, "get_max_source_sequence", pause_first)
+        monkeypatch.setattr(
+            second.repository, "get_max_source_sequence", observe_second
+        )
+        first_input = ProjectLedgerEntryInput(
+            sheet_key=sheet_key, values={project_name_key: "甲"}
+        )
+        second_input = ProjectLedgerEntryInput(
+            sheet_key=sheet_key, values={project_name_key: "乙"}
+        )
+
+        async with asyncio.timeout(10), asyncio.TaskGroup() as requests:
+            first_request = requests.create_task(first.create_entry(first_input))
+            try:
+                await first_allocated.wait()
+                second_request = requests.create_task(second.create_entry(second_input))
+                while not second_allocated.is_set() and not second_request.done():
+                    blockers = await observer.scalar(
+                        select(func.pg_blocking_pids(second_pid))
+                    )
+                    if first_pid in blockers:
+                        break
+                    await asyncio.sleep(0.01)
+            finally:
+                release_first.set()
+
+        assert first_request.result().sequence == 2
+        assert second_request.result().sequence == 3
+
 
 @pytest.mark.asyncio
 async def test_import_project_ledger_workbook_ignores_sequence_only_placeholder_rows(
@@ -557,7 +681,6 @@ async def test_import_project_ledger_workbook_ignores_sequence_only_placeholder_
     tmp_path: Path,
     db_session: AsyncSession,
 ) -> None:
-    await reset_project_ledger_entries(db_session)
     template_path = tmp_path / "project-ledger-import-placeholder-template.xlsx"
     build_project_ledger_workbook_fixture(template_path, {})
     patch_project_ledger_workbook_path(monkeypatch, template_path)
@@ -600,7 +723,6 @@ async def test_export_project_ledger_workbook_keeps_named_sheets(
     tmp_path: Path,
     db_session: AsyncSession,
 ) -> None:
-    await reset_project_ledger_entries(db_session)
     template_path = tmp_path / "project-ledger-export-template.xlsx"
     build_project_ledger_workbook_fixture(
         template_path,
@@ -617,6 +739,7 @@ async def test_export_project_ledger_workbook_keeps_named_sheets(
     patch_project_ledger_workbook_path(monkeypatch, template_path)
 
     service = project_ledger_service.ProjectLedgerWorkbookService(db_session)
+    await import_project_ledger_fixture(service, template_path)
     export_path, download_name = await service.export_workbook()
 
     assert download_name == "1. 注册台账.xlsx"
@@ -649,7 +772,6 @@ async def test_export_project_ledger_workbook_handles_merged_template_rows(
     tmp_path: Path,
     db_session: AsyncSession,
 ) -> None:
-    await reset_project_ledger_entries(db_session)
     template_path = tmp_path / "project-ledger-export-merged-template.xlsx"
     build_project_ledger_workbook_fixture_with_merged_template_row(
         template_path,
@@ -663,6 +785,7 @@ async def test_export_project_ledger_workbook_handles_merged_template_rows(
     patch_project_ledger_workbook_path(monkeypatch, template_path)
 
     service = project_ledger_service.ProjectLedgerWorkbookService(db_session)
+    await import_project_ledger_fixture(service, template_path)
     export_path, download_name = await service.export_workbook()
 
     assert download_name == "1. 注册台账.xlsx"
@@ -689,7 +812,6 @@ async def test_export_project_ledger_workbook_preserves_existing_placeholder_val
     tmp_path: Path,
     db_session: AsyncSession,
 ) -> None:
-    await reset_project_ledger_entries(db_session)
     template_path = tmp_path / "project-ledger-export-placeholder-template.xlsx"
     build_project_ledger_workbook_fixture(
         template_path,
@@ -703,6 +825,7 @@ async def test_export_project_ledger_workbook_preserves_existing_placeholder_val
     patch_project_ledger_workbook_path(monkeypatch, template_path)
 
     service = project_ledger_service.ProjectLedgerWorkbookService(db_session)
+    await import_project_ledger_fixture(service, template_path)
     export_path, _ = await service.export_workbook()
 
     workbook = load_workbook(export_path, data_only=True)
@@ -720,7 +843,6 @@ async def test_export_project_ledger_workbook_keeps_sub_record_rows_incremental(
     db_session: AsyncSession,
 ) -> None:
     # 全程使用同一 db_session 会话（service 级）：跨连接的 client 写入对导出不可见
-    await reset_project_ledger_entries(db_session)
     template_path = tmp_path / "project-ledger-export-sub-record-template.xlsx"
     build_project_ledger_workbook_fixture(
         template_path,
@@ -734,6 +856,7 @@ async def test_export_project_ledger_workbook_keeps_sub_record_rows_incremental(
     patch_project_ledger_workbook_path(monkeypatch, template_path)
 
     service = project_ledger_service.ProjectLedgerWorkbookService(db_session)
+    await import_project_ledger_fixture(service, template_path)
     detail = await service.get_sheet_detail("domestic-standalone-review")
     activity_key = get_column_key_by_label(detail.columns, "药政活动")
     note_key = get_column_key_by_label(detail.columns, "药政活动说明")
@@ -792,7 +915,6 @@ async def test_project_ledger_overview_degrades_when_workbook_missing(
 ) -> None:
     """台账文件缺失时 overview 返回 200 + 静态子表定义（而非 404 崩溃页面）。"""
     patch_project_ledger_workbook_path(monkeypatch, tmp_path / "missing.xlsx")
-    await reset_project_ledger_entries_via_api(client)
 
     response = await client.get("/api/v1/registration/project-ledger/overview")
 

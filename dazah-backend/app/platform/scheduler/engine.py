@@ -12,6 +12,7 @@ from app.core.database import async_session_factory
 from app.core.maintenance import MaintenanceActiveError, business_activity
 from app.platform.scheduler.registry import (
     SchedulerRegistry,
+    ScheduleStrategy,
     TaskDefinition,
     TaskGenerator,
 )
@@ -39,6 +40,7 @@ class SchedulerEngine:
 
     def __init__(self, registry: SchedulerRegistry) -> None:
         self._registry = registry
+        self._started_at = datetime.now().astimezone()
         self._stop_flag = asyncio.Event()
         self._last_run: dict[str, datetime] = {}
         self._tick_interval: float = 1.0
@@ -126,7 +128,14 @@ class SchedulerEngine:
 
         now = datetime.now().astimezone()
         last = self._last_run.get(task.name)
-        if not is_due(task.schedule, last, now):
+        schedule_origin = last
+        if (
+            last is None
+            and task.start_after_interval
+            and task.schedule.strategy == ScheduleStrategy.INTERVAL
+        ):
+            schedule_origin = self._started_at
+        if not is_due(task.schedule, schedule_origin, now):
             return
 
         # Mark before execution — prevents double-fire within a tick
@@ -146,7 +155,7 @@ class SchedulerEngine:
                 self._last_run[task.name] = last
         except TimeoutError:
             logger.error(
-                "Task '%s' timed out after %ds",
+                "Task '%s' timed out (configured limit: %s seconds)",
                 task.name,
                 task.timeout_seconds,
             )

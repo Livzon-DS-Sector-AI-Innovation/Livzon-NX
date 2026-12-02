@@ -32,6 +32,10 @@ from app.modules.hr.error_contract import (
     hr_sync_status_response,
 )
 from app.modules.hr.feishu.contact import FeishuContact
+from app.modules.hr.feishu_member_offboarding import (
+    process_pending_offboarding_events,
+    stage_offboarding_events,
+)
 from app.modules.hr.feishu_settings_service import feishu_contact_job_error_detail
 from app.modules.hr.models import HrDepartment, HrFeishuMember
 
@@ -245,7 +249,7 @@ async def list_hr_members(
         # 3. 缓存过期时，后台异步同步（不阻塞响应）
         import asyncio
 
-        asyncio.create_task(_sync_feishu_members_background(db))
+        asyncio.create_task(_sync_feishu_members_background())
         return success_response(data=cached_data)
 
     # 4. 空表时同步拉取
@@ -253,6 +257,7 @@ async def list_hr_members(
         try:
             await _sync_feishu_members(db)
         except Exception:
+            await db.rollback()
             logger.exception("飞书联系人同步失败")
 
     final_stmt = select(HrFeishuMember).where(HrFeishuMember.is_deleted.is_(False))
@@ -368,6 +373,11 @@ async def _sync_feishu_members(db: AsyncSession) -> None:
     roots = [root_id] + [r for r in extra_roots if r and r != root_id]
     logger.info("[FeishuMemberSync] 同步根部门: %s", roots)
 
+    await db.execute(
+        select(
+            func.pg_advisory_xact_lock(func.hashtextextended("hr.feishu.members", 0))
+        )
+    )
     departments: list[tuple[dict[str, Any], bool]] = []  # (dept, is_extra)
     seen_dept_ids: set[str] = set()
     for rid in roots:
@@ -384,12 +394,15 @@ async def _sync_feishu_members(db: AsyncSession) -> None:
     # 重写前读取旧表，建立 open_id -> (status, status_changed_at)，用于检测状态变化
     old_status: dict[str, tuple[str | None, datetime | None]] = {}
     existing_rows = await db.execute(select(HrFeishuMember))
-    for m in existing_rows.scalars().all():
-        old_status.setdefault(m.open_id, (m.status, m.status_changed_at))
+    existing_members = existing_rows.scalars().all()
+    for m in existing_members:
+        previous = old_status.setdefault(m.open_id, (m.status, m.status_changed_at))
+        if previous[0] != m.status:
+            old_status[m.open_id] = (None, previous[1])
 
     change_now = datetime.now(UTC)
     collected: list[dict[str, Any]] = []
-    transitions: list[dict[str, Any]] = []  # 本次由在职转为冻结/离职的成员
+    transitions: dict[str, dict[str, Any]] = {}
     # 一人多部门时每个部门各保留一行（按 open_id+部门 去重），避免人员从兼属部门"消失"
     seen_keys: set[tuple[str, str]] = set()
     failed_depts: list[str] = []
@@ -418,7 +431,7 @@ async def _sync_feishu_members(db: AsyncSession) -> None:
                 if old and old[0] == "1" and new_st in ("2", "4"):
                     # 在职 -> 冻结/离职：记录变化时间并触发联动
                     item["status_changed_at"] = change_now
-                    transitions.append(item)
+                    transitions.setdefault(open_id, item)
                 elif old:
                     item["status_changed_at"] = old[1]
                 else:
@@ -442,8 +455,7 @@ async def _sync_feishu_members(db: AsyncSession) -> None:
         prev_gender: dict[str, str | None] = {}
         prev_email: dict[str, str | None] = {}
         prev_ent_email: dict[str, str | None] = {}
-        existing_rows = await db.execute(select(HrFeishuMember))
-        for m in existing_rows.scalars().all():
+        for m in existing_members:
             prev_mobile[m.open_id] = m.mobile
             prev_gender[m.open_id] = m.gender
             prev_email[m.open_id] = m.email
@@ -471,7 +483,8 @@ async def _sync_feishu_members(db: AsyncSession) -> None:
                     synced_at=now,
                 )
             )
-        await db.commit()
+        await stage_offboarding_events(db, transitions, collected)
+    await db.commit()
 
     # 全表重写成功后，按联系人（排除无工号公用账号）回填部门在职人数。
     # 人事应用的通讯录权限下飞书部门接口不返回 member_count，部门人数
@@ -519,117 +532,22 @@ async def _sync_feishu_members(db: AsyncSession) -> None:
         )
         await db.commit()
     except Exception:
+        await db.rollback()
         logger.exception("[FeishuMemberSync] 回填部门在职人数失败")
 
-    # 全表重写成功后，对「在职→冻结/离职」的成员触发自动离职联动（逐个容错）
-    for item in transitions:
-        try:
-            await _auto_offboard(db, item, item.get("status_changed_at"))
-        except Exception:
-            logger.exception(
-                "[FeishuMemberSync] 自动离职联动失败: employee_no=%s",
-                item.get("employee_no"),
-            )
-    if transitions:
-        await db.commit()
+    await process_pending_offboarding_events(db)
 
 
-async def _sync_feishu_members_background(db: AsyncSession) -> None:
+async def _sync_feishu_members_background() -> None:
     """后台异步同步飞书成员（不阻塞 API 响应）"""
     try:
-        await _sync_feishu_members(db)
+        from app.core.database import async_session_factory
+
+        async with async_session_factory() as db:
+            await _sync_feishu_members(db)
         logger.info("飞书联系人后台同步完成")
     except Exception:
         logger.exception("飞书联系人后台同步失败")
-
-
-async def _auto_offboard(
-    db: AsyncSession, item: dict[str, Any], change_at: datetime | None
-) -> None:
-    """检测到「在职→冻结/离职」时自动把员工从员工档案转入离职台账。
-
-    流程：更新员工状态为离职+最后工作日 → 创建离职台账记录（同步飞书离职管理表）
-    → 删除飞书员工档案记录 → 软删本地员工档案。逐个容错、幂等。
-    """
-    from datetime import date as date_type
-
-    from app.modules.hr.repository import EmployeeRepository
-    from app.modules.hr.schemas import OffboardingRecordCreate
-    from app.modules.hr.service import OffboardingRecordService
-
-    emp_no = str(item.get("employee_no") or "")
-    prefix = get_settings().HR_FEISHU_MEMBER_EMPLOYEE_NO_PREFIX
-    if not emp_no or (prefix and not emp_no.startswith(prefix)):
-        return  # 非宁夏丽珠工号不处理
-
-    emp_repo = EmployeeRepository(db)
-    employee = await emp_repo.get_by_employee_number(emp_no)
-    if not employee or employee.is_deleted or employee.status == "离职":
-        return  # 不存在或已离职，幂等跳过
-
-    change_d = change_at.date() if change_at else date_type.today()
-
-    # 1. 更新员工档案：在职→离职 + 最后工作日
-    employee.status = "离职"
-    employee.last_working_day = change_d
-    await emp_repo.update(employee)
-
-    # 2. 创建离职台账记录（内部同步飞书离职管理表 + 设状态离职）
-    # 同工号同名已有未删除离职记录（如 HR 已手动录入）时跳过自动建档，
-    # 避免产生重复；员工档案联动（转离职/删飞书档案/软删）照常执行
-    svc = OffboardingRecordService(db)
-    existing_record = await svc.repo.get_active_by_employee_number_and_name(
-        emp_no, employee.name
-    )
-    if existing_record:
-        logger.info(
-            "[AutoOffboard] 同工号同名已有离职记录(%s)，跳过自动建档: %s (%s)",
-            existing_record.id,
-            employee.name,
-            emp_no,
-        )
-    else:
-        # 仅「暂停使用/冻结」（status=4）标记为账号冻结；
-        # 正常离职（status=2）用正常离职原因
-        is_frozen = str(item.get("status")) == "4"
-        data = OffboardingRecordCreate(
-            employee_id=employee.id,
-            employee_number=emp_no,
-            name=employee.name,
-            domain_account=employee.domain_account,
-            gender=employee.gender,
-            department=employee.department,
-            sub_department=employee.sub_department,
-            position=employee.position,
-            level=employee.level,
-            employment_type=employee.employment_type,
-            hire_date=employee.hire_date,
-            phone=employee.phone,
-            email=employee.email,
-            offboarding_date=change_d,
-            offboarding_type="其他" if is_frozen else "正常离职",
-            reason=(
-                "飞书账号冻结/暂停使用，自动转离职"
-                if is_frozen
-                else "飞书账号状态变更离职，自动转离职"
-            ),
-            status="离职",
-        )
-        await svc.create_record(data)
-
-    # 3. 删除飞书员工档案多维表格记录（失败不影响本地；绑定/凭证缺失时跳过）
-    try:
-        from app.modules.hr.service import _resolve_feishu_sync_session
-
-        sync = await _resolve_feishu_sync_session(db)
-        if sync:
-            await sync.sync_employee_deleted(emp_no)
-    except Exception:
-        logger.exception("[AutoOffboard] 删除飞书员工档案失败: %s", emp_no)
-
-    # 4. 软删本地员工档案
-    await emp_repo.soft_delete(employee)
-    logger.info("[AutoOffboard] 员工已自动转离职: %s (%s)", employee.name, emp_no)
 
 
 # 飞书通讯录拉取重试配置：最多 3 次重试，指数退避 (1s, 2s, 4s)

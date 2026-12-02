@@ -22,6 +22,9 @@ RULES = {
     ),
     "removed Agent upstream settings": re.compile(r"\b(?:HERMES_(?:AGENT|INTERNAL)_[A-Z0-9_]+|AGENT_LLM_PROXY_TOKEN)\b"),
     "removed per-operation Hermes registry": re.compile(r"\bALLOWED_OPERATIONS\b"),
+    "removed Agent internal HTTP settings": re.compile(
+        r"\bAGENT_INTERNAL_API_(?:BASE_URL|TOKEN|TIMEOUT_SECONDS)\b"
+    ),
     "removed user tool endpoint": re.compile(r"/tools/execute/user\b"),
     "removed Feishu delivery tool alias": re.compile(
         r"identity\.send_feishu_(?:message|text_message|card_message)"
@@ -29,6 +32,9 @@ RULES = {
 }
 PATH_RULES = {
     ROOT / "dazah-backend" / "app" / "modules" / "agent" / "service.py": {
+        "removed backend legacy tool dispatch": re.compile(
+            r"\b(?:OPERATION_WHITELIST|_perform_local_operation)\b"
+        ),
         "removed backend legacy stream event": re.compile(
             r'_sse_(?:backend_)?event\(\s*"(?:start|delta|done)"'
         ),

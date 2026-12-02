@@ -6,11 +6,13 @@ import { useEffect, useRef, useState } from 'react'
 import { ArrowRightOutlined, DownOutlined, InfoCircleOutlined } from '@ant-design/icons'
 
 import type { LocalLoginMode } from '@/lib/local-auth'
+import { buildLoginCompletionPath } from '@/lib/login-target'
 
 import { AuthLayout } from './AuthLayout'
 import styles from './AuthLayout.module.css'
 
 const errorMessages: Record<string, string> = {
+  session_unavailable: '暂时无法验证已有登录状态，请刷新页面或重新登录。',
   feishu_service_unavailable: '飞书登录服务暂时不可用，请稍后重试。',
   feishu_not_configured: '飞书应用凭证未配置，请联系系统管理员。',
   redirect_uri_missing: '飞书回调地址未配置，请联系系统管理员。',
@@ -20,9 +22,11 @@ const errorMessages: Record<string, string> = {
   account_disabled: '账号已停用，请联系系统管理员。',
   callback_failed: '飞书授权登录失败，请稍后重试。',
   local_login_failed: '账号或密码不正确，请重新输入。',
-  local_login_forbidden: '本地登录当前不可用，或该账号不具备应急管理员权限。',
+  local_login_forbidden: '本地登录当前不可用，或该账号无权使用本地登录。',
+  local_login_invalid: '账号或密码格式不正确，请检查后重试。',
+  local_login_rate_limited: '登录尝试过于频繁，请稍后重试。',
+  local_login_unavailable: '本地登录服务暂时不可用，请稍后重试。',
   missing_credentials: '请输入账号和密码。',
-  missing_token: '登录响应无效，请重新登录。',
 }
 
 interface LoginPanelProps {
@@ -202,7 +206,7 @@ export function LoginPanel({
 }
 
 export function buildFeishuLoginHref(nextPath: string): string {
-  const completionPath = `/login/complete?next=${encodeURIComponent(nextPath)}`
+  const completionPath = buildLoginCompletionPath(nextPath)
   return `/auth/login?next=${encodeURIComponent(completionPath)}`
 }
 

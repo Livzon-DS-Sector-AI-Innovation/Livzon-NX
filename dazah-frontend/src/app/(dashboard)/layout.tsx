@@ -1,6 +1,7 @@
 import { AntdProvider } from "@/components/AntdProvider"
 import { AppShell } from "@/components/layout/AppShell"
-import { getCurrentUser } from "@/actions/auth"
+import { IdentityUnavailable } from "@/components/auth/IdentityUnavailable"
+import { getCurrentSession } from "@/lib/auth"
 import { redirect } from "next/navigation"
 import { headers } from "next/headers"
 import { expandEquipmentPagePermissions, getModuleByKey, getPageKeyByPath } from "@/lib/menu-config"
@@ -16,7 +17,8 @@ export default async function DashboardLayout({
 }: {
   children: React.ReactNode
 }) {
-  const user = await getCurrentUser()
+  const { user, status } = await getCurrentSession()
+  if (status === 'unavailable') return <IdentityUnavailable />
 
   if (!user) {
     redirect('/login')

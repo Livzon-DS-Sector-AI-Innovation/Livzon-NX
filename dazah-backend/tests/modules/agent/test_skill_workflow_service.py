@@ -180,34 +180,27 @@ async def test_skill_resolver_ignores_unrelated_message() -> None:
     assert response.skills == []
 
 
-def test_workflow_capabilities_mark_high_risk_as_not_allowed() -> None:
-    service = AgentService(settings=SimpleNamespace())
+def test_registered_workflow_tools_preserve_human_decision_restrictions() -> None:
+    ensure_agent_tools_registered()
 
-    capabilities = service._workflow_capabilities()["capabilities"]
-    by_operation = {item["operation"]: item for item in capabilities}
-
-    assert (
-        by_operation["procurement.list_purchase_requests"]["workflow_allowed"] is True
-    )
-    approve_capability = by_operation["procurement.approve_purchase_request"]
-    assert approve_capability["workflow_allowed"] is False
-    assert "warehouse.restart_feishu_ws" not in by_operation
+    assert tool_registry.require("procurement.list_purchase_requests").workflow_allowed
+    approve = tool_registry.require("procurement.approve_purchase_request")
+    assert approve.human_decision_required
+    assert not approve.workflow_allowed
+    assert tool_registry.get("warehouse.restart_feishu_ws") is None
 
 
-def test_procurement_supplier_query_is_exposed_as_workflow_capability() -> None:
-    service = AgentService(settings=SimpleNamespace())
+def test_registered_procurement_supplier_query_supports_workflows() -> None:
+    ensure_agent_tools_registered()
+    supplier = tool_registry.require("procurement.list_suppliers")
 
-    capabilities = service._workflow_capabilities()["capabilities"]
-    supplier_capability = {item["operation"]: item for item in capabilities}[
-        "procurement.list_suppliers"
-    ]
-
-    assert supplier_capability["method"] == "GET"
-    assert supplier_capability["path"] == "/procurement/suppliers"
-    assert supplier_capability["write"] is False
-    assert supplier_capability["workflow_allowed"] is True
-    assert "supplier_name" in supplier_capability["input_schema"]["params"]
-    assert "物料" in supplier_capability["output_hint"]
+    assert supplier.method == "GET"
+    assert supplier.path == "/procurement/suppliers"
+    assert not supplier.write
+    assert supplier.workflow_allowed
+    assert supplier.input_schema is not None
+    assert "supplier_name" in supplier.input_schema["params"]
+    assert "物料" in supplier.output_hint
 
 
 def test_workflow_create_normalizes_title_and_rejects_missing_path_params() -> None:

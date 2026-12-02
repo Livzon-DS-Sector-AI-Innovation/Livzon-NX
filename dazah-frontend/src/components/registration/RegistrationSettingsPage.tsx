@@ -15,8 +15,8 @@ import type {
 interface RegistrationSettingsPageProps {
   reminderSettings: CertificateReminderSetting
   reminderRecipients: CertificateReminderRecipientOption[]
-  notificationSettings: RegulatoryTrackerNotificationSetting
-  notificationRecipients: RegulatoryTrackerNotificationRecipientOption[]
+  notificationSettings: RegulatoryTrackerNotificationSetting | null
+  notificationRecipients: RegulatoryTrackerNotificationRecipientOption[] | null
 }
 
 export function RegistrationSettingsPage({

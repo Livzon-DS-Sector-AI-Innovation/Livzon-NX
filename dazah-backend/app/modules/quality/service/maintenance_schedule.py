@@ -20,22 +20,27 @@
 
 from __future__ import annotations
 
-import asyncio
 import calendar
+import json
 import logging
+import math
+import uuid
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from hashlib import sha256
+from typing import Any, Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import AppException
+from app.modules.quality.repository import inspection_items_mirror as repo
 from app.modules.quality.service.instruments_dashboard import (
     _cell_text,
     _load_page,
     parse_feishu_date,
 )
-
-# 并发去重：镜像同步与手动完成可能同时触发下一期生成，串行化查重+创建
-_SPAWN_LOCK = asyncio.Lock()
+from app.platform.integrations.feishu.bitable import BitableClient
+from app.platform.integrations.feishu.client import FeishuApiError
 
 logger = logging.getLogger(__name__)
 
@@ -105,7 +110,10 @@ def _to_ms(target: date) -> int:
 
 def _parse_row_date(row: dict[str, Any], *keys: str) -> date | None:
     for key in keys:
-        parsed = parse_feishu_date(row.get(key))
+        try:
+            parsed = parse_feishu_date(row.get(key))
+        except (ValueError, OverflowError, OSError):
+            continue
         if parsed is not None and parsed.year >= 2000:
             return parsed
     return None
@@ -154,7 +162,7 @@ async def _load_cycle_index(db: AsyncSession) -> _CycleIndex:
     index = _CycleIndex()
     for row in page.get("items") or []:
         months = _to_int(row.get("周期（月）"))
-        if months is None or months <= 0:
+        if months is None or not math.isfinite(months) or months <= 0:
             continue
         info = {
             "months": months,
@@ -216,208 +224,306 @@ async def enrich_maintenance_schedule(
         base = _parse_row_date(item, "维护日期", "生成日期")
         if base is None:
             continue
-        item["下次维保时间"] = next_maintenance_date(
-            base, info["months"]
-        ).isoformat()
+        item["下次维保时间"] = next_maintenance_date(base, info["months"]).isoformat()
     return items
 
 
-def _has_open_successor(
-    existing: list[dict[str, Any]],
-    code: str,
-    content: str,
-    expected_ms: int,
-) -> bool:
-    """同编号同维护内容的链是否已有下一期任务（防重复）。"""
-    for record in existing:
-        fields = record.get("fields") or {}
-        if _record_code(fields) != code:
+def _find_successor(
+    records: list[dict[str, Any]], source_id: str, content: str, expected: date
+) -> dict[str, Any] | None:
+    for record in records:
+        fields = record["fields"]
+        if record["record_id"] == source_id or _record_content(fields) != content:
             continue
-        if _record_content(fields) != content:
-            continue
-        next_raw = fields.get("下次维保时间")
-        if next_raw == expected_ms:
-            return True
-        if (
-            _cell_text(fields.get("是否完成")) == "否"
-            and isinstance(next_raw, (int, float))
-            and next_raw >= expected_ms
+        due = _parse_row_date(fields, "下次维保时间")
+        if due == expected or (
+            due is not None
+            and due > expected
+            and _cell_text(fields.get("是否完成")) == "否"
         ):
-            return True
-    return False
+            return record
+    return None
 
 
-def _build_code_filter(code: str) -> str:
-    return f'CurrentValue.[设备编号] = "{code}"'
+async def _list_device_records(
+    client: BitableClient, table_id: str, code: str
+) -> list[dict[str, Any]]:
+    filter_str = f"CurrentValue.[设备编号] = {json.dumps(code, ensure_ascii=False)}"
+    records: list[dict[str, Any]] = []
+    seen_tokens: set[str] = set()
+    seen_ids: set[str] = set()
+    page_token: str | None = None
+    total: int | None = None
+    while True:
+        try:
+            page = await client.search_records_page(
+                table_id,
+                filter_str=filter_str,
+                page_token=page_token,
+                user_id_type="open_id",
+            )
+        except Exception as exc:
+            logger.warning(
+                "Maintenance successor lookup failed: %s", type(exc).__name__
+            )
+            raise AppException(
+                message="维保任务查找失败，请稍后重试", status_code=502
+            ) from None
+        if total is None:
+            total = page["total"]
+        if total is None or total != page["total"]:
+            break
+        for record in page["items"]:
+            record_id = record.get("record_id")
+            fields = record.get("fields")
+            if (
+                not isinstance(record_id, str)
+                or not record_id
+                or record_id in seen_ids
+                or not isinstance(fields, dict)
+                or _record_code(fields) != code
+            ):
+                raise AppException(message="飞书返回的维保记录不完整", status_code=502)
+            seen_ids.add(record_id)
+            records.append(record)
+        if len(records) > total:
+            break
+        if not page["has_more"]:
+            if len(records) == total:
+                return records
+            break
+        page_token = page["page_token"]
+        if not page_token or page_token in seen_tokens or len(records) >= total:
+            break
+        seen_tokens.add(page_token)
+    raise AppException(message="维保任务查找结果不完整", status_code=502)
+
+
+def _source_key(client: BitableClient, table_id: str) -> str:
+    return sha256(json.dumps([client.app_token, table_id]).encode()).hexdigest()
 
 
 async def _ensure_source_completed(
-    client: Any,
-    table_id: str,
-    record_id: str,
-    fields: dict[str, Any],
-) -> bool:
-    """填了维护日期即视为完成：原记录「是否完成」自动置「是」（幂等）。
-
-    就地同步 fields，保证同一次处理内的防重复判定看到完成态。
-    """
-    if fields.get("是否完成") == "是":
-        return False
-    await client.update_record(
-        table_id,
-        record_id,
-        {"是否完成": "是"},
-        user_id_type="open_id",
+    client: BitableClient, table_id: str, record_id: str, fields: dict[str, Any]
+) -> None:
+    if _cell_text(fields.get("是否完成")) == "是":
+        return
+    updated = await client.update_record(
+        table_id, record_id, {"是否完成": "是"}, user_id_type="open_id", retry=False
     )
+    if updated.get("record_id", record_id) != record_id:
+        raise AppException(message="飞书完成回执与原维保记录不符", status_code=502)
     fields["是否完成"] = "是"
     logger.info("维保记录已自动置为完成 record=%s", record_id)
-    return True
 
 
-async def _spawn_next_for_fields_impl(
-    db: AsyncSession,
-    client: Any,
+@dataclass(frozen=True)
+class _Successor:
+    record: dict[str, Any]
+    outcome: Literal["created", "recovered", "existing"]
+
+
+async def _create_successor(
+    client: BitableClient,
     table_id: str,
-    record_id: str,
+    source_key: str,
+    source_id: str,
+    chain: tuple[str, str],
+    expected: date,
     fields: dict[str, Any],
-    *,
-    existing: list[dict[str, Any]] | None = None,
-) -> tuple[str, int] | None:
-    """单条记录的完成处理与下一期生成；返回 (新建 record_id, 预期下次时间ms)。
+    records_by_code: dict[str, list[dict[str, Any]]],
+    uncertain_chains: set[tuple[str, str]],
+) -> _Successor:
+    code, content = chain
+    identity = [
+        "maintenance-successor",
+        source_key,
+        code,
+        content,
+        expected.isoformat(),
+    ]
+    digest = sha256(json.dumps(identity).encode()).digest()
+    client_token = str(uuid.UUID(bytes=digest[:16], version=4))
+    try:
+        receipt = await client.create_record(
+            table_id,
+            fields,
+            user_id_type="open_id",
+            retry=False,
+            client_token=client_token,
+        )
+    except FeishuApiError as exc:
+        if exc.code not in {1255006, 1255040, 1254608}:
+            raise AppException(
+                message=f"飞书拒绝维保任务新建（{exc.code}）", status_code=502
+            ) from None
+    except Exception as exc:
+        logger.warning(
+            "Maintenance successor receipt unavailable: %s", type(exc).__name__
+        )
+    else:
+        record_id = receipt.get("record_id")
+        if isinstance(record_id, str) and record_id.strip():
+            received_fields = receipt.get("fields")
+            record = {
+                **receipt,
+                "fields": {
+                    **fields,
+                    **(received_fields if isinstance(received_fields, dict) else {}),
+                },
+            }
+            if (
+                _record_code(record["fields"]) == code
+                and _record_content(record["fields"]) == content
+                and _parse_row_date(record["fields"], "下次维保时间") == expected
+            ):
+                records_by_code[code].append(record)
+                return _Successor(record=record, outcome="created")
 
-    处理顺序：先把填了维护日期的原记录自动置完成，再按周期匹配生成下一期
-    （匹配不到周期时仅置完成、不生成）。fields 为飞书原始字段值（records
-    API 回读形态）。existing 传入时用于防重复判定（同设备编号的既有记录），
-    否则按设备编号查表。
-    """
+    # A slower read may already see the row accepted before the reply was lost.
+    records_by_code.pop(code, None)
+    uncertain_chains.add(chain)
+    records = await _list_device_records(client, table_id, code)
+    records_by_code[code] = records
+    successor = _find_successor(records, source_id, content, expected)
+    if successor is not None:
+        uncertain_chains.remove(chain)
+        return _Successor(record=successor, outcome="recovered")
+    raise AppException(
+        message="飞书尚未确认下一期维保任务，请核对原记录", status_code=502
+    )
+
+
+async def _spawn_next_for_fields(
+    db: AsyncSession,
+    client: BitableClient,
+    table_id: str,
+    source_key: str,
+    source_id: str,
+    fields: dict[str, Any],
+    records_by_code: dict[str, list[dict[str, Any]]],
+    uncertain_chains: set[tuple[str, str]],
+) -> _Successor | None:
     done_date = _parse_row_date(fields, "维护日期")
     if done_date is None:
         return None
-    await _ensure_source_completed(client, table_id, record_id, fields)
-    code = _record_code(fields)
+    await _ensure_source_completed(client, table_id, source_id, fields)
+    code, content = _record_code(fields), _record_content(fields)
     if not code:
         return None
-    content = _record_content(fields)
-    cycle_index = await _load_cycle_index(db)
-    info = cycle_index.lookup(code, content)
+    info = (await _load_cycle_index(db)).lookup(code, content)
     if info is None:
         return None
-    # 记录未填维护内容时，用周期计划的内容补齐生成任务的维护内容
-    if not content and info.get("维护内容"):
-        fields = dict(fields)
-        fields["维护内容"] = info["维护内容"]
-        content = str(info["维护内容"])
-    expected = next_maintenance_date(done_date, info["months"])
-    expected_ms = _to_ms(expected)
 
-    if existing is None:
-        existing = await client.search_records(
-            table_id,
-            filter_str=_build_code_filter(code),
-            field_names=["设备编号", "维护内容", "是否完成", "下次维保时间"],
-            user_id_type="open_id",
-        )
-    if _has_open_successor(existing, code, content, expected_ms):
-        return None
-
-    new_fields: dict[str, Any] = {
-        "生成日期": _to_ms(_today()),
-        "是否完成": "否",
-        "下次维保时间": expected_ms,
+    new_fields = {
+        key: _copy_value(value)
+        for key in _SPAWN_COPY_FIELDS
+        if (value := fields.get(key)) not in (None, "", [])
     }
-    for key in _SPAWN_COPY_FIELDS:
-        value = fields.get(key)
-        if value in (None, "", []):
-            continue
-        new_fields[key] = _copy_value(value)
-    record = await client.create_record(table_id, new_fields, user_id_type="open_id")
-    record_id = str(record.get("record_id") or "")
-    logger.info(
-        "已生成下一期维保任务：%s[%s] -> record=%s 下次维保时间=%s",
-        code,
-        content[:12],
-        record_id,
-        expected.isoformat(),
+    if not content:
+        content = str(info["维护内容"])
+        new_fields["维护内容"] = content
+    chain = (code, content)
+    if chain in uncertain_chains:
+        return None
+    expected = next_maintenance_date(done_date, info["months"])
+    if code not in records_by_code:
+        records_by_code[code] = await _list_device_records(client, table_id, code)
+    for candidate in records_by_code[code]:
+        if candidate["record_id"] == source_id:
+            candidate["fields"]["是否完成"] = "是"
+    successor = _find_successor(records_by_code[code], source_id, content, expected)
+    if successor is not None:
+        return _Successor(record=successor, outcome="existing")
+
+    new_fields.update(
+        {
+            "生成日期": _to_ms(_today()),
+            "是否完成": "否",
+            "下次维保时间": _to_ms(expected),
+        }
     )
-    return (record_id, expected_ms) if record_id else None
-
-
+    return await _create_successor(
+        client,
+        table_id,
+        source_key,
+        source_id,
+        chain,
+        expected,
+        new_fields,
+        records_by_code,
+        uncertain_chains,
+    )
 
 
 async def spawn_next_for_fields(
     db: AsyncSession,
-    client: Any,
+    client: BitableClient,
     table_id: str,
     record_id: str,
     fields: dict[str, Any],
-    *,
-    existing: list[dict[str, Any]] | None = None,
 ) -> tuple[str, int] | None:
-    """单条记录完成处理与下一期生成（并发安全入口，内部串行化）。"""
-    async with _SPAWN_LOCK:
-        return await _spawn_next_for_fields_impl(
-            db, client, table_id, record_id, fields, existing=existing
-        )
+    """Handle one saved row under the same lock as scheduled reconciliation."""
+    source_key = _source_key(client, table_id)
+    await repo.lock_maintenance_generation(db, source_key)
+    successor = await _spawn_next_for_fields(
+        db, client, table_id, source_key, record_id, fields, {}, set()
+    )
+    if successor is None or successor.outcome == "existing":
+        return None
+    record = successor.record
+    due = _parse_row_date(record["fields"], "下次维保时间")
+    return (record["record_id"], _to_ms(due)) if due is not None else None
+
 
 async def maybe_spawn_next_maintenance(
     db: AsyncSession,
-    client: Any,
+    client: BitableClient,
     table_id: str,
     records: list[dict[str, Any]],
 ) -> int:
-    """镜像同步后批量检测：填了维护日期的行自动置完成并补建下一期任务。
-
-    单条失败仅记日志，不影响同步与其余行。返回生成条数。
-    """
-    async with _SPAWN_LOCK:
-        spawned = 0
-        # 同设备编号的既有记录缓存，避免逐条查表
-        by_code: dict[str, list[dict[str, Any]]] = {}
-        for record in records:
-            fields = record.get("fields") or {}
-            if fields.get("维护日期") in (None, ""):
-                continue
-            code = _record_code(fields)
-            record_id = str(record.get("record_id") or "")
-            if not code or not record_id:
-                continue
-            try:
-                if code not in by_code:
-                    by_code[code] = await client.search_records(
-                        table_id,
-                        filter_str=_build_code_filter(code),
-                        field_names=[
-                            "设备编号",
-                            "维护内容",
-                            "是否完成",
-                            "下次维保时间",
-                        ],
-                        user_id_type="open_id",
-                    )
-                created = await _spawn_next_for_fields_impl(
-                    db, client, table_id, record_id, fields, existing=by_code[code]
-                )
-                if created:
-                    spawned += 1
-                    record_id, expected_ms = created
-                    # 并入缓存（带真实计划时间）：同链后续记录防重复判定可见
-                    by_code[code] = by_code[code] + [
-                        {
-                            "record_id": record_id,
-                            "fields": {
-                                "设备编号": code,
-                                "维护内容": fields.get("维护内容"),
-                                "是否完成": "否",
-                                "下次维保时间": expected_ms,
-                            },
-                        }
-                    ]
-            except Exception as exc:  # noqa: BLE001 - 单条失败不中断同步
-                logger.warning(
-                    "维保下一期任务生成失败 record=%s: %s",
-                    record.get("record_id"),
-                    exc,
-                )
-        if spawned:
-            logger.info("维保下一期任务本轮共生成 %d 条", spawned)
-        return spawned
+    """Reconcile completed rows and include confirmed successors in this mirror pass."""
+    candidates = [
+        row
+        for row in records
+        if isinstance(row.get("record_id"), str)
+        and row["record_id"]
+        and isinstance(row.get("fields"), dict)
+        and _parse_row_date(row["fields"], "维护日期")
+    ]
+    if not candidates:
+        return 0
+    source_key = _source_key(client, table_id)
+    await repo.lock_maintenance_generation(db, source_key)
+    records_by_code: dict[str, list[dict[str, Any]]] = {}
+    uncertain_chains: set[tuple[str, str]] = set()
+    snapshot_ids = {record.get("record_id") for record in records}
+    spawned = 0
+    for row in candidates:
+        record_id = row["record_id"]
+        try:
+            successor = await _spawn_next_for_fields(
+                db,
+                client,
+                table_id,
+                source_key,
+                record_id,
+                row["fields"],
+                records_by_code,
+                uncertain_chains,
+            )
+        except AppException as exc:
+            logger.warning("维保补期未完成 record=%s: %s", record_id, exc.detail)
+            continue
+        except Exception as exc:
+            logger.warning(
+                "维保补期失败 record=%s error_type=%s", record_id, type(exc).__name__
+            )
+            continue
+        if successor is not None:
+            successor_id = successor.record["record_id"]
+            if successor_id not in snapshot_ids:
+                records.append(successor.record)
+                snapshot_ids.add(successor_id)
+            spawned += int(successor.outcome == "created")
+    return spawned

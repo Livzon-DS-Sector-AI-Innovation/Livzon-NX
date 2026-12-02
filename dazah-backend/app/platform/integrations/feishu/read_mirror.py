@@ -21,10 +21,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
 from app.core.redis import redis_client
-from app.modules.warehouse.feishu_client import (
-    WarehouseFeishuClient,
-    parse_feishu_root_token,
-)
+from app.platform.integrations.feishu.bitable_sync_client import BitableSyncClient
+from app.platform.integrations.feishu.utils import parse_feishu_root_token
 
 logger = logging.getLogger(__name__)
 
@@ -888,14 +886,14 @@ class ModuleFeishuReadMirrorService:
             raise AppException(message="页面数据表绑定不存在", status_code=404)
         return row[0], row[1]
 
-    def client_for_resource(self, app_token: str) -> WarehouseFeishuClient:
+    def client_for_resource(self, app_token: str) -> BitableSyncClient:
         """公开的按资源构建客户端入口（模块侧导出等编排场景使用）。"""
         return self._client(app_token)
 
-    def _client(self, app_token: str) -> WarehouseFeishuClient:
+    def _client(self, app_token: str) -> BitableSyncClient:
         if not self.app_id or not self.app_secret:
             raise AppException(message="飞书 App ID 或 Secret 未配置")
-        return WarehouseFeishuClient(
+        return BitableSyncClient(
             app_id=self.app_id,
             app_secret=self.app_secret,
             app_token=app_token,

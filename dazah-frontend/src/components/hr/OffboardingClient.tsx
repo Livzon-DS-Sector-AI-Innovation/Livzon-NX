@@ -8,10 +8,11 @@ import { OffboardingRecord } from '@/types/hr'
 import { deleteOffboardingRecord, syncOffboardingFromFeishuAction, updateOffboardingRecord, generateOffboardingCertificateAction } from '@/actions/hr'
 import { fetchOffboardingRecords, HrListReadError } from '@/lib/api/hr'
 import { getUserErrorMessage } from '@/lib/user-error'
+import { getActionErrorMessage, unwrapServerActionResult } from '@/lib/server-action-result'
 import PlatformNotice from '@/components/shared/PlatformNotice'
 import OffboardingForm from './OffboardingForm'
 import OffboardingDetailDrawer from './OffboardingDetailDrawer'
-import { getOffboardingEmploymentStatus } from './offboardingStatus'
+import { getOffboardingEmploymentStatus, getOffboardingFeishuStatus } from './offboardingStatus'
 import { usePagePermissions } from '@/hooks/usePagePermissions'
 
 interface OffboardingClientProps {
@@ -34,8 +35,7 @@ export default function OffboardingClient({
   const [pageSize, setPageSize] = useState(20)
   const [formOpen, setFormOpen] = useState(false)
   const [editingRecord, setEditingRecord] = useState<OffboardingRecord | null>(null)
-  const [viewingRecord, setViewingRecord] = useState<OffboardingRecord | null>(null)
-  const [detailOpen, setDetailOpen] = useState(false)
+  const [viewingRecordId, setViewingRecordId] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [syncing, setSyncing] = useState(false)
@@ -43,6 +43,7 @@ export default function OffboardingClient({
   const [editingCell, setEditingCell] = useState<{ recordId: string; field: string } | null>(null)
   const [editingReason, setEditingReason] = useState('')
   const [today, setToday] = useState(() => dayjs().format('YYYY-MM-DD'))
+  const viewingRecord = records.find((record) => record.id === viewingRecordId) ?? null
 
   useEffect(() => {
     const refreshDate = () => setToday(dayjs().format('YYYY-MM-DD'))
@@ -69,6 +70,7 @@ export default function OffboardingClient({
       if (err instanceof HrListReadError && [401, 403].includes(err.status)) {
         setRecords([])
         setTotal(0)
+        setViewingRecordId(null)
       }
     } finally {
       setLoading(false)
@@ -86,8 +88,7 @@ export default function OffboardingClient({
   }
 
   const handleView = (record: OffboardingRecord) => {
-    setViewingRecord(record)
-    setDetailOpen(true)
+    setViewingRecordId(record.id)
   }
 
   const handleAdd = () => {
@@ -102,11 +103,16 @@ export default function OffboardingClient({
   const handleDelete = async (id: string) => {
     if (!canDelete) return
     try {
-      await deleteOffboardingRecord(id)
-      message.success('删除成功')
-      loadData()
+      const result = unwrapServerActionResult(await deleteOffboardingRecord(id))
+      if (result.data.state === 'pending') {
+        message.info('删除已登记，等待飞书确认')
+      } else {
+        message.success('删除成功')
+      }
     } catch (err) {
       message.error(getUserErrorMessage((err instanceof Error ? err.message : '') || '删除失败'))
+    } finally {
+      loadData()
     }
   }
 
@@ -138,12 +144,19 @@ export default function OffboardingClient({
     if (!canSync) return
     setSyncing(true)
     try {
-      const res = await syncOffboardingFromFeishuAction()
-      message.success(res.message || '同步完成')
-      loadData()
+      const result = unwrapServerActionResult(await syncOffboardingFromFeishuAction())
+      const sync = result.data
+      if (sync.row_failed || sync.dedup_pending || sync.reconciliation === 'unverified_rows') {
+        message.warning(result.message)
+      } else if (sync.reconciliation === 'empty_snapshot') {
+        message.info(result.message)
+      } else {
+        message.success(result.message)
+      }
     } catch (err) {
-      message.error(getUserErrorMessage((err instanceof Error ? err.message : '') || '同步飞书失败'))
+      message.error(getActionErrorMessage(err, '同步离职台账'))
     } finally {
+      loadData()
       setSyncing(false)
     }
   }
@@ -352,6 +365,15 @@ export default function OffboardingClient({
       }
     },
     {
+      title: '飞书同步',
+      key: 'feishu_sync_state',
+      width: 104,
+      render: (_: unknown, record: OffboardingRecord) => {
+        const status = getOffboardingFeishuStatus(record)
+        return status ? <Tag color={status.color}>{status.label}</Tag> : '-'
+      },
+    },
+    {
       title: '操作',
       key: 'action',
       width: 140,
@@ -362,11 +384,12 @@ export default function OffboardingClient({
             <Button
               type="text"
               size="small"
+              aria-label="查看详情"
               icon={<EyeOutlined />}
               onClick={() => handleView(record)}
             />
           </Tooltip>
-          {canEditHr ? (
+          {canEditHr && record.feishu_sync_state !== 'deleting' ? (
             <>
               <Tooltip title="编辑">
                 <Button
@@ -388,17 +411,20 @@ export default function OffboardingClient({
           ) : null}
           {canDelete ? (
               <Popconfirm
-                title="确认删除"
-                description="确定要删除该离职记录吗？"
+                title={record.feishu_sync_state === 'deleting' ? '继续确认删除' : '确认删除'}
+                description={record.feishu_sync_state === 'deleting'
+                  ? `将按原关联继续处理 ${record.name || '该记录'} 的删除。`
+                  : `确定要删除 ${record.name || '该离职记录'} 及其已关联的飞书行吗？`}
                 onConfirm={() => handleDelete(record.id)}
                 okText="确定"
                 cancelText="取消"
               >
-                <Tooltip title="删除">
+                <Tooltip title={record.feishu_sync_state === 'deleting' ? '继续确认删除' : '删除'}>
                   <Button
                     type="text"
                     size="small"
                     danger
+                    aria-label={record.feishu_sync_state === 'deleting' ? '继续确认删除' : '删除'}
                     icon={<DeleteOutlined />}
                   />
                 </Tooltip>
@@ -418,9 +444,18 @@ export default function OffboardingClient({
           新增离职记录
         </Button>
         {canSync ? (
-          <Button icon={<SyncOutlined spin={syncing} />} loading={syncing} onClick={handleSyncFeishu}>
-            同步飞书
-          </Button>
+          <Popconfirm
+            title="同步飞书离职表"
+            description="导入当前飞书表，核对缺失记录并处理符合条件的重复项。"
+            onConfirm={handleSyncFeishu}
+            okText="开始同步"
+            cancelText="取消"
+            disabled={syncing}
+          >
+            <Button icon={<SyncOutlined spin={syncing} />} loading={syncing}>
+              同步飞书
+            </Button>
+          </Popconfirm>
         ) : null}
       </div>
 
@@ -464,9 +499,10 @@ export default function OffboardingClient({
       />
 
       <OffboardingDetailDrawer
-        open={detailOpen}
+        open={viewingRecord !== null}
         record={viewingRecord}
-        onClose={() => setDetailOpen(false)}
+        onClose={() => setViewingRecordId(null)}
+        onReviewCompleted={canSync ? loadData : undefined}
       />
 
     </div>

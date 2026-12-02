@@ -110,10 +110,10 @@ async def api_create_supplier_qualification(
     current_user: CurrentUser = None,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    _require_user(current_user)
+    user_id = _require_user(current_user)
     try:
         result = await create_supplier_qualification_record(
-            db, data.model_dump(mode="json")
+            db, data.model_dump(mode="json"), actor_user_id=user_id
         )
         return success_response(
             data=SupplierQualificationOut.model_validate(result).model_dump(
@@ -136,10 +136,13 @@ async def api_update_supplier_qualification(
     current_user: CurrentUser = None,
     db: AsyncSession = Depends(get_db),
 ) -> Any:
-    _require_user(current_user)
+    user_id = _require_user(current_user)
     try:
         result = await update_supplier_qualification_record(
-            db, record_id, data.model_dump(exclude_unset=True, mode="json")
+            db,
+            record_id,
+            data.model_dump(exclude_unset=True, mode="json"),
+            actor_user_id=user_id,
         )
         return success_response(
             data=SupplierQualificationOut.model_validate(result).model_dump(

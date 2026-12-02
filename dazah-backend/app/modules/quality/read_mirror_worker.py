@@ -9,7 +9,7 @@ from app.core.config import get_settings
 from app.core.database import async_session_factory, engine
 from app.core.redis import redis_client
 from app.core.schema_guard import assert_database_schema_current
-from app.platform.integrations.feishu.read_scheduler import register_quality_read_mirror
+from app.modules.quality.read_mirror import register_quality_read_mirror
 from app.platform.scheduler import SchedulerEngine, SchedulerRegistry
 from app.platform.scheduler.worker_health import READY_FILE
 

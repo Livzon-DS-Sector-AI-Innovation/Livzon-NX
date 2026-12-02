@@ -19,6 +19,7 @@ from app.core.read_through_cache import ReadThroughCache
 from app.main import app_exception_handler
 from app.modules.quality.api import validation
 from app.modules.quality.service import quality_feishu_pages as pages
+from app.modules.quality.service import quality_feishu_sync as sync
 
 
 @pytest.fixture(autouse=True)
@@ -209,8 +210,7 @@ async def test_build_validation_fields_resolves_member_entries(
         return {oid: union_id for oid, union_id in table.items() if oid in open_ids}
 
     monkeypatch.setattr(
-        "app.modules.quality.service.hr_identity."
-        "translate_hr_open_ids_to_union_ids",
+        "app.modules.quality.service.hr_identity.translate_hr_open_ids_to_union_ids",
         _fake_translate,
     )
 
@@ -229,9 +229,7 @@ async def test_build_validation_fields_resolves_member_entries(
     assert fields["负责人"] == [{"id": "on_li"}]
     # 出现 union_id 后写接口必须带 user_id_type=union_id
     assert pages._fields_need_union_user_id(fields) is True
-    assert (
-        pages._fields_need_union_user_id({"人员": [{"id": "ou_other"}]}) is False
-    )
+    assert pages._fields_need_union_user_id({"人员": [{"id": "ou_other"}]}) is False
 
     # 换发失败的成员明确报错（人事应用 open_id 与质量应用命名空间不同）
     with pytest.raises(AppException, match="赵六"):
@@ -284,11 +282,12 @@ async def test_build_validation_fields_clears_empty_participants(
 @pytest.mark.asyncio
 async def test_list_validation_records_filters_and_paginates(
     monkeypatch: pytest.MonkeyPatch,
+    validation_source,
 ) -> None:
     monkeypatch.setattr(
         pages,
         "_resolve_runtime_entity",
-        AsyncMock(return_value=(object(), object())),
+        AsyncMock(return_value=validation_source),
     )
     records = [
         {
@@ -316,7 +315,7 @@ async def test_list_validation_records_filters_and_paginates(
         },
     ]
     monkeypatch.setattr(
-        pages, "_search_entity_records", AsyncMock(return_value=records)
+        sync.feishu_sync, "search_records", AsyncMock(return_value=records)
     )
     result = await pages.list_validation_records_from_feishu(
         SimpleNamespace(),
@@ -324,10 +323,10 @@ async def test_list_validation_records_filters_and_paginates(
         status="进行中",
         keyword="方案",
         department="质量部",
-        planned_end_date_from="2026-01-01",
-        planned_end_date_to="2026-12-31",
-        drafted_at_from="2026-01-01",
-        drafted_at_to="2026-12-31",
+        planned_end_date_from=date(2026, 1, 1),
+        planned_end_date_to=date(2026, 12, 31),
+        drafted_at_from=date(2026, 1, 1),
+        drafted_at_to=date(2026, 12, 31),
         page=1,
         page_size=1,
     )
@@ -350,28 +349,108 @@ async def test_list_validation_records_filters_and_paginates(
 async def test_list_validation_records_returns_valid_cached_json(
     monkeypatch: pytest.MonkeyPatch,
     validation_redis: SimpleNamespace,
+    validation_source,
 ) -> None:
     entity_code = pages._entity_code_for_validation_type(None, 2026)
-    validation_redis.stored[f"quality:validation:snapshot:{entity_code}:initial"] = (
-        json.dumps(
-            [
-                {"record_id": "cached-1", "drafted_at": "2026-01-01"},
-                {"record_id": "cached-2", "drafted_at": "2026-12-01"},
-            ]
-        )
+    cached = json.dumps(
+        [
+            {"record_id": "cached-1", "drafted_at": "2026-01-01"},
+            {"record_id": "cached-2", "drafted_at": "2026-12-01"},
+        ]
     )
-    resolve = AsyncMock(side_effect=AssertionError("cache hit should return early"))
-    monkeypatch.setattr(pages, "_resolve_runtime_entity", resolve)
+    snapshot_prefix = f"quality:validation:snapshot:{entity_code}:"
+    validation_redis.get.side_effect = (
+        lambda key: cached if key.startswith(snapshot_prefix) else None
+    )
+    monkeypatch.setattr(
+        pages, "_resolve_runtime_entity", AsyncMock(return_value=validation_source)
+    )
+    upstream = AsyncMock()
+    monkeypatch.setattr(sync.feishu_sync, "search_records", upstream)
 
     result = await pages.list_validation_records_from_feishu(
-        SimpleNamespace(), year=2026, drafted_at_to="2026-06-01"
+        SimpleNamespace(), year=2026, drafted_at_to=date(2026, 6, 1)
     )
 
     assert result["items"] == [
         {"record_id": "cached-1", "drafted_at": date(2026, 1, 1)}
     ]
     assert result["total"] == 1
-    resolve.assert_not_awaited()
+    upstream.assert_not_awaited()
+
+
+async def test_validation_http_never_reuses_snapshot_from_previous_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    entity_code = pages._entity_code_for_validation_type(None, 2026)
+
+    def source(table_id: str) -> sync.QualityFeishuRuntimeConfig:
+        entity = sync.QualityFeishuEntityRuntimeConfig(
+            app_token="fixture-base", table_id=table_id, is_enabled=True,
+            enable_push_to_feishu=True, enable_pull_from_feishu=True, field_mappings={},
+        )
+        return sync.QualityFeishuRuntimeConfig(
+            app_id="fixture-app", app_secret="fixture-secret", is_app_enabled=True,
+            legacy_app_token=None, entities={entity_code: entity},
+        )
+
+    runtime = AsyncMock(return_value=source("table-old"))
+    monkeypatch.setattr(sync.feishu_sync, "_resolve_runtime", runtime)
+    monkeypatch.setattr(pages, "_apply_ai_validation_categories", AsyncMock())
+
+    async def search(table_id: str, **_kwargs: object) -> list[dict[str, object]]:
+        return [{"record_id": table_id, "fields": {"确认名称": table_id}}]
+
+    remote_search = AsyncMock(side_effect=search)
+    monkeypatch.setattr(
+        sync, "BitableClient", lambda **_: SimpleNamespace(search_records=remote_search)
+    )
+    app = FastAPI()
+    app.add_exception_handler(AppException, app_exception_handler)
+    app.include_router(validation.router)
+    db = SimpleNamespace()
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id="operator")
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        first = await client.get("/feishu/validations", params={"year": 2026})
+        assert first.status_code == 200
+        assert [record["record_id"] for record in first.json()["data"]] == ["table-old"]
+        runtime.assert_awaited_once_with(
+            db, entity_code=entity_code, ensure_defaults=True,
+        )
+
+        runtime.return_value = source("table-current")
+        switched = await client.get("/feishu/validations", params={"year": 2026})
+        assert switched.status_code == 200
+        assert [record["record_id"] for record in switched.json()["data"]] == [
+            "table-current"
+        ]
+        continued = await client.get("/feishu/validations", params={"year": 2026})
+        assert continued.json() == switched.json()
+        assert remote_search.await_count == 2
+
+        runtime.return_value.app_secret = "updated-fixture-secret"
+        rotated = await client.get("/feishu/validations", params={"year": 2026})
+        assert rotated.status_code == 200
+        assert [record["record_id"] for record in rotated.json()["data"]] == [
+            "table-current"
+        ]
+        assert remote_search.await_count == 3
+
+        runtime.return_value.entities[entity_code].enable_pull_from_feishu = False
+        disabled = await client.get("/feishu/validations", params={"year": 2026})
+        assert disabled.status_code == 200
+        assert disabled.json()["data"] == []
+        refresh = await client.post(
+            "/feishu-sync/validations/pull", params={"year": 2026}
+        )
+        assert refresh.status_code == 400
+
+    assert [call.args[0] for call in remote_search.await_args_list] == [
+        "table-old", "table-current", "table-current",
+    ]
 
 
 @pytest.mark.parametrize("redis_down", [False, True])
@@ -379,8 +458,11 @@ async def test_validation_queries_share_one_ledger_read_across_filters(
     monkeypatch: pytest.MonkeyPatch,
     validation_redis: SimpleNamespace,
     redis_down: bool,
+    validation_source,
 ) -> None:
-    monkeypatch.setattr(pages, "_resolve_runtime_entity", AsyncMock())
+    monkeypatch.setattr(
+        pages, "_resolve_runtime_entity", AsyncMock(return_value=validation_source)
+    )
     monkeypatch.setattr(pages, "_apply_ai_validation_categories", AsyncMock())
     if redis_down:
         validation_redis.get.side_effect = RedisConnectionError("offline")
@@ -393,7 +475,7 @@ async def test_validation_queries_share_one_ledger_read_across_filters(
         return [{"record_id": "one", "fields": {"确认名称": "方案 A"}}]
 
     upstream = AsyncMock(side_effect=search)
-    monkeypatch.setattr(pages, "_search_entity_records", upstream)
+    monkeypatch.setattr(sync.feishu_sync, "search_records", upstream)
     keywords = ["方案 A", *(f"missing-{i}" for i in range(10))]
     tasks = [
         asyncio.create_task(
@@ -421,71 +503,85 @@ async def test_validation_queries_share_one_ledger_read_across_filters(
         upstream.assert_awaited_once()
 
 
-async def test_validation_invalidation_during_fill_discards_previous_snapshot(
+@pytest.mark.parametrize("redis_down", [False, True])
+async def test_validation_refresh_during_fill_reads_new_snapshot(
     monkeypatch: pytest.MonkeyPatch,
     validation_redis: SimpleNamespace,
+    redis_down: bool,
+    validation_source,
 ) -> None:
-    monkeypatch.setattr(pages, "_resolve_runtime_entity", AsyncMock())
+    monkeypatch.setattr(
+        pages, "_resolve_runtime_entity", AsyncMock(return_value=validation_source)
+    )
     monkeypatch.setattr(pages, "_apply_ai_validation_categories", AsyncMock())
+    if redis_down:
+        validation_redis.get.side_effect = RedisConnectionError("offline")
+        validation_redis.incr.side_effect = RedisConnectionError("offline")
     started = asyncio.Event()
     release = asyncio.Event()
 
     async def search(*_args, **_kwargs):
-        record_id = "new" if started.is_set() else "old"
-        if record_id == "old":
-            started.set()
-            await release.wait()
-        return [{"record_id": record_id, "fields": {"确认名称": record_id}}]
+        if started.is_set():
+            return [
+                {"record_id": record_id, "fields": {"确认名称": record_id}}
+                for record_id in ("new-1", "new-2")
+            ]
+        started.set()
+        await release.wait()
+        return [{"record_id": "old", "fields": {"确认名称": "old"}}]
 
     upstream = AsyncMock(side_effect=search)
-    monkeypatch.setattr(pages, "_search_entity_records", upstream)
-    old = asyncio.create_task(
-        pages.list_validation_records_from_feishu(SimpleNamespace())
-    )
-    try:
-        await asyncio.wait_for(started.wait(), 1)
-        await pages._invalidate_validation_list_cache(
-            pages._entity_code_for_validation_type(None)
-        )
-        newest = await pages.list_validation_records_from_feishu(SimpleNamespace())
-        assert newest["items"][0]["record_id"] == "new"
-    finally:
-        release.set()
-        assert (await old)["items"][0]["record_id"] == "old"
-    current = await pages.list_validation_records_from_feishu(SimpleNamespace())
-    assert current["items"][0]["record_id"] == "new"
-    assert upstream.await_count == 2
-    assert len(validation_redis.stored) == 3  # Revision and two independent snapshots.
+    monkeypatch.setattr(sync.feishu_sync, "search_records", upstream)
+    app = FastAPI()
+    app.include_router(validation.router)
+    app.dependency_overrides[get_db] = lambda: SimpleNamespace()
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id="reviewer")
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        old = asyncio.create_task(client.get("/feishu/validations"))
+        try:
+            await asyncio.wait_for(started.wait(), 1)
+            refreshed = await asyncio.wait_for(
+                client.post("/feishu-sync/validations/pull"), 1
+            )
+            assert refreshed.status_code == 200
+            assert refreshed.json()["data"]["record_count"] == 2
+            current = await asyncio.wait_for(client.get("/feishu/validations"), 1)
+            assert current.status_code == 200
+            assert {item["record_id"] for item in current.json()["data"]} == {
+                "new-1", "new-2",
+            }
+            assert not old.done()
+        finally:
+            release.set()
+            previous = await old
+            assert previous.status_code == 200
+            assert previous.json()["data"][0]["record_id"] == "old"
+
+    assert upstream.await_count == (3 if redis_down else 2)
+    assert len(validation_redis.stored) == (0 if redis_down else 3)
 
 
 async def test_validation_only_caches_confirmed_empty_ledgers(
     monkeypatch: pytest.MonkeyPatch,
     validation_redis: SimpleNamespace,
+    validation_source,
 ) -> None:
     monkeypatch.setattr(
         pages,
         "_resolve_runtime_entity",
-        AsyncMock(return_value=(object(), SimpleNamespace(app_token="app-test"))),
+        AsyncMock(return_value=validation_source),
     )
     monkeypatch.setattr(pages, "_apply_ai_validation_categories", AsyncMock())
     monkeypatch.setattr(
-        pages.feishu_sync_service.feishu_sync,
-        "_resolve_runtime",
-        AsyncMock(
-            return_value=SimpleNamespace(app_id="app-id", app_secret="synthetic")
-        ),
-    )
-    monkeypatch.setattr(
-        pages.feishu_sync_service, "_require_table_id", lambda _: "table-test"
-    )
-    monkeypatch.setattr(
-        "app.platform.integrations.feishu.bitable.BitableClient",
+        pages, "BitableClient",
         lambda **_: SimpleNamespace(
             list_fields=AsyncMock(side_effect=RuntimeError("offline"))
         ),
     )
     upstream = AsyncMock(side_effect=RuntimeError("Feishu unavailable"))
-    monkeypatch.setattr(pages, "_search_entity_records", upstream)
+    monkeypatch.setattr(sync.feishu_sync, "search_records", upstream)
 
     app = FastAPI()
     app.add_exception_handler(AppException, app_exception_handler)
@@ -500,6 +596,9 @@ async def test_validation_only_caches_confirmed_empty_ledgers(
         failure = await client.get("/feishu/validations")
         assert failure.status_code == 502
         assert failure.json()["code"] == 502
+        failed_refresh = await client.post("/feishu-sync/validations/pull")
+        assert failed_refresh.status_code == 502
+        assert "data" not in failed_refresh.json()
         validation_redis.set.assert_not_awaited()
 
         upstream.side_effect = None
@@ -512,3 +611,176 @@ async def test_validation_only_caches_confirmed_empty_ledgers(
         cached = await client.get("/feishu/validations")
         assert cached.json() == ok.json()
         upstream.assert_not_awaited()
+
+
+async def test_feishu_validation_http_filters_before_pagination(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    records = [
+        {
+            "record_id": "wrong-due-date",
+            "fields": {
+                "验证类别": "工艺验证",
+                "报告编号": "REPORT-01",
+                "验证到期时间": "2026.12",
+            },
+        },
+        {
+            "record_id": "missing-draft-date",
+            "fields": {
+                "验证类别": "工艺验证",
+                "报告编号": "REPORT-02",
+                "验证到期时间": "2026.02",
+            },
+        },
+        {
+            "record_id": "matching",
+            "fields": {
+                "验证类别": "工艺验证",
+                "确认名称": "工艺验证",
+                "报告编号": "REPORT-03",
+                "验证到期时间": "2026.02",
+                "起草时间": "2026-01-15T00:00:00+00:00",
+                "人员": [{"id": "member-1", "name": "测试人员"}],
+            },
+        },
+    ]
+    read = AsyncMock(
+        return_value=[pages._map_validation_base_item(record) for record in records]
+    )
+    monkeypatch.setattr(pages, "_read_validation_snapshot", read)
+    app = FastAPI()
+    app.add_exception_handler(AppException, app_exception_handler)
+    app.include_router(validation.router)
+    db = SimpleNamespace()
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(id="user-1")
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        for params in (
+            {"planned_end_date_from": "2026-02-30"},
+            {"drafted_at_from": "2026-02-01", "drafted_at_to": "2026-01-01"},
+        ):
+            rejected = await client.get("/feishu/validations", params=params)
+            assert rejected.status_code == 422
+        read.assert_not_awaited()
+
+        result = await client.get(
+            "/feishu/validations",
+            params={
+                "year": 2026,
+                "validation_type": "process_validation",
+                "keyword": "report",
+                "planned_end_date_to": "2026-02-01",
+                "drafted_at_from": "2026-01-15",
+                "drafted_at_to": "2026-01-15",
+                "page_size": 1,
+            },
+        )
+    assert result.status_code == 200
+    read.assert_awaited_once_with(db, "validation_master_plan_2026")
+    body = result.json()
+    assert body["meta"] == {"page": 1, "page_size": 1, "total": 1}
+    assert len(body["data"]) == 1
+    assert body["data"][0]["record_id"] == "matching"
+    assert body["data"][0]["planned_end_date"] == "2026.02"
+    assert body["data"][0]["drafted_at"] == "2026-01-15"
+    assert body["data"][0]["participants"] == [
+        {"id": "member-1", "name": "测试人员", "avatar_url": ""}
+    ]
+
+
+async def test_validation_refresh_reads_past_cache_and_counts_selected_type(
+    monkeypatch: pytest.MonkeyPatch,
+    validation_redis: SimpleNamespace,
+    validation_source,
+) -> None:
+    entity_code = "validation_master_plan_2026"
+    resolve = AsyncMock(return_value=validation_source)
+    monkeypatch.setattr(pages, "_resolve_runtime_entity", resolve)
+    monkeypatch.setattr(pages, "_apply_ai_validation_categories", AsyncMock())
+    upstream = AsyncMock(return_value=[
+            {
+                "record_id": "new-process",
+                "fields": {"验证类别": "工艺验证", "确认名称": "工艺"},
+            },
+            {
+                "record_id": "new-equipment",
+                "fields": {"验证类别": "设备确认", "确认名称": "设备"},
+            },
+    ])
+    downstream_rows = upstream.return_value
+    upstream.side_effect = [
+        [{"record_id": "stale", "fields": {"确认名称": "已缓存"}}], downstream_rows,
+    ]
+    monkeypatch.setattr(sync.feishu_sync, "search_records", upstream)
+
+    app = FastAPI()
+    app.add_exception_handler(AppException, app_exception_handler)
+    app.include_router(validation.router)
+    db = SimpleNamespace()
+    app.dependency_overrides[get_db] = lambda: db
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id="b267e9cf-2775-4dea-aa3a-98ba65e627b2"
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        previous = await client.get("/feishu/validations", params={"year": 2026})
+        assert previous.status_code == 200
+        assert previous.json()["data"][0]["record_id"] == "stale"
+        result = await client.post(
+            "/feishu-sync/validations/pull",
+            params={"year": 2026, "validation_type": "process_validation"},
+        )
+        assert result.status_code == 200
+        assert result.json()["data"] == {
+            "entity_code": entity_code,
+            "validation_type": "process_validation",
+            "record_count": 1,
+        }
+        resolve.assert_awaited_with(db, entity_code, direction="pull")
+        upstream.assert_awaited_with(
+            db, entity_code, user_id_type="union_id", runtime=validation_source[0]
+        )
+        current = await client.get("/feishu/validations", params={"year": 2026})
+        assert current.status_code == 200
+        assert {record["record_id"] for record in current.json()["data"]} == {
+            "new-process",
+            "new-equipment",
+        }
+        assert upstream.await_count == 2
+        invalid = await client.post(
+            "/feishu-sync/validations/pull", params={"validation_type": "unknown"}
+        )
+        assert invalid.status_code == 400
+        validation_redis.incr.assert_awaited_once()
+
+
+async def test_validation_refresh_distinguishes_unconfigured_and_empty(
+    monkeypatch: pytest.MonkeyPatch,
+    validation_redis: SimpleNamespace,
+    validation_source,
+) -> None:
+    resolve = AsyncMock(side_effect=AppException(message="年度表未配置"))
+    monkeypatch.setattr(pages, "_resolve_runtime_entity", resolve)
+    monkeypatch.setattr(pages, "_apply_ai_validation_categories", AsyncMock())
+    upstream = AsyncMock(return_value=[])
+    monkeypatch.setattr(sync.feishu_sync, "search_records", upstream)
+    with pytest.raises(AppException, match="年度表未配置"):
+        await pages.refresh_validation_snapshot_from_feishu(
+            SimpleNamespace(), year=2026
+        )
+    upstream.assert_not_awaited()
+    validation_redis.set.assert_not_awaited()
+
+    resolve.side_effect = None
+    resolve.return_value = validation_source
+    empty = await pages.refresh_validation_snapshot_from_feishu(
+        SimpleNamespace(), year=2026
+    )
+    assert empty.record_count == 0
+    upstream.assert_awaited_once()
+    validation_redis.set.assert_awaited_once()

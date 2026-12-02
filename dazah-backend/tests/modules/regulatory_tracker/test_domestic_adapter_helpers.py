@@ -51,14 +51,15 @@ def test_build_document_id_known_patterns_and_fallback() -> None:
     assert digest_id == _build_document_id("ivdc", "https://x/other/path", "标题")
 
 
-def test_cde_resolve_max_pages_bounds_and_env(monkeypatch) -> None:
-    assert CdeCrawlerAdapter._resolve_max_pages(10) == 3
-    assert CdeCrawlerAdapter._resolve_max_pages(0) == 1
-    assert CdeCrawlerAdapter._resolve_max_pages(2) == 2
+def test_cde_regular_sync_uses_bounded_environment_default(monkeypatch) -> None:
     monkeypatch.setenv("REGULATORY_TRACKER_CDE_MAX_PAGES", "5")
-    assert CdeCrawlerAdapter._resolve_max_pages(None) == 3
+    assert CdeCrawlerAdapter().options.end_page == 3
+    monkeypatch.setenv("REGULATORY_TRACKER_CDE_MAX_PAGES", "2")
+    assert CdeCrawlerAdapter().options.end_page == 2
+    monkeypatch.setenv("REGULATORY_TRACKER_CDE_MAX_PAGES", "0")
+    assert CdeCrawlerAdapter().options.end_page == 1
     monkeypatch.setenv("REGULATORY_TRACKER_CDE_MAX_PAGES", "abc")
-    assert CdeCrawlerAdapter._resolve_max_pages(None) == 1
+    assert CdeCrawlerAdapter().options.end_page == 1
 
 
 def test_cde_to_crawled_record_maps_and_embeds_raw() -> None:

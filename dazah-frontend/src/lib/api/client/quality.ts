@@ -17,8 +17,7 @@ import type {
   DeviationInvestigationPushRecordItem,
   FeishuDeviationInvestigationPushRecordItem,
   FeishuDeviationReportRecordItem,
-  FeishuValidationItem,
-  FeishuValidationPullResult,
+  FeishuValidationListItem,
   QcValidationFieldsResult,
   QcValidationRecordsResult,
   QcValidationYearStatus,
@@ -48,9 +47,6 @@ import type {
   DeviationReportRecordItem,
   RelatedCapaListItem,
   ValidationDashboardStats,
-  ValidationFilters,
-  ValidationExecutionItem,
-  ValidationListItem,
   ValidationUpcomingItem,
   FeishuCapaPlanTrackItem,
   FeishuListResponse,
@@ -69,6 +65,7 @@ import type {
   OosOotInvestigationPushRecordItem,
 } from '@/types/quality'
 import type { QualityInspectionDashboardApiResponse } from '@/types/quality-inspection-dashboard'
+import type { paths } from '@/types/generated/schema'
 /**
  * 产品质量客户标准 - 客户端只读 API (GET)
  * 使用相对路径 /api/v1/...，由 proxy.ts 转发到后端
@@ -1087,75 +1084,27 @@ export async function fetchValidationReviewJob(
 }
 
 
-export async function fetchValidations(
-  params?: ValidationFilters
-): Promise<{ items: ValidationListItem[]; total: number }> {
-  const searchParams = new URLSearchParams()
-  if (params?.validation_type) searchParams.set('validation_type', params.validation_type)
-  if (params?.status) searchParams.set('status', params.status)
-  if (params?.keyword) searchParams.set('keyword', params.keyword)
-  if (params?.record_code) searchParams.set('record_code', params.record_code)
-  if (params?.department) searchParams.set('department', params.department)
-  if (params?.planned_end_date_from) searchParams.set('planned_end_date_from', params.planned_end_date_from)
-  if (params?.planned_end_date_to) searchParams.set('planned_end_date_to', params.planned_end_date_to)
-  if (params?.drafted_at_from) searchParams.set('drafted_at_from', params.drafted_at_from)
-  if (params?.drafted_at_to) searchParams.set('drafted_at_to', params.drafted_at_to)
-  if (params?.year) searchParams.set('year', String(params.year))
-  if (params?.page) searchParams.set('page', String(params.page))
-  if (params?.page_size) searchParams.set('page_size', String(params.page_size))
-  const query = searchParams.toString()
-  const res = await fetch(`/api/v1/quality/feishu/validations${query ? `?${query}` : ''}`)
-  if (!res.ok) throw await parseError(res)
-  const json = await res.json()
-  const items = (json.data ?? []) as ValidationListItem[]
-  return { items, total: json.meta?.total ?? 0 }
-}
+type FeishuValidationListOperation = paths['/api/v1/quality/feishu/validations']['get']
+type FeishuValidationListQuery = Omit<
+  NonNullable<FeishuValidationListOperation['parameters']['query']>,
+  'auth_token'
+>
 
-export async function fetchValidationExecutions(
-  validationType: string,
-  params?: Omit<ValidationFilters, 'validation_type' | 'planned_end_date_from' | 'planned_end_date_to' | 'record_code'>
-): Promise<{ items: ValidationExecutionItem[]; total: number }> {
+export async function fetchFeishuValidations(
+  params?: FeishuValidationListQuery
+): Promise<{ items: FeishuValidationListItem[]; total: number }> {
   const searchParams = new URLSearchParams()
-  if (validationType) searchParams.set('validation_type', validationType)
-  if (params?.status) searchParams.set('status', params.status)
-  if (params?.keyword) searchParams.set('keyword', params.keyword)
-  if (params?.department) searchParams.set('department', params.department)
-  if (params?.drafted_at_from) searchParams.set('drafted_at_from', params.drafted_at_from)
-  if (params?.drafted_at_to) searchParams.set('drafted_at_to', params.drafted_at_to)
-  if (params?.year) searchParams.set('year', String(params.year))
-  if (params?.page) searchParams.set('page', String(params.page))
-  if (params?.page_size) searchParams.set('page_size', String(params.page_size))
+  for (const [key, value] of Object.entries(params ?? {})) {
+    if (value !== null && value !== undefined && value !== '') {
+      searchParams.set(key, String(value))
+    }
+  }
   const query = searchParams.toString()
   const res = await fetch(`/api/v1/quality/feishu/validations${query ? `?${query}` : ''}`)
   if (!res.ok) throw await parseError(res)
-  const json = await res.json()
-  const items = (json.data ?? []) as ValidationExecutionItem[]
-  return { items, total: json.meta?.total ?? 0 }
-}
-
-export async function fetchFeishuValidations(params?: {
-  validation_type?: string
-  status?: string
-  keyword?: string
-  record_code?: string
-  department?: string
-  page?: number
-  page_size?: number
-}): Promise<{ items: FeishuValidationItem[]; total: number }> {
-  const searchParams = new URLSearchParams()
-  if (params?.validation_type) searchParams.set('validation_type', params.validation_type)
-  if (params?.status) searchParams.set('status', params.status)
-  if (params?.keyword) searchParams.set('keyword', params.keyword)
-  if (params?.record_code) searchParams.set('record_code', params.record_code)
-  if (params?.department) searchParams.set('department', params.department)
-  if (params?.page) searchParams.set('page', String(params.page))
-  if (params?.page_size) searchParams.set('page_size', String(params.page_size))
-  const query = searchParams.toString()
-  const res = await fetch(`/api/v1/quality/feishu/validations${query ? `?${query}` : ''}`)
-  if (!res.ok) throw await parseError(res)
-  const json = await res.json()
-  const items = (json.data ?? []) as FeishuValidationItem[]
-  return { items, total: json.meta?.total ?? 0 }
+  const body: FeishuValidationListOperation['responses'][200]['content']['application/json'] = await res.json()
+  const total = body.meta?.total
+  return { items: body.data, total: typeof total === 'number' ? total : 0 }
 }
 
 // ---- QC验证（按年分表） ----
