@@ -372,7 +372,12 @@ async def test_material_price_apis_keep_units_separate(
     original_live = price_service.list_live_prices
 
     async def mixed_live_prices(db, *, material_codes=None, keyword=None, limit=None):
-        (piece,) = await original_live(db, material_codes=material_codes)
+        # 关键词合并搜索会先全量读取台账再按编码复核；这里只保留测试关注的编码
+        (piece,) = [
+            row
+            for row in await original_live(db, material_codes=material_codes)
+            if row.material_code == code
+        ]
         return [
             replace(
                 piece, unit="盒", unit_price=Decimal("210"), data_date=date(2026, 11, 1)

@@ -182,7 +182,7 @@ async def test_row_key_matches_production_fingerprint():
 
 
 @pytest.mark.anyio
-async def test_ai_fallback_recognizes_unknown_headers():
+async def test_ai_fallback_recognizes_unknown_headers(monkeypatch):
     content = build_workbook(
         rows=[
             ["料号", "品名", "采购价", "采购量", "供方"],
@@ -202,15 +202,14 @@ async def test_ai_fallback_recognizes_unknown_headers():
             },
         }
 
-    monkeypatch_target = importer.llm_client
-    original = monkeypatch_target.chat_json
-    monkeypatch_target.chat_json = AsyncMock(side_effect=fake_chat_json)
-    try:
-        preview = await importer.preview_price_import(
-            fake_db(), content=content, file_name="2023年价格.xlsx"
-        )
-    finally:
-        monkeypatch_target.chat_json = original
+    # monkeypatch 管理 mock 的挂载与卸载：llm_client 是进程级单例，
+    # 手动 setattr 实例属性会残留遮蔽其他测试的类级补丁
+    monkeypatch.setattr(
+        type(importer.llm_client), "chat_json", AsyncMock(side_effect=fake_chat_json)
+    )
+    preview = await importer.preview_price_import(
+        fake_db(), content=content, file_name="2023年价格.xlsx"
+    )
     assert preview.ai_used is True
     sheet = preview.sheets[0]
     assert sheet.recognized_by == "ai"
@@ -219,43 +218,39 @@ async def test_ai_fallback_recognizes_unknown_headers():
 
 
 @pytest.mark.anyio
-async def test_ai_unavailable_raises_503_with_business_code():
+async def test_ai_unavailable_raises_503_with_business_code(monkeypatch):
     content = build_workbook(
         rows=[["A", "B"], ["x", "y"]],
     )
     async def raise_config(**kwargs):
         raise importer.LLMConfigError("no config")
 
-    original = importer.llm_client.chat_json
-    importer.llm_client.chat_json = AsyncMock(side_effect=raise_config)
-    try:
-        with pytest.raises(ProcurementOperationError) as excinfo:
-            await importer.preview_price_import(
-                fake_db(), content=content, file_name="2023年价格.xlsx"
-            )
-    finally:
-        importer.llm_client.chat_json = original
+    monkeypatch.setattr(
+        type(importer.llm_client), "chat_json", AsyncMock(side_effect=raise_config)
+    )
+    with pytest.raises(ProcurementOperationError) as excinfo:
+        await importer.preview_price_import(
+            fake_db(), content=content, file_name="2023年价格.xlsx"
+        )
     assert excinfo.value.status == 503
     assert excinfo.value.code is ProcurementErrorCode.PRICE_IMPORT_AI_UNAVAILABLE
 
 
 @pytest.mark.anyio
-async def test_ai_rate_limit_maps_to_429():
+async def test_ai_rate_limit_maps_to_429(monkeypatch):
     content = build_workbook(
         rows=[["A", "B"], ["x", "y"]],
     )
     async def raise_rate_limit(**kwargs):
         raise importer.LLMRateLimitError("busy")
 
-    original = importer.llm_client.chat_json
-    importer.llm_client.chat_json = AsyncMock(side_effect=raise_rate_limit)
-    try:
-        with pytest.raises(ProcurementOperationError) as excinfo:
-            await importer.preview_price_import(
-                fake_db(), content=content, file_name="2023年价格.xlsx"
-            )
-    finally:
-        importer.llm_client.chat_json = original
+    monkeypatch.setattr(
+        type(importer.llm_client), "chat_json", AsyncMock(side_effect=raise_rate_limit)
+    )
+    with pytest.raises(ProcurementOperationError) as excinfo:
+        await importer.preview_price_import(
+            fake_db(), content=content, file_name="2023年价格.xlsx"
+        )
     assert excinfo.value.status == 429
 
 
