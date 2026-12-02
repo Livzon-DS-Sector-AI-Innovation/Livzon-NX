@@ -296,3 +296,178 @@ def test_record_filter_numeric_field_rejects_non_number() -> None:
         assert "数值" in exc.message
     else:
         raise AssertionError("expected AppException for non-number on numeric field")
+
+
+# ---------------------------------------------------------------------------
+# 镜像附件缓存（页面/导出/同步预热共用）与缩略图派生
+# ---------------------------------------------------------------------------
+
+
+def _png_bytes(width: int = 64) -> bytes:
+    """最小合法 PNG（纯色方图），供缩略图派生测试。"""
+    import struct
+    import zlib
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return (
+            struct.pack(">I", len(data))
+            + tag
+            + data
+            + struct.pack(">I", zlib.crc32(tag + data))
+        )
+
+    header = struct.pack(">IIBBBBB", width, width, 8, 2, 0, 0, 0)
+    raw = b"".join(b"\x00" + b"\xff\x00\x00" * width for _ in range(width))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(raw))
+        + chunk(b"IEND", b"")
+    )
+
+
+def test_image_attachment_entries_collects_and_dedups() -> None:
+    from app.platform.integrations.feishu.read_mirror import (
+        _image_attachment_entries,
+    )
+
+    records = [
+        {
+            "record_id": "rec-1",
+            "fields": {
+                "照片": [
+                    ATTACHMENT,
+                    {
+                        "name": "doc.pdf",
+                        "type": "application/pdf",
+                        "file_token": "tokdoc",
+                    },
+                ],
+                "备注": "纯文本",
+            },
+        },
+        {
+            "record_id": "rec-2",
+            "fields": {"照片": [ATTACHMENT]},  # 同 token 跨记录去重
+        },
+    ]
+    entries = _image_attachment_entries(records)
+    assert len(entries) == 1
+    assert entries[0]["file_token"] == "tok1"
+    assert entries[0]["record_id"] == "rec-1"
+    assert entries[0]["tmp_url"].startswith("https://open.feishu.cn/open-apis/")
+
+
+def test_guess_attachment_mime_headers() -> None:
+    from app.platform.integrations.feishu.attachment_cache import guess_mime
+
+    assert guess_mime(b"\xff\xd8\xffabc") == "image/jpeg"
+    assert guess_mime(b"\x89PNG\r\n\x1a\nxx") == "image/png"
+    assert guess_mime(b"GIF89a...") == "image/gif"
+    assert guess_mime(b"%PDF-1.7") == "application/pdf"
+    assert guess_mime(b"what-is-this") == "application/octet-stream"
+
+
+def test_shrink_image_downscales_to_jpeg() -> None:
+    from io import BytesIO
+
+    from PIL import Image
+
+    from app.platform.integrations.feishu.attachment_cache import shrink_image
+
+    thumb = shrink_image(_png_bytes(200), 64)
+    assert thumb is not None
+    assert thumb.startswith(b"\xff\xd8\xff")  # JPEG
+    with Image.open(BytesIO(thumb)) as shrunk:
+        assert max(shrunk.size) <= 64
+    assert shrink_image(b"garbage", 64) is None
+
+
+async def test_warm_fetch_prefers_tmp_url_then_direct() -> None:
+    from app.platform.integrations.feishu.read_mirror import (
+        _warm_fetch_attachment,
+    )
+
+    calls: list[str] = []
+
+    class _Client:
+        async def download_media_via_tmp_url(self, tmp_url: str):
+            calls.append("tmp")
+            if "bad" in tmp_url:
+                raise RuntimeError("tmp down")
+            return (b"tmp-bytes", "image/png", None)
+
+        async def download_media(self, token: str):
+            calls.append("direct")
+            return (b"direct-bytes", "image/png", None)
+
+    entry = {
+        "file_token": "tok1",
+        "tmp_url": "https://open.feishu.cn/open-apis/drive/v1/medias/x",
+    }
+    result = await _warm_fetch_attachment(_Client(), entry)
+    assert result is not None and result[0] == b"tmp-bytes"
+
+    entry["tmp_url"] = "https://open.feishu.cn/open-apis/bad"
+    result = await _warm_fetch_attachment(_Client(), entry)
+    assert result is not None and result[0] == b"direct-bytes"
+    assert calls == ["tmp", "tmp", "direct"]
+
+
+async def test_download_attachment_thumbnail_caches_variant(
+    tmp_path, monkeypatch
+) -> None:
+    """缩略图独立缓存变体；命中后不再回源；原图字节不被缩略图覆盖。"""
+    import uuid
+    from types import SimpleNamespace
+
+    from app.platform.integrations.feishu import read_mirror as rm
+    from app.platform.integrations.feishu.attachment_cache import AttachmentCache
+
+    cache = AttachmentCache(
+        enabled=True,
+        cache_dir=str(tmp_path / "mirror-attachments"),
+        max_memory_mb=1,
+        max_disk_mb=10,
+        ttl_seconds=3600,
+    )
+    monkeypatch.setattr(rm, "_mirror_cache", cache)
+    service = rm.ModuleFeishuReadMirrorService.__new__(
+        rm.ModuleFeishuReadMirrorService
+    )
+    resource = SimpleNamespace(id=uuid.uuid4())
+    network_calls: list[str] = []
+
+    class _Client:
+        async def download_media(self, file_token: str):
+            network_calls.append(file_token)
+            return (_png_bytes(200), "image/png", None)
+
+    async def fake_context(**_kwargs):
+        return resource, [ATTACHMENT], _Client()
+
+    monkeypatch.setattr(service, "_attachment_context", fake_context)
+
+    kwargs = {
+        "page_key": "admin:scrap-materials",
+        "binding_id": uuid.uuid4(),
+        "record_id": "rec-1",
+        "field_id": "fldPhoto",
+        "file_token": "tok1",
+    }
+    thumb, thumb_type = await service.download_attachment_thumbnail(**kwargs)
+    assert thumb.startswith(b"\xff\xd8\xff") and thumb_type == "image/jpeg"
+    assert network_calls == ["tok1"]
+
+    # 第二次请求命中缩略图缓存，不回源
+    again, _type = await service.download_attachment_thumbnail(**kwargs)
+    assert again == thumb
+    assert network_calls == ["tok1"]
+
+    # 原图缓存与缩略图变体互不覆盖
+    full = await cache.get(str(resource.id), "rec-1", "tok1")
+    assert full is not None and full[0].startswith(b"\x89PNG")
+    variant = await cache.get(
+        str(resource.id), "rec-1", "tok1", key_suffix="thumb"
+    )
+    assert variant is not None and variant[0].startswith(b"\xff\xd8\xff")

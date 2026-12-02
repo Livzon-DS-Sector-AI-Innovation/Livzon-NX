@@ -5020,6 +5020,15 @@ def _warehouse_api_bindings() -> tuple[PageApiBinding, ...]:
         ),
         (
             "GET",
+            "/page-data/{page_key}/{binding_id}/record/{record_id}"
+            "/attachments/{field_id}/{file_token}/thumb",
+            material_pages,
+            "query",
+            None,
+            "warehouse.material_page_department",
+        ),
+        (
+            "GET",
             "/page-data/{page_key}/{binding_id}/records",
             material_pages,
             "query",
@@ -8447,6 +8456,15 @@ PAGE_API_BINDINGS += _module_api_bindings(
             "GET",
             "/page-data/{page_key}/{binding_id}/record/{record_id}"
             "/attachments/{field_id}/{file_token}",
+            (*_ADMIN_TOBACCO_GIFT_TABLE_PAGES, *_ADMIN_MIRROR_TABLE_PAGES),
+            "query",
+            None,
+            "not_applicable",
+        ),
+        (
+            "GET",
+            "/page-data/{page_key}/{binding_id}/record/{record_id}"
+            "/attachments/{field_id}/{file_token}/thumb",
             (*_ADMIN_TOBACCO_GIFT_TABLE_PAGES, *_ADMIN_MIRROR_TABLE_PAGES),
             "query",
             None,
