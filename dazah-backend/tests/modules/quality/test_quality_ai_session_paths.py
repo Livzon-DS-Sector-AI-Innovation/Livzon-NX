@@ -142,11 +142,8 @@ async def test_ai_session_regenerate_and_apply_updates_business_fields(
         "_require_quality_ai_config",
         AsyncMock(return_value=SimpleNamespace(model_name="m")),
     )
-    monkeypatch.setattr(
-        service.llm_client,
-        "chat_json",
-        AsyncMock(return_value=generated),
-    )
+    chat_json = AsyncMock(return_value=generated)
+    monkeypatch.setattr(service, "llm_client", SimpleNamespace(chat_json=chat_json))
     db = SimpleNamespace(
         get=AsyncMock(return_value=deviation),
         execute=AsyncMock(
@@ -196,11 +193,8 @@ async def test_image_storage_and_attachment_helpers_cover_local_and_vision_fallb
     monkeypatch.setattr(
         service.Image, "open", Mock(side_effect=RuntimeError("ocr unavailable"))
     )
-    monkeypatch.setattr(
-        service.llm_client,
-        "chat_vision_json",
-        AsyncMock(return_value={"text": "视觉文字", "summary": "视觉摘要"}),
-    )
+    vision = AsyncMock(return_value={"text": "视觉文字", "summary": "视觉摘要"})
+    monkeypatch.setattr(service, "llm_client", SimpleNamespace(chat_vision_json=vision))
     text, summary = await service._extract_image_text(b"image", "image/png")
     assert text == "视觉文字" and summary == "视觉摘要"
 

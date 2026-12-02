@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -30,6 +31,21 @@ PNG_1PX: bytes = base64.b64decode(
 
 ANALYZE_URL = "/api/v1/quality/instruments/cal-external/certificate-analyze"
 REMATCH_URL = "/api/v1/quality/instruments/cal-external/certificate-rematch"
+
+
+@pytest.fixture(autouse=True)
+def _isolate_certificate_llm(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        service,
+        "llm_client",
+        SimpleNamespace(
+            chat_json=AsyncMock(side_effect=AssertionError("Unexpected text call")),
+            chat_vision_json=AsyncMock(
+                side_effect=AssertionError("Unexpected vision call"),
+            ),
+        ),
+    )
+
 
 _FULL_EXTRACTION = {
     "instrument_name": "电子天平",

@@ -65,7 +65,7 @@ def frames(monkeypatch: pytest.MonkeyPatch) -> tuple[Mock, list[str]]:
 @pytest.fixture
 def vision(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
     vision = AsyncMock()
-    monkeypatch.setattr(video.llm_client, "chat_vision_json", vision)
+    monkeypatch.setattr(video, "llm_client", SimpleNamespace(chat_vision_json=vision))
     return vision
 
 
