@@ -1,7 +1,6 @@
 """历史价格导入：表头识别（规则/AI）、行构建与 row_key 指纹保真。"""
 
 import hashlib
-from decimal import Decimal
 from io import BytesIO
 from unittest.mock import AsyncMock
 
@@ -9,7 +8,6 @@ import openpyxl
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.llm import llm_client
 from app.modules.procurement import price_history_import as importer
 from app.modules.procurement.error_contract import (
     ProcurementErrorCode,
@@ -40,7 +38,14 @@ def build_stock_workbook() -> bytes:
     import datetime as dt
 
     return build_workbook(
-        title_rows=[["日期从:", dt.datetime(2021, 1, 1), "日期至:", dt.datetime(2021, 12, 31)]],
+        title_rows=[
+            [
+                "日期从:",
+                dt.datetime(2021, 1, 1),
+                "日期至:",
+                dt.datetime(2021, 12, 31),
+            ]
+        ],
         rows=[
             [
                 "组织",

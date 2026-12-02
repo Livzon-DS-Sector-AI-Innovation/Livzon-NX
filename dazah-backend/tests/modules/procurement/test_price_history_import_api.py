@@ -11,7 +11,6 @@ from httpx import ASGITransport, AsyncClient
 from openpyxl import Workbook
 
 from app.core.database import get_db
-from app.main import app
 from app.modules.procurement import api as procurement_api
 from app.platform.identity.deps import require_admin
 
