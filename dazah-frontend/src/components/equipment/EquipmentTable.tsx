@@ -71,13 +71,12 @@ export function EquipmentTable({ loading = false, onPageChange, resetKey, worksh
     />
   )
 
-  // 列表直接展示原台账全部字段（列顺序与导入模板一致）；
-  // 长文本列截断显示，完整内容见展开行
+  // 列表直接展示原台账其余字段（列顺序与导入模板一致）；技术参数内容较长，
+  // 不进列表列，点行首展开图标查看完整详情
   const columns = [
     { title: '设备编号', dataIndex: 'equipment_no', key: 'equipment_no', width: 140 },
     { title: '设备名称', dataIndex: 'name', key: 'name', width: 180, ellipsis: true },
     { title: '规格型号', dataIndex: 'model', key: 'model', width: 150, ellipsis: true, render: (v: string | null) => v || '-' },
-    { title: '技术参数', key: 'technical_params', width: 260, ellipsis: true, render: (_: unknown, record: Equipment) => renderTechParams(record.technical_params) },
     { title: '生产厂家', dataIndex: 'manufacturer', key: 'manufacturer', width: 160, ellipsis: true, render: (v: string | null) => v || '-' },
     { title: '出厂日期', dataIndex: 'production_date', key: 'production_date', width: 110, render: (v: string | null) => v || '-' },
     { title: '出厂编号', dataIndex: 'factory_no', key: 'factory_no', width: 130, ellipsis: true, render: (v: string | null) => v || '-' },
