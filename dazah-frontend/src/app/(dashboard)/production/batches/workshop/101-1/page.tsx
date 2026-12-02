@@ -617,10 +617,15 @@ function SeedCulturePageInner() {
   // 状态从 URL 参数初始化；切换后写入 URL，刷新/分享链接都能恢复
   const [activeProduct, setActiveProduct] = useState(
     enabledProducts.find((p) => p.key === urlProduct)?.key ??
-      enabledProducts[0].key,
+      enabledProducts[0]?.key ??
+      '',
   )
-  const activeMeta = enabledProducts.find((p) => p.key === activeProduct)!
-  const productHasLedger = activeMeta.ledger !== false
+  // Tabs 展示全部品种（未启用品种渲染占位说明），activeProduct 因此可能
+  // 不在 enabledProducts 中（如苯丙氨酸），此时回退全量 PRODUCTS 查找
+  const activeMeta =
+    enabledProducts.find((p) => p.key === activeProduct) ??
+    PRODUCTS.find((p) => p.key === activeProduct)
+  const productHasLedger = activeMeta?.ledger !== false
 
   const isValidView = (product: string, view: string) => {
     const hasLedger =

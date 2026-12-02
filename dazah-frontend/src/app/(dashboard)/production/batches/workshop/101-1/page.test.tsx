@@ -147,6 +147,27 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     expect(syncBtn).toBeTruthy()
   })
 
+  it('clicking an inactive product tab (苯丙氨酸) shows the placeholder without crashing', async () => {
+    act(() => {
+      root.render(<App><SeedCulturePage /></App>)
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60))
+    })
+    // 回归：未启用品种不在 enabledProducts 中，切换后 activeMeta 查找必须兜底
+    clickTab('苯丙氨酸')
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 80))
+    })
+    expect(bodyText()).toContain('苯丙氨酸 · 内容建设中（待产品表格配置）')
+    // 再切回已启用品种，页面恢复正常渲染
+    clickTab('洛伐他汀')
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 80))
+    })
+    expect(bodyText()).toContain('洛伐他汀')
+  })
+
   it('renders person fields as avatar + name chips', async () => {
     act(() => {
       root.render(<App><SeedCulturePage /></App>)
