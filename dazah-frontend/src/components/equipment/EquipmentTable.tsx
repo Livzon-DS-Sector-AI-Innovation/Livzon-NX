@@ -71,17 +71,25 @@ export function EquipmentTable({ loading = false, onPageChange, resetKey, worksh
     />
   )
 
+  // 列表直接展示原台账全部字段（列顺序与导入模板一致）；
+  // 长文本列截断显示，完整内容见展开行
   const columns = [
     { title: '设备编号', dataIndex: 'equipment_no', key: 'equipment_no', width: 140 },
     { title: '设备名称', dataIndex: 'name', key: 'name', width: 180, ellipsis: true },
     { title: '规格型号', dataIndex: 'model', key: 'model', width: 150, ellipsis: true, render: (v: string | null) => v || '-' },
-    { title: '安装地点', dataIndex: 'location_name', key: 'location', width: 120, render: (v: string | null) => v || '-' },
+    { title: '技术参数', key: 'technical_params', width: 260, ellipsis: true, render: (_: unknown, record: Equipment) => renderTechParams(record.technical_params) },
+    { title: '生产厂家', dataIndex: 'manufacturer', key: 'manufacturer', width: 160, ellipsis: true, render: (v: string | null) => v || '-' },
+    { title: '出厂日期', dataIndex: 'production_date', key: 'production_date', width: 110, render: (v: string | null) => v || '-' },
+    { title: '出厂编号', dataIndex: 'factory_no', key: 'factory_no', width: 130, ellipsis: true, render: (v: string | null) => v || '-' },
+    { title: '入厂日期', dataIndex: 'arrival_date', key: 'arrival_date', width: 110, render: (v: string | null) => v || '-' },
+    { title: '安装地点', dataIndex: 'location_name', key: 'location', width: 140, ellipsis: true, render: (v: string | null) => v || '-' },
+    { title: '备注', dataIndex: 'description', key: 'description', width: 200, ellipsis: true, render: (v: string | null) => v || '-' },
     {
       title: '状态', dataIndex: 'status', key: 'status', width: 90,
       render: (v: string) => <Tag color={STATUS_TAG_COLOR[v] || 'default'}>{v}</Tag>,
     },
     {
-      title: '操作', key: 'action', width: 180,
+      title: '操作', key: 'action', width: 180, fixed: 'right' as const,
       render: (_: unknown, record: Equipment) => (
         <Space size={8}>
           <span role="button" style={linkWarning} onClick={() => openRepairDrawer(record.id)}>
@@ -151,6 +159,7 @@ export function EquipmentTable({ loading = false, onPageChange, resetKey, worksh
           rowKey="id"
           size="small"
           loading={loading}
+          scroll={{ x: 'max-content' }}
           expandable={{ expandedRowRender }}
           pagination={{
             current: localPage,

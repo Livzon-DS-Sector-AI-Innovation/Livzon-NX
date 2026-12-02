@@ -100,7 +100,7 @@ describe('EquipmentTable ledger columns', () => {
     container.remove()
   })
 
-  it('renders the simplified ledger field set in order', () => {
+  it('renders the full ledger field set in order', () => {
     storeMock.equipments = [equipment()]
     storeMock.total = 1
     act(() => {
@@ -110,11 +110,18 @@ describe('EquipmentTable ledger columns', () => {
         </AntApp>,
       )
     })
+    // 原台账全部字段平铺为列表列（顺序与导入模板一致），状态/操作殿后
     expect(headerTitles(container)).toEqual([
       '设备编号',
       '设备名称',
       '规格型号',
+      '技术参数',
+      '生产厂家',
+      '出厂日期',
+      '出厂编号',
+      '入厂日期',
       '安装地点',
+      '备注',
       '状态',
       '操作',
     ])
@@ -123,8 +130,13 @@ describe('EquipmentTable ledger columns', () => {
     expect(text).toContain('R-101反应釜')
     expect(text).toContain('RF-1000')
     expect(text).toContain('201二车间')
-    // 明细字段折叠进展开行，收起时不显示
-    expect(text).not.toContain('宁波某设备厂')
+    // 收起状态下即显示全部台账字段
+    expect(text).toContain('宁波某设备厂')
+    expect(text).toContain('2024-05-01')
+    expect(text).toContain('FACT-2024-001')
+    expect(text).toContain('2024-06-15')
+    expect(text).toContain('功率：3kW；容积：500L')
+    expect(text).toContain('不锈钢反应釜')
   })
 
   it('shows placeholders for empty ledger values in the collapsed row', () => {
@@ -166,13 +178,14 @@ describe('EquipmentTable ledger columns', () => {
         </AntApp>,
       )
     })
-    expect(container.textContent).not.toContain('宁波某设备厂')
+    // 字段已常驻列表列，展开行提供同一份完整详情视图
     const expandIcon = container.querySelector('.ant-table-row-expand-icon')
     expect(expandIcon).toBeTruthy()
     act(() => {
       expandIcon?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
     const expandedRow = container.querySelector('.ant-table-expanded-row')
+    expect(expandedRow?.textContent).toContain('生产厂家')
     expect(expandedRow?.textContent).toContain('宁波某设备厂')
     expect(expandedRow?.textContent).toContain('FACT-2024-001')
     expect(expandedRow?.textContent).toContain('2024-05-01')
