@@ -458,6 +458,70 @@ export async function uploadScheduleExcel(
   return response.json()
 }
 
+/** 从飞书排产表同步生成 DR 排产存档（与 Excel 上传等价的存档管道） */
+export async function syncScheduleFromFeishu(product = 'DR') {
+  const authHeaders = await getAuthHeaders()
+  const response = await fetch(
+    `${API_BASE}/api/v1/production/schedule-excel/feishu-sync?product=${encodeURIComponent(product)}`,
+    {
+      method: 'POST',
+      headers: authHeaders,
+    },
+  )
+  return response.json()
+}
+
+/** 读取排产飞书同步配置（当前表格 token 与选定工作表） */
+export async function getScheduleFeishuSyncConfig() {
+  const authHeaders = await getAuthHeaders()
+  const response = await fetch(
+    `${API_BASE}/api/v1/production/schedule-excel/feishu-sync/config`,
+    { headers: authHeaders },
+  )
+  return response.json()
+}
+
+/** 读取排产飞书表格的工作表列表（供同步设置下拉选择；凭据可选覆盖） */
+export async function listScheduleFeishuSyncSheets(
+  spreadsheet: string,
+  appId?: string,
+  appSecret?: string,
+) {
+  const authHeaders = await getAuthHeaders()
+  const params = new URLSearchParams({ spreadsheet: encodeURIComponent(spreadsheet) })
+  if (appId) params.set('app_id', appId)
+  if (appSecret) params.set('app_secret', appSecret)
+  const response = await fetch(
+    `${API_BASE}/api/v1/production/schedule-excel/feishu-sync/sheets?${params.toString()}`,
+    { headers: authHeaders },
+  )
+  return response.json()
+}
+
+/** 保存排产飞书同步配置（应用凭据 + 表格 token + 选定工作表） */
+export async function saveScheduleFeishuSyncConfig(
+  appId: string,
+  spreadsheet: string,
+  sheetId: string,
+  appSecret?: string,
+) {
+  const authHeaders = await getAuthHeaders()
+  const response = await fetch(
+    `${API_BASE}/api/v1/production/schedule-excel/feishu-sync/config`,
+    {
+      method: 'POST',
+      headers: { ...authHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        app_id: appId,
+        spreadsheet,
+        sheet_id: sheetId,
+        app_secret: appSecret || '',
+      }),
+    },
+  )
+  return response.json()
+}
+
 export async function getScheduleExcelArchives(
   page = 1,
   pageSize = 50,
