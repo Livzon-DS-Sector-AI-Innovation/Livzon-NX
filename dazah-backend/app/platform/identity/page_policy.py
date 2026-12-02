@@ -1262,6 +1262,20 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
         ("PUT", "/material-source-config", settings, "operate", "sync_config"),
         ("POST", "/material-source-config/test", settings, "operate", "sync_config"),
         ("POST", "/material-source-config/sync", settings, "operate", "sync_config"),
+        (
+            "POST",
+            "/material-prices/history-import/preview",
+            settings,
+            "operate",
+            None,
+        ),
+        (
+            "POST",
+            "/material-prices/history-import",
+            settings,
+            "operate",
+            "sync_config",
+        ),
         ("GET", "/material-catalog", ("purchasing:material-library",), "query", None),
         (
             "GET",

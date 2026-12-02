@@ -10113,6 +10113,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/procurement/material-prices/history-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 导入历史采购价格
+         * @description 按预览确认的列映射写入历史价格库；同一份报表重复上传按冲突更新，不会产生重复行。写入后自动重算价格离散异常标记。
+         */
+        post: operations["import_price_history_records_api_v1_procurement_material_prices_history_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/procurement/material-prices/history-import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 预览历史价格导入
+         * @description 上传采购价格表格（.xls/.xlsx），先按表头关键词识别各列含义，认不出时由模型识别；返回各工作表的年度、记录数与样例，只解析不写库。
+         */
+        post: operations["preview_price_history_import_records_api_v1_procurement_material_prices_history_import_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/procurement/material-prices/{material_code}": {
         parameters: {
             query?: never;
@@ -38438,6 +38478,19 @@ export interface components {
             /** File */
             file: string;
         };
+        /** Body_import_price_history_records_api_v1_procurement_material_prices_history_import_post */
+        Body_import_price_history_records_api_v1_procurement_material_prices_history_import_post: {
+            /**
+             * File
+             * @description 历史价格表格
+             */
+            file: string;
+            /**
+             * Sheet Plan
+             * @description 预览确认回传 JSON
+             */
+            sheet_plan?: string | null;
+        };
         /** Body_import_project_ledger_workbook_api_v1_registration_project_ledger_workbook_import_post */
         Body_import_project_ledger_workbook_api_v1_registration_project_ledger_workbook_import_post: {
             /** File */
@@ -38574,6 +38627,14 @@ export interface components {
         Body_preview_oot_limit_notice_import_api_v1_quality_oos_oot_oot_limit_products_import_preview_post: {
             /** Files */
             files: string[];
+        };
+        /** Body_preview_price_history_import_records_api_v1_procurement_material_prices_history_import_preview_post */
+        Body_preview_price_history_import_records_api_v1_procurement_material_prices_history_import_preview_post: {
+            /**
+             * File
+             * @description 历史价格表格
+             */
+            file: string;
         };
         /** Body_preview_training_import_api_v1_hr_training_ledgers_import_preview_post */
         Body_preview_training_import_api_v1_hr_training_ledgers_import_preview_post: {
@@ -55467,7 +55528,7 @@ export interface components {
         MaterialPriceBatch: {
             /**
              * Amount
-             * @description 金额
+             * @description 金额（历史批次为含税金额，实时批次为台账原值）
              */
             amount: string;
             /**
@@ -55541,7 +55602,7 @@ export interface components {
             unit: string;
             /**
              * Unit Price
-             * @description 单位价格
+             * @description 单位价格（历史批次为含 13% 税价，实时批次为台账原值）
              */
             unit_price: string;
         };
@@ -55783,7 +55844,7 @@ export interface components {
         MaterialPriceSummary: {
             /**
              * Avg Price
-             * @description 历史平均单价
+             * @description 历史平均单价（含税）
              */
             avg_price: string;
             /**
@@ -55838,12 +55899,12 @@ export interface components {
             material_name: string;
             /**
              * Max Price
-             * @description 历史最高单价
+             * @description 历史最高单价（含税）
              */
             max_price: string;
             /**
              * Min Price
-             * @description 历史最低单价
+             * @description 历史最低单价（含税）
              */
             min_price: string;
             /**
@@ -55893,7 +55954,7 @@ export interface components {
         MaterialPriceYear: {
             /**
              * Avg Price
-             * @description 年度平均单价
+             * @description 年度平均单价（含税）
              */
             avg_price: string;
             /**
@@ -55909,12 +55970,12 @@ export interface components {
             data_year: number;
             /**
              * Max Price
-             * @description 年度最高单价
+             * @description 年度最高单价（含税）
              */
             max_price: string;
             /**
              * Min Price
-             * @description 年度最低单价
+             * @description 年度最低单价（含税）
              */
             min_price: string;
             /**
@@ -61000,6 +61061,231 @@ export interface components {
             yield_rate?: number | null;
         };
         /**
+         * PriceImportPreview
+         * @description 历史价格导入预览：只解析不写库。
+         */
+        PriceImportPreview: {
+            /**
+             * Ai Used
+             * @description 是否动用了模型识别表头
+             * @default false
+             */
+            ai_used: boolean;
+            /**
+             * Estimated New
+             * @description 预计新增行数（库中不存在）
+             * @default 0
+             */
+            estimated_new: number;
+            /**
+             * Estimated Update
+             * @description 预计覆盖行数（库中已存在）
+             * @default 0
+             */
+            estimated_update: number;
+            /**
+             * File Name
+             * @description 文件名
+             */
+            file_name: string;
+            /**
+             * Sheets
+             * @description 各工作表识别结果
+             */
+            sheets?: components["schemas"]["PriceImportPreviewSheet"][];
+            /**
+             * Skipped Sheets
+             * @description 未能识别的工作表及原因
+             */
+            skipped_sheets?: string[];
+            /**
+             * Total Records
+             * @description 解析出的记录总数
+             * @default 0
+             */
+            total_records: number;
+        };
+        /** PriceImportPreviewApiResponse */
+        PriceImportPreviewApiResponse: {
+            /**
+             * Code
+             * @description 响应状态码
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["PriceImportPreview"];
+            /**
+             * Message
+             * @description 响应消息
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * PriceImportPreviewSheet
+         * @description 单个工作表的识别结果。
+         */
+        PriceImportPreviewSheet: {
+            /**
+             * Columns
+             * @description 字段角色到列号的映射（1 起，供导入确认回传）
+             */
+            columns: {
+                [key: string]: number;
+            };
+            /**
+             * Header Row
+             * @description 列标题行号（1 起）
+             */
+            header_row: number;
+            /**
+             * Headers
+             * @description 表头行各列文本（按列序）
+             */
+            headers?: string[];
+            /**
+             * Recognized By
+             * @description 识别方式：rules=表头关键词 / ai=模型识别 / manual=按确认结果
+             */
+            recognized_by: string;
+            /**
+             * Record Count
+             * @description 该表解析出的记录数
+             * @default 0
+             */
+            record_count: number;
+            /**
+             * Samples
+             * @description 前几条样例
+             */
+            samples?: components["schemas"]["PriceImportSampleRow"][];
+            /**
+             * Sheet Name
+             * @description 工作表名
+             */
+            sheet_name: string;
+            /**
+             * Year
+             * @description 识别到的数据年度；无法识别时为空，需在导入时指定
+             */
+            year?: number | null;
+        };
+        /**
+         * PriceImportResult
+         * @description 历史价格导入结果。
+         */
+        PriceImportResult: {
+            /**
+             * Ai Used
+             * @description 是否动用了模型识别表头
+             * @default false
+             */
+            ai_used: boolean;
+            /**
+             * Anomaly Flagged
+             * @description 是否已重算价格异常标记
+             * @default false
+             */
+            anomaly_flagged: boolean;
+            /**
+             * File Name
+             * @description 文件名
+             */
+            file_name: string;
+            /**
+             * Inserted
+             * @description 新增行数
+             * @default 0
+             */
+            inserted: number;
+            /**
+             * Sheets
+             * @description 实际使用的各工作表识别结果
+             */
+            sheets?: components["schemas"]["PriceImportPreviewSheet"][];
+            /**
+             * Skipped Sheets
+             * @description 未能识别的工作表及原因
+             */
+            skipped_sheets?: string[];
+            /**
+             * Total Records
+             * @description 写入/更新的记录总数
+             * @default 0
+             */
+            total_records: number;
+            /**
+             * Updated
+             * @description 覆盖行数
+             * @default 0
+             */
+            updated: number;
+        };
+        /** PriceImportResultApiResponse */
+        PriceImportResultApiResponse: {
+            /**
+             * Code
+             * @description 响应状态码
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["PriceImportResult"];
+            /**
+             * Message
+             * @description 响应消息
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * PriceImportSampleRow
+         * @description 预览样例行：识别结果的关键字段。
+         */
+        PriceImportSampleRow: {
+            /**
+             * Amount
+             * @description 金额
+             * @default 0
+             */
+            amount: string;
+            /**
+             * Material Code
+             * @description 物料编码
+             */
+            material_code: string;
+            /**
+             * Material Name
+             * @description 物料名称
+             * @default
+             */
+            material_name: string;
+            /**
+             * Quantity
+             * @description 数量
+             * @default 0
+             */
+            quantity: string;
+            /**
+             * Unit
+             * @description 单位
+             * @default
+             */
+            unit: string;
+            /**
+             * Unit Price
+             * @description 单价
+             */
+            unit_price: string;
+        };
+        /**
          * ProcessParameterCreate
          * @description 创建工艺参数
          */
@@ -61319,7 +61605,7 @@ export interface components {
          * ProcurementErrorCode
          * @enum {string}
          */
-        ProcurementErrorCode: "PROCUREMENT_IMPORT_TABLE_INVALID" | "PROCUREMENT_SUBMIT_ITEMS_MISSING" | "PROCUREMENT_SUBMIT_AMOUNT_MISMATCH" | "PROCUREMENT_HARDWARE_PLAN_UNRECOGNIZED" | "PROCUREMENT_HARDWARE_PLAN_AI_UNAVAILABLE" | "PROCUREMENT_HARDWARE_STOCK_NOT_SYNCED";
+        ProcurementErrorCode: "PROCUREMENT_IMPORT_TABLE_INVALID" | "PROCUREMENT_SUBMIT_ITEMS_MISSING" | "PROCUREMENT_SUBMIT_AMOUNT_MISMATCH" | "PROCUREMENT_HARDWARE_PLAN_UNRECOGNIZED" | "PROCUREMENT_HARDWARE_PLAN_AI_UNAVAILABLE" | "PROCUREMENT_HARDWARE_STOCK_NOT_SYNCED" | "PROCUREMENT_PRICE_IMPORT_AI_UNAVAILABLE";
         /** ProcurementErrorDetail */
         ProcurementErrorDetail: {
             error_code: components["schemas"]["ProcurementErrorCode"];
@@ -101193,6 +101479,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MaterialPriceFillPreviewApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_price_history_records_api_v1_procurement_material_prices_history_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_price_history_records_api_v1_procurement_material_prices_history_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceImportResultApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_price_history_import_records_api_v1_procurement_material_prices_history_import_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_preview_price_history_import_records_api_v1_procurement_material_prices_history_import_preview_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceImportPreviewApiResponse"];
                 };
             };
             /** @description Validation Error */

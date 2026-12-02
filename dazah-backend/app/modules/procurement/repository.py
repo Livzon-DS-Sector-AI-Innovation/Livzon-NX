@@ -859,6 +859,7 @@ class MaterialPriceRepository:
         cost_category: str | None = None,
         sub_inventory: str | None = None,
         data_year: int | None = None,
+        material_codes: set[str] | None = None,
         page: int = 1,
         page_size: int = 20,
     ) -> tuple[list[dict[str, Any]], int]:
@@ -873,6 +874,10 @@ class MaterialPriceRepository:
                     model.material_alias.ilike(pattern, escape="\\"),
                 )
             )
+        if material_codes is not None:
+            if not material_codes:
+                return [], 0
+            filters.append(model.material_code.in_(material_codes))
         if source_type:
             filters.append(model.source_type == source_type)
         if cost_category:
@@ -915,6 +920,43 @@ class MaterialPriceRepository:
             .limit(page_size)
         )
         return [dict(row._mapping) for row in result.all()], int(total or 0)
+
+    async def search_matched_codes(
+        self,
+        *,
+        keyword: str | None = None,
+        source_type: str | None = None,
+        cost_category: str | None = None,
+        sub_inventory: str | None = None,
+        data_year: int | None = None,
+    ) -> list[str]:
+        """关键词命中的全部历史物料编码（升序），用于与台账命中合并分页。"""
+        model = MaterialPriceRecord
+        filters: list[ColumnElement[bool]] = [model.is_deleted.is_(False)]
+        if keyword:
+            pattern = f"%{_escape_like(keyword)}%"
+            filters.append(
+                or_(
+                    model.material_code.ilike(pattern, escape="\\"),
+                    model.material_name.ilike(pattern, escape="\\"),
+                    model.material_alias.ilike(pattern, escape="\\"),
+                )
+            )
+        if source_type:
+            filters.append(model.source_type == source_type)
+        if cost_category:
+            filters.append(model.cost_category == cost_category)
+        if sub_inventory:
+            filters.append(model.sub_inventory == sub_inventory)
+        if data_year is not None:
+            filters.append(model.data_year == data_year)
+        result = await self.session.execute(
+            select(model.material_code)
+            .where(*filters)
+            .distinct()
+            .order_by(model.material_code.asc())
+        )
+        return list(result.scalars().all())
 
     async def list_records(self, material_code: str) -> list[MaterialPriceRecord]:
         result = await self.session.execute(

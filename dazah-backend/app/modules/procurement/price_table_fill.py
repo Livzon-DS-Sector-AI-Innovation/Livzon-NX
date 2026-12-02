@@ -21,6 +21,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.procurement.price_live_source import list_live_prices
+from app.modules.procurement.price_service import with_history_vat
 from app.modules.procurement.repository import MaterialPriceRepository
 
 CODE_HEADER_PATTERN = re.compile(r"(物料)?(编码|编号|代码|料号)")
@@ -264,6 +265,10 @@ async def _load_price_context(
 ) -> tuple[dict[str, dict[str, object]], dict[str, dict[str, object]]]:
     repository = MaterialPriceRepository(db)
     history = await repository.latest_price_by_codes(codes)
+    # 历史均价为不含税价，补价口径与价格查询一致，统一折算为含税价
+    for info in history.values():
+        if info.get("avg_price") is not None:
+            info["avg_price"] = with_history_vat(info["avg_price"])
     live_records = await list_live_prices(db, material_codes=set(codes))
     latest_live: dict[str, dict[str, Any]] = {}
     for record in live_records:
@@ -323,7 +328,8 @@ async def _match_by_name(
     score = _similarity(name, best[1])
     if score < NAME_MATCH_THRESHOLD:
         return None, None, None, ""
-    return best[0], best[1], best[3], best[2]
+    # 名称模糊命中的均价同样折算为含税价
+    return best[0], best[1], with_history_vat(best[3]), best[2]
 
 
 async def preview_fill(

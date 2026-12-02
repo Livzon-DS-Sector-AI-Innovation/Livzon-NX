@@ -26,6 +26,9 @@ import type {
   PurchaseRequestApiResponse,
   PurchaseRequestCreate,
   PurchaseRequestDeleteResponse,
+  PriceImportPreviewApiResponse,
+  PriceImportResult,
+  PriceImportResultApiResponse,
   PurchaseRequestImportResponse,
   PurchaseRequestUpdate,
   SupplierImportResponse,
@@ -517,4 +520,82 @@ async function parseJsonResponse<T extends { code: number; message: string }>(
       meta: null,
     } as unknown as T
   }
+}
+
+const priceHistoryImportMessages: BusinessErrorMessages = {
+  413: {
+    REQUEST_BODY_TOO_LARGE: '历史价格表格不能超过 25MB，请拆分后再导入',
+  },
+  422: {
+    PROCUREMENT_IMPORT_TABLE_INVALID:
+      '无法从表格中识别出价格数据，请确认表头包含物料编码和单价列',
+  },
+  429: {
+    PROCUREMENT_IMPORT_TABLE_INVALID: 'AI 服务繁忙，请稍后重试',
+  },
+  502: {
+    AI_PROVIDER_ERROR: 'AI 服务调用失败，请稍后重试',
+  },
+  503: {
+    PROCUREMENT_PRICE_IMPORT_AI_UNAVAILABLE: 'AI 服务尚未配置，无法识别该表格的表头',
+  },
+}
+
+export async function previewPriceHistoryImport(
+  formData: FormData,
+): Promise<ServerActionResult<PriceImportPreviewApiResponse>> {
+  return serverActionResult(
+    'procurement.priceHistory.preview',
+    async (): Promise<PriceImportPreviewApiResponse> => {
+      const response = await fetch(
+        `${API_BASE}/api/v1/procurement/material-prices/history-import/preview`,
+        {
+          method: 'POST',
+          headers: await procurementHeaders(false),
+          body: formData,
+          cache: 'no-store',
+        },
+      )
+      await requireActionResponse(response, priceHistoryImportMessages)
+      return parseJsonResponse<PriceImportPreviewApiResponse>(
+        response,
+        '历史价格解析失败',
+      )
+    },
+    '历史价格解析未完成，请稍后重试',
+  )
+}
+
+export type PriceHistoryImportOutcome =
+  | { ok: true; result: PriceImportResult }
+  | { ok: false; message: string }
+
+export async function importPriceHistory(
+  formData: FormData,
+): Promise<PriceHistoryImportOutcome> {
+  const headers = await procurementHeaders(false)
+  const response = await fetch(
+    `${API_BASE}/api/v1/procurement/material-prices/history-import`,
+    {
+      method: 'POST',
+      headers,
+      body: formData,
+      cache: 'no-store',
+    },
+  )
+  if (!response.ok) {
+    let message = '历史价格导入失败'
+    try {
+      const errorBody = await response.json()
+      message =
+        errorBody?.detail?.error_code === 'PROCUREMENT_PRICE_IMPORT_AI_UNAVAILABLE'
+          ? 'AI 服务尚未配置，无法识别该表格的表头'
+          : errorBody.message || errorBody.detail || message
+    } catch {
+      message = `${message}: ${response.status} ${response.statusText}`
+    }
+    return { ok: false, message }
+  }
+  const body = (await response.json()) as PriceImportResultApiResponse
+  return { ok: true, result: body.data }
 }

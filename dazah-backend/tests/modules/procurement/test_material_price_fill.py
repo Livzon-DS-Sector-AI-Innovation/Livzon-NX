@@ -34,7 +34,14 @@ class FakePriceRepository:
                 "unit": "片",
                 "data_year": 2025,
                 "avg_price": Decimal("34.12"),
-            }
+            },
+            # 只有历史价、没有实时入库价的编码
+            "51014401": {
+                "material_name": "不锈钢法兰球阀",
+                "unit": "个",
+                "data_year": 2024,
+                "avg_price": Decimal("40.00"),
+            },
         }
         return {code: mapping[code] for code in codes if code in mapping}
 
@@ -131,15 +138,31 @@ async def test_preview_matches_code_name_and_reports_unmatched():
     assert mapping.code_column == 2
     assert mapping.price_column == 4
     by_row = {match.row_number: match for match in matches}
-    # 编码命中，实时层优先
+    # 编码命中，实时层优先（实时价按台账原值，不加税）
     assert by_row[2].source == "live"
     assert by_row[2].unit_price == Decimal("29.00")
-    # 名称模糊命中
+    # 名称模糊命中，历史均价折算含税：83.65 × 1.13
     assert by_row[3].source == "name_fuzzy"
     assert by_row[3].matched_code == "51015318"
+    assert by_row[3].unit_price == Decimal("94.5245")
     # 未匹配
     assert by_row[4].source == "unmatched"
     assert by_row[4].unit_price is None
+
+
+@pytest.mark.anyio
+async def test_history_price_without_live_is_taxed():
+    """没有实时入库价时回退历史均价，写入的值应为加 13% 税后的含税价。"""
+    content = build_workbook(
+        ["物料编码", "单价"],
+        [["51014401", None]],
+    )
+    mapping, _headers, matches, _total = (
+        await price_table_fill.preview_fill(None, content)
+    )
+    assert matches[0].source == "history"
+    # 40.00 × 1.13
+    assert matches[0].unit_price == Decimal("45.2000")
 
 
 @pytest.mark.anyio
