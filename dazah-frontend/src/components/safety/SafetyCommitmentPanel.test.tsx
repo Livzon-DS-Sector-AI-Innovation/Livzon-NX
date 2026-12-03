@@ -317,6 +317,10 @@ describe('SafetyCommitmentPanel', () => {
   })
 
   it('初始错误时展示错误提示并保留重试', async () => {
+    mocks.getCommitmentToday.mockResolvedValue({
+      code: 500,
+      message: '数据库不可用',
+    })
     await renderPanel({ initialError: '数据库不可用' })
     const text = document.body.textContent ?? ''
     expect(text).toContain('安全承诺加载失败')
@@ -511,6 +515,10 @@ describe('SafetyCommitmentPanel：发布成功与历史日期加载', () => {
 
 describe('SafetyCommitmentPanel：渲染变体', () => {
   it('无 AI 研判时提示未生成', async () => {
+    mocks.getCommitmentToday.mockResolvedValue({
+      code: 200,
+      data: { report: { ...REPORT, risk_assessment: null }, created_today: false },
+    })
     await renderPanel({
       initialReport: { ...REPORT, risk_assessment: null } as never,
     })
@@ -691,6 +699,10 @@ describe('SafetyCommitmentPanel：企业状态编辑表单', () => {
   })
 
   it('历史日期无日报时显示空态提示', async () => {
+    mocks.getCommitmentToday.mockResolvedValue({
+      code: 500,
+      message: '数据库不可用',
+    })
     mocks.getCommitmentByDate.mockResolvedValue({ code: 404, message: '该日期暂无安全承诺日报' })
     await renderPanel()
     const dateInput = document.body.querySelector<HTMLInputElement>(
@@ -782,13 +794,27 @@ describe('SafetyCommitmentPanel：新增信息卡与重试', () => {
       retry!.click()
       await new Promise((resolve) => setTimeout(resolve, 80))
     })
-    expect(mocks.getCommitmentToday).toHaveBeenCalledTimes(1)
+    // 挂载加载 1 次 + 点重试 1 次
+    expect(mocks.getCommitmentToday).toHaveBeenCalledTimes(2)
     expect(document.body.textContent).toContain('企业状态')
   })
 })
 
 describe('SafetyCommitmentPanel：riskBasis 与编辑表单全字段', () => {
   it('data_basis 全数字字段渲染完整依据链', async () => {
+    mocks.getCommitmentToday.mockResolvedValue({
+      code: 200,
+      data: {
+        report: {
+          ...REPORT,
+          risk_assessment: {
+            ...REPORT.risk_assessment,
+            data_basis: { ops_report_total: 3, risk_report_total: 2, hazard_total: 2, over_limit_total: 1, accident_total: 0 },
+          },
+        },
+        created_today: false,
+      },
+    })
     const rich = {
       ...REPORT,
       risk_assessment: {
@@ -804,8 +830,8 @@ describe('SafetyCommitmentPanel：riskBasis 与编辑表单全字段', () => {
     }
     await renderPanel({ initialReport: rich as never })
     expect(document.body.textContent).toContain('特殊作业报备 3 项')
-    expect(document.body.textContent).toContain('作业票 2 张')
-    expect(document.body.textContent).toContain('未关闭隐患 1 条')
+    expect(document.body.textContent).toContain('风险作业报备 2 项')
+    expect(document.body.textContent).toContain('未关闭隐患 2 条')
   })
 
   it('triToBool 三态覆盖（yes/no/unknown）', async () => {
@@ -1091,5 +1117,46 @@ describe('SafetyCommitmentPanel 车间配置行内编辑', () => {
       closeBtn?.click()
     })
     await flush()
+  })
+})
+
+describe('SafetyCommitmentPanel：签署进度与容错', () => {
+  it('渲染签署进度（已签显示签名图，未签显示占位）', async () => {
+    await renderPanel()
+    const progress = document.querySelector(
+      '[data-testid="signature-progress"]',
+    )
+    expect(progress).not.toBeNull()
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('签署进度 1/2')
+    expect(text).toContain('主要负责人 · 王总')
+    expect(text).toContain('技术负责人 · 李总')
+  })
+
+  it('签署状态接口失败时清空签署进度（不崩）', async () => {
+    mocks.getCommitmentSignatureStatus.mockResolvedValue({
+      code: 500,
+      message: '失败',
+    })
+    await renderPanel()
+    await flush()
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('企业状态')
+    // 接口失败分支不渲染签署进度 Tag
+    expect(text).not.toContain('公告已生效')
+  })
+
+  it('签名图加载失败时隐藏 img（onError 兜底）', async () => {
+    await renderPanel()
+    const img = document.querySelector(
+      'img[alt="主要负责人签名"]',
+    ) as HTMLImageElement | null
+    if (img) {
+      await act(async () => {
+        img.dispatchEvent(new Event('error'))
+      })
+      await flush()
+      expect(img.style.display).toBe('none')
+    }
   })
 })

@@ -300,7 +300,12 @@ export function SafetyCommitmentPanel({
     }
   }
 
-  const saveStatus = async () => {
+  // 挂载即拉取车间填报进度与签署状态（初始 props 不含这两项）
+  useEffect(() => {
+    void reload()
+  }, [reload])
+
+    const saveStatus = async () => {
     if (!report) return
     setStatusSaving(true)
     const res = await updateCommitment(
@@ -684,8 +689,8 @@ export function SafetyCommitmentPanel({
     const basis = risk.data_basis
     if (typeof basis.ops_report_total === 'number')
       parts.push(`特殊作业报备 ${basis.ops_report_total} 项`)
-    if (typeof basis.permit_total === 'number')
-      parts.push(`作业票 ${basis.permit_total} 张`)
+    if (typeof basis.risk_report_total === 'number')
+      parts.push(`风险作业报备 ${basis.risk_report_total} 项`)
     if (typeof basis.hazard_total === 'number')
       parts.push(`未关闭隐患 ${basis.hazard_total} 条`)
     if (typeof basis.over_limit_total === 'number')

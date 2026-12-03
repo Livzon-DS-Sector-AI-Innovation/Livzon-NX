@@ -142,12 +142,16 @@ class TestCommitmentEndpoints:
 
         from app.modules.safety.service import commitment_signatures as sig
 
-        sig_row = SimpleNamespace(image_key="commitment-signatures/k.png")
+        sig_row = SimpleNamespace(
+            image_key="commitment-signatures/k.png",
+            signer_open_id="ou-signer-1",
+            signer_name="王总",
+        )
 
-        async def _by_date(db: Any, date: Any) -> Any:
-            return sig_row
+        async def _by_date(db: Any, date: Any) -> list[Any]:
+            return [sig_row]
 
-        monkeypatch.setattr(sig, "get_by_date", _by_date)
+        monkeypatch.setattr(sig, "list_by_date", _by_date)
         png = _png_bytes()
         monkeypatch.setattr(sig, "read_signature_image", lambda key: png)
 
@@ -179,13 +183,20 @@ class TestCommitmentEndpoints:
             async def get(self, model: Any, rid: Any) -> Any:
                 return report if str(rid) == str(report.id) else None
 
-        async def _by_date(db: Any, date: Any) -> Any:
-            return SimpleNamespace(image_key="k")
+        async def _by_date(db: Any, date: Any) -> list[Any]:
+            return [
+                SimpleNamespace(
+                    image_key="k", signer_open_id="ou-s1", signer_name="王总"
+                )
+            ]
 
-        monkeypatch.setattr(sig, "get_by_date", _by_date)
+        monkeypatch.setattr(sig, "list_by_date", _by_date)
         monkeypatch.setattr(sig, "read_signature_image", lambda key: _png_bytes())
 
-        async def _render(report: Any, sig_row: Any, png: Any) -> bytes:
+        async def _render(
+            report: Any, pairs: list[tuple[str, Any]]
+        ) -> bytes:
+            assert pairs and pairs[0][0] == "王总"
             return b"%PDF-1.7 commitment"
 
         monkeypatch.setattr(api_mod, "_render_commitment_pdf", _render)

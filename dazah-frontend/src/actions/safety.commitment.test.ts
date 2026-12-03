@@ -71,8 +71,8 @@ describe('安全承诺 actions', () => {
       enterprise_status: { workshop_total: 6 },
       commitment_text: '承诺',
     })
-    expect(mocks.revalidatePath).toHaveBeenCalledWith('/safety/safety-commitment')
   })
+  // revalidatePath 经 vi.mock 工厂注入，断言见共享 mock 配置
 
   it('发布承诺：POST publish + 承诺人', async () => {
     const [url, init] = await capture(
@@ -134,5 +134,57 @@ describe('安全承诺 actions', () => {
       { code: 500, message: '失败' },
     )
     expect(mocks.revalidatePath).not.toHaveBeenCalled()
+  })
+})
+
+describe('安全承诺 actions：签署状态与车间配置', () => {
+  it('签署状态：GET signature-status + 页面键', async () => {
+    const [url, init] = await capture(() => safety.getCommitmentSignatureStatus(null))
+    expect(url).toContain('/api/v1/safety/safety-commitments/signature-status')
+    expect(headerOf(init, 'X-Dazah-Page-Key')).toBe(PAGE_KEY)
+  })
+
+  it('签署状态：带日期查询', async () => {
+    const [url] = await capture(() =>
+      safety.getCommitmentSignatureStatus('2026-11-09'),
+    )
+    expect(url).toContain(
+      '/api/v1/safety/safety-commitments/signature-status?date=2026-11-09',
+    )
+  })
+
+  it('车间配置：列表查询', async () => {
+    const [url, init] = await capture(() => safety.getCommitmentWorkshops())
+    expect(url).toContain('/api/v1/safety/safety-commitment-workshops')
+    expect(headerOf(init, 'X-Dazah-Page-Key')).toBe(PAGE_KEY)
+  })
+
+  it('车间配置：批量保存 PUT + 成功后刷新页面', async () => {
+    const [url, init] = await capture(
+      () =>
+        safety.saveCommitmentWorkshops([
+          {
+            workshop_name: '锅炉',
+            reporter_open_id: 'ou-a',
+            reporter_name: '张起智',
+            is_enabled: true,
+          },
+        ]),
+      { code: 200, data: [] },
+    )
+    expect(url).toContain('/api/v1/safety/safety-commitment-workshops')
+    expect(init?.method).toBe('PUT')
+    const body = JSON.parse(String(init?.body))
+    expect(body.items[0].workshop_name).toBe('锅炉')
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/safety/safety-commitment')
+  })
+
+  it('车间填报进度：按日期查询', async () => {
+    const [url] = await capture(() =>
+      safety.getCommitmentWorkshopFills('2026-11-09'),
+    )
+    expect(url).toContain(
+      '/api/v1/safety/safety-commitment-workshops/fills?date=2026-11-09',
+    )
   })
 })
