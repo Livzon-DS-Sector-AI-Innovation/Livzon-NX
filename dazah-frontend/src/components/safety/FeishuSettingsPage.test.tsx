@@ -1,6 +1,8 @@
 /* @vitest-environment happy-dom */
 
 import type { CSSProperties, ReactNode } from 'react'
+import { act } from 'react'
+import { createRoot } from 'react-dom/client'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -42,6 +44,9 @@ vi.mock('antd', async () => {
     title?: ReactNode
     extra?: ReactNode
     placeholder?: string
+    value?: string
+    disabled?: boolean
+    onChange?: (event: { target: { value: string } }) => void
   }
 
   const Box = ({ children, style, title, extra, placeholder }: Props) =>
@@ -56,6 +61,26 @@ vi.mock('antd', async () => {
   const Title = ({ children, style }: Props) => createElement('h1', { style }, children)
   const Select = ({ placeholder }: Props) =>
     createElement('div', { 'data-select': 'tags', 'data-placeholder': placeholder }, placeholder)
+  // 可交互输入框：支持受控 value + onChange，便于测表单编辑
+  const Input = Object.assign(
+    ({ value, onChange, placeholder, disabled }: Props) =>
+      createElement('input', {
+        value: value ?? '',
+        onChange,
+        placeholder,
+        disabled,
+      }),
+    {
+      Password: ({ value, onChange, placeholder, disabled }: Props) =>
+        createElement('input', {
+          type: 'password',
+          value: value ?? '',
+          onChange,
+          placeholder,
+          disabled,
+        }),
+    },
+  )
 
   return {
     Alert: Box,
@@ -70,7 +95,7 @@ vi.mock('antd', async () => {
           createElement('div', { key: item.key }, item.children)
         ),
       ),
-    Input: Object.assign(Box, { Password: Box }),
+    Input,
     InputNumber: Box,
     Modal: Box,
     Select,
@@ -113,5 +138,40 @@ describe('FeishuSettingsPage', () => {
     expect(markup).toContain('推送时间')
     expect(markup).toContain('安全部人员')
     expect(markup).toContain('发送测试填报卡')
+  })
+
+  it('修改汇总推送时间写入表单状态', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    try {
+      await act(async () => {
+        root.render(
+          <FeishuSettingsPage initialSettings={null} initialWsStatus={null} />,
+        )
+      })
+      const findInput = () =>
+        container.querySelector<HTMLInputElement>(
+          'input[placeholder*="汇总内容推送安全部的时间"]',
+        )
+      const input = findInput()
+      expect(input).not.toBeNull()
+      expect(input!.value).toBe('14:00')
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set
+        setter?.call(input, '15:30')
+        input!.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      // 受控值随表单状态更新，说明 onChange 已写入 commitment_summary_push_time
+      expect(findInput()!.value).toBe('15:30')
+    } finally {
+      await act(async () => {
+        root.unmount()
+      })
+      container.remove()
+    }
   })
 })

@@ -82,8 +82,14 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_column("feishu_app_settings", "commitment_summary_push_time", schema="safety")
-    op.drop_column("feishu_app_settings", "commitment_safety_user_ids", schema="safety")
-    op.drop_column("safety_commitment_reports", "safety_confirm_source", schema="safety")
+    op.drop_column(
+        "feishu_app_settings", "commitment_summary_push_time", schema="safety"
+    )
+    op.drop_column(
+        "feishu_app_settings", "commitment_safety_user_ids", schema="safety"
+    )
+    op.drop_column(
+        "safety_commitment_reports", "safety_confirm_source", schema="safety"
+    )
     op.drop_column("safety_commitment_reports", "safety_confirmed_by", schema="safety")
     op.drop_column("safety_commitment_reports", "safety_confirmed_at", schema="safety")

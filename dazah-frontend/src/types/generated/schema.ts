@@ -24866,23 +24866,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/safety/feishu-settings/commitment-chats": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 列出安全模块机器人所在群（承诺推送目标可选） */
-        get: operations["list_commitment_chats_api_v1_safety_feishu_settings_commitment_chats_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/safety/feishu-settings/commitment-notify/test": {
         parameters: {
             query?: never;
@@ -24894,7 +24877,7 @@ export interface paths {
         put?: never;
         /**
          * 测试安全承诺填报推送发送
-         * @description 向第一个配置了负责人的车间发送样例填报卡，验证推送通道。
+         * @description 向第一个配置了填报人的车间（或当前账号）发样例填报卡。
          */
         post: operations["test_commitment_notify_api_v1_safety_feishu_settings_commitment_notify_test_post"];
         delete?: never;
@@ -144099,37 +144082,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseEnvelope_SafetyFeishuSettingsTestResult_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_commitment_chats_api_v1_safety_feishu_settings_commitment_chats_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_list_dict_str__Any___"];
                 };
             };
             /** @description Validation Error */

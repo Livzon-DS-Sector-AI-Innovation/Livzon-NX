@@ -305,12 +305,12 @@ class SafetyCommitmentPushGenerator(TaskGenerator):
     """每 15 分钟三件事（均尊重设置页开关 commitment_notify_enabled，
     非生产环境直接跳过，各自 Redis 当日去重）：
 
-    1. 车间填报推送：到 commitment_push_time（默认 08:30）后向 12 车间
-       负责人推当日企业状态填报卡（当日只推一次）；
-    2. 汇总检查：启用车间全部填齐且未汇总 → 自动汇总并推群（推群由
-       汇总服务完成后走 commitment_notify）；
+    1. 车间填报推送：到 commitment_push_time（默认 08:30）后向各车间
+       填报人推当日企业状态填报卡（同一人多车间合并一条，当日只推一次）；
+    2. 汇总检查：启用车间全部填齐且未汇总 → 自动汇总；到
+       commitment_summary_push_time（默认 14:00）后把汇总推安全部人员；
     3. 催办：距推送时间超过 commitment_remind_interval_minutes（默认
-       30 分钟）仍有车间未填 → 向未填车间负责人推催办卡（按间隔去重）。
+       30 分钟）仍有车间未填 → 向未填车间填报人推催办卡（按间隔去重）。
     """
 
     name = "safety.commitment_daily_push"
@@ -389,7 +389,7 @@ class SafetyCommitmentPushGenerator(TaskGenerator):
                 len(missing),
             )
 
-        # 2) 汇总检查（齐全未汇总则汇总+推群，服务与 notify 各自幂等）
+        # 2) 汇总检查（齐全未汇总则汇总；推安全部在下方到点执行，各自幂等）
         summarized, report = await summarize_if_complete(session, report_date)
 
         # 2') 汇总推送：到 commitment_summary_push_time 后推安全部人员（当日一次）

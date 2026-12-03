@@ -60,10 +60,44 @@ vi.mock('antd', async (importOriginal) => {
         '删除',
       ),
     )
+  // 车间填报人 Select：暴露 onFocus/onSearch/onChange 供搜索选人测试直调
+  type SelectOption = { label?: string; value?: string }
+  const SelectStub = (props: Record<string, unknown>) =>
+    createElement(
+      'div',
+      { 'data-testid': 'ws-reporter-select' },
+      createElement('input', {
+        'data-testid': 'ws-reporter-search',
+        placeholder: props.placeholder as string,
+        onChange: (event: { target: { value: string } }) =>
+          (props.onSearch as ((value: string) => void) | undefined)?.(
+            event.target.value,
+          ),
+        onFocus: () =>
+          (props.onFocus as (() => void) | undefined)?.(),
+      }),
+      ...((props.options as SelectOption[] | undefined) ?? []).map((option) =>
+        createElement(
+          'div',
+          {
+            key: option.value,
+            'data-testid': `ws-reporter-option-${option.value}`,
+            onClick: () =>
+              (
+                props.onChange as
+                  | ((value: string, option: SelectOption) => void)
+                  | undefined
+              )?.(option.value ?? '', option),
+          },
+          option.label,
+        ),
+      ),
+    )
   return {
     ...actual,
     message: mocks.message,
     Popconfirm: PopconfirmStub,
+    Select: SelectStub,
     App: { ...actual.App, useApp: () => ({ message: mocks.message }) },
   }
 })
@@ -1053,6 +1087,105 @@ describe('SafetyCommitmentPanel 车间填报配置', () => {
       (c) => c.querySelector('input'),
     )
     expect(after.length).toBe(2)
+  })
+})
+
+describe('SafetyCommitmentPanel 车间填报人搜索', () => {
+  it('从全厂人员中搜索并选中填报人，保存回填 open_id 与姓名', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        data: {
+          items: [
+            {
+              name: '张三',
+              department_name: '201一车间',
+              feishu_open_id: 'ou-a',
+            },
+            { name: '李四', department_name: null, feishu_open_id: 'ou-b' },
+            { name: '王五', department_name: null, feishu_open_id: null },
+          ],
+        },
+      }),
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      mocks.getCommitmentWorkshops.mockResolvedValue({
+        code: 200,
+        data: [
+          {
+            id: 'w1',
+            workshop_name: '锅炉',
+            reporter_open_id: 'ou-old',
+            reporter_name: '旧人',
+            sort_order: 0,
+            is_enabled: true,
+          },
+        ],
+      })
+      mocks.saveCommitmentWorkshops.mockResolvedValue({ code: 200, data: [] })
+      await renderPanel()
+      await act(async () => {
+        buttons('车间填报配置')[0]?.click()
+      })
+      await flush()
+
+      const searchInput = document.querySelector(
+        '[data-testid="ws-reporter-search"]',
+      ) as HTMLInputElement | null
+      expect(searchInput).not.toBeNull()
+
+      // 聚焦即拉取全厂人员（limit=50，不带 keyword）
+      await act(async () => {
+        searchInput!.dispatchEvent(new Event('focusin', { bubbles: true }))
+      })
+      await flush()
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/identity/personnel?limit=50',
+      )
+      // 只保留已绑定飞书的人员，标签带部门
+      const zhang = document.querySelector(
+        '[data-testid="ws-reporter-option-ou-a"]',
+      )
+      expect(zhang?.textContent).toBe('张三（201一车间）')
+      expect(
+        document.querySelector('[data-testid="ws-reporter-option-ou-b"]'),
+      ).not.toBeNull()
+      expect(
+        document.querySelector('[data-testid="ws-reporter-option-undefined"]'),
+      ).toBeNull()
+
+      // 输入关键字触发带 keyword 的搜索
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set
+        setter?.call(searchInput, '张')
+        searchInput!.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await flush()
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/identity/personnel?limit=50&keyword=%E5%BC%A0',
+      )
+
+      // 选中李四后保存：open_id 与去掉部门后缀的姓名写入配置
+      await act(async () => {
+        document
+          .querySelector('[data-testid="ws-reporter-option-ou-b"]')
+          ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      })
+      await flush()
+      await act(async () => {
+        buttons('保存配置')[0]?.click()
+      })
+      await flush()
+      const payload = mocks.saveCommitmentWorkshops.mock.calls[0][0]
+      expect(payload[0].reporter_open_id).toBe('ou-b')
+      expect(payload[0].reporter_name).toBe('李四')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 

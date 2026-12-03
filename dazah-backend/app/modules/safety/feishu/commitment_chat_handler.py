@@ -5,7 +5,7 @@
 - ``module=commitment``：安全员/负责人 DM 填报 → 当日日报
   （``safety_commitment`` 服务落库）；
 - ``module=commitment_ws``：车间填报 → ``workshop_fills`` 落库，全部
-  启用车间填齐后触发汇总（汇总推群由通知层完成）。
+  启用车间填齐后触发汇总（汇总由通知层到点推安全部）。
 
 快动作同步回卡（3 秒 ACK 约束），提交为重动作 ACK toast + 后台落库
 + PATCH 回执。状态机（Redis JSON，30 分钟过期）：
@@ -158,7 +158,7 @@ async def _start_ws_form(
 async def _submit_ws_form(
     open_id: str, event: dict[str, Any], value: dict[str, Any]
 ) -> None:
-    """车间填报重动作：落 workshop_fills → 触发汇总（齐全自动推群）。"""
+    """车间填报重动作：落 workshop_fills → 触发汇总（齐全后待汇总时间推安全部）。"""
     report_date = str(value.get("date") or "")
     ws_name = str(value.get("ws") or "")
     form_value: dict[str, Any] = {}
