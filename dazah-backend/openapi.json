@@ -87006,6 +87006,29 @@
             ],
             "title": "Risk Assessment"
           },
+          "safety_confirm_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Confirm Source"
+          },
+          "safety_confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Confirmed At"
+          },
           "status": {
             "default": "draft",
             "title": "Status",
@@ -88357,6 +88380,13 @@
             "title": "Commitment Remind Interval Minutes",
             "type": "integer"
           },
+          "commitment_safety_user_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Commitment Safety User Ids",
+            "type": "array"
+          },
           "commitment_signers": {
             "items": {
               "additionalProperties": {
@@ -88366,6 +88396,11 @@
             },
             "title": "Commitment Signers",
             "type": "array"
+          },
+          "commitment_summary_push_time": {
+            "default": "14:00",
+            "title": "Commitment Summary Push Time",
+            "type": "string"
           },
           "commitment_user_ids": {
             "items": {
@@ -105520,6 +105555,13 @@
             "title": "Commitment Remind Interval Minutes",
             "type": "integer"
           },
+          "commitment_safety_user_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Commitment Safety User Ids",
+            "type": "array"
+          },
           "commitment_signers": {
             "items": {
               "additionalProperties": {
@@ -105529,6 +105571,12 @@
             },
             "title": "Commitment Signers",
             "type": "array"
+          },
+          "commitment_summary_push_time": {
+            "default": "14:00",
+            "maxLength": 5,
+            "title": "Commitment Summary Push Time",
+            "type": "string"
           },
           "commitment_user_ids": {
             "items": {
@@ -246740,7 +246788,7 @@
     },
     "/api/v1/safety/feishu-settings/commitment-notify/test": {
       "post": {
-        "description": "向第一个配置了负责人的车间发送样例填报卡，验证推送通道。",
+        "description": "向第一个配置了填报人的车间（或当前账号）发样例填报卡。",
         "operationId": "test_commitment_notify_api_v1_safety_feishu_settings_commitment_notify_test_post",
         "parameters": [
           {
@@ -259023,6 +259071,7 @@
     },
     "/api/v1/safety/safety-commitments/{report_id}/publish": {
       "post": {
+        "description": "平台确认并推送签署（与飞书卡片确认二选一，先到生效）。",
         "operationId": "publish_commitment_api_v1_safety_safety_commitments__report_id__publish_post",
         "parameters": [
           {

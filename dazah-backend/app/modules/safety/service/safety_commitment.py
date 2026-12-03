@@ -114,6 +114,8 @@ def _to_item(report: SafetyCommitmentReport) -> dict[str, Any]:
         "published_at": report.published_at,
         "fill_source": report.fill_source,
         "workshop_summary": list(report.workshop_summary or []) or None,
+        "safety_confirmed_at": report.safety_confirmed_at,
+        "safety_confirm_source": report.safety_confirm_source,
         "created_at": report.created_at,
         "updated_at": report.updated_at,
     }

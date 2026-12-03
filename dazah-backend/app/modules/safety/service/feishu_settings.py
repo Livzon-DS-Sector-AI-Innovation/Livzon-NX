@@ -163,6 +163,12 @@ def _build_detail(
         commitment_push_time=model.commitment_push_time or "08:30",
         commitment_user_ids=list(model.commitment_user_ids or []),
         commitment_signers=list(model.commitment_signers or []),
+        commitment_safety_user_ids=list(
+            model.commitment_safety_user_ids or []
+        ),
+        commitment_summary_push_time=(
+            model.commitment_summary_push_time or "14:00"
+        ),
         commitment_remind_interval_minutes=(
             model.commitment_remind_interval_minutes or 30
         ),
@@ -243,6 +249,12 @@ async def update_safety_feishu_app_settings(
                 commitment_user_ids=list(data.commitment_user_ids or []),
                 commitment_signers=_clean_signers(
                     data.commitment_signers
+                ),
+                commitment_safety_user_ids=list(
+                    data.commitment_safety_user_ids or []
+                ),
+                commitment_summary_push_time=(
+                    _clean_optional(data.commitment_summary_push_time) or "14:00"
                 ),
                 commitment_remind_interval_minutes=(
                     data.commitment_remind_interval_minutes or 30
@@ -341,6 +353,14 @@ async def update_safety_feishu_app_settings(
             if "commitment_signers" in data.model_fields_set:
                 model.commitment_signers = _clean_signers(
                     data.commitment_signers
+                )
+            if "commitment_safety_user_ids" in data.model_fields_set:
+                model.commitment_safety_user_ids = list(
+                    data.commitment_safety_user_ids or []
+                )
+            if "commitment_summary_push_time" in data.model_fields_set:
+                model.commitment_summary_push_time = (
+                    _clean_optional(data.commitment_summary_push_time) or "14:00"
                 )
             if "commitment_remind_interval_minutes" in data.model_fields_set:
                 model.commitment_remind_interval_minutes = (

@@ -24877,7 +24877,7 @@ export interface paths {
         put?: never;
         /**
          * 测试安全承诺填报推送发送
-         * @description 向第一个配置了负责人的车间发送样例填报卡，验证推送通道。
+         * @description 向第一个配置了填报人的车间（或当前账号）发样例填报卡。
          */
         post: operations["test_commitment_notify_api_v1_safety_feishu_settings_commitment_notify_test_post"];
         delete?: never;
@@ -27541,7 +27541,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 发布并推送签署（推签署卡给设置的主要负责人手写签名） */
+        /**
+         * 发布并推送签署（推签署卡给设置的主要负责人手写签名）
+         * @description 平台确认并推送签署（与飞书卡片确认二选一，先到生效）。
+         */
         post: operations["publish_commitment_api_v1_safety_safety_commitments__report_id__publish_post"];
         delete?: never;
         options?: never;
@@ -67822,6 +67825,10 @@ export interface components {
             risk_assessment?: {
                 [key: string]: unknown;
             } | null;
+            /** Safety Confirm Source */
+            safety_confirm_source?: string | null;
+            /** Safety Confirmed At */
+            safety_confirmed_at?: string | null;
             /**
              * Status
              * @default draft
@@ -68413,10 +68420,17 @@ export interface components {
              * @default 30
              */
             commitment_remind_interval_minutes: number;
+            /** Commitment Safety User Ids */
+            commitment_safety_user_ids?: string[];
             /** Commitment Signers */
             commitment_signers?: {
                 [key: string]: string;
             }[];
+            /**
+             * Commitment Summary Push Time
+             * @default 14:00
+             */
+            commitment_summary_push_time: string;
             /** Commitment User Ids */
             commitment_user_ids?: string[];
             /** Fire Expiry Notify Chat Ids */
@@ -74705,10 +74719,17 @@ export interface components {
              * @default 30
              */
             commitment_remind_interval_minutes: number;
+            /** Commitment Safety User Ids */
+            commitment_safety_user_ids?: string[];
             /** Commitment Signers */
             commitment_signers?: {
                 [key: string]: string;
             }[];
+            /**
+             * Commitment Summary Push Time
+             * @default 14:00
+             */
+            commitment_summary_push_time: string;
             /** Commitment User Ids */
             commitment_user_ids?: string[];
             /** Fire Expiry Notify Chat Ids */

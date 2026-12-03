@@ -43,6 +43,8 @@ class SafetyFeishuAppSettingsDetail(BaseModel):
     commitment_push_time: str = "08:30"
     commitment_user_ids: list[str] = Field(default_factory=list)
     commitment_signers: list[dict[str, str]] = Field(default_factory=list)
+    commitment_safety_user_ids: list[str] = Field(default_factory=list)
+    commitment_summary_push_time: str = "14:00"
     commitment_remind_interval_minutes: int = 30
     is_enabled: bool = True
     knowledge_last_sync_status: str | None = None
@@ -95,6 +97,8 @@ class UpdateSafetyFeishuAppSettingsRequest(BaseModel):
     commitment_push_time: str = Field(default="08:30", max_length=5)
     commitment_user_ids: list[str] = Field(default_factory=list)
     commitment_signers: list[dict[str, str]] = Field(default_factory=list)
+    commitment_safety_user_ids: list[str] = Field(default_factory=list)
+    commitment_summary_push_time: str = Field(default="14:00", max_length=5)
     commitment_remind_interval_minutes: int = Field(default=30, ge=5, le=720)
     is_enabled: bool = True
 

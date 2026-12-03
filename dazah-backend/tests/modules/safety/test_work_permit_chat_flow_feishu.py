@@ -1191,6 +1191,37 @@ async def test_commitment_notify_test_endpoint(
     assert result.data["success"] is True
     assert sent == [("ou-sc-target", "一车间")]
 
+    # 无车间填报人 → 退回当前账号
+    async def _configs_empty(db: Any, ensure: bool = True) -> list[Any]:
+        from types import SimpleNamespace
+
+        return [
+            SimpleNamespace(
+                workshop_name="一车间",
+                reporter_open_id="",
+                reporter_name="",
+            )
+        ]
+
+    monkeypatch.setattr(
+        "app.modules.safety.service.commitment_workshops.list_configs",
+        _configs_empty,
+    )
+    from types import SimpleNamespace
+
+    sent.clear()
+    result2 = await api.test_commitment_notify(
+        db_session, SimpleNamespace(feishu_open_id="ou-current")
+    )
+    assert result2.data["success"] is True
+    assert sent == [("ou-current", "一车间")]
+
+    # 无填报人且当前账号未绑定飞书 → 明确报错
+    with pytest.raises(AppException):
+        await api.test_commitment_notify(
+            db_session, SimpleNamespace(feishu_open_id=None)
+        )
+
     await _cleanup_chat_flow(db_session)
 
 
