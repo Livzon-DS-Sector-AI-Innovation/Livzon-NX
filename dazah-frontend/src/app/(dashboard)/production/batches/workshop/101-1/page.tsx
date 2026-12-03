@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Avatar, Table, Button, Space, Input, Modal, Form, InputNumber,
   Card, Typography, DatePicker, App, Descriptions, Row, Col, Divider,
-  Tooltip, Spin,
+  Tooltip, Spin, Empty,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -29,16 +29,18 @@ import dayjs from 'dayjs'
 const { Text } = Typography
 const { TextArea } = Input
 
-// 101一车间（菌种）：五个固定产品 Tab。字段配置以林可（盐酸林可霉素）
-// 飞书位表为源（37 列，列名/顺序照搬）；多拉菌素复用同一套字段（数据按
-// 产品名隔离，飞书多维表格在页内「同步设置」里配置）；其余产品待各自表格配置后重建。
-const PRODUCTS = [
-  { key: 'doramectin', label: '多拉菌素', productName: '多拉菌素', active: true },
-  { key: 'lincomycin', label: '盐酸林可霉素', productName: '盐酸林可霉素', active: true },
-  { key: 'phenylalanine', label: '苯丙氨酸' },
-  { key: 'lovastatin', label: '洛伐他汀', productName: '洛伐他汀', active: true, ledger: false },
-  { key: 'mevastatin', label: '美伐他汀', productName: '美伐他汀', active: true, ledger: false },
-  { key: 'mycophenolate', label: '霉酚酸', productName: '霉酚酸', active: true, ledger: false },
+// 101一车间（菌种）：六个固定产品 Tab，每个产品均提供 台账/人员统计/菌种排产
+// 三个视图入口。字段配置以林可（盐酸林可霉素）飞书位表为源（37 列，列名/顺序
+// 照搬）；多拉菌素复用同一套字段（数据按产品名隔离，飞书多维表格在页内
+// 「同步设置」里配置）；其余产品台账暂未接入各自位表，入口先开放（台账空态、
+// 不渲染借用列，人员统计按基础环节、排产按未接入占位），待各自表格配置后重建字段。
+const PRODUCTS: { key: string; label: string; productName: string }[] = [
+  { key: 'doramectin', label: '多拉菌素', productName: '多拉菌素' },
+  { key: 'lincomycin', label: '盐酸林可霉素', productName: '盐酸林可霉素' },
+  { key: 'phenylalanine', label: '苯丙氨酸', productName: '苯丙氨酸' },
+  { key: 'lovastatin', label: '洛伐他汀', productName: '洛伐他汀' },
+  { key: 'mevastatin', label: '美伐他汀', productName: '美伐他汀' },
+  { key: 'mycophenolate', label: '霉酚酸', productName: '霉酚酸' },
 ]
 
 // 飞书位表列定义（顺序照搬源表；kind 决定渲染与表单控件）
@@ -340,19 +342,18 @@ function PersonMonthlyStats({ productName }: { productName: string }) {
 
 function SeedCultureLedger({
   productName,
-  hasLedgerFields = true,
   viewMode,
   onViewModeChange,
 }: {
   productName: string
-  hasLedgerFields?: boolean
   viewMode: 'ledger' | 'stats' | 'schedule'
   onViewModeChange: (view: 'ledger' | 'stats' | 'schedule') => void
 }) {
   const { message, modal } = App.useApp()
   const { canOperate, canDelete } = useProductionPermissions(PRODUCTION_PAGE_KEYS.workshop1011)
-  // 当前产品的位表列定义（多拉菌素与林可字段有差异，见 PRODUCT_FIELDS）
-  const fields = PRODUCT_FIELDS[productName] ?? LINCOMYCIN_FIELDS
+  // 当前产品的位表列定义（多拉菌素与林可字段有差异，见 PRODUCT_FIELDS）；
+  // 未接入位表的品种不借用其他产品的列，台账渲染空态等字段定稿
+  const fields = PRODUCT_FIELDS[productName] ?? []
   const personFieldSet = new Set(
     fields.filter((f) => f.kind === 'person').map((f) => f.dataIndex),
   )
@@ -535,23 +536,19 @@ function SeedCultureLedger({
   return (
     <div className="flex flex-col flex-1 min-h-0" style={{ gap: 6 }}>
       {/* 工具行：视图卡片在三种视图下常驻（否则切走后被卸载无法切回）；
-          飞书同步/搜索/查询为台账专属，仅台账视图显示。行高统一 44px
+          飞书同步/搜索/查询为台账专属，仅已接入位表的台账视图显示。行高统一 44px
           （与台账视图的搜索框/按钮同高），切换视图不跳动 */}
       <div className="flex items-center gap-2 shrink-0" style={{ minHeight: 44 }}>
         <CardTabs
-          items={
-            hasLedgerFields
-              ? [
-                  { key: 'ledger', label: '台账' },
-                  { key: 'stats', label: '人员统计' },
-                  { key: 'schedule', label: '菌种排产' },
-                ]
-              : [{ key: 'schedule', label: '菌种排产' }]
-          }
+          items={[
+            { key: 'ledger', label: '台账' },
+            { key: 'stats', label: '人员统计' },
+            { key: 'schedule', label: '菌种排产' },
+          ]}
           value={viewMode}
           onChange={(k) => onViewModeChange(k as 'ledger' | 'stats' | 'schedule')}
         />
-        {viewMode === 'ledger' && hasLedgerFields ? (
+        {viewMode === 'ledger' && fields.length > 0 ? (
           <>
             <div style={{ flex: 1 }} />
             <SyncSettingsButton
@@ -577,7 +574,7 @@ function SeedCultureLedger({
         <div className="flex-1 min-h-0 overflow-auto">
           <SeedCultureScheduleView productName={productName} />
         </div>
-      ) : hasLedgerFields ? (
+      ) : fields.length ? (
         <>
           <div ref={tableWrapRef} className="flex-1 min-h-0">
             <Table
@@ -620,7 +617,11 @@ function SeedCultureLedger({
             )}
           </Modal>
         </>
-      ) : null}
+      ) : (
+        <div className="flex flex-1 items-center justify-center">
+          <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
+        </div>
+      )}
     </div>
   )
 }
@@ -631,32 +632,18 @@ function SeedCulturePageInner() {
   const urlProduct = searchParams.get('product') || ''
   const urlView = searchParams.get('view') || ''
 
-  // 品种：URL 参数有效（已启用）则用之，否则默认第一个启用的品种
-  const enabledProducts = PRODUCTS.filter((p) => p.active)
+  // 品种：URL 参数有效则用之，否则默认第一个品种
   // 状态从 URL 参数初始化；切换后写入 URL，刷新/分享链接都能恢复
   const [activeProduct, setActiveProduct] = useState(
-    enabledProducts.find((p) => p.key === urlProduct)?.key ??
-      enabledProducts[0]?.key ??
-      '',
+    PRODUCTS.find((p) => p.key === urlProduct)?.key ?? PRODUCTS[0]?.key ?? '',
   )
-  // Tabs 展示全部品种（未启用品种渲染占位说明），activeProduct 因此可能
-  // 不在 enabledProducts 中（如苯丙氨酸），此时回退全量 PRODUCTS 查找
-  const activeMeta =
-    enabledProducts.find((p) => p.key === activeProduct) ??
-    PRODUCTS.find((p) => p.key === activeProduct)
-  const productHasLedger = activeMeta?.ledger !== false
+  const activeMeta = PRODUCTS.find((p) => p.key === activeProduct)
 
-  const isValidView = (product: string, view: string) => {
-    const hasLedger =
-      enabledProducts.find((p) => p.key === product)?.ledger !== false
-    return view === 'schedule' || (hasLedger && (view === 'ledger' || view === 'stats'))
-  }
+  // 三种视图对所有品种开放（台账/人员统计在未接入位表的品种上为空数据）
+  const isValidView = (view: string) =>
+    view === 'ledger' || view === 'stats' || view === 'schedule'
   const [viewMode, setViewMode] = useState<'ledger' | 'stats' | 'schedule'>(
-    isValidView(activeProduct, urlView)
-      ? (urlView as 'ledger' | 'stats' | 'schedule')
-      : productHasLedger
-        ? 'ledger'
-        : 'schedule',
+    isValidView(urlView) ? (urlView as 'ledger' | 'stats' | 'schedule') : 'ledger',
   )
 
   const syncUrl = (product: string, view: string) => {
@@ -670,18 +657,14 @@ function SeedCulturePageInner() {
     // 与 antd Tabs 行为对齐：点击已激活品种不触发切换（避免重置视图模式）
     if (key === activeProduct) return
     setActiveProduct(key)
-    const meta = enabledProducts.find((p) => p.key === key)
-    const nextView = meta && meta.ledger !== false ? 'ledger' : 'schedule'
-    setViewMode(nextView)
-    syncUrl(key, nextView)
+    setViewMode('ledger')
+    syncUrl(key, 'ledger')
   }
 
   const switchView = (view: 'ledger' | 'stats' | 'schedule') => {
     setViewMode(view)
     syncUrl(activeProduct, view)
   }
-
-  const activeLedger = enabledProducts.find((p) => p.key === activeProduct)
 
   return (
     <div className="flex flex-col px-4 pt-2 pb-2" style={{ height: 'calc(100dvh - 48px)', gap: 6 }}>
@@ -692,20 +675,19 @@ function SeedCulturePageInner() {
           <InfoCircleOutlined style={{ color: '#8c8c8c', fontSize: 12 }} />
         </Tooltip>
       </div>
-      {/* 行2：产品卡片（未启用品种置灰不可点） */}
+      {/* 行2：产品卡片 */}
       <CardTabs
         itemClassName="seed-product-tab"
-        items={PRODUCTS.map((p) => ({ key: p.key, label: p.label, disabled: !p.active }))}
+        items={PRODUCTS.map((p) => ({ key: p.key, label: p.label }))}
         value={activeProduct}
         onChange={switchProduct}
       />
       {/* 内容区：仅渲染激活品种，弹性填充剩余高度 */}
       <div className="flex-1 min-h-0 flex flex-col" data-testid="seed-ledger-content">
-        {activeLedger ? (
+        {activeMeta ? (
           <SeedCultureLedger
             key={activeProduct}
-            productName={activeLedger.productName!}
-            hasLedgerFields={activeLedger.ledger !== false}
+            productName={activeMeta.productName}
             viewMode={viewMode}
             onViewModeChange={switchView}
           />
