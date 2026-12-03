@@ -193,61 +193,77 @@ async def push_summary_to_group(
     return sent, failed
 
 
-async def push_signature_card(
+async def push_signature_cards(
     db: AsyncSession, item: dict[str, Any]
-) -> tuple[int, int]:
-    """发布后向设置的签署人推签署卡（手写签名/用上次签名）。"""
-    settings = await get_commitment_settings(db)
-    signer_open_id = str(
-        (settings.commitment_signer_open_id if settings else "") or ""
-    )
-    if not signer_open_id:
-        logger.info(
-            "安全承诺签署人未配置（commitment_signer_open_id 为空），跳过签署推送"
-        )
-        return 0, 0
-    from app.platform.identity.models import User
+) -> tuple[int, int, int]:
+    """发布后向全部签署人（包保三责任人）各推一张签名卡。
 
-    signer_name = ""
-    result = await db.execute(
-        select(User).where(User.feishu_open_id == signer_open_id)
-    )
-    user = result.scalar_one_or_none()
-    signer_name = str(getattr(user, "name", "") or "") or "主要负责人"
-
-    report_date = str(item.get("report_date") or "")
-    token = create_sign_token(
-        report_id=str(item.get("id") or ""),
-        report_date=report_date,
-        open_id=signer_open_id,
-        signer_name=signer_name,
-    )
-    sign_url = build_sign_url(token)
-    from app.modules.safety.service.commitment_signatures import (
-        get_by_date,
-    )
-
-    existing = await get_by_date(db, report_date)
-    reuse_available = existing is not None or bool(
-        await latest_signature(db, signer_open_id=signer_open_id)
-    )
+    返回（成功数, 失败数, 未配置 open_id 的签署人数）。每人独立：
+    手写签名（免登板）或复用自己的上次签名；全部签完公告才生效。
+    """
     from app.modules.safety.service.commitment_card_forms import (
         build_announcement_markdown,
     )
+    from app.modules.safety.service.commitment_signatures import (
+        resolve_signers,
+    )
+    from app.platform.identity.models import User
 
-    card = build_signature_card(
-        report_date,
-        signer_name,
-        build_announcement_markdown(item),
-        sign_url,
-        reuse_available,
+    settings = await get_commitment_settings(db)
+    signers = resolve_signers(settings)
+    if not signers:
+        logger.info(
+            "安全承诺签署人未配置（commitment_signers 为空），跳过签署推送"
+        )
+        return 0, 0, 0
+    from app.modules.safety.service.commitment_signatures import (
+        get_by_date_and_signer,
     )
-    message_id = await send_raw_card(signer_open_id, card)
-    ok = bool(message_id)
+
+    report_date = str(item.get("report_date") or "")
+    summary = build_announcement_markdown(item)
+    sent = failed = unconfigured = 0
+    for signer in signers:
+        open_id = signer["open_id"]
+        result = await db.execute(
+            select(User).where(User.feishu_open_id == open_id)
+        )
+        user = result.scalar_one_or_none()
+        name = (
+            str(getattr(user, "name", "") or "") or signer["name"]
+            or signer["role"]
+        )
+        if not signer.get("name"):
+            signer["name"] = name
+        token = create_sign_token(
+            report_id=str(item.get("id") or ""),
+            report_date=report_date,
+            open_id=open_id,
+            signer_name=name,
+        )
+        sign_url = build_sign_url(token)
+        existing = await get_by_date_and_signer(db, report_date, open_id)
+        reuse_available = existing is not None or bool(
+            await latest_signature(db, signer_open_id=open_id)
+        )
+        card = build_signature_card(
+            report_date,
+            f"{signer['role']} {name}",
+            summary,
+            sign_url,
+            reuse_available,
+        )
+        message_id = await send_raw_card(open_id, card)
+        if message_id:
+            sent += 1
+        else:
+            failed += 1
     logger.info(
-        "安全承诺签署卡推送: date=%s 结果=%s", report_date, "成功" if ok else "失败"
+        "安全承诺签署卡推送: date=%s 成功=%s 失败=%s",
+        report_date, sent, failed,
     )
-    return (1, 0) if ok else (0, 1)
+    _ = unconfigured
+    return sent, failed, 0
 
 
 async def send_test_workshop_card(db: AsyncSession, open_id: str, ws_name: str) -> bool:

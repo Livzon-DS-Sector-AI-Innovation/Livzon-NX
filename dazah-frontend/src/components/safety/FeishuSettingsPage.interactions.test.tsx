@@ -710,3 +710,67 @@ describe('FeishuSettingsPage：远程搜索与承诺测试失败分支', () => {
     }
   })
 })
+
+describe('FeishuSettingsPage 承诺签署人编辑器', () => {
+  it('初始化 3 位签署人、编辑与保存 payload 携带列表', async () => {
+    rendered = renderPage({ initialSettings: settingsDetail, initialWsStatus: null })
+    await settle()
+
+    act(() => clickLastButton(rendered!.container, '初始化 3 位签署人'))
+    await settle()
+
+    // 3 行编辑器：每行 role/name/open_id 三个输入
+    const roleInputs = Array.from(
+      rendered!.container.querySelectorAll('input[placeholder*="角色"]')
+    ) as HTMLInputElement[]
+    expect(roleInputs.length).toBe(3)
+
+    // 编辑第一行的角色与姓名
+    const setNative = (node: HTMLInputElement, value: string) => {
+      node.value = value
+      node.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+    act(() => setNative(roleInputs[0], '主要负责人'))
+    act(() => {
+      const nameInput = Array.from(
+        rendered!.container.querySelectorAll('input[placeholder="姓名"]')
+      )[0] as HTMLInputElement
+      setNative(nameInput, '王总')
+    })
+    act(() => {
+      const oidInput = Array.from(
+        rendered!.container.querySelectorAll(
+          'input[placeholder="飞书 open_id（ou_ 开头）"]'
+        )
+      )[0] as HTMLInputElement
+      setNative(oidInput, 'ou-signer-1')
+    })
+    await settle()
+
+    act(() => clickLastButton(rendered!.container, '保存配置'))
+    await settle()
+
+    expect(mocks.saveSafetyFeishuSettings).toHaveBeenCalledWith(
+      expect.objectContaining({
+        commitment_signers: expect.arrayContaining([
+          expect.objectContaining({
+            role: '主要负责人',
+            name: '王总',
+            open_id: 'ou-signer-1',
+          }),
+        ]),
+      })
+    )
+
+    // 删除一行后剩 2 行
+    const delButtons = Array.from(
+      rendered!.container.querySelectorAll('button')
+    ).filter((b) => b.textContent === '删除')
+    act(() => delButtons[0]?.click())
+    await settle()
+    const roleAfter = rendered!.container.querySelectorAll(
+      'input[placeholder*="角色"]'
+    )
+    expect(roleAfter.length).toBe(2)
+  })
+})

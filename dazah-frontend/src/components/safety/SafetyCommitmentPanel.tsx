@@ -40,12 +40,13 @@ import {
 import dayjs from 'dayjs'
 import PlatformNotice from '@/components/shared/PlatformNotice'
 import { usePagePermissions } from '@/hooks/usePagePermissions'
-import { SAFETY_COMMITMENT_PAGE_KEY, formatCnDateTime, todayStr, type CommitmentCardType, type EnterpriseStatus, type SafetyCommitmentCard, type SafetyCommitmentReport, type WorkshopConfig, type WorkshopFillsProgress } from '@/lib/safety-commitment'
+import { SAFETY_COMMITMENT_PAGE_KEY, formatCnDateTime, todayStr, type CommitmentCardType, type EnterpriseStatus, type SafetyCommitmentCard, type SafetyCommitmentReport, type SignatureStatus, type WorkshopConfig, type WorkshopFillsProgress } from '@/lib/safety-commitment'
 import {
   createCommitmentCard,
   deleteCommitmentCard,
   getCommitmentByDate,
   getCommitmentCards,
+  getCommitmentSignatureStatus,
   getCommitmentToday,
   getCommitmentWorkshopFills,
   getCommitmentWorkshops,
@@ -201,6 +202,7 @@ export function SafetyCommitmentPanel({
   const [wsProgress, setWsProgress] = useState<WorkshopFillsProgress | null>(
     null
   )
+  const [sigStatus, setSigStatus] = useState<SignatureStatus | null>(null)
   const [wsConfigOpen, setWsConfigOpen] = useState(false)
   const [wsConfigs, setWsConfigs] = useState<WorkshopConfig[]>([])
   const [wsSaving, setWsSaving] = useState(false)
@@ -215,10 +217,11 @@ export function SafetyCommitmentPanel({
   const readOnly = !isToday || !permissions.canOperate
 
   const reload = useCallback(async () => {
-    const [todayRes, cardsRes, fillsRes] = await Promise.all([
+    const [todayRes, cardsRes, fillsRes, sigRes] = await Promise.all([
       getCommitmentToday(PAGE_KEY),
       getCommitmentCards(undefined, PAGE_KEY),
       getCommitmentWorkshopFills(isToday ? null : viewDate, PAGE_KEY),
+      getCommitmentSignatureStatus(isToday ? null : viewDate, PAGE_KEY),
     ])
     if (todayRes.code === 200 && todayRes.data) {
       setReport(todayRes.data.report)
@@ -236,6 +239,11 @@ export function SafetyCommitmentPanel({
     }
     if (fillsRes.code === 200 && fillsRes.data) {
       setWsProgress(fillsRes.data)
+    }
+    if (sigRes.code === 200 && sigRes.data) {
+      setSigStatus(sigRes.data)
+    } else {
+      setSigStatus(null)
     }
   }, [isToday, viewDate])
 
@@ -292,7 +300,12 @@ export function SafetyCommitmentPanel({
     }
   }
 
-  const saveStatus = async () => {
+  // 挂载即拉取车间填报进度与签署状态（初始 props 不含这两项）
+  useEffect(() => {
+    void reload()
+  }, [reload])
+
+    const saveStatus = async () => {
     if (!report) return
     setStatusSaving(true)
     const res = await updateCommitment(
@@ -676,8 +689,8 @@ export function SafetyCommitmentPanel({
     const basis = risk.data_basis
     if (typeof basis.ops_report_total === 'number')
       parts.push(`特殊作业报备 ${basis.ops_report_total} 项`)
-    if (typeof basis.permit_total === 'number')
-      parts.push(`作业票 ${basis.permit_total} 张`)
+    if (typeof basis.risk_report_total === 'number')
+      parts.push(`风险作业报备 ${basis.risk_report_total} 项`)
     if (typeof basis.hazard_total === 'number')
       parts.push(`未关闭隐患 ${basis.hazard_total} 条`)
     if (typeof basis.over_limit_total === 'number')
@@ -1138,23 +1151,48 @@ export function SafetyCommitmentPanel({
               </Typography.Paragraph>
             )}
             <div style={{ marginBottom: 8 }}>
-              <Space wrap>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  主要负责人签名：
-                </Typography.Text>
-                {isToday && (
-                  <Button size="small" icon={<SendOutlined />}>
-                    <a
-                      href={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{ textDecoration: 'none', color: 'inherit' }}
-                    >
-                      查看签名
-                    </a>
-                  </Button>
-                )}
-                <Button size="small" icon={<SendOutlined />}>
+              {sigStatus && sigStatus.total > 0 && (
+                <Space wrap style={{ marginBottom: 8 }}>
+                  <Tag color={sigStatus.all_signed ? 'green' : 'orange'}>
+                    签署进度 {sigStatus.signed_count}/{sigStatus.total}
+                    {sigStatus.all_signed ? ' · 公告已生效' : ' · 待其余签署人'}
+                  </Tag>
+                </Space>
+              )}
+              {sigStatus && sigStatus.total > 0 && (
+                <div
+                  style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}
+                  data-testid="signature-progress"
+                >
+                  {sigStatus.signers.map((signer) => (
+                    <div key={signer.open_id} style={{ textAlign: 'center' }}>
+                      <Typography.Text
+                        type="secondary"
+                        style={{ fontSize: 12 }}
+                      >
+                        {signer.role} · {signer.name || '—'}
+                      </Typography.Text>
+                      <div>
+                        {signer.signed ? (
+                          <img
+                            src={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}&signer=${encodeURIComponent(signer.open_id)}`}
+                            alt={`${signer.role}签名`}
+                            style={{ maxHeight: 70 }}
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).style.display =
+                                'none'
+                            }}
+                          />
+                        ) : (
+                          <Tag>未签署</Tag>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <Space wrap style={{ marginTop: 8 }}>
+                <Button size="small">
                   <a
                     href={`/api/v1/safety/safety-commitments/${report.id}/download`}
                     style={{ textDecoration: 'none', color: 'inherit' }}
@@ -1163,16 +1201,6 @@ export function SafetyCommitmentPanel({
                   </a>
                 </Button>
               </Space>
-              <div style={{ marginTop: 8 }}>
-                <img
-                  src={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}`}
-                  alt="承诺签名"
-                  style={{ maxHeight: 90 }}
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).style.display = 'none'
-                  }}
-                />
-              </div>
             </div>
             {commitmentEditing ? (
               <Input.TextArea

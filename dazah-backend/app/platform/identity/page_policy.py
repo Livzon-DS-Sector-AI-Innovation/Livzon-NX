@@ -8373,6 +8373,14 @@ PAGE_API_BINDINGS += _module_api_bindings(
         ),
         (
             "GET",
+            "/safety-commitments/signature-status",
+            (_SAFETY_COMMITMENT_PAGE,),
+            "query",
+            None,
+            "not_applicable",
+        ),
+        (
+            "GET",
             "/safety-commitments/{report_id}/download",
             (_SAFETY_COMMITMENT_PAGE,),
             "query",

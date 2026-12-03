@@ -70,3 +70,37 @@ def test_work_permit_settings_binding_not_duplicated() -> None:
 
     resolved = api_binding_for_route("GET", "/api/v1/safety/work-permit-settings")
     assert resolved is not None
+
+
+def test_safety_commitment_multi_signer_bindings_registered() -> None:
+    """多签署人改造新增端点绑定守护（签署进度/车间配置/签名图）。"""
+    from app.platform.identity.page_policy import (
+        PAGE_API_BINDINGS,
+        api_binding_for_route,
+    )
+
+    paths = {
+        (binding.method, binding.route_path)
+        for binding in PAGE_API_BINDINGS
+        if binding.route_path.startswith("/api/v1/safety/safety-commitment")
+    }
+    assert ("GET", "/api/v1/safety/safety-commitments/signature-status") in paths
+    assert (
+        "GET",
+        "/api/v1/safety/safety-commitments/signature-image",
+    ) in paths
+    assert ("GET", "/api/v1/safety/safety-commitment-workshops") in paths
+    assert ("PUT", "/api/v1/safety/safety-commitment-workshops") in paths
+    assert (
+        "GET",
+        "/api/v1/safety/safety-commitment-workshops/fills",
+    ) in paths
+
+    for method, path in (
+        ("GET", "/api/v1/safety/safety-commitments/signature-status"),
+        ("GET", "/api/v1/safety/safety-commitment-workshops/fills"),
+        ("PUT", "/api/v1/safety/safety-commitment-workshops"),
+    ):
+        binding = api_binding_for_route(method, path)
+        assert binding is not None
+        assert binding.page_keys == ("safety:safety-commitment",)

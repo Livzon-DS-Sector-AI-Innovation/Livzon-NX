@@ -158,3 +158,24 @@ export type WorkshopFillsProgress = {
   filled: number
   workshops: WorkshopFillRow[]
 }
+
+export type CommitmentSigner = {
+  role: string
+  name: string
+  open_id: string
+}
+
+export type SignatureStatusItem = CommitmentSigner & {
+  signed: boolean
+  reused: boolean | null
+  signed_at: string | null
+}
+
+export type SignatureStatus = {
+  report_date: string
+  signers: SignatureStatusItem[]
+  extra_signatures: (SignatureStatusItem & { role: string })[]
+  signed_count: number
+  total: number
+  all_signed: boolean
+}

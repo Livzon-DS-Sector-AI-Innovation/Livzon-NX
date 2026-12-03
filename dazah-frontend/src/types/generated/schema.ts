@@ -27464,6 +27464,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/safety/safety-commitments/signature-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 当日签署进度（签署人名单 + 各自签署状态） */
+        get: operations["get_commitment_signature_status_api_v1_safety_safety_commitments_signature_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/safety/safety-commitments/today": {
         parameters: {
             query?: never;
@@ -68396,8 +68413,10 @@ export interface components {
              * @default 30
              */
             commitment_remind_interval_minutes: number;
-            /** Commitment Signer Open Id */
-            commitment_signer_open_id?: string | null;
+            /** Commitment Signers */
+            commitment_signers?: {
+                [key: string]: string;
+            }[];
             /** Commitment User Ids */
             commitment_user_ids?: string[];
             /** Fire Expiry Notify Chat Ids */
@@ -74686,8 +74705,10 @@ export interface components {
              * @default 30
              */
             commitment_remind_interval_minutes: number;
-            /** Commitment Signer Open Id */
-            commitment_signer_open_id?: string | null;
+            /** Commitment Signers */
+            commitment_signers?: {
+                [key: string]: string;
+            }[];
             /** Commitment User Ids */
             commitment_user_ids?: string[];
             /** Fire Expiry Notify Chat Ids */
@@ -149861,6 +149882,8 @@ export interface operations {
         parameters: {
             query?: {
                 date?: string | null;
+                /** @description 签署人 open_id */
+                signer?: string | null;
             };
             header?: never;
             path?: never;
@@ -149877,6 +149900,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_commitment_signature_status_api_v1_safety_safety_commitments_signature_status_get: {
+        parameters: {
+            query?: {
+                date?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_dict_str__Any__"];
                 };
             };
             /** @description Validation Error */
