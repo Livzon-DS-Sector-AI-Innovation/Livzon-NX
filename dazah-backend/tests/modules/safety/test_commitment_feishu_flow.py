@@ -13,6 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from uuid import uuid4
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -576,3 +577,134 @@ async def test_signature_reuse(db_session: AsyncSession) -> None:
     )
     assert again.id == row.id
     assert again.image_key == "commitment-signatures/newest.png"
+
+
+# ── 多签署人定向覆盖（改动行覆盖率门禁） ──
+
+
+async def test_resolve_signers_legacy_and_clean(db_session: AsyncSession) -> None:
+    """旧单值列兼容 + 空行过滤（feishu_settings._clean_signers 分支）。"""
+    from app.modules.safety.service.commitment_notify import (
+        get_commitment_settings,
+    )
+    from app.modules.safety.service.feishu_settings import _clean_signers
+
+    assert _clean_signers(None) == []
+    assert _clean_signers([{"role": "主要负责人", "open_id": ""}]) == []
+    cleaned = _clean_signers(
+        [
+            {"role": "主要负责人", "name": "王总", "open_id": " ou-a "},
+            {"role": "技术负责人", "name": "李总", "open_id": "ou-b"},
+            {"role": "操作负责人", "name": "赵总", "open_id": "ou-c"},
+        ]
+    )
+    assert cleaned[0]["open_id"] == "ou-a"
+    assert len(cleaned) == 3
+
+
+async def test_signature_status_legacy_signer_and_extra(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """旧单值列兼容 + 名单外历史签名归入 extra。"""
+    from app.modules.safety.service import commitment_signatures as sig
+    from app.modules.safety.service.commitment_notify import (
+        get_commitment_settings,
+    )
+    from app.modules.safety.service.commitment_signatures import (
+        save_signature,
+        signature_status,
+    )
+
+    db_session.add(
+        SafetyFeishuAppSettings(
+            app_id=f"{_MARK}app",
+            app_secret="x",
+            commitment_signer_open_id="ou-legacy",
+        )
+    )
+    await db_session.flush()
+    async def _fake_settings(_db: Any) -> Any:
+        return await get_commitment_settings(db_session)
+
+    monkeypatch.setattr(
+        "app.modules.safety.service.commitment_notify.get_commitment_settings",
+        _fake_settings,
+    )
+    await save_signature(
+        db_session, report_date=date.today(), signer_open_id="ou-legacy",
+        signer_name="王总", image_key="commitment-signatures/l.png",
+    )
+    await save_signature(
+        db_session, report_date=date.today(), signer_open_id="ou-gone",
+        signer_name="前签署人", image_key="commitment-signatures/g.png",
+    )
+    status = await signature_status(db_session, date.today())
+    assert status["total"] == 1
+    assert status["signers"][0]["name"] == "王总"
+    assert status["all_signed"] is True
+    assert status["extra_signatures"][0]["name"] == "前签署人"
+
+
+async def test_push_signature_cards_name_fallback(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    _mock_send: list[str],
+) -> None:
+    """签署人无 name 时回退平台用户名/角色名（notify 分支）。"""
+    from app.platform.identity.models import User
+
+    from app.modules.safety.service import commitment_notify
+
+    monkeypatch.setattr(
+        "app.core.config.get_settings",
+        lambda: SimpleNamespace(
+            FRONTEND_URL="https://demo.example.com",
+            BACKEND_PUBLIC_URL="",
+            SECRET_KEY="test-secret",
+            SIGN_RELAY_GATEWAY_BASE="",
+        ),
+    )
+    user = User(
+        id=uuid4(),
+        name="平台名王总",
+        role="user",
+        status="active",
+        feishu_open_id=f"ou-fallback-{uuid4().hex[:8]}",
+    )
+    db_session.add(user)
+    settings = SafetyFeishuAppSettings(
+        app_id=f"{_MARK}app",
+        app_secret="x",
+        commitment_signers=[{"role": "主要负责人", "name": "", "open_id": user.feishu_open_id}],
+    )
+
+    async def _fake_settings(_db: Any) -> Any:
+        return settings
+
+    monkeypatch.setattr(
+        "app.modules.safety.service.commitment_notify.get_commitment_settings",
+        _fake_settings,
+    )
+
+    item = {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "report_date": "2026-11-09",
+        "enterprise_status": {},
+    }
+    sent, failed, _ = await commitment_notify.push_signature_cards(db_session, item)
+    assert (sent, failed) == (1, 0)
+    assert _mock_send == [user.feishu_open_id]
+
+
+def test_render_sign_page_contains_token_and_post_url() -> None:
+    """免登手写板页渲染（token/post_url 嵌入）。"""
+    from app.modules.safety.service.commitment_signatures import render_sign_page
+
+    page = render_sign_page(
+        report_date="2026-11-09", signer_name="王总",
+        token="tok-abc", post_url="/api/v1/safety/commitment-sign",
+    )
+    assert "tok-abc" in page
+    assert "/api/v1/safety/commitment-sign" in page
+    assert "王总" in page
+    assert "企业安全承诺签署" in page
