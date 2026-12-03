@@ -897,14 +897,15 @@ describe('production actions', () => {
   })
 
   it('lists feishu sync sheets with app credential params', async () => {
-    const fetchMock = vi.fn(() =>
-      jsonResponse({
-        code: 200,
-        data: {
-          spreadsheet_token: 'sheet-token',
-          sheets: [{ sheet_id: 'EIOdfH', title: '2026.11.22' }],
-        },
-      }),
+    const fetchMock = vi.fn(
+      (_input: RequestInfo | URL, _init?: RequestInit) =>
+        jsonResponse({
+          code: 200,
+          data: {
+            spreadsheet_token: 'sheet-token',
+            sheets: [{ sheet_id: 'EIOdfH', title: '2026.11.22' }],
+          },
+        }),
     )
     vi.stubGlobal('fetch', fetchMock)
 
@@ -914,7 +915,7 @@ describe('production actions', () => {
       'secret-1',
     )
 
-    const calledUrl = String(fetchMock.mock.calls[0][0])
+    const calledUrl = String(fetchMock.mock.calls[0]?.[0])
     expect(calledUrl).toContain('/feishu-sync/sheets?')
     expect(calledUrl).toContain('app_id=cli_test')
     expect(calledUrl).toContain('app_secret=secret-1')
@@ -922,8 +923,9 @@ describe('production actions', () => {
   })
 
   it('saves the feishu sync config with app credentials and sheet selection', async () => {
-    const fetchMock = vi.fn(() =>
-      jsonResponse({ code: 200, data: { spreadsheet_token: 'sheet-token', sheet_id: 'EIOdfH' } }),
+    const fetchMock = vi.fn(
+      (_input: RequestInfo | URL, _init?: RequestInit) =>
+        jsonResponse({ code: 200, data: { spreadsheet_token: 'sheet-token', sheet_id: 'EIOdfH' } }),
     )
     vi.stubGlobal('fetch', fetchMock)
 
@@ -934,10 +936,10 @@ describe('production actions', () => {
       'secret-1',
     )
 
-    const [url, init] = fetchMock.mock.calls[0]
+    const [url, init] = fetchMock.mock.calls[0] ?? []
     expect(String(url)).toContain('/feishu-sync/config')
-    expect(init.method).toBe('POST')
-    const body = JSON.parse(String(init.body))
+    expect(init?.method).toBe('POST')
+    const body = JSON.parse(String(init?.body))
     expect(body).toEqual({
       app_id: 'cli_test',
       spreadsheet: 'https://xxx.feishu.cn/sheets/sheet-token',
@@ -948,15 +950,16 @@ describe('production actions', () => {
   })
 
   it('omits the secret when saving the feishu sync config without one', async () => {
-    const fetchMock = vi.fn(() =>
-      jsonResponse({ code: 200, data: { spreadsheet_token: 'sheet-token', sheet_id: 'EIOdfH' } }),
+    const fetchMock = vi.fn(
+      (_input: RequestInfo | URL, _init?: RequestInit) =>
+        jsonResponse({ code: 200, data: { spreadsheet_token: 'sheet-token', sheet_id: 'EIOdfH' } }),
     )
     vi.stubGlobal('fetch', fetchMock)
 
     await saveScheduleFeishuSyncConfig('cli_test', 'sheet-token', 'EIOdfH')
 
-    const [url, init] = fetchMock.mock.calls[0]
+    const [url, init] = fetchMock.mock.calls[0] ?? []
     expect(String(url)).toContain('/feishu-sync/config')
-    expect(JSON.parse(String(init.body)).app_secret).toBe('')
+    expect(JSON.parse(String(init?.body)).app_secret).toBe('')
   })
 })
