@@ -22,6 +22,7 @@ from typing import Any
 import httpx
 from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.secrets import decrypt_secret
@@ -140,6 +141,8 @@ def export_snapshot_xlsx(snapshot: dict[str, Any]) -> bytes:
     """把快照写成 .xlsx 字节，作为同步存档的“原件”（供历史下载）。"""
     workbook = Workbook()
     worksheet = workbook.active
+    if worksheet is None:  # pragma: no cover - 新建工作簿必有活动表
+        raise ScheduleFeishuSyncError("无法创建导出工作表")
     worksheet.title = (snapshot.get("sheet_name") or "排产")[:31]
     for row in snapshot.get("rows") or []:
         worksheet.append(list(row))
@@ -157,7 +160,7 @@ def export_snapshot_xlsx(snapshot: dict[str, Any]) -> bytes:
 
 
 async def sync_schedule_excel(
-    config: ProductionFeishuConfig, session
+    config: ProductionFeishuConfig, session: AsyncSession
 ) -> dict[str, Any]:
     """同步入口（sync_config_by_target 路由）：读飞书排产 → 快照 → 存档。
 
