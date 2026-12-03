@@ -158,7 +158,7 @@ async def test_same_workshop_recent_stock_offsets_request(
     assert (group.stock_status, group.suggested_purchase) == (PARTIAL, Decimal("2"))
     assert group.stock_total == Decimal("3")
     assert "201-2车间 3套" in group.stock_remark
-    assert "库存不足，建议采购 2套" in group.stock_remark
+    assert "抵扣后还需采购 2套" in group.stock_remark
 
 
 async def test_aged_stock_from_other_workshops_counts_plant_wide(
@@ -189,7 +189,7 @@ async def test_aged_stock_from_other_workshops_counts_plant_wide(
     group = result.rows[0]
     assert (group.stock_status, group.suggested_purchase) == (ENOUGH, Decimal("0"))
     assert "超3个月库存（全厂）合计 6套" in group.stock_remark
-    assert "库存充足" in group.stock_remark
+    assert "无需采购" in group.stock_remark
 
 
 async def test_department_alignment_blocks_other_workshop_recent_stock(
@@ -284,7 +284,7 @@ async def test_mixed_department_and_plant_wide_buckets_offset_together(
     assert "101-2车间 80片" in group.stock_remark
     assert "超3个月库存（全厂）合计 60片" in group.stock_remark
     assert "全厂合计请购 300片" in group.stock_remark
-    assert "建议采购 160片" in group.stock_remark
+    assert "抵扣后还需采购 160片" in group.stock_remark
 
 
 async def test_missing_inbound_date_counts_as_department_stock(
@@ -518,3 +518,55 @@ def test_bucket_lots_skips_quantity_missing_lots() -> None:
     assert sum(buckets.department_aged.values(), Decimal(0)) == Decimal("4")
     assert buckets.plant_wide_aged == Decimal(0)
     assert buckets.mismatch_total == Decimal(0)
+
+
+def test_bucket_lots_skips_zero_quantity_lots() -> None:
+    """已领完的批次（结存 0 或负数）不参与抵扣，也不置位有库存。"""
+    from app.modules.warehouse.public_api import HardwareStockLot
+
+    lots = [
+        HardwareStockLot(
+            page_key="hardware-201-1-workshop",
+            location="201-1车间",
+            material_code="HW-001",
+            quantity=Decimal("0"),
+            unit="个",
+            material_name="六角螺栓",
+            inbound_ms=int(time.time() * 1000) - 45 * 24 * 3600 * 1000,
+        ),
+        HardwareStockLot(
+            page_key="hardware-201-1-workshop",
+            location="201-1车间",
+            material_code="HW-001",
+            quantity=Decimal("-2"),
+            unit="个",
+            material_name="六角螺栓",
+            inbound_ms=int(time.time() * 1000) - 100 * 24 * 3600 * 1000,
+        ),
+        HardwareStockLot(
+            page_key="hardware-201-1-workshop",
+            location="201-1车间",
+            material_code="HW-001",
+            quantity=Decimal("3"),
+            unit="个",
+            material_name="六角螺栓",
+            inbound_ms=int(time.time() * 1000) - 45 * 24 * 3600 * 1000,
+        ),
+    ]
+    buckets = service._bucket_lots(lots, "个", {"hardware-201-1-workshop"})
+    assert buckets.has_usable is True
+    assert sum(buckets.department_aged.values(), Decimal(0)) == Decimal("3")
+    assert buckets.plant_wide_aged == Decimal(0)
+
+
+async def test_all_zero_lots_report_no_stock(monkeypatch: pytest.MonkeyPatch) -> None:
+    """台账只剩 0 结存批次时，结论应为无库存而不是有库存。"""
+    result = await _check(
+        monkeypatch,
+        [_item("51019228", "机封,109-18", row_number=2, quantity="5")],
+        lots=(_lot("51019228", "0", days_ago=100),),
+    )
+    group = result.rows[0]
+    assert group.stock_status == NO_STOCK
+    assert group.stock_remark == "无库存"
+    assert group.suggested_purchase == Decimal("5")

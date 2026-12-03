@@ -19,12 +19,11 @@ vi.mock('@/lib/api/purchasing', () => ({
   fetchMaterialSourceConfig: mocks.fetchMaterialSourceConfig,
 }))
 vi.mock('@/components/purchasing', () => ({
-  ProcurementMaterialSourceSettingsClient: (props: Record<string, unknown>) => (
+  ProcurementSettingsTabs: (props: Record<string, unknown>) => (
     <div data-failed={String(props.initialLoadFailed)}>
       {props.initialConfig ? 'configured' : 'not-configured'}
     </div>
   ),
-  ProcurementPriceImportSettings: () => <div data-testid="price-import" />,
 }))
 
 import ProcurementSettingsPage from '@/app/(dashboard)/purchasing/settings/page'
@@ -48,14 +47,10 @@ describe('procurement settings page permissions', () => {
 
     const result = await ProcurementSettingsPage()
 
-    // 页面以纵向布局包裹数据源设置与历史价格导入两个区块
-    expect(result.props.className).toContain('space-y-6')
-    const [sourceClient, priceImport] = result.props.children
-    expect(sourceClient.props).toMatchObject({
+    expect(result.props).toMatchObject({
       initialConfig: { id: 'config-1' },
       initialLoadFailed: false,
     })
-    expect(priceImport).toBeDefined()
     expect(mocks.fetchMaterialSourceConfig).toHaveBeenCalledWith({
       Authorization: 'Bearer test',
     })
@@ -67,7 +62,6 @@ describe('procurement settings page permissions', () => {
 
     const result = await ProcurementSettingsPage()
 
-    const [sourceClient] = result.props.children
-    expect(sourceClient.props).toMatchObject({ initialConfig: null, initialLoadFailed: true })
+    expect(result.props).toMatchObject({ initialConfig: null, initialLoadFailed: true })
   })
 })
