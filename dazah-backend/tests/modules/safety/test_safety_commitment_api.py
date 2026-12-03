@@ -186,6 +186,25 @@ async def test_update_report_and_confirm(
     assert "已由" in again.json()["message"]
 
 
+async def test_publish_requires_bound_feishu(db_session: AsyncSession) -> None:
+    """平台确认要求当前账号绑定飞书（确认人取账号 open_id）。"""
+    from types import SimpleNamespace
+
+    from app.modules.safety.api.safety_commitments import publish_commitment
+    from app.modules.safety.schemas.safety_commitment import (
+        SafetyCommitmentPublishRequest,
+    )
+
+    with pytest.raises(AppException) as exc:
+        await publish_commitment(
+            uuid4(),
+            SafetyCommitmentPublishRequest(publisher_name="秦刚"),
+            db_session,
+            SimpleNamespace(feishu_open_id=None),
+        )
+    assert "未绑定飞书" in str(exc.value.message)
+
+
 async def test_by_date_readonly(
     api_client: AsyncClient,
 ) -> None:

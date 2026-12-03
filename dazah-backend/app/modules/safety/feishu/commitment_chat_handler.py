@@ -63,7 +63,9 @@ def _parse_event_action(event: dict[str, Any]) -> dict[str, Any] | None:
     except (json.JSONDecodeError, TypeError):
         value = None
     if isinstance(value, dict) and value.get("module") in (
-        MODULE_REPORT, MODULE_WORKSHOP,
+        MODULE_REPORT,
+        MODULE_WORKSHOP,
+        "commitment_safety",
     ):
         return value
     # form_submit 按钮回调不回传 value，动作编码在按钮 name

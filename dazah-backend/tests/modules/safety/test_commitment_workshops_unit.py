@@ -259,6 +259,72 @@ class TestCommitmentScheduledGenerator:
             # Redis 不可达等环境因素允许失败，函数主体已被进入
             pass
 
+    async def test_execute_one_pushes_summary_to_safety(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """到汇总时间：汇总后推安全部人员，并写当日去重键。"""
+        from types import SimpleNamespace
+
+        import app.modules.safety.service.commitment_notify as notify_mod
+        import app.modules.safety.service.commitment_workshops as ws_mod
+        import app.modules.safety.service.safety_commitment as report_mod
+        from app.modules.safety import scheduled
+
+        gen = scheduled.SafetyCommitmentPushGenerator()
+        settings = SimpleNamespace(
+            commitment_push_time="00:00",
+            commitment_summary_push_time="00:00",
+            commitment_remind_interval_minutes=30,
+        )
+        store: dict[str, str] = {}
+        calls: list[str] = []
+
+        async def _cache_get(key: str) -> str | None:
+            return store.get(key)
+
+        async def _cache_set(key: str, value: str, ex: int = 0) -> None:
+            store[key] = value
+
+        async def _get_settings(session: Any) -> Any:
+            return settings
+
+        async def _push_ws(
+            session: Any, date: str
+        ) -> tuple[int, int, list[str]]:
+            calls.append("ws")
+            return 1, 0, []
+
+        async def _push_remind(session: Any, date: str) -> tuple[int, int]:
+            calls.append("remind")
+            return 1, 0
+
+        async def _push_summary(session: Any, item: dict) -> tuple[int, int]:
+            calls.append("summary")
+            return 1, 0
+
+        async def _summarize(
+            session: Any, date: str
+        ) -> tuple[bool, Any]:
+            return True, None
+
+        async def _get_report(session: Any, date: str) -> dict:
+            return {"report_date": date, "enterprise_status": {}}
+
+        monkeypatch.setattr("app.core.redis.cache_get", _cache_get)
+        monkeypatch.setattr("app.core.redis.cache_set", _cache_set)
+        monkeypatch.setattr(notify_mod, "get_commitment_settings", _get_settings)
+        monkeypatch.setattr(notify_mod, "push_workshop_cards", _push_ws)
+        monkeypatch.setattr(notify_mod, "push_remind_cards", _push_remind)
+        monkeypatch.setattr(notify_mod, "push_summary_to_safety", _push_summary)
+        monkeypatch.setattr(ws_mod, "summarize_if_complete", _summarize)
+        monkeypatch.setattr(report_mod, "get_report_by_date", _get_report)
+
+        await gen.execute_one(object(), True)
+        assert "summary" in calls
+        assert any(
+            key.startswith("commitment_summary_pushed:") for key in store
+        )
+
 
 class TestBriefSignRows:
     """作业票批准后交底签字行：已签/未签集合与元素构建。"""

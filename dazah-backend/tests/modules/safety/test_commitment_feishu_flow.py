@@ -8,6 +8,7 @@ token 与「用上次签名」。不连真实飞书（send_raw_card/send_group_c
 
 from __future__ import annotations
 
+import json
 from datetime import date, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -224,6 +225,33 @@ def test_build_reminder_and_receipt_cards() -> None:
         "2026-11-09", "已提交", "责任人提示", ws_name="锅炉"
     )
     assert "锅炉" in receipt["header"]["title"]["content"]
+
+
+def test_build_multi_ws_and_safety_summary_cards() -> None:
+    """一人多车间合并卡：已填/待填逐车间；汇总卡已确认时不带确认按钮。"""
+    multi = forms.build_multi_ws_reminder_card(
+        "2026-11-09",
+        "张三",
+        [
+            {"workshop": "锅炉", "filled": True},
+            {"workshop": "动力部", "filled": False},
+        ],
+    )
+    text = json.dumps(multi, ensure_ascii=False)
+    assert "锅炉 已提交" in text
+    assert "动力部 待填报" in text
+
+    confirmed = forms.build_safety_summary_card(
+        "2026-11-09", "汇总内容", True, "平台 2026-11-09", "https://x"
+    )
+    confirmed_text = json.dumps(confirmed, ensure_ascii=False)
+    assert "已确认（平台 2026-11-09）" in confirmed_text
+    assert "确认并推送签署" not in confirmed_text
+
+    confirmable = forms.build_safety_summary_card(
+        "2026-11-09", "汇总内容", False, "", "https://x"
+    )
+    assert "确认并推送签署" in json.dumps(confirmable, ensure_ascii=False)
 
 
 def test_build_signature_card_reuse_button() -> None:
@@ -449,6 +477,50 @@ async def test_push_summary_to_safety(
     )
     assert (sent, failed) == (2, 0)
     assert sent_open == ["ou-safety-1", "ou-safety-2"]
+
+    # 未配置安全部人员 → 跳过推送
+    settings.commitment_safety_user_ids = []
+    sent_open.clear()
+    assert await commitment_notify.push_summary_to_safety(db_session, item) == (
+        0,
+        0,
+    )
+    assert sent_open == []
+
+
+async def test_confirm_safety_missing_report_and_audit_failure(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """日报不存在先到失败；审计异常不阻断确认。"""
+    ok, reason = await commitment_notify.confirm_safety(
+        db_session, uuid4(), "ou-safety-1", "web"
+    )
+    assert ok is False
+    assert "不存在" in reason
+
+    async def _fake_push(_db: Any, _item: dict) -> tuple[int, int, int]:
+        return 1, 0, 0
+
+    monkeypatch.setattr(commitment_notify, "push_signature_cards", _fake_push)
+    report = SafetyCommitmentReport(
+        id=uuid4(),
+        report_date=date(2026, 11, 10),
+        enterprise_status={"workshop_total": 1},
+        status="draft",
+    )
+    db_session.add(report)
+    await db_session.flush()
+
+    def _boom(*_args: Any, **_kwargs: Any) -> None:
+        raise RuntimeError("audit down")
+
+    monkeypatch.setattr(
+        "app.platform.audit.service.record_audit_log", _boom
+    )
+    ok2, reason2 = await commitment_notify.confirm_safety(
+        db_session, report.id, "ou-safety-2", "feishu"
+    )
+    assert ok2 is True and reason2 == ""
 
 
 async def test_confirm_safety_first_wins(
