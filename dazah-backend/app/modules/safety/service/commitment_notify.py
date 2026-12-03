@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.safety.feishu.notification import send_raw_card
 from app.modules.safety.models import SafetyFeishuAppSettings
 from app.modules.safety.service.commitment_card_forms import (
     build_reminder_card,
@@ -26,7 +27,6 @@ from app.modules.safety.service.commitment_signatures import (
     create_sign_token,
     latest_signature,
 )
-from app.modules.safety.service.work_permit_notify import send_raw_card
 
 CN_TZ = timezone(timedelta(hours=8))
 

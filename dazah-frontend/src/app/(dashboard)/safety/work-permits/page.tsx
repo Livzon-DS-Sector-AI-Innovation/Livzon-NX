@@ -4,7 +4,7 @@ import { WorkPermitListPanel } from '@/components/safety'
 export const dynamic = 'force-dynamic'
 
 export const metadata = {
-  title: '作业票审批 | 安全管理',
+  title: '作业票台账 | 安全管理',
 }
 
 export default async function SafetyWorkPermitsPage() {

@@ -3852,13 +3852,10 @@ import {
 
 // ============ 8 大特殊作业票（work permits） ============
 
-type WorkPermitMeta = components['schemas']['WorkPermitMetaResponse']
-type WorkPermitListData = components['schemas']['WorkPermitListResponse']
-type WorkPermitStats = components['schemas']['WorkPermitStatsResponse']
-type WorkPermitDetail = components['schemas']['WorkPermitDetailResponse']
-type WorkPermitAction = components['schemas']['ActionResponse']
-type ApproverConfigListData =
-  components['schemas']['ApproverConfigListResponse']
+type MiaoPermitListData = components['schemas']['MiaoPermitListResponse']
+type MiaoPermitStats = components['schemas']['MiaoPermitStatsResponse']
+type MiaoPermitDetail = components['schemas']['MiaoPermitDetailResponse']
+type MiaoSyncResult = components['schemas']['MiaoSyncResult']
 type CertificateListData =
   components['schemas']['SpecialWorkCertificateListResponse']
 type CertificateItem = components['schemas']['SpecialWorkCertificateResponse']
@@ -3877,31 +3874,9 @@ function workCertificateHeaders(pageKey?: string): Record<string, string> {
   return { 'X-Dazah-Page-Key': pageKey ?? WORK_CERTIFICATES_PAGE_KEY }
 }
 
-export type WorkPermitCreateInput = {
-  permit_type: string
-  permit_level: string
-  apply_department?: string | null
-  work_description?: string | null
-  work_location?: string | null
-  work_unit?: string | null
-  planned_start_time?: string | null
-  planned_end_time?: string | null
-  persons?: Record<string, unknown>[]
-  risk_identifications?: string[]
-  safety_measures?: Record<string, unknown>[]
-  type_data?: Record<string, unknown>
-  related_legacy_no_text?: string | null
-  remark?: string | null
-}
-
-export async function getWorkPermitMeta(pageKey?: string) {
-  return fetchApi<WorkPermitMeta>('/safety/work-permits/meta', {
-    headers: workPermitHeaders(pageKey),
-  })
-}
 
 export async function getWorkPermitStats(pageKey?: string) {
-  return fetchApi<WorkPermitStats>('/safety/work-permits/stats', {
+  return fetchApi<MiaoPermitStats>('/safety/work-permits/stats', {
     headers: workPermitHeaders(pageKey),
   })
 }
@@ -3911,238 +3886,42 @@ export async function getWorkPermits(params: {
   page?: number
   pageSize?: number
   permitType?: string | null
-  permitLevel?: string | null
   status?: string | null
   keyword?: string | null
+  createdFrom?: string | null
+  createdTo?: string | null
 }) {
   const search = new URLSearchParams()
   search.set('page', String(params.page ?? 1))
   search.set('page_size', String(params.pageSize ?? 20))
   if (params.permitType) search.set('permit_type', params.permitType)
-  if (params.permitLevel) search.set('permit_level', params.permitLevel)
   if (params.status) search.set('status', params.status)
   if (params.keyword) search.set('keyword', params.keyword)
-  return fetchApi<WorkPermitListData>(`/safety/work-permits?${search.toString()}`, {
-    headers: workPermitHeaders(params.pageKey),
-  })
+  if (params.createdFrom) search.set('created_from', params.createdFrom)
+  if (params.createdTo) search.set('created_to', params.createdTo)
+  return fetchApi<MiaoPermitListData>(
+    `/safety/work-permits?${search.toString()}`,
+    { headers: workPermitHeaders(params.pageKey) }
+  )
 }
 
 export async function getWorkPermitDetail(permitId: string, pageKey?: string) {
-  return fetchApi<WorkPermitDetail>(`/safety/work-permits/${permitId}`, {
+  return fetchApi<MiaoPermitDetail>(`/safety/work-permits/${permitId}`, {
     headers: workPermitHeaders(pageKey),
   })
 }
 
-export async function createWorkPermit(
-  data: WorkPermitCreateInput,
-  pageKey?: string
-) {
-  const response = await fetchApi<WorkPermitDetail>('/safety/work-permits', {
-    method: 'POST',
-    headers: workPermitHeaders(pageKey),
-    body: JSON.stringify(data),
-  })
-  if (response.code === 200) revalidatePath('/safety/work-permits')
-  return response
-}
-
-export async function updateWorkPermit(
-  permitId: string,
-  data: Partial<WorkPermitCreateInput>,
-  pageKey?: string
-) {
-  const response = await fetchApi<WorkPermitDetail>(
-    `/safety/work-permits/${permitId}`,
+export async function syncMiaoPermits(pageKey?: string) {
+  const response = await fetchApi<MiaoSyncResult>(
+    '/safety/work-permits/mirror-sync',
     {
-      method: 'PUT',
+      method: 'POST',
       headers: workPermitHeaders(pageKey),
-      body: JSON.stringify(data),
     }
   )
   if (response.code === 200) revalidatePath('/safety/work-permits')
   return response
 }
-
-export async function deleteWorkPermit(permitId: string, pageKey?: string) {
-  const response = await fetchApi<null>(`/safety/work-permits/${permitId}`, {
-    method: 'DELETE',
-    headers: workPermitHeaders(pageKey),
-  })
-  if (response.code === 200) revalidatePath('/safety/work-permits')
-  return response
-}
-
-const workPermitSubmitErrors = {
-  SAFETY_WORK_PERMIT_TIME_INVALID: '请检查作业实施的开始、结束时间，并确认时长符合该级别的有效期',
-  SAFETY_WORK_PERMIT_CERTIFICATE_INVALID: '作业人员证件校验未通过，请核对证件有效期和作业资格后重新提交',
-  SAFETY_WORK_PERMIT_APPROVER_REQUIRED: '有审批节点缺少审批人，请补齐指派或联系管理员配置默认审批人',
-} satisfies Record<components['schemas']['WorkPermitSubmitErrorCode'], string>
-
-async function runWorkPermitReview(
-  permitId: string,
-  transition: string,
-  operation: string,
-  body: unknown,
-) {
-  return serverActionResult(
-    operation,
-    async () => {
-      const response = await fetch(`${API_BASE}/safety/work-permits/${permitId}/${transition}`, {
-        method: 'POST',
-        headers: { ...(await getAuthHeaders()), ...workPermitHeaders() },
-        body: JSON.stringify(body),
-      })
-      await requireActionResponse(response, transition === 'submit' ? { 422: workPermitSubmitErrors } : undefined)
-      const result: ApiResponse<WorkPermitAction> = await response.json()
-      revalidatePath('/safety/work-permits')
-      return result.data
-    },
-    uncertainWriteMessage(operation),
-  )
-}
-
-export async function submitWorkPermit(
-  permitId: string,
-  assignments: { node_key: string; approver_user_id: string | null }[]
-) {
-  return runWorkPermitReview(permitId, 'submit', '作业票提交', { assignments })
-}
-
-/** 作业票运行参数（当前仅人员证件校验开关）。 */
-export async function getWorkPermitSettings() {
-  return fetchApi<components['schemas']['WorkPermitSettingsResponse']>(
-    '/safety/work-permit-settings',
-    { headers: workPermitHeaders() }
-  )
-}
-
-export async function updateWorkPermitSettings(
-  certCheckStrict: boolean
-) {
-  const response = await fetchApi<
-    components['schemas']['WorkPermitSettingsResponse']
-  >('/safety/work-permit-settings', {
-    method: 'PUT',
-    headers: workPermitHeaders(),
-    body: JSON.stringify({ cert_check_strict: certCheckStrict }),
-  })
-  if (response.code === 200) revalidatePath('/safety/work-permits')
-  return response
-}
-
-export async function approveWorkPermitNode(
-  permitId: string,
-  nodeId: string,
-  opinion?: string | null
-) {
-  return runWorkPermitReview(permitId, `nodes/${nodeId}/approve`, '作业票审批通过', { opinion: opinion ?? null })
-}
-
-export async function rejectWorkPermitNode(
-  permitId: string,
-  nodeId: string,
-  opinion: string
-) {
-  return runWorkPermitReview(permitId, `nodes/${nodeId}/reject`, '作业票驳回', { opinion })
-}
-
-export async function verifyWorkPermit(permitId: string) {
-  const response = await fetchApi<WorkPermitAction>(
-    `/safety/work-permits/${permitId}/verify`,
-    { method: 'POST', headers: workPermitHeaders() }
-  )
-  if (response.code === 200) revalidatePath('/safety/work-permits')
-  return response
-}
-
-export async function acceptWorkPermit(
-  permitId: string,
-  typeData?: Record<string, unknown>
-) {
-  const response = await fetchApi<WorkPermitAction>(
-    `/safety/work-permits/${permitId}/accept`,
-    {
-      method: 'POST',
-      headers: workPermitHeaders(),
-      body: JSON.stringify({ type_data: typeData ?? {} }),
-    }
-  )
-  if (response.code === 200) revalidatePath('/safety/work-permits')
-  return response
-}
-
-export async function reassignWorkPermitNode(
-  permitId: string,
-  nodeId: string,
-  approverUserId: string
-) {
-  return fetchApi<WorkPermitAction>(
-    `/safety/work-permits/${permitId}/nodes/${nodeId}/reassign`,
-    {
-      method: 'POST',
-      headers: workPermitHeaders(),
-      body: JSON.stringify({ approver_user_id: approverUserId }),
-    }
-  )
-}
-
-export async function cancelWorkPermit(permitId: string) {
-  const response = await fetchApi<WorkPermitAction>(
-    `/safety/work-permits/${permitId}/cancel`,
-    { method: 'POST', headers: workPermitHeaders() }
-  )
-  if (response.code === 200) revalidatePath('/safety/work-permits')
-  return response
-}
-
-export async function addWorkPermitGasAnalysis(
-  permitId: string,
-  data: Record<string, unknown>
-) {
-  return fetchApi<components['schemas']['GasAnalysisItem']>(
-    `/safety/work-permits/${permitId}/gas-analyses`,
-    {
-      method: 'POST',
-      headers: workPermitHeaders(),
-      body: JSON.stringify(data),
-    }
-  )
-}
-
-export async function addWorkPermitRelation(
-  permitId: string,
-  relatedPermitId: string
-) {
-  return fetchApi<WorkPermitDetail>(`/safety/work-permits/${permitId}/relations`, {
-    method: 'POST',
-    headers: workPermitHeaders(),
-    body: JSON.stringify({ related_permit_id: relatedPermitId }),
-  })
-}
-
-export async function getApproverConfigs(pageKey?: string) {
-  return fetchApi<ApproverConfigListData>('/safety/work-permit-configs', {
-    headers: workPermitHeaders(pageKey),
-  })
-}
-
-export async function upsertApproverConfig(
-  data: {
-    permit_type: string
-    node_key: string
-    approver_user_id: string | null
-    remark?: string | null
-  },
-  pageKey?: string
-) {
-  return fetchApi<ApproverConfigListData>('/safety/work-permit-configs', {
-    method: 'PUT',
-    headers: workPermitHeaders(pageKey),
-    body: JSON.stringify(data),
-  })
-}
-
-// ============ 人员特殊作业证件（work certificates） ============
 
 export async function getCertificateCategories(pageKey?: string) {
   return fetchApi<CertificateCategories>('/safety/work-certificates/categories', {

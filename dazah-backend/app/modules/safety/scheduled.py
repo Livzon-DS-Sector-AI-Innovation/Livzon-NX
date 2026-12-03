@@ -204,52 +204,6 @@ class SafetyFireExpiryReminderGenerator(TaskGenerator):
         logger.info("消防器材有效期提醒推送完成: 成功=%s 错误=%s", sent, errors or "无")
 
 
-class SafetyWorkPermitGasDueGenerator(TaskGenerator):
-    """每 15 分钟扫描「作业中」的动火/受限空间作业票：气体复检到期或
-    超期时向监护人与作业负责人推送飞书催办（同一到期窗口只催一次）。
-
-    尊重设置页开关（permit_notify_enabled）；复检间隔可经
-    work_permit_settings 覆盖（默认动火 60 分钟、受限空间 120 分钟）。
-    """
-
-    name = "safety.work_permit_gas_due"
-    schedule = ScheduleConfig(
-        strategy=ScheduleStrategy.INTERVAL,
-        interval_seconds=15 * 60,
-        timezone="Asia/Shanghai",
-    )
-    timeout_seconds = 120
-
-    async def find_due(self, session: Any) -> list[Any]:
-        from app.core.config import get_settings
-        from app.modules.safety.models import SafetyFeishuAppSettings
-
-        # 非生产环境不自动推送真实飞书消息（护栏同隐患到期提醒）
-        if get_settings().APP_ENV != "production":
-            logger.info("非生产环境（APP_ENV!=production），作业票复检催办跳过")
-            return []
-
-        row = (
-            await session.execute(
-                select(SafetyFeishuAppSettings)
-                .where(SafetyFeishuAppSettings.is_deleted.is_(False))
-                .order_by(SafetyFeishuAppSettings.updated_at.desc())
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if row is None or not row.permit_notify_enabled:
-            logger.info("作业票飞书通知未启用（permit_notify_enabled=false），本轮跳过")
-            return []
-        return [True]
-
-    async def execute_one(self, session: Any, item: Any) -> None:
-        from app.modules.safety.service.work_permit_reminders import (
-            send_gas_due_reminders,
-        )
-
-        sent, errors = await send_gas_due_reminders(session)
-        if errors:
-            logger.warning("作业票复检催办存在失败: %s", errors)
 
 
 class SafetyCertificateExpiryReminderGenerator(TaskGenerator):
@@ -526,3 +480,48 @@ async def mirror_sync_loop() -> None:
             await asyncio.wait_for(_mirror_sync_stop.wait(), timeout=delay)
         except TimeoutError:
             pass  # 正常到点进入下一轮
+
+
+# ── 妙搭作业票镜像同步循环（每分钟；原作业票引擎已下线） ──
+
+MIAO_SYNC_INTERVAL_SECONDS = 60
+_MIAO_SYNC_RETRY_SECONDS = 5
+
+_miao_sync_stop = asyncio.Event()
+
+
+async def miao_permit_sync_loop() -> None:
+    """每 60 秒把妙搭作业票全量同步到本地只读镜像。
+
+    仿 mirror_sync_loop：单轮失败只记日志、循环永不退出；维护期 5 秒后
+    重试。设置页未启用/未配置 API Key 时静默跳过（不写同步状态）。
+    """
+    from app.modules.safety.service.miao_permit_sync import sync_miao_permits
+
+    logger.info("妙搭作业票镜像同步循环已启动 (间隔=%ds)", MIAO_SYNC_INTERVAL_SECONDS)
+    while not _miao_sync_stop.is_set():
+        delay = MIAO_SYNC_INTERVAL_SECONDS
+        try:
+            async with (
+                business_activity("scheduler"),
+                page_table.async_session_factory() as session,
+            ):
+                result = await sync_miao_permits(session)
+                if result["status"] == "ok":
+                    logger.info(
+                        "妙搭作业票镜像同步完成: 写入=%s 软删=%s",
+                        result["synced"],
+                        result["removed"],
+                    )
+        except MaintenanceActiveError:
+            delay = _MIAO_SYNC_RETRY_SECONDS
+        except Exception:
+            logger.exception("妙搭作业票镜像同步本轮失败，等待下一轮")
+        try:
+            await asyncio.wait_for(_miao_sync_stop.wait(), timeout=delay)
+        except TimeoutError:
+            pass  # 正常到点进入下一轮
+
+
+def stop_miao_permit_sync() -> None:
+    _miao_sync_stop.set()

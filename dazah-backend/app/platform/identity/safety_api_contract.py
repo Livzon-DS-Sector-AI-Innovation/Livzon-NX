@@ -487,15 +487,8 @@ SAFETY_DECISION_ROUTES = (
 # retain their own admission checks and are never usable as page API bindings.
 SAFETY_SIGNATURE_ROUTES = frozenset(
     {
-        ("GET", "/api/v1/safety/work-permit-sign/{token}"),
-        ("POST", "/api/v1/safety/work-permit-sign"),
+        # 作业票签名/中转随作业票引擎下线已移除；安全承诺免登签署保留
         ("GET", "/api/v1/safety/commitment-sign/{token}"),
         ("POST", "/api/v1/safety/commitment-sign"),
-        ("GET", "/api/v1/safety/work-permit-file/{token}"),
-        ("GET", "/api/v1/safety/sign-relay/{token}"),
-        ("POST", "/api/v1/safety/sign-relay/"),
-        ("POST", "/api/v1/safety/sign-relay/pull"),
-        ("POST", "/api/v1/safety/sign-relay/pdf/{pdf_key}"),
-        ("GET", "/api/v1/safety/sign-relay/pdf/{pdf_key}"),
     }
 )

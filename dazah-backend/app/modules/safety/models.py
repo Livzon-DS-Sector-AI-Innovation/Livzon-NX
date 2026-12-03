@@ -2886,6 +2886,103 @@ class SafetyFeishuAppSettings(BaseModel):
         server_default="30",
         comment="车间未填报催办间隔（分钟，默认 30）",
     )
+    # ── 妙搭作业票系统对接（只读同步；原作业票引擎已下线） ──
+    miao_api_base_url: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="妙搭作业票系统 OpenAPI 基址",
+    )
+    miao_api_key: Mapped[str | None] = mapped_column(
+        Text, nullable=True, comment="妙搭 OpenAPI Key（加密存储）"
+    )
+    miao_sync_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+        comment="是否启用分钟级作业票镜像同步",
+    )
+    miao_last_sync_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, comment="上次作业票镜像同步时间"
+    )
+    miao_last_sync_status: Mapped[str | None] = mapped_column(
+        String(16), nullable=True, comment="上次同步状态：ok / error / skipped"
+    )
+    miao_last_sync_error: Mapped[str | None] = mapped_column(
+        Text, nullable=True, comment="上次同步失败原因（脱敏）"
+    )
+
+
+class MiaoWorkPermit(BaseModel):
+    """妙搭作业票只读镜像（分钟级同步；本平台不再承接发起/审批）。"""
+
+    __tablename__ = "miao_work_permits"
+    __table_args__ = (
+        Index("ix_miao_work_permits_no", "permit_no"),
+        Index("ix_miao_work_permits_type_status", "permit_type", "status"),
+        Index("ix_miao_work_permits_created", "created_at_miao"),
+        {"schema": "safety"},
+    )
+
+    permit_no: Mapped[str] = mapped_column(
+        String(64), nullable=False, comment="妙搭票号（如 DH20261203-002）"
+    )
+    permit_type: Mapped[str] = mapped_column(
+        String(8), nullable=False, comment="票种代码：DH/SX/MB/GC/DZ/LD/DT/DL"
+    )
+    permit_type_label: Mapped[str | None] = mapped_column(
+        String(32), nullable=True, comment="票种中文名"
+    )
+    status: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        comment="draft/signing/pending/approved/rejected/completed/cancelled",
+    )
+    status_label: Mapped[str | None] = mapped_column(
+        String(32), nullable=True, comment="状态中文名"
+    )
+    applicant_unit: Mapped[str | None] = mapped_column(
+        String(200), nullable=True, comment="申请单位"
+    )
+    work_unit: Mapped[str | None] = mapped_column(
+        String(200), nullable=True, comment="作业单位"
+    )
+    content: Mapped[str | None] = mapped_column(Text, nullable=True, comment="作业内容")
+    location: Mapped[str | None] = mapped_column(
+        String(300), nullable=True, comment="作业地点"
+    )
+    planned_start: Mapped[str | None] = mapped_column(
+        String(40), nullable=True, comment="计划开始（审批通过后填写，可能为空串）"
+    )
+    planned_end: Mapped[str | None] = mapped_column(
+        String(40), nullable=True, comment="计划结束（审批通过后填写，可能为空串）"
+    )
+    created_at_miao: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, comment="妙搭创建时间"
+    )
+    created_by_miao: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, comment="妙搭创建人 userId"
+    )
+    applicant_name: Mapped[str | None] = mapped_column(
+        String(100), nullable=True, comment="申请人姓名（妙搭返回，可能为空）"
+    )
+    current_step: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, comment="当前审批步骤序号"
+    )
+    steps: Mapped[list[Any] | None] = mapped_column(
+        JSONB, nullable=True, default=list, comment="审批步骤（列表接口原样）"
+    )
+    detail: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB, nullable=True, comment="详情缓存（含签名图 base64，按需拉取）"
+    )
+    detail_fetched_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, comment="详情缓存时间"
+    )
+    last_seen_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, comment="最近一次在妙搭列表中出现"
+    )
 
 
 class HazardDueNotificationLog(BaseModel):

@@ -62,13 +62,13 @@ def test_signature_routes_keep_their_separate_protocol_boundary():
             getattr(dependency.call, "_dazah_module_code", None)
             for dependency in route.dependant.dependencies
         )
-    routes = tuple(page_policy.collect_http_route_catalog(app.routes))
-    catalog = page_policy.ApiRouteCatalog(
-        (*routes, ("POST", "/api/v1/safety/sign-relay/"))
+    # 作业票签名/中转路由已随引擎下线；承诺免登签署仍属协议边界
+    assert SAFETY_SIGNATURE_ROUTES == frozenset(
+        {
+            ("GET", "/api/v1/safety/commitment-sign/{token}"),
+            ("POST", "/api/v1/safety/commitment-sign"),
+        }
     )
-    issues = page_policy.page_api_catalog_issues("safety", catalog=catalog).messages()
-    assert len(issues) == 1
-    assert "POST /api/v1/safety/sign-relay/" in issues[0]
 
 
 @pytest.mark.asyncio
@@ -134,20 +134,3 @@ async def test_safety_review_requires_the_matching_grant_and_rejects_ambiguous_i
         review.assert_awaited_once_with(check_id, "qualified")
 
 
-def test_pdf_relay_routes_registered_in_signature_boundary():
-    """PDF 中转端点（上传/下载）必须登记 SAFETY_SIGNATURE_ROUTES 豁免，
-    否则页面权限集成检查会报"未完成有效的页面权限登记"。"""
-
-    expected = {
-        ("POST", "/api/v1/safety/sign-relay/pdf/{pdf_key}"),
-        ("GET", "/api/v1/safety/sign-relay/pdf/{pdf_key}"),
-    }
-    assert expected <= set(SAFETY_SIGNATURE_ROUTES)
-    # 登记的路由必须真实挂载（防登记与实现漂移）
-    mounted = {
-        (method, route.path)
-        for route in app.routes
-        if isinstance(route, APIRoute)
-        for method in route.methods or ()
-    }
-    assert expected <= mounted

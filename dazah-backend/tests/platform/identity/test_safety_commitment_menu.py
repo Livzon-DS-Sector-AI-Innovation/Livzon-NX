@@ -55,23 +55,6 @@ def test_safety_commitment_api_bindings_registered() -> None:
     assert binding.page_keys == ("safety:safety-commitment",)
 
 
-def test_work_permit_settings_binding_not_duplicated() -> None:
-    """守护未提交改动的回归：work-permit-settings 重复绑定会 fail closed。"""
-    from app.platform.identity.page_policy import PAGE_API_BINDINGS
-
-    settings_bindings = [
-        binding
-        for binding in PAGE_API_BINDINGS
-        if binding.route_path == "/api/v1/safety/work-permit-settings"
-    ]
-    assert len(settings_bindings) == 2  # GET + PUT 各一条
-
-    from app.platform.identity.page_policy import api_binding_for_route
-
-    resolved = api_binding_for_route("GET", "/api/v1/safety/work-permit-settings")
-    assert resolved is not None
-
-
 def test_safety_commitment_multi_signer_bindings_registered() -> None:
     """多签署人改造新增端点绑定守护（签署进度/车间配置/签名图）。"""
     from app.platform.identity.page_policy import (
