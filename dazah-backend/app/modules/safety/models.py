@@ -2864,7 +2864,13 @@ class SafetyFeishuAppSettings(BaseModel):
     commitment_signer_open_id: Mapped[str | None] = mapped_column(
         String(100),
         nullable=True,
-        comment="企业安全承诺签署人 open_id（主要负责人，发布后推手写签名）",
+        comment="（弃用，改用 commitment_signers）企业安全承诺签署人 open_id",
+    )
+    commitment_signers: Mapped[list[Any] | None] = mapped_column(
+        JSON,
+        nullable=True,
+        default=list,
+        comment="承诺签署人列表（包保三责任人 [{role,name,open_id}]，3 人都要手写签）",
     )
     commitment_remind_interval_minutes: Mapped[int | None] = mapped_column(
         Integer,
@@ -5666,17 +5672,19 @@ class SafetyCommitmentWorkshopFill(BaseModel):
 
 
 class SafetyCommitmentSignature(BaseModel):
-    """企业安全承诺公告手写签名存档（每日一条，重签覆盖）。
+    """企业安全承诺公告手写签名存档（每日 × 每位签署人一条，重签覆盖）。
 
-    image_key 存储复用作业票签名同一对象存储 bucket（safety），key
-    前缀区分业务；签署人从设置页 commitment_signer_open_id 读取。
+    签署人为包保三责任人（设置页 commitment_signers 配置，3 人都要签，
+    全部签完当日公告才生效）。image_key 存储复用作业票签名同一对象
+    存储 bucket（safety），key 前缀区分业务。
     """
 
     __tablename__ = "safety_commitment_signatures"
     __table_args__ = (
         Index(
-            "uq_safety_commitment_signatures_date",
+            "uq_safety_commitment_signatures_date_signer",
             "report_date",
+            "signer_open_id",
             unique=True,
             postgresql_where=text("is_deleted = false"),
         ),
@@ -5686,8 +5694,8 @@ class SafetyCommitmentSignature(BaseModel):
     report_date: Mapped[date] = mapped_column(
         Date, nullable=False, comment="承诺公告日期"
     )
-    signer_open_id: Mapped[str | None] = mapped_column(
-        String(100), nullable=True, comment="签署人飞书 open_id"
+    signer_open_id: Mapped[str] = mapped_column(
+        String(100), nullable=False, comment="签署人飞书 open_id"
     )
     signer_name: Mapped[str] = mapped_column(
         String(100), nullable=False, default="", server_default="", comment="签署人姓名"

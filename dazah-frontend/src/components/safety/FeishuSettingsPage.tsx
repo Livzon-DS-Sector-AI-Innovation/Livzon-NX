@@ -110,8 +110,12 @@ export default function FeishuSettingsPage({
       initialSettings?.commitment_notify_enabled ?? false,
     commitment_push_time: initialSettings?.commitment_push_time || '08:30',
     commitment_user_ids: initialSettings?.commitment_user_ids ?? [],
-    commitment_signer_open_id:
-      initialSettings?.commitment_signer_open_id ?? null,
+    commitment_signers:
+      (initialSettings?.commitment_signers ?? []) as {
+        role: string
+        name: string
+        open_id: string
+      }[],
     commitment_remind_interval_minutes:
       initialSettings?.commitment_remind_interval_minutes ?? 30,
     is_enabled: initialSettings?.is_enabled ?? true,
@@ -239,7 +243,7 @@ export default function FeishuSettingsPage({
       commitment_notify_enabled: form.commitment_notify_enabled,
       commitment_push_time: form.commitment_push_time,
       commitment_user_ids: form.commitment_user_ids,
-      commitment_signer_open_id: form.commitment_signer_open_id,
+      commitment_signers: form.commitment_signers,
       commitment_remind_interval_minutes:
         form.commitment_remind_interval_minutes,
     }),
@@ -893,8 +897,107 @@ export default function FeishuSettingsPage({
               仅显示已绑定飞书账号的人员；人员填写后数据自动落库到当日安全承诺日报。
             </Typography.Text>
           </Space>
+          <Space orientation="vertical" size={6} style={{ display: 'flex' }}>
+            <Typography.Text>
+              承诺签署人（包保三责任人，发布后 3 人都要手写签名，全部签完公告才生效）
+            </Typography.Text>
+            {(form.commitment_signers ?? []).length === 0 && (
+              <Button
+                size="small"
+                onClick={() =>
+                  setForm((current) => ({
+                    ...current,
+                    commitment_signers: [
+                      { role: '主要负责人', name: '', open_id: '' },
+                      { role: '技术负责人', name: '', open_id: '' },
+                      { role: '操作负责人', name: '', open_id: '' },
+                    ],
+                  }))
+                }
+              >
+                初始化 3 位签署人（主要负责人/技术负责人/操作负责人）
+              </Button>
+            )}
+            {(form.commitment_signers ?? []).map((signer, idx) => (
+              <Space.Compact key={idx} block>
+                <Input
+                  style={{ width: 170 }}
+                  value={signer.role}
+                  placeholder="角色（如 主要负责人）"
+                  onChange={(e) =>
+                    setForm((current) => ({
+                      ...current,
+                      commitment_signers: (current.commitment_signers ?? []).map(
+                        (s, i) =>
+                          i === idx ? { ...s, role: e.target.value } : s
+                      ),
+                    }))
+                  }
+                />
+                <Input
+                  style={{ width: 170 }}
+                  value={signer.name}
+                  placeholder="姓名"
+                  onChange={(e) =>
+                    setForm((current) => ({
+                      ...current,
+                      commitment_signers: (current.commitment_signers ?? []).map(
+                        (s, i) =>
+                          i === idx ? { ...s, name: e.target.value } : s
+                      ),
+                    }))
+                  }
+                />
+                <Input
+                  value={signer.open_id}
+                  placeholder="飞书 open_id（ou_ 开头）"
+                  onChange={(e) =>
+                    setForm((current) => ({
+                      ...current,
+                      commitment_signers: (current.commitment_signers ?? []).map(
+                        (s, i) =>
+                          i === idx ? { ...s, open_id: e.target.value } : s
+                      ),
+                    }))
+                  }
+                />
+                <Button
+                  danger
+                  onClick={() =>
+                    setForm((current) => ({
+                      ...current,
+                      commitment_signers: (current.commitment_signers ?? []).filter(
+                        (_, i) => i !== idx
+                      ),
+                    }))
+                  }
+                >
+                  删除
+                </Button>
+              </Space.Compact>
+            ))}
+            <Button
+              size="small"
+              onClick={() =>
+                setForm((current) => ({
+                  ...current,
+                  commitment_signers: [
+                    ...(current.commitment_signers ?? []),
+                    { role: '', name: '', open_id: '' },
+                  ],
+                }))
+              }
+            >
+              增加签署人
+            </Button>
+            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              安全员在「安全承诺」页发布后，以上签署人各自收到手写签名卡
+              （可复用自己的上次签名）；全部签完公告生效，安全部可在该页
+              下载带签名的承诺公告。
+            </Typography.Text>
+          </Space>
           <Typography.Text type="secondary">
-            修改后先「保存配置」，再点「发送测试填报卡」验证；填报人员在飞书卡片里
+            修改后先「保存配置」，再点「发送测试填报卡」验证；车间填报人在飞书卡片里
             提交后数据自动回填平台日报。
           </Typography.Text>
           <div>

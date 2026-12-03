@@ -28,7 +28,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.modules.safety.models import SafetyCommitmentSignature
+from app.modules.safety.models import (
+    SafetyCommitmentSignature,
+    SafetyFeishuAppSettings,
+)
 from app.modules.safety.service.work_permit_files import (
     read_object,
     store_object,
@@ -136,8 +139,8 @@ async def reuse_or_none(db: AsyncSession, *, signer_open_id: str) -> str | None:
     return row.image_key if row else None
 
 
-async def get_by_date(
-    db: AsyncSession, report_date: date | str
+async def get_by_date_and_signer(
+    db: AsyncSession, report_date: date | str, signer_open_id: str
 ) -> SafetyCommitmentSignature | None:
     from app.modules.safety.service.safety_commitment import _as_date
 
@@ -146,10 +149,28 @@ async def get_by_date(
         .where(
             SafetyCommitmentSignature.is_deleted.is_(False),
             SafetyCommitmentSignature.report_date == _as_date(report_date),
+            SafetyCommitmentSignature.signer_open_id == signer_open_id,
         )
         .limit(1)
     )
     return result.scalar_one_or_none()
+
+
+async def list_by_date(
+    db: AsyncSession, report_date: date | str
+) -> list[SafetyCommitmentSignature]:
+    """当日全部签署人签名（按签署时间排序）。"""
+    from app.modules.safety.service.safety_commitment import _as_date
+
+    result = await db.execute(
+        select(SafetyCommitmentSignature)
+        .where(
+            SafetyCommitmentSignature.is_deleted.is_(False),
+            SafetyCommitmentSignature.report_date == _as_date(report_date),
+        )
+        .order_by(SafetyCommitmentSignature.signed_at.asc())
+    )
+    return list(result.scalars().all())
 
 
 async def save_signature(
@@ -161,16 +182,17 @@ async def save_signature(
     image_key: str,
     reused: bool = False,
 ) -> SafetyCommitmentSignature:
-    """签名落库（当日一条，重签覆盖 image_key/时间与 reused 标记）。"""
+    """签名落库（每日 × 每位签署人一条，重签覆盖 image_key/时间/reused）。"""
     from app.modules.safety.service.safety_commitment import _as_date
 
-    row = await get_by_date(db, report_date)
+    row = await get_by_date_and_signer(db, report_date, signer_open_id)
     if row is None:
         row = SafetyCommitmentSignature(
-            id=uuid_module.uuid4(), report_date=_as_date(report_date)
+            id=uuid_module.uuid4(),
+            report_date=_as_date(report_date),
+            signer_open_id=signer_open_id,
         )
         db.add(row)
-    row.signer_open_id = signer_open_id
     row.signer_name = signer_name or row.signer_name
     row.image_key = image_key
     row.reused = reused
@@ -178,6 +200,92 @@ async def save_signature(
     await db.commit()
     await db.refresh(row)
     return row
+
+
+def resolve_signers(settings: SafetyFeishuAppSettings | None) -> list[dict[str, str]]:
+    """从设置解析签署人列表（新 commitment_signers 优先，兼容旧单值列）。
+
+    返回 [{role, name, open_id}]，按配置顺序；过滤无 open_id 的行。
+    """
+    if settings is None:
+        return []
+    signers = settings.commitment_signers
+    if isinstance(signers, list) and signers:
+        resolved: list[dict[str, str]] = []
+        for idx, item in enumerate(signers):
+            if not isinstance(item, dict):
+                continue
+            open_id = str(item.get("open_id") or "").strip()
+            if not open_id:
+                continue
+            resolved.append(
+                {
+                    "role": str(item.get("role") or f"签署人{idx + 1}"),
+                    "name": str(item.get("name") or "").strip(),
+                    "open_id": open_id,
+                }
+            )
+        if resolved:
+            return resolved
+    # 旧单值列兼容（未配新列表时）
+    legacy = str(settings.commitment_signer_open_id or "").strip()
+    if legacy:
+        return [{"role": "主要负责人", "name": "", "open_id": legacy}]
+    return []
+
+
+async def signature_status(
+    db: AsyncSession, report_date: date | str
+) -> dict[str, Any]:
+    """当日签署进度聚合：签署人名单 + 各自签署状态 + 是否全部签完。"""
+    from app.modules.safety.service.commitment_notify import (
+        get_commitment_settings,
+    )
+    from app.modules.safety.service.safety_commitment import _as_date
+
+    report_date = _as_date(report_date)
+    settings = await get_commitment_settings(db)
+    signers = resolve_signers(settings)
+    signed_rows = {
+        row.signer_open_id: row for row in await list_by_date(db, report_date)
+    }
+    items = []
+    for s in signers:
+        row = signed_rows.get(s["open_id"])
+        items.append(
+            {
+                "role": s["role"],
+                "name": s["name"] or (row.signer_name if row else ""),
+                "open_id": s["open_id"],
+                "signed": row is not None,
+                "reused": row.reused if row else None,
+                "signed_at": (
+                    row.signed_at.isoformat() if row and row.signed_at else None
+                ),
+            }
+        )
+    # 已签但不在当前配置名单里的（签署人名单变更前的历史签名）
+    extra = [
+        {
+            "role": "（已调整出名单）",
+            "name": row.signer_name,
+            "open_id": row.signer_open_id,
+            "signed": True,
+            "reused": row.reused,
+            "signed_at": row.signed_at.isoformat() if row.signed_at else None,
+        }
+        for oid, row in signed_rows.items()
+        if oid not in {s["open_id"] for s in signers}
+    ]
+    all_signed = bool(signers) and all(item["signed"] for item in items)
+    return {
+        "report_date": report_date.isoformat(),
+        "signers": items,
+        "extra_signatures": extra,
+        "signed_count": sum(1 for item in items if item["signed"]),
+        "total": len(items),
+        "all_signed": all_signed,
+    }
 
 
 def render_sign_page(

@@ -440,7 +440,7 @@ async def test_push_summary_to_group(
     assert sent_chats == ["oc-x", "oc-y"]
 
 
-async def test_push_signature_card(
+async def test_push_signature_cards(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sent_open_ids: list[str] = []
@@ -463,7 +463,11 @@ async def test_push_signature_card(
         SafetyFeishuAppSettings(
             app_id=f"{_MARK}app",
             app_secret="x",
-            commitment_signer_open_id="ou-signer",
+            commitment_signers=[
+                {"role": "主要负责人", "name": "王总", "open_id": "ou-signer-1"},
+                {"role": "技术负责人", "name": "李总", "open_id": "ou-signer-2"},
+                {"role": "操作负责人", "name": "赵总", "open_id": ""},
+            ],
         )
     )
     await db_session.flush()
@@ -474,17 +478,56 @@ async def test_push_signature_card(
         "enterprise_status": {},
         "publisher_name": "秦刚",
     }
-    sent, failed = await commitment_notify.push_signature_card(db_session, item)
-    assert (sent, failed) == (1, 0)
-    assert sent_open_ids == ["ou-signer"]
+    sent, failed, unconfigured = await commitment_notify.push_signature_cards(
+        db_session, item
+    )
+    assert (sent, failed) == (2, 0)
+    assert sent_open_ids == ["ou-signer-1", "ou-signer-2"]
 
     # 无签署人配置：跳过
     await _cleanup_tables(db_session)
-    sent, failed = await commitment_notify.push_signature_card(db_session, item)
+    sent, failed, _ = await commitment_notify.push_signature_cards(
+        db_session, item
+    )
     assert (sent, failed) == (0, 0)
 
 
-# ── 签署 token 与复用 ──
+async def test_signature_status_all_signed(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.modules.safety.service.commitment_signatures import (
+        save_signature,
+        signature_status,
+    )
+
+    monkeypatch.setattr(
+        "app.modules.safety.service.commitment_notify.get_commitment_settings",
+        AsyncMock(
+            return_value=SafetyFeishuAppSettings(
+                app_id=f"{_MARK}app",
+                app_secret="x",
+                commitment_signers=[
+                    {"role": "主要负责人", "name": "王总", "open_id": "ou-s1"},
+                    {"role": "技术负责人", "name": "李总", "open_id": "ou-s2"},
+                ],
+            )
+        ),
+    )
+    await save_signature(
+        db_session, report_date=date.today(), signer_open_id="ou-s1",
+        signer_name="王总", image_key="commitment-signatures/a.png",
+    )
+    status = await signature_status(db_session, date.today())
+    assert status["signed_count"] == 1 and status["total"] == 2
+    assert status["all_signed"] is False
+    await save_signature(
+        db_session, report_date=date.today(), signer_open_id="ou-s2",
+        signer_name="李总", image_key="commitment-signatures/b.png",
+        reused=True,
+    )
+    status2 = await signature_status(db_session, date.today())
+    assert status2["all_signed"] is True
+    assert status2["signed_count"] == 2
 
 
 async def test_sign_token_roundtrip() -> None:

@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   regenerateCommitmentRiskAssessment: vi.fn(),
   getCommitmentWorkshopFills: vi.fn(),
   getCommitmentWorkshops: vi.fn(),
+  getCommitmentSignatureStatus: vi.fn(),
   saveCommitmentWorkshops: vi.fn(),
   createCommitmentCard: vi.fn(),
   updateCommitmentCard: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock('@/actions/safety', () => ({
   regenerateCommitmentRiskAssessment: mocks.regenerateCommitmentRiskAssessment,
   getCommitmentWorkshopFills: mocks.getCommitmentWorkshopFills,
   getCommitmentWorkshops: mocks.getCommitmentWorkshops,
+  getCommitmentSignatureStatus: mocks.getCommitmentSignatureStatus,
   saveCommitmentWorkshops: mocks.saveCommitmentWorkshops,
   createCommitmentCard: mocks.createCommitmentCard,
   updateCommitmentCard: mocks.updateCommitmentCard,
@@ -194,6 +196,20 @@ beforeEach(() => {
   mocks.getCommitmentCards.mockResolvedValue({
     code: 200,
     data: { cards: CARDS },
+  })
+  mocks.getCommitmentSignatureStatus.mockResolvedValue({
+    code: 200,
+    data: {
+      report_date: todayStr(),
+      signers: [
+        { role: '主要负责人', name: '王总', open_id: 'ou-s1', signed: true, reused: false, signed_at: '2026-11-09T08:00:00+00:00' },
+        { role: '技术负责人', name: '李总', open_id: 'ou-s2', signed: false, reused: null, signed_at: null },
+      ],
+      extra_signatures: [],
+      signed_count: 1,
+      total: 2,
+      all_signed: false,
+    },
   })
   mocks.getCommitmentWorkshopFills.mockResolvedValue({
     code: 200,

@@ -67,6 +67,27 @@ def _clean_optional(value: str | None) -> str | None:
     return normalized or None
 
 
+def _clean_signers(value: list[dict] | None) -> list[dict[str, str]]:
+    """签署人列表清洗：去除空行；open_id 不允许含「|」（卡片 name 编码分隔符）。"""
+    cleaned: list[dict[str, str]] = []
+    for item in value or []:
+        if not isinstance(item, dict):
+            continue
+        open_id = str(item.get("open_id") or "").strip()
+        if not open_id:
+            continue
+        if "|" in open_id:
+            raise AppException(message="签署人 open_id 不能包含「|」")
+        cleaned.append(
+            {
+                "role": str(item.get("role") or "").strip(),
+                "name": str(item.get("name") or "").strip(),
+                "open_id": open_id,
+            }
+        )
+    return cleaned
+
+
 def _decrypt_for_settings_page(encrypted: str | None) -> str:
     """设置页专用解密：密钥轮换导致解密失败时返回空串。
 
@@ -140,7 +161,7 @@ def _build_detail(
         commitment_notify_enabled=model.commitment_notify_enabled,
         commitment_push_time=model.commitment_push_time or "08:30",
         commitment_user_ids=list(model.commitment_user_ids or []),
-        commitment_signer_open_id=model.commitment_signer_open_id,
+        commitment_signers=list(model.commitment_signers or []),
         commitment_remind_interval_minutes=(
             model.commitment_remind_interval_minutes or 30
         ),
@@ -219,8 +240,8 @@ async def update_safety_feishu_app_settings(
                 commitment_notify_enabled=data.commitment_notify_enabled,
                 commitment_push_time=_clean_optional(data.commitment_push_time),
                 commitment_user_ids=list(data.commitment_user_ids or []),
-                commitment_signer_open_id=_clean_optional(
-                    data.commitment_signer_open_id
+                commitment_signers=_clean_signers(
+                    data.commitment_signers
                 ),
                 commitment_remind_interval_minutes=(
                     data.commitment_remind_interval_minutes or 30
@@ -316,9 +337,9 @@ async def update_safety_feishu_app_settings(
                 )
             if "commitment_user_ids" in data.model_fields_set:
                 model.commitment_user_ids = list(data.commitment_user_ids or [])
-            if "commitment_signer_open_id" in data.model_fields_set:
-                model.commitment_signer_open_id = _clean_optional(
-                    data.commitment_signer_open_id
+            if "commitment_signers" in data.model_fields_set:
+                model.commitment_signers = _clean_signers(
+                    data.commitment_signers
                 )
             if "commitment_remind_interval_minutes" in data.model_fields_set:
                 model.commitment_remind_interval_minutes = (
