@@ -191,7 +191,7 @@ export default function FeishuSettingsPage({
         data?: {
           items?: {
             name?: string
-            department_name?: string | null
+            department?: string | null
             feishu_open_id?: string | null
           }[]
         }
@@ -201,7 +201,7 @@ export default function FeishuSettingsPage({
         items
           .filter((item) => item.feishu_open_id)
           .map((item) => ({
-            label: `${item.name ?? ''}${item.department_name ? `（${item.department_name}）` : ''}`,
+            label: `${item.name ?? ''}${item.department ? `（${item.department}）` : ''}`,
             value: String(item.feishu_open_id),
           }))
       )
@@ -373,13 +373,9 @@ export default function FeishuSettingsPage({
       message.warning('请先填写飞书应用 App ID')
       return
     }
-    if ((form.commitment_user_ids ?? []).length === 0) {
-      message.warning('请先选择至少一名填报人员')
-      return
-    }
     setCommitmentTesting(true)
     try {
-      // 先保存当前填报配置，再向第一个填报人员发样例卡
+      // 先保存当前填报配置，再按后端规则发送样例卡（填报人优先，否则当前账号）
       const saveRes = await saveSafetyFeishuSettings(buildDuePayload())
       if (saveRes.code !== 200) {
         message.error(saveRes.message || '保存配置失败')
@@ -395,7 +391,7 @@ export default function FeishuSettingsPage({
     } finally {
       setCommitmentTesting(false)
     }
-  }, [buildDuePayload, form.app_id, form.commitment_user_ids, message])
+  }, [buildDuePayload, form.app_id, message])
 
   const handleTest = useCallback(async () => {
     setTesting(true)

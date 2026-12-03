@@ -222,7 +222,7 @@ export function SafetyCommitmentPanel({
         data?: {
           items?: {
             name?: string
-            department_name?: string | null
+            department?: string | null
             feishu_open_id?: string | null
           }[]
         }
@@ -231,7 +231,7 @@ export function SafetyCommitmentPanel({
         (body.data?.items ?? [])
           .filter((item) => item.feishu_open_id)
           .map((item) => ({
-            label: `${item.name ?? ''}${item.department_name ? `（${item.department_name}）` : ''}`,
+            label: `${item.name ?? ''}${item.department ? `（${item.department}）` : ''}`,
             value: String(item.feishu_open_id),
           }))
       )

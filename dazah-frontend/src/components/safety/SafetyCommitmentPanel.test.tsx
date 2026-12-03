@@ -1099,11 +1099,11 @@ describe('SafetyCommitmentPanel 车间填报人搜索', () => {
           items: [
             {
               name: '张三',
-              department_name: '201一车间',
+              department: '201一车间',
               feishu_open_id: 'ou-a',
             },
-            { name: '李四', department_name: null, feishu_open_id: 'ou-b' },
-            { name: '王五', department_name: null, feishu_open_id: null },
+            { name: '李四', department: null, feishu_open_id: 'ou-b' },
+            { name: '王五', department: null, feishu_open_id: null },
           ],
         },
       }),

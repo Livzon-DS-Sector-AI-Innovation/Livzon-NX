@@ -602,7 +602,7 @@ describe('FeishuSettingsPage interactions', () => {
     expect(mocks.testCommitmentNotify).toHaveBeenCalled()
     expect(mocks.message.success).toHaveBeenCalled()
 
-    // 未配置填报人员时阻止测试发送
+    // 未配置填报人员不再拦截：发送对象由后端决定（填报人优先，否则当前账号）
     mocks.testCommitmentNotify.mockClear()
     act(() => rendered!.root.unmount())
     rendered!.container.remove()
@@ -610,8 +610,7 @@ describe('FeishuSettingsPage interactions', () => {
     await settle()
     act(() => clickLastButton(rendered!.container, '发送测试填报卡'))
     await settle()
-    expect(mocks.message.warning).toHaveBeenCalledWith('请先选择至少一名填报人员')
-    expect(mocks.testCommitmentNotify).not.toHaveBeenCalled()
+    expect(mocks.testCommitmentNotify).toHaveBeenCalled()
   })
 })
 describe('FeishuSettingsPage：远程搜索与承诺测试失败分支', () => {
