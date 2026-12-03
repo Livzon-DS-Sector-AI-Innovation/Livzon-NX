@@ -130,7 +130,13 @@ async def publish_commitment(
     if not open_id:
         raise AppException(message="当前账号未绑定飞书，无法确认")
     # 保留承诺人姓名入参（兼容旧前端），确认人取当前账号
-    ok, reason = await confirm_safety(db, report_id, open_id, source="web")
+    ok, reason = await confirm_safety(
+        db,
+        report_id,
+        open_id,
+        source="web",
+        publisher_name=data.publisher_name,
+    )
     if not ok:
         raise AppException(message=reason)
     report_row = await db.get(SafetyCommitmentReport, report_id)

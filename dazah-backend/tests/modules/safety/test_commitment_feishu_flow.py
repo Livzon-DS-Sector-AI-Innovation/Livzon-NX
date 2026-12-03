@@ -451,6 +451,49 @@ async def test_push_summary_to_safety(
     assert sent_open == ["ou-safety-1", "ou-safety-2"]
 
 
+async def test_confirm_safety_first_wins(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pushed: list[str] = []
+
+    async def _fake_push(_db: Any, item: dict) -> tuple[int, int, int]:
+        pushed.append(str(item.get("report_date") or ""))
+        return 1, 0, 0
+
+    monkeypatch.setattr(
+        commitment_notify, "push_signature_cards", _fake_push
+    )
+    report = SafetyCommitmentReport(
+        id=uuid4(),
+        report_date=date(2026, 11, 9),
+        enterprise_status={"workshop_total": 1},
+        commitment_text="今日郑重承诺。",
+        status="draft",
+    )
+    db_session.add(report)
+    await db_session.flush()
+
+    ok, reason = await commitment_notify.confirm_safety(
+        db_session, report.id, "ou-safety-1", "web", publisher_name="秦刚"
+    )
+    assert ok is True and reason == ""
+    await db_session.refresh(report)
+    assert report.safety_confirmed_at is not None
+    assert report.safety_confirmed_by == "ou-safety-1"
+    assert report.safety_confirm_source == "web"
+    assert report.status == "published"
+    # 平台确认携带的承诺人（主要负责人）姓名写入日报
+    assert report.publisher_name == "秦刚"
+    assert pushed == ["2026-11-09"]
+
+    # 另一入口再来确认：先到生效，返回已由平台确认
+    ok2, reason2 = await commitment_notify.confirm_safety(
+        db_session, report.id, "ou-safety-2", "feishu"
+    )
+    assert ok2 is False
+    assert "已由平台确认" in reason2
+
+
 async def test_push_signature_cards(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -213,10 +213,16 @@ async def push_summary_to_safety(
 
 
 async def confirm_safety(
-    db: AsyncSession, report_id: Any, open_id: str, source: str
+    db: AsyncSession,
+    report_id: Any,
+    open_id: str,
+    source: str,
+    *,
+    publisher_name: str = "",
 ) -> tuple[bool, str]:
     """安全部确认（飞书卡片/平台二选一，先到生效，后者失效）。
 
+    平台确认携带的承诺人（主要负责人）姓名优先于日报已有值；
     确认即发布并推送签署人；已确认时返回失败与原因。
     """
     from datetime import UTC
@@ -241,8 +247,26 @@ async def confirm_safety(
     report.safety_confirmed_by = open_id
     report.safety_confirm_source = source
     report.status = "published"
-    report.publisher_name = report.publisher_name or name
+    report.publisher_name = (
+        publisher_name.strip() or report.publisher_name or name
+    )
     report.published_at = report.published_at or dt.now(UTC)
+    from app.platform.audit.service import record_audit_log
+
+    try:
+        await record_audit_log(
+            db,
+            action="confirm",
+            user_id=getattr(user_row, "id", None),
+            resource_type="safety_commitment_report",
+            resource_id=report.id,
+            new_value={
+                "source": source,
+                "publisher_name": report.publisher_name,
+            },
+        )
+    except Exception:
+        logger.exception("安全承诺确认审计记录失败")
     await db.commit()
     await db.refresh(report)
     from app.modules.safety.service.safety_commitment import _to_item
