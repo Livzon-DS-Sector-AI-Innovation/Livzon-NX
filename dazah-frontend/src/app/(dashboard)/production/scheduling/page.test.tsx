@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const actions = vi.hoisted(() => ({
   uploadScheduleExcel: vi.fn(),
+  syncScheduleFromFeishu: vi.fn(),
   getScheduleExcelArchives: vi.fn(),
   getScheduleExcelArchive: vi.fn(),
   deleteScheduleExcelArchive: vi.fn(),
@@ -712,5 +713,71 @@ describe('SchedulingPage schedule validation (FA only)', () => {
     expect(actions.saveScheduleConstraints).toHaveBeenCalledTimes(1)
     expect(actions.saveScheduleConstraints.mock.calls[0][1]).toBe('FA')
     expect(document.body.textContent || '').toContain('排产约束已保存')
+  })
+})
+
+const syncEntry = vi.hoisted(() => ({
+  props: null as Record<string, unknown> | null,
+}))
+
+vi.mock('@/components/production/SyncSettingsButton', () => ({
+  default: (props: Record<string, unknown>) => {
+    syncEntry.props = props
+    return <button data-testid="feishu-sync-entry">飞书同步</button>
+  },
+}))
+
+describe('DR 排产飞书同步入口', () => {
+  let root: Root
+  let container: HTMLElement
+
+  beforeEach(() => {
+    setProductionAdminForTest()
+    useProductContextStore.getState().setProductCode('DR')
+    actions.getScheduleExcelArchives.mockResolvedValue({
+      code: 200,
+      message: 'success',
+      data: [],
+    })
+    syncEntry.props = null
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+  })
+
+  afterEach(() => {
+    act(() => root.unmount())
+    container?.remove()
+    vi.clearAllMocks()
+  })
+
+  it('DR 排产页渲染飞书同步入口并传入产品与同步目标', async () => {
+    act(() => {
+      root.render(<App><SchedulingPage /></App>)
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60))
+    })
+    const entry = container.querySelector('[data-testid="feishu-sync-entry"]')
+    expect(entry).toBeTruthy()
+    expect(syncEntry.props).toMatchObject({
+      productName: '多拉菌素',
+      syncTarget: 'schedule_excel',
+    })
+  })
+
+  it('非 DR 产品不渲染飞书同步入口', async () => {
+    useProductContextStore.getState().setProductCode('MC')
+    act(() => {
+      root.render(<App><SchedulingPage /></App>)
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60))
+    })
+    expect(container.querySelector('[data-testid="feishu-sync-entry"]')).toBeNull()
+    const syncBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      (b.textContent || '').includes('飞书同步'),
+    )
+    expect(syncBtn).toBeUndefined()
   })
 })
