@@ -46,6 +46,13 @@ class SafetyFeishuAppSettingsDetail(BaseModel):
     commitment_safety_user_ids: list[str] = Field(default_factory=list)
     commitment_summary_push_time: str = "14:00"
     commitment_remind_interval_minutes: int = 30
+    # 妙搭作业票对接（只读同步）
+    miao_api_base_url: str = ""
+    miao_api_key_masked: str = ""
+    miao_sync_enabled: bool = False
+    miao_last_sync_at: datetime | None = None
+    miao_last_sync_status: str | None = None
+    miao_last_sync_error: str | None = None
     is_enabled: bool = True
     knowledge_last_sync_status: str | None = None
     knowledge_last_sync_error: str | None = None
@@ -100,6 +107,10 @@ class UpdateSafetyFeishuAppSettingsRequest(BaseModel):
     commitment_safety_user_ids: list[str] = Field(default_factory=list)
     commitment_summary_push_time: str = Field(default="14:00", max_length=5)
     commitment_remind_interval_minutes: int = Field(default=30, ge=5, le=720)
+    # 妙搭作业票对接（只读同步）：Key 留空或传回掩码表示不修改
+    miao_api_base_url: str = Field(default="", max_length=200)
+    miao_api_key: str = Field(default="", max_length=200)
+    miao_sync_enabled: bool = False
     is_enabled: bool = True
 
 

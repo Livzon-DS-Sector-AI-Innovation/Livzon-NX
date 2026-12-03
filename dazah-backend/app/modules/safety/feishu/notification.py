@@ -100,6 +100,47 @@ async def send_user_card(
         return False
 
 
+async def send_raw_card(open_id: str, card: dict[str, Any]) -> str | None:
+    """发送自定义卡片 JSON（卡片 2.0 表单等），返回 message_id。"""
+    try:
+        if not open_id:
+            return None
+        client = await get_safety_feishu_client()
+        token = await get_safety_tenant_token(client)
+
+        from lark_oapi.api.im.v1 import (
+            CreateMessageRequest,
+            CreateMessageRequestBody,
+        )
+
+        req = (
+            CreateMessageRequest.builder()
+            .receive_id_type("open_id")
+            .request_body(
+                CreateMessageRequestBody.builder()
+                .receive_id(open_id)
+                .msg_type("interactive")
+                .content(_json_dumps(card))
+                .build()
+            )
+            .build()
+        )
+        req.headers["Authorization"] = f"Bearer {token}"
+        resp = await client.im.v1.message.acreate(req)
+        if not resp.success():
+            logger.error(
+                "send_raw_card 失败: open_id=%s code=%s msg=%s",
+                open_id,
+                resp.code,
+                resp.msg,
+            )
+            return None
+        return resp.data.message_id if resp.data else None
+    except Exception:
+        logger.exception("send_raw_card 异常: open_id=%s", open_id)
+        return None
+
+
 async def update_card(message_id: str, card: dict[str, Any]) -> bool:
     """更新已发送的卡片消息（PATCH）。
 

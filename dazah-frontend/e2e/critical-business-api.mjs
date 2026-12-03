@@ -1,5 +1,5 @@
 const permitId = '31000000-0000-4000-8000-000000000001'
-const nodeId = '31000000-0000-4000-8000-000000000002'
+const pendingPermitId = '31000000-0000-4000-8000-000000000003'
 const permitsPath = '/api/v1/safety/work-permits'
 const certificatesPath = '/api/v1/safety/work-certificates'
 const permitsKey = 'safety:ops-safety:work-permits'
@@ -15,14 +15,43 @@ const workshops = [
 const equipmentNames = { '201-1': '一车间测试真空泵', '201-2': '二车间测试反应釜' }
 const emptyEquipmentStats = { total: 0, by_status: {}, by_category: {}, by_location: {} }
 
+const permitSteps = [
+  { step_order: 1, step_name: '安全交底', approver_name: '测试审批人', sign_mode: 'user',
+    status: 'approved', status_label: '已签署', comment: '同意',
+    signed_at: '2026-12-03T01:02:13.099Z', signature_url: 'data:image/png;base64,AAAA' },
+  { step_order: 2, step_name: '车间负责人', approver_name: '测试负责人', sign_mode: 'user',
+    status: 'pending', status_label: '待审批', comment: null, signed_at: null, signature_url: null },
+]
 const permit = {
-  id: permitId, permit_no: 'DH-E2E-001', permit_type: 'hot_work', permit_level: 'grade2',
-  status: 'pending_approval', apply_department: '测试车间', work_description: '罐区动火核验', work_location: '测试罐区',
-  approval_round: 1, current_node_seq: 1,
-  persons: [], risk_identifications: [], safety_measures: [], type_data: {}, relations: [], attachments: [], gas_analyses: [],
-  nodes: [{ id: nodeId, round: 1, seq: 1, node_kind: 'approve', node_key: 'review', node_name: '车间审批', status: 'pending' }],
+  id: permitId, permit_no: 'DH-E2E-001', permit_type: 'DH', permit_type_label: '动火',
+  status: 'approved', status_label: '已通过', applicant_unit: '测试车间', work_unit: '检修班',
+  content: '罐区动火核验', location: '测试罐区',
+  planned_start: '2026-12-03T00:00:00Z', planned_end: '2026-12-03T08:00:00Z',
+  created_at_miao: '2026-12-03T00:57:27.186Z', applicant_name: '测试申请人',
+  current_step: 2, steps: permitSteps,
 }
-const draft = { ...permit, id: '31000000-0000-4000-8000-000000000003', permit_no: 'DH-E2E-002', status: 'draft' }
+const pendingPermit = { ...permit, id: pendingPermitId, permit_no: 'DH-E2E-002', status: 'pending', status_label: '审批中' }
+const permitDetail = {
+  ...permit,
+  guardian_name: '测试监护人',
+  form_data: {
+    'handover.date': '2026-12-03',
+    'handover.remark': '注意防火',
+    'handover.items': JSON.stringify([{ index: 0, result: 'done' }]),
+    gasRows: JSON.stringify([{ sampleTime: '2026-12-03 09:00', representativeGas: '可燃气体', analysisResult: '0', analystName: '测试分析员' }]),
+    'measure.processRisk.0.fill': '确认',
+  },
+  risk_selected: [4, 8],
+  measures: { processRisk: [0] },
+  gas_records: [{ sampleTime: '2026-12-03 10:00', result: '合格' }],
+  measure_signs: [
+    { id: 'ms-e2e-1', section_key: 'processRisk', item_index: 0, label: '作业负责人签字',
+      measure_text: '作业负责人确认', signer_kind: 'external', signer_name: '测试签字人', cert_no: null,
+      status: 'signed', signed_at: '2026-12-03T02:00:00Z', signature_url: 'data:image/png;base64,BBBB' },
+  ],
+  logs: [{ action: 'approve', operator_id: 'u-e2e', detail: '节点「安全交底」通过', created_at: '2026-12-03T01:02:13.110Z' }],
+  detail_fetched_at: '2026-12-03T03:00:00Z',
+}
 const certificates = [
   { id: '31000000-0000-4000-8000-000000000004', person_name: '到期证件测试员', certificate_no: 'E2E-CERT-001', certificate_category: '焊接与热切割作业', status: 'expiring', days_to_expiry: 12, files: [] },
   { id: '31000000-0000-4000-8000-000000000005', person_name: '过期证件测试员', certificate_no: 'E2E-CERT-002', certificate_category: '焊接与热切割作业', status: 'expired', days_to_expiry: -5, files: [] },
@@ -32,8 +61,6 @@ const hazardRecord = {
   department: '危险源测试车间', position: '测试岗位',
   overall_status: 'completed', ai_node_progress: 'completed',
 }
-const decisions = new Map()
-const decisionAttempts = new Map()
 const equipmentRegistryReads = new Map()
 const equipmentLedgerReads = new Map()
 
@@ -53,7 +80,6 @@ export async function handleCriticalBusiness(request, response, token, baseUser)
     response.end(JSON.stringify({ code: status, message, data, meta }))
     return true
   }
-  const canReview = token.startsWith('critical-safety-reviewer-')
   const isHazardLedgerAdmin = token.startsWith('critical-safety-ledger-admin-')
   const read = ['access', 'query']
   if (path === '/api/v1/identity/me') {
@@ -63,7 +89,7 @@ export async function handleCriticalBusiness(request, response, token, baseUser)
       page_permission_rollouts: { [moduleCode]: 'enforced' },
       page_permissions: equipment
         ? [grant(moduleCode, assetsKey, read, { visible_sections: ['201-1', '201-2'] })]
-        : [grant(moduleCode, permitsKey, canReview ? [...read, 'operate'] : read), grant(moduleCode, certificatesKey, read)],
+        : [grant(moduleCode, permitsKey, read), grant(moduleCode, certificatesKey, read)],
     })
   }
 
@@ -126,33 +152,21 @@ export async function handleCriticalBusiness(request, response, token, baseUser)
     return false
   }
 
-  const decision = decisions.get(token)
-  const activePermit = decision ? { ...permit, status: decision.status,
-    nodes: [{ ...permit.nodes[0], status: decision.status, opinion: decision.opinion, acted_by_name: '测试审批人' }],
-  } : permit
-  if (path === '/api/v1/safety/__test/permit-decision') {
-    return reply({ decision: decision ?? null, attempts: decisionAttempts.get(token) ?? 0 })
+  if (path === `${permitsPath}/stats`) {
+    return reply({ total: 2, by_status: { approved: 1, pending: 1 }, by_type: { DH: 2 } })
   }
-  if (path === `${permitsPath}/meta`) return reply({ permit_types: [{ value: 'hot_work', label: '动火作业' }], level_options: {} })
-  if (path === `${permitsPath}/stats`) return reply({ total: 2, draft: 1, pending_approval: 1, my_pending_approvals: Number(canReview) })
   if (path === permitsPath) {
     const status = url.searchParams.get('status')
-    const items = [activePermit, draft].filter((item) => !status || item.status === status)
-    return reply({ items, total: items.length })
+    const items = [permit, pendingPermit].filter((item) => !status || item.status === status)
+    return reply({ items, total: items.length, page: 1, page_size: 20 })
   }
-  if (path === `${permitsPath}/${permitId}`) return reply(activePermit)
-  const actionPath = `${permitsPath}/${permitId}/nodes/${nodeId}/`
-  if (request.method === 'POST' && [actionPath + 'approve', actionPath + 'reject'].includes(path)) {
-    decisionAttempts.set(token, (decisionAttempts.get(token) ?? 0) + 1)
-    if (!canReview) return reply(null, 403, '当前账号无审批权限')
-    const chunks = []
-    for await (const chunk of request) chunks.push(chunk)
-    const { opinion } = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-    const reject = path.endsWith('/reject')
-    if (reject && !opinion?.trim()) return reply(null, 422, '请填写驳回意见')
-    const status = reject ? 'rejected' : 'approved'
-    decisions.set(token, { status, opinion, nodeId })
-    return reply({ status })
+  if (request.method === 'POST' && path === `${permitsPath}/mirror-sync`) {
+    return reply({ status: 'ok', synced: 2, removed: 0, error: null })
+  }
+  if (path === `${permitsPath}/${permitId}`) return reply(permitDetail)
+  if (path === `${permitsPath}/${pendingPermitId}`) {
+    return reply({ ...permitDetail, ...pendingPermit, form_data: {}, risk_selected: [], measures: {},
+      gas_records: [], measure_signs: [], logs: [], guardian_name: null })
   }
   if (path === `${certificatesPath}/categories`) return reply({ categories: [] })
   if (path === `${certificatesPath}/expiry-summary`) return reply({ total: 2, valid: 0, expiring_in_30d: 1, expired: 1 })

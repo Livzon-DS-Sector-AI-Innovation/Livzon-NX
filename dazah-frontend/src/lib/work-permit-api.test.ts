@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  PERMITS_NEW_URL,
   certificateFileContentUrl,
   certificateFilePreviewUrl,
-  workPermitAttachmentContentUrl,
-  workPermitAttachmentPreviewUrl,
+  workPermitPdfUrl,
 } from './work-permit-api'
 
 describe('work-permit url builders', () => {
@@ -17,12 +17,12 @@ describe('work-permit url builders', () => {
     )
   })
 
-  it('作业票附件内容与预览地址', () => {
-    expect(workPermitAttachmentPreviewUrl('p1', 'a1')).toBe(
-      '/api/v1/safety/work-permits/p1/attachments/a1/preview',
+  it('妙搭发起入口与 PDF 代理地址', () => {
+    expect(PERMITS_NEW_URL).toBe(
+      'https://j0eukrlohu.feishuapp.com/app/app_17jq1g6gkxz/permits/new',
     )
-    expect(workPermitAttachmentContentUrl('p1', 'a1')).toBe(
-      '/api/v1/safety/work-permits/p1/attachments/a1/content',
+    expect(workPermitPdfUrl('p1')).toBe(
+      '/api/v1/safety/work-permits/p1/pdf',
     )
   })
 })

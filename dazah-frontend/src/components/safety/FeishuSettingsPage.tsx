@@ -122,6 +122,9 @@ export default function FeishuSettingsPage({
       }[],
     commitment_remind_interval_minutes:
       initialSettings?.commitment_remind_interval_minutes ?? 30,
+    miao_api_base_url: initialSettings?.miao_api_base_url || '',
+    miao_api_key: '',
+    miao_sync_enabled: initialSettings?.miao_sync_enabled ?? false,
     is_enabled: initialSettings?.is_enabled ?? true,
   })
   const [notifyChatIdsText, setNotifyChatIdsText] = useState(
@@ -756,42 +759,68 @@ export default function FeishuSettingsPage({
           </div>
         </Space>
       </Card>
-      <Card title="8 大作业票通知（提交/审批/验票/完工/复检催办卡片）">
+      <Card title="妙搭作业票系统对接">
         <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
-          <Switch
-            checked={form.permit_notify_enabled}
-            aria-label="启用作业票飞书通知"
-            onChange={(checked) =>
-              setForm((current) => ({
-                ...current,
-                permit_notify_enabled: checked,
-              }))
-            }
-          />
-          <Typography.Text type="secondary">
-            启用后作业票待办节点会向指派审批人发送互动卡片（可直接同意/驳回），
-            状态变化与动火/受限空间复检到期会通知相关人员；非生产环境自动推送被护栏拦截。
-          </Typography.Text>
           <Space.Compact block>
             <Button disabled style={{ cursor: 'default', width: 140 }}>
-              群 chat_id
+              API 基址
             </Button>
             <Input
-              value={permitChatIdsText}
-              placeholder="抄送群 chat_id，多个用英文逗号分隔（oc_ 开头）"
-              onChange={(event) => setPermitChatIdsText(event.target.value)}
+              value={form.miao_api_base_url ?? ''}
+              placeholder="https://j0eukrlohu.feishuapp.com/app/app_17jq1g6gkxz"
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  miao_api_base_url: event.target.value,
+                }))
+              }
             />
           </Space.Compact>
           <Space.Compact block>
             <Button disabled style={{ cursor: 'default', width: 140 }}>
-              个人 open_id
+              API Key
             </Button>
-            <Input
-              value={permitUserIdsText}
-              placeholder="抄送个人 open_id，多个用英文逗号分隔（ou_ 开头）"
-              onChange={(event) => setPermitUserIdsText(event.target.value)}
+            <Input.Password
+              value={form.miao_api_key ?? ''}
+              placeholder={
+                initialSettings?.miao_api_key_masked || '尚未配置'
+              }
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  miao_api_key: event.target.value,
+                }))
+              }
             />
           </Space.Compact>
+          <Space>
+            <Switch
+              checked={form.miao_sync_enabled}
+              aria-label="启用妙搭作业票每分钟同步"
+              onChange={(checked) =>
+                setForm((current) => ({
+                  ...current,
+                  miao_sync_enabled: checked,
+                }))
+              }
+            />
+            <Typography.Text>每分钟同步作业票台账</Typography.Text>
+          </Space>
+          {initialSettings?.miao_last_sync_at && (
+            <Typography.Text type="secondary">
+              上次同步：
+              {new Date(initialSettings.miao_last_sync_at).toLocaleString(
+                'zh-CN',
+                { hour12: false }
+              )}
+              {initialSettings.miao_last_sync_status
+                ? ` · ${initialSettings.miao_last_sync_status}`
+                : ''}
+              {initialSettings.miao_last_sync_error
+                ? ` · ${initialSettings.miao_last_sync_error}`
+                : ''}
+            </Typography.Text>
+          )}
         </Space>
       </Card>
       <Card title="特种作业证件到期提醒">

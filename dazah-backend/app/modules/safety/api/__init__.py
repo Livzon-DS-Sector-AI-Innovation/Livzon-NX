@@ -26,6 +26,7 @@ from app.modules.safety.api.hazard_identifications import hazard_identifications
 from app.modules.safety.api.hazards import hazards_router
 from app.modules.safety.api.hazchem import hazchem_router
 from app.modules.safety.api.knowledge import knowledge_router
+from app.modules.safety.api.miao_permits import miao_permits_router
 from app.modules.safety.api.oh_detection_reports import oh_detection_reports_router
 from app.modules.safety.api.oh_hazard_monitors import oh_hazard_monitors_router
 from app.modules.safety.api.oh_health_exams import oh_health_exams_router
@@ -41,7 +42,6 @@ from app.modules.safety.api.special_ops_personnel import special_ops_personnel_r
 from app.modules.safety.api.targets import safety_targets_router
 from app.modules.safety.api.trainings import trainings_router
 from app.modules.safety.api.work_certificates import work_certificates_router
-from app.modules.safety.api.work_permits import work_permits_router
 
 router = APIRouter()
 
@@ -77,6 +77,5 @@ router.include_router(special_ops_permits_router)
 router.include_router(special_ops_personnel_router)
 router.include_router(trainings_router)
 router.include_router(work_certificates_router)
-# work_permit_sign_public_router 为免登端点（HMAC token 保护），不能挂在
-# 带 require_module_view 依赖的业务路由下；在 api/router.py 顶层单独挂载
-router.include_router(work_permits_router)
+# 作业票已迁飞书妙搭：本平台只保留只读台账（镜像/详情/PDF 代理）
+router.include_router(miao_permits_router)

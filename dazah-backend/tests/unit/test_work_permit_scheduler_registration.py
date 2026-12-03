@@ -1,7 +1,7 @@
-"""作业票/证件/承诺推送/烟酒镜像调度注册守护测试。
+"""安全模块调度注册与妙搭同步循环守护测试。
 
-main.py lifespan 将这些生成器注册进统一调度引擎；任务重名会在启动时
-抛 ValueError 导致应用无法启动，这里守护名称唯一且可注册。
+原作业票气体复检催办已随作业票引擎下线；证件/承诺推送仍由统一调度引擎
+注册。妙搭作业票镜像同步改为自建 60 秒循环（不依赖调度引擎）。
 """
 
 import asyncio
@@ -14,61 +14,50 @@ from app.modules.administration.scheduled import (
 from app.modules.safety.scheduled import (
     SafetyCertificateExpiryReminderGenerator,
     SafetyCommitmentPushGenerator,
-    SafetyWorkPermitGasDueGenerator,
 )
 from app.platform.scheduler.registry import SchedulerRegistry
 
 
 def test_multi_batch_generators_register_with_unique_names() -> None:
-    gas_gen = SafetyWorkPermitGasDueGenerator()
     cert_gen = SafetyCertificateExpiryReminderGenerator()
     push_gen = SafetyCommitmentPushGenerator()
     admin_gen = AdministrationFeishuReadSyncGenerator()
 
-    assert gas_gen.name == "safety.work_permit_gas_due"
     assert cert_gen.name == "safety.cert_expiry_daily"
     assert push_gen.name == "safety.commitment_daily_push"
     assert admin_gen.name == "administration.feishu_read_sync"
 
     registry = SchedulerRegistry()
-    for gen in (gas_gen, cert_gen, push_gen, admin_gen):
+    for gen in (cert_gen, push_gen, admin_gen):
         registry.register_generator(gen)
 
-    for gen in (gas_gen, cert_gen, push_gen, admin_gen):
+    for gen in (cert_gen, push_gen, admin_gen):
         with pytest.raises(ValueError):
             registry.register_generator(gen)
 
 
-async def test_sign_relay_config_and_poller_disabled_by_default(
+async def test_miao_permit_sync_loop_is_stoppable(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """签名中继：默认配置不启用；配置网关后 poller 才启动。"""
-    from app.core.config import get_settings
-    from app.modules.safety.sign_relay_poller import (
-        start_sign_relay_poller_task,
-    )
+    """妙搭同步循环：可被 stop 事件快速唤醒退出（不真正同步）。"""
+    from app.modules.safety import scheduled as safety_scheduled
 
-    # 默认无网关地址 → 不启动
-    settings = get_settings()
-    assert settings.SIGN_RELAY_GATEWAY_BASE == ""
-    assert settings.SIGN_RELAY_GATEWAY_ENABLED is False
-    task = start_sign_relay_poller_task()
-    assert task is None
+    calls: list[str] = []
 
-    # 启用后创建后台协程（async 事件循环内 asyncio.create_task 可用）
+    async def fake_sync(db: object) -> dict[str, object]:
+        calls.append("sync")
+        return {"status": "skipped", "synced": 0, "removed": 0, "error": None}
+
     monkeypatch.setattr(
-        "app.modules.safety.sign_relay_poller.get_settings",
-        lambda: type("S", (), {
-            "SIGN_RELAY_GATEWAY_BASE": "http://relay.test",
-            "SIGN_RELAY_KEY": "k",
-            "SIGN_RELAY_POLL_SECONDS": 10,
-            "SIGN_RELAY_GATEWAY_ENABLED": True,
-        })(),
+        "app.modules.safety.service.miao_permit_sync.sync_miao_permits",
+        fake_sync,
     )
-    task2 = start_sign_relay_poller_task()
-    assert task2 is not None
-    task2.cancel()
-    try:
-        await task2
-    except asyncio.CancelledError:
-        pass
+    # 用极短间隔把循环跑起来再停
+    monkeypatch.setattr(safety_scheduled, "MIAO_SYNC_INTERVAL_SECONDS", 0)
+    safety_scheduled._miao_sync_stop.clear()
+    task = asyncio.create_task(safety_scheduled.miao_permit_sync_loop())
+    await asyncio.sleep(0.2)
+    safety_scheduled.stop_miao_permit_sync()
+    await asyncio.wait_for(task, timeout=5)
+    assert calls, "循环应至少执行一轮"
+    assert safety_scheduled._miao_sync_stop.is_set()

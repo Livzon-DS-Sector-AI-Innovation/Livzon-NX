@@ -172,6 +172,14 @@ def _build_detail(
         commitment_remind_interval_minutes=(
             model.commitment_remind_interval_minutes or 30
         ),
+        miao_api_base_url=model.miao_api_base_url or "",
+        miao_api_key_masked=mask_api_key(
+            _decrypt_for_settings_page(model.miao_api_key)
+        ),
+        miao_sync_enabled=model.miao_sync_enabled,
+        miao_last_sync_at=model.miao_last_sync_at,
+        miao_last_sync_status=model.miao_last_sync_status,
+        miao_last_sync_error=model.miao_last_sync_error,
         is_enabled=model.is_enabled,
         knowledge_last_sync_status=model.knowledge_last_sync_status,
         knowledge_last_sync_error=model.knowledge_last_sync_error,
@@ -366,6 +374,15 @@ async def update_safety_feishu_app_settings(
                 model.commitment_remind_interval_minutes = (
                     data.commitment_remind_interval_minutes or 30
                 )
+            if "miao_api_base_url" in data.model_fields_set:
+                model.miao_api_base_url = (data.miao_api_base_url or "").strip()
+            if "miao_sync_enabled" in data.model_fields_set:
+                model.miao_sync_enabled = bool(data.miao_sync_enabled)
+            miao_key = (data.miao_api_key or "").strip()
+            if miao_key and miao_key != mask_api_key(
+                _decrypt_for_settings_page(model.miao_api_key)
+            ):
+                model.miao_api_key = encrypt_api_key(miao_key)
         await db.commit()
         return _build_detail(model)
     except (OperationalError, ProgrammingError) as exc:
