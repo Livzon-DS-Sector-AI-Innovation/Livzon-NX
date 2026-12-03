@@ -860,8 +860,8 @@ export default function FeishuSettingsPage({
               }
             />
             <Typography.Text type="secondary">
-              到达下方推送时间后，向各车间负责人推送当日企业状态填报卡
-              （车间名单在「安全承诺」页管理）；同一自然日只推一次，
+              到达下方推送时间后，向各车间填报人推送当日企业状态填报卡
+              （一人多车间合并一条；车间名单在「安全承诺」页管理）；同一自然日只推一次，
               超过催办间隔仍未填报的车间自动催办（非生产环境自动跳过）
             </Typography.Text>
           </Space>

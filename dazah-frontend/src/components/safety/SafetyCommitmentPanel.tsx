@@ -211,7 +211,7 @@ export function SafetyCommitmentPanel({
     { label: string; value: string }[]
   >([])
 
-  /** 车间负责人搜索：仅已绑定飞书的平台人员，选中即回填姓名 + open_id。 */
+  /** 车间填报人搜索：全厂已绑定飞书的平台人员，选中即回填姓名 + open_id。 */
   const searchWsPersonnel = useCallback(async (keyword: string) => {
     const query = new URLSearchParams({ limit: '50' })
     if (keyword.trim()) query.set('keyword', keyword.trim())
@@ -1306,9 +1306,9 @@ export function SafetyCommitmentPanel({
         }
       >
         <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
-          每日推送时间到后，各车间负责人收到本车间企业状态填报卡；全部车间填齐后
-          自动汇总并推送到飞书设置的汇总群，由安全员在本页整理发布。车间名含括号
-          身份（如 201-2车间（MC）），请勿删改括号。
+          每日推送时间到后，各车间填报人收到本车间企业状态填报卡；全部车间填齐后
+          自动汇总，到汇总时间推送安全部人员确认。车间名含括号
+          身份（如 201二车间（多拉）），请勿删改括号。
         </Typography.Paragraph>
         {wsConfigs.map((row, idx) => (
           <Card
