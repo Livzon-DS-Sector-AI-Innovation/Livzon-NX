@@ -9,6 +9,7 @@ create_archive 同一存档管道（块识别/历史冻结），并支持原件�
 由通用「飞书同步设置」弹窗（SyncSettingsButton）维护，
 经 /feishu/tables/{config_id}/sync 由 sync_config_by_target 路由到本模块。
 """
+
 from __future__ import annotations
 
 import logging
@@ -23,9 +24,9 @@ from openpyxl import Workbook
 from openpyxl.utils import get_column_letter
 
 from app.core.config import get_settings
+from app.core.secrets import decrypt_secret
 from app.modules.production.production_feishu_models import ProductionFeishuConfig
 from app.platform.integrations.feishu.utils import OPEN_API_BASE_URL
-from app.core.secrets import decrypt_secret
 
 logger = logging.getLogger(__name__)
 
