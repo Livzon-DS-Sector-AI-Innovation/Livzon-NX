@@ -21,6 +21,18 @@ from app.modules.safety.service import miao_permit_sync as sync_mod
 _MARK = "MIAOSYNC测试"
 
 
+@pytest.fixture(autouse=True)
+def _encryption_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """CI 环境不注入 LLM_ENCRYPTION_KEY，测试内提供稳定 Fernet 密钥。"""
+    from cryptography.fernet import Fernet
+
+    from app.core.config import get_settings
+
+    monkeypatch.setattr(
+        get_settings(), "LLM_ENCRYPTION_KEY", Fernet.generate_key().decode()
+    )
+
+
 def _permit_payload(
     *, permit_id: str, no: str, status: str = "pending", steps: int = 1
 ) -> dict[str, Any]:
