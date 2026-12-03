@@ -24,7 +24,7 @@ const MAX_SIZE_MB = 20
 
 const sourceLabels: Record<string, { label: string; color: string }> = {
   live: { label: '实时入库', color: 'success' },
-  history: { label: '历史价', color: 'processing' },
+  history: { label: '历史价（含税）', color: 'processing' },
   name_fuzzy: { label: '名称匹配', color: 'warning' },
   unmatched: { label: '未匹配', color: 'default' },
 }

@@ -810,9 +810,15 @@ class MaterialPriceSummary(BaseModel):
     batch_count: int = Field(0, description="价格记录数")
     supplier_count: int = Field(0, description="供应商数")
     latest_year: int = Field(..., description="最近年度")
-    min_price: Decimal | None = Field(..., description="历史最低单价，单位缺失时为空")
-    max_price: Decimal | None = Field(..., description="历史最高单价，单位缺失时为空")
-    avg_price: Decimal | None = Field(..., description="历史平均单价，单位缺失时为空")
+    min_price: Decimal | None = Field(
+        ..., description="历史最低单价（含税），单位缺失时为空"
+    )
+    max_price: Decimal | None = Field(
+        ..., description="历史最高单价（含税），单位缺失时为空"
+    )
+    avg_price: Decimal | None = Field(
+        ..., description="历史平均单价（含税），单位缺失时为空"
+    )
     has_suspicious: bool = Field(False, description="是否含疑单位异常价格")
     live_batch_count: int = Field(0, description="相同单位的仓储实时入库记录数")
     live_latest_price: Decimal | None = Field(
@@ -842,7 +848,9 @@ class MaterialPriceBatch(BaseModel):
     batch_no: str = Field("", description="批次号")
     supplier_name: str = Field("", description="供应商名称")
     unit: str = Field("", description="主单位")
-    unit_price: Decimal = Field(..., description="单位价格")
+    unit_price: Decimal = Field(
+        ..., description="单位价格（历史批次为含 13% 税价，实时批次为台账原值）"
+    )
     quantity: Decimal = Field(..., description="采购数量")
     amount: Decimal = Field(..., description="金额")
     price_flag: str = Field("normal", description="价格标记")
@@ -855,9 +863,15 @@ class MaterialPriceYear(BaseModel):
     data_year: int = Field(..., description="数据年度")
     unit: str = Field("", description="该组记录的单位")
     batch_count: int = Field(0, description="记录数")
-    min_price: Decimal | None = Field(..., description="年度最低单价，单位缺失时为空")
-    max_price: Decimal | None = Field(..., description="年度最高单价，单位缺失时为空")
-    avg_price: Decimal | None = Field(..., description="年度平均单价，单位缺失时为空")
+    min_price: Decimal | None = Field(
+        ..., description="年度最低单价（含税），单位缺失时为空"
+    )
+    max_price: Decimal | None = Field(
+        ..., description="年度最高单价（含税），单位缺失时为空"
+    )
+    avg_price: Decimal | None = Field(
+        ..., description="年度平均单价（含税），单位缺失时为空"
+    )
     quantity: Decimal | None = Field(..., description="年度采购数量，单位缺失时为空")
 
 
@@ -1054,4 +1068,84 @@ class HardwarePlanCheckApiResponse(BaseModel):
     code: int = Field(200, description="响应状态码")
     message: str = Field("success", description="响应消息")
     data: HardwarePlanCheckResult
+    meta: dict[str, Any] | None = None
+
+class PriceImportSampleRow(BaseModel):
+    """预览样例行：识别结果的关键字段。"""
+
+    material_code: str = Field(..., description="物料编码")
+    material_name: str = Field("", description="物料名称")
+    unit: str = Field("", description="单位")
+    unit_price: str = Field(..., description="单价")
+    quantity: str = Field("0", description="数量")
+    amount: str = Field("0", description="金额")
+
+
+class PriceImportPreviewSheet(BaseModel):
+    """单个工作表的识别结果。"""
+
+    sheet_name: str = Field(..., description="工作表名")
+    header_row: int = Field(..., description="列标题行号（1 起）")
+    recognized_by: str = Field(
+        ..., description="识别方式：rules=表头关键词 / ai=模型识别 / manual=按确认结果"
+    )
+    columns: dict[str, int] = Field(
+        ..., description="字段角色到列号的映射（1 起，供导入确认回传）"
+    )
+    headers: list[str] = Field(
+        default_factory=list, description="表头行各列文本（按列序）"
+    )
+    year: int | None = Field(
+        None, description="识别到的数据年度；无法识别时为空，需在导入时指定"
+    )
+    record_count: int = Field(0, description="该表解析出的记录数")
+    samples: list[PriceImportSampleRow] = Field(
+        default_factory=list, description="前几条样例"
+    )
+
+
+class PriceImportPreview(BaseModel):
+    """历史价格导入预览：只解析不写库。"""
+
+    file_name: str = Field(..., description="文件名")
+    total_records: int = Field(0, description="解析出的记录总数")
+    sheets: list[PriceImportPreviewSheet] = Field(
+        default_factory=list, description="各工作表识别结果"
+    )
+    skipped_sheets: list[str] = Field(
+        default_factory=list, description="未能识别的工作表及原因"
+    )
+    ai_used: bool = Field(False, description="是否动用了模型识别表头")
+    estimated_new: int = Field(0, description="预计新增行数（库中不存在）")
+    estimated_update: int = Field(0, description="预计覆盖行数（库中已存在）")
+
+
+class PriceImportPreviewApiResponse(BaseModel):
+    code: int = Field(200, description="响应状态码")
+    message: str = Field("success", description="响应消息")
+    data: PriceImportPreview
+    meta: dict[str, Any] | None = None
+
+
+class PriceImportResult(BaseModel):
+    """历史价格导入结果。"""
+
+    file_name: str = Field(..., description="文件名")
+    total_records: int = Field(0, description="写入/更新的记录总数")
+    inserted: int = Field(0, description="新增行数")
+    updated: int = Field(0, description="覆盖行数")
+    anomaly_flagged: bool = Field(False, description="是否已重算价格异常标记")
+    ai_used: bool = Field(False, description="是否动用了模型识别表头")
+    sheets: list[PriceImportPreviewSheet] = Field(
+        default_factory=list, description="实际使用的各工作表识别结果"
+    )
+    skipped_sheets: list[str] = Field(
+        default_factory=list, description="未能识别的工作表及原因"
+    )
+
+
+class PriceImportResultApiResponse(BaseModel):
+    code: int = Field(200, description="响应状态码")
+    message: str = Field("success", description="响应消息")
+    data: PriceImportResult
     meta: dict[str, Any] | None = None

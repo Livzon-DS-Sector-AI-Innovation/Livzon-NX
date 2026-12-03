@@ -335,6 +335,10 @@ class FakePriceRepository:
             "51015318": {
                 "片": HistoricalUnitPrice("隔膜垫,DN50/卫生级", Decimal("83.65")),
             },
+            # 只有历史价、没有实时入库价的编码
+            "51014401": {
+                "个": HistoricalUnitPrice("不锈钢法兰球阀", Decimal("40.00")),
+            },
         }
         return {code: mapping[code] for code in codes if code in mapping}
 
@@ -429,15 +433,31 @@ async def test_preview_matches_code_name_and_reports_unmatched():
     assert preview.mapping.code_column == 2
     assert preview.mapping.price_column == 4
     by_row = {match.row_number: match for match in preview.matches}
-    # 编码命中，实时层优先
+    # 编码命中，实时层优先（实时价按台账原值，不加税）
     assert by_row[2].source == "live"
     assert by_row[2].unit_price == Decimal("29.00")
-    # 名称模糊命中
+    # 名称模糊命中，历史均价折算含税：83.65 × 1.13
     assert by_row[3].source == "name_fuzzy"
     assert by_row[3].matched_code == "51015318"
+    assert by_row[3].unit_price == Decimal("94.5245")
     # 未匹配
     assert by_row[4].source == "unmatched"
     assert by_row[4].unit_price is None
+
+
+@pytest.mark.anyio
+async def test_history_price_without_live_is_taxed():
+    """没有实时入库价时回退历史均价，写入的值应为加 13% 税后的含税价。"""
+    content = build_workbook(
+        ["物料编码", "物料名称", "单价"],
+        [["51014401", "不锈钢法兰球阀", None]],
+    )
+    preview = await price_table_fill.preview_fill(None, content)
+    assert len(preview.matches) == 1
+    match = preview.matches[0]
+    assert match.source == "history"
+    # 40.00 × 1.13
+    assert match.unit_price == Decimal("45.2000")
 
 
 @pytest.mark.anyio
@@ -604,8 +624,8 @@ async def test_preview_and_download_only_use_prices_for_the_workbook_unit(
         "name_fuzzy",
     ]
     assert [Decimal(row["unit_price"]) for row in matched] == [
-        Decimal("90"),
-        Decimal("90"),
+        Decimal("101.7"),
+        Decimal("101.7"),
         Decimal("29"),
         Decimal("29"),
     ]
@@ -622,7 +642,7 @@ async def test_preview_and_download_only_use_prices_for_the_workbook_unit(
     assert download.headers["X-Filled-Count"] == "4"
     workbook = load_workbook(BytesIO(download.content))
     written = [cell.value for cell in workbook.active["D"][1:]]
-    assert written == [90, 90, 29, 29, None, 44]
+    assert written == [101.7, 101.7, 29, 29, None, 44]
     notes = workbook["匹配说明"]
     assert notes["I2"].value == notes["J2"].value == "盒"
     assert notes["I7"].value == "箱"

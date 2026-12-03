@@ -1,3 +1,4 @@
+import json
 import logging
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,14 @@ from app.modules.procurement.material_source import (
     test_material_source_config,
 )
 from app.modules.procurement.models import MaterialSourceConfig
+from app.modules.procurement.price_history_import import (
+    MAX_UPLOAD_BYTES as PRICE_IMPORT_MAX_UPLOAD_BYTES,
+)
+from app.modules.procurement.price_history_import import (
+    PriceImportSheetPlanItem,
+    import_price_history,
+    preview_price_import,
+)
 from app.modules.procurement.price_service import (
     get_material_price_detail,
     search_material_prices,
@@ -92,6 +101,8 @@ from app.modules.procurement.schemas import (
     MaterialSourceProbeResponse,
     MaterialSourceSyncApiResponse,
     MaterialSourceSyncResult,
+    PriceImportPreviewApiResponse,
+    PriceImportResultApiResponse,
     PurchaseApprovalRequest,
     PurchaseApprovalRole,
     PurchaseApprovalView,
@@ -1213,6 +1224,90 @@ async def fill_material_price_table(
             "X-Filled-Count": str(written),
         },
     )
+
+
+@router.post(
+    "/material-prices/history-import/preview",
+    summary="预览历史价格导入",
+    description=(
+        "上传采购价格表格（.xls/.xlsx），先按表头关键词识别各列含义，"
+        "认不出时由模型识别；返回各工作表的年度、记录数与样例，只解析不写库。"
+    ),
+    response_model=PriceImportPreviewApiResponse,
+)
+async def preview_price_history_import_records(
+    _admin: AdminUser,
+    file: UploadFile = File(..., description="历史价格表格"),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    filename, content = await read_upload_secure(
+        file,
+        max_bytes=PRICE_IMPORT_MAX_UPLOAD_BYTES,
+        allowed_extensions={".xlsx", ".xls"},
+        what="历史价格表格",
+    )
+    try:
+        preview = await preview_price_import(db, content=content, file_name=filename)
+    except ProcurementOperationError as exc:
+        raise exc.as_http_error() from exc
+    return success_response(data=preview.model_dump(mode="json"))
+
+
+@router.post(
+    "/material-prices/history-import",
+    summary="导入历史采购价格",
+    description=(
+        "按预览确认的列映射写入历史价格库；同一份报表重复上传按冲突更新，"
+        "不会产生重复行。写入后自动重算价格离散异常标记。"
+    ),
+    response_model=PriceImportResultApiResponse,
+)
+async def import_price_history_records(
+    admin: AdminUser,
+    file: UploadFile = File(..., description="历史价格表格"),
+    sheet_plan: str | None = Form(None, description="预览确认回传 JSON"),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    filename, content = await read_upload_secure(
+        file,
+        max_bytes=PRICE_IMPORT_MAX_UPLOAD_BYTES,
+        allowed_extensions={".xlsx", ".xls"},
+        what="历史价格表格",
+    )
+    plan: list[PriceImportSheetPlanItem] | None = None
+    if sheet_plan:
+        try:
+            raw_items = json.loads(sheet_plan)
+            plan = [
+                PriceImportSheetPlanItem.model_validate(item)
+                for item in raw_items
+            ]
+        except (json.JSONDecodeError, ValidationError) as exc:
+            raise AppException(
+                status_code=422, message="导入确认参数格式不正确"
+            ) from exc
+    try:
+        result = await import_price_history(
+            db, content=content, file_name=filename, plan=plan
+        )
+    except ProcurementOperationError as exc:
+        raise exc.as_http_error() from exc
+
+    await record_audit_log(
+        db,
+        action="procurement_price_history_imported",
+        user_id=admin.id,
+        resource_type="procurement_material_price",
+        extra={
+            "file_name": filename,
+            "total_records": result.total_records,
+            "inserted": result.inserted,
+            "updated": result.updated,
+            "sheets": [sheet.sheet_name for sheet in result.sheets],
+        },
+    )
+    await db.commit()
+    return success_response(data=result.model_dump(mode="json"))
 
 
 @router.get(
