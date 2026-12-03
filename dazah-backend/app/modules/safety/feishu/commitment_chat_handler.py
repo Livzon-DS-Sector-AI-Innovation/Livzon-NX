@@ -505,13 +505,6 @@ async def handle_commitment_card_action(
     if not report_date:
         return {"toast": {"type": "error", "content": "参数缺失"}}
 
-    if module == "commitment_safety" and act == "safety_confirm":
-        asyncio.create_task(_process_safety_confirm(open_id, event, value))
-        return {
-            "toast": {"type": "success", "content": "确认中…"},
-            "card": {"type": "raw"},
-        }
-
     if module == MODULE_WORKSHOP:
         if act == "submit":
             if not ws_name:

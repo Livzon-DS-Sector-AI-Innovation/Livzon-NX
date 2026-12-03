@@ -331,3 +331,32 @@ class TestBriefSignRows:
         finally:
             mod._recipient_union_id = orig
         assert forward == [(1, {"name": "外部人"})]
+
+
+class TestCommitmentWorkshopSeed:
+    """车间种子：用户最终确认的 15 个车间（含归口合并）。"""
+
+    def test_seed_matches_confirmed_workshops(self) -> None:
+        from app.modules.safety.service.commitment_workshops import (
+            WORKSHOP_SEED_NAMES,
+        )
+
+        assert WORKSHOP_SEED_NAMES == (
+            "201一车间",
+            "201二车间",
+            "201二车间（多拉）",
+            "201三车间",
+            "203车间",
+            "101一车间",
+            "101二/102一车间",
+            "103车间",
+            "污水处理车间",
+            "动力科",
+            "热动站",
+            "生产管理部",
+            "行政部",
+            "QC",
+            "应急消保队",
+        )
+        # 名称唯一，保证按名称幂等补齐不会重复插入
+        assert len(WORKSHOP_SEED_NAMES) == len(set(WORKSHOP_SEED_NAMES))
