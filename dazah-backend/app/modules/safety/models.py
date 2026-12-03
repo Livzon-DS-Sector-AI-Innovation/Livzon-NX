@@ -2856,7 +2856,14 @@ class SafetyFeishuAppSettings(BaseModel):
         comment="每日填报卡片推送时间（HH:mm，上海时区）",
     )
     commitment_chat_ids: Mapped[list[Any] | None] = mapped_column(
-        JSON, nullable=True, default=list, comment="承诺公告推送群 chat_id 列表"
+        JSON, nullable=True, default=list, comment="（弃用）承诺公告推送群 chat_id 列表"
+    )
+    commitment_safety_user_ids: Mapped[list[Any] | None] = mapped_column(
+        JSON, nullable=True, default=list, comment="安全部人员 open_id 列表（汇总推送/确认）"
+    )
+    commitment_summary_push_time: Mapped[str | None] = mapped_column(
+        String(5), nullable=True, server_default="14:00",
+        comment="汇总内容推送安全部的时间（HH:mm，上海时区）",
     )
     commitment_user_ids: Mapped[list[Any] | None] = mapped_column(
         JSON, nullable=True, default=list, comment="安全承诺填报人员 open_id 列表"
@@ -5507,7 +5514,16 @@ class SafetyCommitmentReport(BaseModel):
     workshop_summary: Mapped[list[Any] | None] = mapped_column(
         JSONB,
         nullable=True,
-        comment="车间填报明细快照（12 车间各自提交的企业状态全套，汇总生成时写入）",
+        comment="车间填报明细快照（各车间提交的企业状态全套，汇总生成时写入）",
+    )
+    safety_confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, comment="安全部确认时间"
+    )
+    safety_confirmed_by: Mapped[str | None] = mapped_column(
+        String(100), nullable=True, comment="安全部确认人 open_id"
+    )
+    safety_confirm_source: Mapped[str | None] = mapped_column(
+        String(20), nullable=True, comment="安全部确认来源: feishu/web"
     )
 
 

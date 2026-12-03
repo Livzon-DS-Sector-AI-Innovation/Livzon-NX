@@ -32,36 +32,53 @@ logger = logging.getLogger(__name__)
 
 # 生产口径 12 车间（用户指定名单，含括号身份——括号是车间身份的一部分）
 WORKSHOP_SEED_NAMES: tuple[str, ...] = (
-    "201-1车间",
-    "201-2车间（MC）",
-    "201-2车间（DR）",
-    "203车间",
-    "102-2车间",
-    "101-2发酵车间",
-    "102-1发酵车间",
-    "103发酵车间",
-    "菌种中心",
-    "污水车间",
-    "锅炉",
-    "动力部",
+    "201一车间",
+    "201二车间",
+    "201二车间（多拉）",
+    "201三车间",
+    "203一、二车间",
+    "203三车间",
+    "101一车间",
+    "101二车间",
+    "102一车间",
+    "103一车间",
+    "103二车间",
+    "103车间公用部门",
+    "污水处理车间",
+    "动力科",
+    "热动站",
+    "生产管理部",
+    "行政部",
+    "QC",
+    "应急消保队",
 )
 
 
 async def ensure_seed(db: AsyncSession) -> None:
-    """配置表为空时播种 12 车间（含软删行则视为已初始化，不重复播种）。"""
-    from sqlalchemy import func
-
-    total = await db.scalar(select(func.count(SafetyCommitmentWorkshopConfig.id)))
-    if total:
-        return
+    """按名称补齐缺失的车间种子（幂等）：已有同名车间保留，不覆盖配置。"""
+    existing = {
+        row
+        for row in (
+            await db.execute(
+                select(SafetyCommitmentWorkshopConfig.workshop_name).where(
+                    SafetyCommitmentWorkshopConfig.is_deleted.is_(False)
+                )
+            )
+        ).scalars()
+    }
+    added = False
     for idx, name in enumerate(WORKSHOP_SEED_NAMES):
+        if name in existing:
+            continue
         db.add(
             SafetyCommitmentWorkshopConfig(
                 id=uuid4(), workshop_name=name, sort_order=idx, is_enabled=True
             )
         )
-    await db.commit()
-    logger.info("安全承诺车间配置已播种 %s 个车间", len(WORKSHOP_SEED_NAMES))
+        added = True
+    if added:
+        await db.commit()
+        logger.info("安全承诺车间配置已补齐种子（%s 个）", len(WORKSHOP_SEED_NAMES))
 
 
 async def list_configs(

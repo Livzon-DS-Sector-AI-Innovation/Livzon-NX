@@ -110,6 +110,10 @@ export default function FeishuSettingsPage({
       initialSettings?.commitment_notify_enabled ?? false,
     commitment_push_time: initialSettings?.commitment_push_time || '08:30',
     commitment_user_ids: initialSettings?.commitment_user_ids ?? [],
+    commitment_safety_user_ids:
+      initialSettings?.commitment_safety_user_ids ?? [],
+    commitment_summary_push_time:
+      initialSettings?.commitment_summary_push_time || '14:00',
     commitment_signers:
       (initialSettings?.commitment_signers ?? []) as {
         role: string
@@ -243,6 +247,8 @@ export default function FeishuSettingsPage({
       commitment_notify_enabled: form.commitment_notify_enabled,
       commitment_push_time: form.commitment_push_time,
       commitment_user_ids: form.commitment_user_ids,
+      commitment_safety_user_ids: form.commitment_safety_user_ids,
+      commitment_summary_push_time: form.commitment_summary_push_time,
       commitment_signers: form.commitment_signers,
       commitment_remind_interval_minutes:
         form.commitment_remind_interval_minutes,
@@ -875,28 +881,40 @@ export default function FeishuSettingsPage({
             />
           </Space.Compact>
           <Space orientation="vertical" size={4} style={{ display: 'flex' }}>
-            <Typography.Text>填报人员（可搜索姓名，也可直接粘贴 open_id）</Typography.Text>
+            <Typography.Text>安全部人员（接收汇总、确认并推送签署）</Typography.Text>
             <Select
               mode="tags"
               showSearch
               style={{ width: '100%' }}
-              placeholder="输入姓名搜索并选择填报人员；名单上的人员将收到每日填报卡片"
-              value={form.commitment_user_ids}
+              placeholder="搜索姓名选择安全部人员（可多选）"
+              value={form.commitment_safety_user_ids}
               onSearch={(keyword) => void searchPersonnel(keyword)}
               onFocus={() => void searchPersonnel('')}
               options={personOptions}
               onChange={(values) =>
                 setForm((current) => ({
                   ...current,
-                  commitment_user_ids: values,
+                  commitment_safety_user_ids: values as string[],
                 }))
               }
-              notFoundContent="无匹配人员（可直接粘贴 open_id 回车）"
+              notFoundContent="无匹配人员"
             />
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              仅显示已绑定飞书账号的人员；人员填写后数据自动落库到当日安全承诺日报。
-            </Typography.Text>
           </Space>
+          <Space.Compact block>
+            <Button disabled style={{ cursor: 'default', width: 140 }}>
+              汇总推送时间
+            </Button>
+            <Input
+              value={form.commitment_summary_push_time}
+              placeholder="汇总内容推送安全部的时间 HH:mm（默认 14:00）"
+              onChange={(event) =>
+                setForm((current) => ({
+                  ...current,
+                  commitment_summary_push_time: event.target.value,
+                }))
+              }
+            />
+          </Space.Compact>
           <Space orientation="vertical" size={6} style={{ display: 'flex' }}>
             <Typography.Text>
               承诺签署人（包保三责任人，发布后 3 人都要手写签名，全部签完公告才生效）

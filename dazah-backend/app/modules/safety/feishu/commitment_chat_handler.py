@@ -48,6 +48,13 @@ def _state_key(
     open_id: str, report_date: str, module: str = MODULE_REPORT,
     ws_name: str = "",
 ) -> str:
+    if module == "commitment_safety" and act == "safety_confirm":
+        asyncio.create_task(_process_safety_confirm(open_id, event, value))
+        return {
+            "toast": {"type": "success", "content": "确认中…"},
+            "card": {"type": "raw"},
+        }
+
     if module == MODULE_WORKSHOP:
         return f"commitment_ws_form:{open_id}:{report_date}:{ws_name}"
     return f"commitment_form:{open_id}:{report_date}"
@@ -195,30 +202,38 @@ async def _submit_ws_form(
             )
             summarized, _report = await summarize_if_complete(db, report_date)
             if summarized:
-                status = "已提交；全部车间填报完成，已自动汇总并通知安全员整理"
+                status = "已提交；全部车间填报完成，已自动汇总"
             else:
-                status = "已提交，等待其余车间填报完成后自动汇总"
+                status = "已提交，等待到汇总时间推送安全部"
+            # 同一填报人的其他未填车间 → 回执里给「继续填报」入口
+            from app.modules.safety.service.commitment_workshops import (
+                list_configs,
+                list_fills,
+            )
+
+            configs = await list_configs(db, ensure=True, enabled_only=True)
+            filled_now = {
+                r.workshop_name for r in await list_fills(db, report_date)
+            }
+            next_ws = next(
+                (
+                    c.workshop_name
+                    for c in configs
+                    if c.reporter_open_id == open_id
+                    and c.workshop_name not in filled_now
+                ),
+                "",
+            )
             receipt = build_receipt_card(
                 report_date, status,
                 f"填报车间：{ws_name} · 填报人：{fill.filled_by_name or '—'}",
                 ws_name=ws_name,
+                next_ws=next_ws,
             )
         await cache_delete(
             _state_key(open_id, report_date, MODULE_WORKSHOP, ws_name)
         )
         await _patch_open_message(event, receipt)
-        if summarized:
-            from app.modules.safety.service.commitment_notify import (
-                push_summary_to_group,
-            )
-
-            async with async_session_factory() as db:
-                from app.modules.safety.service.safety_commitment import (
-                    get_report_by_date,
-                )
-
-                item = await get_report_by_date(db, report_date)
-                await push_summary_to_group(db, item)
     except AppException as exc:
         await _reply_error(open_id, str(exc.message or exc))
     except Exception:
@@ -226,6 +241,37 @@ async def _submit_ws_form(
             "车间填报提交失败: date=%s ws=%s", report_date, ws_name
         )
         await _reply_error(open_id, "提交失败，请稍后重试或联系管理员")
+
+
+async def _process_safety_confirm(
+    open_id: str, event: dict[str, Any], value: dict[str, Any]
+) -> None:
+    """飞书卡片确认：先到生效，平台侧随后失效。"""
+    from app.modules.safety.service.commitment_card_forms import (
+        build_confirm_receipt_card,
+    )
+    from app.modules.safety.service.commitment_notify import confirm_safety
+    from app.modules.safety.service.safety_commitment import (
+        get_report_by_date,
+    )
+
+    report_date = str(value.get("date") or "")
+    try:
+        async with async_session_factory() as db:
+            item = await get_report_by_date(db, report_date)
+            ok, reason = await confirm_safety(
+                db, item["id"], open_id, source="feishu"
+            )
+        if ok:
+            card = build_confirm_receipt_card(
+                report_date, "✅ 已确认，签署卡已推送签署人（平台确认入口已失效）"
+            )
+        else:
+            card = build_confirm_receipt_card(report_date, f"未确认：{reason}")
+        await _patch_open_message(event, card)
+    except Exception:
+        logger.exception("安全部飞书确认失败: date=%s", report_date)
+        await _reply_error(open_id, "确认失败，请稍后重试或改用平台确认")
 
 
 async def _load_ws_state(
@@ -459,6 +505,13 @@ async def handle_commitment_card_action(
     ws_name = str(value.get("ws") or "")
     if not report_date:
         return {"toast": {"type": "error", "content": "参数缺失"}}
+
+    if module == "commitment_safety" and act == "safety_confirm":
+        asyncio.create_task(_process_safety_confirm(open_id, event, value))
+        return {
+            "toast": {"type": "success", "content": "确认中…"},
+            "card": {"type": "raw"},
+        }
 
     if module == MODULE_WORKSHOP:
         if act == "submit":

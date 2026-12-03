@@ -62,40 +62,45 @@ def _page_url() -> str:
 async def push_workshop_cards(
     db: AsyncSession, report_date: str
 ) -> tuple[int, int, list[str]]:
-    """向全部已配置负责人的启用车间推送当日填报卡。
+    """按「人」去重推送车间填报卡：一人多车间合并为一条消息。
 
-    返回（成功数, 失败数, 未配置负责人的车间名单）。
+    返回（成功数, 失败数, 未配置填报人的车间名单）。
     """
     from app.modules.safety.service.commitment_card_forms import (
-        MODULE_WORKSHOP,
+        build_multi_ws_reminder_card,
     )
-    from app.modules.safety.service.commitment_workshops import list_configs
+    from app.modules.safety.service.commitment_workshops import (
+        list_configs,
+        list_fills,
+    )
 
     configs = await list_configs(db, ensure=True, enabled_only=True)
-    targets = [c for c in configs if c.reporter_open_id]
+    fills = {row.workshop_name for row in await list_fills(db, report_date)}
     missing = [c.workshop_name for c in configs if not c.reporter_open_id]
-    if not targets:
-        logger.info("安全承诺车间填报无可用负责人配置，跳过推送")
-        return 0, 0, missing
+
+    by_person: dict[str, list[dict[str, Any]]] = {}
+    names: dict[str, str] = {}
+    for cfg in configs:
+        oid = str(cfg.reporter_open_id or "")
+        if not oid:
+            continue
+        by_person.setdefault(oid, []).append(
+            {"workshop": cfg.workshop_name, "filled": cfg.workshop_name in fills}
+        )
+        names[oid] = cfg.reporter_name or ""
 
     sent = failed = 0
-    for cfg in targets:
-        card = build_reminder_card(
-            report_date,
-            "请点击「开始填报」提交本车间今日企业状态；已填数据可覆盖重填。",
-            _page_url(),
-            module=MODULE_WORKSHOP,
-            ws_name=cfg.workshop_name,
-            ws_reporter=cfg.reporter_name or "",
+    for oid, entries in by_person.items():
+        card = build_multi_ws_reminder_card(
+            report_date, names.get(oid, ""), entries
         )
-        message_id = await send_raw_card(str(cfg.reporter_open_id), card)
-        if message_id:
+        if await send_raw_card(oid, card):
             sent += 1
         else:
             failed += 1
     logger.info(
-        "车间填报卡推送完成: date=%s 成功=%s 失败=%s 未配置负责人=%s",
-        report_date, sent, failed, len(missing),
+        "车间填报卡推送: date=%s 人=%s 成功=%s 失败=%s 未配填报人车间=%s",
+        report_date, len(by_person), sent, failed, len(missing),
     )
     return sent, failed, missing
 
@@ -103,35 +108,40 @@ async def push_workshop_cards(
 async def push_remind_cards(
     db: AsyncSession, report_date: str
 ) -> tuple[int, int]:
-    """给未填报车间的负责人推催办卡，返回（成功数, 失败数）。"""
+    """催办：只给仍有未填车间的人发，一人一条（合并其未填车间）。"""
     from app.modules.safety.service.commitment_card_forms import (
-        MODULE_WORKSHOP,
+        build_multi_ws_reminder_card,
     )
     from app.modules.safety.service.commitment_workshops import (
-        missing_workshops,
+        list_configs,
+        list_fills,
     )
 
-    missing = await missing_workshops(db, report_date)
-    targets = [c for c in missing if c.reporter_open_id]
-    sent = failed = 0
-    for cfg in targets:
-        card = build_reminder_card(
-            report_date,
-            "本车间今日企业状态尚未填报，请尽快完成（点击「开始填报」续填）。",
-            _page_url(),
-            module=MODULE_WORKSHOP,
-            ws_name=cfg.workshop_name,
-            ws_reporter=cfg.reporter_name or "",
-            kind="remind",
+    configs = await list_configs(db, ensure=True, enabled_only=True)
+    fills = {row.workshop_name for row in await list_fills(db, report_date)}
+    by_person: dict[str, list[dict[str, Any]]] = {}
+    names: dict[str, str] = {}
+    for cfg in configs:
+        oid = str(cfg.reporter_open_id or "")
+        if not oid or cfg.workshop_name in fills:
+            continue
+        by_person.setdefault(oid, []).append(
+            {"workshop": cfg.workshop_name, "filled": False}
         )
-        message_id = await send_raw_card(str(cfg.reporter_open_id), card)
-        if message_id:
+        names[oid] = cfg.reporter_name or ""
+
+    sent = failed = 0
+    for oid, entries in by_person.items():
+        card = build_multi_ws_reminder_card(
+            report_date, names.get(oid, ""), entries, kind="remind"
+        )
+        if await send_raw_card(oid, card):
             sent += 1
         else:
             failed += 1
     logger.info(
-        "车间填报催办推送完成: date=%s 未填=%s 成功=%s 失败=%s",
-        report_date, len(missing), sent, failed,
+        "车间填报催办: date=%s 人=%s 成功=%s 失败=%s",
+        report_date, len(by_person), sent, failed,
     )
     return sent, failed
 
@@ -152,45 +162,91 @@ def _summary_markdown(item: dict[str, Any]) -> str:
         f"受限空间 {sw.get('confined_space', 0)}）"
     )
     lines.append(f"**一般安全生产隐患**：{es.get('hazard_count', 0)} 条")
-    lines.append(f"**车间填报**：{len(workshops)} 个车间已完成填报")
-    lines.append("请安全员登录平台，在「安全承诺」页面参考各车间明细整理并发布。")
+    if workshops:
+        lines.append(f"**已填报车间**：{len(workshops)} 个 — " + "、".join(
+            str(w.get("workshop_name") or "") for w in workshops
+        ))
     return "\n".join(lines)
 
 
-async def push_summary_to_group(
+async def push_summary_to_safety(
     db: AsyncSession, item: dict[str, Any]
 ) -> tuple[int, int]:
-    """12 车间填齐汇总后，推汇总卡到配置群提醒安全员整理（可配群）。"""
-    from app.modules.safety.feishu.notification import send_group_card
+    """到汇总推送时间后，把汇总内容推给安全部人员（按人去重）。"""
     from app.modules.safety.service.commitment_card_forms import (
-        build_announcement_markdown,
+        build_safety_summary_card,
     )
 
     settings = await get_commitment_settings(db)
     if settings is None:
         return 0, 0
-    chat_ids = [cid for cid in (settings.commitment_chat_ids or []) if cid]
-    if not chat_ids:
-        logger.info("安全承诺汇总推送群未配置（commitment_chat_ids 为空），跳过")
+    user_ids: list[str] = []
+    for uid in settings.commitment_safety_user_ids or []:
+        text = str(uid or "").strip()
+        if text and text not in user_ids:
+            user_ids.append(text)
+    if not user_ids:
+        logger.info("安全部人员未配置（commitment_safety_user_ids 为空），跳过汇总推送")
         return 0, 0
-    content = build_announcement_markdown(item)
-    extra = _summary_markdown(item)
-    title = f"企业状态已汇总 · {item.get('report_date', '')}"
+    confirmed = bool(item.get("safety_confirmed_at"))
+    source = str(item.get("safety_confirm_source") or "")
+    label = {"feishu": "飞书确认", "web": "平台确认"}.get(source, "")
+    card = build_safety_summary_card(
+        str(item.get("report_date") or ""),
+        _summary_markdown(item),
+        confirmed,
+        f"{label} {item.get('report_date', '')}",
+        _page_url(),
+    )
     sent = failed = 0
-    for chat_id in chat_ids:
-        message_id = await send_group_card(
-            str(chat_id), title, f"{content}\n\n---\n\n{extra}",
-            header_template="green",
-        )
-        if message_id:
+    for oid in user_ids:
+        if await send_raw_card(oid, card):
             sent += 1
         else:
             failed += 1
     logger.info(
-        "企业状态汇总推送完成: date=%s 成功=%s 失败=%s",
-        item.get("report_date"), sent, failed,
+        "汇总推送安全部: date=%s 人=%s 成功=%s 失败=%s",
+        item.get("report_date"), len(user_ids), sent, failed,
     )
     return sent, failed
+
+
+async def confirm_safety(
+    db: AsyncSession, report_id: Any, open_id: str, source: str
+) -> tuple[bool, str]:
+    """安全部确认（飞书卡片/平台二选一，先到生效，后者失效）。
+
+    确认即发布并推送签署人；已确认时返回失败与原因。
+    """
+    from datetime import UTC, datetime as dt
+
+    from app.modules.safety.models import SafetyCommitmentReport
+    from app.platform.identity.models import User
+
+    report = await db.get(SafetyCommitmentReport, report_id)
+    if report is None or report.is_deleted:
+        return False, "安全承诺日报不存在"
+    if report.safety_confirmed_at:
+        label = {"feishu": "飞书卡片", "web": "平台"}.get(
+            str(report.safety_confirm_source or ""), "其他方式"
+        )
+        return False, f"已由{label}确认，无需重复操作"
+    user_row = (
+        await db.execute(select(User).where(User.feishu_open_id == open_id))
+    ).scalar_one_or_none()
+    name = str(getattr(user_row, "name", "") or "") or "安全部"
+    report.safety_confirmed_at = dt.now(UTC)
+    report.safety_confirmed_by = open_id
+    report.safety_confirm_source = source
+    report.status = "published"
+    report.publisher_name = report.publisher_name or name
+    report.published_at = report.published_at or dt.now(UTC)
+    await db.commit()
+    await db.refresh(report)
+    from app.modules.safety.service.safety_commitment import _to_item
+
+    await push_signature_cards(db, _to_item(report))
+    return True, ""
 
 
 async def push_signature_cards(

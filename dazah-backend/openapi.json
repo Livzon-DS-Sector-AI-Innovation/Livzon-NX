@@ -87006,6 +87006,29 @@
             ],
             "title": "Risk Assessment"
           },
+          "safety_confirm_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Confirm Source"
+          },
+          "safety_confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Confirmed At"
+          },
           "status": {
             "default": "draft",
             "title": "Status",
@@ -88357,6 +88380,13 @@
             "title": "Commitment Remind Interval Minutes",
             "type": "integer"
           },
+          "commitment_safety_user_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Commitment Safety User Ids",
+            "type": "array"
+          },
           "commitment_signers": {
             "items": {
               "additionalProperties": {
@@ -88366,6 +88396,11 @@
             },
             "title": "Commitment Signers",
             "type": "array"
+          },
+          "commitment_summary_push_time": {
+            "default": "14:00",
+            "title": "Commitment Summary Push Time",
+            "type": "string"
           },
           "commitment_user_ids": {
             "items": {
@@ -105520,6 +105555,13 @@
             "title": "Commitment Remind Interval Minutes",
             "type": "integer"
           },
+          "commitment_safety_user_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Commitment Safety User Ids",
+            "type": "array"
+          },
           "commitment_signers": {
             "items": {
               "additionalProperties": {
@@ -105529,6 +105571,12 @@
             },
             "title": "Commitment Signers",
             "type": "array"
+          },
+          "commitment_summary_push_time": {
+            "default": "14:00",
+            "maxLength": 5,
+            "title": "Commitment Summary Push Time",
+            "type": "string"
           },
           "commitment_user_ids": {
             "items": {
@@ -246738,6 +246786,55 @@
         ]
       }
     },
+    "/api/v1/safety/feishu-settings/commitment-chats": {
+      "get": {
+        "operationId": "list_commitment_chats_api_v1_safety_feishu_settings_commitment_chats_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_list_dict_str__Any___"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "列出安全模块机器人所在群（承诺推送目标可选）",
+        "tags": [
+          "安全管理"
+        ]
+      }
+    },
     "/api/v1/safety/feishu-settings/commitment-notify/test": {
       "post": {
         "description": "向第一个配置了负责人的车间发送样例填报卡，验证推送通道。",
@@ -259023,6 +259120,7 @@
     },
     "/api/v1/safety/safety-commitments/{report_id}/publish": {
       "post": {
+        "description": "平台确认并推送签署（与飞书卡片确认二选一，先到生效）。",
         "operationId": "publish_commitment_api_v1_safety_safety_commitments__report_id__publish_post",
         "parameters": [
           {

@@ -391,15 +391,40 @@ class SafetyCommitmentPushGenerator(TaskGenerator):
 
         # 2) 汇总检查（齐全未汇总则汇总+推群，服务与 notify 各自幂等）
         summarized, report = await summarize_if_complete(session, report_date)
-        if summarized and report is not None:
+
+        # 2') 汇总推送：到 commitment_summary_push_time 后推安全部人员（当日一次）
+        summary_time = str(settings.commitment_summary_push_time or "14:00")
+        try:
+            s_hour, s_minute = (int(p) for p in summary_time.split(":", 1))
+        except ValueError:
+            s_hour, s_minute = 14, 0
+        if now_minutes >= s_hour * 60 + s_minute and not await cache_get(
+            f"commitment_summary_pushed:{report_date}"
+        ):
             from app.modules.safety.service.commitment_notify import (
-                push_summary_to_group,
+                push_summary_to_safety,
             )
             from app.modules.safety.service.safety_commitment import (
                 _to_item,
+                get_report_by_date,
             )
 
-            await push_summary_to_group(session, _to_item(report))
+            try:
+                item = await get_report_by_date(session, report_date)
+            except Exception:
+                item = _to_item(report) if report is not None else None
+            if item is not None:
+                sent, failed = await push_summary_to_safety(session, item)
+                if sent > 0 or failed > 0:
+                    await cache_set(
+                        f"commitment_summary_pushed:{report_date}",
+                        "1",
+                        ex=20 * 60 * 60,
+                    )
+                    logger.info(
+                        "汇总推送安全部完成: date=%s 成功=%s 失败=%s",
+                        report_date, sent, failed,
+                    )
 
         # 3) 催办（按配置间隔分槽去重，默认 30 分钟）
         if now_minutes >= pushed_minutes + 1:

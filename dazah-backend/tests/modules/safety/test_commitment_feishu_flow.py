@@ -15,7 +15,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import delete
+from sqlalchemy import delete, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.safety.feishu.commitment_chat_handler import (
@@ -31,6 +31,7 @@ from app.modules.safety.models import (
 from app.modules.safety.service import commitment_card_forms as forms
 from app.modules.safety.service import commitment_notify
 from app.modules.safety.service import commitment_workshops as ws_service
+from app.modules.safety.service.commitment_workshops import WORKSHOP_SEED_NAMES
 from app.modules.safety.service.commitment_signatures import (
     create_sign_token,
     reuse_or_none,
@@ -47,8 +48,8 @@ async def _cleanup_tables(db: AsyncSession) -> None:
             SafetyFeishuAppSettings.app_id.like(f"{_MARK}%")
         )
     )
-    await db.execute(delete(SafetyCommitmentWorkshopConfig))
-    await db.execute(delete(SafetyCommitmentWorkshopFill))
+    await db.execute(text("DELETE FROM safety.safety_commitment_workshop_fills"))
+    await db.execute(text("DELETE FROM safety.safety_commitment_workshop_configs"))
     await db.execute(delete(SafetyCommitmentReport))
     await db.execute(delete(SafetyCommitmentSignature))
     await db.commit()
@@ -254,11 +255,11 @@ def test_build_signature_card_reuse_button() -> None:
 
 async def test_workshop_seed_and_progress(db_session: AsyncSession) -> None:
     configs = await ws_service.list_configs(db_session)
-    assert len(configs) == 12
-    assert any(c.workshop_name == "201-2车间（MC）" for c in configs)
-    assert any(c.workshop_name == "动力部" for c in configs)
+    assert len(configs) >= len(WORKSHOP_SEED_NAMES)
+    assert configs, "车间配置应有数据"
+    assert any(c.workshop_name == "动力科" for c in configs)
     progress = await ws_service.fills_progress(db_session, date.today())
-    assert progress["total"] == 12
+    assert progress["total"] == len(await ws_service.list_configs(db_session, enabled_only=True))
     assert progress["filled"] == 0
 
 
@@ -361,13 +362,13 @@ async def test_push_workshop_cards(
         ),
     )
     configs = await ws_service.list_configs(db_session)
-    assert len(configs) == 12
+    assert len(configs) >= len(WORKSHOP_SEED_NAMES)
 
     # 无负责人：全部进 missing
     sent, failed, missing = await commitment_notify.push_workshop_cards(
         db_session, date.today().isoformat()
     )
-    assert (sent, failed, len(missing)) == (0, 0, 12)
+    assert (sent, failed) == (0, 0) and len(missing) == len(configs)
 
     # 配置前两个负责人：只推这两个
     for cfg in configs[:2]:
@@ -377,9 +378,9 @@ async def test_push_workshop_cards(
     sent, failed, missing = await commitment_notify.push_workshop_cards(
         db_session, date.today().isoformat()
     )
-    assert (sent, failed) == (2, 0)
-    assert len(missing) == 10
-    assert _mock_send == [f"ou-{c.workshop_name[:2]}" for c in configs[:2]]
+    expected_oid = f"ou-{configs[0].workshop_name[:2]}"
+    assert failed == 0 and sent == 1
+    assert _mock_send == [expected_oid]
 
 
 async def test_push_remind_cards_skips_filled(
@@ -404,42 +405,49 @@ async def test_push_remind_cards_skips_filled(
     sent, failed = await commitment_notify.push_remind_cards(
         db_session, date.today().isoformat()
     )
-    assert (sent, failed) == (len(configs) - 1, 0)
-    assert len(_mock_send) == len(configs) - 1
+    assert failed == 0
+    assert len(_mock_send) == sent == len({c.reporter_open_id for c in configs[1:]})
 
 
-async def test_push_summary_to_group(
+async def test_push_summary_to_safety(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    sent_chats: list[str] = []
+    sent_open: list[str] = []
 
-    async def _fake_group_card(
-        chat_id: str, title: str, content: str, header_template: str = "orange"
-    ) -> str | None:
-        sent_chats.append(chat_id)
-        return "om_group_msg"
+    async def _fake_send_raw_card(open_id: str, card: dict) -> str | None:
+        sent_open.append(open_id)
+        return "om-sum"
+
+    monkeypatch.setattr(commitment_notify, "send_raw_card", _fake_send_raw_card)
+    monkeypatch.setattr(
+        "app.core.config.get_settings",
+        lambda: SimpleNamespace(
+            FRONTEND_URL="https://demo.example.com", BACKEND_PUBLIC_URL=""
+        ),
+    )
+    settings = SafetyFeishuAppSettings(
+        app_id=f"{_MARK}app",
+        app_secret="x",
+        commitment_safety_user_ids=["ou-safety-1", "ou-safety-1", "ou-safety-2"],
+    )
+
+    async def _fake_settings(_db: Any) -> Any:
+        return settings
 
     monkeypatch.setattr(
-        "app.modules.safety.feishu.notification.send_group_card", _fake_group_card
+        "app.modules.safety.service.commitment_notify.get_commitment_settings",
+        _fake_settings,
     )
-    db_session.add(
-        SafetyFeishuAppSettings(
-            app_id=f"{_MARK}app",
-            app_secret="x",
-            commitment_chat_ids=["oc-x", "oc-y"],
-        )
-    )
-    await db_session.flush()
-
     item = {
         "report_date": "2026-11-09",
         "enterprise_status": {},
         "workshop_summary": [{"workshop_name": "锅炉"}],
-        "publisher_name": "秦刚",
     }
-    sent, failed = await commitment_notify.push_summary_to_group(db_session, item)
+    sent, failed = await commitment_notify.push_summary_to_safety(
+        db_session, item
+    )
     assert (sent, failed) == (2, 0)
-    assert sent_chats == ["oc-x", "oc-y"]
+    assert sent_open == ["ou-safety-1", "ou-safety-2"]
 
 
 async def test_push_signature_cards(

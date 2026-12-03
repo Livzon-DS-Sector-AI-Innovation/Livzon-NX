@@ -24866,6 +24866,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/safety/feishu-settings/commitment-chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出安全模块机器人所在群（承诺推送目标可选） */
+        get: operations["list_commitment_chats_api_v1_safety_feishu_settings_commitment_chats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/safety/feishu-settings/commitment-notify/test": {
         parameters: {
             query?: never;
@@ -27541,7 +27558,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 发布并推送签署（推签署卡给设置的主要负责人手写签名） */
+        /**
+         * 发布并推送签署（推签署卡给设置的主要负责人手写签名）
+         * @description 平台确认并推送签署（与飞书卡片确认二选一，先到生效）。
+         */
         post: operations["publish_commitment_api_v1_safety_safety_commitments__report_id__publish_post"];
         delete?: never;
         options?: never;
@@ -67822,6 +67842,10 @@ export interface components {
             risk_assessment?: {
                 [key: string]: unknown;
             } | null;
+            /** Safety Confirm Source */
+            safety_confirm_source?: string | null;
+            /** Safety Confirmed At */
+            safety_confirmed_at?: string | null;
             /**
              * Status
              * @default draft
@@ -68413,10 +68437,17 @@ export interface components {
              * @default 30
              */
             commitment_remind_interval_minutes: number;
+            /** Commitment Safety User Ids */
+            commitment_safety_user_ids?: string[];
             /** Commitment Signers */
             commitment_signers?: {
                 [key: string]: string;
             }[];
+            /**
+             * Commitment Summary Push Time
+             * @default 14:00
+             */
+            commitment_summary_push_time: string;
             /** Commitment User Ids */
             commitment_user_ids?: string[];
             /** Fire Expiry Notify Chat Ids */
@@ -74705,10 +74736,17 @@ export interface components {
              * @default 30
              */
             commitment_remind_interval_minutes: number;
+            /** Commitment Safety User Ids */
+            commitment_safety_user_ids?: string[];
             /** Commitment Signers */
             commitment_signers?: {
                 [key: string]: string;
             }[];
+            /**
+             * Commitment Summary Push Time
+             * @default 14:00
+             */
+            commitment_summary_push_time: string;
             /** Commitment User Ids */
             commitment_user_ids?: string[];
             /** Fire Expiry Notify Chat Ids */
@@ -144061,6 +144099,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseEnvelope_SafetyFeishuSettingsTestResult_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_commitment_chats_api_v1_safety_feishu_settings_commitment_chats_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_list_dict_str__Any___"];
                 };
             };
             /** @description Validation Error */
