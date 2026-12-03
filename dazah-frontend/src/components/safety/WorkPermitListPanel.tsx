@@ -92,6 +92,13 @@ const STATUS_COLORS: Record<string, string> = {
 
 const PAGE_SIZE = 20
 
+type Filters = {
+  permitType: string | null
+  status: string | null
+  keyword: string | null
+  dateRange: [string, string] | null
+}
+
 function fmtTime(value: string | null | undefined): string {
   if (!value) return '-'
   const date = new Date(value)
@@ -122,18 +129,25 @@ export function WorkPermitListPanel({
   const [syncing, setSyncing] = useState(false)
 
   const load = useCallback(
-    async (targetPage: number) => {
+    async (targetPage: number, overrides?: Partial<Filters>) => {
+      const filters: Filters = {
+        permitType,
+        status,
+        keyword: keyword.trim() || null,
+        dateRange,
+        ...overrides,
+      }
       setLoading(true)
       const [listRes, statsRes] = await Promise.all([
         getWorkPermits({
           pageKey: WORK_PERMITS_PAGE_KEY,
           page: targetPage,
           pageSize: PAGE_SIZE,
-          permitType,
-          status,
-          keyword: keyword.trim() || null,
-          createdFrom: dateRange?.[0] ?? null,
-          createdTo: dateRange?.[1] ?? null,
+          permitType: filters.permitType,
+          status: filters.status,
+          keyword: filters.keyword,
+          createdFrom: filters.dateRange?.[0] ?? null,
+          createdTo: filters.dateRange?.[1] ?? null,
         }),
         getWorkPermitStats(WORK_PERMITS_PAGE_KEY),
       ])
@@ -318,7 +332,7 @@ export function WorkPermitListPanel({
                   if (!item.status) return
                   setStatus(item.status)
                   setPage(1)
-                  setTimeout(() => void load(1), 0)
+                  void load(1, { status: item.status })
                 }}
               >
                 <Statistic title={item.label} value={item.value} />
@@ -373,7 +387,12 @@ export function WorkPermitListPanel({
               setKeyword('')
               setDateRange(null)
               setPage(1)
-              setTimeout(() => void load(1), 0)
+              void load(1, {
+                permitType: null,
+                status: null,
+                keyword: null,
+                dateRange: null,
+              })
             }}
           >
             重置

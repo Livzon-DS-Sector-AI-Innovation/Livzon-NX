@@ -92,17 +92,24 @@ function flush(ms = 80) {
 
 async function renderPanel(props: Record<string, unknown> = {}) {
   const container = document.body.appendChild(document.createElement('div'))
+  const has = (key: string) => Object.prototype.hasOwnProperty.call(props, key)
   await act(async () => {
     root = createRoot(container)
     root.render(
       <WorkPermitListPanel
-        initialList={(props.initialList ?? LIST) as never}
-        initialStats={(props.initialStats ?? STATS) as never}
-        initialError={(props.initialError ?? null) as never}
+        initialList={(has('initialList') ? props.initialList : LIST) as never}
+        initialStats={(has('initialStats') ? props.initialStats : STATS) as never}
+        initialError={(has('initialError') ? props.initialError : null) as never}
       />,
     )
   })
   await flush()
+}
+
+function findButton(label: string): HTMLButtonElement | undefined {
+  return Array.from(
+    document.body.querySelectorAll<HTMLButtonElement>('button'),
+  ).find((b) => (b.textContent ?? '').replace(/\s/g, '').includes(label))
 }
 
 beforeEach(() => {
@@ -196,8 +203,91 @@ describe('作业票台账（妙搭镜像只读）', () => {
     mocks.canOperate = true
   })
 
-  it('加载失败时展示错误提示', async () => {
+  it('首屏无数据时挂载兜底加载，失败展示返回信息', async () => {
+    mocks.getWorkPermits.mockResolvedValue({ code: 500, message: '数据库不可用' })
     await renderPanel({ initialList: null, initialError: '后端异常' })
-    expect(document.body.textContent).toContain('后端异常')
+    expect(mocks.getWorkPermits).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 1 }),
+    )
+    expect(document.body.textContent).toContain('数据库不可用')
+  })
+
+  it('点击统计卡按状态筛选并重新加载', async () => {
+    await renderPanel()
+    mocks.getWorkPermits.mockClear()
+    const card = Array.from(document.body.querySelectorAll('div')).find(
+      (el) =>
+        (el.textContent ?? '').includes('审批中') &&
+        (el.getAttribute('style') ?? '').includes('cursor: pointer'),
+    )
+    expect(card).toBeTruthy()
+    await act(async () => {
+      card!.click()
+    })
+    await flush(120)
+    expect(mocks.getWorkPermits).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 1, status: 'pending' }),
+    )
+  })
+
+  it('查询与重置触发重新加载', async () => {
+    await renderPanel()
+    mocks.getWorkPermits.mockClear()
+    await act(async () => {
+      findButton('查询')!.click()
+    })
+    await flush(80)
+    expect(mocks.getWorkPermits).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 1, status: null, permitType: null }),
+    )
+    mocks.getWorkPermits.mockClear()
+    await act(async () => {
+      findButton('重置')!.click()
+    })
+    await flush(80)
+    expect(mocks.getWorkPermits).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 1, keyword: null }),
+    )
+  })
+
+  it('同步接口失败与同步状态 error 均给出错误提示', async () => {
+    mocks.syncMiaoPermits.mockResolvedValueOnce({
+      code: 500,
+      message: '同步服务异常',
+    })
+    await renderPanel()
+    await act(async () => {
+      findButton('立即同步')!.click()
+    })
+    await flush(80)
+    expect(mocks.message.error).toHaveBeenCalledWith('同步服务异常')
+
+    mocks.syncMiaoPermits.mockResolvedValueOnce({
+      code: 200,
+      data: { status: 'error', synced: 0, removed: 0, error: '妙搭未授权' },
+    })
+    await act(async () => {
+      findButton('立即同步')!.click()
+    })
+    await flush(80)
+    expect(mocks.message.error).toHaveBeenCalledWith('妙搭未授权')
+  })
+
+  it('翻页按目标页重新加载', async () => {
+    mocks.getWorkPermits.mockResolvedValue({
+      code: 200,
+      data: { ...LIST, total: 45 },
+    })
+    await renderPanel({ initialList: { ...LIST, total: 45 } })
+    mocks.getWorkPermits.mockClear()
+    const page2 = document.body.querySelector<HTMLElement>('li[title="2"]')
+    expect(page2).toBeTruthy()
+    await act(async () => {
+      page2!.click()
+    })
+    await flush(120)
+    expect(mocks.getWorkPermits).toHaveBeenCalledWith(
+      expect.objectContaining({ page: 2 }),
+    )
   })
 })

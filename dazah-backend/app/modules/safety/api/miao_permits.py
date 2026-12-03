@@ -18,7 +18,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import APIRouter, Depends, Query, Response
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -184,7 +184,7 @@ async def list_work_permits(
 ) -> ApiResponseEnvelope[MiaoPermitListResponse]:
     if current_user is None:
         raise AppException(status_code=401, message="请先登录")
-    conditions = [MiaoWorkPermit.is_deleted.is_(False)]
+    conditions: list[ColumnElement[bool]] = [MiaoWorkPermit.is_deleted.is_(False)]
     if permit_type:
         conditions.append(MiaoWorkPermit.permit_type == permit_type.strip().upper())
     if status:

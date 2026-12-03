@@ -108,7 +108,7 @@ async def send_raw_card(open_id: str, card: dict[str, Any]) -> str | None:
         client = await get_safety_feishu_client()
         token = await get_safety_tenant_token(client)
 
-        from lark_oapi.api.im.v1 import (  # type: ignore[import-untyped]
+        from lark_oapi.api.im.v1 import (
             CreateMessageRequest,
             CreateMessageRequestBody,
         )
