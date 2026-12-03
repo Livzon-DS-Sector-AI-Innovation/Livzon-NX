@@ -10,10 +10,11 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
-from uuid import uuid4
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -584,9 +585,6 @@ async def test_signature_reuse(db_session: AsyncSession) -> None:
 
 async def test_resolve_signers_legacy_and_clean(db_session: AsyncSession) -> None:
     """旧单值列兼容 + 空行过滤（feishu_settings._clean_signers 分支）。"""
-    from app.modules.safety.service.commitment_notify import (
-        get_commitment_settings,
-    )
     from app.modules.safety.service.feishu_settings import _clean_signers
 
     assert _clean_signers(None) == []
@@ -606,7 +604,6 @@ async def test_signature_status_legacy_signer_and_extra(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """旧单值列兼容 + 名单外历史签名归入 extra。"""
-    from app.modules.safety.service import commitment_signatures as sig
     from app.modules.safety.service.commitment_notify import (
         get_commitment_settings,
     )
@@ -651,9 +648,8 @@ async def test_push_signature_cards_name_fallback(
     _mock_send: list[str],
 ) -> None:
     """签署人无 name 时回退平台用户名/角色名（notify 分支）。"""
-    from app.platform.identity.models import User
-
     from app.modules.safety.service import commitment_notify
+    from app.platform.identity.models import User
 
     monkeypatch.setattr(
         "app.core.config.get_settings",
@@ -675,7 +671,9 @@ async def test_push_signature_cards_name_fallback(
     settings = SafetyFeishuAppSettings(
         app_id=f"{_MARK}app",
         app_secret="x",
-        commitment_signers=[{"role": "主要负责人", "name": "", "open_id": user.feishu_open_id}],
+        commitment_signers=[
+            {"role": "主要负责人", "name": "", "open_id": user.feishu_open_id}
+        ],
     )
 
     async def _fake_settings(_db: Any) -> Any:
