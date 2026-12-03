@@ -314,7 +314,8 @@ def _bucket_lots(
 
     for lot in lots:
         quantity = lot.quantity
-        if quantity is None:
+        if quantity is None or quantity <= 0:
+            # 空行/已领完的批次（0 或负结存）不参与抵扣，也不置位"有库存"。
             continue
         unit = lot.unit or ""
         bucket = _inbound_bucket(lot.inbound_ms, now_ms)
@@ -441,14 +442,14 @@ def _outcome(
         return (
             HardwarePlanStockStatus.PARTIAL,
             None,
-            f"有库存：{details}{match_note}；请购数量缺失，请人工核对建议采购量",
+            f"可抵扣库存：{details}{match_note}；请购数量缺失，请人工核对建议采购量",
         )
     needed = requested - deductible
     if needed <= 0:
         return (
             HardwarePlanStockStatus.ENOUGH,
             Decimal(0),
-            f"有库存：{details}{match_note}；库存充足，无需采购",
+            f"库存可抵扣本次请购：{details}{match_note}；无需采购",
         )
     if len(plan_departments) > 1:
         # 导出写回的是原表逐行，本行请购只是其中一个部门；多部门合并抵扣时
@@ -456,15 +457,15 @@ def _outcome(
         return (
             HardwarePlanStockStatus.PARTIAL,
             needed,
-            f"有库存：{details}{match_note}；全厂合计请购 "
-            f"{_format_amount(requested, plan_unit)}，建议采购 "
-            f"{_format_amount(needed, plan_unit)}",
+            f"全厂合计请购 {_format_amount(requested, plan_unit)}；"
+            f"可抵扣库存：{details}{match_note}；"
+            f"抵扣后还需采购 {_format_amount(needed, plan_unit)}",
         )
     return (
         HardwarePlanStockStatus.PARTIAL,
         needed,
-        f"有库存：{details}{match_note}；"
-        f"库存不足，建议采购 {_format_amount(needed, plan_unit)}",
+        f"可抵扣库存：{details}{match_note}；"
+        f"抵扣后还需采购 {_format_amount(needed, plan_unit)}",
     )
 
 
