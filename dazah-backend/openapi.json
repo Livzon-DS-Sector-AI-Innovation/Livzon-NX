@@ -88357,16 +88357,15 @@
             "title": "Commitment Remind Interval Minutes",
             "type": "integer"
           },
-          "commitment_signer_open_id": {
-            "anyOf": [
-              {
+          "commitment_signers": {
+            "items": {
+              "additionalProperties": {
                 "type": "string"
               },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Commitment Signer Open Id"
+              "type": "object"
+            },
+            "title": "Commitment Signers",
+            "type": "array"
           },
           "commitment_user_ids": {
             "items": {
@@ -105521,17 +105520,15 @@
             "title": "Commitment Remind Interval Minutes",
             "type": "integer"
           },
-          "commitment_signer_open_id": {
-            "anyOf": [
-              {
-                "maxLength": 100,
+          "commitment_signers": {
+            "items": {
+              "additionalProperties": {
                 "type": "string"
               },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Commitment Signer Open Id"
+              "type": "object"
+            },
+            "title": "Commitment Signers",
+            "type": "array"
           },
           "commitment_user_ids": {
             "items": {
@@ -258723,6 +258720,24 @@
             }
           },
           {
+            "description": "签署人 open_id",
+            "in": "query",
+            "name": "signer",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "签署人 open_id",
+              "title": "Signer"
+            }
+          },
+          {
             "in": "cookie",
             "name": "auth_token",
             "required": false,
@@ -258760,6 +258775,72 @@
           }
         },
         "summary": "读取当日承诺签名图（PNG，登录态）",
+        "tags": [
+          "安全管理"
+        ]
+      }
+    },
+    "/api/v1/safety/safety-commitments/signature-status": {
+      "get": {
+        "operationId": "get_commitment_signature_status_api_v1_safety_safety_commitments_signature_status_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "date",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_dict_str__Any__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "当日签署进度（签署人名单 + 各自签署状态）",
         "tags": [
           "安全管理"
         ]

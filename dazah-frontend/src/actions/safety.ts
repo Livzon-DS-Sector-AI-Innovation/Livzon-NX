@@ -4947,6 +4947,17 @@ export async function fetchEmergencyPlanDocxBytes(
   return { base64: Buffer.from(buffer).toString('base64'), fileName }
 }
 
+export async function getCommitmentSignatureStatus(
+  date: string | null,
+  pageKey?: string
+) {
+  const query = date ? `?date=${date}` : ''
+  return fetchApi<import('@/lib/safety-commitment').SignatureStatus>(
+    `/safety/safety-commitments/signature-status${query}`,
+    { headers: commitmentHeaders(pageKey) }
+  )
+}
+
 export async function getCommitmentWorkshops(pageKey?: string) {
   return fetchApi<
     import('@/lib/safety-commitment').WorkshopConfig[]
