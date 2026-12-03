@@ -4,15 +4,15 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Avatar, Table, Button, Space, Input, Modal, Form, InputNumber,
   Card, Typography, DatePicker, App, Descriptions, Row, Col, Divider,
-  Tabs, Tooltip, Segmented, Spin,
+  Tooltip, Spin,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import {
-  PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined,
-  DownloadOutlined, ExperimentOutlined,
+  SearchOutlined, EditOutlined, DeleteOutlined,
+  DownloadOutlined, InfoCircleOutlined,
 } from '@ant-design/icons'
 import {
-  getSeedCultures, createSeedCulture,
+  getSeedCultures,
   updateSeedCulture, deleteSeedCulture, getPersonMonthly,
 } from '@/actions/seed-culture'
 import type { PersonMonthlyRow, SeedCulturePerson, SeedCultureRecord } from '@/types/seed-culture'
@@ -26,7 +26,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { Suspense } from 'react'
 import dayjs from 'dayjs'
 
-const { Text, Title } = Typography
+const { Text } = Typography
 const { TextArea } = Input
 
 // 101一车间（菌种）：五个固定产品 Tab。字段配置以林可（盐酸林可霉素）
@@ -201,6 +201,42 @@ function personNames(value: unknown): string {
     .join(',')
 }
 
+// 卡片式切换器：品种 Tab 与 台账/人员统计/排产 视图共用同一套卡片样式
+function CardTabs({ items, value, onChange, itemClassName }: {
+  items: { key: string; label: string; disabled?: boolean }[]
+  value: string
+  onChange: (key: string) => void
+  itemClassName?: string
+}) {
+  return (
+    <div className="flex items-center flex-wrap" style={{ gap: 8 }}>
+      {items.map((item) => {
+        const on = item.key === value
+        const dis = Boolean(item.disabled)
+        return (
+          <span
+            key={item.key}
+            className={itemClassName ? `seed-product-tab ${itemClassName}` : 'seed-view-card'}
+            onClick={dis ? undefined : () => onChange(item.key)}
+            style={{
+              padding: '5px 14px',
+              borderRadius: 8,
+              cursor: dis ? 'default' : 'pointer',
+              background: on ? '#e6f4ff' : dis ? '#fafafa' : '#fff',
+              border: `1px solid ${on ? '#1677ff' : dis ? '#f0f0f0' : '#d9d9d9'}`,
+              color: on ? '#1677ff' : dis ? '#c0c0c0' : 'rgba(0,0,0,.65)',
+              fontWeight: on ? 600 : 400,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            {item.label}
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
 function PersonMonthlyStats({ productName }: { productName: string }) {
   const { message } = App.useApp()
   const [month, setMonth] = useState<string>(dayjs().format('YYYY-MM'))
@@ -304,13 +340,11 @@ function PersonMonthlyStats({ productName }: { productName: string }) {
 
 function SeedCultureLedger({
   productName,
-  label,
   hasLedgerFields = true,
   viewMode,
   onViewModeChange,
 }: {
   productName: string
-  label: string
   hasLedgerFields?: boolean
   viewMode: 'ledger' | 'stats' | 'schedule'
   onViewModeChange: (view: 'ledger' | 'stats' | 'schedule') => void
@@ -322,7 +356,6 @@ function SeedCultureLedger({
   const personFieldSet = new Set(
     fields.filter((f) => f.kind === 'person').map((f) => f.dataIndex),
   )
-  const [form] = Form.useForm()
   const [editForm] = Form.useForm()
   const [loading, setLoading] = useState(false)
   const [records, setRecords] = useState<SeedCultureRecord[]>([])
@@ -335,7 +368,6 @@ function SeedCultureLedger({
   const [detailRecord, setDetailRecord] = useState<SeedCultureRecord | null>(null)
   // 表格吸顶/悬浮滚动条的滚动容器：应用布局在 <main> 内部滚动（非 window）
   const tableWrapRef = useRef<HTMLDivElement | null>(null)
-  // 视图切换（viewMode 由页面层持有并同步到 URL；无台账字段配置的品种只开菌种排产）
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -347,28 +379,26 @@ function SeedCultureLedger({
     finally { setLoading(false) }
   }, [productName, searchText, message])
 
-  useEffect(() => { load() }, [load]) // eslint-disable-line react-hooks/set-state-in-effect
+  // 仅在挂载与切换品种时拉取；搜索批号由「查询」按钮显式触发。
+  // 不以 load 为依赖（其闭包含每次渲染变化的 message），避免初始加载被反复覆盖
+  useEffect(() => { load() }, [productName]) // eslint-disable-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect
 
   const paginated = records.slice((page - 1) * pageSize, page * pageSize)
 
-  const openForm = (r?: SeedCultureRecord) => {
+  const openForm = (r: SeedCultureRecord) => {
     if (!canOperate) return
-    if (r) {
-      setEditing(r)
-      editForm.setFieldsValue({
-        ...r, product_name: r.product_name || productName,
-        prepare_date: r.prepare_date ? dayjs(r.prepare_date) : null,
-        shaker_start_date: r.shaker_start_date ? dayjs(r.shaker_start_date) : null,
-        merge_time: r.merge_time ? dayjs(r.merge_time) : null,
-        ...Object.fromEntries(
-          fields.filter((f) => f.kind === 'person').map((f) => [
-            f.dataIndex, personNames(r[f.dataIndex as keyof SeedCultureRecord]),
-          ]),
-        ),
-      })
-    } else {
-      setEditing(null); form.resetFields()
-    }
+    setEditing(r)
+    editForm.setFieldsValue({
+      ...r, product_name: r.product_name || productName,
+      prepare_date: r.prepare_date ? dayjs(r.prepare_date) : null,
+      shaker_start_date: r.shaker_start_date ? dayjs(r.shaker_start_date) : null,
+      merge_time: r.merge_time ? dayjs(r.merge_time) : null,
+      ...Object.fromEntries(
+        fields.filter((f) => f.kind === 'person').map((f) => [
+          f.dataIndex, personNames(r[f.dataIndex as keyof SeedCultureRecord]),
+        ]),
+      ),
+    })
     setModalVisible(true)
   }
 
@@ -384,9 +414,9 @@ function SeedCultureLedger({
   }
 
   const handleSubmit = async () => {
-    if (!canOperate) return
+    if (!canOperate || !editing) return
     try {
-      const values = editing ? await editForm.validateFields() : await form.validateFields()
+      const values = await editForm.validateFields()
       const data: Record<string, unknown> = {}
       for (const [k, v] of Object.entries(values)) {
         if (personFieldSet.has(k)) {
@@ -402,15 +432,9 @@ function SeedCultureLedger({
         data[k] = v || null
       }
       if (!data.product_name) data.product_name = productName
-      if (editing) {
-        const res = await updateSeedCulture(editing.id, data)
-        if (res.code === 200) { message.success('已更新'); setModalVisible(false); load() }
-        else message.error(res.message || '更新失败')
-      } else {
-        const res = await createSeedCulture(data as unknown as Parameters<typeof createSeedCulture>[0])
-        if (res.code === 200) { message.success('已创建'); setModalVisible(false); form.resetFields(); load() }
-        else message.error(res.message || '创建失败')
-      }
+      const res = await updateSeedCulture(editing.id, data)
+      if (res.code === 200) { message.success('已更新'); setModalVisible(false); load() }
+      else message.error(res.message || '更新失败')
     } catch { message.error('请检查表单填写') }
   }
 
@@ -509,35 +533,27 @@ function SeedCultureLedger({
   )
 
   return (
-    <>
-      <div className="mb-4 flex items-baseline justify-between flex-wrap gap-2">
-        <div className="flex items-baseline gap-3">
-          <Text strong>{label} — 菌种台账</Text>
-          <Text type="secondary" style={{ fontSize: 12 }}>字段与飞书位表「数据表」一致</Text>
-        </div>
-        <Segmented
-          value={viewMode}
-          onChange={(v) => onViewModeChange(v as 'ledger' | 'stats' | 'schedule')}
-          options={[
-            ...(hasLedgerFields
+    <div className="flex flex-col flex-1 min-h-0" style={{ gap: 6 }}>
+      {/* 工具行：视图卡片在三种视图下常驻（否则切走后被卸载无法切回）；
+          飞书同步/搜索/查询为台账专属，仅台账视图显示。行高统一 44px
+          （与台账视图的搜索框/按钮同高），切换视图不跳动 */}
+      <div className="flex items-center gap-2 shrink-0" style={{ minHeight: 44 }}>
+        <CardTabs
+          items={
+            hasLedgerFields
               ? [
-                  { label: '台账', value: 'ledger' },
-                  { label: '人员统计', value: 'stats' },
+                  { key: 'ledger', label: '台账' },
+                  { key: 'stats', label: '人员统计' },
+                  { key: 'schedule', label: '菌种排产' },
                 ]
-              : []),
-            { label: '菌种排产', value: 'schedule' },
-          ]}
+              : [{ key: 'schedule', label: '菌种排产' }]
+          }
+          value={viewMode}
+          onChange={(k) => onViewModeChange(k as 'ledger' | 'stats' | 'schedule')}
         />
-      </div>
-      {viewMode === 'stats' ? (
-        <PersonMonthlyStats productName={productName} />
-      ) : viewMode === 'schedule' ? (
-        <SeedCultureScheduleView productName={productName} />
-      ) : hasLedgerFields ? (
-      <>
-      <Card
-        extra={
-          <Space size={8} wrap>
+        {viewMode === 'ledger' && hasLedgerFields ? (
+          <>
+            <div style={{ flex: 1 }} />
             <SyncSettingsButton
               productName={productName}
               pageKey={PRODUCTION_PAGE_KEYS.workshop1011}
@@ -549,60 +565,63 @@ function SeedCultureLedger({
               style={{ width: 220 }}
               onPressEnter={() => { setPage(1); load() }}
             />
-            <Button type="primary" icon={<SearchOutlined />} onClick={() => { setPage(1); load() }}>查询</Button>
-            {canOperate && <Button type="primary" icon={<PlusOutlined />} onClick={() => openForm()}>新建记录</Button>}
-          </Space>
-        }
-      >
-        <div ref={tableWrapRef}>
-          <Table
-            columns={columns} dataSource={paginated} rowKey="id" loading={loading}
-            // 固定表高内部滚动：表头始终可见，横向滚动条贴在可见行下缘
-            // scroll.x 按列宽自动求和，避免写死值与列定义脱节
-            scroll={{ x: columns.reduce((s, c) => s + (Number(c.width) || 0), 0), y: 'calc(100vh - 205px)' }}
-            pagination={{ current: page, pageSize, total: records.length, showSizeChanger: true,
-              showTotal: t => `共 ${t} 条`, onChange: (p, ps) => { setPage(p); setPageSize(ps) } }} />
+            <Button icon={<SearchOutlined />} onClick={() => { setPage(1); load() }}>查询</Button>
+          </>
+        ) : null}
+      </div>
+      {viewMode === 'stats' ? (
+        <div className="flex-1 min-h-0 overflow-auto">
+          <PersonMonthlyStats productName={productName} />
         </div>
-      </Card>
-
-      <Modal title={editing ? '编辑记录' : '新建记录'} open={modalVisible && canOperate} onOk={canOperate ? handleSubmit : undefined}
-        onCancel={() => setModalVisible(false)} width={960} okText="确认" cancelText="取消" destroyOnHidden style={{ top: 20 }}>
-        <Form form={editing ? editForm : form} layout="vertical"
-          initialValues={{ product_name: productName }}
-          style={{ maxHeight: '70vh', overflow: 'auto', paddingRight: 8 }}>
-          <Form.Item name="product_name" hidden><Input /></Form.Item>
-          {formContent}
-        </Form>
-      </Modal>
-
-      <Modal title="记录详情" open={detailVisible} onCancel={() => setDetailVisible(false)} footer={null} width={900}>
-        {detailRecord && (
-          <Descriptions column={3} bordered size="small">
-            {fields.map((f) => (
-              <Descriptions.Item key={f.dataIndex} label={f.title}>
-                {f.kind === 'person'
-                  ? <PersonChips value={detailRecord[f.dataIndex as keyof SeedCultureRecord]} />
-                  : f.kind === 'datetime'
-                    ? (detailRecord[f.dataIndex as keyof SeedCultureRecord] ? dayjs(String(detailRecord[f.dataIndex as keyof SeedCultureRecord])).format('YYYY-MM-DD HH:mm') : '-')
-                    : f.kind === 'date'
-                      ? (detailRecord[f.dataIndex as keyof SeedCultureRecord] ? String(detailRecord[f.dataIndex as keyof SeedCultureRecord]).slice(0, 10) : '-')
-                      : ((detailRecord[f.dataIndex as keyof SeedCultureRecord] as string | number | null) ?? '-')}
-              </Descriptions.Item>
-            ))}
-            <Descriptions.Item label="创建时间">{dayjs(detailRecord.created_at).format('YYYY-MM-DD HH:mm')}</Descriptions.Item>
-            <Descriptions.Item label="更新时间">{dayjs(detailRecord.updated_at).format('YYYY-MM-DD HH:mm')}</Descriptions.Item>
-          </Descriptions>
-        )}
-      </Modal>
-      </>
-      ) : (
-        <div style={{ padding: 24, background: '#fafafa', borderRadius: 8 }}>
-          <Text type="secondary">
-            {label}的菌种台账待产品表格配置后开放，当前可使用「菌种排产」。
-          </Text>
+      ) : viewMode === 'schedule' ? (
+        <div className="flex-1 min-h-0 overflow-auto">
+          <SeedCultureScheduleView productName={productName} />
         </div>
-      )}
-    </>
+      ) : hasLedgerFields ? (
+        <>
+          <div ref={tableWrapRef} className="flex-1 min-h-0">
+            <Table
+              size="small"
+              columns={columns} dataSource={paginated} rowKey="id" loading={loading}
+              // scroll.x 按列宽自动求和；scroll.y 固定视口计算值，表头吸顶、
+              // 翻页条贴在可见区底部（头部为固定组成，高度可预期）
+              scroll={{ x: columns.reduce((s, c) => s + (Number(c.width) || 0), 0), y: 'calc(100vh - 320px)' }}
+              pagination={{ current: page, pageSize, total: records.length, size: 'small', showSizeChanger: true,
+                showTotal: t => `共 ${t} 条`, onChange: (p, ps) => { setPage(p); setPageSize(ps) } }} />
+          </div>
+
+          <Modal title="编辑记录" open={modalVisible && canOperate} onOk={canOperate ? handleSubmit : undefined}
+            onCancel={() => setModalVisible(false)} width={960} okText="确认" cancelText="取消" destroyOnHidden style={{ top: 20 }}>
+            <Form form={editForm} layout="vertical"
+              initialValues={{ product_name: productName }}
+              style={{ maxHeight: '70vh', overflow: 'auto', paddingRight: 8 }}>
+              <Form.Item name="product_name" hidden><Input /></Form.Item>
+              {formContent}
+            </Form>
+          </Modal>
+
+          <Modal title="记录详情" open={detailVisible} onCancel={() => setDetailVisible(false)} footer={null} width={900}>
+            {detailRecord && (
+              <Descriptions column={3} bordered size="small">
+                {fields.map((f) => (
+                  <Descriptions.Item key={f.dataIndex} label={f.title}>
+                    {f.kind === 'person'
+                      ? <PersonChips value={detailRecord[f.dataIndex as keyof SeedCultureRecord]} />
+                      : f.kind === 'datetime'
+                        ? (detailRecord[f.dataIndex as keyof SeedCultureRecord] ? dayjs(String(detailRecord[f.dataIndex as keyof SeedCultureRecord])).format('YYYY-MM-DD HH:mm') : '-')
+                        : f.kind === 'date'
+                          ? (detailRecord[f.dataIndex as keyof SeedCultureRecord] ? String(detailRecord[f.dataIndex as keyof SeedCultureRecord]).slice(0, 10) : '-')
+                          : ((detailRecord[f.dataIndex as keyof SeedCultureRecord] as string | number | null) ?? '-')}
+                  </Descriptions.Item>
+                ))}
+                <Descriptions.Item label="创建时间">{dayjs(detailRecord.created_at).format('YYYY-MM-DD HH:mm')}</Descriptions.Item>
+                <Descriptions.Item label="更新时间">{dayjs(detailRecord.updated_at).format('YYYY-MM-DD HH:mm')}</Descriptions.Item>
+              </Descriptions>
+            )}
+          </Modal>
+        </>
+      ) : null}
+    </div>
   )
 }
 
@@ -648,6 +667,8 @@ function SeedCulturePageInner() {
   }
 
   const switchProduct = (key: string) => {
+    // 与 antd Tabs 行为对齐：点击已激活品种不触发切换（避免重置视图模式）
+    if (key === activeProduct) return
     setActiveProduct(key)
     const meta = enabledProducts.find((p) => p.key === key)
     const nextView = meta && meta.ledger !== false ? 'ledger' : 'schedule'
@@ -660,31 +681,36 @@ function SeedCulturePageInner() {
     syncUrl(activeProduct, view)
   }
 
+  const activeLedger = enabledProducts.find((p) => p.key === activeProduct)
+
   return (
-    <div className="p-6">
-      <Title level={4} style={{ marginTop: 0 }}>
-        <ExperimentOutlined className="mr-2" />101一车间 — 菌种
-      </Title>
-      <Tabs
-        activeKey={activeProduct}
+    <div className="flex flex-col px-4 pt-2 pb-2" style={{ height: 'calc(100dvh - 48px)', gap: 6 }}>
+      {/* 行1：紧凑标题 + 字段说明（悬浮） */}
+      <div className="flex items-center gap-2 shrink-0">
+        <span style={{ fontSize: 20, fontWeight: 600 }}>101一车间 — 菌种</span>
+        <Tooltip title="台账字段与飞书位表「数据表」一致">
+          <InfoCircleOutlined style={{ color: '#8c8c8c', fontSize: 12 }} />
+        </Tooltip>
+      </div>
+      {/* 行2：产品卡片（未启用品种置灰不可点） */}
+      <CardTabs
+        itemClassName="seed-product-tab"
+        items={PRODUCTS.map((p) => ({ key: p.key, label: p.label, disabled: !p.active }))}
+        value={activeProduct}
         onChange={switchProduct}
-        items={PRODUCTS.map((p) => ({
-          key: p.key,
-          label: p.label,
-          children: p.active ? (
-            <SeedCultureLedger
-              key={p.key}
-              productName={p.productName!}
-              label={p.label}
-              hasLedgerFields={p.ledger !== false}
-              viewMode={viewMode}
-              onViewModeChange={switchView}
-            />
-          ) : (
-            <Text type="secondary">{p.label} · 内容建设中（待产品表格配置）</Text>
-          ),
-        }))}
       />
+      {/* 内容区：仅渲染激活品种，弹性填充剩余高度 */}
+      <div className="flex-1 min-h-0 flex flex-col" data-testid="seed-ledger-content">
+        {activeLedger ? (
+          <SeedCultureLedger
+            key={activeProduct}
+            productName={activeLedger.productName!}
+            hasLedgerFields={activeLedger.ledger !== false}
+            viewMode={viewMode}
+            onViewModeChange={switchView}
+          />
+        ) : null}
+      </div>
     </div>
   )
 }
