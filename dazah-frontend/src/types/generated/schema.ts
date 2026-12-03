@@ -2431,7 +2431,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Excel 批量导入设备台账
+         * 批量导入设备台账（Excel 或 Word）
          * @description 按设备编号增量导入：已存在则更新台账字段，不存在则新建；成功后留上传存档
          */
         post: operations["import_equipments_api_v1_equipment_equipments_import_post"];
@@ -38988,7 +38988,7 @@ export interface components {
             default_location_id?: string | null;
             /**
              * File
-             * @description 按模板填写的台账 .xlsx 文件
+             * @description 按模板列填写的台账文件（.xlsx / .docx / .doc / .wps）
              */
             file: string;
             /**
