@@ -195,10 +195,12 @@ export function HardwarePlanCheckClient() {
           label: record.stock_status,
           color: 'default',
         }
+        const remark =
+          record.stock_remark === meta.label ? '' : record.stock_remark
         return (
           <span>
             <Tag color={meta.color}>{meta.label}</Tag>
-            {record.stock_remark}
+            {remark}
           </span>
         )
       },

@@ -1,0 +1,43 @@
+'use client'
+
+import { useState } from 'react'
+import { Tabs } from 'antd'
+import { ProcurementMaterialSourceSettingsClient } from './ProcurementMaterialSourceSettingsClient'
+import { ProcurementPriceImportSettings } from './ProcurementPriceImportSettings'
+import type { MaterialSourceConfigResponse } from '@/types/purchasing'
+
+type ProcurementSettingsTabsProps = {
+  initialConfig: MaterialSourceConfigResponse | null
+  initialLoadFailed: boolean
+}
+
+export function ProcurementSettingsTabs({
+  initialConfig,
+  initialLoadFailed,
+}: ProcurementSettingsTabsProps) {
+  const [activeKey, setActiveKey] = useState('source')
+
+  return (
+    <Tabs
+      activeKey={activeKey}
+      onChange={setActiveKey}
+      items={[
+        {
+          key: 'source',
+          label: '物料数据源',
+          children: (
+            <ProcurementMaterialSourceSettingsClient
+              initialConfig={initialConfig}
+              initialLoadFailed={initialLoadFailed}
+            />
+          ),
+        },
+        {
+          key: 'import',
+          label: '历史价格导入',
+          children: <ProcurementPriceImportSettings />,
+        },
+      ]}
+    />
+  )
+}
