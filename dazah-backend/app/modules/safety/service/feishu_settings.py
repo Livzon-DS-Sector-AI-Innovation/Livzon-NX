@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError, ProgrammingError
@@ -67,7 +68,7 @@ def _clean_optional(value: str | None) -> str | None:
     return normalized or None
 
 
-def _clean_signers(value: list[dict] | None) -> list[dict[str, str]]:
+def _clean_signers(value: list[dict[str, Any]] | None) -> list[dict[str, str]]:
     """签署人列表清洗：去除空行；open_id 不允许含「|」（卡片 name 编码分隔符）。"""
     cleaned: list[dict[str, str]] = []
     for item in value or []:
