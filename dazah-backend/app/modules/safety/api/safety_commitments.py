@@ -133,8 +133,11 @@ async def publish_commitment(
     ok, reason = await confirm_safety(db, report_id, open_id, source="web")
     if not ok:
         raise AppException(message=reason)
+    report_row = await db.get(SafetyCommitmentReport, report_id)
+    if report_row is None:
+        raise AppException(message="安全承诺日报不存在")
     item = await commitment_service.get_report_by_date(
-        db, (await db.get(SafetyCommitmentReport, report_id)).report_date
+        db, report_row.report_date
     )
     return ApiResponseEnvelope[SafetyCommitmentReportItem](
         data=SafetyCommitmentReportItem(**item)

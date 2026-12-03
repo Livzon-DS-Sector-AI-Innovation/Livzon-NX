@@ -2859,7 +2859,8 @@ class SafetyFeishuAppSettings(BaseModel):
         JSON, nullable=True, default=list, comment="（弃用）承诺公告推送群 chat_id 列表"
     )
     commitment_safety_user_ids: Mapped[list[Any] | None] = mapped_column(
-        JSON, nullable=True, default=list, comment="安全部人员 open_id 列表（汇总推送/确认）"
+        JSON, nullable=True, default=list,
+        comment="安全部人员 open_id 列表（汇总推送/确认）",
     )
     commitment_summary_push_time: Mapped[str | None] = mapped_column(
         String(5), nullable=True, server_default="14:00",

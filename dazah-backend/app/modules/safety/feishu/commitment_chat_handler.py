@@ -48,13 +48,6 @@ def _state_key(
     open_id: str, report_date: str, module: str = MODULE_REPORT,
     ws_name: str = "",
 ) -> str:
-    if module == "commitment_safety" and act == "safety_confirm":
-        asyncio.create_task(_process_safety_confirm(open_id, event, value))
-        return {
-            "toast": {"type": "success", "content": "确认中…"},
-            "card": {"type": "raw"},
-        }
-
     if module == MODULE_WORKSHOP:
         return f"commitment_ws_form:{open_id}:{report_date}:{ws_name}"
     return f"commitment_form:{open_id}:{report_date}"
@@ -503,6 +496,12 @@ async def handle_commitment_card_action(
     open_id = _operator_open_id(event)
     report_date = str(value.get("date") or "")
     ws_name = str(value.get("ws") or "")
+    if module == "commitment_safety" and act == "safety_confirm":
+        asyncio.create_task(_process_safety_confirm(open_id, event, value))
+        return {
+            "toast": {"type": "success", "content": "确认中…"},
+            "card": {"type": "raw"},
+        }
     if not report_date:
         return {"toast": {"type": "error", "content": "参数缺失"}}
 

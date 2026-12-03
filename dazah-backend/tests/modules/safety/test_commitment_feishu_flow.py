@@ -24,20 +24,18 @@ from app.modules.safety.feishu.commitment_chat_handler import (
 from app.modules.safety.models import (
     SafetyCommitmentReport,
     SafetyCommitmentSignature,
-    SafetyCommitmentWorkshopConfig,
-    SafetyCommitmentWorkshopFill,
     SafetyFeishuAppSettings,
 )
 from app.modules.safety.service import commitment_card_forms as forms
 from app.modules.safety.service import commitment_notify
 from app.modules.safety.service import commitment_workshops as ws_service
-from app.modules.safety.service.commitment_workshops import WORKSHOP_SEED_NAMES
 from app.modules.safety.service.commitment_signatures import (
     create_sign_token,
     reuse_or_none,
     save_signature,
     verify_token,
 )
+from app.modules.safety.service.commitment_workshops import WORKSHOP_SEED_NAMES
 
 _MARK = "SC填报测试"
 
@@ -259,7 +257,10 @@ async def test_workshop_seed_and_progress(db_session: AsyncSession) -> None:
     assert configs, "车间配置应有数据"
     assert any(c.workshop_name == "动力科" for c in configs)
     progress = await ws_service.fills_progress(db_session, date.today())
-    assert progress["total"] == len(await ws_service.list_configs(db_session, enabled_only=True))
+    enabled_count = len(
+        await ws_service.list_configs(db_session, enabled_only=True)
+    )
+    assert progress["total"] == enabled_count
     assert progress["filled"] == 0
 
 
