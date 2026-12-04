@@ -175,6 +175,7 @@ const GAS_SAMPLE_LABELS: Record<string, string> = {
   sampleTime: '气体取样分析时间',
   representativeGas: '代表性气体',
   analysisResult: '分析结果/%',
+  analyst: '分析人',
   analystName: '分析人',
   toxicGasName: '有毒气体名称',
   combustibleGasName: '可燃气体名称',
