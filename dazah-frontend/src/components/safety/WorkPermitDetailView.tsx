@@ -31,7 +31,11 @@ import {
   permitTypeLabel,
   stepStatusLabel,
 } from './workPermitConstants'
-import { RISK_IDENTIFICATION_OPTIONS } from './workPermitOptions'
+import {
+  HANDOVER_ITEM_TEXTS,
+  HANDOVER_TITLES,
+  RISK_IDENTIFICATION_OPTIONS,
+} from './workPermitOptions'
 
 type StepItem = {
   step_order: number
@@ -247,6 +251,9 @@ export function WorkPermitDetailView({
     () => parseJsonRows(detail.form_data['handover.items']),
     [detail.form_data]
   )
+
+  const handoverTexts = HANDOVER_ITEM_TEXTS[detail.permit_type] ?? []
+  const handoverTitle = HANDOVER_TITLES[detail.permit_type]
 
   // 票面字段（票种专属表头等），未知键按原文兜底展示
   const formEntries = useMemo(() => {
@@ -640,21 +647,37 @@ export function WorkPermitDetailView({
                 交底日期：{detail.form_data['handover.date']}
               </Typography.Text>
             )}
-            {handoverItems.length > 0 && (
+            {handoverTitle && (
+              <Typography.Text strong>{handoverTitle}</Typography.Text>
+            )}
+            {handoverItems.map((item, index) => {
+              const itemIndex = Number(item.index ?? index)
+              const result = String(item.result ?? '')
+              const resultLabel =
+                result === 'done'
+                  ? '已交底'
+                  : result === 'na'
+                    ? '不适用'
+                    : result
+              const itemText = handoverTexts[itemIndex]
+              return (
+                <Typography.Text key={itemIndex}>
+                  第 {itemIndex + 1} 条{itemText ? ` ${itemText}` : ''}
+                  <Tag
+                    color={result === 'done' ? 'green' : 'default'}
+                    style={{ marginLeft: 8 }}
+                  >
+                    {resultLabel}
+                  </Tag>
+                </Typography.Text>
+              )
+            })}
+            {detail.form_data['handover.emergencyAck'] && (
               <Typography.Text>
-                逐条确认：
-                {handoverItems
-                  .map((item, index) => {
-                    const result = String(item.result ?? '')
-                    const label =
-                      result === 'done'
-                        ? '已交底'
-                        : result === 'na'
-                          ? '不适用'
-                          : result
-                    return `第 ${Number(item.index ?? index) + 1} 条 ${label}`
-                  })
-                  .join('；')}
+                应急处置措施已告知：
+                {detail.form_data['handover.emergencyAck'] === 'true'
+                  ? '是'
+                  : '否'}
               </Typography.Text>
             )}
             {detail.form_data['handover.remark'] && (

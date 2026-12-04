@@ -123,14 +123,27 @@ describe('FeishuSettingsPage', () => {
     expect(markup).toContain('重连事件订阅')
   })
 
-  it('保存配置按钮固定在页面顶部，任意 Tab 均可见', () => {
+  it('每个设置卡片都有独立保存按钮', () => {
     const markup = renderToStaticMarkup(
       <FeishuSettingsPage initialSettings={null} initialWsStatus={null} />
     )
 
-    const saveIndex = markup.indexOf('保存配置')
-    expect(saveIndex).toBeGreaterThan(-1)
-    expect(saveIndex).toBeLessThan(markup.indexOf('飞书应用信息'))
+    const saveCount = markup.split('保存配置').length - 1
+    expect(saveCount).toBeGreaterThanOrEqual(10)
+    for (const title of [
+      '飞书应用信息',
+      '隐患多维表格绑定',
+      '法规雷达通知',
+      '隐患到期提醒',
+      '消防器材有效期提醒',
+      '妙搭作业票系统对接',
+      '特种作业证件到期提醒',
+      '安全承诺填报',
+      'EHS 法规库绑定',
+      '飞书事件订阅',
+    ]) {
+      expect(markup).toContain(title)
+    }
   })
 
   it('说明 Secret 掩码回显且留空保持不变', () => {

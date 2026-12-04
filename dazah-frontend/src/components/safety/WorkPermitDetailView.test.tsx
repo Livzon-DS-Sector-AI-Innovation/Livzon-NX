@@ -74,6 +74,7 @@ const DETAIL = {
     relatedPermits: 'LD',
     handover_date: '',
     'handover.date': '2026-12-03',
+    'handover.emergencyAck': 'true',
     'handover.remark': '注意防火',
     'handover.items': JSON.stringify([
       { index: 0, result: 'done' },
@@ -218,8 +219,12 @@ describe('作业票详情（妙搭只读）', () => {
     expect(text).toContain('高处坠落')
     expect(text).toContain('工艺风险：已确认 2 项')
     expect(text).toContain('交底日期：2026-12-03')
-    expect(text).toContain('第 1 条 已交底')
-    expect(text).toContain('第 2 条 不适用')
+    expect(text).toContain('动火作业安全技术交底')
+    expect(text).toContain('第 1 条 动火作业必须办理动火作业票，分级审批齐全')
+    expect(text).toContain('第 2 条 动火作业不得随意更改作业地点、不超作业时限、不超动火等级')
+    expect(text).toContain('已交底')
+    expect(text).toContain('不适用')
+    expect(text).toContain('应急处置措施已告知：是')
     expect(text).toContain('气体取样分析')
     expect(text).toContain('第1次')
     expect(text).toContain('第4次')
