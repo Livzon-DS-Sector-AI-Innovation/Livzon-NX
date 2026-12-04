@@ -27385,7 +27385,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 车间填报配置列表（首次访问自动播种 12 车间） */
+        /** 车间填报配置列表（按名称幂等补齐种子车间） */
         get: operations["list_workshop_configs_api_v1_safety_safety_commitment_workshops_get"];
         /** 批量保存车间填报配置（名称/负责人/排序/启停，可增删） */
         put: operations["save_workshop_configs_api_v1_safety_safety_commitment_workshops_put"];
@@ -27405,6 +27405,23 @@ export interface paths {
         };
         /** 当日各车间填报状态与明细（汇总进度） */
         get: operations["get_workshop_fills_api_v1_safety_safety_commitment_workshops_fills_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/safety/safety-commitment-workshops/person-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 全厂已绑定飞书的人员候选（填报人/安全部/签署人选人） */
+        get: operations["search_workshop_person_options_api_v1_safety_safety_commitment_workshops_person_options_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -148804,6 +148821,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseEnvelope_dict_str__Any__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_workshop_person_options_api_v1_safety_safety_commitment_workshops_person_options_get: {
+        parameters: {
+            query?: {
+                keyword?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_list_dict_str__Any___"];
                 };
             };
             /** @description Validation Error */

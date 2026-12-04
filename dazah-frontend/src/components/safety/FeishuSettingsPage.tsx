@@ -188,18 +188,18 @@ export default function FeishuSettingsPage({
     const query = new URLSearchParams({ limit: '50' })
     if (keyword.trim()) query.set('keyword', keyword.trim())
     try {
-      const res = await fetch(`/api/v1/identity/personnel?${query.toString()}`)
+      const res = await fetch(
+        `/api/v1/safety/safety-commitment-workshops/person-options?${query.toString()}`
+      )
       if (!res.ok) return
       const body = (await res.json()) as {
         data?: {
-          items?: {
-            name?: string
-            department?: string | null
-            feishu_open_id?: string | null
-          }[]
-        }
+          name?: string
+          department?: string | null
+          feishu_open_id?: string | null
+        }[]
       }
-      const items = body.data?.items ?? []
+      const items = body.data ?? []
       setPersonOptions(
         items
           .filter((item) => item.feishu_open_id)
@@ -920,6 +920,7 @@ export default function FeishuSettingsPage({
             <Select
               mode="tags"
               showSearch
+              filterOption={false}
               style={{ width: '100%' }}
               placeholder="搜索姓名选择安全部人员（可多选）"
               value={form.commitment_safety_user_ids}
@@ -987,32 +988,49 @@ export default function FeishuSettingsPage({
                     }))
                   }
                 />
-                <Input
-                  style={{ width: 170 }}
-                  value={signer.name}
-                  placeholder="姓名"
-                  onChange={(e) =>
+                <Select
+                  showSearch
+                  allowClear
+                  filterOption={false}
+                  style={{ width: 240 }}
+                  placeholder="搜索姓名选择签署人（已绑定飞书）"
+                  value={signer.open_id || undefined}
+                  onSearch={(keyword) => void searchPersonnel(keyword)}
+                  onFocus={() => void searchPersonnel('')}
+                  options={
+                    signer.open_id &&
+                    !personOptions.some(
+                      (opt) => opt.value === signer.open_id
+                    )
+                      ? [
+                          ...personOptions,
+                          {
+                            label: signer.name || signer.open_id,
+                            value: signer.open_id,
+                          },
+                        ]
+                      : personOptions
+                  }
+                  onChange={(value, option) =>
                     setForm((current) => ({
                       ...current,
                       commitment_signers: (current.commitment_signers ?? []).map(
                         (s, i) =>
-                          i === idx ? { ...s, name: e.target.value } : s
+                          i === idx
+                            ? {
+                                ...s,
+                                open_id: (value as string) ?? '',
+                                name: value
+                                  ? String(
+                                      (option as { label?: string })?.label ?? ''
+                                    ).replace(/（.*）$/, '')
+                                  : '',
+                              }
+                            : s
                       ),
                     }))
                   }
-                />
-                <Input
-                  value={signer.open_id}
-                  placeholder="飞书 open_id（ou_ 开头）"
-                  onChange={(e) =>
-                    setForm((current) => ({
-                      ...current,
-                      commitment_signers: (current.commitment_signers ?? []).map(
-                        (s, i) =>
-                          i === idx ? { ...s, open_id: e.target.value } : s
-                      ),
-                    }))
-                  }
+                  notFoundContent="无匹配人员"
                 />
                 <Button
                   danger

@@ -256959,7 +256959,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "车间填报配置列表（首次访问自动播种 12 车间）",
+        "summary": "车间填报配置列表（按名称幂等补齐种子车间）",
         "tags": [
           "安全管理"
         ]
@@ -257085,6 +257085,77 @@
           }
         },
         "summary": "当日各车间填报状态与明细（汇总进度）",
+        "tags": [
+          "安全管理"
+        ]
+      }
+    },
+    "/api/v1/safety/safety-commitment-workshops/person-options": {
+      "get": {
+        "operationId": "search_workshop_person_options_api_v1_safety_safety_commitment_workshops_person_options_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Keyword",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_list_dict_str__Any___"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "全厂已绑定飞书的人员候选（填报人/安全部/签署人选人）",
         "tags": [
           "安全管理"
         ]

@@ -216,19 +216,19 @@ export function SafetyCommitmentPanel({
     const query = new URLSearchParams({ limit: '50' })
     if (keyword.trim()) query.set('keyword', keyword.trim())
     try {
-      const res = await fetch(`/api/v1/identity/personnel?${query.toString()}`)
+      const res = await fetch(
+        `/api/v1/safety/safety-commitment-workshops/person-options?${query.toString()}`
+      )
       if (!res.ok) return
       const body = (await res.json()) as {
         data?: {
-          items?: {
-            name?: string
-            department?: string | null
-            feishu_open_id?: string | null
-          }[]
-        }
+          name?: string
+          department?: string | null
+          feishu_open_id?: string | null
+        }[]
       }
       setWsPersonOptions(
-        (body.data?.items ?? [])
+        (body.data ?? [])
           .filter((item) => item.feishu_open_id)
           .map((item) => ({
             label: `${item.name ?? ''}${item.department ? `（${item.department}）` : ''}`,
@@ -1356,6 +1356,7 @@ export function SafetyCommitmentPanel({
               <Select
                 showSearch
                 allowClear
+                filterOption={false}
                 style={{ width: '100%' }}
                 placeholder="搜索姓名选择填报负责人（已绑定飞书的人员）"
                 value={row.reporter_open_id || undefined}
