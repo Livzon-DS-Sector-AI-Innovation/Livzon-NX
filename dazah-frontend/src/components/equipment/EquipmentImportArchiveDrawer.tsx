@@ -325,12 +325,12 @@ export function EquipmentImportArchiveDrawer({
       destroyOnHidden
     >
       {active ? (
-        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+        <Space orientation="vertical" size={12} style={{ width: '100%' }}>
           <Input.TextArea
             value={`上传时间 ${formatDateTime(active.created_at)} · 上传人 ${active.created_by_name || '-'} · 导入结果 ${formatSummary(active)}`}
             autoSize
             readOnly
-            style={{ background: '#fafaf8' }}
+            style={{ background: 'var(--color-surface-soft)' }}
           />
           <SnapshotTable archive={active} />
         </Space>

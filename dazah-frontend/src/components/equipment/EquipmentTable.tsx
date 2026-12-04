@@ -2,10 +2,11 @@
 
 import { useState } from 'react'
 import { Table, Space, Input, Select, Button, Descriptions, Tag } from 'antd'
-import { EditOutlined, SearchOutlined, ToolOutlined, PlusOutlined, ImportOutlined } from '@ant-design/icons'
+import { EditOutlined, SearchOutlined, ToolOutlined, PlusOutlined, ImportOutlined, HistoryOutlined } from '@ant-design/icons'
 import { Equipment, EquipmentStatus } from '@/types/equipment'
 import { useEquipmentStore } from '@/stores/equipment'
 import { linkPrimary, linkWarning } from '@/components/equipment/shared-styles'
+import { EquipmentImportArchiveDrawer } from './EquipmentImportArchiveDrawer'
 import { EquipmentImportModal } from './EquipmentImportModal'
 
 const statusOptions: { label: EquipmentStatus; value: EquipmentStatus }[] = (
@@ -51,6 +52,7 @@ export function EquipmentTable({ loading = false, equipments, total, page, pageS
   } = useEquipmentStore()
 
   const [importOpen, setImportOpen] = useState(false)
+  const [archiveOpen, setArchiveOpen] = useState(false)
 
   // 展开行渲染：设备完整信息
   const expandedRowRender = (record: Equipment) => (
@@ -142,6 +144,7 @@ export function EquipmentTable({ loading = false, equipments, total, page, pageS
           options={departments.map(d => ({ label: d.name, value: d.id }))}
         />
         <div style={{ flex: 1 }} />
+        <Button icon={<HistoryOutlined />} onClick={() => setArchiveOpen(true)}>上传历史</Button>
         <Button icon={<ImportOutlined />} onClick={() => setImportOpen(true)}>导入</Button>
         <Button type="primary" icon={<PlusOutlined />} onClick={() => openEquipmentDrawer()}>新增</Button>
       </div>
@@ -171,6 +174,12 @@ export function EquipmentTable({ loading = false, equipments, total, page, pageS
         open={importOpen}
         onClose={() => setImportOpen(false)}
         onImported={onRefresh}
+        workshopCode={workshopCode}
+      />
+
+      <EquipmentImportArchiveDrawer
+        open={archiveOpen}
+        onClose={() => setArchiveOpen(false)}
         workshopCode={workshopCode}
       />
     </div>

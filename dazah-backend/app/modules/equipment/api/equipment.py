@@ -1,5 +1,6 @@
 """设备台账 API 路由."""
 
+import asyncio
 import io
 import uuid
 from pathlib import Path
@@ -43,6 +44,7 @@ from app.modules.equipment.schemas import (
 from app.modules.equipment.service import (
     equipment_import,
     equipment_ledger_archive,
+    equipment_ledger_word,
     equipment_qrcode,
 )
 
@@ -312,12 +314,27 @@ async def export_equipment_qrcode_pdf(
     )
 
 
-_ALLOWED_IMPORT_EXTENSIONS = {".xlsx"}
+_WORD_MIME = (
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+)
+_ALLOWED_IMPORT_EXTENSIONS = {".xlsx", *equipment_ledger_word.WORD_SUFFIXES}
 _ALLOWED_IMPORT_MIMES = {
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/msword",
+    _WORD_MIME,
+    "application/vnd.ms-works",
+    "application/kswps",
 }
 _MAX_IMPORT_UPLOAD_BYTES = 2 * 1024 * 1024  # 台账 .xlsx 通常几十 KB
+_MAX_WORD_IMPORT_BYTES = 10 * 1024 * 1024  # Word 台账可带图片，放宽到 10MB
 _ARCHIVE_UPLOAD_SUB_DIR = "equipment-ledger-archive"
+
+
+def _max_import_bytes(suffix: str) -> int:
+    """上传大小上限按文件类型区分：Word 放宽，其余沿用 Excel 上限。"""
+    if suffix in equipment_ledger_word.WORD_SUFFIXES:
+        return _MAX_WORD_IMPORT_BYTES
+    return _MAX_IMPORT_UPLOAD_BYTES
 
 
 def _archive_upload_dir() -> Path:
@@ -352,9 +369,11 @@ async def download_equipment_import_template() -> StreamingResponse:
     )
 
 
-@router.post("/equipments/import", summary="Excel 批量导入设备台账")
+@router.post("/equipments/import", summary="批量导入设备台账（Excel 或 Word）")
 async def import_equipments(
-    file: UploadFile = File(..., description="按模板填写的台账 .xlsx 文件"),
+    file: UploadFile = File(
+        ..., description="按模板列填写的台账文件（.xlsx / .docx / .doc / .wps）"
+    ),
     default_category_id: uuid.UUID | None = Form(
         None, description="默认设备分类（可选，传入则导入设备统一挂该分类）"
     ),
@@ -373,6 +392,8 @@ async def import_equipments(
         allowed_extensions=_ALLOWED_IMPORT_EXTENSIONS,
         allowed_mimes=_ALLOWED_IMPORT_MIMES,
     )
+    suffix = Path(filename).suffix.lower()
+    max_bytes = _max_import_bytes(suffix)
     chunks: list[bytes] = []
     total = 0
     while True:
@@ -380,18 +401,31 @@ async def import_equipments(
         if not chunk:
             break
         total += len(chunk)
-        if total > _MAX_IMPORT_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="台账文件不能超过 2MB")
+        if total > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"台账文件不能超过 {max_bytes // (1024 * 1024)}MB",
+            )
         chunks.append(chunk)
-    data = b"".join(chunks)
-    if not data:
+    original = b"".join(chunks)
+    if not original:
         raise HTTPException(status_code=400, detail="上传文件为空")
 
+    # .doc / .wps 先转成 .docx 再解析；存档与原件下载仍保留用户上传的文件
+    data = original
+    if suffix in equipment_ledger_word.LEGACY_WORD_SUFFIXES:
+        data = await asyncio.to_thread(
+            equipment_ledger_word.convert_legacy_word, original, suffix
+        )
+    file_format = equipment_import.ledger_format(suffix)
+
     # 导入前解析回看快照并保存原件；导入失败时清理原件且不留存档
-    snapshot = equipment_ledger_archive.parse_ledger_snapshot(data)
-    object_name = f"{uuid.uuid4().hex}{Path(filename).suffix.lower()}"
+    snapshot = equipment_ledger_archive.parse_ledger_snapshot(
+        data, file_format=file_format
+    )
+    object_name = f"{uuid.uuid4().hex}{suffix}"
     relative_path = f"{_ARCHIVE_UPLOAD_SUB_DIR}/{object_name}"
-    (_archive_upload_dir() / object_name).write_bytes(data)
+    (_archive_upload_dir() / object_name).write_bytes(original)
     try:
         summary = await equipment_import.import_equipment_ledger(
             db,
@@ -399,6 +433,7 @@ async def import_equipments(
             default_category_id=default_category_id,
             default_location_id=default_location_id,
             workshop_code=workshop or "201-1",
+            file_format=file_format,
         )
     except Exception:
         (_archive_upload_dir() / object_name).unlink(missing_ok=True)

@@ -17368,7 +17368,7 @@
           },
           "file": {
             "contentMediaType": "application/octet-stream",
-            "description": "按模板填写的台账 .xlsx 文件",
+            "description": "按模板列填写的台账文件（.xlsx / .docx / .doc / .wps）",
             "title": "File",
             "type": "string"
           },
@@ -126754,7 +126754,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Excel 批量导入设备台账",
+        "summary": "批量导入设备台账（Excel 或 Word）",
         "tags": [
           "设备管理"
         ]

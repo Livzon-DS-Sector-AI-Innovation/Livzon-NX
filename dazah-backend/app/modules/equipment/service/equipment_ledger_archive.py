@@ -1,11 +1,12 @@
-"""设备台账 Excel 上传存档服务。
+"""设备台账上传存档服务。
 
 台账导入成功后保存一份只读存档：解析后的全量表格快照
 （rows/merges/col_widths，与前端渲染协议一致）、原件相对路径
 和导入结果摘要；供台账页回看历次上传、下载原件。删除存档
 只删快照，不影响已导入的台账数据。
-"""
 
+Excel 取首个可见工作表；Word 取文档内的台账表格（按文档顺序堆叠）。
+"""
 from __future__ import annotations
 
 import uuid
@@ -21,6 +22,11 @@ from app.core.exceptions import AppException
 from app.modules.equipment.models.equipment_ledger_archive import (
     EquipmentLedgerArchive,
 )
+from app.modules.equipment.service.equipment_import import (
+    LEDGER_HEADER_KEY,
+    LedgerFormat,
+)
+from app.modules.equipment.service.equipment_ledger_word import parse_word_ledger
 
 
 def _serialize_cell(value: Any) -> Any:
@@ -49,8 +55,15 @@ def _serialize_cell(value: Any) -> Any:
     return str(value)
 
 
-def parse_ledger_snapshot(data: bytes) -> dict[str, Any]:
-    """解析台账 .xlsx 首个可见工作表为回看快照（全量二维数组）。"""
+def parse_ledger_snapshot(
+    data: bytes, *, file_format: LedgerFormat = "xlsx"
+) -> dict[str, Any]:
+    """解析台账上传文件为回看快照（全量二维数组）。
+
+    Excel 取首个可见工作表；Word 取文档内的台账表格。
+    """
+    if file_format == "word":
+        return _word_snapshot(data)
     try:
         workbook = load_workbook(BytesIO(data), data_only=True)
     except Exception as error:  # openpyxl 对损坏文件抛多种异常
@@ -88,6 +101,19 @@ def parse_ledger_snapshot(data: bytes) -> dict[str, Any]:
         }
     finally:
         workbook.close()
+
+
+def _word_snapshot(data: bytes) -> dict[str, Any]:
+    """Word 台账 → 回看快照；单元格为文本，合并区域与 Excel 同一坐标协议。"""
+    ledger = parse_word_ledger(data, header_key=LEDGER_HEADER_KEY)
+    return {
+        "sheet_name": ledger.sheet_name,
+        "rows": ledger.rows,
+        "merges": ledger.merges,
+        "col_widths": ledger.col_widths,
+        "row_count": len(ledger.rows),
+        "col_count": len(ledger.rows[0]) if ledger.rows else 0,
+    }
 
 
 def _column_letter(index: int) -> str:
