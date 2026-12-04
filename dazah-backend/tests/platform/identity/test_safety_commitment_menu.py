@@ -87,3 +87,17 @@ def test_safety_commitment_multi_signer_bindings_registered() -> None:
         binding = api_binding_for_route(method, path)
         assert binding is not None
         assert binding.page_keys == ("safety:safety-commitment",)
+
+
+def test_safety_commitment_person_options_binding_registered() -> None:
+    """承诺页与飞书设置页共用的选人端点必须双页登记，否则设置页调用 403。"""
+    from app.platform.identity.page_policy import api_binding_for_route
+
+    binding = api_binding_for_route(
+        "GET", "/api/v1/safety/safety-commitment-workshops/person-options"
+    )
+    assert binding is not None
+    assert binding.page_keys == (
+        "safety:safety-commitment",
+        "safety:system-config:safety-feishu-settings",
+    )

@@ -1095,17 +1095,15 @@ describe('SafetyCommitmentPanel 车间填报人搜索', () => {
     const fetchMock = vi.fn(async () => ({
       ok: true,
       json: async () => ({
-        data: {
-          items: [
-            {
-              name: '张三',
-              department: '201一车间',
-              feishu_open_id: 'ou-a',
-            },
-            { name: '李四', department: null, feishu_open_id: 'ou-b' },
-            { name: '王五', department: null, feishu_open_id: null },
-          ],
-        },
+        data: [
+          {
+            name: '张三',
+            department: '201一车间',
+            feishu_open_id: 'ou-a',
+          },
+          { name: '李四', department: null, feishu_open_id: 'ou-b' },
+          { name: '王五', department: null, feishu_open_id: null },
+        ],
       }),
     }))
     vi.stubGlobal('fetch', fetchMock)
@@ -1141,7 +1139,7 @@ describe('SafetyCommitmentPanel 车间填报人搜索', () => {
       })
       await flush()
       expect(fetchMock).toHaveBeenCalledWith(
-        '/api/v1/identity/personnel?limit=50',
+        '/api/v1/safety/safety-commitment-workshops/person-options?limit=50',
       )
       // 只保留已绑定飞书的人员，标签带部门
       const zhang = document.querySelector(
@@ -1166,7 +1164,7 @@ describe('SafetyCommitmentPanel 车间填报人搜索', () => {
       })
       await flush()
       expect(fetchMock).toHaveBeenCalledWith(
-        '/api/v1/identity/personnel?limit=50&keyword=%E5%BC%A0',
+        '/api/v1/safety/safety-commitment-workshops/person-options?limit=50&keyword=%E5%BC%A0',
       )
 
       // 选中李四后保存：open_id 与去掉部门后缀的姓名写入配置

@@ -14,6 +14,7 @@ from app.modules.safety.service.commitment_workshops import (
     fills_progress,
     list_configs,
     save_configs,
+    search_person_options,
 )
 from app.modules.safety.service.safety_commitment import shanghai_today
 from app.shared.schemas import ApiResponseEnvelope
@@ -24,7 +25,7 @@ commitment_workshops_router = APIRouter()
 @commitment_workshops_router.get(
     "/safety-commitment-workshops",
     response_model=ApiResponseEnvelope[list[dict[str, Any]]],
-    summary="车间填报配置列表（首次访问自动播种 12 车间）",
+    summary="车间填报配置列表（按名称幂等补齐种子车间）",
 )
 async def list_workshop_configs(
     db: AsyncSession = Depends(get_db),
@@ -84,3 +85,18 @@ async def get_workshop_fills(
 
     progress = await fills_progress(db, date or shanghai_today())
     return ApiResponseEnvelope[dict[str, Any]](data=progress)
+
+
+@commitment_workshops_router.get(
+    "/safety-commitment-workshops/person-options",
+    response_model=ApiResponseEnvelope[list[dict[str, Any]]],
+    summary="全厂已绑定飞书的人员候选（填报人/安全部/签署人选人）",
+)
+async def search_workshop_person_options(
+    keyword: str = Query(default=""),
+    limit: int = Query(default=50, ge=1, le=200),
+    db: AsyncSession = Depends(get_db),
+    current_user: CurrentUser | None = Depends(get_current_user),
+) -> ApiResponseEnvelope[list[dict[str, Any]]]:
+    data = await search_person_options(db, keyword=keyword, limit=limit)
+    return ApiResponseEnvelope[list[dict[str, Any]]](data=data)

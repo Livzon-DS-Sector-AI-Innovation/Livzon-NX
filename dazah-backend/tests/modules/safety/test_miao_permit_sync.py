@@ -166,6 +166,29 @@ async def test_sync_skips_without_config(db_session: AsyncSession) -> None:
     assert result["synced"] == 0
 
 
+async def test_load_config_uses_default_base_url_when_blank(
+    db_session: AsyncSession,
+) -> None:
+    """设置页 Base URL 留空时回退到标准妙搭地址（避免保存成功却判定未配置）。"""
+    from app.core.llm.encryption import encrypt_api_key
+
+    await _cleanup(db_session)
+    db_session.add(
+        SafetyFeishuAppSettings(
+            app_id=f"{_MARK}default{uuid4().hex[:6]}",
+            app_secret="secret",
+            is_enabled=True,
+            miao_api_base_url="",
+            miao_api_key=encrypt_api_key("test-key"),
+            miao_sync_enabled=True,
+        )
+    )
+    await db_session.flush()
+    config = await sync_mod.load_miao_config(db_session)
+    assert config is not None
+    assert config.base_url == sync_mod.DEFAULT_MIAO_API_BASE_URL
+
+
 async def test_sync_merges_two_rounds_and_paginates(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
