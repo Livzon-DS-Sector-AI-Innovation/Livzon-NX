@@ -112,7 +112,7 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 60))
     })
-    // 六个固定 Tab（不可配置；霉酚酸为后接入品种，先只开放菌种排产）
+    // 六个固定 Tab（不可配置；每个品种均开放三视图入口）
     const tabs = Array.from(document.body.querySelectorAll('.seed-product-tab')).map(
       (t) => (t.textContent || '').trim(),
     )
@@ -138,28 +138,65 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     expect(syncBtn).toBeTruthy()
   })
 
-  it('inactive product tab (苯丙氨酸) is disabled and inert', async () => {
+  it('every product shows the three view entries (台账/人员统计/菌种排产)', async () => {
     act(() => {
       root.render(<App><SeedCulturePage /></App>)
     })
     await act(async () => {
       await new Promise((r) => setTimeout(r, 60))
     })
-    // 回归：未启用品种 Tab 置灰不可点（此前点击会崩溃或误入占位页）
-    const tab = Array.from(document.body.querySelectorAll('.seed-product-tab')).find(
-      (t) => (t.textContent || '').trim() === '苯丙氨酸',
-    ) as HTMLElement
-    expect(tab).toBeTruthy()
-    expect(tab.style.cursor).toBe('default')
-    expect(tab.style.color).toBe('#c0c0c0')
+    // 每个品种切换后，视图卡片均为三个入口（入口先开放，数据按品种逐步接入）
+    for (const label of ['多拉菌素', '盐酸林可霉素', '苯丙氨酸', '洛伐他汀', '美伐他汀', '霉酚酸']) {
+      clickTab(label)
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 60))
+      })
+      const views = Array.from(document.body.querySelectorAll('.seed-view-card')).map(
+        (t) => (t.textContent || '').trim(),
+      )
+      expect(views).toEqual(['台账', '人员统计', '菌种排产'])
+    }
+  })
+
+  it('苯丙氨酸 tab is enabled with an empty ledger (no borrowed columns)', async () => {
+    act(() => {
+      root.render(<App><SeedCulturePage /></App>)
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60))
+    })
+    // 回归：苯丙氨酸入口先开放（此前整卡置灰不可点），默认落在台账视图
     clickTab('苯丙氨酸')
     await act(async () => {
       await new Promise((r) => setTimeout(r, 80))
     })
-    // 点击无效：仍停留在多拉菌素台账内容
-    expect(bodyText()).toContain('麦芽糊精/批号')
-    // 切到排产型品种（洛伐他汀）正常渲染菌种排产视图（该品种暂未接入排产模板）
+    expect(bodyText()).toContain('101一车间 — 菌种')
+    // 台账仍按苯丙氨酸产品名请求；位表未接入 → 空态，不渲染借用的林可列
+    const lastCall = actions.getSeedCultures.mock.calls.at(-1)
+    expect(lastCall?.[0]).toMatchObject({ product_name: '苯丙氨酸' })
+    // 测试环境无中文 locale，空态按组件而非文案断言
+    expect(container.querySelector('.ant-empty')).toBeTruthy()
+    expect(container.querySelector('.ant-table')).toBeNull()
+    expect(bodyText()).not.toContain('玉米淀粉/批号')
+    expect(bodyText()).not.toContain('摇瓶批号')
+    // 借用字段名的搜索框与同步入口一并不显示
+    expect(container.querySelector('[data-testid="sync-settings"]')).toBeNull()
+    expect(container.querySelector('input[placeholder="搜索摇瓶批号"]')).toBeNull()
+
+    // 洛伐他汀同样空态；切菌种排产视图显示未接入占位（该品种暂无排产模板）
     clickTab('洛伐他汀')
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 80))
+    })
+    expect(container.querySelector('.ant-empty')).toBeTruthy()
+    expect(bodyText()).not.toContain('摇瓶批号')
+    const scheduleCard = Array.from(document.body.querySelectorAll('.seed-view-card')).find(
+      (t) => (t.textContent || '').trim() === '菌种排产',
+    ) as HTMLElement
+    expect(scheduleCard).toBeTruthy()
+    act(() => {
+      scheduleCard.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
     await act(async () => {
       await new Promise((r) => setTimeout(r, 80))
     })

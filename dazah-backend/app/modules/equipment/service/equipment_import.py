@@ -1,8 +1,12 @@
-"""设备台账 Excel 导入。
+"""设备台账导入（Excel 或 Word）。
 
 按工厂标准台账列（设备编号/设备名称/规格型号/技术参数/生产厂家/
-出厂日期/出厂编号/入厂日期/安装地点/备注）解析 .xlsx 并按设备编号
+出厂日期/出厂编号/入厂日期/安装地点/备注）解析上传文件并按设备编号
 增量导入：已存在则更新台账字段，否则新建（可暂不挂分类）。
+
+文件按类型自动识别：.xlsx 读取活动工作表；Word（.docx，.doc/.wps 先转
+.docx）读取文档内含「设备编号」表头的表格。两种来源解析成同一种二维网格后
+走同一套列映射与导入流程。
 
 兼容真实台账的常见形态：
 - 合并单元格：合并区域的锚点值填充到区域内所有行；
@@ -11,6 +15,10 @@
 - 日期支持 Excel 日期单元格、日期序列号（如 46023）、年.月数值
   （2017.11）与 2024-05-01 / 2024/5/1 / 2024.5.1 / 2024年5月1日 /
   2024年5月 等写法，「-」「无」等占位符视为无日期；
+- 技术参数按「名：值」拆成键值，没写冒号的「名+值」（如「额定电压220V」）
+  也能拆；粘贴带入的断行（把一个词从中间劈开，如「振⏎荡频率范围」）
+  先接回再拆，「—」等占位符视为没有技术参数；
+- 单行文本列的格内换行折叠掉，占位符（- — / 等）视为未填；
 - 安装地点按名称匹配位置树，匹配不上自动新建位置。
 
 数据质量容错：字段缺失（编号/名称为空）或日期无法解析的行不再
@@ -24,13 +32,18 @@ import io
 import re
 import uuid
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
 from app.modules.equipment import repository as repo
 from app.modules.equipment.models.equipment import Location
+from app.modules.equipment.service.equipment_ledger_word import (
+    WORD_SUFFIXES,
+    normalize_header,
+    parse_word_ledger,
+)
 from app.modules.equipment.service.ledger_excel import LedgerSheet, ledger_excel
 
 # 台账模板列（序号仅占位，导入时忽略）
@@ -46,6 +59,11 @@ LEDGER_COLUMNS = [
     "安装地点",
     "备注",
 ]
+
+# 识别台账表头的依据列（Excel 与 Word 通用）
+LEDGER_HEADER_KEY = LEDGER_COLUMNS[0]
+
+LedgerFormat = Literal["xlsx", "word"]
 
 _TEMPLATE_EXAMPLE_ROW = [
     "SB-0001",
@@ -83,6 +101,30 @@ _YEAR_MONTH_DAY_PATTERN = re.compile(r"^(\d{4})年(\d{1,2})月(\d{1,2})日?$")
 
 # 同编号多行合并时按行拼接的列（技术参数/备注）
 _CONCAT_FIELD_NAMES = {"技术参数", "备注"}
+
+# 台账常见的「未填」占位符：文本列与技术参数视为空（日期列另见上）
+_TEXT_PLACEHOLDERS = {"-", "—", "–", "―", "/", "／"}
+
+# 参数名的汉字部分（可用 / 、连接）与不含数字的单位括注，如「外形尺寸（mm）」
+_CJK_LABEL = r"[\u4e00-\u9fff]+(?:[/、][\u4e00-\u9fff]+)*"
+_UNIT_NOTE = r"(?:（[^（）()0-9]*）|\([^()0-9]*\))*"
+# 没有值的孤立参数名，含断行留下的单个字（「振」「净」）
+_BARE_LABEL_PATTERN = re.compile(rf"^{_CJK_LABEL}{_UNIT_NOTE}$")
+# 无冒号的「名+值」：至少两个字的汉字名后直接跟数字/字母/符号，如
+# 「额定电压220V/50Hz」「日光灯，15W*1」；单个字不算名（「或1000ml×15」）
+_NAME_VALUE_PATTERN = re.compile(
+    rf"^(?P<name>[\u4e00-\u9fff]{{2,}}(?:[/、][\u4e00-\u9fff]+)*{_UNIT_NOTE})"
+    r"[，,]?(?P<value>[^\u4e00-\u9fff）)，,\s].+)$"
+)
+# 空格或逗号后面紧跟另一个「名：值」时视为分段，如
+# 「振荡频率：10~300rpm 振荡频率精度：±1rpm」「有效容积333L，冷却性能：…」
+_ITEM_BOUNDARY_PATTERN = re.compile(
+    r"[\s，,]+(?=[\u4e00-\u9fff（(][^：:=，,]{0,20}[：:=])"
+)
+# 汉字之间的换行是断行，接回时不补空格（「三⏎楼」→「三楼」）；其余换行按空格处理
+_CJK_LINE_BREAK_PATTERN = re.compile(r"(?<=[\u4e00-\u9fff])\s*\n\s*(?=[\u4e00-\u9fff])")
+# 换行前只剩不超过这个字数的孤立参数名（「振」「摇板」）时视为断行
+_BROKEN_LABEL_MAX_CHARS = 4
 
 
 def _from_year_month_number(value: float) -> date | None:
@@ -159,30 +201,91 @@ def parse_date_cell(value: Any) -> date | None:
     )
 
 
-def parse_tech_params_cell(value: Any) -> dict[str, str] | None:
-    """技术参数文本（如「功率：3kW；容积：500L」）→ JSON 对象。
+def _split_tech_param_item(item: str) -> tuple[str, str] | None:
+    """一段参数 → (名, 值)：先按冒号/等号拆，没有冒号按「名+值」的分界拆。
 
-    按 ；/; 换行拆分后逐段取「名：值」；无分隔符的段落以
-    「参数N」为名保留原文，避免导入时丢内容。
+    都拆不出（如「见铭牌」）返回 None，由调用方以「参数N」为名保留原文。
+    """
+    match = re.match(r"^([^:=：]+)[:：=](.*)$", item)
+    if match:
+        return match.group(1).strip(), match.group(2).strip()
+    name_value = _NAME_VALUE_PATTERN.match(item)
+    if name_value:
+        return name_value.group("name"), name_value.group("value").strip()
+    return None
+
+
+def _bare_label_length(text: str) -> int:
+    """段落整体只是一个参数名（没有值）时返回其汉字数，否则返回一个大数。"""
+    if _BARE_LABEL_PATTERN.match(text):
+        return len(re.findall(r"[\u4e00-\u9fff]", text))
+    return _BROKEN_LABEL_MAX_CHARS + 1
+
+
+def _line_break_starts_item(left: str, right: str) -> bool:
+    """换行两侧是否各自是完整的参数；否则是粘贴带入的断行，需要接回。"""
+    if right[0] in "（(":
+        # 单位括注接在参数名后面：「灭菌器外形尺寸⏎（L×W×H）：…」
+        return False
+    if _bare_label_length(left) <= _BROKEN_LABEL_MAX_CHARS:
+        # 上一行只剩参数名：「振⏎荡频率范围（rpm）：…」「净⏎重：1.0Kg」
+        return False
+    return _split_tech_param_item(right) is not None
+
+
+def _split_tech_param_items(text: str) -> list[str]:
+    """技术参数文本 → 参数段落列表（保留原始文字，只去掉分隔符）。"""
+    items: list[str] = []
+    for block in re.split(r"[；;]", text):
+        current = ""
+        for piece in block.split("\n"):
+            piece = piece.strip()
+            if not piece:
+                continue
+            if current and _line_break_starts_item(current, piece):
+                items.append(current)
+                current = piece
+            else:
+                # 换行不是参数分隔符：断行两侧直接接回（去掉换行与空白）
+                current += piece
+        if current:
+            items.append(current)
+    return [
+        part.strip()
+        for item in items
+        for part in _ITEM_BOUNDARY_PATTERN.split(item)
+        if part.strip()
+    ]
+
+
+def parse_tech_params_cell(value: Any) -> dict[str, str] | None:
+    """技术参数文本 → JSON 对象。
+
+    每个参数按「名：值」（如「功率：3kW；容积：500L」）拆成键值；没写
+    冒号的「名+值」（如「额定电压220V/50Hz」）按汉字名与随后的数字/
+    字母分界拆。都拆不出的段落以「参数N」为名保留原文，避免导入时丢内容。
+    参数以 ；/换行/空格分隔，但从 PDF 等处粘贴带入的断行（把一个词
+    从中间劈开，如「振⏎荡频率范围」）先接回，不当作分隔符。
+    「—」等占位符与空单元格一样视为没有技术参数。
     """
     if value is None:
         return None
     text = str(value).strip()
-    if not text:
+    if not text or text in _TEXT_PLACEHOLDERS:
         return None
-    fragments = re.split(r"[；;\n]+", text)
     params: dict[str, str] = {}
     auto_index = 0
-    for fragment in fragments:
-        fragment = fragment.strip()
-        if not fragment:
-            continue
-        match = re.match(r"^([^:=：]+)[:：=](.*)$", fragment)
-        if match:
-            params[match.group(1).strip()] = match.group(2).strip()
-        else:
+    for item in _split_tech_param_items(text):
+        pair = _split_tech_param_item(item)
+        if pair is None:
             auto_index += 1
-            params[f"参数{auto_index}"] = fragment
+            params[f"参数{auto_index}"] = item
+            continue
+        name, param_value = pair
+        if name in params and params[name] != param_value:
+            # 同名参数出现多次：值合并，避免后者覆盖前者丢内容
+            param_value = f"{params[name]}；{param_value}"
+        params[name] = param_value
     return params or None
 
 
@@ -206,8 +309,25 @@ def _cell_text(value: Any) -> str:
     return str(value).strip()
 
 
+def _single_line_text(value: Any) -> Any:
+    """单元格文本折叠成单行：汉字间的换行直接接回，其余换行/连续空白算一个空格。
+
+    Word/PDF 粘贴的单元格常带格内换行（出厂编号「BEQ6M⏎20030」、
+    位置「101一车间三⏎楼」），单行列不能把换行符带进库里。
+    """
+    if not isinstance(value, str):
+        return value
+    return " ".join(_CJK_LINE_BREAK_PATTERN.sub("", value).split())
+
+
+def _ledger_text(value: Any) -> str | None:
+    """文本列取值：未填或只填了占位符（「—」等）返回 None。"""
+    text = _cell_text(value)
+    return None if not text or text in _TEXT_PLACEHOLDERS else text
+
+
 def _normalize_header(value: Any) -> str:
-    return _cell_text(value).replace(" ", "").replace("\u3000", "")
+    return normalize_header(_cell_text(value))
 
 
 def _collect_location_names(locations: list[Location]) -> dict[str, uuid.UUID]:
@@ -236,6 +356,35 @@ def _merged_value_map(sheet: LedgerSheet) -> dict[tuple[int, int], object]:
     return fill
 
 
+def ledger_format(suffix: str) -> LedgerFormat:
+    """文件后缀 → 台账解析格式（Word 各格式统一按 word 解析）。"""
+    return "word" if suffix.lower() in WORD_SUFFIXES else "xlsx"
+
+
+def load_ledger_grid(
+    data: bytes, file_format: LedgerFormat
+) -> tuple[list[tuple[Any, ...]], dict[tuple[int, int], Any]]:
+    """读取台账为二维网格与合并单元格填充。
+
+    Excel 取活动工作表，合并单元格由返回的填充映射补值；Word 取台账表格，
+    合并区域在解析时已填充，无需再补。
+    """
+    if file_format == "word":
+        ledger = parse_word_ledger(data, header_key=LEDGER_HEADER_KEY)
+        return [tuple(row) for row in ledger.grid], {}
+    try:
+        # 非 read_only 才能读取 merged_cells；台账 ≤2MB/1000 行内存可承受
+        workbook = ledger_excel.load_workbook(io.BytesIO(data), data_only=True)
+    except Exception as error:  # openpyxl 对损坏文件抛多种异常
+        raise AppException(
+            status_code=400, message=f"无法读取 Excel 文件：{error}"
+        ) from error
+    sheet = workbook.active
+    if sheet is None:
+        raise AppException(status_code=400, message="Excel 中没有工作表")
+    return list(sheet.iter_rows(values_only=True)), _merged_value_map(sheet)
+
+
 class _RowError(Exception):
     """单行数据错误：记录行号与原因，不中断整体导入。"""
 
@@ -247,6 +396,7 @@ async def import_equipment_ledger(
     default_category_id: uuid.UUID | None = None,
     default_location_id: uuid.UUID | None = None,
     workshop_code: str = "201-1",
+    file_format: LedgerFormat = "xlsx",
 ) -> dict[str, Any]:
     """解析并增量导入设备台账。
 
@@ -256,31 +406,23 @@ async def import_equipment_ledger(
     同一编号占多行时先合并（一般列取首个非空，技术参数/备注拼接）。
     返回总数/新建/更新/失败行明细。
     """
-    try:
-        # 非 read_only 才能读取 merged_cells；台账 ≤2MB/1000 行内存可承受
-        workbook = ledger_excel.load_workbook(io.BytesIO(data), data_only=True)
-    except Exception as error:  # openpyxl 对损坏文件抛多种异常
-        raise AppException(
-            status_code=400, message=f"无法读取 Excel 文件：{error}"
-        ) from error
-    sheet = workbook.active
-    if sheet is None:
-        raise AppException(status_code=400, message="Excel 中没有工作表")
+    grid, merged_fill = load_ledger_grid(data, file_format)
 
-    grid = list(sheet.iter_rows(values_only=True))
-    merged_fill = _merged_value_map(sheet)
     header_index = next(
         (
             i
             for i, row in enumerate(grid)
-            if any(_normalize_header(cell) == "设备编号" for cell in row)
+            if any(_normalize_header(cell) == LEDGER_HEADER_KEY for cell in row)
         ),
         None,
     )
     if header_index is None:
         raise AppException(
             status_code=400,
-            message="未找到台账表头（首列需含「设备编号」），请先下载模板核对格式",
+            message=(
+                f"未找到台账表头（首列需含「{LEDGER_HEADER_KEY}」），"
+                "请先下载模板核对格式"
+            ),
         )
     header_map = {
         _normalize_header(cell): column
@@ -321,6 +463,11 @@ async def import_equipment_ledger(
             return value
 
         row_cells = {name: cell(name) for name in LEDGER_COLUMNS}
+        # 单行列里的格内换行折叠掉（技术参数除外：换行要留给参数分段用）
+        row_cells = {
+            name: value if name == "技术参数" else _single_line_text(value)
+            for name, value in row_cells.items()
+        }
         if not any(_cell_text(v) for v in row_cells.values()):
             continue  # 整行为空（含合并填充后仍为空）跳过
 
@@ -365,7 +512,10 @@ async def import_equipment_ledger(
                 fragments: list[str] = []
                 for record in records:
                     text = _cell_text(record.get(name))
-                    if text and text not in fragments:
+                    # 占位符（「—」）不算内容
+                    if not text or text in _TEXT_PLACEHOLDERS:
+                        continue
+                    if text not in fragments:
                         fragments.append(text)
                 merged_row[name] = "；".join(fragments) or None
             else:
@@ -410,10 +560,10 @@ async def import_equipment_ledger(
             payload: dict[str, Any] = {
                 "equipment_no": equipment_no,
                 "name": name,
-                "model": _cell_text(merged_row["规格型号"]) or None,
-                "manufacturer": _cell_text(merged_row["生产厂家"]) or None,
-                "factory_no": _cell_text(merged_row["出厂编号"]) or None,
-                "description": _cell_text(merged_row["备注"]) or None,
+                "model": _ledger_text(merged_row["规格型号"]),
+                "manufacturer": _ledger_text(merged_row["生产厂家"]),
+                "factory_no": _ledger_text(merged_row["出厂编号"]),
+                "description": _ledger_text(merged_row["备注"]),
                 "technical_params": parse_tech_params_cell(
                     merged_row["技术参数"]
                 ),
