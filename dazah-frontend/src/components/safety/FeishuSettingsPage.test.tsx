@@ -123,6 +123,16 @@ describe('FeishuSettingsPage', () => {
     expect(markup).toContain('重连事件订阅')
   })
 
+  it('保存配置按钮固定在页面顶部，任意 Tab 均可见', () => {
+    const markup = renderToStaticMarkup(
+      <FeishuSettingsPage initialSettings={null} initialWsStatus={null} />
+    )
+
+    const saveIndex = markup.indexOf('保存配置')
+    expect(saveIndex).toBeGreaterThan(-1)
+    expect(saveIndex).toBeLessThan(markup.indexOf('飞书应用信息'))
+  })
+
   it('说明 Secret 掩码回显且留空保持不变', () => {
     const markup = renderToStaticMarkup(<FeishuSettingsPage initialSettings={null} initialWsStatus={null} />)
 

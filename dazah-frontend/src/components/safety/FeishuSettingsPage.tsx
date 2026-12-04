@@ -441,6 +441,16 @@ export default function FeishuSettingsPage({
           'App Secret 加密存储，仅在保存时写入，页面只回显掩码；隐患多维表格绑定用于台账双向同步与卡片链接。'
         }
       />
+      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+        <Button
+          type="primary"
+          icon={<SaveOutlined />}
+          onClick={() => void handleSave()}
+          loading={saving}
+        >
+          保存配置
+        </Button>
+      </div>
       <Tabs
         defaultActiveKey="bitable"
         items={[
@@ -452,18 +462,13 @@ export default function FeishuSettingsPage({
       <Card
         title="飞书应用信息"
         extra={
-          <Space>
-            <Button
-              icon={<SecurityScanOutlined />}
-              onClick={() => void handleTest()}
-              loading={testing}
-            >
-              测试连接
-            </Button>
-            <Button type="primary" icon={<SaveOutlined />} onClick={() => void handleSave()} loading={saving}>
-              保存配置
-            </Button>
-          </Space>
+          <Button
+            icon={<SecurityScanOutlined />}
+            onClick={() => void handleTest()}
+            loading={testing}
+          >
+            测试连接
+          </Button>
         }
       >
         <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
