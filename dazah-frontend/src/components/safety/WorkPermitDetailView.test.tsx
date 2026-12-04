@@ -67,6 +67,11 @@ const DETAIL = {
   guardian_name: '关海宁',
   form_data: {
     content: '动火作业补焊砂眼',
+    applyTime: '2026-12-03 10:00',
+    hotWorkLocation: '管廊',
+    hotLevel: '一级',
+    hotMethod: '焊接,打磨',
+    relatedPermits: 'LD',
     handover_date: '',
     'handover.date': '2026-12-03',
     'handover.remark': '注意防火',
@@ -87,7 +92,15 @@ const DETAIL = {
   },
   risk_selected: [4, 8],
   measures: { processRisk: [0, 2], constructionRisk: [3] },
-  gas_records: [],
+  gas_records: [
+    {
+      id: 'gas-1',
+      sampleTime: '2026-12-03 13:35',
+      representativeGas: '甲醇',
+      analysisResult: 'LEL0%',
+      analyst: '李某',
+    },
+  ],
   measure_signs: [
     {
       id: 'ms-1',
@@ -175,7 +188,30 @@ describe('作业票详情（妙搭只读）', () => {
     expect(srcs.some((src) => src.includes('BBBB'))).toBe(true)
   })
 
-  it('渲染风险辨识、措施确认、交底与气体分析', async () => {
+  it('渲染完整票面信息（申请时间/动火级别/方式/关联票号）', async () => {
+    await renderDetail()
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('作业申请时间')
+    expect(text).toContain('2026-12-03 10:00')
+    expect(text).toContain('动火级别')
+    expect(text).toContain('一级')
+    expect(text).toContain('动火方式')
+    expect(text).toContain('焊接,打磨')
+    expect(text).toContain('动火地点及动火部位')
+    expect(text).toContain('关联的其他特殊作业票编号')
+    expect(text).toContain('自 2026-12-03 08:00 至 2026-12-03 17:00')
+  })
+
+  it('风险辨识展示全部选项并标记勾选状态', async () => {
+    await renderDetail()
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('☑ 触电')
+    expect(text).toContain('☑ 高处坠落')
+    expect(text).toContain('☐ 火灾')
+    expect(text).toContain('☐ 物体打击')
+  })
+
+  it('渲染措施确认、交底与气体分析/监测', async () => {
     await renderDetail()
     const text = document.body.textContent ?? ''
     expect(text).toContain('触电')
@@ -184,8 +220,13 @@ describe('作业票详情（妙搭只读）', () => {
     expect(text).toContain('交底日期：2026-12-03')
     expect(text).toContain('第 1 条 已交底')
     expect(text).toContain('第 2 条 不适用')
+    expect(text).toContain('气体取样分析')
+    expect(text).toContain('第1次')
+    expect(text).toContain('第4次')
     expect(text).toContain('可燃气体')
     expect(text).toContain('赵六')
+    expect(text).toContain('取样时间 2026-12-03 13:35')
+    expect(text).toContain('代表性气体 甲醇')
     expect(text).toContain('王某')
     expect(text).toContain('节点「安全交底」通过')
   })

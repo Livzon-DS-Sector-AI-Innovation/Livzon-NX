@@ -1,8 +1,8 @@
 'use client'
 
 /**
- * 作业票详情（只读）：票面信息 + 审批步骤（含手写签名图）+ 交底 +
- * 气体分析/监测 + 措施签字 + 流转日志 + PDF 下载。
+ * 作业票详情（只读）：完整票面信息 + 风险辨识 + 措施确认/签字 +
+ * 气体取样/监测 + 交底 + 审批流程（含手写签名图）+ 流转日志 + PDF 下载。
  *
  * 数据来自妙搭 OpenAPI（含签名图 base64）；本平台不提供任何写操作。
  */
@@ -105,6 +105,7 @@ const STATUS_COLORS: Record<string, string> = {
 const SECTION_LABELS: Record<string, string> = {
   processRisk: '工艺风险',
   constructionRisk: '施工风险',
+  safetyMeasures: '安全措施',
 }
 
 const SIGNER_KIND_LABELS: Record<string, string> = {
@@ -112,6 +113,94 @@ const SIGNER_KIND_LABELS: Record<string, string> = {
   external: '手填',
   user: '通讯录',
 }
+
+/** 票面字段中文名（键名与妙搭发起页一致，未知键按原文展示）。 */
+const FORM_KEY_LABELS: Record<string, string> = {
+  applyTime: '作业申请时间',
+  hotWorkLocation: '动火地点及动火部位',
+  hotLevel: '动火级别',
+  hotMethod: '动火方式',
+  relatedPermits: '关联的其他特殊作业票编号',
+  guardian: '监护人',
+  wiringPerson: '接电人',
+  wiringCertNo: '接电人证号',
+  wiringGuardian: '接线监护人',
+  wiringGuardianCertNo: '接线监护人证号',
+  electricityUser: '用电人',
+  workingVoltage: '工作电压(V)',
+  powerAccessPoint: '电源接入点(V)',
+  equipmentNamePower: '用电设备名称',
+  gasAnalysisTime: '气体分析时间',
+  gasAnalysisPoint: '气体分析部位',
+  gasDetectResult: '气体检测结果',
+  gasAnalyst: '气体分析人',
+  limitSpaceName: '受限空间名称',
+  heightLevel: '高处作业级别',
+  hoistLevel: '吊装级别',
+  digDepth: '动土深度(m)',
+  roadSection: '断路路段',
+}
+
+const FORM_PREFERRED_ORDER = [
+  'applyTime',
+  'hotWorkLocation',
+  'hotLevel',
+  'hotMethod',
+  'relatedPermits',
+  'guardian',
+  'wiringPerson',
+  'wiringCertNo',
+  'wiringGuardian',
+  'wiringGuardianCertNo',
+  'electricityUser',
+  'workingVoltage',
+  'powerAccessPoint',
+  'equipmentNamePower',
+  'gasAnalysisTime',
+  'gasAnalysisPoint',
+  'gasDetectResult',
+  'gasAnalyst',
+]
+
+/** 已在专用区块展示、不在「票面信息」重复的键。 */
+const CONSUMED_FORM_KEYS = new Set([
+  'content',
+  'location',
+  'applicantUnit',
+  'applyTime',
+  'gasRows',
+])
+
+const GAS_SAMPLE_LABELS: Record<string, string> = {
+  sampleTime: '气体取样分析时间',
+  representativeGas: '代表性气体',
+  analysisResult: '分析结果/%',
+  analystName: '分析人',
+  toxicGasName: '有毒气体名称',
+  combustibleGasName: '可燃气体名称',
+  oxygenContent: '氧含量/%',
+  part: '部位',
+}
+
+const GAS_RECORD_LABELS: Record<string, string> = {
+  sampleTime: '取样时间',
+  representativeGas: '代表性气体',
+  analysisResult: '分析结果',
+  analyst: '分析人',
+  analystName: '分析人',
+  toxicGasName: '有毒气体',
+  combustibleGasName: '可燃气体',
+  oxygenContent: '氧含量',
+  part: '部位',
+  detector: '检测人',
+}
+
+const GAS_RECORD_SKIP_KEYS = new Set([
+  'id',
+  'permitId',
+  'createdAt',
+  'createdBy',
+])
 
 function fmtTime(value: string | null | undefined): string {
   if (!value) return '-'
@@ -157,6 +246,52 @@ export function WorkPermitDetailView({
     () => parseJsonRows(detail.form_data['handover.items']),
     [detail.form_data]
   )
+
+  // 票面字段（票种专属表头等），未知键按原文兜底展示
+  const formEntries = useMemo(() => {
+    return Object.entries(detail.form_data)
+      .filter(
+        ([key, value]) =>
+          Boolean(value) &&
+          !CONSUMED_FORM_KEYS.has(key) &&
+          !key.startsWith('measure.') &&
+          !key.startsWith('handover.') &&
+          !key.includes('__')
+      )
+      .sort((a, b) => {
+        const ia = FORM_PREFERRED_ORDER.indexOf(a[0])
+        const ib = FORM_PREFERRED_ORDER.indexOf(b[0])
+        return (
+          (ia < 0 ? Number.MAX_SAFE_INTEGER : ia) -
+            (ib < 0 ? Number.MAX_SAFE_INTEGER : ib) ||
+          a[0].localeCompare(b[0])
+        )
+      })
+      .map(([key, value]) => ({
+        key,
+        label: FORM_KEY_LABELS[key] ?? key,
+        value,
+      }))
+  }, [detail.form_data])
+
+  // 气体取样分析：按「第 N 次」横向展开（与妙搭票面一致，最多 4 次）
+  const gasSampleRows = useMemo(() => {
+    const samples = gasRows.slice(0, 4)
+    if (samples.length === 0) return []
+    const keys: string[] = []
+    for (const sample of samples) {
+      for (const key of Object.keys(sample)) {
+        if (!keys.includes(key)) keys.push(key)
+      }
+    }
+    return keys.map((key) => ({
+      key,
+      label: GAS_SAMPLE_LABELS[key] ?? key,
+      values: [0, 1, 2, 3].map((index) =>
+        samples[index] ? String(samples[index][key] ?? '-') : '-'
+      ),
+    }))
+  }, [gasRows])
 
   // 措施填空（measure.<分组>.<序号>.fill*）按分组汇总显示
   const measureFills = useMemo(() => {
@@ -252,32 +387,43 @@ export function WorkPermitDetailView({
     []
   )
 
-  const gasColumns: ColumnsType<Record<string, unknown>> = useMemo(
-    () => [
-      {
-        title: '取样时间',
-        dataIndex: 'sampleTime',
-        width: 150,
-        render: (value: unknown) => String(value || '-'),
-      },
-      {
-        title: '代表性气体',
-        dataIndex: 'representativeGas',
-        render: (value: unknown) => String(value || '-'),
-      },
-      {
-        title: '分析结果',
-        dataIndex: 'analysisResult',
-        render: (value: unknown) => String(value || '-'),
-      },
-      {
-        title: '分析人',
-        dataIndex: 'analystName',
-        width: 100,
-        render: (value: unknown) => String(value || '-'),
-      },
-    ],
-    []
+  const gasSampleColumns: ColumnsType<{ key: string; label: string; values: string[] }> =
+    useMemo(
+      () => [
+        {
+          title: '分析项目',
+          dataIndex: 'label',
+          width: 180,
+          render: (value: string) => value,
+        },
+        ...[1, 2, 3, 4].map((attempt, index) => ({
+          title: `第${attempt}次`,
+          key: `attempt-${attempt}`,
+          render: (_: unknown, row: { values: string[] }) =>
+            row.values[index] || '-',
+        })),
+      ],
+      []
+    )
+
+  const gasRecordLines = useMemo(
+    () =>
+      detail.gas_records.map((record) =>
+        Object.entries(record)
+          .filter(
+            ([key, value]) =>
+              !GAS_RECORD_SKIP_KEYS.has(key) &&
+              value !== null &&
+              value !== '' &&
+              String(value).trim() !== ''
+          )
+          .map(([key, value]) => {
+            const label = GAS_RECORD_LABELS[key] ?? key
+            return `${label} ${String(value)}`
+          })
+          .join(' · ')
+      ),
+    [detail.gas_records]
   )
 
   const logColumns: ColumnsType<LogItem> = useMemo(
@@ -302,6 +448,8 @@ export function WorkPermitDetailView({
     ],
     []
   )
+
+  const inspectedRisks = new Set(detail.risk_selected)
 
   return (
     <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
@@ -345,8 +493,8 @@ export function WorkPermitDetailView({
           <Descriptions.Item label="申请单位">
             {detail.applicant_unit || '-'}
           </Descriptions.Item>
-          <Descriptions.Item label="作业单位">
-            {detail.work_unit || '-'}
+          <Descriptions.Item label="作业申请时间">
+            {detail.form_data['applyTime'] || '-'}
           </Descriptions.Item>
           <Descriptions.Item label="作业内容" span={2}>
             {detail.content || '-'}
@@ -354,19 +502,167 @@ export function WorkPermitDetailView({
           <Descriptions.Item label="作业地点">
             {detail.location || '-'}
           </Descriptions.Item>
-          <Descriptions.Item label="计划开始">
-            {detail.planned_start || '-'}
-          </Descriptions.Item>
-          <Descriptions.Item label="计划结束">
-            {detail.planned_end || '-'}
+          <Descriptions.Item label="作业实施时间" span={2}>
+            {detail.planned_start || detail.planned_end
+              ? `自 ${detail.planned_start || '-'} 至 ${detail.planned_end || '-'}`
+              : '-'}
           </Descriptions.Item>
           <Descriptions.Item label="创建时间">
             {fmtTime(detail.created_at_miao)}
           </Descriptions.Item>
-          <Descriptions.Item label="监护人" span={3}>
-            {detail.guardian_name || '-'}
+          <Descriptions.Item label="作业单位">
+            {detail.work_unit || '-'}
+          </Descriptions.Item>
+          <Descriptions.Item label="监护人" span={2}>
+            {detail.guardian_name ||
+              detail.form_data['guardian'] ||
+              '-'}
           </Descriptions.Item>
         </Descriptions>
+      </Card>
+
+      {formEntries.length > 0 && (
+        <Card title="票面信息">
+          <Descriptions column={2} size="small" bordered>
+            {formEntries.map((entry) => (
+              <Descriptions.Item key={entry.key} label={entry.label}>
+                {entry.value}
+              </Descriptions.Item>
+            ))}
+          </Descriptions>
+        </Card>
+      )}
+
+      <Card title="风险辨识">
+        {detail.risk_selected.length === 0 ? (
+          <Typography.Text type="secondary">未勾选</Typography.Text>
+        ) : (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+              gap: 8,
+            }}
+          >
+            {RISK_IDENTIFICATION_OPTIONS.map((label, index) => {
+              const checked = inspectedRisks.has(index)
+              return (
+                <Typography.Text
+                  key={label}
+                  strong={checked}
+                  type={checked ? undefined : 'secondary'}
+                >
+                  {checked ? '☑' : '☐'} {label}
+                </Typography.Text>
+              )
+            })}
+          </div>
+        )}
+      </Card>
+
+      <Card title="安全措施确认">
+        {Object.keys(detail.measures).length === 0 &&
+        Object.keys(measureFills).length === 0 ? (
+          <Typography.Text type="secondary">未确认</Typography.Text>
+        ) : (
+          <Space direction="vertical" style={{ display: 'flex' }}>
+            {Object.entries(detail.measures).map(([section, indexes]) => (
+              <Typography.Text key={section}>
+                {SECTION_LABELS[section] ?? section}：已确认 {indexes.length} 项
+                {indexes.length > 0 &&
+                  `（第 ${indexes.map((i) => i + 1).join('、')} 条）`}
+              </Typography.Text>
+            ))}
+            {Object.entries(measureFills).map(([section, items]) => (
+              <Typography.Text key={`fills-${section}`} type="secondary">
+                {SECTION_LABELS[section] ?? section} 填空：
+                {items
+                  .map((item) => `第 ${item.index + 1} 条 = ${item.fills}`)
+                  .join('；')}
+              </Typography.Text>
+            ))}
+          </Space>
+        )}
+      </Card>
+
+      <Card title="措施条文签字">
+        {detail.measure_signs.length === 0 ? (
+          <Typography.Text type="secondary">无条文签字记录</Typography.Text>
+        ) : (
+          <Table<MeasureSignItem>
+            rowKey={(row) =>
+              row.id ?? `${row.section_key}-${row.item_index}-${row.label}`
+            }
+            size="small"
+            pagination={false}
+            columns={measureSignColumns}
+            dataSource={detail.measure_signs}
+          />
+        )}
+      </Card>
+
+      <Card title="气体取样分析">
+        {gasSampleRows.length === 0 ? (
+          <Typography.Text type="secondary">无气体分析行</Typography.Text>
+        ) : (
+          <Table<{ key: string; label: string; values: string[] }>
+            rowKey="key"
+            size="small"
+            pagination={false}
+            columns={gasSampleColumns}
+            dataSource={gasSampleRows}
+          />
+        )}
+      </Card>
+
+      <Card title="作业过程气体监测">
+        {gasRecordLines.length === 0 ? (
+          <Typography.Text type="secondary">无监测记录</Typography.Text>
+        ) : (
+          <Space direction="vertical" style={{ display: 'flex' }}>
+            {gasRecordLines.map((line, index) => (
+              <Typography.Text key={index}>{line || '-'}</Typography.Text>
+            ))}
+          </Space>
+        )}
+      </Card>
+
+      <Card title="安全交底">
+        {!detail.form_data['handover.date'] &&
+        handoverItems.length === 0 &&
+        !detail.form_data['handover.remark'] ? (
+          <Typography.Text type="secondary">无交底记录</Typography.Text>
+        ) : (
+          <Space direction="vertical" style={{ display: 'flex' }}>
+            {detail.form_data['handover.date'] && (
+              <Typography.Text>
+                交底日期：{detail.form_data['handover.date']}
+              </Typography.Text>
+            )}
+            {handoverItems.length > 0 && (
+              <Typography.Text>
+                逐条确认：
+                {handoverItems
+                  .map((item, index) => {
+                    const result = String(item.result ?? '')
+                    const label =
+                      result === 'done'
+                        ? '已交底'
+                        : result === 'na'
+                          ? '不适用'
+                          : result
+                    return `第 ${Number(item.index ?? index) + 1} 条 ${label}`
+                  })
+                  .join('；')}
+              </Typography.Text>
+            )}
+            {detail.form_data['handover.remark'] && (
+              <Typography.Text>
+                备注：{detail.form_data['handover.remark']}
+              </Typography.Text>
+            )}
+          </Space>
+        )}
       </Card>
 
       <Card title="审批流程（含手写签名）">
@@ -413,139 +709,6 @@ export function WorkPermitDetailView({
               ),
             }))}
           />
-        )}
-      </Card>
-
-      <Card title="风险辨识">
-        {detail.risk_selected.length === 0 ? (
-          <Typography.Text type="secondary">未勾选</Typography.Text>
-        ) : (
-          <Space wrap size={4}>
-            {detail.risk_selected.map((index) => (
-              <Tag key={index}>
-                {RISK_IDENTIFICATION_OPTIONS[index] ?? `第 ${index + 1} 项`}
-              </Tag>
-            ))}
-          </Space>
-        )}
-      </Card>
-
-      <Card title="安全措施确认">
-        {Object.keys(detail.measures).length === 0 &&
-        Object.keys(measureFills).length === 0 ? (
-          <Typography.Text type="secondary">未确认</Typography.Text>
-        ) : (
-          <Space direction="vertical" style={{ display: 'flex' }}>
-            {Object.entries(detail.measures).map(([section, indexes]) => (
-              <Typography.Text key={section}>
-                {SECTION_LABELS[section] ?? section}：已确认 {indexes.length} 项
-                {indexes.length > 0 &&
-                  `（第 ${indexes.map((i) => i + 1).join('、')} 条）`}
-              </Typography.Text>
-            ))}
-            {Object.entries(measureFills).map(([section, items]) => (
-              <Typography.Text key={`fills-${section}`} type="secondary">
-                {SECTION_LABELS[section] ?? section} 填空：
-                {items
-                  .map((item) => `第 ${item.index + 1} 条 = ${item.fills}`)
-                  .join('；')}
-              </Typography.Text>
-            ))}
-          </Space>
-        )}
-      </Card>
-
-      <Card title="措施条文签字">
-        {detail.measure_signs.length === 0 ? (
-          <Typography.Text type="secondary">无条文签字记录</Typography.Text>
-        ) : (
-          <Table<MeasureSignItem>
-            rowKey={(row) =>
-              row.id ?? `${row.section_key}-${row.item_index}-${row.label}`
-            }
-            size="small"
-            pagination={false}
-            columns={measureSignColumns}
-            dataSource={detail.measure_signs}
-          />
-        )}
-      </Card>
-
-      <Card title="气体分析（申请时填写）">
-        {gasRows.length === 0 ? (
-          <Typography.Text type="secondary">无气体分析行</Typography.Text>
-        ) : (
-          <Table<Record<string, unknown>>
-            rowKey={(_, index) => String(index)}
-            size="small"
-            pagination={false}
-            columns={gasColumns}
-            dataSource={gasRows}
-          />
-        )}
-      </Card>
-
-      <Card title="作业过程气体监测">
-        {detail.gas_records.length === 0 ? (
-          <Typography.Text type="secondary">无监测记录</Typography.Text>
-        ) : (
-          <Table<Record<string, unknown>>
-            rowKey={(_, index) => String(index)}
-            size="small"
-            pagination={false}
-            columns={[
-              {
-                title: '记录',
-                render: (_, row) => (
-                  <Typography.Text>
-                    {Object.entries(row)
-                      .filter(([, value]) => value !== null && value !== '')
-                      .map(([key, value]) => `${key}: ${String(value)}`)
-                      .join('；')}
-                  </Typography.Text>
-                ),
-              },
-            ]}
-            dataSource={detail.gas_records}
-          />
-        )}
-      </Card>
-
-      <Card title="安全交底">
-        {!detail.form_data['handover.date'] &&
-        handoverItems.length === 0 &&
-        !detail.form_data['handover.remark'] ? (
-          <Typography.Text type="secondary">无交底记录</Typography.Text>
-        ) : (
-          <Space direction="vertical" style={{ display: 'flex' }}>
-            {detail.form_data['handover.date'] && (
-              <Typography.Text>
-                交底日期：{detail.form_data['handover.date']}
-              </Typography.Text>
-            )}
-            {handoverItems.length > 0 && (
-              <Typography.Text>
-                逐条确认：
-                {handoverItems
-                  .map((item, index) => {
-                    const result = String(item.result ?? '')
-                    const label =
-                      result === 'done'
-                        ? '已交底'
-                        : result === 'na'
-                          ? '不适用'
-                          : result
-                    return `第 ${Number(item.index ?? index) + 1} 条 ${label}`
-                  })
-                  .join('；')}
-              </Typography.Text>
-            )}
-            {detail.form_data['handover.remark'] && (
-              <Typography.Text>
-                备注：{detail.form_data['handover.remark']}
-              </Typography.Text>
-            )}
-          </Space>
         )}
       </Card>
 

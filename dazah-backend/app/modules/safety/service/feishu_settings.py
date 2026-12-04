@@ -28,6 +28,9 @@ from app.modules.safety.schemas.feishu_settings import (
     SafetyFeishuSettingsTestResult,
     UpdateSafetyFeishuAppSettingsRequest,
 )
+from app.modules.safety.service.miao_permit_sync import (
+    DEFAULT_MIAO_API_BASE_URL,
+)
 from app.platform.integrations.feishu.auth import FeishuAuth
 
 logger = logging.getLogger(__name__)
@@ -375,7 +378,10 @@ async def update_safety_feishu_app_settings(
                     data.commitment_remind_interval_minutes or 30
                 )
             if "miao_api_base_url" in data.model_fields_set:
-                model.miao_api_base_url = (data.miao_api_base_url or "").strip()
+                model.miao_api_base_url = (
+                    (data.miao_api_base_url or "").strip()
+                    or DEFAULT_MIAO_API_BASE_URL
+                )
             if "miao_sync_enabled" in data.model_fields_set:
                 model.miao_sync_enabled = bool(data.miao_sync_enabled)
             miao_key = (data.miao_api_key or "").strip()
