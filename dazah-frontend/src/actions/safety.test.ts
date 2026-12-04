@@ -305,6 +305,10 @@ describe("safety feishu settings actions", () => {
       commitment_notify_enabled: false,
       commitment_push_time: "08:30",
       commitment_remind_interval_minutes: 30,
+      commitment_summary_push_time: "14:00",
+      miao_api_base_url: "",
+      miao_api_key: "",
+      miao_sync_enabled: false,
     };
     await saveSafetyFeishuSettings(payload);
     expect(fetchMock).toHaveBeenCalledWith(

@@ -163,9 +163,23 @@ def _build_detail(
         commitment_push_time=model.commitment_push_time or "08:30",
         commitment_user_ids=list(model.commitment_user_ids or []),
         commitment_signers=list(model.commitment_signers or []),
+        commitment_safety_user_ids=list(
+            model.commitment_safety_user_ids or []
+        ),
+        commitment_summary_push_time=(
+            model.commitment_summary_push_time or "14:00"
+        ),
         commitment_remind_interval_minutes=(
             model.commitment_remind_interval_minutes or 30
         ),
+        miao_api_base_url=model.miao_api_base_url or "",
+        miao_api_key_masked=mask_api_key(
+            _decrypt_for_settings_page(model.miao_api_key)
+        ),
+        miao_sync_enabled=model.miao_sync_enabled,
+        miao_last_sync_at=model.miao_last_sync_at,
+        miao_last_sync_status=model.miao_last_sync_status,
+        miao_last_sync_error=model.miao_last_sync_error,
         is_enabled=model.is_enabled,
         knowledge_last_sync_status=model.knowledge_last_sync_status,
         knowledge_last_sync_error=model.knowledge_last_sync_error,
@@ -243,6 +257,12 @@ async def update_safety_feishu_app_settings(
                 commitment_user_ids=list(data.commitment_user_ids or []),
                 commitment_signers=_clean_signers(
                     data.commitment_signers
+                ),
+                commitment_safety_user_ids=list(
+                    data.commitment_safety_user_ids or []
+                ),
+                commitment_summary_push_time=(
+                    _clean_optional(data.commitment_summary_push_time) or "14:00"
                 ),
                 commitment_remind_interval_minutes=(
                     data.commitment_remind_interval_minutes or 30
@@ -342,10 +362,27 @@ async def update_safety_feishu_app_settings(
                 model.commitment_signers = _clean_signers(
                     data.commitment_signers
                 )
+            if "commitment_safety_user_ids" in data.model_fields_set:
+                model.commitment_safety_user_ids = list(
+                    data.commitment_safety_user_ids or []
+                )
+            if "commitment_summary_push_time" in data.model_fields_set:
+                model.commitment_summary_push_time = (
+                    _clean_optional(data.commitment_summary_push_time) or "14:00"
+                )
             if "commitment_remind_interval_minutes" in data.model_fields_set:
                 model.commitment_remind_interval_minutes = (
                     data.commitment_remind_interval_minutes or 30
                 )
+            if "miao_api_base_url" in data.model_fields_set:
+                model.miao_api_base_url = (data.miao_api_base_url or "").strip()
+            if "miao_sync_enabled" in data.model_fields_set:
+                model.miao_sync_enabled = bool(data.miao_sync_enabled)
+            miao_key = (data.miao_api_key or "").strip()
+            if miao_key and miao_key != mask_api_key(
+                _decrypt_for_settings_page(model.miao_api_key)
+            ):
+                model.miao_api_key = encrypt_api_key(miao_key)
         await db.commit()
         return _build_detail(model)
     except (OperationalError, ProgrammingError) as exc:

@@ -92,7 +92,6 @@ async def test_fire_expiry_notify(
     result = await fire_expiry_reminder.send_test_notification(db)
     return ApiResponseEnvelope(data=result)
 
-
 @feishu_settings_router.post(
     "/feishu-settings/commitment-notify/test",
     response_model=ApiResponseEnvelope[dict[str, Any]],
@@ -102,7 +101,7 @@ async def test_commitment_notify(
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser | None = Depends(get_current_user),
 ) -> ApiResponseEnvelope[dict[str, Any]]:
-    """向第一个配置了负责人的车间发送样例填报卡，验证推送通道。"""
+    """向第一个配置了填报人的车间（或当前账号）发样例填报卡。"""
     from app.core.exceptions import AppException
     from app.modules.safety.service.commitment_notify import (
         get_commitment_settings,
@@ -115,18 +114,22 @@ async def test_commitment_notify(
         raise AppException(message="请先启用安全承诺填报推送并保存配置")
     configs = await list_configs(db, ensure=True)
     target = next((c for c in configs if c.reporter_open_id), None)
-    if target is None:
-        raise AppException(message="请先在车间填报配置中设置至少一个车间的负责人")
-    ok = await send_test_workshop_card(
-        db, str(target.reporter_open_id), target.workshop_name
-    )
+    if target is not None:
+        open_id = str(target.reporter_open_id)
+        ws_name = target.workshop_name
+        hint = f"测试填报卡已发送给「{ws_name}」填报人，请到飞书查收"
+    else:
+        open_id = str(getattr(current_user, "feishu_open_id", None) or "")
+        if not open_id:
+            raise AppException(
+                message="请先在车间配置中选择填报人；或绑定当前账号飞书后重试"
+            )
+        ws_name = configs[0].workshop_name if configs else "（示例车间）"
+        hint = f"尚未配置车间填报人，测试卡片已发送给当前账号（{ws_name} 样例）"
+    ok = await send_test_workshop_card(db, open_id, ws_name)
     return ApiResponseEnvelope(
         data={
             "success": ok,
-            "message": (
-                f"测试填报卡已发送给「{target.workshop_name}」负责人，请到飞书查收"
-                if ok
-                else "测试卡片发送失败，请检查飞书配置与网络"
-            ),
+            "message": hint if ok else "测试卡片发送失败，请检查飞书配置与网络",
         }
     )

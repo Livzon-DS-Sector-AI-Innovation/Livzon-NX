@@ -122,6 +122,25 @@ async def test_update_creates_row_with_encrypted_secret(db_session, encryption_k
     assert row.app_secret != ""
 
 
+async def test_update_persists_safety_users_and_summary_time(db_session):
+    """安全承诺：保存安全部人员与汇总推送时间。"""
+    await _seed_row(db_session)
+    detail = await feishu_settings.update_safety_feishu_app_settings(
+        db_session,
+        UpdateSafetyFeishuAppSettingsRequest(
+            app_id="cli_test_safety",
+            app_secret="",
+            commitment_safety_user_ids=["ou-safe-1", "ou-safe-2"],
+            commitment_summary_push_time="15:30",
+        ),
+    )
+    assert detail.commitment_safety_user_ids == ["ou-safe-1", "ou-safe-2"]
+    assert detail.commitment_summary_push_time == "15:30"
+    row = await _get_single_row(db_session)
+    assert row.commitment_safety_user_ids == ["ou-safe-1", "ou-safe-2"]
+    assert row.commitment_summary_push_time == "15:30"
+
+
 async def test_update_requires_secret_for_first_save(db_session):
     with pytest.raises(AppException) as exc_info:
         await feishu_settings.update_safety_feishu_app_settings(

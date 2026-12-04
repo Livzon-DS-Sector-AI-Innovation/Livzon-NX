@@ -204,52 +204,6 @@ class SafetyFireExpiryReminderGenerator(TaskGenerator):
         logger.info("消防器材有效期提醒推送完成: 成功=%s 错误=%s", sent, errors or "无")
 
 
-class SafetyWorkPermitGasDueGenerator(TaskGenerator):
-    """每 15 分钟扫描「作业中」的动火/受限空间作业票：气体复检到期或
-    超期时向监护人与作业负责人推送飞书催办（同一到期窗口只催一次）。
-
-    尊重设置页开关（permit_notify_enabled）；复检间隔可经
-    work_permit_settings 覆盖（默认动火 60 分钟、受限空间 120 分钟）。
-    """
-
-    name = "safety.work_permit_gas_due"
-    schedule = ScheduleConfig(
-        strategy=ScheduleStrategy.INTERVAL,
-        interval_seconds=15 * 60,
-        timezone="Asia/Shanghai",
-    )
-    timeout_seconds = 120
-
-    async def find_due(self, session: Any) -> list[Any]:
-        from app.core.config import get_settings
-        from app.modules.safety.models import SafetyFeishuAppSettings
-
-        # 非生产环境不自动推送真实飞书消息（护栏同隐患到期提醒）
-        if get_settings().APP_ENV != "production":
-            logger.info("非生产环境（APP_ENV!=production），作业票复检催办跳过")
-            return []
-
-        row = (
-            await session.execute(
-                select(SafetyFeishuAppSettings)
-                .where(SafetyFeishuAppSettings.is_deleted.is_(False))
-                .order_by(SafetyFeishuAppSettings.updated_at.desc())
-                .limit(1)
-            )
-        ).scalar_one_or_none()
-        if row is None or not row.permit_notify_enabled:
-            logger.info("作业票飞书通知未启用（permit_notify_enabled=false），本轮跳过")
-            return []
-        return [True]
-
-    async def execute_one(self, session: Any, item: Any) -> None:
-        from app.modules.safety.service.work_permit_reminders import (
-            send_gas_due_reminders,
-        )
-
-        sent, errors = await send_gas_due_reminders(session)
-        if errors:
-            logger.warning("作业票复检催办存在失败: %s", errors)
 
 
 class SafetyCertificateExpiryReminderGenerator(TaskGenerator):
@@ -305,12 +259,12 @@ class SafetyCommitmentPushGenerator(TaskGenerator):
     """每 15 分钟三件事（均尊重设置页开关 commitment_notify_enabled，
     非生产环境直接跳过，各自 Redis 当日去重）：
 
-    1. 车间填报推送：到 commitment_push_time（默认 08:30）后向 12 车间
-       负责人推当日企业状态填报卡（当日只推一次）；
-    2. 汇总检查：启用车间全部填齐且未汇总 → 自动汇总并推群（推群由
-       汇总服务完成后走 commitment_notify）；
+    1. 车间填报推送：到 commitment_push_time（默认 08:30）后向各车间
+       填报人推当日企业状态填报卡（同一人多车间合并一条，当日只推一次）；
+    2. 汇总检查：启用车间全部填齐且未汇总 → 自动汇总；到
+       commitment_summary_push_time（默认 14:00）后把汇总推安全部人员；
     3. 催办：距推送时间超过 commitment_remind_interval_minutes（默认
-       30 分钟）仍有车间未填 → 向未填车间负责人推催办卡（按间隔去重）。
+       30 分钟）仍有车间未填 → 向未填车间填报人推催办卡（按间隔去重）。
     """
 
     name = "safety.commitment_daily_push"
@@ -389,17 +343,42 @@ class SafetyCommitmentPushGenerator(TaskGenerator):
                 len(missing),
             )
 
-        # 2) 汇总检查（齐全未汇总则汇总+推群，服务与 notify 各自幂等）
+        # 2) 汇总检查（齐全未汇总则汇总；推安全部在下方到点执行，各自幂等）
         summarized, report = await summarize_if_complete(session, report_date)
-        if summarized and report is not None:
+
+        # 2') 汇总推送：到 commitment_summary_push_time 后推安全部人员（当日一次）
+        summary_time = str(settings.commitment_summary_push_time or "14:00")
+        try:
+            s_hour, s_minute = (int(p) for p in summary_time.split(":", 1))
+        except ValueError:
+            s_hour, s_minute = 14, 0
+        if now_minutes >= s_hour * 60 + s_minute and not await cache_get(
+            f"commitment_summary_pushed:{report_date}"
+        ):
             from app.modules.safety.service.commitment_notify import (
-                push_summary_to_group,
+                push_summary_to_safety,
             )
             from app.modules.safety.service.safety_commitment import (
                 _to_item,
+                get_report_by_date,
             )
 
-            await push_summary_to_group(session, _to_item(report))
+            try:
+                item = await get_report_by_date(session, report_date)
+            except Exception:
+                item = _to_item(report) if report is not None else None
+            if item is not None:
+                sent, failed = await push_summary_to_safety(session, item)
+                if sent > 0 or failed > 0:
+                    await cache_set(
+                        f"commitment_summary_pushed:{report_date}",
+                        "1",
+                        ex=20 * 60 * 60,
+                    )
+                    logger.info(
+                        "汇总推送安全部完成: date=%s 成功=%s 失败=%s",
+                        report_date, sent, failed,
+                    )
 
         # 3) 催办（按配置间隔分槽去重，默认 30 分钟）
         if now_minutes >= pushed_minutes + 1:
@@ -501,3 +480,48 @@ async def mirror_sync_loop() -> None:
             await asyncio.wait_for(_mirror_sync_stop.wait(), timeout=delay)
         except TimeoutError:
             pass  # 正常到点进入下一轮
+
+
+# ── 妙搭作业票镜像同步循环（每分钟；原作业票引擎已下线） ──
+
+MIAO_SYNC_INTERVAL_SECONDS = 60
+_MIAO_SYNC_RETRY_SECONDS = 5
+
+_miao_sync_stop = asyncio.Event()
+
+
+async def miao_permit_sync_loop() -> None:
+    """每 60 秒把妙搭作业票全量同步到本地只读镜像。
+
+    仿 mirror_sync_loop：单轮失败只记日志、循环永不退出；维护期 5 秒后
+    重试。设置页未启用/未配置 API Key 时静默跳过（不写同步状态）。
+    """
+    from app.modules.safety.service.miao_permit_sync import sync_miao_permits
+
+    logger.info("妙搭作业票镜像同步循环已启动 (间隔=%ds)", MIAO_SYNC_INTERVAL_SECONDS)
+    while not _miao_sync_stop.is_set():
+        delay = MIAO_SYNC_INTERVAL_SECONDS
+        try:
+            async with (
+                business_activity("scheduler"),
+                page_table.async_session_factory() as session,
+            ):
+                result = await sync_miao_permits(session)
+                if result["status"] == "ok":
+                    logger.info(
+                        "妙搭作业票镜像同步完成: 写入=%s 软删=%s",
+                        result["synced"],
+                        result["removed"],
+                    )
+        except MaintenanceActiveError:
+            delay = _MIAO_SYNC_RETRY_SECONDS
+        except Exception:
+            logger.exception("妙搭作业票镜像同步本轮失败，等待下一轮")
+        try:
+            await asyncio.wait_for(_miao_sync_stop.wait(), timeout=delay)
+        except TimeoutError:
+            pass  # 正常到点进入下一轮
+
+
+def stop_miao_permit_sync() -> None:
+    _miao_sync_stop.set()

@@ -207,18 +207,6 @@
         "title": "AIWorkflowConfigUpdate",
         "type": "object"
       },
-      "AcceptPermitInput": {
-        "description": "完工验收（临时用电拆线确认字段随 type_data 提交）。",
-        "properties": {
-          "type_data": {
-            "additionalProperties": true,
-            "title": "Type Data",
-            "type": "object"
-          }
-        },
-        "title": "AcceptPermitInput",
-        "type": "object"
-      },
       "AccidentCreate": {
         "description": "创建事故",
         "properties": {
@@ -1046,49 +1034,6 @@
           "sub_tank_id"
         ],
         "title": "AcidStepCreate",
-        "type": "object"
-      },
-      "ActionResponse": {
-        "description": "通用操作响应（提交/审批/驳回/验票/验收/关联等）。",
-        "properties": {
-          "current_node_seq": {
-            "default": 0,
-            "title": "Current Node Seq",
-            "type": "integer"
-          },
-          "message": {
-            "default": "",
-            "title": "Message",
-            "type": "string"
-          },
-          "permit_id": {
-            "format": "uuid",
-            "title": "Permit Id",
-            "type": "string"
-          },
-          "permit_no": {
-            "title": "Permit No",
-            "type": "string"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "warnings": {
-            "description": "提交时的人员证件软校验提示（仅提交动作返回）",
-            "items": {
-              "type": "string"
-            },
-            "title": "Warnings",
-            "type": "array"
-          }
-        },
-        "required": [
-          "permit_id",
-          "permit_no",
-          "status"
-        ],
-        "title": "ActionResponse",
         "type": "object"
       },
       "AdministrationFeishuBindingItem": {
@@ -3728,40 +3673,6 @@
         "title": "ApiResponseEnvelope",
         "type": "object"
       },
-      "ApiResponseEnvelope_ActionResponse_": {
-        "properties": {
-          "code": {
-            "default": 200,
-            "title": "Code",
-            "type": "integer"
-          },
-          "data": {
-            "$ref": "#/components/schemas/ActionResponse"
-          },
-          "message": {
-            "default": "success",
-            "title": "Message",
-            "type": "string"
-          },
-          "meta": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Meta"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "ApiResponseEnvelope[ActionResponse]",
-        "type": "object"
-      },
       "ApiResponseEnvelope_AdministrationFeishuConfigResponse_": {
         "properties": {
           "code": {
@@ -3896,40 +3807,6 @@
           "data"
         ],
         "title": "ApiResponseEnvelope[AdministrationFeishuSyncResult]",
-        "type": "object"
-      },
-      "ApiResponseEnvelope_ApproverConfigListResponse_": {
-        "properties": {
-          "code": {
-            "default": 200,
-            "title": "Code",
-            "type": "integer"
-          },
-          "data": {
-            "$ref": "#/components/schemas/ApproverConfigListResponse"
-          },
-          "message": {
-            "default": "success",
-            "title": "Message",
-            "type": "string"
-          },
-          "meta": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Meta"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "ApiResponseEnvelope[ApproverConfigListResponse]",
         "type": "object"
       },
       "ApiResponseEnvelope_AttachmentReviewOut_": {
@@ -7196,40 +7073,6 @@
         "title": "ApiResponseEnvelope[FireInspectionWritebackInitResponse]",
         "type": "object"
       },
-      "ApiResponseEnvelope_GasAnalysisItem_": {
-        "properties": {
-          "code": {
-            "default": 200,
-            "title": "Code",
-            "type": "integer"
-          },
-          "data": {
-            "$ref": "#/components/schemas/GasAnalysisItem"
-          },
-          "message": {
-            "default": "success",
-            "title": "Message",
-            "type": "string"
-          },
-          "meta": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Meta"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "ApiResponseEnvelope[GasAnalysisItem]",
-        "type": "object"
-      },
       "ApiResponseEnvelope_GuardianImportPreview_": {
         "properties": {
           "code": {
@@ -8010,6 +7853,142 @@
           "data"
         ],
         "title": "ApiResponseEnvelope[KnowledgeOverview]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_MiaoPermitDetailResponse_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MiaoPermitDetailResponse"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[MiaoPermitDetailResponse]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_MiaoPermitListResponse_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MiaoPermitListResponse"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[MiaoPermitListResponse]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_MiaoPermitStatsResponse_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MiaoPermitStatsResponse"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[MiaoPermitStatsResponse]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_MiaoSyncResult_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MiaoSyncResult"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[MiaoSyncResult]",
         "type": "object"
       },
       "ApiResponseEnvelope_NoneType_": {
@@ -11107,210 +11086,6 @@
         "title": "ApiResponseEnvelope[ValidationStatistics]",
         "type": "object"
       },
-      "ApiResponseEnvelope_WorkPermitAttachmentItem_": {
-        "properties": {
-          "code": {
-            "default": 200,
-            "title": "Code",
-            "type": "integer"
-          },
-          "data": {
-            "$ref": "#/components/schemas/WorkPermitAttachmentItem"
-          },
-          "message": {
-            "default": "success",
-            "title": "Message",
-            "type": "string"
-          },
-          "meta": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Meta"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "ApiResponseEnvelope[WorkPermitAttachmentItem]",
-        "type": "object"
-      },
-      "ApiResponseEnvelope_WorkPermitDetailResponse_": {
-        "properties": {
-          "code": {
-            "default": 200,
-            "title": "Code",
-            "type": "integer"
-          },
-          "data": {
-            "$ref": "#/components/schemas/WorkPermitDetailResponse"
-          },
-          "message": {
-            "default": "success",
-            "title": "Message",
-            "type": "string"
-          },
-          "meta": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Meta"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "ApiResponseEnvelope[WorkPermitDetailResponse]",
-        "type": "object"
-      },
-      "ApiResponseEnvelope_WorkPermitListResponse_": {
-        "properties": {
-          "code": {
-            "default": 200,
-            "title": "Code",
-            "type": "integer"
-          },
-          "data": {
-            "$ref": "#/components/schemas/WorkPermitListResponse"
-          },
-          "message": {
-            "default": "success",
-            "title": "Message",
-            "type": "string"
-          },
-          "meta": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Meta"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "ApiResponseEnvelope[WorkPermitListResponse]",
-        "type": "object"
-      },
-      "ApiResponseEnvelope_WorkPermitMetaResponse_": {
-        "properties": {
-          "code": {
-            "default": 200,
-            "title": "Code",
-            "type": "integer"
-          },
-          "data": {
-            "$ref": "#/components/schemas/WorkPermitMetaResponse"
-          },
-          "message": {
-            "default": "success",
-            "title": "Message",
-            "type": "string"
-          },
-          "meta": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Meta"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "ApiResponseEnvelope[WorkPermitMetaResponse]",
-        "type": "object"
-      },
-      "ApiResponseEnvelope_WorkPermitSettingsResponse_": {
-        "properties": {
-          "code": {
-            "default": 200,
-            "title": "Code",
-            "type": "integer"
-          },
-          "data": {
-            "$ref": "#/components/schemas/WorkPermitSettingsResponse"
-          },
-          "message": {
-            "default": "success",
-            "title": "Message",
-            "type": "string"
-          },
-          "meta": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Meta"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "ApiResponseEnvelope[WorkPermitSettingsResponse]",
-        "type": "object"
-      },
-      "ApiResponseEnvelope_WorkPermitStatsResponse_": {
-        "properties": {
-          "code": {
-            "default": 200,
-            "title": "Code",
-            "type": "integer"
-          },
-          "data": {
-            "$ref": "#/components/schemas/WorkPermitStatsResponse"
-          },
-          "message": {
-            "default": "success",
-            "title": "Message",
-            "type": "string"
-          },
-          "meta": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Meta"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "ApiResponseEnvelope[WorkPermitStatsResponse]",
-        "type": "object"
-      },
       "ApiResponseEnvelope_dict_str__Any__": {
         "properties": {
           "code": {
@@ -13785,127 +13560,6 @@
           }
         },
         "title": "ApproveBody",
-        "type": "object"
-      },
-      "ApproverConfigItem": {
-        "properties": {
-          "approver_user_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Approver User Id"
-          },
-          "approver_user_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Approver User Name"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "node_key": {
-            "title": "Node Key",
-            "type": "string"
-          },
-          "node_name": {
-            "title": "Node Name",
-            "type": "string"
-          },
-          "permit_type": {
-            "title": "Permit Type",
-            "type": "string"
-          },
-          "remark": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Remark"
-          }
-        },
-        "required": [
-          "id",
-          "permit_type",
-          "node_key",
-          "node_name"
-        ],
-        "title": "ApproverConfigItem",
-        "type": "object"
-      },
-      "ApproverConfigListResponse": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/ApproverConfigItem"
-            },
-            "title": "Items",
-            "type": "array"
-          }
-        },
-        "required": [
-          "items"
-        ],
-        "title": "ApproverConfigListResponse",
-        "type": "object"
-      },
-      "ApproverConfigUpsertInput": {
-        "properties": {
-          "approver_user_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Approver User Id"
-          },
-          "node_key": {
-            "maxLength": 64,
-            "title": "Node Key",
-            "type": "string"
-          },
-          "permit_type": {
-            "$ref": "#/components/schemas/app__modules__safety__schemas__enums__OperationType"
-          },
-          "remark": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Remark"
-          }
-        },
-        "required": [
-          "permit_type",
-          "node_key"
-        ],
-        "title": "ApproverConfigUpsertInput",
         "type": "object"
       },
       "AssignUserRoleRequest": {
@@ -18841,20 +18495,6 @@
           "files"
         ],
         "title": "Body_upload_work_order_images_api_v1_equipment_maintenance_work_orders__work_order_id__images_post",
-        "type": "object"
-      },
-      "Body_upload_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments_post": {
-        "properties": {
-          "file": {
-            "contentMediaType": "application/octet-stream",
-            "title": "File",
-            "type": "string"
-          }
-        },
-        "required": [
-          "file"
-        ],
-        "title": "Body_upload_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments_post",
         "type": "object"
       },
       "Body_upload_workflow_attachment_api_v1_safety_ai_workflow_configs_attachments_upload_post": {
@@ -52531,212 +52171,6 @@
         "title": "FireWorkshopCoverage",
         "type": "object"
       },
-      "GasAnalysisCreate": {
-        "properties": {
-          "analysis_point": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Analysis Point"
-          },
-          "analyst_name": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Analyst Name"
-          },
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/GasAnalysisItemInput"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "oxygen_value": {
-            "anyOf": [
-              {
-                "maxLength": 32,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Oxygen Value"
-          },
-          "phase": {
-            "default": "pre_work",
-            "pattern": "^(pre_work|on_duty)$",
-            "title": "Phase",
-            "type": "string"
-          },
-          "remark": {
-            "anyOf": [
-              {
-                "maxLength": 2000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Remark"
-          },
-          "sampled_at": {
-            "format": "date-time",
-            "title": "Sampled At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "sampled_at"
-        ],
-        "title": "GasAnalysisCreate",
-        "type": "object"
-      },
-      "GasAnalysisItem": {
-        "properties": {
-          "analysis_point": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Analysis Point"
-          },
-          "analyst_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Analyst Name"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "items": {
-            "items": {
-              "additionalProperties": true,
-              "type": "object"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "oxygen_value": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Oxygen Value"
-          },
-          "phase": {
-            "title": "Phase",
-            "type": "string"
-          },
-          "remark": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Remark"
-          },
-          "sampled_at": {
-            "format": "date-time",
-            "title": "Sampled At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "phase",
-          "sampled_at"
-        ],
-        "title": "GasAnalysisItem",
-        "type": "object"
-      },
-      "GasAnalysisItemInput": {
-        "properties": {
-          "name": {
-            "description": "项目名称",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "standard": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "合格标准",
-            "title": "Standard"
-          },
-          "unit": {
-            "anyOf": [
-              {
-                "maxLength": 32,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unit"
-          },
-          "value": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "分析结果",
-            "title": "Value"
-          }
-        },
-        "required": [
-          "name"
-        ],
-        "title": "GasAnalysisItemInput",
-        "type": "object"
-      },
       "GeneralAuditLogDetail": {
         "properties": {
           "action": {
@@ -64697,6 +64131,628 @@
         "title": "MeterResponse",
         "type": "object"
       },
+      "MiaoPermitDetailResponse": {
+        "description": "台账详情：镜像字段 + 妙搭详情缓存（含签名图）。",
+        "properties": {
+          "applicant_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applicant Name"
+          },
+          "applicant_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applicant Unit"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content"
+          },
+          "created_at_miao": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At Miao"
+          },
+          "created_by_miao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Miao"
+          },
+          "current_step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Step"
+          },
+          "detail_fetched_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail Fetched At"
+          },
+          "form_data": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Form Data",
+            "type": "object"
+          },
+          "gas_records": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Gas Records",
+            "type": "array"
+          },
+          "guardian_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guardian Id"
+          },
+          "guardian_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Guardian Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "logs": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Logs",
+            "type": "array"
+          },
+          "measure_signs": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Measure Signs",
+            "type": "array"
+          },
+          "measures": {
+            "additionalProperties": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Measures",
+            "type": "object"
+          },
+          "permit_no": {
+            "title": "Permit No",
+            "type": "string"
+          },
+          "permit_type": {
+            "title": "Permit Type",
+            "type": "string"
+          },
+          "permit_type_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permit Type Label"
+          },
+          "planned_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned End"
+          },
+          "planned_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Start"
+          },
+          "risk_selected": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Risk Selected",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Label"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/MiaoPermitStepItem"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "work_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Unit"
+          }
+        },
+        "required": [
+          "id",
+          "permit_no",
+          "permit_type",
+          "status"
+        ],
+        "title": "MiaoPermitDetailResponse",
+        "type": "object"
+      },
+      "MiaoPermitItem": {
+        "description": "台账列表行（镜像字段）。",
+        "properties": {
+          "applicant_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applicant Name"
+          },
+          "applicant_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Applicant Unit"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Content"
+          },
+          "created_at_miao": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At Miao"
+          },
+          "created_by_miao": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Miao"
+          },
+          "current_step": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Step"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
+          "permit_no": {
+            "title": "Permit No",
+            "type": "string"
+          },
+          "permit_type": {
+            "title": "Permit Type",
+            "type": "string"
+          },
+          "permit_type_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permit Type Label"
+          },
+          "planned_end": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned End"
+          },
+          "planned_start": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Start"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Label"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/MiaoPermitStepItem"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "work_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Work Unit"
+          }
+        },
+        "required": [
+          "id",
+          "permit_no",
+          "permit_type",
+          "status"
+        ],
+        "title": "MiaoPermitItem",
+        "type": "object"
+      },
+      "MiaoPermitListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MiaoPermitItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "page": {
+            "default": 1,
+            "title": "Page",
+            "type": "integer"
+          },
+          "page_size": {
+            "default": 20,
+            "title": "Page Size",
+            "type": "integer"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "title": "MiaoPermitListResponse",
+        "type": "object"
+      },
+      "MiaoPermitStatsResponse": {
+        "properties": {
+          "by_status": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "By Status",
+            "type": "object"
+          },
+          "by_type": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "By Type",
+            "type": "object"
+          },
+          "total": {
+            "default": 0,
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "title": "MiaoPermitStatsResponse",
+        "type": "object"
+      },
+      "MiaoPermitStepItem": {
+        "description": "审批步骤（妙搭列表/详情原样映射，字段名 snake_case）。",
+        "properties": {
+          "approver_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approver Id"
+          },
+          "approver_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approver Name"
+          },
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "sign_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sign Mode"
+          },
+          "signature_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "手写签名图（PNG base64 data URL）",
+            "title": "Signature Url"
+          },
+          "signed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Signed At"
+          },
+          "status": {
+            "default": "pending",
+            "title": "Status",
+            "type": "string"
+          },
+          "status_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status Label"
+          },
+          "step_name": {
+            "default": "",
+            "title": "Step Name",
+            "type": "string"
+          },
+          "step_order": {
+            "default": 0,
+            "title": "Step Order",
+            "type": "integer"
+          }
+        },
+        "title": "MiaoPermitStepItem",
+        "type": "object"
+      },
+      "MiaoSyncResult": {
+        "description": "手动同步结果。",
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "removed": {
+            "default": 0,
+            "title": "Removed",
+            "type": "integer"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "synced": {
+            "default": 0,
+            "title": "Synced",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "MiaoSyncResult",
+        "type": "object"
+      },
       "ModulePermissionDefinitionOut": {
         "properties": {
           "description": {
@@ -65574,33 +65630,6 @@
           "item_ids"
         ],
         "title": "NewEmployeeTrainingStartRequest",
-        "type": "object"
-      },
-      "NodeAssignmentInput": {
-        "description": "提交时为节点改派审批人（缺省用默认配置）。",
-        "properties": {
-          "approver_user_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Approver User Id"
-          },
-          "node_key": {
-            "maxLength": 64,
-            "title": "Node Key",
-            "type": "string"
-          }
-        },
-        "required": [
-          "node_key"
-        ],
-        "title": "NodeAssignmentInput",
         "type": "object"
       },
       "NoticeContentResponse": {
@@ -73544,292 +73573,6 @@
           "path"
         ],
         "title": "PermissionSimulateRequest",
-        "type": "object"
-      },
-      "PermitMeasureInput": {
-        "description": "安全措施勾选（key 对应票面措施模板）。",
-        "properties": {
-          "fills": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Fills",
-            "type": "object"
-          },
-          "key": {
-            "maxLength": 64,
-            "title": "Key",
-            "type": "string"
-          },
-          "status": {
-            "pattern": "^(yes|not_applicable)$",
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "status"
-        ],
-        "title": "PermitMeasureInput",
-        "type": "object"
-      },
-      "PermitMeasureItem": {
-        "properties": {
-          "fills": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Fills",
-            "type": "object"
-          },
-          "key": {
-            "maxLength": 64,
-            "title": "Key",
-            "type": "string"
-          },
-          "status": {
-            "pattern": "^(yes|not_applicable)$",
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "key",
-          "status"
-        ],
-        "title": "PermitMeasureItem",
-        "type": "object"
-      },
-      "PermitNodeActionInput": {
-        "properties": {
-          "opinion": {
-            "anyOf": [
-              {
-                "maxLength": 2000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Opinion"
-          }
-        },
-        "title": "PermitNodeActionInput",
-        "type": "object"
-      },
-      "PermitPersonInput": {
-        "description": "作业相关人员（可携带证件引用，保存证件快照）。",
-        "properties": {
-          "certificate_category": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Certificate Category"
-          },
-          "certificate_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "关联证件（special_work_certificates）",
-            "title": "Certificate Id"
-          },
-          "certificate_no": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Certificate No"
-          },
-          "external": {
-            "default": false,
-            "description": "外部人员（证书名单外手工录入）",
-            "title": "External",
-            "type": "boolean"
-          },
-          "name": {
-            "description": "姓名",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "role": {
-            "description": "角色（模板 person_roles）",
-            "maxLength": 32,
-            "title": "Role",
-            "type": "string"
-          },
-          "user_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "平台账号",
-            "title": "User Id"
-          }
-        },
-        "required": [
-          "role",
-          "name"
-        ],
-        "title": "PermitPersonInput",
-        "type": "object"
-      },
-      "PermitPersonItem": {
-        "description": "含证件有效性提示（service 计算后附上）。",
-        "properties": {
-          "certificate_category": {
-            "anyOf": [
-              {
-                "maxLength": 64,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Certificate Category"
-          },
-          "certificate_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "关联证件（special_work_certificates）",
-            "title": "Certificate Id"
-          },
-          "certificate_no": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Certificate No"
-          },
-          "certificate_status": {
-            "anyOf": [
-              {
-                "maxLength": 16,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Certificate Status"
-          },
-          "certificate_valid": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "证件有效性（None=未关联证件）",
-            "title": "Certificate Valid"
-          },
-          "external": {
-            "default": false,
-            "description": "外部人员（证书名单外手工录入）",
-            "title": "External",
-            "type": "boolean"
-          },
-          "name": {
-            "description": "姓名",
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Name",
-            "type": "string"
-          },
-          "role": {
-            "description": "角色（模板 person_roles）",
-            "maxLength": 32,
-            "title": "Role",
-            "type": "string"
-          },
-          "user_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "平台账号",
-            "title": "User Id"
-          }
-        },
-        "required": [
-          "role",
-          "name"
-        ],
-        "title": "PermitPersonItem",
-        "type": "object"
-      },
-      "PermitRelationItem": {
-        "properties": {
-          "related_permit_id": {
-            "format": "uuid",
-            "title": "Related Permit Id",
-            "type": "string"
-          },
-          "related_permit_no": {
-            "title": "Related Permit No",
-            "type": "string"
-          },
-          "related_permit_status": {
-            "title": "Related Permit Status",
-            "type": "string"
-          },
-          "related_permit_type": {
-            "title": "Related Permit Type",
-            "type": "string"
-          }
-        },
-        "required": [
-          "related_permit_id",
-          "related_permit_no",
-          "related_permit_type",
-          "related_permit_status"
-        ],
-        "title": "PermitRelationItem",
         "type": "object"
       },
       "PermitStatus": {
@@ -87006,6 +86749,29 @@
             ],
             "title": "Risk Assessment"
           },
+          "safety_confirm_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Confirm Source"
+          },
+          "safety_confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Safety Confirmed At"
+          },
           "status": {
             "default": "draft",
             "title": "Status",
@@ -88357,6 +88123,13 @@
             "title": "Commitment Remind Interval Minutes",
             "type": "integer"
           },
+          "commitment_safety_user_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Commitment Safety User Ids",
+            "type": "array"
+          },
           "commitment_signers": {
             "items": {
               "additionalProperties": {
@@ -88366,6 +88139,11 @@
             },
             "title": "Commitment Signers",
             "type": "array"
+          },
+          "commitment_summary_push_time": {
+            "default": "14:00",
+            "title": "Commitment Summary Push Time",
+            "type": "string"
           },
           "commitment_user_ids": {
             "items": {
@@ -88520,6 +88298,55 @@
               }
             ],
             "title": "Last Tested At"
+          },
+          "miao_api_base_url": {
+            "default": "",
+            "title": "Miao Api Base Url",
+            "type": "string"
+          },
+          "miao_api_key_masked": {
+            "default": "",
+            "title": "Miao Api Key Masked",
+            "type": "string"
+          },
+          "miao_last_sync_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Miao Last Sync At"
+          },
+          "miao_last_sync_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Miao Last Sync Error"
+          },
+          "miao_last_sync_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Miao Last Sync Status"
+          },
+          "miao_sync_enabled": {
+            "default": false,
+            "title": "Miao Sync Enabled",
+            "type": "boolean"
           },
           "permit_notify_chat_ids": {
             "items": {
@@ -105520,6 +105347,13 @@
             "title": "Commitment Remind Interval Minutes",
             "type": "integer"
           },
+          "commitment_safety_user_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Commitment Safety User Ids",
+            "type": "array"
+          },
           "commitment_signers": {
             "items": {
               "additionalProperties": {
@@ -105529,6 +105363,12 @@
             },
             "title": "Commitment Signers",
             "type": "array"
+          },
+          "commitment_summary_push_time": {
+            "default": "14:00",
+            "maxLength": 5,
+            "title": "Commitment Summary Push Time",
+            "type": "string"
           },
           "commitment_user_ids": {
             "items": {
@@ -105617,6 +105457,23 @@
               }
             ],
             "title": "Knowledge Table Id"
+          },
+          "miao_api_base_url": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Miao Api Base Url",
+            "type": "string"
+          },
+          "miao_api_key": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Miao Api Key",
+            "type": "string"
+          },
+          "miao_sync_enabled": {
+            "default": false,
+            "title": "Miao Sync Enabled",
+            "type": "boolean"
           },
           "permit_notify_chat_ids": {
             "items": {
@@ -113012,1340 +112869,6 @@
           "result"
         ],
         "title": "WorkOrderVerify",
-        "type": "object"
-      },
-      "WorkPermitAttachmentItem": {
-        "properties": {
-          "category": {
-            "title": "Category",
-            "type": "string"
-          },
-          "content_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Content Type"
-          },
-          "file_name": {
-            "title": "File Name",
-            "type": "string"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "size_bytes": {
-            "title": "Size Bytes",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "id",
-          "category",
-          "file_name",
-          "size_bytes"
-        ],
-        "title": "WorkPermitAttachmentItem",
-        "type": "object"
-      },
-      "WorkPermitCreate": {
-        "properties": {
-          "apply_department": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Apply Department"
-          },
-          "apply_time": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Apply Time"
-          },
-          "permit_level": {
-            "default": "none",
-            "maxLength": 16,
-            "title": "Permit Level",
-            "type": "string"
-          },
-          "permit_type": {
-            "$ref": "#/components/schemas/app__modules__safety__schemas__enums__OperationType"
-          },
-          "persons": {
-            "items": {
-              "$ref": "#/components/schemas/PermitPersonInput"
-            },
-            "title": "Persons",
-            "type": "array"
-          },
-          "planned_end_time": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Planned End Time"
-          },
-          "planned_start_time": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Planned Start Time"
-          },
-          "related_legacy_no_text": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Related Legacy No Text"
-          },
-          "remark": {
-            "anyOf": [
-              {
-                "maxLength": 2000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Remark"
-          },
-          "risk_identifications": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Risk Identifications",
-            "type": "array"
-          },
-          "safety_measures": {
-            "items": {
-              "$ref": "#/components/schemas/PermitMeasureInput"
-            },
-            "title": "Safety Measures",
-            "type": "array"
-          },
-          "type_data": {
-            "additionalProperties": true,
-            "title": "Type Data",
-            "type": "object"
-          },
-          "work_description": {
-            "anyOf": [
-              {
-                "maxLength": 8000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Work Description"
-          },
-          "work_location": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Work Location"
-          },
-          "work_unit": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Work Unit"
-          }
-        },
-        "required": [
-          "permit_type"
-        ],
-        "title": "WorkPermitCreate",
-        "type": "object"
-      },
-      "WorkPermitDetailResponse": {
-        "description": "详情：附审批节点时间线、气体分析、关联票与附件。",
-        "properties": {
-          "actual_end_time": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Actual End Time"
-          },
-          "actual_start_time": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Actual Start Time"
-          },
-          "apply_department": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Apply Department"
-          },
-          "apply_time": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Apply Time"
-          },
-          "approval_round": {
-            "title": "Approval Round",
-            "type": "integer"
-          },
-          "attachments": {
-            "items": {
-              "$ref": "#/components/schemas/WorkPermitAttachmentItem"
-            },
-            "title": "Attachments",
-            "type": "array"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "created_by": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Created By"
-          },
-          "current_node_seq": {
-            "title": "Current Node Seq",
-            "type": "integer"
-          },
-          "gas_analyses": {
-            "items": {
-              "$ref": "#/components/schemas/GasAnalysisItem"
-            },
-            "title": "Gas Analyses",
-            "type": "array"
-          },
-          "gas_overdue": {
-            "default": false,
-            "description": "复检是否已超期",
-            "title": "Gas Overdue",
-            "type": "boolean"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "missing_brief_names": {
-            "description": "尚未完成交底学习签字的作业人姓名（仅 approved 状态非空）",
-            "items": {
-              "type": "string"
-            },
-            "title": "Missing Brief Names",
-            "type": "array"
-          },
-          "next_gas_due_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "下次气体复检到期时间（无周期复检要求为 None）",
-            "title": "Next Gas Due At"
-          },
-          "nodes": {
-            "items": {
-              "$ref": "#/components/schemas/WorkPermitNodeItem"
-            },
-            "title": "Nodes",
-            "type": "array"
-          },
-          "permit_level": {
-            "title": "Permit Level",
-            "type": "string"
-          },
-          "permit_no": {
-            "title": "Permit No",
-            "type": "string"
-          },
-          "permit_type": {
-            "title": "Permit Type",
-            "type": "string"
-          },
-          "persons": {
-            "items": {
-              "$ref": "#/components/schemas/PermitPersonItem"
-            },
-            "title": "Persons",
-            "type": "array"
-          },
-          "planned_end_time": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Planned End Time"
-          },
-          "planned_start_time": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Planned Start Time"
-          },
-          "reject_opinion": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Reject Opinion"
-          },
-          "related_legacy_no_text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Related Legacy No Text"
-          },
-          "relations": {
-            "items": {
-              "$ref": "#/components/schemas/PermitRelationItem"
-            },
-            "title": "Relations",
-            "type": "array"
-          },
-          "remark": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Remark"
-          },
-          "risk_identifications": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Risk Identifications",
-            "type": "array"
-          },
-          "safety_measures": {
-            "items": {
-              "$ref": "#/components/schemas/PermitMeasureItem"
-            },
-            "title": "Safety Measures",
-            "type": "array"
-          },
-          "signatures": {
-            "description": "本轮手写签名行（发起行 + 交底作业人行 + 节点行）",
-            "items": {
-              "$ref": "#/components/schemas/WorkPermitSignatureItem"
-            },
-            "title": "Signatures",
-            "type": "array"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "type_data": {
-            "additionalProperties": true,
-            "title": "Type Data",
-            "type": "object"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          },
-          "work_description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Work Description"
-          },
-          "work_location": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Work Location"
-          },
-          "work_unit": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Work Unit"
-          }
-        },
-        "required": [
-          "id",
-          "permit_no",
-          "permit_type",
-          "permit_level",
-          "status",
-          "current_node_seq",
-          "approval_round",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "WorkPermitDetailResponse",
-        "type": "object"
-      },
-      "WorkPermitListItem": {
-        "properties": {
-          "apply_department": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Apply Department"
-          },
-          "apply_time": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Apply Time"
-          },
-          "approval_round": {
-            "title": "Approval Round",
-            "type": "integer"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "current_node_seq": {
-            "title": "Current Node Seq",
-            "type": "integer"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "permit_level": {
-            "title": "Permit Level",
-            "type": "string"
-          },
-          "permit_no": {
-            "title": "Permit No",
-            "type": "string"
-          },
-          "permit_type": {
-            "title": "Permit Type",
-            "type": "string"
-          },
-          "planned_end_time": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Planned End Time"
-          },
-          "planned_start_time": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Planned Start Time"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          },
-          "work_description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Work Description"
-          },
-          "work_location": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Work Location"
-          },
-          "work_unit": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Work Unit"
-          }
-        },
-        "required": [
-          "id",
-          "permit_no",
-          "permit_type",
-          "permit_level",
-          "status",
-          "approval_round",
-          "current_node_seq",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "WorkPermitListItem",
-        "type": "object"
-      },
-      "WorkPermitListResponse": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/WorkPermitListItem"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "page": {
-            "title": "Page",
-            "type": "integer"
-          },
-          "page_size": {
-            "title": "Page Size",
-            "type": "integer"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "items",
-          "total",
-          "page",
-          "page_size"
-        ],
-        "title": "WorkPermitListResponse",
-        "type": "object"
-      },
-      "WorkPermitMetaResponse": {
-        "description": "前端渲染表单/详情所需的模板元数据。",
-        "properties": {
-          "certificate_categories": {
-            "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            "title": "Certificate Categories",
-            "type": "array"
-          },
-          "gas_cycle_minutes": {
-            "additionalProperties": {
-              "type": "integer"
-            },
-            "description": "作业期间复检间隔（分钟）",
-            "title": "Gas Cycle Minutes",
-            "type": "object"
-          },
-          "gas_types": {
-            "description": "需要气体分析的票种",
-            "items": {
-              "type": "string"
-            },
-            "title": "Gas Types",
-            "type": "array"
-          },
-          "level_options": {
-            "additionalProperties": {
-              "items": {
-                "additionalProperties": {
-                  "type": "string"
-                },
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "title": "Level Options",
-            "type": "object"
-          },
-          "measures": {
-            "additionalProperties": {
-              "items": {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "title": "Measures",
-            "type": "object"
-          },
-          "nodes": {
-            "additionalProperties": {
-              "items": {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "description": "票种节点目录（key/name/kind/levels），提交审批指派用",
-            "title": "Nodes",
-            "type": "object"
-          },
-          "permit_types": {
-            "items": {
-              "additionalProperties": {
-                "type": "string"
-              },
-              "type": "object"
-            },
-            "title": "Permit Types",
-            "type": "array"
-          },
-          "person_roles": {
-            "additionalProperties": {
-              "items": {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "title": "Person Roles",
-            "type": "object"
-          },
-          "risk_identification_options": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Risk Identification Options",
-            "type": "array"
-          },
-          "type_fields": {
-            "additionalProperties": {
-              "items": {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              "type": "array"
-            },
-            "title": "Type Fields",
-            "type": "object"
-          }
-        },
-        "required": [
-          "permit_types",
-          "level_options",
-          "person_roles",
-          "measures",
-          "type_fields",
-          "risk_identification_options",
-          "certificate_categories"
-        ],
-        "title": "WorkPermitMetaResponse",
-        "type": "object"
-      },
-      "WorkPermitNodeItem": {
-        "properties": {
-          "acted_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Acted At"
-          },
-          "acted_by": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Acted By"
-          },
-          "acted_by_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Acted By Name"
-          },
-          "assigned_approver_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Assigned Approver Id"
-          },
-          "assigned_approver_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Assigned Approver Name"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "node_key": {
-            "title": "Node Key",
-            "type": "string"
-          },
-          "node_kind": {
-            "title": "Node Kind",
-            "type": "string"
-          },
-          "node_name": {
-            "title": "Node Name",
-            "type": "string"
-          },
-          "opinion": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Opinion"
-          },
-          "round": {
-            "title": "Round",
-            "type": "integer"
-          },
-          "seq": {
-            "title": "Seq",
-            "type": "integer"
-          },
-          "status": {
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "round",
-          "seq",
-          "node_key",
-          "node_name",
-          "node_kind",
-          "status"
-        ],
-        "title": "WorkPermitNodeItem",
-        "type": "object"
-      },
-      "WorkPermitRejectInput": {
-        "properties": {
-          "opinion": {
-            "description": "驳回意见",
-            "maxLength": 2000,
-            "minLength": 1,
-            "title": "Opinion",
-            "type": "string"
-          }
-        },
-        "required": [
-          "opinion"
-        ],
-        "title": "WorkPermitRejectInput",
-        "type": "object"
-      },
-      "WorkPermitRelationInput": {
-        "properties": {
-          "related_permit_id": {
-            "format": "uuid",
-            "title": "Related Permit Id",
-            "type": "string"
-          }
-        },
-        "required": [
-          "related_permit_id"
-        ],
-        "title": "WorkPermitRelationInput",
-        "type": "object"
-      },
-      "WorkPermitReviewErrorResponse": {
-        "properties": {
-          "code": {
-            "title": "Code",
-            "type": "integer"
-          },
-          "detail": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "message"
-        ],
-        "title": "WorkPermitReviewErrorResponse",
-        "type": "object"
-      },
-      "WorkPermitSettingsResponse": {
-        "description": "作业票运行参数（work_permit_settings 键值子集）。",
-        "properties": {
-          "cert_check_strict": {
-            "default": false,
-            "description": "提交时人员证件校验：False=软提示，True=未通过拦截",
-            "title": "Cert Check Strict",
-            "type": "boolean"
-          }
-        },
-        "title": "WorkPermitSettingsResponse",
-        "type": "object"
-      },
-      "WorkPermitSettingsUpdate": {
-        "properties": {
-          "cert_check_strict": {
-            "title": "Cert Check Strict",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "cert_check_strict"
-        ],
-        "title": "WorkPermitSettingsUpdate",
-        "type": "object"
-      },
-      "WorkPermitSignatureItem": {
-        "description": "手写签名行（发起行 node_id 为空；节点行/交底作业人行带对应标识）。",
-        "properties": {
-          "image_key": {
-            "anyOf": [
-              {
-                "maxLength": 200,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Image Key"
-          },
-          "node_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "所属节点（发起行为空）",
-            "title": "Node Id"
-          },
-          "sign_key": {
-            "description": "签字行标识",
-            "maxLength": 64,
-            "title": "Sign Key",
-            "type": "string"
-          },
-          "signed_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Signed At"
-          },
-          "signer_name": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Signer Name"
-          }
-        },
-        "required": [
-          "sign_key"
-        ],
-        "title": "WorkPermitSignatureItem",
-        "type": "object"
-      },
-      "WorkPermitStatsResponse": {
-        "description": "列表页统计：按状态计数 + 待我审批数。",
-        "properties": {
-          "active": {
-            "default": 0,
-            "title": "Active",
-            "type": "integer"
-          },
-          "approved": {
-            "default": 0,
-            "title": "Approved",
-            "type": "integer"
-          },
-          "cancelled": {
-            "default": 0,
-            "title": "Cancelled",
-            "type": "integer"
-          },
-          "completed": {
-            "default": 0,
-            "title": "Completed",
-            "type": "integer"
-          },
-          "draft": {
-            "default": 0,
-            "title": "Draft",
-            "type": "integer"
-          },
-          "my_pending_approvals": {
-            "default": 0,
-            "description": "待当前用户审批的节点数",
-            "title": "My Pending Approvals",
-            "type": "integer"
-          },
-          "pending_approval": {
-            "default": 0,
-            "title": "Pending Approval",
-            "type": "integer"
-          },
-          "rejected": {
-            "default": 0,
-            "title": "Rejected",
-            "type": "integer"
-          },
-          "total": {
-            "default": 0,
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "title": "WorkPermitStatsResponse",
-        "type": "object"
-      },
-      "WorkPermitSubmitErrorCode": {
-        "enum": [
-          "SAFETY_WORK_PERMIT_TIME_INVALID",
-          "SAFETY_WORK_PERMIT_CERTIFICATE_INVALID",
-          "SAFETY_WORK_PERMIT_APPROVER_REQUIRED"
-        ],
-        "title": "WorkPermitSubmitErrorCode",
-        "type": "string"
-      },
-      "WorkPermitSubmitErrorDetail": {
-        "properties": {
-          "error_code": {
-            "$ref": "#/components/schemas/WorkPermitSubmitErrorCode"
-          }
-        },
-        "required": [
-          "error_code"
-        ],
-        "title": "WorkPermitSubmitErrorDetail",
-        "type": "object"
-      },
-      "WorkPermitSubmitErrorResponse": {
-        "properties": {
-          "code": {
-            "title": "Code",
-            "type": "integer"
-          },
-          "detail": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/WorkPermitSubmitErrorDetail"
-              },
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Detail"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "message"
-        ],
-        "title": "WorkPermitSubmitErrorResponse",
-        "type": "object"
-      },
-      "WorkPermitSubmitInput": {
-        "properties": {
-          "assignments": {
-            "items": {
-              "$ref": "#/components/schemas/NodeAssignmentInput"
-            },
-            "title": "Assignments",
-            "type": "array"
-          }
-        },
-        "title": "WorkPermitSubmitInput",
-        "type": "object"
-      },
-      "WorkPermitUpdate": {
-        "description": "草稿/驳回态编辑（字段全部可空，仅提交的非空项生效）。",
-        "properties": {
-          "apply_department": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Apply Department"
-          },
-          "apply_time": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Apply Time"
-          },
-          "permit_level": {
-            "anyOf": [
-              {
-                "maxLength": 16,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Permit Level"
-          },
-          "persons": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/PermitPersonInput"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Persons"
-          },
-          "planned_end_time": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Planned End Time"
-          },
-          "planned_start_time": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Planned Start Time"
-          },
-          "related_legacy_no_text": {
-            "anyOf": [
-              {
-                "maxLength": 500,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Related Legacy No Text"
-          },
-          "remark": {
-            "anyOf": [
-              {
-                "maxLength": 2000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Remark"
-          },
-          "risk_identifications": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Risk Identifications"
-          },
-          "safety_measures": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/PermitMeasureInput"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Safety Measures"
-          },
-          "type_data": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Type Data"
-          },
-          "work_description": {
-            "anyOf": [
-              {
-                "maxLength": 8000,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Work Description"
-          },
-          "work_location": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Work Location"
-          },
-          "work_unit": {
-            "anyOf": [
-              {
-                "maxLength": 100,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Work Unit"
-          }
-        },
-        "title": "WorkPermitUpdate",
         "type": "object"
       },
       "WorkRecordStatusEnum": {
@@ -246740,7 +245263,7 @@
     },
     "/api/v1/safety/feishu-settings/commitment-notify/test": {
       "post": {
-        "description": "向第一个配置了负责人的车间发送样例填报卡，验证推送通道。",
+        "description": "向第一个配置了填报人的车间（或当前账号）发样例填报卡。",
         "operationId": "test_commitment_notify_api_v1_safety_feishu_settings_commitment_notify_test_post",
         "parameters": [
           {
@@ -259023,6 +257546,7 @@
     },
     "/api/v1/safety/safety-commitments/{report_id}/publish": {
       "post": {
+        "description": "平台确认并推送签署（与飞书卡片确认二选一，先到生效）。",
         "operationId": "publish_commitment_api_v1_safety_safety_commitments__report_id__publish_post",
         "parameters": [
           {
@@ -262478,213 +261002,6 @@
         "summary": "启用/禁用定时任务",
         "tags": [
           "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/sign-relay/": {
-      "post": {
-        "operationId": "sign_relay_submit_api_v1_safety_sign_relay__post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "手写签名中转提交（暂存收件箱，等待内网拉取）",
-        "tags": [
-          "安全作业票签名中转"
-        ]
-      }
-    },
-    "/api/v1/safety/sign-relay/pdf/{pdf_key}": {
-      "get": {
-        "operationId": "sign_relay_pdf_download_api_v1_safety_sign_relay_pdf__pdf_key__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "pdf_key",
-            "required": true,
-            "schema": {
-              "title": "Pdf Key",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "name",
-            "required": false,
-            "schema": {
-              "default": "permit.pdf",
-              "title": "Name",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "公网下载完工 PDF（中转 7 天有效）",
-        "tags": [
-          "安全作业票签名中转"
-        ]
-      },
-      "post": {
-        "operationId": "sign_relay_pdf_upload_api_v1_safety_sign_relay_pdf__pdf_key__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "pdf_key",
-            "required": true,
-            "schema": {
-              "title": "Pdf Key",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Relay-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Relay-Key"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "内网上传完工 PDF 到公网中转（共享密钥认证，7 天有效）",
-        "tags": [
-          "安全作业票签名中转"
-        ]
-      }
-    },
-    "/api/v1/safety/sign-relay/pull": {
-      "post": {
-        "operationId": "sign_relay_pull_api_v1_safety_sign_relay_pull_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "X-Relay-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Relay-Key"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "内网拉取暂存签名（共享密钥认证，拉取即清空）",
-        "tags": [
-          "安全作业票签名中转"
-        ]
-      }
-    },
-    "/api/v1/safety/sign-relay/{token}": {
-      "get": {
-        "operationId": "sign_relay_page_api_v1_safety_sign_relay__token__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "title": "Token",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "手写签名中转页（公网网关渲染自包含手写板）",
-        "tags": [
-          "安全作业票签名中转"
         ]
       }
     },
@@ -266823,318 +265140,95 @@
         ]
       }
     },
-    "/api/v1/safety/work-permit-configs": {
-      "get": {
-        "operationId": "list_approver_configs_api_v1_safety_work_permit_configs_get",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_ApproverConfigListResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "节点默认审批人配置列表",
-        "tags": [
-          "安全管理"
-        ]
-      },
-      "put": {
-        "operationId": "upsert_approver_config_api_v1_safety_work_permit_configs_put",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ApproverConfigUpsertInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_ApproverConfigListResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "保存节点默认审批人（按票种+节点 upsert）",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permit-file/{token}": {
-      "get": {
-        "operationId": "download_work_permit_pdf_api_v1_safety_work_permit_file__token__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "title": "Token",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "下载票据 PDF（token 保护，审批结束后可用）",
-        "tags": [
-          "安全作业票免登签名"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permit-settings": {
-      "get": {
-        "operationId": "get_work_permit_settings_api_v1_safety_work_permit_settings_get",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_WorkPermitSettingsResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "作业票运行参数（人员证件校验开关）",
-        "tags": [
-          "安全管理"
-        ]
-      },
-      "put": {
-        "operationId": "update_work_permit_settings_api_v1_safety_work_permit_settings_put",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkPermitSettingsUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_WorkPermitSettingsResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "保存作业票运行参数（人员证件校验开关）",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permit-sign": {
-      "post": {
-        "operationId": "submit_work_permit_signature_api_v1_safety_work_permit_sign_post",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          }
-        },
-        "summary": "提交手写签名 PNG（token 保护）",
-        "tags": [
-          "安全作业票免登签名"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permit-sign/{token}": {
-      "get": {
-        "operationId": "work_permit_sign_page_api_v1_safety_work_permit_sign__token__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "title": "Token",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "text/html": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "免登手写签名页（token 保护）",
-        "tags": [
-          "安全作业票免登签名"
-        ]
-      }
-    },
     "/api/v1/safety/work-permits": {
       "get": {
         "operationId": "list_work_permits_api_v1_safety_work_permits_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "permit_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 8,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Permit Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Keyword"
+            }
+          },
+          {
+            "in": "query",
+            "name": "created_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Created From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "created_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Created To"
+            }
+          },
           {
             "in": "query",
             "name": "page",
@@ -267152,111 +265246,13 @@
             "required": false,
             "schema": {
               "default": 20,
-              "maximum": 200,
+              "maximum": 100,
               "minimum": 1,
               "title": "Page Size",
               "type": "integer"
             }
           },
           {
-            "in": "query",
-            "name": "permit_type",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Permit Type"
-            }
-          },
-          {
-            "in": "query",
-            "name": "permit_level",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Permit Level"
-            }
-          },
-          {
-            "in": "query",
-            "name": "status",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Status"
-            }
-          },
-          {
-            "in": "query",
-            "name": "keyword",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Keyword"
-            }
-          },
-          {
-            "in": "query",
-            "name": "date_from",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Date From"
-            }
-          },
-          {
-            "in": "query",
-            "name": "date_to",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "format": "date-time",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Date To"
-            }
-          },
-          {
             "in": "cookie",
             "name": "auth_token",
             "required": false,
@@ -267278,7 +265274,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_WorkPermitListResponse_"
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_MiaoPermitListResponse_"
                 }
               }
             },
@@ -267295,72 +265291,15 @@
             "description": "Validation Error"
           }
         },
-        "summary": "作业票分页列表（票种/级别/状态/日期/关键字）",
-        "tags": [
-          "安全管理"
-        ]
-      },
-      "post": {
-        "operationId": "create_work_permit_api_v1_safety_work_permits_post",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkPermitCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_WorkPermitDetailResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "创建作业票草稿",
+        "summary": "作业票台账列表（妙搭镜像）",
         "tags": [
           "安全管理"
         ]
       }
     },
-    "/api/v1/safety/work-permits/meta": {
-      "get": {
-        "operationId": "get_work_permit_meta_api_v1_safety_work_permits_meta_get",
+    "/api/v1/safety/work-permits/mirror-sync": {
+      "post": {
+        "operationId": "trigger_mirror_sync_api_v1_safety_work_permits_mirror_sync_post",
         "parameters": [
           {
             "in": "cookie",
@@ -267384,7 +265323,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_WorkPermitMetaResponse_"
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_MiaoSyncResult_"
                 }
               }
             },
@@ -267401,7 +265340,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "作业票模板元数据（票种/级别/节点/措施/字段）",
+        "summary": "手动触发妙搭作业票镜像同步",
         "tags": [
           "安全管理"
         ]
@@ -267433,7 +265372,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_WorkPermitStatsResponse_"
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_MiaoPermitStatsResponse_"
                 }
               }
             },
@@ -267450,72 +265389,15 @@
             "description": "Validation Error"
           }
         },
-        "summary": "作业票状态统计（含待我审批数）",
+        "summary": "作业票台账统计（妙搭镜像）",
         "tags": [
           "安全管理"
         ]
       }
     },
     "/api/v1/safety/work-permits/{permit_id}": {
-      "delete": {
-        "operationId": "delete_work_permit_api_v1_safety_work_permits__permit_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_NoneType_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "删除作业票草稿（软删除）",
-        "tags": [
-          "安全管理"
-        ]
-      },
       "get": {
-        "operationId": "get_work_permit_api_v1_safety_work_permits__permit_id__get",
+        "operationId": "get_work_permit_detail_api_v1_safety_work_permits__permit_id__get",
         "parameters": [
           {
             "in": "path",
@@ -267549,7 +265431,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_WorkPermitDetailResponse_"
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_MiaoPermitDetailResponse_"
                 }
               }
             },
@@ -267566,499 +265448,15 @@
             "description": "Validation Error"
           }
         },
-        "summary": "作业票详情（节点时间线/气体分析/关联票/附件）",
-        "tags": [
-          "安全管理"
-        ]
-      },
-      "put": {
-        "operationId": "update_work_permit_api_v1_safety_work_permits__permit_id__put",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkPermitUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_WorkPermitDetailResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "编辑作业票（仅草稿/已驳回）",
+        "summary": "作业票台账详情（镜像 + 妙搭详情缓存，含签名图）",
         "tags": [
           "安全管理"
         ]
       }
     },
-    "/api/v1/safety/work-permits/{permit_id}/accept": {
-      "post": {
-        "operationId": "accept_work_permit_api_v1_safety_work_permits__permit_id__accept_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/AcceptPermitInput"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Payload"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_ActionResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "完工验收（临时用电可带拆线确认字段）",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permits/{permit_id}/attachments": {
-      "post": {
-        "operationId": "upload_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "category",
-            "required": false,
-            "schema": {
-              "default": "other",
-              "title": "Category",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/Body_upload_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments_post"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_WorkPermitAttachmentItem_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "上传作业票附件（盲板位置图/简图/示意图/照片）",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permits/{permit_id}/attachments/{attachment_id}": {
-      "delete": {
-        "operationId": "delete_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments__attachment_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "attachment_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Attachment Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_NoneType_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "删除作业票附件（软删除）",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permits/{permit_id}/attachments/{attachment_id}/content": {
+    "/api/v1/safety/work-permits/{permit_id}/pdf": {
       "get": {
-        "operationId": "download_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments__attachment_id__content_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "attachment_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Attachment Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "下载作业票附件",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permits/{permit_id}/attachments/{attachment_id}/preview": {
-      "get": {
-        "operationId": "preview_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments__attachment_id__preview_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "attachment_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Attachment Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "作业票附件在线预览",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permits/{permit_id}/cancel": {
-      "post": {
-        "operationId": "cancel_work_permit_api_v1_safety_work_permits__permit_id__cancel_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_ActionResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "作废作业票",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permits/{permit_id}/download": {
-      "get": {
-        "operationId": "download_work_permit_pdf_api_v1_safety_work_permits__permit_id__download_get",
+        "operationId": "download_work_permit_pdf_api_v1_safety_work_permits__permit_id__pdf_get",
         "parameters": [
           {
             "in": "path",
@@ -268107,704 +265505,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "下载票据 PDF（含签名图，审批结束后可用）",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permits/{permit_id}/gas-analyses": {
-      "post": {
-        "operationId": "add_gas_analysis_api_v1_safety_work_permits__permit_id__gas_analyses_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/GasAnalysisCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_GasAnalysisItem_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "录入气体分析（作业前/作业期间复检）",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permits/{permit_id}/gas-analyses/{analysis_id}": {
-      "delete": {
-        "operationId": "delete_gas_analysis_api_v1_safety_work_permits__permit_id__gas_analyses__analysis_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "analysis_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Analysis Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_NoneType_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "删除气体分析记录（软删除）",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permits/{permit_id}/nodes/{node_id}/approve": {
-      "post": {
-        "operationId": "approve_work_permit_node_api_v1_safety_work_permits__permit_id__nodes__node_id__approve_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "node_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Node Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "anyOf": [
-                  {
-                    "$ref": "#/components/schemas/PermitNodeActionInput"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Payload"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_ActionResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "description": "登录已失效"
-          },
-          "403": {
-            "description": "没有操作权限"
-          },
-          "404": {
-            "description": "作业票不存在"
-          },
-          "409": {
-            "description": "作业票或审批节点的当前状态不允许该操作"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkPermitReviewErrorResponse"
-                }
-              }
-            },
-            "description": "请求校验失败"
-          }
-        },
-        "summary": "审批同意（当前节点签批并推进）",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permits/{permit_id}/nodes/{node_id}/reassign": {
-      "post": {
-        "operationId": "reassign_work_permit_node_api_v1_safety_work_permits__permit_id__nodes__node_id__reassign_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "node_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Node Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "anyOf": [
-                  {
-                    "additionalProperties": {
-                      "type": "string"
-                    },
-                    "type": "object"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ],
-                "title": "Payload"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_ActionResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "改派未签字节点审批人（管理员）",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permits/{permit_id}/nodes/{node_id}/reject": {
-      "post": {
-        "operationId": "reject_work_permit_node_api_v1_safety_work_permits__permit_id__nodes__node_id__reject_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "node_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Node Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkPermitRejectInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_ActionResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "description": "登录已失效"
-          },
-          "403": {
-            "description": "没有操作权限"
-          },
-          "404": {
-            "description": "作业票不存在"
-          },
-          "409": {
-            "description": "作业票或审批节点的当前状态不允许该操作"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkPermitReviewErrorResponse"
-                }
-              }
-            },
-            "description": "请求校验失败"
-          }
-        },
-        "summary": "审批驳回（整票驳回，修改后重新提交）",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permits/{permit_id}/relations": {
-      "post": {
-        "operationId": "add_work_permit_relation_api_v1_safety_work_permits__permit_id__relations_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkPermitRelationInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_WorkPermitDetailResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "添加关联作业票",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permits/{permit_id}/relations/{related_permit_id}": {
-      "delete": {
-        "operationId": "remove_work_permit_relation_api_v1_safety_work_permits__permit_id__relations__related_permit_id__delete",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "related_permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Related Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_WorkPermitDetailResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "移除关联作业票",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permits/{permit_id}/submit": {
-      "post": {
-        "operationId": "submit_work_permit_api_v1_safety_work_permits__permit_id__submit_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkPermitSubmitInput"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_ActionResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "description": "登录已失效"
-          },
-          "403": {
-            "description": "没有操作权限"
-          },
-          "404": {
-            "description": "作业票不存在"
-          },
-          "409": {
-            "description": "作业票或审批节点的当前状态不允许该操作"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkPermitSubmitErrorResponse"
-                }
-              }
-            },
-            "description": "请求校验失败。业务错误码：SAFETY_WORK_PERMIT_TIME_INVALID, SAFETY_WORK_PERMIT_CERTIFICATE_INVALID, SAFETY_WORK_PERMIT_APPROVER_REQUIRED"
-          },
-          "423": {
-            "description": "作业票正在提交"
-          }
-        },
-        "summary": "提交审批（生成逐级审批节点链）",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/work-permits/{permit_id}/verify": {
-      "post": {
-        "operationId": "verify_work_permit_api_v1_safety_work_permits__permit_id__verify_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "permit_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Permit Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseEnvelope_ActionResponse_"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "作业前验票（开工）",
+        "summary": "下载妙搭作业票 PDF（代理妙搭服务端生成，含签名图）",
         "tags": [
           "安全管理"
         ]

@@ -122,18 +122,29 @@ async def publish_commitment(
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser | None = Depends(get_current_user),
 ) -> ApiResponseEnvelope[SafetyCommitmentReportItem]:
-    item = await commitment_service.publish_report(
+    """平台确认并推送签署（与飞书卡片确认二选一，先到生效）。"""
+    from app.core.exceptions import AppException
+    from app.modules.safety.service.commitment_notify import confirm_safety
+
+    open_id = str(getattr(current_user, "feishu_open_id", None) or "")
+    if not open_id:
+        raise AppException(message="当前账号未绑定飞书，无法确认")
+    # 保留承诺人姓名入参（兼容旧前端），确认人取当前账号
+    ok, reason = await confirm_safety(
         db,
         report_id,
-        data.publisher_name,
-        user_id=_current_user_id(current_user),
+        open_id,
+        source="web",
+        publisher_name=data.publisher_name,
     )
-    # 发布后推签署卡给设置的签署人；未配置/失败不影响发布结果
-    from app.modules.safety.service.commitment_notify import (
-        push_signature_cards,
+    if not ok:
+        raise AppException(message=reason)
+    report_row = await db.get(SafetyCommitmentReport, report_id)
+    if report_row is None:
+        raise AppException(message="安全承诺日报不存在")
+    item = await commitment_service.get_report_by_date(
+        db, report_row.report_date
     )
-
-    await push_signature_cards(db, item)
     return ApiResponseEnvelope[SafetyCommitmentReportItem](
         data=SafetyCommitmentReportItem(**item)
     )

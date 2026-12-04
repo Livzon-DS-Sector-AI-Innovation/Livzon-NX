@@ -62,9 +62,6 @@ export {
   WorkPermitDetailView,
 } from './WorkPermitDetailView'
 export {
-  WorkPermitFormDrawer,
-} from './WorkPermitFormDrawer'
-export {
   WorkCertificatePanel,
 } from './WorkCertificatePanel'
 export { default as WorkCertificateImportModal } from './WorkCertificateImportModal'
