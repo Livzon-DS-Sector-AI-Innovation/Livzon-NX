@@ -16939,6 +16939,37 @@
         "title": "Body_download_hardware_plan_result_api_v1_procurement_hardware_plan_result_post",
         "type": "object"
       },
+      "Body_download_plan_review_records_api_v1_procurement_material_prices_plan_review_download_post": {
+        "properties": {
+          "file": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "申购单 Excel",
+            "title": "File"
+          },
+          "sheet_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "飞书电子表格链接",
+            "title": "Sheet Url"
+          }
+        },
+        "title": "Body_download_plan_review_records_api_v1_procurement_material_prices_plan_review_download_post",
+        "type": "object"
+      },
       "Body_dr_schedule_upload_api_v1_production_dr_schedule_upload_post": {
         "properties": {
           "file": {
@@ -18081,6 +18112,37 @@
           "files"
         ],
         "title": "Body_preview_oot_limit_notice_import_api_v1_quality_oos_oot_oot_limit_products_import_preview_post",
+        "type": "object"
+      },
+      "Body_preview_plan_review_records_api_v1_procurement_material_prices_plan_review_preview_post": {
+        "properties": {
+          "file": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "申购单 Excel",
+            "title": "File"
+          },
+          "sheet_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "飞书电子表格链接",
+            "title": "Sheet Url"
+          }
+        },
+        "title": "Body_preview_plan_review_records_api_v1_procurement_material_prices_plan_review_preview_post",
         "type": "object"
       },
       "Body_preview_price_history_import_records_api_v1_procurement_material_prices_history_import_preview_post": {
@@ -72971,6 +73033,164 @@
           }
         },
         "title": "PlanOrganization",
+        "type": "object"
+      },
+      "PlanReviewPreview": {
+        "description": "申购单预审结果。",
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "结论计数（skip/ok/warn/bad）",
+            "title": "Counts",
+            "type": "object"
+          },
+          "file_name": {
+            "description": "来源文件名或表格标题",
+            "title": "File Name",
+            "type": "string"
+          },
+          "header_row": {
+            "default": 0,
+            "description": "表头行号（0 表示链接来源）",
+            "title": "Header Row",
+            "type": "integer"
+          },
+          "rows": {
+            "description": "逐行结论",
+            "items": {
+              "$ref": "#/components/schemas/PlanReviewRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "sheet_name": {
+            "default": "",
+            "description": "工作表名",
+            "title": "Sheet Name",
+            "type": "string"
+          },
+          "skipped_rows": {
+            "default": 0,
+            "description": "空行数量",
+            "title": "Skipped Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file_name"
+        ],
+        "title": "PlanReviewPreview",
+        "type": "object"
+      },
+      "PlanReviewPreviewApiResponse": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "description": "响应状态码",
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PlanReviewPreview"
+          },
+          "message": {
+            "default": "success",
+            "description": "响应消息",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "PlanReviewPreviewApiResponse",
+        "type": "object"
+      },
+      "PlanReviewRow": {
+        "description": "单行预审结论。",
+        "properties": {
+          "category": {
+            "description": "分类：valve=阀门 flange=法兰 instrument=仪表 plain=普通五金",
+            "title": "Category",
+            "type": "string"
+          },
+          "conclusion": {
+            "description": "结论：skip/ok=通过 warn=需补项 bad=不通过",
+            "title": "Conclusion",
+            "type": "string"
+          },
+          "issues": {
+            "description": "缺项/问题清单",
+            "items": {
+              "type": "string"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "material_code": {
+            "default": "",
+            "description": "申报物料编码",
+            "title": "Material Code",
+            "type": "string"
+          },
+          "material_name": {
+            "default": "",
+            "description": "申报物料名称",
+            "title": "Material Name",
+            "type": "string"
+          },
+          "notes": {
+            "description": "补充说明",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "row_number": {
+            "description": "行号（含表头偏移）",
+            "title": "Row Number",
+            "type": "integer"
+          },
+          "spec": {
+            "default": "",
+            "description": "申报规格型号",
+            "title": "Spec",
+            "type": "string"
+          },
+          "suggestion": {
+            "default": "",
+            "description": "缺项提示（可照抄的补法）",
+            "title": "Suggestion",
+            "type": "string"
+          },
+          "unit": {
+            "default": "",
+            "description": "申报单位",
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row_number",
+          "category",
+          "conclusion"
+        ],
+        "title": "PlanReviewRow",
         "type": "object"
       },
       "PlanTrackingRecordCreate": {
@@ -156306,6 +156526,117 @@
           }
         },
         "summary": "预览历史价格导入",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
+    "/api/v1/procurement/material-prices/plan-review/download": {
+      "post": {
+        "description": "按与预审相同的规则重新审核后在副本上追加「预审结论」「缺项提示」两列，Excel 来源在原表副本回填，飞书表格来源生成新表；格式与合并单元格不动。",
+        "operationId": "download_plan_review_records_api_v1_procurement_material_prices_plan_review_download_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_download_plan_review_records_api_v1_procurement_material_prices_plan_review_download_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "下载申购单预审回填表",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
+    "/api/v1/procurement/material-prices/plan-review/preview": {
+      "post": {
+        "description": "上传五金申购单 Excel 或粘贴飞书电子表格链接，按采购标准逐行审核（编码核对、阀门/法兰必填要素、仪表品牌型号、普通五金规格），返回逐行结论与缺项提示。只读不写库。",
+        "operationId": "preview_plan_review_records_api_v1_procurement_material_prices_plan_review_preview_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_preview_plan_review_records_api_v1_procurement_material_prices_plan_review_preview_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanReviewPreviewApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "申购单预审",
         "tags": [
           "采购管理"
         ]
