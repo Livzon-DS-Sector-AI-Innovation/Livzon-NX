@@ -247966,6 +247966,7 @@
     },
     "/api/v1/safety/safety-commitment-workshops/person-options": {
       "get": {
+        "description": "open_ids 传逗号分隔 id 时按 id 精确回查姓名（设置页回显存量推送对象）。",
         "operationId": "search_workshop_person_options_api_v1_safety_safety_commitment_workshops_person_options_get",
         "parameters": [
           {
@@ -247988,6 +247989,17 @@
               "minimum": 1,
               "title": "Limit",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "open_ids",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 6000,
+              "title": "Open Ids",
+              "type": "string"
             }
           },
           {

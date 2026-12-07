@@ -109,3 +109,7 @@ export type PriceImportPreviewApiResponse =
 export type PriceImportResult = components['schemas']['PriceImportResult']
 export type PriceImportResultApiResponse =
   components['schemas']['PriceImportResultApiResponse']
+export type PlanReviewRow = components['schemas']['PlanReviewRow']
+export type PlanReviewPreview = components['schemas']['PlanReviewPreview']
+export type PlanReviewPreviewApiResponse =
+  components['schemas']['PlanReviewPreviewApiResponse']

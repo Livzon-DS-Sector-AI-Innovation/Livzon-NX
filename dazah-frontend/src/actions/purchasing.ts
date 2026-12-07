@@ -26,6 +26,7 @@ import type {
   PurchaseRequestApiResponse,
   PurchaseRequestCreate,
   PurchaseRequestDeleteResponse,
+  PlanReviewPreviewApiResponse,
   PriceImportPreviewApiResponse,
   PriceImportResult,
   PriceImportResultApiResponse,
@@ -609,4 +610,73 @@ export async function importPriceHistory(
   }
   const body = (await response.json()) as PriceImportResultApiResponse
   return { ok: true, result: body.data }
+}
+
+
+const planReviewMessages: BusinessErrorMessages = {
+  413: { REQUEST_BODY_TOO_LARGE: '申购单表格不能超过 20MB，请拆分后再预审' },
+  422: { PROCUREMENT_IMPORT_TABLE_INVALID: '无法识别物料编码列和物料名称列，请检查表头' },
+}
+
+export async function previewPlanReview(
+  formData: FormData,
+): Promise<ServerActionResult<PlanReviewPreviewApiResponse>> {
+  return serverActionResult(
+    'procurement.planReview.preview',
+    async (): Promise<PlanReviewPreviewApiResponse> => {
+      const response = await fetch(
+        `${API_BASE}/api/v1/procurement/material-prices/plan-review/preview`,
+        {
+          method: 'POST',
+          headers: await procurementHeaders(false),
+          body: formData,
+          cache: 'no-store',
+        },
+      )
+      await requireActionResponse(response, planReviewMessages)
+      return parseJsonResponse<PlanReviewPreviewApiResponse>(
+        response,
+        '申购单预审失败',
+      )
+    },
+    '申购单预审未完成，请稍后重试',
+  )
+}
+
+export type PlanReviewDownloadOutcome =
+  | { ok: true; filename: string; base64: string }
+  | { ok: false; message: string }
+
+export async function downloadPlanReview(
+  formData: FormData,
+): Promise<PlanReviewDownloadOutcome> {
+  const headers = await procurementHeaders(false)
+  const response = await fetch(
+    `${API_BASE}/api/v1/procurement/material-prices/plan-review/download`,
+    {
+      method: 'POST',
+      headers,
+      body: formData,
+      cache: 'no-store',
+    },
+  )
+  if (!response.ok) {
+    let message = '预审回填表下载失败'
+    try {
+      const errorBody = await response.json()
+      message = errorBody?.message || errorBody?.detail || message
+    } catch {
+      message = `${message}: ${response.status} ${response.statusText}`
+    }
+    return { ok: false, message }
+  }
+  const filename =
+    parseDownloadFilename(response.headers.get('content-disposition')) ||
+    '预审回填.xlsx'
+  const arrayBuffer = await response.arrayBuffer()
+  return {
+    ok: true,
+    filename,
+    base64: Buffer.from(arrayBuffer).toString('base64'),
+  }
 }
