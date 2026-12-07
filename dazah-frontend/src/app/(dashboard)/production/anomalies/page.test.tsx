@@ -130,6 +130,38 @@ describe('排产异常记录页', () => {
     )
   })
 
+  it('点击重置后按空筛选重新拉取，而不是带着旧条件（回归）', async () => {
+    await renderPage()
+    const inputs = Array.from(container.querySelectorAll('input'))
+    const batchInput = inputs.find((input) => input.placeholder === '批号')
+    expect(batchInput).not.toBeNull()
+    await setNativeValue(batchInput as HTMLElement, 'FA26315')
+    const queryButton = buttonByText('查询')
+    expect(queryButton).not.toBeNull()
+    await act(async () => {
+      queryButton!.click()
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    actions.getScheduleAnomalies.mockClear()
+
+    const resetButton = buttonByText('重置')
+    expect(resetButton).not.toBeNull()
+    await act(async () => {
+      resetButton!.click()
+      await new Promise((r) => setTimeout(r, 30))
+    })
+    expect(actions.getScheduleAnomalies).toHaveBeenCalledWith({
+      product: 'FA',
+      page: 1,
+      page_size: 20,
+      batch_no: undefined,
+      anomaly_type: undefined,
+      date_from: undefined,
+      date_to: undefined,
+    })
+    expect(batchInput?.value).toBe('')
+  })
+
   it('登记异常提交成功后刷新列表', async () => {
     await renderPage()
     actions.createScheduleAnomaly.mockClear()

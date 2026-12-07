@@ -215,15 +215,14 @@ async def _sync_simple(
         return {"rows": 0}
 
     names = ["id"] + [c[0] for c in cols]
+    columns = ", ".join([*(f'"{name}"' for name in names), "created_at", "updated_at"])
     await session.execute(text(f"DELETE FROM production.{table}"))
     await session.flush()
+    # 时间戳两列非空；中间体表没有数据库默认值，必须显式写入
+    insert = f"INSERT INTO production.{table} ({columns}) VALUES "
     for r in records:
         vals = ", ".join([r.get(k, "NULL") for k in names])
-        await session.execute(
-            text(
-                f'INSERT INTO production.{table} ("{'", "'.join(names)}") VALUES ({vals})'  # noqa: E501
-            )
-        )
+        await session.execute(text(f"{insert}({vals}, now(), now())"))
     return {"rows": len(records)}
 
 

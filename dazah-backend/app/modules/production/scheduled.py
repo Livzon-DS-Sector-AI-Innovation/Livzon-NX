@@ -13,6 +13,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.production.feishu_sync_events import bitable_source_filter
 from app.modules.production.production_feishu_models import ProductionFeishuConfig
 from app.modules.production.production_plan_service import sync_config_by_target
 from app.platform.scheduler import (
@@ -74,6 +75,8 @@ class ProductionPlanFeishuSyncGenerator(TaskGenerator):
                 # 销售计划无独立定时器，与生产计划同节拍对齐飞书；
                 # FL 批次月表与生产计划同节拍自动同步
                 ProductionFeishuConfig.sync_target.in_(_PERIODIC_TARGETS),
+                # FA / MC 的 production_plan 配置实为电子表格，由各自车间同步读取
+                bitable_source_filter(),
             )
         )
         return [str(value) for value in result.scalars().all()]
@@ -86,6 +89,7 @@ class ProductionPlanFeishuSyncGenerator(TaskGenerator):
                 model.is_active.is_(True),
                 model.is_deleted.is_(False),
                 model.sync_target.in_(_PERIODIC_TARGETS),
+                bitable_source_filter(),
             )
         )
         if config is None:

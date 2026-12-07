@@ -134,6 +134,15 @@ interface AnomalyFormValues {
   remark?: string
 }
 
+/** 列表请求使用的筛选条件；未显式传入时取当前输入框里的条件 */
+interface AnomalyListFilter {
+  batchNo: string
+  type: ScheduleAnomalyType | undefined
+  range: [Dayjs | null, Dayjs | null] | null
+}
+
+const EMPTY_LIST_FILTER: AnomalyListFilter = { batchNo: '', type: undefined, range: null }
+
 /**
  * 排产异常台账：登记计划外的延后/减批/补种/染菌等异常并按条件查询。
  * 当前产品由页面级产品导航（BoardNavBlocks）决定。
@@ -178,6 +187,8 @@ export default function ScheduleAnomalyLedger({
       targetPage: number,
       targetSize: number,
       product: string,
+      // 重置时状态更新是异步的，必须显式传入空筛选，否则会带着旧条件请求
+      filter: AnomalyListFilter = { batchNo: filterBatchNo, type: filterType, range: filterRange },
     ): Promise<ApiResponse<ScheduleAnomalyRecord[]> | null> => {
       setLoading(true)
       setLoadError(null)
@@ -186,10 +197,10 @@ export default function ScheduleAnomalyLedger({
           product,
           page: targetPage,
           page_size: targetSize,
-          batch_no: filterBatchNo.trim() || undefined,
-          anomaly_type: filterType,
-          date_from: filterRange?.[0]?.format('YYYY-MM-DD') || undefined,
-          date_to: filterRange?.[1]?.format('YYYY-MM-DD') || undefined,
+          batch_no: filter.batchNo.trim() || undefined,
+          anomaly_type: filter.type,
+          date_from: filter.range?.[0]?.format('YYYY-MM-DD') || undefined,
+          date_to: filter.range?.[1]?.format('YYYY-MM-DD') || undefined,
         })
         if (response.code !== 200) {
           setLoadError(response.message || '加载失败，请重试')
@@ -235,7 +246,7 @@ export default function ScheduleAnomalyLedger({
     setFilterBatchNo('')
     setFilterType(undefined)
     setFilterRange(null)
-    void loadRows(1, pageSize, productCode)
+    void loadRows(1, pageSize, productCode, EMPTY_LIST_FILTER)
   }
 
   const handleSubmit = async (values: AnomalyFormValues) => {

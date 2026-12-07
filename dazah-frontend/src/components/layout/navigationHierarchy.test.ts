@@ -20,9 +20,14 @@ describe("getNavigationHierarchy", () => {
   it('treats the equipment console root as the module home without an extra level', () => {
     const equipment = moduleMenus.find(item => item.key === 'equipment')!
     const result = getNavigationHierarchy(equipment, '/equipment')
-    // 工作台没有独立首页：模块入口落到首个功能模块（设备巡检），不多出一层面包屑
-    expect(result.modulePath).toBe('/equipment?module=inspection')
+    // 工作台没有独立首页：模块入口落到菜单首个功能模块（检修汇总），不多出一层面包屑
+    expect(result.modulePath).toBe('/equipment?module=summary')
     expect(result.levels.map(level => level.label)).toEqual(['设备管理'])
+  })
+  it('falls back to the next equipment entry when the summary entry is not visible', () => {
+    const equipment = moduleMenus.find(item => item.key === 'equipment')!
+    const restricted = { ...equipment, children: equipment.children.filter(item => item.key !== 'summary') }
+    expect(getNavigationHierarchy(restricted, '/equipment').modulePath).toBe('/equipment?module=inspection')
   })
   it("builds clickable ancestors and menu choices for a detail route", () => {
     const result = getNavigationHierarchy(moduleMenu, "/quality/deviations/123")

@@ -43,3 +43,11 @@ CVE-2026-85091
 # 跟踪：在属主维护的镜像升级 PR 中执行 apt 升级后移除本条。
 CVE-2026-34980
 CVE-2026-55453
+
+# libtiff: Heap-based buffer overflow via crafted PixarLog-compressed TIFF
+# image 与 Arbitrary code execution via process_command_opts()（libtiff6
+# 4.5.0-6+deb12u4，修复版 4.5.0-6+deb12u5。与 gpgme 先例同因：apt 层缓存
+# 命中旧包，re-run 无效，与业务代码无关。2026-12-07 门禁拦下）。
+# 跟踪：在属主维护的镜像升级 PR 中执行 apt 升级后移除本条。
+CVE-2026-12912
+CVE-2026-52490

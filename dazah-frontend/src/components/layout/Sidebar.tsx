@@ -264,11 +264,13 @@ export function Sidebar({ user, modules }: SidebarProps) {
     [moduleChildren],
   )
   // 模块首页：模块路径自身是菜单入口时直接用它；工作台型模块（子入口带
-  // carryQuery，如设备）没有独立首页，落到首个子入口并沿用当前车间
+  // carryQuery，如设备）没有独立首页，落到菜单首个子入口，是否沿用当前车间
+  // 由该入口自己的 carryQuery 决定（如设备落到不携带车间的「检修汇总」）
   const moduleHomePath = useMemo(() => {
     if (!currentModule) return ''
     if (currentModule.children.some((item) => item.path === currentModule.path)) return currentModule.path
-    const first = moduleChildren.find((item) => item.path && !item.disabled && item.carryQuery?.length)
+    const workbench = moduleChildren.some((item) => item.path && !item.disabled && item.carryQuery?.length)
+    const first = workbench ? moduleChildren.find((item) => item.path && !item.disabled) : undefined
     return (first && resolveTargetPath(first, query)) || currentModule.path
   }, [currentModule, moduleChildren, query])
   const navigateTo = (path: string) => {
