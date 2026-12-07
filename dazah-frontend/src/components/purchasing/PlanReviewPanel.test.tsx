@@ -1,0 +1,259 @@
+/* @vitest-environment happy-dom */
+/**
+ * 申购单预审面板：上传/链接触发预审、结论表渲染、回填下载与失败提示。
+ */
+/* eslint-disable @typescript-eslint/no-explicit-any */
+
+import { act, type ReactNode } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { App } from 'antd'
+import { PlanReviewPanel } from './PlanReviewPanel'
+
+const actions = vi.hoisted(() => ({
+  previewPlanReview: vi.fn(),
+  downloadPlanReview: vi.fn(),
+}))
+
+vi.mock('@/actions/purchasing', () => actions)
+
+const previewOk = {
+  ok: true,
+  data: {
+    code: 200,
+    message: 'success',
+    data: {
+      file_name: '申购单.xlsx',
+      sheet_name: '五金',
+      header_row: 1,
+      rows: [
+        {
+          row_number: 2,
+          material_code: '51019228',
+          material_name: '机封,109-18',
+          spec: '109-18',
+          unit: '套',
+          category: 'plain',
+          conclusion: 'skip',
+          issues: [],
+          suggestion: '',
+          suspected_code: '',
+          notes: [],
+        },
+        {
+          row_number: 3,
+          material_code: '',
+          material_name: '气动球阀',
+          spec: 'DN50',
+          unit: '',
+          category: 'valve',
+          conclusion: 'warn',
+          issues: ['阀门型号（必须含数字的型号代码）'],
+          suggestion: '阀门型号（必须含数字的型号代码）',
+          suspected_code: '',
+          notes: [],
+        },
+      ],
+      skipped_rows: 0,
+      counts: { skip: 1, ok: 0, warn: 1, bad: 0 },
+    },
+    meta: null,
+  },
+}
+
+function buildFile(name = '申购单.xlsx'): File {
+  return new File([new Uint8Array(3)], name)
+}
+
+let container: HTMLDivElement
+let root: Root
+
+function mockMatchMedia() {
+  window.matchMedia =
+    window.matchMedia ??
+    ((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+}
+
+function mockResizeObserver() {
+  if (!('ResizeObserver' in globalThis)) {
+    ;(globalThis as any).ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  }
+}
+
+function render() {
+  act(() => {
+    root.render(
+      <App>
+        <PlanReviewPanel />
+      </App>,
+    )
+  })
+}
+
+function triggerUpload(file: File) {
+  const input = container.querySelector<HTMLInputElement>('input[type="file"]')
+  expect(input).not.toBeNull()
+  Object.defineProperty(input!, 'files', { value: [file] })
+  act(() => {
+    input!.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+}
+
+async function flush(times = 3) {
+  for (let index = 0; index < times; index += 1) {
+    await act(async () => {
+      await Promise.resolve()
+    })
+  }
+}
+
+function clickButton(label: string) {
+  const button = Array.from(container.querySelectorAll('button')).find(
+    (item) => item.textContent?.includes(label),
+  )
+  expect(button).not.toBeUndefined()
+  act(() => {
+    button!.click()
+  })
+}
+
+beforeAll(() => {
+  window.matchMedia =
+    window.matchMedia ??
+    ((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }))
+  if (!('ResizeObserver' in globalThis)) {
+    ;(globalThis as any).ResizeObserver = class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+  }
+})
+
+beforeEach(() => {
+  actions.previewPlanReview.mockReset()
+  actions.downloadPlanReview.mockReset()
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+})
+
+afterEach(() => {
+  act(() => {
+    root.unmount()
+  })
+  container.remove()
+})
+
+describe('PlanReviewPanel', () => {
+  it('shows the usage notes before any upload', () => {
+    render()
+    const text = container.textContent ?? ''
+    expect(text).toContain('飞书电子表格链接')
+    expect(text).toContain('四道关')
+    expect(text).toContain('预审回填.xlsx')
+    expect(actions.previewPlanReview).not.toHaveBeenCalled()
+  })
+
+  it('previews on upload and renders row conclusions', async () => {
+    actions.previewPlanReview.mockResolvedValue(previewOk)
+    render()
+    triggerUpload(buildFile())
+    await flush()
+
+    expect(actions.previewPlanReview).toHaveBeenCalledTimes(1)
+    const text = container.textContent ?? ''
+    expect(text).toContain('五金')
+    expect(text).toContain('通过·直接下单')
+    expect(text).toContain('缺项')
+    expect(text).toContain('51019228')
+    expect(text).toContain('通过 1 · 需补 1 · 不通过 0')
+    expect(text).toContain('阀门型号（必须含数字的型号代码）')
+  })
+
+  it('reports preview failure through message', async () => {
+    actions.previewPlanReview.mockResolvedValue({
+      ok: false,
+      message: '无法识别物料编码列和物料名称列，请检查表头',
+      reference: undefined,
+    })
+    render()
+    triggerUpload(buildFile('坏表.xlsx'))
+    await flush()
+    expect(container.textContent).not.toContain('下载预审回填表')
+  })
+
+  it('downloads the filled workbook after review', async () => {
+    actions.previewPlanReview.mockResolvedValue(previewOk)
+    actions.downloadPlanReview.mockResolvedValue({
+      ok: true,
+      filename: '申购单-预审回填.xlsx',
+      base64: Buffer.from([1, 2, 3]).toString('base64'),
+    })
+    render()
+    triggerUpload(buildFile())
+    await flush()
+    clickButton('下载预审回填表')
+    await flush()
+    expect(actions.downloadPlanReview).toHaveBeenCalledTimes(1)
+    const sent = actions.downloadPlanReview.mock.calls[0][0] as FormData
+    expect(sent.get('file')).toBeInstanceOf(File)
+  })
+
+  it('reports download failure through message', async () => {
+    actions.previewPlanReview.mockResolvedValue(previewOk)
+    actions.downloadPlanReview.mockResolvedValue({
+      ok: false,
+      message: '预审回填表下载失败',
+    })
+    render()
+    triggerUpload(buildFile())
+    await flush()
+    clickButton('下载预审回填表')
+    await flush()
+    expect(actions.downloadPlanReview).toHaveBeenCalledTimes(1)
+  })
+
+  it('previews by feishu sheet link', async () => {
+    actions.previewPlanReview.mockResolvedValue(previewOk)
+    render()
+    const input = container.querySelector<HTMLInputElement>('input.ant-input')
+    expect(input).not.toBeNull()
+    const setValue = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    )?.set
+    await act(async () => {
+      setValue!.call(input!, 'https://example.feishu.cn/sheets/IoAbCdEf')
+      input!.dispatchEvent(new Event('input', { bubbles: true }))
+      await Promise.resolve()
+    })
+    clickButton('预审该表')
+    await flush()
+    expect(actions.previewPlanReview).toHaveBeenCalledTimes(1)
+    const sent = actions.previewPlanReview.mock.calls[0][0] as FormData
+    expect(sent.get('sheet_url')).toBe('https://example.feishu.cn/sheets/IoAbCdEf')
+  })
+})

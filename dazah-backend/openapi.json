@@ -417,7 +417,7 @@
           "loss_work_days": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -442,7 +442,7 @@
           "property_damage": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -805,7 +805,7 @@
           "loss_work_days": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -830,7 +830,7 @@
           "property_damage": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -1620,8 +1620,8 @@
             "type": "string"
           },
           "size": {
-            "exclusiveMinimum": 0.0,
-            "maximum": 10485760.0,
+            "exclusiveMinimum": 0,
+            "maximum": 10485760,
             "title": "Size",
             "type": "integer"
           }
@@ -2722,7 +2722,7 @@
           "sequence": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -13694,7 +13694,7 @@
           "expected_grant_version": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -14085,7 +14085,7 @@
           "source_sequence": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -14195,7 +14195,7 @@
           "source_sequence": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -15642,7 +15642,7 @@
           "extract_kg": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -15681,7 +15681,7 @@
           "yield_kg": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -15755,7 +15755,7 @@
           "planned_qty": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -16184,7 +16184,7 @@
           "planned_qty": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -16234,7 +16234,7 @@
           "actual_qty": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -16311,7 +16311,7 @@
           "planned_qty": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -16421,7 +16421,7 @@
           "planned_qty": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -18706,7 +18706,7 @@
           },
           "version": {
             "default": 0,
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Version",
             "type": "integer"
           }
@@ -19900,7 +19900,7 @@
           },
           "cycle_months": {
             "description": "校准周期（月）",
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Cycle Months",
             "type": "integer"
           },
@@ -19979,7 +19979,7 @@
           "cycle_months": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -22063,7 +22063,7 @@
           "page_count": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -22117,7 +22117,7 @@
           "source_sequence": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -22253,7 +22253,7 @@
           "page_count": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -22436,7 +22436,7 @@
           "page_count": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -23424,8 +23424,8 @@
           },
           "reminder_days": {
             "description": "提前提醒天数",
-            "maximum": 365.0,
-            "minimum": 1.0,
+            "maximum": 365,
+            "minimum": 1,
             "title": "Reminder Days",
             "type": "integer"
           }
@@ -25373,7 +25373,7 @@
           },
           "quantity": {
             "description": "当前存量",
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Quantity",
             "type": "number"
           },
@@ -25394,7 +25394,7 @@
           "upper_limit": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -25570,7 +25570,7 @@
           "quantity": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -25606,7 +25606,7 @@
           "upper_limit": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -25790,8 +25790,8 @@
           "emergency": {
             "anyOf": [
               {
-                "maximum": 1440.0,
-                "minimum": 1.0,
+                "maximum": 1440,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -25803,8 +25803,8 @@
           "high": {
             "anyOf": [
               {
-                "maximum": 1440.0,
-                "minimum": 1.0,
+                "maximum": 1440,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -25816,8 +25816,8 @@
           "low": {
             "anyOf": [
               {
-                "maximum": 1440.0,
-                "minimum": 1.0,
+                "maximum": 1440,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -25829,8 +25829,8 @@
           "medium": {
             "anyOf": [
               {
-                "maximum": 1440.0,
-                "minimum": 1.0,
+                "maximum": 1440,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -26268,8 +26268,8 @@
           "arrival_payment_ratio": {
             "anyOf": [
               {
-                "maximum": 100.0,
-                "minimum": 0.0,
+                "maximum": 100,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -26298,7 +26298,7 @@
           "buyer_copies": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -26356,7 +26356,7 @@
           "copies": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -26388,7 +26388,7 @@
           "installation_days": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -26416,7 +26416,7 @@
           "maintenance_response_hours": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -26429,7 +26429,7 @@
           "onsite_hours": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -26442,7 +26442,7 @@
           "overdue_days": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -26461,7 +26461,7 @@
           "response_hours": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -26478,7 +26478,7 @@
           "tax_rate": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -26500,7 +26500,7 @@
           "warranty_months": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -26519,8 +26519,8 @@
           "warranty_payment_ratio": {
             "anyOf": [
               {
-                "maximum": 100.0,
-                "minimum": 0.0,
+                "maximum": 100,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -26550,7 +26550,7 @@
           "amount": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -26596,7 +26596,7 @@
           "quantity": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0.0,
+                "exclusiveMinimum": 0,
                 "type": "number"
               },
               {
@@ -26628,7 +26628,7 @@
           "unit_price": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -28045,8 +28045,8 @@
           "safety_performance_score": {
             "anyOf": [
               {
-                "maximum": 100.0,
-                "minimum": 0.0,
+                "maximum": 100,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -28240,7 +28240,7 @@
           "worker_count": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -28377,7 +28377,7 @@
           "worker_count": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -30830,7 +30830,7 @@
         "properties": {
           "display_order": {
             "description": "显示顺序",
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Display Order",
             "type": "integer"
           },
@@ -31211,7 +31211,7 @@
           "display_order": {
             "default": 1,
             "description": "显示顺序",
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Display Order",
             "type": "integer"
           },
@@ -32318,7 +32318,7 @@
         "properties": {
           "quantity_kg": {
             "description": "成品量(kg)",
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Quantity Kg",
             "type": "number"
           },
@@ -32812,7 +32812,7 @@
           "quantity": {
             "default": 0,
             "description": "数量",
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Quantity",
             "type": "number"
           },
@@ -33095,7 +33095,7 @@
             "title": "Payload Hash"
           },
           "revision": {
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Revision",
             "type": "integer"
           }
@@ -33747,7 +33747,7 @@
           "headcount": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -33856,7 +33856,7 @@
           "headcount": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -38103,7 +38103,7 @@
           "value": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -38114,7 +38114,7 @@
             "title": "Value"
           },
           "version": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Version",
             "type": "integer"
           }
@@ -38696,7 +38696,7 @@
             "type": "integer"
           },
           "occupancy_rate": {
-            "default": 0.0,
+            "default": 0,
             "description": "床位入住率（0-1）",
             "title": "Occupancy Rate",
             "type": "number"
@@ -38918,8 +38918,8 @@
             "title": "Actual Date"
           },
           "node_index": {
-            "maximum": 10.0,
-            "minimum": 1.0,
+            "maximum": 10,
+            "minimum": 1,
             "title": "Node Index",
             "type": "integer"
           }
@@ -39370,8 +39370,8 @@
           },
           "sort_order": {
             "default": 0,
-            "maximum": 999999.0,
-            "minimum": 0.0,
+            "maximum": 999999,
+            "minimum": 0,
             "title": "Sort Order",
             "type": "integer"
           },
@@ -39743,8 +39743,8 @@
           "sort_order": {
             "anyOf": [
               {
-                "maximum": 999999.0,
-                "minimum": 0.0,
+                "maximum": 999999,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -39887,7 +39887,7 @@
           "participants_count": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -40160,7 +40160,7 @@
           "participants_count": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -40570,7 +40570,7 @@
         "properties": {
           "base_revision_no": {
             "description": "编辑所基于的修订号",
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Base Revision No",
             "type": "integer"
           },
@@ -40693,8 +40693,8 @@
           },
           "schema_version": {
             "default": 1,
-            "maximum": 1.0,
-            "minimum": 1.0,
+            "maximum": 1,
+            "minimum": 1,
             "title": "Schema Version",
             "type": "integer"
           },
@@ -41045,7 +41045,7 @@
           },
           "fixed_count": {
             "default": 0,
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Fixed Count",
             "type": "integer"
           },
@@ -41058,7 +41058,7 @@
           },
           "needs_human_count": {
             "default": 0,
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Needs Human Count",
             "type": "integer"
           },
@@ -41076,14 +41076,14 @@
           },
           "rounds": {
             "default": 0,
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Rounds",
             "type": "integer"
           },
           "score": {
             "default": 0,
-            "maximum": 100.0,
-            "minimum": 0.0,
+            "maximum": 100,
+            "minimum": 0,
             "title": "Score",
             "type": "integer"
           },
@@ -41393,7 +41393,7 @@
           "quantity": {
             "default": 0,
             "description": "数量",
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Quantity",
             "type": "number"
           },
@@ -41653,7 +41653,7 @@
           "quantity": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -46554,7 +46554,7 @@
           "part_count": {
             "anyOf": [
               {
-                "minimum": 2.0,
+                "minimum": 2,
                 "type": "integer"
               },
               {
@@ -46566,7 +46566,7 @@
           "part_number": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -46576,7 +46576,7 @@
             "title": "Part Number"
           },
           "queued_count": {
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Queued Count",
             "type": "integer"
           },
@@ -46688,7 +46688,7 @@
             "type": "array"
           },
           "version": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Version",
             "type": "integer"
           }
@@ -46713,7 +46713,7 @@
             "type": "array"
           },
           "version": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Version",
             "type": "integer"
           }
@@ -46854,7 +46854,7 @@
           "asset_value": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -46915,7 +46915,7 @@
           "depreciation_years": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -47267,7 +47267,7 @@
           "asset_value": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -47335,7 +47335,7 @@
           "depreciation_years": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -47963,8 +47963,8 @@
           },
           "score": {
             "description": "评分",
-            "maximum": 100.0,
-            "minimum": 0.0,
+            "maximum": 100,
+            "minimum": 0,
             "title": "Score",
             "type": "integer"
           }
@@ -48222,7 +48222,7 @@
             "type": "string"
           },
           "revision": {
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Revision",
             "type": "integer"
           }
@@ -49627,7 +49627,7 @@
           "sort_order": {
             "default": 0,
             "description": "排序",
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Sort Order",
             "type": "integer"
           }
@@ -49697,7 +49697,7 @@
           "sort_order": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -49824,7 +49824,7 @@
           "amount": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -50244,7 +50244,7 @@
           "amount": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -50673,7 +50673,7 @@
             "type": "string"
           },
           "version": {
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Version",
             "type": "integer"
           }
@@ -51481,7 +51481,7 @@
           },
           "record_count": {
             "description": "刷新后符合所选类别的记录数",
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Record Count",
             "type": "integer"
           },
@@ -53260,8 +53260,8 @@
           "score": {
             "anyOf": [
               {
-                "maximum": 1000.0,
-                "minimum": 0.0,
+                "maximum": 1000,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -53515,8 +53515,8 @@
           "score": {
             "anyOf": [
               {
-                "maximum": 1000.0,
-                "minimum": 0.0,
+                "maximum": 1000,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -53995,8 +53995,8 @@
           },
           "script_number": {
             "description": "脚本编号(1-7)",
-            "maximum": 7.0,
-            "minimum": 1.0,
+            "maximum": 7,
+            "minimum": 1,
             "title": "Script Number",
             "type": "integer"
           }
@@ -54026,8 +54026,8 @@
           },
           "script_number": {
             "description": "脚本编号(1-7)",
-            "maximum": 7.0,
-            "minimum": 1.0,
+            "maximum": 7,
+            "minimum": 1,
             "title": "Script Number",
             "type": "integer"
           }
@@ -56482,8 +56482,8 @@
         "additionalProperties": false,
         "properties": {
           "column": {
-            "maximum": 16384.0,
-            "minimum": 2.0,
+            "maximum": 16384,
+            "minimum": 2,
             "title": "Column",
             "type": "integer"
           },
@@ -56587,7 +56587,7 @@
         "properties": {
           "header_row": {
             "description": "表头行号",
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Header Row",
             "type": "integer"
           },
@@ -59310,7 +59310,7 @@
           "sort_order": {
             "default": 0,
             "description": "排序序号",
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Sort Order",
             "type": "integer"
           }
@@ -59411,7 +59411,7 @@
           "sort_order": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -59599,7 +59599,7 @@
           "compress_threshold": {
             "default": 0.8,
             "description": "上下文压缩阈值（比例）",
-            "maximum": 1.0,
+            "maximum": 1,
             "minimum": 0.1,
             "title": "Compress Threshold",
             "type": "number"
@@ -59612,8 +59612,8 @@
           "context_window_tokens": {
             "default": 200000,
             "description": "上下文窗口大小（token）",
-            "maximum": 4000000.0,
-            "minimum": 1000.0,
+            "maximum": 4000000,
+            "minimum": 1000,
             "title": "Context Window Tokens",
             "type": "integer"
           },
@@ -59664,15 +59664,15 @@
           },
           "temperature": {
             "default": 0.1,
-            "maximum": 2.0,
-            "minimum": 0.0,
+            "maximum": 2,
+            "minimum": 0,
             "title": "Temperature",
             "type": "number"
           },
           "timeout_seconds": {
             "default": 120,
-            "maximum": 600.0,
-            "minimum": 10.0,
+            "maximum": 600,
+            "minimum": 10,
             "title": "Timeout Seconds",
             "type": "integer"
           }
@@ -59722,8 +59722,8 @@
           },
           "timeout_seconds": {
             "default": 120,
-            "maximum": 600.0,
-            "minimum": 10.0,
+            "maximum": 600,
+            "minimum": 10,
             "title": "Timeout Seconds",
             "type": "integer"
           }
@@ -59927,7 +59927,7 @@
           "compress_threshold": {
             "anyOf": [
               {
-                "maximum": 1.0,
+                "maximum": 1,
                 "minimum": 0.1,
                 "type": "number"
               },
@@ -59952,8 +59952,8 @@
           "context_window_tokens": {
             "anyOf": [
               {
-                "maximum": 4000000.0,
-                "minimum": 1000.0,
+                "maximum": 4000000,
+                "minimum": 1000,
                 "type": "integer"
               },
               {
@@ -60032,8 +60032,8 @@
           "temperature": {
             "anyOf": [
               {
-                "maximum": 2.0,
-                "minimum": 0.0,
+                "maximum": 2,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -60045,8 +60045,8 @@
           "timeout_seconds": {
             "anyOf": [
               {
-                "maximum": 600.0,
-                "minimum": 10.0,
+                "maximum": 600,
+                "minimum": 10,
                 "type": "integer"
               },
               {
@@ -60128,14 +60128,14 @@
           },
           "remainder_barrel": {
             "description": "零头桶数（0或1）",
-            "maximum": 1.0,
-            "minimum": 0.0,
+            "maximum": 1,
+            "minimum": 0,
             "title": "Remainder Barrel",
             "type": "integer"
           },
           "remainder_weight": {
             "description": "零头重量（kg）",
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Remainder Weight",
             "type": "number"
           },
@@ -60165,25 +60165,25 @@
           },
           "standard_barrels": {
             "description": "整桶数",
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Standard Barrels",
             "type": "integer"
           },
           "standard_weight": {
             "description": "整桶重量（kg）",
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Standard Weight",
             "type": "number"
           },
           "total_barrels": {
             "description": "总桶数",
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Total Barrels",
             "type": "integer"
           },
           "total_weight": {
             "description": "总重量（kg）",
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Total Weight",
             "type": "number"
           },
@@ -60233,7 +60233,7 @@
           "video_frame_count": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -60401,8 +60401,8 @@
           "remainder_barrel": {
             "anyOf": [
               {
-                "maximum": 1.0,
-                "minimum": 0.0,
+                "maximum": 1,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -60414,7 +60414,7 @@
           "remainder_weight": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -60460,7 +60460,7 @@
           "standard_barrels": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -60472,7 +60472,7 @@
           "standard_weight": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -60484,7 +60484,7 @@
           "total_barrels": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -60496,7 +60496,7 @@
           "total_weight": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -60531,7 +60531,7 @@
           "video_frame_count": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -60562,8 +60562,8 @@
           },
           "hourly_rate": {
             "description": "时薪（元/小时）",
-            "maximum": 100000.0,
-            "minimum": 0.0,
+            "maximum": 100000,
+            "minimum": 0,
             "title": "Hourly Rate",
             "type": "number"
           },
@@ -60641,8 +60641,8 @@
           "hourly_rate": {
             "anyOf": [
               {
-                "maximum": 100000.0,
-                "minimum": 0.0,
+                "maximum": 100000,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -61215,7 +61215,7 @@
           },
           "frequency": {
             "description": "维护频率数值",
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Frequency",
             "type": "integer"
           },
@@ -61312,7 +61312,7 @@
           "frequency": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -61604,8 +61604,8 @@
           "balance_rate": {
             "anyOf": [
               {
-                "maximum": 100.0,
-                "minimum": 0.0,
+                "maximum": 100,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -61618,7 +61618,7 @@
           "input_qty": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -61643,8 +61643,8 @@
           "min_balance_rate": {
             "anyOf": [
               {
-                "maximum": 100.0,
-                "minimum": 0.0,
+                "maximum": 100,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -61669,7 +61669,7 @@
           "output_qty": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -61950,7 +61950,7 @@
         "properties": {
           "quantity": {
             "description": "领用数量",
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Quantity",
             "type": "integer"
           },
@@ -62310,7 +62310,7 @@
           "amount_column": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -62323,7 +62323,7 @@
           "code_column": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -62336,14 +62336,14 @@
           "header_row": {
             "default": 1,
             "description": "表头所在行（1 起）",
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Header Row",
             "type": "integer"
           },
           "name_column": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -62356,7 +62356,7 @@
           "price_column": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -62369,7 +62369,7 @@
           "quantity_column": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -62388,7 +62388,7 @@
           "unit_column": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -64184,8 +64184,8 @@
           },
           "sort_order": {
             "default": 0,
-            "maximum": 1000000.0,
-            "minimum": 0.0,
+            "maximum": 1000000,
+            "minimum": 0,
             "title": "Sort Order",
             "type": "integer"
           },
@@ -64305,8 +64305,8 @@
           "sort_order": {
             "anyOf": [
               {
-                "maximum": 1000000.0,
-                "minimum": 0.0,
+                "maximum": 1000000,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -64435,8 +64435,8 @@
           },
           "precision": {
             "default": 3,
-            "maximum": 8.0,
-            "minimum": 0.0,
+            "maximum": 8,
+            "minimum": 0,
             "title": "Precision",
             "type": "integer"
           },
@@ -64474,8 +64474,8 @@
           "source_column": {
             "anyOf": [
               {
-                "maximum": 16384.0,
-                "minimum": 2.0,
+                "maximum": 16384,
+                "minimum": 2,
                 "type": "integer"
               },
               {
@@ -65304,7 +65304,7 @@
           "planned_capacity_kg": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -66446,7 +66446,7 @@
           "part_count": {
             "anyOf": [
               {
-                "minimum": 2.0,
+                "minimum": 2,
                 "type": "integer"
               },
               {
@@ -66458,7 +66458,7 @@
           "part_number": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -71278,7 +71278,7 @@
           },
           "display_order": {
             "description": "显示顺序",
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Display Order",
             "type": "integer"
           },
@@ -71957,8 +71957,8 @@
           "question_count": {
             "anyOf": [
               {
-                "maximum": 100.0,
-                "minimum": 1.0,
+                "maximum": 100,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -73018,7 +73018,7 @@
           "grant_version": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -73112,18 +73112,18 @@
             "type": "array"
           },
           "page": {
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Page",
             "type": "integer"
           },
           "page_size": {
-            "maximum": 100.0,
-            "minimum": 1.0,
+            "maximum": 100,
+            "minimum": 1,
             "title": "Page Size",
             "type": "integer"
           },
           "total": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Total",
             "type": "integer"
           }
@@ -73195,7 +73195,7 @@
       "PagePermissionRollbackPreviewOut": {
         "properties": {
           "affected_user_count": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Affected User Count",
             "type": "integer"
           },
@@ -73215,19 +73215,19 @@
             "type": "array"
           },
           "current_grant_version": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Current Grant Version",
             "type": "integer"
           },
           "expanded_user_count": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Expanded User Count",
             "type": "integer"
           },
           "history_grant_version": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -73237,12 +73237,12 @@
             "title": "History Grant Version"
           },
           "mixed_user_count": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Mixed User Count",
             "type": "integer"
           },
           "restricted_user_count": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Restricted User Count",
             "type": "integer"
           },
@@ -73260,7 +73260,7 @@
             "type": "string"
           },
           "users_with_overrides": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Users With Overrides",
             "type": "integer"
           }
@@ -73286,7 +73286,7 @@
             "type": "string"
           },
           "expected_grant_version": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Expected Grant Version",
             "type": "integer"
           }
@@ -73306,7 +73306,7 @@
             "type": "string"
           },
           "expected_grant_version": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Expected Grant Version",
             "type": "integer"
           },
@@ -74305,7 +74305,7 @@
           },
           "equipment_volume": {
             "description": "设备容积(L)",
-            "exclusiveMinimum": 0.0,
+            "exclusiveMinimum": 0,
             "title": "Equipment Volume",
             "type": "number"
           },
@@ -74344,7 +74344,7 @@
           },
           "scale_up_ratio": {
             "description": "放大倍数",
-            "exclusiveMinimum": 0.0,
+            "exclusiveMinimum": 0,
             "title": "Scale Up Ratio",
             "type": "number"
           }
@@ -77558,7 +77558,7 @@
           "duration_minutes": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -77631,7 +77631,7 @@
           },
           "step_no": {
             "description": "步骤序号",
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Step No",
             "type": "integer"
           }
@@ -77662,7 +77662,7 @@
           "duration_minutes": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -77738,7 +77738,7 @@
           "step_no": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -78488,7 +78488,7 @@
           "batch_count": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -78514,7 +78514,7 @@
           "change_count": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -78556,7 +78556,7 @@
           "deviation_count": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -78612,7 +78612,7 @@
           "oos_count": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -78656,7 +78656,7 @@
           "qualified_count": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -78838,7 +78838,7 @@
           "unqualified_count": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -79069,7 +79069,7 @@
           "display_order": {
             "default": 1,
             "description": "显示顺序",
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Display Order",
             "type": "integer"
           },
@@ -79627,7 +79627,7 @@
           "actual_completion": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -79640,8 +79640,8 @@
           "completion_rate": {
             "anyOf": [
               {
-                "maximum": 1.0,
-                "minimum": 0.0,
+                "maximum": 1,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -79667,7 +79667,7 @@
           "planned_yield": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -79760,7 +79760,7 @@
           "actual_completion": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -79773,8 +79773,8 @@
           "completion_rate": {
             "anyOf": [
               {
-                "maximum": 1.0,
-                "minimum": 0.0,
+                "maximum": 1,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -79800,7 +79800,7 @@
           "planned_yield": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -81370,8 +81370,8 @@
           "quantity": {
             "anyOf": [
               {
-                "exclusiveMaximum": 100000000000000.0,
-                "minimum": 0.0,
+                "exclusiveMaximum": 100000000000000,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -81412,8 +81412,8 @@
           "unit_price": {
             "anyOf": [
               {
-                "exclusiveMaximum": 100000000000000.0,
-                "minimum": 0.0,
+                "exclusiveMaximum": 100000000000000,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -81794,8 +81794,8 @@
         "properties": {
           "arrived_qty": {
             "description": "到货数量",
-            "maximum": 99999.0,
-            "minimum": 1.0,
+            "maximum": 99999,
+            "minimum": 1,
             "title": "Arrived Qty",
             "type": "integer"
           }
@@ -81811,8 +81811,8 @@
         "properties": {
           "suggest_qty": {
             "description": "建议采购数量",
-            "maximum": 99999.0,
-            "minimum": 1.0,
+            "maximum": 99999,
+            "minimum": 1,
             "title": "Suggest Qty",
             "type": "integer"
           }
@@ -83912,8 +83912,8 @@
           },
           "recent_days": {
             "description": "自动抓取最近天数窗口",
-            "maximum": 30.0,
-            "minimum": 1.0,
+            "maximum": 30,
+            "minimum": 1,
             "title": "Recent Days",
             "type": "integer"
           },
@@ -84096,8 +84096,8 @@
           "notify_hours": {
             "default": 24,
             "description": "离职记录创建后多少小时提醒(最大72)",
-            "maximum": 72.0,
-            "minimum": 1.0,
+            "maximum": 72,
+            "minimum": 1,
             "title": "Notify Hours",
             "type": "integer"
           },
@@ -84142,8 +84142,8 @@
           "sign_reminder_days": {
             "default": 7,
             "description": "合同签署催签间隔天数",
-            "maximum": 365.0,
-            "minimum": 1.0,
+            "maximum": 365,
+            "minimum": 1,
             "title": "Sign Reminder Days",
             "type": "integer"
           },
@@ -84320,7 +84320,7 @@
           "unit_price": {
             "anyOf": [
               {
-                "exclusiveMinimum": 0.0,
+                "exclusiveMinimum": 0,
                 "type": "number"
               },
               {
@@ -85812,7 +85812,7 @@
       "RolePagePermissionsPreviewOut": {
         "properties": {
           "affected_user_count": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Affected User Count",
             "type": "integer"
           },
@@ -85825,7 +85825,7 @@
             "type": "array"
           },
           "expanded_user_count": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Expanded User Count",
             "type": "integer"
           },
@@ -85834,17 +85834,17 @@
             "type": "integer"
           },
           "member_count": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Member Count",
             "type": "integer"
           },
           "mixed_user_count": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Mixed User Count",
             "type": "integer"
           },
           "restricted_user_count": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Restricted User Count",
             "type": "integer"
           },
@@ -85854,7 +85854,7 @@
             "type": "string"
           },
           "users_with_overrides": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Users With Overrides",
             "type": "integer"
           }
@@ -85875,7 +85875,7 @@
       "RolePagePermissionsUpdate": {
         "properties": {
           "expected_grant_version": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Expected Grant Version",
             "type": "integer"
           },
@@ -86218,8 +86218,8 @@
           "source_column": {
             "anyOf": [
               {
-                "maximum": 16384.0,
-                "minimum": 2.0,
+                "maximum": 16384,
+                "minimum": 2,
                 "type": "integer"
               },
               {
@@ -87433,8 +87433,8 @@
           },
           "quarter": {
             "description": "考核季度 1-4",
-            "maximum": 4.0,
-            "minimum": 1.0,
+            "maximum": 4,
+            "minimum": 1,
             "title": "Quarter",
             "type": "integer"
           },
@@ -87447,8 +87447,8 @@
           },
           "year": {
             "description": "考核年度",
-            "maximum": 2100.0,
-            "minimum": 2000.0,
+            "maximum": 2100,
+            "minimum": 2000,
             "title": "Year",
             "type": "integer"
           }
@@ -87531,8 +87531,8 @@
           "deduction_score": {
             "default": 0,
             "description": "扣减分",
-            "maximum": 1000.0,
-            "minimum": 0.0,
+            "maximum": 1000,
+            "minimum": 0,
             "title": "Deduction Score",
             "type": "number"
           },
@@ -87553,8 +87553,8 @@
           "score": {
             "anyOf": [
               {
-                "maximum": 1000.0,
-                "minimum": 0.0,
+                "maximum": 1000,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -87567,8 +87567,8 @@
           "standard_score": {
             "default": 0,
             "description": "标准分",
-            "maximum": 1000.0,
-            "minimum": 0.0,
+            "maximum": 1000,
+            "minimum": 0,
             "title": "Standard Score",
             "type": "number"
           }
@@ -87899,8 +87899,8 @@
           "quarter": {
             "anyOf": [
               {
-                "maximum": 4.0,
-                "minimum": 1.0,
+                "maximum": 4,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -87924,8 +87924,8 @@
           "year": {
             "anyOf": [
               {
-                "maximum": 2100.0,
-                "minimum": 2000.0,
+                "maximum": 2100,
+                "minimum": 2000,
                 "type": "integer"
               },
               {
@@ -89408,8 +89408,8 @@
           },
           "year": {
             "description": "签订年度",
-            "maximum": 2100.0,
-            "minimum": 2000.0,
+            "maximum": 2100,
+            "minimum": 2000,
             "title": "Year",
             "type": "integer"
           }
@@ -89734,8 +89734,8 @@
           "year": {
             "anyOf": [
               {
-                "maximum": 2100.0,
-                "minimum": 2000.0,
+                "maximum": 2100,
+                "minimum": 2000,
                 "type": "integer"
               },
               {
@@ -89828,8 +89828,8 @@
           },
           "year": {
             "description": "目标年度",
-            "maximum": 2100.0,
-            "minimum": 2000.0,
+            "maximum": 2100,
+            "minimum": 2000,
             "title": "Year",
             "type": "integer"
           }
@@ -89980,8 +89980,8 @@
           "completion_pct": {
             "anyOf": [
               {
-                "maximum": 1000.0,
-                "minimum": 0.0,
+                "maximum": 1000,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -90269,8 +90269,8 @@
           "year": {
             "anyOf": [
               {
-                "maximum": 2100.0,
-                "minimum": 2000.0,
+                "maximum": 2100,
+                "minimum": 2000,
                 "type": "integer"
               },
               {
@@ -90327,7 +90327,7 @@
           "duration_hours": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -90340,7 +90340,7 @@
           "exam_passing_score": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -90475,7 +90475,7 @@
           "duration_hours": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -91025,8 +91025,8 @@
           "cycle_tolerance_hours": {
             "anyOf": [
               {
-                "maximum": 1000.0,
-                "minimum": 0.0,
+                "maximum": 1000,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -91039,8 +91039,8 @@
           "max_cycle_hours": {
             "anyOf": [
               {
-                "maximum": 10000.0,
-                "minimum": 0.0,
+                "maximum": 10000,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -91053,8 +91053,8 @@
           "monthly_dump_target": {
             "anyOf": [
               {
-                "maximum": 1000.0,
-                "minimum": 0.0,
+                "maximum": 1000,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -91067,8 +91067,8 @@
           "standard_cycle_hours": {
             "anyOf": [
               {
-                "maximum": 10000.0,
-                "minimum": 0.0,
+                "maximum": 10000,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -91081,8 +91081,8 @@
           "turnaround_hours": {
             "anyOf": [
               {
-                "maximum": 1000.0,
-                "minimum": 0.0,
+                "maximum": 1000,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -91102,8 +91102,8 @@
           "batch_start_no": {
             "anyOf": [
               {
-                "maximum": 999999.0,
-                "minimum": 1.0,
+                "maximum": 999999,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -93392,7 +93392,7 @@
           "unit_price": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -93517,7 +93517,7 @@
           "unit_price": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -95457,7 +95457,7 @@
         "additionalProperties": false,
         "properties": {
           "expected_version": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Expected Version",
             "type": "integer"
           },
@@ -95480,7 +95480,7 @@
         "properties": {
           "new_qty": {
             "description": "调整后数量",
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "New Qty",
             "type": "integer"
           },
@@ -95508,7 +95508,7 @@
         "properties": {
           "quantity": {
             "description": "入库数量",
-            "minimum": 1.0,
+            "minimum": 1,
             "title": "Quantity",
             "type": "integer"
           },
@@ -96893,17 +96893,17 @@
       "TrackerAnalysisStats": {
         "properties": {
           "analyzed": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Analyzed",
             "type": "integer"
           },
           "failed": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Failed",
             "type": "integer"
           },
           "skipped": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Skipped",
             "type": "integer"
           }
@@ -97683,7 +97683,7 @@
       "TrackerSummaryBackfillResult": {
         "properties": {
           "checked": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Checked",
             "type": "integer"
           },
@@ -97703,17 +97703,17 @@
             ]
           },
           "skipped": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Skipped",
             "type": "integer"
           },
           "unchanged": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Unchanged",
             "type": "integer"
           },
           "updated": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Updated",
             "type": "integer"
           }
@@ -97736,7 +97736,7 @@
           },
           "max_wait_ms": {
             "description": "任务进入终态前的最长剩余等待时间，单位毫秒",
-            "exclusiveMinimum": 0.0,
+            "exclusiveMinimum": 0,
             "title": "Max Wait Ms",
             "type": "integer"
           },
@@ -98219,8 +98219,8 @@
           "priority": {
             "default": 100,
             "description": "解析优先级（越小越优先）",
-            "maximum": 9999.0,
-            "minimum": 0.0,
+            "maximum": 9999,
+            "minimum": 0,
             "title": "Priority",
             "type": "integer"
           },
@@ -98309,8 +98309,8 @@
           "priority": {
             "anyOf": [
               {
-                "maximum": 9999.0,
-                "minimum": 0.0,
+                "maximum": 9999,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -101174,8 +101174,8 @@
           "score": {
             "anyOf": [
               {
-                "maximum": 100.0,
-                "minimum": 0.0,
+                "maximum": 100,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -101343,8 +101343,8 @@
           "score": {
             "anyOf": [
               {
-                "maximum": 100.0,
-                "minimum": 0.0,
+                "maximum": 100,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -104729,7 +104729,7 @@
           "display_order": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -105265,7 +105265,7 @@
           "display_order": {
             "anyOf": [
               {
-                "minimum": 1.0,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -105474,8 +105474,8 @@
           "escalation_hours": {
             "anyOf": [
               {
-                "maximum": 72.0,
-                "minimum": 1.0,
+                "maximum": 72,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -105534,8 +105534,8 @@
           "lead_days": {
             "anyOf": [
               {
-                "maximum": 365.0,
-                "minimum": 0.0,
+                "maximum": 365,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -105558,8 +105558,8 @@
           "monthly_day": {
             "anyOf": [
               {
-                "maximum": 31.0,
-                "minimum": 1.0,
+                "maximum": 31,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -105571,8 +105571,8 @@
           "repeat_interval_days": {
             "anyOf": [
               {
-                "maximum": 30.0,
-                "minimum": 1.0,
+                "maximum": 30,
+                "minimum": 1,
                 "type": "integer"
               },
               {
@@ -105890,8 +105890,8 @@
           },
           "commitment_remind_interval_minutes": {
             "default": 30,
-            "maximum": 720.0,
-            "minimum": 5.0,
+            "maximum": 720,
+            "minimum": 5,
             "title": "Commitment Remind Interval Minutes",
             "type": "integer"
           },
@@ -107323,7 +107323,7 @@
           "expected_grant_version": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -107423,7 +107423,7 @@
           "expected_grant_version": {
             "anyOf": [
               {
-                "minimum": 0.0,
+                "minimum": 0,
                 "type": "integer"
               },
               {
@@ -109761,8 +109761,8 @@
           },
           "level": {
             "description": "复核级别: 1/2/3",
-            "maximum": 3.0,
-            "minimum": 1.0,
+            "maximum": 3,
+            "minimum": 1,
             "title": "Level",
             "type": "integer"
           },
@@ -109907,8 +109907,8 @@
           },
           "max_raw_rows": {
             "default": 100,
-            "maximum": 200.0,
-            "minimum": 20.0,
+            "maximum": 200,
+            "minimum": 20,
             "title": "Max Raw Rows",
             "type": "integer"
           },
@@ -110193,8 +110193,8 @@
           },
           "limit": {
             "default": 20,
-            "maximum": 200.0,
-            "minimum": 1.0,
+            "maximum": 200,
+            "minimum": 1,
             "title": "Limit",
             "type": "integer"
           },
@@ -110877,7 +110877,7 @@
           },
           "display_order": {
             "default": 0,
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Display Order",
             "type": "integer"
           },
@@ -110957,7 +110957,7 @@
           },
           "display_order": {
             "default": 0,
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Display Order",
             "type": "integer"
           },
@@ -112879,8 +112879,8 @@
           "external_cost": {
             "anyOf": [
               {
-                "maximum": 99999999.0,
-                "minimum": 0.0,
+                "maximum": 99999999,
+                "minimum": 0,
                 "type": "number"
               },
               {
@@ -113302,14 +113302,14 @@
         "additionalProperties": false,
         "properties": {
           "column": {
-            "maximum": 200.0,
-            "minimum": 2.0,
+            "maximum": 200,
+            "minimum": 2,
             "title": "Column",
             "type": "integer"
           },
           "day": {
-            "maximum": 31.0,
-            "minimum": 1.0,
+            "maximum": 31,
+            "minimum": 1,
             "title": "Day",
             "type": "integer"
           },
@@ -113385,8 +113385,8 @@
         "additionalProperties": false,
         "properties": {
           "month": {
-            "maximum": 12.0,
-            "minimum": 1.0,
+            "maximum": 12,
+            "minimum": 1,
             "title": "Month",
             "type": "integer"
           },
@@ -113397,8 +113397,8 @@
             "type": "string"
           },
           "year": {
-            "maximum": 2100.0,
-            "minimum": 2000.0,
+            "maximum": 2100,
+            "minimum": 2000,
             "title": "Year",
             "type": "integer"
           }
@@ -113506,8 +113506,8 @@
             "type": "array"
           },
           "month": {
-            "maximum": 12.0,
-            "minimum": 1.0,
+            "maximum": 12,
+            "minimum": 1,
             "title": "Month",
             "type": "integer"
           },
@@ -113518,13 +113518,13 @@
             "type": "string"
           },
           "version": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Version",
             "type": "integer"
           },
           "year": {
-            "maximum": 2100.0,
-            "minimum": 2000.0,
+            "maximum": 2100,
+            "minimum": 2000,
             "title": "Year",
             "type": "integer"
           }
@@ -113542,8 +113542,8 @@
         "additionalProperties": false,
         "properties": {
           "column": {
-            "maximum": 200.0,
-            "minimum": 2.0,
+            "maximum": 200,
+            "minimum": 2,
             "title": "Column",
             "type": "integer"
           },
@@ -113610,8 +113610,8 @@
         "additionalProperties": false,
         "properties": {
           "column": {
-            "maximum": 200.0,
-            "minimum": 2.0,
+            "maximum": 200,
+            "minimum": 2,
             "title": "Column",
             "type": "integer"
           },
@@ -113647,7 +113647,7 @@
             "title": "Value"
           },
           "version": {
-            "minimum": 0.0,
+            "minimum": 0,
             "title": "Version",
             "type": "integer"
           }
@@ -113993,8 +113993,8 @@
           "fill_blank_count": {
             "default": 5,
             "description": "填空题数量",
-            "maximum": 20.0,
-            "minimum": 0.0,
+            "maximum": 20,
+            "minimum": 0,
             "title": "Fill Blank Count",
             "type": "integer"
           },
@@ -114008,24 +114008,24 @@
           "multiple_choice_count": {
             "default": 0,
             "description": "多选题数量",
-            "maximum": 20.0,
-            "minimum": 0.0,
+            "maximum": 20,
+            "minimum": 0,
             "title": "Multiple Choice Count",
             "type": "integer"
           },
           "single_choice_count": {
             "default": 5,
             "description": "单选题数量",
-            "maximum": 20.0,
-            "minimum": 0.0,
+            "maximum": 20,
+            "minimum": 0,
             "title": "Single Choice Count",
             "type": "integer"
           },
           "true_false_count": {
             "default": 0,
             "description": "判断题数量",
-            "maximum": 20.0,
-            "minimum": 0.0,
+            "maximum": 20,
+            "minimum": 0,
             "title": "True False Count",
             "type": "integer"
           },
@@ -116642,6 +116642,232 @@
         ],
         "title": "OperationType",
         "type": "string"
+      },
+      "Body_preview_plan_review_records_api_v1_procurement_material_prices_plan_review_preview_post": {
+        "properties": {
+          "file": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "申购单 Excel",
+            "title": "File"
+          },
+          "sheet_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "飞书电子表格链接",
+            "title": "Sheet Url"
+          }
+        },
+        "title": "Body_preview_plan_review_records_api_v1_procurement_material_prices_plan_review_preview_post",
+        "type": "object"
+      },
+      "PlanReviewPreviewApiResponse": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "description": "响应状态码",
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/PlanReviewPreview"
+          },
+          "message": {
+            "default": "success",
+            "description": "响应消息",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "PlanReviewPreviewApiResponse",
+        "type": "object"
+      },
+      "Body_download_plan_review_records_api_v1_procurement_material_prices_plan_review_download_post": {
+        "properties": {
+          "file": {
+            "anyOf": [
+              {
+                "contentMediaType": "application/octet-stream",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "申购单 Excel",
+            "title": "File"
+          },
+          "sheet_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "飞书电子表格链接",
+            "title": "Sheet Url"
+          }
+        },
+        "title": "Body_download_plan_review_records_api_v1_procurement_material_prices_plan_review_download_post",
+        "type": "object"
+      },
+      "PlanReviewPreview": {
+        "description": "申购单预审结果。",
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "结论计数（skip/ok/warn/bad）",
+            "title": "Counts",
+            "type": "object"
+          },
+          "file_name": {
+            "description": "来源文件名或表格标题",
+            "title": "File Name",
+            "type": "string"
+          },
+          "header_row": {
+            "default": 0,
+            "description": "表头行号（0 表示链接来源）",
+            "title": "Header Row",
+            "type": "integer"
+          },
+          "rows": {
+            "description": "逐行结论",
+            "items": {
+              "$ref": "#/components/schemas/PlanReviewRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "sheet_name": {
+            "default": "",
+            "description": "工作表名",
+            "title": "Sheet Name",
+            "type": "string"
+          },
+          "skipped_rows": {
+            "default": 0,
+            "description": "空行数量",
+            "title": "Skipped Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file_name"
+        ],
+        "title": "PlanReviewPreview",
+        "type": "object"
+      },
+      "PlanReviewRow": {
+        "description": "单行预审结论。",
+        "properties": {
+          "category": {
+            "description": "分类：valve=阀门 flange=法兰 instrument=仪表 plain=普通五金",
+            "title": "Category",
+            "type": "string"
+          },
+          "conclusion": {
+            "description": "结论：skip/ok=通过 warn=需补项 bad=不通过",
+            "title": "Conclusion",
+            "type": "string"
+          },
+          "issues": {
+            "description": "缺项/问题清单",
+            "items": {
+              "type": "string"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "material_code": {
+            "default": "",
+            "description": "申报物料编码",
+            "title": "Material Code",
+            "type": "string"
+          },
+          "material_name": {
+            "default": "",
+            "description": "申报物料名称",
+            "title": "Material Name",
+            "type": "string"
+          },
+          "notes": {
+            "description": "补充说明",
+            "items": {
+              "type": "string"
+            },
+            "title": "Notes",
+            "type": "array"
+          },
+          "row_number": {
+            "description": "行号（含表头偏移）",
+            "title": "Row Number",
+            "type": "integer"
+          },
+          "spec": {
+            "default": "",
+            "description": "申报规格型号",
+            "title": "Spec",
+            "type": "string"
+          },
+          "suggestion": {
+            "default": "",
+            "description": "缺项提示（可照抄的补法）",
+            "title": "Suggestion",
+            "type": "string"
+          },
+          "suspected_code": {
+            "default": "",
+            "description": "疑似正确编码（如有）",
+            "title": "Suspected Code",
+            "type": "string"
+          },
+          "unit": {
+            "default": "",
+            "description": "申报单位",
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row_number",
+          "category",
+          "conclusion"
+        ],
+        "title": "PlanReviewRow",
+        "type": "object"
       }
     }
   },
@@ -168847,7 +169073,7 @@
             "name": "min_balance_rate",
             "required": false,
             "schema": {
-              "default": 95.0,
+              "default": 95,
               "maximum": 100,
               "minimum": 0,
               "title": "Min Balance Rate",
@@ -179339,7 +179565,7 @@
             "name": "fps",
             "required": false,
             "schema": {
-              "default": 1.0,
+              "default": 1,
               "description": "抽帧频率",
               "exclusiveMinimum": 0,
               "maximum": 10,
@@ -270148,6 +270374,117 @@
           }
         },
         "summary": "Health"
+      }
+    },
+    "/api/v1/procurement/material-prices/plan-review/download": {
+      "post": {
+        "description": "按与预审相同的规则重新审核后在副本上追加「预审结论」「缺项提示」两列，Excel 来源在原表副本回填，飞书表格来源生成新表；格式与合并单元格不动。",
+        "operationId": "download_plan_review_records_api_v1_procurement_material_prices_plan_review_download_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_download_plan_review_records_api_v1_procurement_material_prices_plan_review_download_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "下载申购单预审回填表",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
+    "/api/v1/procurement/material-prices/plan-review/preview": {
+      "post": {
+        "description": "上传五金申购单 Excel 或粘贴飞书电子表格链接，按采购标准逐行审核（编码核对、阀门/法兰必填要素、仪表品牌型号、普通五金规格），返回逐行结论与缺项提示。只读不写库。",
+        "operationId": "preview_plan_review_records_api_v1_procurement_material_prices_plan_review_preview_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_preview_plan_review_records_api_v1_procurement_material_prices_plan_review_preview_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanReviewPreviewApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "申购单预审",
+        "tags": [
+          "采购管理"
+        ]
       }
     }
   }
