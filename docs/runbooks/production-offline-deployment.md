@@ -175,6 +175,24 @@ $current = '20260813-67bf77b'
 
 更新脚本不会执行 `docker compose down -v`，不会删除 PostgreSQL、Redis、MinIO、上传文件或 Hermes 数据卷。
 
+### 2026-12-07 前向迁移
+
+生产库从 `5782405bdc8b` 升至 `4a78c37fb128`。该区间包括 FA 脱色离心台账旧列删除和安全承诺多人签署。旧列的值无法通过 Alembic 降级恢复，旧应用也无法完整处理同日多签署记录。先用近期生产备份在隔离数据库演练升级，并确认业务恢复方案和本次发布窗口。
+
+上传已通过 CI 的离线包后，由运维在服务器指定当前应用版本和完整的数据库版本计划。普通发布、应用回滚与 Poseidon 仍拒绝执行该前向迁移。
+
+```bash
+version='<候选应用版本>'
+current='<当前应用版本>'
+release="/opt/dazah/releases/$version"
+plan=5782405bdc8b:4a78c37fb128
+sudo /opt/dazah/current/deploy-production.sh preflight-forward-if-current "$version" "$release" 180 "$current" "$plan"
+sudo /opt/dazah/current/deploy-production.sh deploy-forward-if-current "$version" "$release" 180 "$current" "$plan"
+sudo /opt/dazah/current/deploy-production.sh verify
+```
+
+脚本停写后生成 PostgreSQL 恢复点，验证备份可在无网络的临时容器中恢复，且恢复后的 revision 与发布前一致。配置和数据库恢复点位于 `/opt/dazah/backups/deploy/` 对应版本目录。数据库迁移或新应用启动失败时保留维护入口，检查实际 revision 后按已审查的恢复方案恢复数据库与旧版配置，或前向修复。开放入口后若需恢复旧数据库，先确认如何保留新产生的业务记录。
+
 ### 菌种台账迁移与镜像回滚
 
 从 `b2e9e5fc78d1` 升级到 `4bd62e5d78a1` 时，人员文本列与结构化 JSONB 列在同一迁移事务内就绪。旧版继续使用原列名读写姓名，新版使用 `_people` 列。触发器同步人员姓名，同值的旧版写入保留已有的飞书 ID 和头像。
@@ -250,7 +268,7 @@ Alembic head 和数据库 revision 都是 `b6d8a2e4c9f1`，旧版仍可读写原
 和发布脚本。回滚到协议引入前的应用版本后，再次启用时按相同顺序操作。
 `release_preflight` 和 `online_drain_timeout` 事件记录在 `/var/lib/dazah-cd/events.jsonl`。
 
-解除维护必须通过所有依赖和应用容器状态、后端与 Hermes `/health`、内部依赖
+解除维护必须通过所有依赖和应用容器状态（含 Agent Worker）、后端 `/health`、内部依赖
 readiness、Nginx 配置及 `/health`、`/login` 代理路由、唯一代码 head 与数据库
 revision 检查。内部探针通过容器 loopback 的 8090 端口使用同一套路由；该端口
 不映射到宿主机，公开 URL 和请求头无法绕过维护。迁移策略中已审查的临时 hold
