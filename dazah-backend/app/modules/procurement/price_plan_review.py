@@ -733,3 +733,38 @@ def build_grid_review_workbook(
     buffer = io.BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
+
+
+def to_preview_schema(result: PlanReviewResult):
+    """把内部 dataclass 结果转成响应 Schema。"""
+    from app.modules.procurement.schemas import (
+        PlanReviewPreview as PreviewSchema,
+    )
+    from app.modules.procurement.schemas import (
+        PlanReviewRow as RowSchema,
+    )
+
+    rows = [
+        RowSchema(
+            row_number=row.row_number,
+            material_code=row.material_code,
+            material_name=row.material_name,
+            spec=row.spec,
+            unit=row.unit,
+            category=row.category,
+            conclusion=row.conclusion,
+            issues=list(row.issues),
+            suggestion=row.suggestion,
+            suspected_code=row.suspected_code,
+            notes=list(row.notes),
+        )
+        for row in result.rows
+    ]
+    return PreviewSchema(
+        file_name=result.file_name,
+        sheet_name=result.sheet_name,
+        header_row=result.header_row,
+        rows=rows,
+        skipped_rows=result.skipped_rows,
+        counts=result.counts,
+    )

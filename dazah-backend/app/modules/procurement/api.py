@@ -64,6 +64,7 @@ from app.modules.procurement.price_plan_review import (
     output_file_name,
     preview_plan_review,
     preview_plan_review_grid,
+    to_preview_schema,
 )
 from app.modules.procurement.price_service import (
     get_material_price_detail,
@@ -1336,7 +1337,7 @@ async def _run_plan_review(
             db, content=content, file_name=file_name
         )
         filled = fill_plan_review_workbook(content, result=result)
-        return result, filled, output_file_name(file_name)
+        return to_preview_schema(result), filled, output_file_name(file_name)
     from app.modules.warehouse import public_api as warehouse_public_api
 
     credentials = await warehouse_public_api.get_active_feishu_credentials(db)
@@ -1356,7 +1357,11 @@ async def _run_plan_review(
         sheet_name=sheet_title,
     )
     filled = build_grid_review_workbook(grid, result=result)
-    return result, filled, f"{spreadsheet_title}-预审回填.xlsx"
+    return (
+        to_preview_schema(result),
+        filled,
+        f"{spreadsheet_title}-预审回填.xlsx",
+    )
 
 
 @router.post(
