@@ -1,5 +1,6 @@
-import type { components } from '@/types/generated/schema'
+import type { components, paths } from '@/types/generated/schema'
 import { serverApiUrl } from '@/lib/server-api'
+import { getUserErrorMessage } from '@/lib/user-error'
 
 type Schema = components['schemas']
 export type LedgerActionResult<T> = { ok: true; data: T } | { ok: false; message: string }
@@ -11,8 +12,6 @@ export async function resolveLedgerAction<T>(promise: Promise<LedgerActionResult
   return result.data
 }
 export type Meter = Schema['MeterResponse']
-export type Report = Schema['ReportResponse']
-export type UsageRow = Schema['UsageRow']
 export type Options = Schema['LedgerOptions']
 export type Bot = Schema['BotResponse']
 export type BotWrite = Schema['BotWrite']
@@ -34,7 +33,6 @@ export type WorkbookCreate = Schema['WorkbookCreate']
 export type WorkbookEdit = Schema['WorkbookEdit']
 export type WorkbookInput = NonNullable<WorkbookCell['edit_input']>
 export type WorkbookNumberWrite = Schema['WorkbookNumberWrite']
-export type EnergyMetricOption = Schema['EnergyMetricOption']
 
 export async function ledgerRequest<T>(path: string, init?: RequestInit, auth?: Record<string, string>): Promise<T> {
   const url = `/api/v1/energy${path}`
@@ -64,12 +62,23 @@ export function reportQuery(params: Record<string, string | number | undefined>)
   return query.toString()
 }
 
-export const CATEGORY_LABELS = {
-  drinking_water: '饮用水', chilled_water: '冰水', steam: '蒸汽',
-  circulating_water: '循环水', air: '压缩空气', electricity: '电量',
-} as const
+export async function fetchEnergyWorkbookExport(
+  { year, month, dataset }: paths['/api/v1/energy/reporting/workbook/export']['get']['parameters']['query'],
+): Promise<ArrayBuffer> {
+  const query = reportQuery({ year, month, dataset: dataset ?? undefined })
+  const response = await fetch(`/api/v1/energy/reporting/workbook/export?${query}`, {
+    headers: { 'X-Dazah-Page-Path': '/energy/reports' },
+    cache: 'no-store',
+  })
+  if (!response.ok) throw new EnergyLedgerRequestError(getUserErrorMessage(undefined, '报表导出失败，请稍后重试', response.status))
+  if (!response.headers.get('Content-Type')?.startsWith('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')) {
+    throw new EnergyLedgerRequestError('报表导出返回格式异常，请稍后重试')
+  }
+  return response.arrayBuffer()
+}
 
 export const DAILY_USAGE_DATASET = '日用量'
+export const ENERGY_READING_DATASETS = ['饮用水码', '冰水码', '蒸汽码', '循环水码', '空气码', '电量']
 
 export function workbookDatasetName(name: string) {
   return name === '日总量' ? DAILY_USAGE_DATASET : name
@@ -98,21 +107,4 @@ export function formatAmount(value: string | number | null | undefined) {
   const text = String(value)
   if (/^[-+]?0(?:\.0+)?(?:e[-+]?\d+)?$/i.test(text)) return '0'
   return text.includes('.') && !/[eE]/.test(text) ? text.replace(/0+$/, '').replace(/\.$/, '') : text
-}
-
-export function estimateUsage(value: string | undefined, previous: string | null, multiplier: string, direct: boolean): string | undefined {
-  const scale = BigInt(100000000)
-  function fixed(input: string): bigint | undefined {
-    if (/^0(?:\.0+)?(?:e[-+]?\d+)?$/i.test(input)) return BigInt(0)
-    if (!/^\d+(?:\.\d{1,8})?$/.test(input)) return undefined
-    const [whole, decimals = ''] = input.split('.')
-    return BigInt(whole) * scale + BigInt(decimals.padEnd(8, '0'))
-  }
-  const after = value === undefined ? undefined : fixed(value)
-  const before = direct ? BigInt(0) : previous === null ? undefined : fixed(previous)
-  const factor = fixed(multiplier)
-  if (after === undefined || before === undefined || factor === undefined || after < before) return undefined
-  const result = (after - before) * factor
-  const squared = scale * scale
-  return formatAmount(`${result / squared}.${String(result % squared).padStart(16, '0')}`)
 }

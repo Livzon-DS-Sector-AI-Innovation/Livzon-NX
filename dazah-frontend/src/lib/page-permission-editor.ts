@@ -47,7 +47,7 @@ export function pageScopeSummary(
   if (scopeType === 'production_fermentation') return '发酵数据'
   if (scopeType === 'production_extraction') return '提炼数据'
   if (scopeType === 'department_tree') return '本部门及下级'
-  if (scopeType === 'not_applicable') return '待接入数据范围'
+  if (scopeType === 'not_applicable') return '不按部门划分'
   if (scopeType !== 'departments') return '未配置范围'
   const names = departmentIds.map((id) => departmentNames.get(id)).filter(Boolean) as string[]
   if (names.length === departmentIds.length && names.length <= 3) return `指定部门：${names.join('、')}`
@@ -98,19 +98,24 @@ export type PageGrantChange = {
   kind: PageGrantChangeKind
 }
 
-function grantFacts(grant: PageEditorGrant, pageKey?: string): Set<string> {
+function grantFacts(grant: PageEditorGrant, allSections: string[]): Set<string> {
   return new Set([
     ...grant.permissions.map((permission) => `permission:${permission}`),
     ...grant.sensitiveActions.map((action) => `action:${action}`),
-    ...(productionPageSections(pageKey).length
-      ? (grant.visibleSections ?? productionPageSections(pageKey).map((item) => item.key)).map((section) => `section:${section}`)
+    ...(grant.permissions.includes('query')
+      ? (grant.visibleSections ?? allSections).map((section) => `section:${section}`)
       : []),
   ])
 }
 
-export function pageGrantChangeKind(before: PageEditorGrant, after: PageEditorGrant, pageKey?: string): PageGrantChangeKind {
-  const previous = grantFacts(before, pageKey)
-  const next = grantFacts(after, pageKey)
+export function pageGrantChangeKind(
+  before: PageEditorGrant, after: PageEditorGrant, pageKey?: string, workshopOptions?: Record<string, string> | null,
+): PageGrantChangeKind {
+  const allSections = workshopOptions
+    ? ['*', ...Object.keys(workshopOptions), ...(before.visibleSections ?? []), ...(after.visibleSections ?? [])]
+    : productionPageSections(pageKey).map((item) => item.key)
+  const previous = grantFacts(before, allSections)
+  const next = grantFacts(after, allSections)
   const added = [...next].some((fact) => !previous.has(fact))
   const removed = [...previous].some((fact) => !next.has(fact))
   if (added && !removed) return previous.size ? 'expand' : 'grant'
@@ -129,7 +134,7 @@ export function pageGrantChanges(
 ): PageGrantChange[] {
   const scopes: Record<string, string> = {
     department_tree: '本部门及下级', departments: '指定部门及下级',
-    all: '本页面全部数据', self: '仅本人', not_applicable: '待接入数据范围',
+    all: '本页面全部数据', self: '仅本人', not_applicable: '不按部门划分',
     production_fermentation: '发酵数据', production_extraction: '提炼数据',
   }
   const signature = (grant: PageEditorGrant) => JSON.stringify({
@@ -142,6 +147,7 @@ export function pageGrantChanges(
     const oldGrant = before[definition.page_key]
     const newGrant = after[definition.page_key]
     if (!oldGrant || !newGrant || signature(oldGrant) === signature(newGrant)) return []
+    const workshops = definition.workshop_scope_options
     const describe = (grant: PageEditorGrant) => [
       grant.mode === 'inherit' ? '角色基线' : grant.mode === 'custom' ? '用户覆盖' : '角色授权',
       pagePermissionTierLabel(grant.permissions),
@@ -152,9 +158,11 @@ export function pageGrantChanges(
       productionPageSections(definition.page_key).length ? `可见项：${grant.visibleSections == null ? '全部' : grant.visibleSections.map((key) =>
         productionPageSections(definition.page_key).find((item) => item.key === key)?.label || key,
       ).join('、') || '无'}` : '',
+      workshops ? (grant.visibleSections === null || grant.visibleSections === undefined
+        ? '全部车间' : `指定车间：${grant.visibleSections.map((code) => workshops[code] ?? code).join('、') || '无'}`) : '',
     ].filter(Boolean).join('；')
     return [{ pageKey: definition.page_key,
       pageName: `${getPermissionModuleName(definition.module_code)} · ${definition.page_name}`,
-      before: describe(oldGrant), after: describe(newGrant), kind: pageGrantChangeKind(oldGrant, newGrant, definition.page_key) }]
+      before: describe(oldGrant), after: describe(newGrant), kind: pageGrantChangeKind(oldGrant, newGrant, definition.page_key, workshops) }]
   })
 }

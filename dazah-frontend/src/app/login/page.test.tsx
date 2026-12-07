@@ -13,14 +13,14 @@ describe('authenticated login return', () => {
 
   it('keeps an energy task link when the existing session is already authenticated', async () => {
     auth.getCurrentSession.mockResolvedValue({ status: 'authenticated', user: { role: 'admin' } })
-    const next = '/energy/entry?task=task-1&source=feishu'
+    const next = '/energy/reports?task=task-1&source=feishu'
     await expect(LoginPage({ searchParams: Promise.resolve({ next }) })).rejects.toThrow('redirect')
     expect(auth.redirect).toHaveBeenCalledWith(next)
   })
 
   it('uses the permitted fallback for an unauthorized task link', async () => {
     auth.getCurrentSession.mockResolvedValue({ status: 'authenticated', user: { role: 'user', page_permissions: [] } })
-    await expect(LoginPage({ searchParams: Promise.resolve({ next: '/energy/entry?task=other' }) })).rejects.toThrow('redirect')
+    await expect(LoginPage({ searchParams: Promise.resolve({ next: '/energy/reports?task=other' }) })).rejects.toThrow('redirect')
     expect(auth.redirect).toHaveBeenCalledWith('/no-access')
   })
 

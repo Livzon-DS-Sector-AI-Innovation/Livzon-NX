@@ -13,6 +13,7 @@ import {
   pageScopeIssue, pageScopeSummary, type PageGrantChangeKind, type PagePermissionTier,
 } from '@/lib/page-permission-editor'
 import { AuthorizationReasonInput } from '@/components/shared/AuthorizationReasonInput'
+import { EquipmentWorkshopScope } from '@/components/shared/EquipmentWorkshopScope'
 import { PagePermissionDiff } from '@/components/shared/PagePermissionDiff'
 import { PagePermissionHistoryDrawer } from '@/components/shared/PagePermissionHistoryDrawer'
 import {
@@ -41,7 +42,7 @@ type EditableGrant = {
 }
 
 const scopeNames: Record<string, string> = {
-  not_applicable: '待接入数据范围', department_tree: '本部门及下级',
+  not_applicable: '不按部门划分', department_tree: '本部门及下级',
   departments: '指定部门及下级', all: '本页面全部数据', self: '仅本人',
   production_fermentation: '发酵数据', production_extraction: '提炼数据',
 }
@@ -177,7 +178,7 @@ export default function ModulePermissionsDrawer({ user, open, onClose }: {
     const state = editable[item.page_key]
     if (filter === 'custom') return state?.mode === 'custom'
     if (filter === 'different') return state?.mode === 'custom' &&
-      pageGrantChangeKind(roleBaseline[item.page_key], state, item.page_key) !== 'source'
+      pageGrantChangeKind(roleBaseline[item.page_key], state, item.page_key, item.workshop_scope_options) !== 'source'
     if (filter === 'sensitive') return Boolean(item.sensitive_actions?.length)
     if (filter === 'authorized') return Boolean(state?.permissions.length)
     if (filter === 'changed') return changedPageKeys.has(item.page_key)
@@ -348,7 +349,7 @@ export default function ModulePermissionsDrawer({ user, open, onClose }: {
             </Text>)}
           </div>}
         </div>
-        const comparison = overrideComparisons[pageGrantChangeKind(baseline, state, definition.page_key)]
+        const comparison = overrideComparisons[pageGrantChangeKind(baseline, state, definition.page_key, definition.workshop_scope_options)]
         return <div><Space size={4} wrap><Tag color="blue">用户覆盖</Tag>
           <Tag color={comparison.color}>{comparison.label}</Tag></Space>
           <Text type="secondary" className="mt-1 block text-xs">
@@ -388,6 +389,13 @@ export default function ModulePermissionsDrawer({ user, open, onClose }: {
       render: (_: unknown, definition: PagePermissionDefinitionOut) => {
         const state = editable[definition.page_key]
         const supported = definition.supported_scope_types || []
+        if (definition.workshop_scope_options && state &&
+          (state.scopeType === 'not_applicable' || state.scopeType === 'all')) {
+          return <EquipmentWorkshopScope options={definition.workshop_scope_options}
+            value={state.visibleSections}
+            disabled={systemAdmin || saving || state.mode !== 'custom' || !state.permissions.includes('query')}
+            onChange={(visibleSections) => updateGrant(definition.page_key, { visibleSections })} />
+        }
         if (!PAGE_DATA_SCOPE_VISIBLE) return <Tag>{pageScopeSummary(
           state?.scopeType || 'all', state?.departmentIds || [],
           new Map(departments.map((department) => [department.feishu_department_id, department.name])), definition.page_key,
@@ -493,7 +501,6 @@ export default function ModulePermissionsDrawer({ user, open, onClose }: {
           const sections = productionPageSections(definition.page_key)
           return <div className="px-3 py-2">{sections.length > 0 && <div className="mb-3">
             <Text strong>页面内可见项</Text>
-            <Text type="secondary" className="ml-2 text-xs">{definition.page_key === 'production:overview' ? '产品勾选同时控制汇总数据；产销计划单独控制。' : '勾选后可查看对应产品的排产计划，未勾选产品的入口与存档不可访问。'}</Text>
             <Checkbox.Group className="mt-2 flex flex-wrap gap-3" value={state?.visibleSections ?? sections.map((section) => section.key)}
               disabled={systemAdmin || saving || state?.mode !== 'custom' || !state?.permissions.includes('query')}
               onChange={(values) => updateGrant(definition.page_key, { visibleSections:

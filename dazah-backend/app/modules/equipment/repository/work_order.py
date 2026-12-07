@@ -31,9 +31,11 @@ async def create_work_order(
 async def get_work_order_by_id(
     db: AsyncSession,
     work_order_id: uuid.UUID,
+    *,
+    for_update: bool = False,
 ) -> WorkOrder | None:
     """根据ID获取工单"""
-    result = await db.execute(
+    statement = (
         select(WorkOrder)
         .options(
             selectinload(WorkOrder.reporter),
@@ -50,6 +52,11 @@ async def get_work_order_by_id(
             WorkOrder.is_deleted == False,  # noqa: E712
         )
     )
+    if for_update:
+        statement = statement.with_for_update().execution_options(
+            populate_existing=True
+        )
+    result = await db.execute(statement)
     return result.scalar_one_or_none()
 
 

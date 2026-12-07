@@ -356,9 +356,14 @@ async def test_daily_report_calculates_workbook_with_submitted_inputs(monkeypatc
     async with AsyncClient(
         transport=ASGITransport(app=api), base_url="http://test"
     ) as client:
-        catalog = (await client.get("/reporting/datasets")).json()["data"]
-        assert len(catalog) == 21
-        assert {"name": "日用量", "kind": "usage"} in catalog
+        catalog = (
+            await client.get("/reporting/datasets", params={"year": 2028, "month": 2})
+        ).json()["data"]
+        assert {item["name"]: item["kind"] for item in catalog} == {
+            "饮用水码": "reading",
+            "电量": "mixed",
+            "饮用水量": "usage",
+        }
 
         async def report(dataset):
             response = await client.get(

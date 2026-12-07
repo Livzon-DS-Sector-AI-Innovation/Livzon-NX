@@ -15,7 +15,7 @@ const moduleMenu: ModuleMenu = {
 describe("getNavigationHierarchy", () => {
   it('keeps the legacy energy entry route inside the ledger breadcrumb', () => {
     const energy = moduleMenus.find(item => item.key === 'energy')!
-    expect(getNavigationHierarchy(energy, '/energy/entry').levels.map(level => level.label)).toEqual(['能源管理', '能源报表'])
+    expect(getNavigationHierarchy(energy, '/energy/reports').levels.map(level => level.label)).toEqual(['能源管理', '能源报表'])
   })
   it('treats the equipment console root as the module home without an extra level', () => {
     const equipment = moduleMenus.find(item => item.key === 'equipment')!

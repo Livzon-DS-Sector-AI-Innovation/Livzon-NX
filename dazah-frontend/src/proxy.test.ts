@@ -139,10 +139,10 @@ it('requires the separate repair summary grant', async () => {
 
 it('retains the exact Feishu energy task destination through login', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 401 })))
-  const result = await proxy(new NextRequest('http://frontend.test/energy/entry?task=task-id&source=feishu'))
+  const result = await proxy(new NextRequest('http://frontend.test/energy/reports?task=task-id&source=feishu'))
   const location = new URL(result.headers.get('location') || '')
   expect(location.pathname).toBe('/login')
-  expect(location.searchParams.get('next')).toBe('/energy/entry?task=task-id&source=feishu')
+  expect(location.searchParams.get('next')).toBe('/energy/reports?task=task-id&source=feishu')
 })
 
 it('uses the hazard ledger grant for the ledger instead of the workflow grant', async () => {

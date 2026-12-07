@@ -8,7 +8,7 @@ import { buildFeishuLoginHref } from '@/components/auth/LoginPanel'
 import { getPostLoginPath } from '@/lib/menu-config'
 import { GET } from './route'
 
-const destination = '/energy/entry?task=fixture&source=feishu'
+const destination = '/energy/reports?task=fixture&source=feishu'
 const completion = `/login/complete?next=${encodeURIComponent(destination)}`
 
 function loginRequest(next = completion) {
@@ -128,7 +128,7 @@ it('carries a business link through the real HTTP handoff and applies permission
     const address = backend.address()
     if (!address || typeof address === 'string') throw new Error('Expected a loopback TCP listener')
     vi.stubEnv('API_BASE_URL', `http://127.0.0.1:${address.port}`)
-    const target = '/energy/entry?task=task-1&source=feishu#details'
+    const target = '/energy/reports?task=task-1&source=feishu#details'
     const request = new NextRequest(new URL(buildFeishuLoginHref(target), 'https://frontend.test'))
     const response = await GET(request)
     expect(response.status).toBe(302)
@@ -141,7 +141,7 @@ it('carries a business link through the real HTTP handoff and applies permission
     })
     const session: Parameters<typeof getPostLoginPath>[0] = {
       role: 'user',
-      page_permissions: [{ page_key: 'energy:entry', module_code: 'energy', permissions: ['access', 'query'] }],
+      page_permissions: [{ page_key: 'energy:reports', module_code: 'energy', permissions: ['access', 'query'] }],
     }
     expect(getPostLoginPath(session, page.props.nextPath)).toBe(target)
     expect(getPostLoginPath({ role: 'user', page_permissions: [] }, page.props.nextPath)).toBe('/no-access')

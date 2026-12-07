@@ -133,12 +133,7 @@ def test_review_rejects_inverted_range_and_values_outside_range() -> None:
 
 
 @pytest.mark.asyncio
-async def test_reporting_route_excludes_pending_and_preserves_zero() -> None:
-    from fastapi import FastAPI
-    from httpx import ASGITransport, AsyncClient
-
-    from app.modules.energy.ledger_api import ledger_service, router
-
+async def test_workbook_calculation_excludes_pending_and_preserves_zero() -> None:
     definition = rule("ice", "冰水量", 14, "point:counter")
     definition.report_scope = "plant"
     facts = [
@@ -165,54 +160,37 @@ async def test_reporting_route_excludes_pending_and_preserves_zero() -> None:
     service = EnergyLedgerService(db)
     service._usage_reviews = [review()]
     service.definitions_on = AsyncMock(return_value=({}, {"rule:ice": (1, definition)}))
-    app = FastAPI()
-    app.include_router(router, prefix="/api/v1/energy")
-    app.dependency_overrides[ledger_service] = lambda: service
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
-    ) as client:
-        response = await client.get(
-            "/api/v1/energy/reporting",
-            params={
-                "start_date": "2026-07-25",
-                "end_date": "2026-07-27",
-                "report_scope": "plant",
-            },
-        )
-        assert response.status_code == 200
-        data = response.json()["data"]
-        assert Decimal(data["totals"][0]["value"]) == Decimal("29915")
-        assert data["totals"][0]["available_count"] == 2
-        assert data["totals"][0]["expected_count"] == 3
-        assert Decimal(data["distribution"][0]["value"]) == Decimal("29915")
-        assert Decimal(data["period_metrics"][0]["value"]) == Decimal("29915")
-        assert data["period_metrics"][0]["status"] == "partial"
-        assert data["quality_counts"]["pending_review"] == 1
-        pending = next(row for row in data["rows"] if row["usage_date"] == "2026-07-26")
-        assert (
-            pending["status"] == "pending_review" and pending["effective_value"] is None
-        )
-        assert Decimal(pending["calculated_value"]) == Decimal("2049315")
-        assert pending["provenance"]["review"][0]["reported_value"] == "28674"
-        assert (
-            next(row for row in data["trend"] if row["usage_date"] == "2026-07-26")[
-                "value"
+    report = await service.report(
+        date(2026, 7, 25), date(2026, 7, 27), report_scope="plant"
+    )
+    data = report.model_dump(mode="json")
+    assert Decimal(data["totals"][0]["value"]) == Decimal("29915")
+    assert data["totals"][0]["available_count"] == 2
+    assert data["totals"][0]["expected_count"] == 3
+    assert Decimal(data["distribution"][0]["value"]) == Decimal("29915")
+    assert Decimal(data["period_metrics"][0]["value"]) == Decimal("29915")
+    assert data["period_metrics"][0]["status"] == "partial"
+    assert data["quality_counts"]["pending_review"] == 1
+    pending = next(row for row in data["rows"] if row["usage_date"] == "2026-07-26")
+    assert (
+        pending["status"] == "pending_review" and pending["effective_value"] is None
+    )
+    assert Decimal(pending["calculated_value"]) == Decimal("2049315")
+    assert pending["provenance"]["review"][0]["reported_value"] == "28674"
+    assert (
+        next(row for row in data["trend"] if row["usage_date"] == "2026-07-26")[
+            "value"
+        ]
+        is None
+    )
+    assert (
+        Decimal(
+            next(row for row in data["rows"] if row["usage_date"] == "2026-07-25")[
+                "effective_value"
             ]
-            is None
         )
-        assert (
-            Decimal(
-                next(row for row in data["rows"] if row["usage_date"] == "2026-07-25")[
-                    "effective_value"
-                ]
-            )
-            == 0
-        )
-        invalid = await client.get(
-            "/api/v1/energy/reporting",
-            params={"start_date": "invalid", "end_date": "2026-07-27"},
-        )
-        assert invalid.status_code == 422
+        == 0
+    )
     assert facts[1].effective_value == Decimal("2049315")
 
 

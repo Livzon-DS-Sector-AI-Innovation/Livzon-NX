@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 
-test.beforeEach(async ({ context, page }) => {
-  await context.addCookies([{ name: 'auth_token', value: `energy-${randomUUID()}`, url: 'http://127.0.0.1:3200' }])
+test.beforeEach(async ({ context, page, baseURL }) => {
+  await context.addCookies([{ name: 'auth_token', value: `energy-${randomUUID()}`, url: baseURL! }])
   await page.route('**/__dazah_maintenance_status', route => route.fulfill({ json: { phase: 'normal' } }))
 })
 
@@ -61,11 +61,11 @@ test('shows separate fill-in cards and follows the date-specific fallback in bot
     const url = new URL(request.url())
     return url.pathname.endsWith('/input-readings') && url.searchParams.get('reading_date') === '2026-07-02' && url.searchParams.get('dataset') === '电量'
   })
-  await page.goto('/energy/entry?source=feishu-entry-card&dataset=电量&date=2026-07-02', { waitUntil: 'domcontentloaded' })
+  await page.goto('/energy/reports?year=2026&month=7&dataset=电量&reading_date=2026-07-02', { waitUntil: 'domcontentloaded' })
   await readingRequest
-  await expect(page.getByRole('heading', { name: '原始数据填写' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: '按日填报 · 电量' })).toBeVisible()
   await expect(page.getByRole('spinbutton', { name: '101车间电量本次填写' })).toBeVisible()
-  await expect(page).toHaveURL(/\/energy\/entry\?/)
+  await expect(page).toHaveURL(/\/energy\/reports\?/)
 })
 
 test('sends a card to the newly selected recipient without saving the schedule', async ({ page }) => {
@@ -171,14 +171,15 @@ test('assigns disjoint fields and sends each person their configured portion', a
   })
 })
 
-test('retries a failed original card update from the filling page', async ({ context, page }) => {
+test('retries a failed original card update from the filling page', async ({ context, page, baseURL }) => {
   test.setTimeout(150_000)
-  await context.addCookies([{ name: 'auth_token', value: `energy-card-receipt-${randomUUID()}`, url: 'http://127.0.0.1:3200' }])
-  await page.goto('/energy/entry?source=feishu-entry-card&dataset=电量&date=2026-07-02', { waitUntil: 'domcontentloaded' })
+  await context.addCookies([{ name: 'auth_token', value: `energy-card-receipt-${randomUUID()}`, url: baseURL! }])
+  const report = '/energy/reports?year=2026&month=7&dataset=电量&reading_date=2026-07-02'
   const retry = page.getByRole('button', { name: '重试更新卡片' })
-  await expect(retry).toBeVisible()
-  for (const appearance of ['light', 'dark']) {
-    await page.getByTitle(appearance === 'light' ? '浅色' : '深色', { exact: true }).click()
+  await page.addInitScript(() => localStorage.setItem('dazah-appearance', 'system'))
+  for (const appearance of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: appearance })
+    await page.goto(report, { waitUntil: 'domcontentloaded' })
     await expect(page.locator('html')).toHaveAttribute('data-theme', appearance)
     await expect(retry).toBeEnabled()
   }

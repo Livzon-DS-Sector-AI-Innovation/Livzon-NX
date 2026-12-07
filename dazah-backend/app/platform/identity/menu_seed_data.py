@@ -74,7 +74,6 @@ _LEGACY_SEED_MENUS: list[dict[str, Any]] = [
         icon="bolt",
         children=[
             _n("overview", "能源仪表盘", "/energy"),
-            _n("entry", "原始数据填写", "/energy/entry"),
             _n("reports", "能源报表", "/energy/reports"),
             _n("settings", "配置管理", "/energy/settings"),
         ],

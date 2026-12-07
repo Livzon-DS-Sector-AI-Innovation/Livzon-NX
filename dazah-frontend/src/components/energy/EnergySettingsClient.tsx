@@ -1,25 +1,28 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { App, Button, Empty, Form, Input, Skeleton, Switch, Tabs, Typography } from 'antd'
 import { saveLedgerBot } from '@/actions/energy-ledger'
 import PlatformNotice from '@/components/shared/PlatformNotice'
 import { ledgerRequest, resolveLedgerAction, type Bot, type BotWrite, type Options } from '@/lib/api/energy-ledger'
 import { getUserErrorMessage } from '@/lib/user-error'
+import { useAuthStore } from '@/stores/auth'
 import { EnergyNotificationRuns } from './EnergyNotificationRuns'
 import { EnergyEntryCardSettings } from './EnergyEntryCardSettings'
 import styles from './EnergySettingsClient.module.css'
 
 const botKey = ['energy-ledger', 'bot']
+const subscribeToHydration = () => () => {}
 
 type BotFormValues = BotWrite['definition'] & { app_secret?: string }
 
-function BotConfigForm({ saved, onDirtyChange }: {
+function BotConfigForm({ saved, canConfigure, onDirtyChange }: {
   saved: Bot
+  canConfigure: boolean
   onDirtyChange: (dirty: boolean) => void
 }) {
-  const { message } = App.useApp()
+  const { message, modal } = App.useApp()
   const client = useQueryClient()
   const [form] = Form.useForm<BotFormValues>()
   const [draftBase, setDraftBase] = useState<Bot>()
@@ -42,7 +45,7 @@ function BotConfigForm({ saved, onDirtyChange }: {
   }
 
   async function save({ app_secret, app_id, base_url, enabled }: BotFormValues) {
-    if (!dirty || saving) return
+    if (!canConfigure || !dirty || saving) return
     setSaving(true)
     setError('')
     try {
@@ -66,7 +69,7 @@ function BotConfigForm({ saved, onDirtyChange }: {
     form={form}
     layout="vertical"
     initialValues={baseline.definition}
-    disabled={saving}
+    disabled={!canConfigure || saving}
     onValuesChange={(_, values) => {
       const changed = Boolean(values.app_secret) ||
         (values.app_id?.trim() ?? '') !== (baseline.definition.app_id ?? '') ||
@@ -76,7 +79,16 @@ function BotConfigForm({ saved, onDirtyChange }: {
       onDirtyChange(changed)
       setError('')
     }}
-    onFinish={save}
+    onFinish={values => {
+      if (!canConfigure || !dirty || saving) return
+      modal.confirm({
+        title: '保存能源机器人配置？',
+        content: '新配置将用于能源填报卡片和提交回执。',
+        okText: '确认保存',
+        cancelText: '取消',
+        onOk: () => save(values),
+      })
+    }}
   >
     <div className={styles.botFields}>
       <Form.Item name="app_id" label="能源应用 App ID" dependencies={['enabled']} rules={[
@@ -84,7 +96,7 @@ function BotConfigForm({ saved, onDirtyChange }: {
       ]}>
         <Input autoComplete="off" maxLength={128} />
       </Form.Item>
-      <Form.Item name="app_secret" label="应用密钥" dependencies={['app_id', 'enabled']} rules={[
+      {canConfigure && <Form.Item name="app_secret" label="应用密钥" dependencies={['app_id', 'enabled']} rules={[
         ({ getFieldValue }) => ({
           required: Boolean(
             (getFieldValue('enabled') && !baseline.secret_configured) ||
@@ -94,7 +106,7 @@ function BotConfigForm({ saved, onDirtyChange }: {
         }),
       ]}>
         <Input.Password autoComplete="new-password" maxLength={1024} placeholder={baseline.secret_configured ? '已配置，留空保留' : undefined} />
-      </Form.Item>
+      </Form.Item>}
       <Form.Item name="base_url" label="平台 HTTPS 访问地址（选填）" rules={[
         {
           validator: (_, value?: string) => {
@@ -112,15 +124,15 @@ function BotConfigForm({ saved, onDirtyChange }: {
       <Form.Item name="enabled" label="启用机器人" valuePropName="checked">
         <Switch checkedChildren="启用" unCheckedChildren="停用" />
       </Form.Item>
-      <div className={`${styles.buttons} ${styles.botActions}`}>
+      {canConfigure && <div className={`${styles.buttons} ${styles.botActions}`}>
         <Button htmlType="submit" type="primary" disabled={!dirty} loading={saving}>保存机器人配置</Button>
-      </div>
+      </div>}
     </div>
     {error && <Typography.Text type="danger" aria-live="polite">{error}</Typography.Text>}
   </Form>
 }
 
-function FeishuSettings() {
+function FeishuSettings({ canConfigure }: { canConfigure: boolean }) {
   const { modal } = App.useApp()
   const bot = useQuery({ queryKey: botKey, queryFn: () => ledgerRequest<Bot>('/bot-config') })
   const [botDirty, setBotDirty] = useState(false)
@@ -173,6 +185,7 @@ function FeishuSettings() {
       {bot.data ? <BotConfigForm
         key={draftRevision}
         saved={bot.data}
+        canConfigure={canConfigure}
         onDirtyChange={setBotDirty}
       /> : bot.isPending ? <Skeleton active paragraph={{ rows: 2 }} /> : <PlatformNotice
         type="error"
@@ -181,7 +194,7 @@ function FeishuSettings() {
         action={<Button size="small" loading={bot.isFetching} onClick={() => void bot.refetch()}>重新加载配置</Button>}
       />}
     </section>
-    <EnergyEntryCardSettings key={draftRevision} botEnabled={Boolean(bot.data?.definition.enabled)} onDirtyChange={setScheduleDirty} />
+    <EnergyEntryCardSettings key={draftRevision} botEnabled={Boolean(bot.data?.definition.enabled)} canConfigure={canConfigure} onDirtyChange={setScheduleDirty} />
   </div>
 }
 
@@ -191,6 +204,11 @@ export function EnergySettingsClient({ options, optionsError, reloadOptions }: {
   reloadOptions?: () => void
 }) {
   const [tab, setTab] = useState('configuration')
+  const canQuery = useAuthStore(state => state.hasPagePermission('energy:settings', 'query'))
+  const canConfigure = useAuthStore(state => state.hasPagePermission('energy:settings', 'operate', 'sync_config'))
+  const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false)
+  if (!hydrated) return <Skeleton active />
+  if (!canQuery) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="需要能源配置管理查看权限" />
   if (!options && optionsError) return <PlatformNotice
     type="error"
     title={getUserErrorMessage(optionsError.message)}
@@ -198,9 +216,8 @@ export function EnergySettingsClient({ options, optionsError, reloadOptions }: {
     action={<Button size="small" onClick={reloadOptions}>重新加载配置权限</Button>}
   />
   if (!options) return <Skeleton active />
-  if (!options.is_manager) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="需要能源配置管理操作权限" />
   return <Tabs activeKey={tab} onChange={setTab} destroyOnHidden={false} items={[
-    { key: 'configuration', label: '飞书配置', children: <FeishuSettings /> },
-    { key: 'notifications', label: '消息记录', children: <EnergyNotificationRuns active={tab === 'notifications'} /> },
+    { key: 'configuration', label: '飞书配置', children: <FeishuSettings canConfigure={canConfigure} /> },
+    { key: 'notifications', label: '消息记录', children: <EnergyNotificationRuns active={tab === 'notifications'} canRetry={canConfigure} canRetryReceipt={options.is_manager} /> },
   ]} />
 }

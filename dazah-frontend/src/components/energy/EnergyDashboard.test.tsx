@@ -16,7 +16,7 @@ vi.mock('next/navigation', async () => {
   )) }
 })
 vi.mock('@/lib/useAppearance', () => ({ useAppearance: () => ({ resolved: state.dark ? 'dark' : 'light' }) }))
-vi.mock('echarts-for-react', () => ({ default: ({ option, theme: appearance }: { option: { series?: { type: string; name: string; data: unknown[] }[] }; theme?: string }) => <div data-chart={option.series?.[0]?.type} data-series={option.series?.[0]?.name} data-values={JSON.stringify(option.series?.[0]?.data)} data-theme={appearance || 'light'} /> }))
+vi.mock('echarts-for-react/lib/core', () => ({ default: ({ option, theme: appearance }: { option: { series?: { type: string; name: string; data: unknown[] }[] }; theme?: string }) => <div data-chart={option.series?.[0]?.type} data-series={option.series?.[0]?.name} data-values={JSON.stringify(option.series?.[0]?.data)} data-theme={appearance || 'light'} /> }))
 vi.mock('@/lib/api/energy-ledger', async importOriginal => {
   const original = await importOriginal<typeof import('@/lib/api/energy-ledger')>()
   return { ...original, ledgerRequest: vi.fn(async (path: string) => {

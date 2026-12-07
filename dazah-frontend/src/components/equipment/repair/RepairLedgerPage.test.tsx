@@ -419,6 +419,19 @@ describe('RepairLedgerPage', () => {
     expect(lastDrawerProps()).toMatchObject({ open: true })
   })
 
+  it('allows a workshop operator to sync without changing Feishu settings', async () => {
+    useAuthStore.getState().setUser({
+      id: 'equipment-operator', name: '设备操作员', role: 'user',
+      page_permissions: [{ page_key: 'equipment:maintenance', module_code: 'equipment',
+        permissions: ['access', 'query', 'operate'], sensitive_actions: ['sync_config'],
+        visible_sections: ['201-1'], data_scope: { scope_type: 'not_applicable' }, source: 'user' }],
+    })
+    await renderPage()
+    expect(buttonNamed('配置')).toBeUndefined()
+    await click(buttonNamed('飞书同步'))
+    expect(api.triggerRepairSync).toHaveBeenCalledWith('201-1')
+  })
+
   it('syncs from Feishu on demand and reloads the data', async () => {
     await renderPage()
     const callsBefore = api.fetchRepairRecords.mock.calls.length

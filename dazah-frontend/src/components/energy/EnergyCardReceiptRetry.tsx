@@ -9,7 +9,7 @@ import { useAuthStore } from '@/stores/auth'
 export const energyNotificationKey = ['energy-ledger', 'notifications']
 const receiptKey = ['energy-ledger', 'entry-card-receipts']
 
-export function EnergyCardReceiptRetry({ row, page }: { row: Notification; page: 'entry' | 'settings' }) {
+export function EnergyCardReceiptRetry({ row, page }: { row: Notification; page: 'reports' | 'settings' }) {
   const { message } = App.useApp()
   const client = useQueryClient()
   const retry = useMutation({
@@ -53,7 +53,7 @@ export function OwnEnergyCardReceipts({ date, dataset }: { date: string; dataset
   return <Space orientation="vertical" size={8} aria-label="飞书填报卡片更新">
     {receipts.data.map(row => <Space key={row.id} wrap>
       <Typography.Text>飞书填报卡片{row.part_number && row.part_count ? `（${row.part_number}/${row.part_count}）` : ''}</Typography.Text>
-      <EnergyCardReceiptRetry row={row} page="entry" />
+      <EnergyCardReceiptRetry row={row} page="reports" />
     </Space>)}
   </Space>
 }

@@ -10,7 +10,9 @@ from app.core.config import get_settings
 from app.core.exceptions import AppException, NotFoundException
 from app.modules.equipment import repository as repo
 from app.modules.equipment.models.work_order_image import WorkOrderImage
+from app.modules.equipment.page_scope import require_workshop
 from app.modules.equipment.schemas.work_order_image import WORK_ORDER_IMAGE_LIMIT
+from app.platform.identity.data_scope import current_page_visible_sections
 
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp"}
 
@@ -24,9 +26,15 @@ async def upload_images(
     from app.core.storage import upload_object
 
     settings = get_settings()
-    wo = await repo.get_work_order_by_id(db, work_order_id)
+    scoped = current_page_visible_sections.get() is not None
+    wo = (
+        await repo.get_work_order_by_id(db, work_order_id, for_update=True)
+        if scoped else await repo.get_work_order_by_id(db, work_order_id)
+    )
     if not wo:
         raise NotFoundException("工单", str(work_order_id))
+    if scoped:
+        require_workshop(wo.equipment.workshop_code if wo.equipment else None)
 
     existing = await repo.get_images_by_work_order(db, work_order_id)
     if len(existing) + len(files) > 9:

@@ -20,7 +20,7 @@ async function write<T>(path: string, payload: unknown, method = 'POST') {
     const headers = await getAuthHeaders()
     // Workbook imports require the energy settings grant.
     if (path.startsWith('/imports/')) headers['X-Dazah-Page-Path'] = '/energy/settings'
-    if (path === '/input-readings' || path === '/input-number') headers['X-Dazah-Page-Path'] = '/energy/entry'
+    if (path === '/input-readings' || path === '/input-number') headers['X-Dazah-Page-Path'] = '/energy/reports'
     const result = await ledgerRequest<T>(path, { method, body: JSON.stringify(payload) }, headers)
     revalidatePath('/energy', 'layout')
     return result
@@ -101,13 +101,14 @@ export async function sendEnergyEntryCard(payload: EntryCardSend) {
   return mutateEntryCards<EntryCardSendResponse>('/entry-card-sends', 'POST', payload)
 }
 
-export async function retryEnergyEntryCardReceipt(id: string, page: 'entry' | 'settings') {
+export async function retryEnergyEntryCardReceipt(id: string, page: 'reports' | 'settings') {
   return serverActionResult('重试更新飞书卡片', async () => {
     const record = z.uuid().safeParse(id)
     if (!record.success) throw new UserFacingError('填报卡片编号无效')
+    if (page !== 'reports' && page !== 'settings') throw new UserFacingError('当前页面不支持重试填报回执')
     const headers = await getAuthHeaders()
     if (!headers.Authorization) throw new ActionRequestError(401, '请先登录')
-    headers['X-Dazah-Page-Path'] = page === 'settings' ? '/energy/settings' : '/energy/entry'
+    headers['X-Dazah-Page-Path'] = `/energy/${page}`
     const response = await fetch(serverApiUrl(`/api/v1/energy/entry-card-receipts/${record.data}/retry`), {
       method: 'POST', headers, cache: 'no-store',
     })
@@ -121,7 +122,7 @@ export async function previewLedgerImport(formData: FormData) {
   const headers = await getAuthHeaders()
   headers['X-Dazah-Page-Path'] = '/energy/settings'
   delete headers['Content-Type']
-  const query = new URLSearchParams({ numbers_only: 'true' })
+  const query = new URLSearchParams()
   for (const key of ['year', 'start_date', 'end_date']) {
     const value = formData.get(key)
     if (typeof value === 'string' && value) query.set(key, value)

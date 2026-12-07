@@ -30,7 +30,6 @@ async def test_energy_inventory_excludes_retired_pages(
     )
     assert {page.route_path for page in energy.pages} == {
         "/energy",
-        "/energy/entry",
         "/energy/reports",
     }
 
@@ -102,7 +101,7 @@ async def test_module_coverage_http_inventory_disabled_and_admin_boundary(
             for item in administration["pages"]
             if item["enabled_count"]
         } == expected_admin_pages
-        assert data["total_pages"] == 278 + administration["total_pages"]
+        assert data["total_pages"] == 277 + administration["total_pages"]
         assert data["covered_pages"] == 231 + len(expected_admin_pages)
         assert modules["hr"]["registered_count"] == 22
         offboarding_write = next(

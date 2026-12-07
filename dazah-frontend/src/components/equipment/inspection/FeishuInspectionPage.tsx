@@ -24,6 +24,8 @@ import type {
 } from '@/types/inspection-feishu'
 import { InspectionFeishuConfigDrawer } from './InspectionFeishuConfigDrawer'
 import { usePagePermissions } from '@/hooks/usePagePermissions'
+import { visibleEquipmentWorkshops } from '@/lib/equipment-page-permissions'
+import { useAuthStore } from '@/stores/auth'
 
 const C = {
   ink: 'var(--color-ink)', slate: 'var(--color-slate)', stone: 'var(--color-stone)',
@@ -134,11 +136,12 @@ function fmtInspectDate(iso: string): string {
 // ── 同步状态栏 ─────────────────────────────────────────────────────
 
 function SyncBar({
-  status, syncing, canSync, onSync, onOpenConfig,
+  status, syncing, canSync, canConfigure, onSync, onOpenConfig,
 }: {
   status: InspectionFeishuSyncStatus | null
   syncing: boolean
   canSync: boolean
+  canConfigure: boolean
   onSync: () => void
   onOpenConfig: () => void
 }) {
@@ -170,16 +173,12 @@ function SyncBar({
             )}
           </>
         )}
-        {canSync && (
-          <>
-            <Button size="small" icon={<SyncOutlined spin={syncing} />} onClick={onSync} loading={syncing}>
-              飞书同步
-            </Button>
-            <Button size="small" icon={<SettingOutlined />} onClick={onOpenConfig}>
-              配置
-            </Button>
-          </>
-        )}
+        {canSync && <Button size="small" icon={<SyncOutlined spin={syncing} />} onClick={onSync} loading={syncing}>
+          飞书同步
+        </Button>}
+        {canConfigure && <Button size="small" icon={<SettingOutlined />} onClick={onOpenConfig}>
+          配置
+        </Button>}
       </div>
       <p style={{ fontSize: 12, color: '#b5b1a8', margin: 0 }}>
         巡检数据在飞书多维表格录入，平台每 5 分钟自动同步
@@ -470,6 +469,8 @@ export function FeishuInspectionPage({
   const [refreshKey, setRefreshKey] = useState(0)
   const [configOpen, setConfigOpen] = useState(false)
   const { canSync } = usePagePermissions('equipment:inspection')
+  const user = useAuthStore((state) => state.user)
+  const canConfigure = canSync && visibleEquipmentWorkshops(user, 'equipment:inspection') === null
 
   useEffect(() => {
     fetchInspectionFeishuSyncStatus(workshopCode)
@@ -508,7 +509,7 @@ export function FeishuInspectionPage({
             extra={(
               <SyncBar
                 status={status} syncing={syncing}
-                canSync={canSync} onSync={handleSync} onOpenConfig={() => setConfigOpen(true)}
+                canSync={canSync} canConfigure={canConfigure} onSync={handleSync} onOpenConfig={() => setConfigOpen(true)}
               />
             )}
           />
@@ -533,7 +534,7 @@ export function FeishuInspectionPage({
       <InspectionFeishuConfigDrawer
         workshopCode={workshopCode}
         workshopLabel={workshopLabel}
-        open={canSync && configOpen}
+        open={canConfigure && configOpen}
         onClose={() => setConfigOpen(false)}
         onSaved={() => setRefreshKey((k) => k + 1)}
       />

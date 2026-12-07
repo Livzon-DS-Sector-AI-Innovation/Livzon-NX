@@ -8,14 +8,26 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { WorkbookReport } from '@/lib/api/energy-ledger'
 
 const query = vi.hoisted(() => ({ data: undefined as WorkbookReport | undefined, error: undefined as Error | undefined, refetch: vi.fn() }))
-const access = vi.hoisted(() => ({ canImport: false }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: (selector: (state: { hasPagePermission: () => boolean }) => boolean) => selector({ hasPagePermission: () => access.canImport }) }))
+const access = vi.hoisted(() => ({ canImport: false, canExport: false, canEnter: false }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: (selector: (state: { hasPagePermission: (page: string, level: string, action?: string) => boolean }) => boolean) => selector({
+  hasPagePermission: (page, level, action) => level === 'operate' && (
+    (page === 'energy:reports' && !action && access.canEnter) ||
+    (page === 'energy:settings' && action === 'bulk_import' && access.canImport) ||
+    (page === 'energy:reports' && action === 'sensitive_export' && access.canExport)
+  ),
+}) }))
+vi.mock('@/lib/api/energy-ledger', async original => ({
+  ...await original<typeof import('@/lib/api/energy-ledger')>(), fetchEnergyWorkbookExport: vi.fn(),
+}))
+vi.mock('@/lib/download', () => ({ downloadBytes: vi.fn() }))
 vi.mock('./EnergyWorkbookImport', () => ({ EnergyWorkbookImport: ({ year }: { year: number }) => <div>导入年份：{year}</div> }))
 vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({}), useQuery: (options: { queryKey: string[] }) => options.queryKey[1] === 'workbook' ? query : {} }))
 
 import { EnergyWorkbookClient } from './EnergyWorkbookClient'
+import { fetchEnergyWorkbookExport } from '@/lib/api/energy-ledger'
+import { downloadBytes } from '@/lib/download'
 
-afterEach(() => { query.data = undefined; query.error = undefined; query.refetch.mockReset(); access.canImport = false; document.body.innerHTML = '' })
+afterEach(() => { query.data = undefined; query.error = undefined; query.refetch.mockReset(); access.canImport = false; access.canExport = false; access.canEnter = false; vi.clearAllMocks(); document.body.innerHTML = '' })
 
 describe('monthly original workbook views', () => {
   it.each([false, true])('keeps formula failure states and displays formula results without hover tips (dark=%s)', async dark => {
@@ -68,7 +80,7 @@ describe('monthly original workbook views', () => {
       expect(Array.from(node.querySelectorAll('tr[data-row-key] td:nth-child(2)')).map(cell => cell.textContent)).toEqual(['', '不适用', '0'])
     } finally { await act(async () => root.unmount()) }
   })
-  it('hydrates exports before displaying the authorized import button', async () => {
+  it('hydrates before displaying the authorized import button', async () => {
     access.canImport = true
     const node = document.createElement('div'); document.body.append(node)
     const content = <App><EnergyWorkbookClient year={2026} month={7} dataset="日总量" /></App>
@@ -87,6 +99,7 @@ describe('monthly original workbook views', () => {
     const root = createRoot(node)
     await act(async () => root.render(<App><EnergyWorkbookClient year={2026} month={7} dataset="日总量" /></App>))
     expect(node.textContent).not.toContain('按原表逐日查看')
+    expect(node.textContent).not.toContain('导出报表')
     expect(node.querySelector('[role=alert]')).toBeNull()
     const button = Array.from(node.querySelectorAll('button')).find(item => item.textContent?.replaceAll(' ', '') === '导入Excel')
     expect(Boolean(button)).toBe(allowed)
@@ -97,6 +110,9 @@ describe('monthly original workbook views', () => {
     await act(async () => root.unmount())
   })
   it('distinguishes zero from blank values and keeps the export month', async () => {
+    access.canExport = true
+    const bytes = new ArrayBuffer(0)
+    vi.mocked(fetchEnergyWorkbookExport).mockResolvedValue(bytes)
     query.data = { numbers_only: false, year: 2026, month: 7, dataset: '饮用水码', columns: [{ key: '2', label: '101水表', unit: 'm3', value_kind: 'reading', quantity_kind: 'volume' }], rows: [{ date: '2026-07-01', cells: { '2': { value: '0', status: 'complete' } } }, { date: '2026-07-02', cells: { '2': { value: null, status: 'missing_reading' } } }, { date: '2026-07-03', cells: { '2': { value: null, status: 'unconfigured' } } }], available_count: 1, expected_count: 3 }
     const node = document.createElement('div'); document.body.append(node)
     const root = createRoot(node)
@@ -106,14 +122,22 @@ describe('monthly original workbook views', () => {
     expect(node.textContent).toContain('待确认配置')
     expect(Array.from(node.querySelectorAll('td')).some(cell => cell.textContent === '0')).toBe(true)
     const exportButton = Array.from(node.querySelectorAll('button')).find(button => button.textContent === '导出报表')!
-    await act(async () => exportButton.click())
-    const exports = Array.from(document.querySelectorAll('a')).map(link => link.getAttribute('href'))
-    expect(exports).toContain('/api/v1/energy/reporting/workbook/export?year=2026&month=7')
-    expect(exports.some(url => url?.includes('dataset=%E9%A5%AE%E7%94%A8%E6%B0%B4%E7%A0%81'))).toBe(true)
+    for (const [label, dataset] of [['导出当前数据表', '饮用水码'], ['导出本月全部工作表', undefined]]) {
+      await act(async () => exportButton.click())
+      const entry = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].find(item => item.textContent === label)
+      expect(entry).toBeDefined()
+      await act(async () => entry?.click())
+      const scope = [...document.querySelectorAll('[role=dialog]')].find(item => item.textContent?.includes(dataset ? `的「${dataset}」` : '的全部工作表'))
+      const confirm = [...(scope?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(item => item.textContent?.replace(/\s/g, '') === '确认导出')
+      expect(confirm).toBeDefined()
+      await act(async () => confirm?.click())
+      expect(fetchEnergyWorkbookExport).toHaveBeenLastCalledWith({ year: 2026, month: 7, dataset })
+      expect(downloadBytes).toHaveBeenLastCalledWith(bytes, 'energy-workbook-2026-07.xlsx')
+    }
     await act(async () => root.unmount())
   })
   it.each([false, true])('keeps calculated workshop cells read-only in numeric reports (dark=%s)', async dark => {
-    access.canImport = true
+    access.canEnter = true
     query.data = { numbers_only: true, year: 2026, month: 10, dataset: '101车间', columns: [
       { key: '3', label: '电', unit: '', value_kind: 'usage', quantity_kind: '' },
       { key: '4', label: '蒸汽', unit: '', value_kind: 'usage', quantity_kind: '' },

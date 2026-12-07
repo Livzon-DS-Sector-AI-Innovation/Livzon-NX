@@ -32,6 +32,7 @@ from app.modules.equipment.service.inspection_feishu_config import (
     get_effective_config,
     list_enabled_workshops,
 )
+from app.platform.identity.data_scope import current_page_visible_sections
 from app.platform.integrations.feishu.bitable import BitableClient
 
 logger = logging.getLogger(__name__)
@@ -976,7 +977,10 @@ async def today_summary(db: AsyncSession, workshop_code: str) -> dict[str, Any]:
 async def today_summaries_all(db: AsyncSession) -> list[dict[str, Any]]:
     """各已启用镜像车间的今日巡检进度汇总（设备汇总页）。"""
     summaries: list[dict[str, Any]] = []
+    allowed = current_page_visible_sections.get()
     for workshop_code in await list_enabled_workshops(db):
+        if allowed is not None and workshop_code not in allowed:
+            continue
         summary = await today_summary(db, workshop_code)
         summaries.append({"workshop_code": workshop_code, **summary})
     return summaries

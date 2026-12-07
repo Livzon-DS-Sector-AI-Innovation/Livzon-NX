@@ -20,6 +20,7 @@ from app.modules.energy.ledger_models import (
     EnergyUsageFact,
 )
 from app.modules.energy.ledger_schemas import MeterDefinition
+from app.modules.energy.ledger_service import EnergyLedgerService
 from app.platform.identity.deps import get_current_user
 from app.platform.identity.models import User
 from app.platform.integrations.feishu.im import FeishuMessageSendResult
@@ -78,7 +79,7 @@ async def direct_client(db_session, monkeypatch):
         async with AsyncClient(
             transport=ASGITransport(app=app),
             base_url="http://test",
-            headers={"X-Dazah-Page-Key": "energy:entry"},
+            headers={"X-Dazah-Page-Key": "energy:reports"},
         ) as client:
             yield client, db_session, point
     finally:
@@ -229,21 +230,13 @@ async def test_overview_reads_legacy_unconfirmed_workbook_metadata(direct_client
         )
     )
     await db.flush()
-    response = await client.get(
-        "/api/v1/energy/reporting",
-        params={
-            "start_date": "2026-10-01",
-            "end_date": "2026-10-01",
-            "report_scope": "plant",
-            "include_basis": "true",
-        },
-        headers={"X-Dazah-Page-Key": "energy:ledger-overview"},
+    report = await EnergyLedgerService(db).report(
+        date(2026, 10, 1), date(2026, 10, 1), report_scope="plant", include_basis=True
     )
-    assert response.status_code == 200, response.text
-    data = response.json()["data"]
-    assert data["totals"][0]["unit"] == "待确认"
-    assert data["totals"][0]["basis"]["nodes"][0]["name"] == "电量"
-    assert data["totals"][0]["value"] is None
+    total = report.totals[0]
+    assert total.unit == "待确认"
+    assert total.basis is not None and total.basis.nodes[0].name == "电量"
+    assert total.value is None
     response = await client.get(
         "/api/v1/energy/input-readings",
         params={
@@ -303,7 +296,7 @@ async def test_direct_submission_notifies_actor_without_plan_or_task(
     assert run.status == "sent" and run.message_id == "test-message"
     assert send.call_args.kwargs["tenant_access_token"] == "fake-test-token"
     assert send.call_args.kwargs["receive_id"] == "test-employee"
-    assert "date=2026-10-20" in send.call_args.kwargs["content"]
-    assert "/energy/entry?" in send.call_args.kwargs["content"]
+    assert "reading_date=2026-10-20" in send.call_args.kwargs["content"]
+    assert "/energy/reports?" in send.call_args.kwargs["content"]
     await notifications.deliver_notifications(db, datetime.now(UTC))
     send.assert_awaited_once()

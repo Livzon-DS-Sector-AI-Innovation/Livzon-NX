@@ -668,9 +668,11 @@ it('lists repair summary and maintenance as separate equipment permission pages'
   const data = result('A')
   data.definitions = [
     { page_key: 'equipment:summary', module_code: 'equipment', page_name: '检修汇总',
-      route_path: '/equipment?module=summary', supported_scope_types: ['not_applicable'] },
+      route_path: '/equipment?module=summary', supported_scope_types: ['not_applicable'],
+      workshop_scope_options: { '201-1': '201一车间', '201-2': '201二车间' } },
     { page_key: 'equipment:maintenance', module_code: 'equipment', page_name: '设备检修',
-      route_path: '/equipment/maintenance', supported_scope_types: ['not_applicable'] },
+      route_path: '/equipment/maintenance', supported_scope_types: ['not_applicable'],
+      workshop_scope_options: { '201-1': '201一车间', '201-2': '201二车间' } },
   ]
   mocks.get.mockResolvedValue(data)
   await show('A')
@@ -685,9 +687,16 @@ it('lists repair summary and maintenance as separate equipment permission pages'
   expect(host.querySelector('#role-page-permission-detail')?.getAttribute('aria-label')).toBe('页面权限详情：检修汇总')
   await act(async () => query().click())
   expect(query().checked).toBe(true)
+  const all = () => [...host.querySelectorAll('label')]
+    .find((label) => label.textContent === '全部车间')!.querySelector<HTMLInputElement>('input')!
+  expect(all().checked).toBe(true)
+  await act(async () => all().click())
+  expect(host.querySelector('[aria-label="指定车间"]')).not.toBeNull()
   await selectPage('设备检修')
   expect(host.querySelector('#role-page-permission-detail')?.getAttribute('aria-label')).toBe('页面权限详情：设备检修')
   expect(query().checked).toBe(false)
+  expect(all().checked).toBe(true)
+  expect(all().disabled).toBe(true)
 })
 
 it.each(['light', 'dark'] as const)('defaults to the selected page branch in %s mode', async (mode) => {

@@ -86,6 +86,8 @@ desktop.ini
 **/__pycache__/
 **/.pytest_cache/
 **/.pytest-cache/
+/pytest-of-*/
+/dazah-backend/pytest-of-*/
 **/.ruff_cache/
 **/.mypy_cache/
 **/.venv/
@@ -114,6 +116,8 @@ desktop.ini
 # Temporary and generated leftovers
 /outputs/
 /dazah-frontend/outputs/
+# Python tempfile names without an extension in the backend working directory
+/dazah-backend/tmp[a-z0-9_][a-z0-9_][a-z0-9_][a-z0-9_][a-z0-9_][a-z0-9_][a-z0-9_][a-z0-9_]
 **/tmp/
 **/temp/
 **/*.bak

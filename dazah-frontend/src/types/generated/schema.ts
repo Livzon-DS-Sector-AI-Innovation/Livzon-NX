@@ -1931,23 +1931,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/energy/data-quality": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Quality */
-        get: operations["quality_api_v1_energy_data_quality_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/energy/entry-card-receipts": {
         parameters: {
             query?: never;
@@ -2051,23 +2034,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/energy/imports/{batch_id}/prepare": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Prepare Workbook */
-        post: operations["prepare_workbook_api_v1_energy_imports__batch_id__prepare_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/energy/input-fields": {
         parameters: {
             query?: never;
@@ -2121,15 +2087,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/energy/ledger-history/{kind}/{entity_id}": {
+    "/api/v1/energy/ledger-history/reading/{entity_id}": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** History */
-        get: operations["history_api_v1_energy_ledger_history__kind___entity_id__get"];
+        /** Reading History */
+        get: operations["reading_history_api_v1_energy_ledger_history_reading__entity_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2189,23 +2155,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/energy/reporting": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Report */
-        get: operations["report_api_v1_energy_reporting_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/energy/reporting/datasets": {
         parameters: {
             query?: never;
@@ -2218,57 +2167,6 @@ export interface paths {
         put?: never;
         /** Create Workbook Dataset */
         post: operations["create_workbook_dataset_api_v1_energy_reporting_datasets_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/energy/reporting/export": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Export Report */
-        get: operations["export_report_api_v1_energy_reporting_export_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/energy/reporting/metrics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Reporting Metrics */
-        get: operations["reporting_metrics_api_v1_energy_reporting_metrics_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/energy/reporting/trace/{fact_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Trace */
-        get: operations["trace_api_v1_energy_reporting_trace__fact_id__get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2357,40 +2255,8 @@ export interface paths {
          */
         get: operations["get_equipment_categories_api_v1_equipment_categories_get"];
         put?: never;
-        /**
-         * 创建设备分类
-         * @description 创建设备分类
-         */
-        post: operations["create_equipment_category_api_v1_equipment_categories_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/categories/{category_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 获取设备分类详情
-         * @description 获取设备分类详情
-         */
-        get: operations["get_equipment_category_api_v1_equipment_categories__category_id__get"];
-        /**
-         * 更新设备分类
-         * @description 更新设备分类
-         */
-        put: operations["update_equipment_category_api_v1_equipment_categories__category_id__put"];
         post?: never;
-        /**
-         * 删除设备分类
-         * @description 删除设备分类
-         */
-        delete: operations["delete_equipment_category_api_v1_equipment_categories__category_id__delete"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2616,7 +2482,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 健康度榜单（按车间/分档筛选） */
+        /**
+         * 健康度榜单（按车间/分档筛选）
+         * @deprecated
+         */
         get: operations["get_board_api_v1_equipment_health_board_get"];
         put?: never;
         post?: never;
@@ -2633,7 +2502,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 设备健康档案（最新快照+趋势） */
+        /**
+         * 设备健康档案（最新快照+趋势）
+         * @deprecated
+         */
         get: operations["get_equipment_health_api_v1_equipment_health_equipment__equipment_id__get"];
         put?: never;
         post?: never;
@@ -2650,27 +2522,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 月度报告列表 */
+        /**
+         * 月度报告列表
+         * @deprecated
+         */
         get: operations["list_reports_api_v1_equipment_health_monthly_reports_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/health/monthly-reports/generate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 生成/重新生成指定月份报告 */
-        post: operations["generate_report_api_v1_equipment_health_monthly_reports_generate_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2684,7 +2542,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查看指定月份报告 */
+        /**
+         * 查看指定月份报告
+         * @deprecated
+         */
         get: operations["get_report_api_v1_equipment_health_monthly_reports__report_month__get"];
         put?: never;
         post?: never;
@@ -2701,44 +2562,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 设备维修病历（聚合档案） */
+        /**
+         * 设备维修病历（聚合档案）
+         * @deprecated
+         */
         get: operations["get_profile_api_v1_equipment_health_repair_profile__equipment_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/health/repair-profile/{equipment_id}/refresh": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 手动刷新设备维修病历 */
-        post: operations["refresh_profile_api_v1_equipment_health_repair_profile__equipment_id__refresh_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/health/snapshots/run": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 手动触发健康快照（管理调试用） */
-        post: operations["run_snapshots_api_v1_equipment_health_snapshots_run_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2755,27 +2585,8 @@ export interface paths {
         /** 飞书自建应用清单 */
         get: operations["list_feishu_apps_api_v1_equipment_inspection_feishu_apps_get"];
         put?: never;
-        /** 登记飞书自建应用 */
-        post: operations["create_feishu_app_api_v1_equipment_inspection_feishu_apps_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/inspection/feishu/apps/{app_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** 更新飞书自建应用（改名或轮换 Secret） */
-        put: operations["update_feishu_app_api_v1_equipment_inspection_feishu_apps__app_id__put"];
         post?: never;
-        /** 删除飞书自建应用（被车间引用时阻断） */
-        delete: operations["delete_feishu_app_api_v1_equipment_inspection_feishu_apps__app_id__delete"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2792,23 +2603,6 @@ export interface paths {
         get: operations["get_feishu_config_api_v1_equipment_inspection_feishu_config_get"];
         /** 保存设备巡检飞书镜像配置 */
         put: operations["save_feishu_config_api_v1_equipment_inspection_feishu_config_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/inspection/feishu/config-list": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 飞书配置清单（各车间凭据状态与多维表格链接） */
-        get: operations["list_feishu_configs_api_v1_equipment_inspection_feishu_config_list_get"];
-        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -2948,57 +2742,7 @@ export interface paths {
          */
         get: operations["get_locations_api_v1_equipment_locations_get"];
         put?: never;
-        /**
-         * 创建位置
-         * @description 创建位置
-         */
-        post: operations["create_location_api_v1_equipment_locations_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/locations/{location_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 获取位置详情
-         * @description 获取位置详情
-         */
-        get: operations["get_location_api_v1_equipment_locations__location_id__get"];
-        /**
-         * 更新位置
-         * @description 更新位置
-         */
-        put: operations["update_location_api_v1_equipment_locations__location_id__put"];
         post?: never;
-        /**
-         * 删除位置
-         * @description 删除位置
-         */
-        delete: operations["delete_location_api_v1_equipment_locations__location_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/maintenance/calibration/plans": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 校准计划列表 */
-        get: operations["list_calibration_plans_api_v1_equipment_maintenance_calibration_plans_get"];
-        put?: never;
-        /** 新增校准计划 */
-        post: operations["create_calibration_plan_api_v1_equipment_maintenance_calibration_plans_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3012,7 +2756,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查询到期/逾期的校准计划 */
+        /**
+         * 查询到期/逾期的校准计划
+         * @deprecated
+         */
         get: operations["get_overdue_plans_api_v1_equipment_maintenance_calibration_plans_overdue_get"];
         put?: never;
         post?: never;
@@ -3029,30 +2776,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 校准计划详情 */
+        /**
+         * 校准计划详情
+         * @deprecated
+         */
         get: operations["get_calibration_plan_api_v1_equipment_maintenance_calibration_plans__plan_id__get"];
-        /** 修改校准计划 */
-        put: operations["update_calibration_plan_api_v1_equipment_maintenance_calibration_plans__plan_id__put"];
-        post?: never;
-        /** 删除校准计划 */
-        delete: operations["delete_calibration_plan_api_v1_equipment_maintenance_calibration_plans__plan_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/maintenance/calibration/records": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 校准记录列表 */
-        get: operations["list_calibration_records_api_v1_equipment_maintenance_calibration_records_get"];
         put?: never;
-        /** 新增校准记录 */
-        post: operations["create_calibration_record_api_v1_equipment_maintenance_calibration_records_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3066,27 +2796,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 校准记录详情 */
+        /**
+         * 校准记录详情
+         * @deprecated
+         */
         get: operations["get_calibration_record_api_v1_equipment_maintenance_calibration_records__record_id__get"];
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/maintenance/config/claim-timeout": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 获取抢单超时配置 */
-        get: operations["get_claim_timeout_api_v1_equipment_maintenance_config_claim_timeout_get"];
-        /** 更新抢单超时配置 */
-        put: operations["update_claim_timeout_api_v1_equipment_maintenance_config_claim_timeout_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3101,11 +2816,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查询维修措施列表 */
+        /**
+         * 查询维修措施列表
+         * @deprecated
+         */
         get: operations["list_codes_api_v1_equipment_maintenance_failure_codes_actions_get"];
         put?: never;
-        /** 新增维修措施 */
-        post: operations["create_api_v1_equipment_maintenance_failure_codes_actions_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3119,13 +2836,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查询单个维修措施 */
+        /**
+         * 查询单个维修措施
+         * @deprecated
+         */
         get: operations["get_one_api_v1_equipment_maintenance_failure_codes_actions__code_id__get"];
-        /** 修改维修措施 */
-        put: operations["update_api_v1_equipment_maintenance_failure_codes_actions__code_id__put"];
+        put?: never;
         post?: never;
-        /** 删除维修措施 */
-        delete: operations["delete_api_v1_equipment_maintenance_failure_codes_actions__code_id__delete"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3138,11 +2856,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查询故障原因列表 */
+        /**
+         * 查询故障原因列表
+         * @deprecated
+         */
         get: operations["list_codes_api_v1_equipment_maintenance_failure_codes_causes_get"];
         put?: never;
-        /** 新增故障原因 */
-        post: operations["create_api_v1_equipment_maintenance_failure_codes_causes_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3156,13 +2876,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查询单个故障原因 */
+        /**
+         * 查询单个故障原因
+         * @deprecated
+         */
         get: operations["get_one_api_v1_equipment_maintenance_failure_codes_causes__code_id__get"];
-        /** 修改故障原因 */
-        put: operations["update_api_v1_equipment_maintenance_failure_codes_causes__code_id__put"];
+        put?: never;
         post?: never;
-        /** 删除故障原因 */
-        delete: operations["delete_api_v1_equipment_maintenance_failure_codes_causes__code_id__delete"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3178,8 +2899,7 @@ export interface paths {
         /** 查询故障现象列表 */
         get: operations["list_codes_api_v1_equipment_maintenance_failure_codes_symptoms_get"];
         put?: never;
-        /** 新增故障现象 */
-        post: operations["create_api_v1_equipment_maintenance_failure_codes_symptoms_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3193,29 +2913,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查询单个故障现象 */
+        /**
+         * 查询单个故障现象
+         * @deprecated
+         */
         get: operations["get_one_api_v1_equipment_maintenance_failure_codes_symptoms__code_id__get"];
-        /** 修改故障现象 */
-        put: operations["update_api_v1_equipment_maintenance_failure_codes_symptoms__code_id__put"];
-        post?: never;
-        /** 删除故障现象 */
-        delete: operations["delete_api_v1_equipment_maintenance_failure_codes_symptoms__code_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/maintenance/inspection-templates/complete/{work_order_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
         put?: never;
-        /** 提交巡检结果 */
-        post: operations["complete_inspection_api_v1_equipment_maintenance_inspection_templates_complete__work_order_id__post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3229,44 +2933,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 维护计划列表 */
+        /**
+         * 维护计划列表
+         * @deprecated
+         */
         get: operations["list_maintenance_plans_api_v1_equipment_maintenance_plans_get"];
-        put?: never;
-        /** 新增维护计划 */
-        post: operations["create_maintenance_plan_api_v1_equipment_maintenance_plans_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/maintenance/plans/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 维护计划列表 */
-        get: operations["list_maintenance_plans_api_v1_equipment_maintenance_plans__get"];
-        put?: never;
-        /** 新增维护计划 */
-        post: operations["create_maintenance_plan_api_v1_equipment_maintenance_plans__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/maintenance/plans/overdue": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 查询到期/逾期的维护计划 */
-        get: operations["get_overdue_plans_api_v1_equipment_maintenance_plans_overdue_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3282,13 +2953,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 维护计划详情 */
+        /**
+         * 维护计划详情
+         * @deprecated
+         */
         get: operations["get_maintenance_plan_api_v1_equipment_maintenance_plans__plan_id__get"];
-        /** 修改维护计划 */
-        put: operations["update_maintenance_plan_api_v1_equipment_maintenance_plans__plan_id__put"];
+        put?: never;
         post?: never;
-        /** 删除维护计划 */
-        delete: operations["delete_maintenance_plan_api_v1_equipment_maintenance_plans__plan_id__delete"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3323,6 +2995,7 @@ export interface paths {
         };
         /**
          * 获取设备模块维修人员列表
+         * @deprecated
          * @description 从人员配置中获取所有在岗人员，供工单指派维修人时选择。
          */
         get: operations["list_maintainers_api_v1_equipment_maintenance_staff_maintainers_get"];
@@ -3341,7 +3014,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 工单列表 */
+        /**
+         * 工单列表
+         * @deprecated
+         */
         get: operations["list_work_orders_api_v1_equipment_maintenance_work_orders_get"];
         put?: never;
         /** 创建工单（报修） */
@@ -3359,8 +3035,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 工单列表 */
-        get: operations["list_work_orders_api_v1_equipment_maintenance_work_orders__get"];
+        get?: never;
         put?: never;
         /** 创建工单（报修） */
         post: operations["create_work_order_api_v1_equipment_maintenance_work_orders__post"];
@@ -3377,47 +3052,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 维修成本报表 */
-        get: operations["cost_report_api_v1_equipment_maintenance_work_orders_cost_report_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/maintenance/work-orders/efficiency": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
         /**
-         * 维修效能统计
-         * @description 维修效能聚合：平均响应/MTTR/紧急5分钟达标率/月度趋势/故障TOP10。
-         *
-         *     workshop 为空 = 全车间；只读聚合，无新表。
+         * 维修成本报表
+         * @deprecated
          */
-        get: operations["get_work_order_efficiency_api_v1_equipment_maintenance_work_orders_efficiency_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/maintenance/work-orders/statistics": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 工单统计 */
-        get: operations["get_work_order_statistics_api_v1_equipment_maintenance_work_orders_statistics_get"];
+        get: operations["cost_report_api_v1_equipment_maintenance_work_orders_cost_report_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3433,82 +3072,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 工单详情 */
-        get: operations["get_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__get"];
-        /** 更新工单 */
-        put: operations["update_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__put"];
-        post?: never;
         /**
-         * 删除工单
-         * @description 软删除工单；开放状态工单删除时同步恢复设备到建单前状态。
+         * 工单详情
+         * @deprecated
          */
-        delete: operations["delete_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/maintenance/work-orders/{work_order_id}/assign": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** 指派维修人 */
-        put: operations["assign_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__assign_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/maintenance/work-orders/{work_order_id}/claim": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** 抢单（维修人员自主接单） */
-        put: operations["claim_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__claim_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/maintenance/work-orders/{work_order_id}/close": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** 关闭工单 */
-        put: operations["close_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__close_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/maintenance/work-orders/{work_order_id}/complete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** 提交完成 */
-        put: operations["complete_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__complete_put"];
+        get: operations["get_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3523,26 +3092,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 工单事件时间线（方案E） */
+        /**
+         * 工单事件时间线（方案E）
+         * @deprecated
+         */
         get: operations["get_work_order_events_api_v1_equipment_maintenance_work_orders__work_order_id__events_get"];
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/maintenance/work-orders/{work_order_id}/external-cost": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** 补录外委费用 */
-        put: operations["set_external_cost_api_v1_equipment_maintenance_work_orders__work_order_id__external_cost_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3557,29 +3112,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 获取工单图片列表 */
+        /**
+         * 获取工单图片列表
+         * @deprecated
+         */
         get: operations["list_work_order_images_api_v1_equipment_maintenance_work_orders__work_order_id__images_get"];
         put?: never;
         /** 上传工单图片 */
         post: operations["upload_work_order_images_api_v1_equipment_maintenance_work_orders__work_order_id__images_post"];
         delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/maintenance/work-orders/{work_order_id}/images/{image_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** 删除工单图片 */
-        delete: operations["remove_work_order_image_api_v1_equipment_maintenance_work_orders__work_order_id__images__image_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -3592,7 +3133,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查看工单图片文件 */
+        /**
+         * 查看工单图片文件
+         * @deprecated
+         */
         get: operations["serve_work_order_image_api_v1_equipment_maintenance_work_orders__work_order_id__images__image_id__file_get"];
         put?: never;
         post?: never;
@@ -3609,80 +3153,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 工单领料记录 */
+        /**
+         * 工单领料记录
+         * @deprecated
+         */
         get: operations["get_material_consumptions_api_v1_equipment_maintenance_work_orders__work_order_id__materials_get"];
         put?: never;
-        /** 领料 */
-        post: operations["consume_materials_api_v1_equipment_maintenance_work_orders__work_order_id__materials_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/maintenance/work-orders/{work_order_id}/start": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** 开始维修 */
-        put: operations["start_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__start_put"];
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/maintenance/work-orders/{work_order_id}/transfer": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** 转派维修人（方案E） */
-        put: operations["transfer_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__transfer_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/maintenance/work-orders/{work_order_id}/verify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** 验收 */
-        put: operations["verify_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__verify_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/personnel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 人员列表 */
-        get: operations["list_personnel_api_v1_equipment_personnel_get"];
-        put?: never;
-        /** 从身份系统添加人员 */
-        post: operations["add_personnel_api_v1_equipment_personnel_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3696,45 +3173,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 按角色查询可分配人员 */
+        /**
+         * 按角色查询可分配人员
+         * @deprecated
+         */
         get: operations["get_candidates_api_v1_equipment_personnel_candidates_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/personnel/refresh-feishu": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 手动刷新飞书信息 */
-        post: operations["refresh_feishu_api_v1_equipment_personnel_refresh_feishu_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/personnel/roles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 角色列表 */
-        get: operations["list_roles_api_v1_equipment_personnel_roles_get"];
-        put?: never;
-        /** 创建角色 */
-        post: operations["create_role_api_v1_equipment_personnel_roles_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3748,13 +3193,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 角色详情 */
+        /**
+         * 角色详情
+         * @deprecated
+         */
         get: operations["get_role_api_v1_equipment_personnel_roles__role_id__get"];
-        /** 更新角色 */
-        put: operations["update_role_api_v1_equipment_personnel_roles__role_id__put"];
+        put?: never;
         post?: never;
-        /** 删除角色 */
-        delete: operations["delete_role_api_v1_equipment_personnel_roles__role_id__delete"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3767,48 +3213,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 人员详情 */
+        /**
+         * 人员详情
+         * @deprecated
+         */
         get: operations["get_personnel_api_v1_equipment_personnel__personnel_id__get"];
-        /** 更新人员 */
-        put: operations["update_personnel_api_v1_equipment_personnel__personnel_id__put"];
+        put?: never;
         post?: never;
-        /** 移除人员 */
-        delete: operations["delete_personnel_api_v1_equipment_personnel__personnel_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/personnel/{personnel_id}/categories": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** 全量更新人员角色分类 */
-        put: operations["update_categories_api_v1_equipment_personnel__personnel_id__categories_put"];
-        /** 设置人员角色设备分类 */
-        post: operations["assign_categories_api_v1_equipment_personnel__personnel_id__categories_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/personnel/{personnel_id}/roles": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** 全量更新人员角色 */
-        put: operations["update_roles_api_v1_equipment_personnel__personnel_id__roles_put"];
-        /** 为人员分配角色 */
-        post: operations["assign_roles_api_v1_equipment_personnel__personnel_id__roles_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3822,61 +3233,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 案例列表（含草稿） */
+        /**
+         * 案例列表（含草稿）
+         * @deprecated
+         */
         get: operations["get_cases_api_v1_equipment_repair_knowledge_cases_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/repair-knowledge/cases/{case_id}/dismiss": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 忽略案例草稿 */
-        post: operations["dismiss_case_api_api_v1_equipment_repair_knowledge_cases__case_id__dismiss_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/repair-knowledge/cases/{case_id}/use": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 标记案例被采纳（计数） */
-        post: operations["mark_used_api_api_v1_equipment_repair_knowledge_cases__case_id__use_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/repair-knowledge/cases/{case_id}/verify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 确认案例入库 */
-        post: operations["verify_case_api_api_v1_equipment_repair_knowledge_cases__case_id__verify_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4097,29 +3460,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 备件列表 */
+        /**
+         * 备件列表
+         * @deprecated
+         */
         get: operations["list_spare_parts_api_v1_equipment_spare_parts_get"];
         put?: never;
-        /** 创建备件 */
-        post: operations["create_spare_part_api_v1_equipment_spare_parts_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/spare-parts/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 备件列表 */
-        get: operations["list_spare_parts_api_v1_equipment_spare_parts__get"];
-        put?: never;
-        /** 创建备件 */
-        post: operations["create_spare_part_api_v1_equipment_spare_parts__post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4133,7 +3480,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 采购建议列表 */
+        /**
+         * 采购建议列表
+         * @deprecated
+         */
         get: operations["get_suggestions_api_v1_equipment_spare_parts_purchase_suggestions_get"];
         put?: never;
         post?: never;
@@ -4150,129 +3500,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 工时费率列表 */
+        /**
+         * 工时费率列表
+         * @deprecated
+         */
         get: operations["get_labor_rates_api_v1_equipment_spare_parts_purchase_suggestions_labor_rates_get"];
-        put?: never;
-        /** 新增工时费率 */
-        post: operations["add_labor_rate_api_v1_equipment_spare_parts_purchase_suggestions_labor_rates_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/spare-parts/purchase-suggestions/labor-rates/{rate_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** 编辑工时费率 */
-        put: operations["edit_labor_rate_api_v1_equipment_spare_parts_purchase_suggestions_labor_rates__rate_id__put"];
-        post?: never;
-        /** 删除工时费率 */
-        delete: operations["remove_labor_rate_api_v1_equipment_spare_parts_purchase_suggestions_labor_rates__rate_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/spare-parts/purchase-suggestions/scan": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 手动触发安全线扫描（管理调试用） */
-        post: operations["run_scan_api_v1_equipment_spare_parts_purchase_suggestions_scan_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/spare-parts/purchase-suggestions/submit": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 批量提交采购（生成采购草稿单） */
-        post: operations["submit_api_v1_equipment_spare_parts_purchase_suggestions_submit_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/spare-parts/purchase-suggestions/{suggestion_id}/arrival": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 登记到货（入库并推进状态） */
-        post: operations["arrival_api_v1_equipment_spare_parts_purchase_suggestions__suggestion_id__arrival_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/spare-parts/purchase-suggestions/{suggestion_id}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 取消建议 */
-        post: operations["cancel_api_v1_equipment_spare_parts_purchase_suggestions__suggestion_id__cancel_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/spare-parts/purchase-suggestions/{suggestion_id}/qty": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** 调整建议采购数量 */
-        put: operations["update_qty_api_v1_equipment_spare_parts_purchase_suggestions__suggestion_id__qty_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/spare-parts/stock/warnings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 库存预警列表 */
-        get: operations["get_stock_warnings_api_v1_equipment_spare_parts_stock_warnings_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4288,13 +3520,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 备件详情 */
+        /**
+         * 备件详情
+         * @deprecated
+         */
         get: operations["get_spare_part_api_v1_equipment_spare_parts__spare_part_id__get"];
-        /** 更新备件 */
-        put: operations["update_spare_part_api_v1_equipment_spare_parts__spare_part_id__put"];
+        put?: never;
         post?: never;
-        /** 删除备件 */
-        delete: operations["delete_spare_part_api_v1_equipment_spare_parts__spare_part_id__delete"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4307,44 +3540,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查看库存 */
+        /**
+         * 查看库存
+         * @deprecated
+         */
         get: operations["get_stock_api_v1_equipment_spare_parts__spare_part_id__stock_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/spare-parts/{spare_part_id}/stock/adjust": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 盘点调整 */
-        post: operations["adjust_stock_api_v1_equipment_spare_parts__spare_part_id__stock_adjust_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/spare-parts/{spare_part_id}/stock/inbound": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 入库 */
-        post: operations["inbound_stock_api_v1_equipment_spare_parts__spare_part_id__stock_inbound_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4361,8 +3563,7 @@ export interface paths {
         /** 启用车间清单（工作台与飞书配置页数据源） */
         get: operations["list_enabled_workshops_api_v1_equipment_workshops_get"];
         put?: never;
-        /** 新增车间 */
-        post: operations["create_workshop_api_v1_equipment_workshops_post"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4376,26 +3577,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 车间清单（含停用，车间管理页） */
+        /**
+         * 车间清单（含停用，车间管理页）
+         * @deprecated
+         */
         get: operations["list_all_workshops_api_v1_equipment_workshops_all_get"];
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/workshops/{code}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** 更新车间（改名/启停；代码不可改） */
-        put: operations["update_workshop_api_v1_equipment_workshops__code__put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -34203,24 +33390,6 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
-        /** ApiResponseEnvelope[PersonnelAddResult] */
-        ApiResponseEnvelope_PersonnelAddResult_: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            data: components["schemas"]["PersonnelAddResult"];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
         /** ApiResponseEnvelope[PracticalExamImportResult] */
         ApiResponseEnvelope_PracticalExamImportResult_: {
             /**
@@ -39343,125 +38512,6 @@ export interface components {
             /** Seq No */
             seq_no?: number | null;
         };
-        /**
-         * CalibrationPlanCreate
-         * @description 创建校准计划请求
-         */
-        CalibrationPlanCreate: {
-            /**
-             * Calibration Type
-             * @description 校准类型
-             * @enum {string}
-             */
-            calibration_type: "内部校准" | "外部检定";
-            /**
-             * Cycle Months
-             * @description 校准周期（月）
-             */
-            cycle_months: number;
-            /**
-             * Equipment Id
-             * Format: uuid
-             * @description 设备ID
-             */
-            equipment_id: string;
-            /**
-             * Last Calibration Date
-             * @description 上次校准日期
-             */
-            last_calibration_date?: string | null;
-            /**
-             * Remark
-             * @description 备注
-             */
-            remark?: string | null;
-            /**
-             * Responsible Person Id
-             * @description 负责人ID
-             */
-            responsible_person_id?: string | null;
-        };
-        /**
-         * CalibrationPlanUpdate
-         * @description 更新校准计划请求
-         */
-        CalibrationPlanUpdate: {
-            /**
-             * Calibration Type
-             * @description 校准类型
-             */
-            calibration_type?: ("内部校准" | "外部检定") | null;
-            /**
-             * Cycle Months
-             * @description 校准周期（月）
-             */
-            cycle_months?: number | null;
-            /**
-             * Last Calibration Date
-             * @description 上次校准日期
-             */
-            last_calibration_date?: string | null;
-            /**
-             * Remark
-             * @description 备注
-             */
-            remark?: string | null;
-            /**
-             * Responsible Person Id
-             * @description 负责人ID
-             */
-            responsible_person_id?: string | null;
-            /**
-             * Status
-             * @description 状态
-             */
-            status?: ("启用" | "停用") | null;
-        };
-        /**
-         * CalibrationRecordCreate
-         * @description 创建校准记录请求
-         */
-        CalibrationRecordCreate: {
-            /**
-             * Calibrated By
-             * @description 校准单位/人员
-             */
-            calibrated_by?: string | null;
-            /**
-             * Calibration Date
-             * Format: date
-             * @description 校准日期
-             */
-            calibration_date: string;
-            /**
-             * Calibration Plan Id
-             * Format: uuid
-             * @description 校准计划ID
-             */
-            calibration_plan_id: string;
-            /**
-             * Calibration Type
-             * @description 校准类型
-             * @enum {string}
-             */
-            calibration_type: "内部校准" | "外部检定";
-            /**
-             * Certificate No
-             * @description 检定证书编号
-             */
-            certificate_no?: string | null;
-            /**
-             * Remark
-             * @description 备注
-             */
-            remark?: string | null;
-            /**
-             * Result
-             * @description 校准结果
-             * @enum {string}
-             */
-            result: "合格" | "不合格";
-        };
         /** CampusBuildingItem */
         CampusBuildingItem: {
             /** Category */
@@ -41662,20 +40712,6 @@ export interface components {
              * @description 题目内容
              */
             question: string;
-        };
-        /**
-         * ClaimTimeoutUpdateRequest
-         * @description 更新超时配置请求
-         */
-        ClaimTimeoutUpdateRequest: {
-            /** Emergency */
-            emergency?: number | null;
-            /** High */
-            high?: number | null;
-            /** Low */
-            low?: number | null;
-            /** Medium */
-            medium?: number | null;
         };
         /**
          * ComplaintOut
@@ -49184,42 +48220,6 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
-        /** EnergyApiResponse[ReportResponse] */
-        EnergyApiResponse_ReportResponse_: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            data: components["schemas"]["ReportResponse"];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /** EnergyApiResponse[TemplateDraftResponse] */
-        EnergyApiResponse_TemplateDraftResponse_: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            data: components["schemas"]["TemplateDraftResponse"];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
         /** EnergyApiResponse[Union[WorkbookReport, NoneType]] */
         EnergyApiResponse_Union_WorkbookReport__NoneType__: {
             /**
@@ -49228,24 +48228,6 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["WorkbookReport"] | null;
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /** EnergyApiResponse[UsageRow] */
-        EnergyApiResponse_UsageRow_: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            data: components["schemas"]["UsageRow"];
             /**
              * Message
              * @default success
@@ -49300,25 +48282,6 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["WorkbookReport"];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /** EnergyApiResponse[list[EnergyMetricOption]] */
-        EnergyApiResponse_list_EnergyMetricOption__: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            /** Data */
-            data: components["schemas"]["EnergyMetricOption"][];
             /**
              * Message
              * @default success
@@ -49404,20 +48367,6 @@ export interface components {
             meta?: {
                 [key: string]: unknown;
             } | null;
-        };
-        /** EnergyMetricOption */
-        EnergyMetricOption: {
-            /**
-             * Category
-             * @enum {string}
-             */
-            category: "drinking_water" | "chilled_water" | "steam" | "circulating_water" | "air" | "electricity";
-            /** Metric Key */
-            metric_key: string;
-            /** Name */
-            name: string;
-            /** Unit */
-            unit: string;
         };
         /** EntryCardAssignment */
         EntryCardAssignment: {
@@ -49551,58 +48500,6 @@ export interface components {
             schedules: components["schemas"]["EntryCardSchedule"][];
             /** Version */
             version: number;
-        };
-        /**
-         * EquipmentCategoryCreate
-         * @description 创建设备分类请求
-         */
-        EquipmentCategoryCreate: {
-            /**
-             * Code
-             * @description 分类代码
-             */
-            code: string;
-            /**
-             * Description
-             * @description 分类描述
-             */
-            description?: string | null;
-            /**
-             * Name
-             * @description 分类名称
-             */
-            name: string;
-            /**
-             * Parent Id
-             * @description 父分类ID
-             */
-            parent_id?: string | null;
-        };
-        /**
-         * EquipmentCategoryUpdate
-         * @description 更新设备分类请求
-         */
-        EquipmentCategoryUpdate: {
-            /**
-             * Code
-             * @description 分类代码
-             */
-            code?: string | null;
-            /**
-             * Description
-             * @description 分类描述
-             */
-            description?: string | null;
-            /**
-             * Name
-             * @description 分类名称
-             */
-            name?: string | null;
-            /**
-             * Parent Id
-             * @description 父分类ID
-             */
-            parent_id?: string | null;
         };
         /**
          * EquipmentCreate
@@ -49799,23 +48696,6 @@ export interface components {
              * @default
              */
             today_table_id: string;
-        };
-        /** EquipmentRoleConflictDetail */
-        EquipmentRoleConflictDetail: {
-            /**
-             * Error Code
-             * @constant
-             */
-            error_code: "EQUIPMENT_ROLE_CODE_EXISTS";
-        };
-        /** EquipmentRoleConflictResponse */
-        EquipmentRoleConflictResponse: {
-            /** Code */
-            code: number;
-            /** Detail */
-            detail?: components["schemas"]["EquipmentRoleConflictDetail"] | string | null;
-            /** Message */
-            message: string;
         };
         /**
          * EquipmentUpdate
@@ -50751,70 +49631,6 @@ export interface components {
             yield_to_filter?: number | null;
         };
         /**
-         * FailureCodeCreate
-         * @description 创建故障代码请求
-         */
-        FailureCodeCreate: {
-            /**
-             * Code
-             * @description 代码
-             */
-            code: string;
-            /**
-             * Description
-             * @description 描述
-             */
-            description?: string | null;
-            /**
-             * Is Active
-             * @description 是否启用
-             * @default true
-             */
-            is_active: boolean;
-            /**
-             * Name
-             * @description 名称
-             */
-            name: string;
-            /**
-             * Sort Order
-             * @description 排序
-             * @default 0
-             */
-            sort_order: number;
-        };
-        /**
-         * FailureCodeUpdate
-         * @description 更新故障代码请求
-         */
-        FailureCodeUpdate: {
-            /**
-             * Code
-             * @description 代码
-             */
-            code?: string | null;
-            /**
-             * Description
-             * @description 描述
-             */
-            description?: string | null;
-            /**
-             * Is Active
-             * @description 是否启用
-             */
-            is_active?: boolean | null;
-            /**
-             * Name
-             * @description 名称
-             */
-            name?: string | null;
-            /**
-             * Sort Order
-             * @description 排序
-             */
-            sort_order?: number | null;
-        };
-        /**
          * FeeDashboardResponse
          * @description 费用仪表盘响应。
          */
@@ -51264,43 +50080,6 @@ export interface components {
             status: "pending" | "processing" | "resolved";
             /** Version */
             version: number;
-        };
-        /**
-         * FeishuAppCreateRequest
-         * @description 登记飞书自建应用请求
-         */
-        FeishuAppCreateRequest: {
-            /**
-             * App Id
-             * @description 飞书应用 App ID
-             */
-            app_id: string;
-            /**
-             * App Secret
-             * @description 飞书应用 App Secret（加密存储，不回显）
-             */
-            app_secret: string;
-            /**
-             * Name
-             * @description 应用备注名（下拉展示用）
-             */
-            name: string;
-        };
-        /**
-         * FeishuAppUpdateRequest
-         * @description 更新飞书自建应用请求（App ID 不可改）
-         */
-        FeishuAppUpdateRequest: {
-            /**
-             * App Secret
-             * @description 新 App Secret（留空保持已保存值）
-             */
-            app_secret?: string | null;
-            /**
-             * Name
-             * @description 应用备注名
-             */
-            name?: string | null;
         };
         /**
          * FeishuApprovalWebhookPayload
@@ -53494,13 +52273,6 @@ export interface components {
              */
             expires_at: string;
         };
-        /** ImportConfirm */
-        ImportConfirm: {
-            /** Mappings */
-            mappings: components["schemas"]["ImportMapping"][];
-            /** Reason */
-            reason: string;
-        };
         /** ImportConfirmResponse */
         ImportConfirmResponse: {
             /** Code */
@@ -53554,18 +52326,6 @@ export interface components {
              * @default 0
              */
             total: number;
-        };
-        /** ImportMapping */
-        ImportMapping: {
-            /** Column */
-            column: number;
-            /**
-             * Point Id
-             * Format: uuid
-             */
-            point_id: string;
-            /** Sheet */
-            sheet: string;
         };
         /** ImportPreviewData */
         ImportPreviewData: {
@@ -53677,17 +52437,6 @@ export interface components {
              * @default none
              */
             source: string;
-        };
-        /**
-         * InspectionCompleteRequest
-         * @description 巡检完成请求（提交所有检查项结果）
-         */
-        InspectionCompleteRequest: {
-            /**
-             * Records
-             * @description 检查项结果列表
-             */
-            records: components["schemas"]["InspectionRecordItem"][];
         };
         /**
          * InspectionContactCreate
@@ -54104,33 +52853,6 @@ export interface components {
             qa_recipients?: components["schemas"]["QualityNotificationRecipientItem"][] | null;
             /** Recipients */
             recipients?: components["schemas"]["QualityNotificationRecipientItem"][];
-        };
-        /**
-         * InspectionRecordItem
-         * @description 巡检记录项
-         */
-        InspectionRecordItem: {
-            /**
-             * Actual Value
-             * @description 实际值
-             */
-            actual_value?: string | null;
-            /**
-             * Remark
-             * @description 备注
-             */
-            remark?: string | null;
-            /**
-             * Result
-             * @description 结果：正常/异常/跳过
-             */
-            result: string;
-            /**
-             * Template Item Id
-             * Format: uuid
-             * @description 检查项ID
-             */
-            template_item_id: string;
         };
         /**
          * InspectionRecordOut
@@ -55486,55 +54208,6 @@ export interface components {
             video_frame_count?: number | null;
         };
         /**
-         * LaborRateCreate
-         * @description 新增费率
-         */
-        LaborRateCreate: {
-            /**
-             * Effective From
-             * @description 生效日期
-             */
-            effective_from?: string | null;
-            /**
-             * Hourly Rate
-             * @description 时薪（元/小时）
-             */
-            hourly_rate: number;
-            /**
-             * Person Id
-             * @description 人员用户ID
-             */
-            person_id?: string | null;
-            /**
-             * Remark
-             * @description 备注
-             */
-            remark?: string | null;
-            /**
-             * Role Id
-             * @description 设备角色ID
-             */
-            role_id?: string | null;
-            /**
-             * Scope
-             * @description 范围
-             * @enum {string}
-             */
-            scope: "role" | "person";
-        };
-        /**
-         * LaborRateUpdate
-         * @description 编辑费率
-         */
-        LaborRateUpdate: {
-            /** Effective From */
-            effective_from?: string | null;
-            /** Hourly Rate */
-            hourly_rate?: number | null;
-            /** Remark */
-            remark?: string | null;
-        };
-        /**
          * LedgerExportRequest
          * @description 台账导出请求 — AI自然语言筛选
          */
@@ -55676,58 +54349,6 @@ export interface components {
             /** Username */
             username: string;
         };
-        /**
-         * LocationCreate
-         * @description 创建位置请求
-         */
-        LocationCreate: {
-            /**
-             * Code
-             * @description 位置代码
-             */
-            code: string;
-            /**
-             * Description
-             * @description 位置描述
-             */
-            description?: string | null;
-            /**
-             * Name
-             * @description 位置名称
-             */
-            name: string;
-            /**
-             * Parent Id
-             * @description 父位置ID
-             */
-            parent_id?: string | null;
-        };
-        /**
-         * LocationUpdate
-         * @description 更新位置请求
-         */
-        LocationUpdate: {
-            /**
-             * Code
-             * @description 位置代码
-             */
-            code?: string | null;
-            /**
-             * Description
-             * @description 位置描述
-             */
-            description?: string | null;
-            /**
-             * Name
-             * @description 位置名称
-             */
-            name?: string | null;
-            /**
-             * Parent Id
-             * @description 父位置ID
-             */
-            parent_id?: string | null;
-        };
         /** MaintenanceBody */
         MaintenanceBody: {
             /**
@@ -55745,112 +54366,6 @@ export interface components {
              * @description 罐号
              */
             tank_no: string;
-        };
-        /**
-         * MaintenancePlanCreate
-         * @description 创建维护计划请求
-         */
-        MaintenancePlanCreate: {
-            /**
-             * Equipment Id
-             * Format: uuid
-             * @description 设备ID
-             */
-            equipment_id: string;
-            /**
-             * Frequency
-             * @description 维护频率数值
-             */
-            frequency: number;
-            /**
-             * Frequency Unit
-             * @description 频率单位
-             * @enum {string}
-             */
-            frequency_unit: "天" | "周" | "月" | "年";
-            /**
-             * Last Maintenance Date
-             * @description 上次维护日期
-             */
-            last_maintenance_date?: string | null;
-            /**
-             * Maintenance Content
-             * @description 维护内容说明
-             */
-            maintenance_content?: string | null;
-            /**
-             * Plan Name
-             * @description 计划名称
-             */
-            plan_name: string;
-            /**
-             * Plan Type
-             * @description 计划类型
-             * @default 预防性维护
-             * @enum {string}
-             */
-            plan_type: "预防性维护" | "预测性维护";
-            /**
-             * Remark
-             * @description 备注
-             */
-            remark?: string | null;
-            /**
-             * Responsible Person Id
-             * @description 负责人ID
-             */
-            responsible_person_id?: string | null;
-        };
-        /**
-         * MaintenancePlanUpdate
-         * @description 更新维护计划请求
-         */
-        MaintenancePlanUpdate: {
-            /**
-             * Frequency
-             * @description 维护频率数值
-             */
-            frequency?: number | null;
-            /**
-             * Frequency Unit
-             * @description 频率单位
-             */
-            frequency_unit?: ("天" | "周" | "月" | "年") | null;
-            /**
-             * Last Maintenance Date
-             * @description 上次维护日期
-             */
-            last_maintenance_date?: string | null;
-            /**
-             * Maintenance Content
-             * @description 维护内容说明
-             */
-            maintenance_content?: string | null;
-            /**
-             * Plan Name
-             * @description 计划名称
-             */
-            plan_name?: string | null;
-            /**
-             * Plan Type
-             * @description 计划类型
-             */
-            plan_type?: ("预防性维护" | "预测性维护") | null;
-            /**
-             * Remark
-             * @description 备注
-             */
-            remark?: string | null;
-            /**
-             * Responsible Person Id
-             * @description 负责人ID
-             */
-            responsible_person_id?: string | null;
-            /**
-             * Status
-             * @description 状态
-             */
-            status?: ("启用" | "停用" | "已完成") | null;
         };
         /** MapBuildingMarkers */
         MapBuildingMarkers: {
@@ -56155,34 +54670,6 @@ export interface components {
              * @default
              */
             rule_model: string;
-        };
-        /**
-         * MaterialConsumeItem
-         * @description 单条领料项
-         */
-        MaterialConsumeItem: {
-            /**
-             * Quantity
-             * @description 领用数量
-             */
-            quantity: number;
-            /**
-             * Spare Part Id
-             * Format: uuid
-             * @description 备件ID
-             */
-            spare_part_id: string;
-        };
-        /**
-         * MaterialConsumeRequest
-         * @description 领料请求
-         */
-        MaterialConsumeRequest: {
-            /**
-             * Items
-             * @description 领料清单
-             */
-            items: components["schemas"]["MaterialConsumeItem"][];
         };
         /** MaterialOptionListResponse */
         MaterialOptionListResponse: {
@@ -57717,17 +56204,6 @@ export interface components {
              * @description 本月计划产能(kg)
              */
             planned_capacity_kg?: number | null;
-        };
-        /**
-         * MonthlyReportGenerateRequest
-         * @description 生成月报请求
-         */
-        MonthlyReportGenerateRequest: {
-            /**
-             * Report Month
-             * @description 报告月份 YYYY-MM
-             */
-            report_month: string;
         };
         /** MonthlyTrendPoint */
         MonthlyTrendPoint: {
@@ -60834,6 +59310,10 @@ export interface components {
             sensitive_actions?: components["schemas"]["SensitiveActionDefinitionOut"][];
             /** Supported Scope Types */
             supported_scope_types?: ("not_applicable" | "department_tree" | "departments" | "all" | "self" | "production_fermentation" | "production_extraction")[];
+            /** Workshop Scope Options */
+            workshop_scope_options?: {
+                [key: string]: string;
+            } | null;
         };
         /** PagePermissionHistoryActorOut */
         PagePermissionHistoryActorOut: {
@@ -61229,24 +59709,6 @@ export interface components {
              */
             total_amount: string;
         };
-        /** PeriodMetric */
-        PeriodMetric: {
-            /** Metric Key */
-            metric_key: string;
-            /** Name */
-            name: string;
-            /**
-             * Quantity Kind
-             * @default volume
-             */
-            quantity_kind: string;
-            /** Status */
-            status: string;
-            /** Unit */
-            unit: string;
-            /** Value */
-            value: string | null;
-        };
         /** PermissionAuditItem */
         PermissionAuditItem: {
             /** Action */
@@ -61353,98 +59815,11 @@ export interface components {
             open_id?: string | null;
         };
         /**
-         * PersonnelAddRequest
-         * @description 添加人员请求 — 从 identity.users 选取
-         */
-        PersonnelAddRequest: {
-            /**
-             * User Ids
-             * @description identity.users 的 ID 列表
-             */
-            user_ids: string[];
-            /**
-             * Workshop Code
-             * @description 归属车间代码（如 101-1 / dlz）
-             * @default 201-1
-             */
-            workshop_code: string;
-        };
-        /**
-         * PersonnelAddResult
-         * @description 添加人员结果
-         */
-        PersonnelAddResult: {
-            /** Added */
-            added: string[];
-            /** Errors */
-            errors?: {
-                [key: string]: unknown;
-            }[];
-            /** Skipped */
-            skipped?: string[];
-        };
-        /**
-         * PersonnelCategoryAssign
-         * @description 人员+角色绑定设备分类请求
-         */
-        PersonnelCategoryAssign: {
-            /**
-             * Categories
-             * @description 分类绑定列表
-             */
-            categories?: components["schemas"]["PersonnelCategoryItem"][];
-        };
-        /**
-         * PersonnelCategoryItem
-         * @description 单条分类绑定
-         */
-        PersonnelCategoryItem: {
-            /**
-             * Category Id
-             * Format: uuid
-             */
-            category_id: string;
-            /**
-             * Role Id
-             * Format: uuid
-             */
-            role_id: string;
-        };
-        /**
-         * PersonnelRoleAssign
-         * @description 人员角色分配请求
-         */
-        PersonnelRoleAssign: {
-            /**
-             * Role Ids
-             * @description 角色 ID 列表
-             */
-            role_ids: string[];
-        };
-        /**
          * PersonnelStatus
          * @description 人员资质状态枚举
          * @enum {string}
          */
         PersonnelStatus: "active" | "expired" | "revoked";
-        /**
-         * PersonnelUpdate
-         * @description 更新人员请求
-         */
-        PersonnelUpdate: {
-            /**
-             * Extended Attrs
-             * @description 扩展属性
-             */
-            extended_attrs?: {
-                [key: string]: unknown;
-            } | null;
-            /**
-             * Is Active
-             * @description 是否在岗
-             */
-            is_active?: boolean | null;
-        };
         /**
          * PilotWorkflowCreate
          * @description 创建中试研究
@@ -65025,39 +63400,6 @@ export interface components {
             request_department?: string | null;
         };
         /**
-         * PurchaseSuggestionArrivalRequest
-         * @description 登记到货
-         */
-        PurchaseSuggestionArrivalRequest: {
-            /**
-             * Arrived Qty
-             * @description 到货数量
-             */
-            arrived_qty: number;
-        };
-        /**
-         * PurchaseSuggestionQtyUpdate
-         * @description 调整建议数量
-         */
-        PurchaseSuggestionQtyUpdate: {
-            /**
-             * Suggest Qty
-             * @description 建议采购数量
-             */
-            suggest_qty: number;
-        };
-        /**
-         * PurchaseSuggestionSubmitRequest
-         * @description 批量提交采购
-         */
-        PurchaseSuggestionSubmitRequest: {
-            /**
-             * Suggestion Ids
-             * @description 建议ID列表
-             */
-            suggestion_ids: string[];
-        };
-        /**
          * QualificationLevelEnum
          * @description 资质等级枚举
          * @enum {string}
@@ -66079,192 +64421,12 @@ export interface components {
             /** Unit Price */
             unit_price: number | string;
         };
-        /** ReportBasis */
-        ReportBasis: {
-            /** Nodes */
-            nodes: components["schemas"]["ReportBasisNode"][];
-            /**
-             * Usage Date
-             * Format: date
-             */
-            usage_date: string;
-        };
-        /** ReportBasisNode */
-        ReportBasisNode: {
-            /** Calculated Value */
-            calculated_value?: string | null;
-            /**
-             * Coefficient
-             * @default 1
-             */
-            coefficient: string;
-            /**
-             * Multiplier
-             * @default 1
-             */
-            multiplier: string;
-            /** Name */
-            name: string;
-            /** Node Id */
-            node_id: string;
-            /**
-             * Note
-             * @default
-             */
-            note: string;
-            /**
-             * Operation
-             * @default
-             */
-            operation: string;
-            /** Parent Id */
-            parent_id?: string | null;
-            /** Reading Dates */
-            reading_dates?: string[];
-            /**
-             * Reading Type
-             * @default
-             */
-            reading_type: string;
-            /** Reading Values */
-            reading_values?: (string | null)[];
-            /**
-             * Source Column
-             * @default
-             */
-            source_column: string;
-            /**
-             * Source Sheet
-             * @default
-             */
-            source_sheet: string;
-            /** Status */
-            status: string;
-            /** Value */
-            value?: string | null;
-        };
-        /** ReportDistribution */
-        ReportDistribution: {
-            /** Available Count */
-            available_count: number;
-            basis?: components["schemas"]["ReportBasis"] | null;
-            /**
-             * Category
-             * @enum {string}
-             */
-            category: "drinking_water" | "chilled_water" | "steam" | "circulating_water" | "air" | "electricity";
-            /** Expected Count */
-            expected_count: number;
-            /** Quantity Kind */
-            quantity_kind: string;
-            /** Temperature */
-            temperature: string;
-            /** Unit */
-            unit: string;
-            /** Value */
-            value: string | null;
-            /** Workshop */
-            workshop: string;
-        };
-        /** ReportResponse */
-        ReportResponse: {
-            /** Distribution */
-            distribution?: components["schemas"]["ReportDistribution"][];
-            /**
-             * End Date
-             * Format: date
-             */
-            end_date: string;
-            /**
-             * Entry Completed
-             * @default 0
-             */
-            entry_completed: number;
-            /**
-             * Entry Total
-             * @default 0
-             */
-            entry_total: number;
-            /** Latest Complete Date */
-            latest_complete_date?: string | null;
-            /** Period Metrics */
-            period_metrics?: components["schemas"]["PeriodMetric"][];
-            /** Quality Counts */
-            quality_counts?: {
-                [key: string]: number;
-            };
-            /** Rows */
-            rows: components["schemas"]["UsageRow"][];
-            /**
-             * Start Date
-             * Format: date
-             */
-            start_date: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "complete" | "partial" | "pending";
-            /** Total Count */
-            total_count: number;
-            /** Totals */
-            totals: components["schemas"]["ReportTotal"][];
-            /** Trend */
-            trend?: components["schemas"]["ReportTrend"][];
-        };
         /**
          * ReportStatus
          * @description 报备状态枚举
          * @enum {string}
          */
         ReportStatus: "draft" | "submitted" | "approved" | "rejected";
-        /** ReportTotal */
-        ReportTotal: {
-            /** Available Count */
-            available_count: number;
-            basis?: components["schemas"]["ReportBasis"] | null;
-            /**
-             * Category
-             * @enum {string}
-             */
-            category: "drinking_water" | "chilled_water" | "steam" | "circulating_water" | "air" | "electricity";
-            /** Expected Count */
-            expected_count: number;
-            /** Quantity Kind */
-            quantity_kind: string;
-            /** Temperature */
-            temperature: string;
-            /** Unit */
-            unit: string;
-            /** Value */
-            value: string | null;
-        };
-        /** ReportTrend */
-        ReportTrend: {
-            /** Available Count */
-            available_count: number;
-            basis?: components["schemas"]["ReportBasis"] | null;
-            /**
-             * Category
-             * @enum {string}
-             */
-            category: "drinking_water" | "chilled_water" | "steam" | "circulating_water" | "air" | "electricity";
-            /** Expected Count */
-            expected_count: number;
-            /** Quantity Kind */
-            quantity_kind: string;
-            /** Temperature */
-            temperature: string;
-            /** Unit */
-            unit: string;
-            /**
-             * Usage Date
-             * Format: date
-             */
-            usage_date: string;
-            /** Value */
-            value: string | null;
-        };
         /**
          * ResearchProjectCreate
          * @description 创建研发项目请求
@@ -66648,39 +64810,6 @@ export interface components {
             /** Success */
             success: boolean;
         };
-        /**
-         * RoleCreate
-         * @description 创建角色请求
-         */
-        RoleCreate: {
-            /**
-             * Code
-             * @description 角色编码
-             */
-            code: string;
-            /**
-             * Description
-             * @description 角色描述
-             */
-            description?: string | null;
-            /**
-             * Is Active
-             * @description 是否启用
-             * @default true
-             */
-            is_active: boolean;
-            /**
-             * Name
-             * @description 角色名称
-             */
-            name: string;
-            /**
-             * Scope
-             * @description 作用域
-             * @default global
-             */
-            scope: string;
-        };
         /** RoleCreateRequest */
         RoleCreateRequest: {
             /** Code */
@@ -66764,32 +64893,6 @@ export interface components {
             /** Permission Ids */
             permission_ids?: string[];
         };
-        /**
-         * RoleUpdate
-         * @description 更新角色请求
-         */
-        RoleUpdate: {
-            /**
-             * Description
-             * @description 角色描述
-             */
-            description?: string | null;
-            /**
-             * Is Active
-             * @description 是否启用
-             */
-            is_active?: boolean | null;
-            /**
-             * Name
-             * @description 角色名称
-             */
-            name?: string | null;
-            /**
-             * Scope
-             * @description 作用域
-             */
-            scope?: string | null;
-        };
         /** RoleUpdateRequest */
         RoleUpdateRequest: {
             /** Description */
@@ -66856,95 +64959,6 @@ export interface components {
             data: components["schemas"]["RosterImportPreviewData"];
             /** Message */
             message: string;
-        };
-        /** RuleDefinition */
-        RuleDefinition: {
-            /**
-             * Active From
-             * Format: date
-             */
-            active_from: string;
-            /** Active To */
-            active_to?: string | null;
-            /**
-             * Category
-             * @enum {string}
-             */
-            category: "drinking_water" | "chilled_water" | "steam" | "circulating_water" | "air" | "electricity";
-            /** Code */
-            code: string;
-            /**
-             * Department
-             * @default
-             */
-            department: string;
-            /**
-             * Enabled
-             * @default false
-             */
-            enabled: boolean;
-            /**
-             * Frequency
-             * @default daily
-             * @enum {string}
-             */
-            frequency: "daily" | "monthly";
-            /** Name */
-            name: string;
-            /**
-             * Notes
-             * @default
-             */
-            notes: string;
-            /**
-             * Operation
-             * @default sum
-             * @enum {string}
-             */
-            operation: "sum" | "ratio";
-            /**
-             * Quantity Kind
-             * @default volume
-             * @enum {string}
-             */
-            quantity_kind: "volume" | "heat" | "mass" | "electricity" | "ratio";
-            /**
-             * Report Scope
-             * @default detail
-             * @enum {string}
-             */
-            report_scope: "source" | "detail" | "plant" | "check";
-            /** Source Column */
-            source_column?: number | null;
-            /**
-             * Source Sheet
-             * @default
-             */
-            source_sheet: string;
-            /**
-             * Temperature
-             * @default
-             */
-            temperature: string;
-            /** Terms */
-            terms: components["schemas"]["RuleTerm"][];
-            /** Unit */
-            unit: string;
-            /**
-             * Workshop
-             * @default
-             */
-            workshop: string;
-        };
-        /** RuleTerm */
-        RuleTerm: {
-            /**
-             * Coefficient
-             * @default 1
-             */
-            coefficient: string;
-            /** Metric Key */
-            metric_key: string;
         };
         /** RunDetail */
         RunDetail: {
@@ -69916,110 +67930,6 @@ export interface components {
             source_url: string;
         };
         /**
-         * SparePartCreate
-         * @description 创建备件请求
-         */
-        SparePartCreate: {
-            /**
-             * Category
-             * @description 备件分类
-             */
-            category?: string | null;
-            /**
-             * Code
-             * @description 备件编码
-             */
-            code: string;
-            /**
-             * Default Supplier
-             * @description 默认供应商
-             */
-            default_supplier?: string | null;
-            /**
-             * Is Active
-             * @description 是否启用
-             * @default true
-             */
-            is_active: boolean;
-            /**
-             * Name
-             * @description 备件名称
-             */
-            name: string;
-            /**
-             * Specification
-             * @description 规格型号
-             */
-            specification?: string | null;
-            /**
-             * Unit
-             * @description 计量单位
-             */
-            unit: string;
-            /**
-             * Unit Price
-             * @description 参考单价
-             */
-            unit_price?: number | null;
-            /**
-             * Workshop Code
-             * @description 归属车间代码（如 101-1 / dlz）
-             * @default 201-1
-             */
-            workshop_code: string;
-        };
-        /**
-         * SparePartUpdate
-         * @description 更新备件请求
-         */
-        SparePartUpdate: {
-            /**
-             * Category
-             * @description 备件分类
-             */
-            category?: string | null;
-            /**
-             * Code
-             * @description 备件编码
-             */
-            code?: string | null;
-            /**
-             * Default Supplier
-             * @description 默认供应商
-             */
-            default_supplier?: string | null;
-            /**
-             * Is Active
-             * @description 是否启用
-             */
-            is_active?: boolean | null;
-            /**
-             * Name
-             * @description 备件名称
-             */
-            name?: string | null;
-            /**
-             * Specification
-             * @description 规格型号
-             */
-            specification?: string | null;
-            /**
-             * Unit
-             * @description 计量单位
-             */
-            unit?: string | null;
-            /**
-             * Unit Price
-             * @description 参考单价
-             */
-            unit_price?: number | null;
-            /**
-             * Workshop Code
-             * @description 归属车间代码（如 101-1 / dlz）
-             */
-            workshop_code?: string | null;
-        };
-        /**
          * SpecialOperationPermitCreate
          * @description 创建作业票
          */
@@ -70747,43 +68657,6 @@ export interface components {
             /** Text */
             text: string;
         };
-        /**
-         * StockAdjustRequest
-         * @description 盘点调整请求
-         */
-        StockAdjustRequest: {
-            /**
-             * New Qty
-             * @description 调整后数量
-             */
-            new_qty: number;
-            /**
-             * Remark
-             * @description 备注
-             */
-            remark?: string | null;
-        };
-        /**
-         * StockInboundRequest
-         * @description 入库请求
-         */
-        StockInboundRequest: {
-            /**
-             * Quantity
-             * @description 入库数量
-             */
-            quantity: number;
-            /**
-             * Remark
-             * @description 备注
-             */
-            remark?: string | null;
-            /**
-             * Warehouse Location
-             * @description 库位
-             */
-            warehouse_location?: string | null;
-        };
         /** SubTankRecordUpdate */
         SubTankRecordUpdate: {
             /** Bag Weight */
@@ -71290,15 +69163,6 @@ export interface components {
             description?: string | null;
             /** Name */
             name?: string | null;
-        };
-        /** TemplateDraftResponse */
-        TemplateDraftResponse: {
-            /** Issues */
-            issues: string[];
-            /** Meters */
-            meters: components["schemas"]["MeterDefinition"][];
-            /** Rules */
-            rules: components["schemas"]["RuleDefinition"][];
         };
         /**
          * TobaccoGiftAiAnalysis
@@ -74507,53 +72371,6 @@ export interface components {
             /** Validation Type */
             validation_type?: string | null;
         };
-        /** UsageRow */
-        UsageRow: {
-            /** Calculated Value */
-            calculated_value: string | null;
-            /**
-             * Category
-             * @enum {string}
-             */
-            category: "drinking_water" | "chilled_water" | "steam" | "circulating_water" | "air" | "electricity";
-            /** Department */
-            department: string;
-            /** Effective Value */
-            effective_value: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Metric Key */
-            metric_key: string;
-            /** Name */
-            name: string;
-            /** Provenance */
-            provenance: {
-                [key: string]: components["schemas"]["JsonValue"];
-            };
-            /** Quantity Kind */
-            quantity_kind: string;
-            /**
-             * Report Scope
-             * @enum {string}
-             */
-            report_scope: "source" | "detail" | "plant" | "check";
-            /** Status */
-            status: string;
-            /** Temperature */
-            temperature: string;
-            /** Unit */
-            unit: string;
-            /**
-             * Usage Date
-             * Format: date
-             */
-            usage_date: string;
-            /** Workshop */
-            workshop: string;
-        };
         /** UserManagementItem */
         UserManagementItem: {
             /**
@@ -76828,29 +74645,6 @@ export interface components {
             total: number;
         };
         /**
-         * WorkOrderAssign
-         * @description 指派工单请求
-         */
-        WorkOrderAssign: {
-            /**
-             * Assignee Id
-             * Format: uuid
-             * @description 维修人ID
-             */
-            assignee_id: string;
-        };
-        /**
-         * WorkOrderComplete
-         * @description 完成工单请求
-         */
-        WorkOrderComplete: {
-            /**
-             * Repair Detail
-             * @description 维修过程描述
-             */
-            repair_detail: string;
-        };
-        /**
          * WorkOrderCreate
          * @description 创建工单请求
          */
@@ -76916,16 +74710,6 @@ export interface components {
              */
             responsible_person_id?: string | null;
         };
-        /**
-         * WorkOrderExternalCostUpdate
-         * @description 补录外委费用
-         */
-        WorkOrderExternalCostUpdate: {
-            /** External Cost */
-            external_cost?: number | null;
-            /** External Vendor */
-            external_vendor?: string | null;
-        };
         /** WorkOrderImageLimitDetail */
         WorkOrderImageLimitDetail: {
             /**
@@ -76967,96 +74751,6 @@ export interface components {
             detail?: components["schemas"]["WorkOrderImageLimitDetail"] | string | null;
             /** Message */
             message: string;
-        };
-        /**
-         * WorkOrderTransfer
-         * @description 转派工单请求（方案E）
-         */
-        WorkOrderTransfer: {
-            /**
-             * Assignee Id
-             * Format: uuid
-             * @description 新维修人ID
-             */
-            assignee_id: string;
-            /**
-             * Reason
-             * @description 转派原因
-             */
-            reason?: string | null;
-        };
-        /**
-         * WorkOrderUpdate
-         * @description 更新工单请求
-         */
-        WorkOrderUpdate: {
-            /**
-             * Equipment Id
-             * @description 设备ID
-             */
-            equipment_id?: string | null;
-            /**
-             * Fault Action Id
-             * @description 维修措施ID
-             */
-            fault_action_id?: string | null;
-            /**
-             * Fault Cause Id
-             * @description 故障原因ID
-             */
-            fault_cause_id?: string | null;
-            /**
-             * Fault Description
-             * @description 故障详细描述
-             */
-            fault_description?: string | null;
-            /**
-             * Fault Symptom Id
-             * @description 故障现象ID
-             */
-            fault_symptom_id?: string | null;
-            /**
-             * Order Type
-             * @description 工单类型
-             */
-            order_type?: ("故障维修" | "计划维护" | "巡检" | "校准" | "异常处理" | "日常维护") | null;
-            /**
-             * Planned Start Date
-             * @description 计划执行日期
-             */
-            planned_start_date?: string | null;
-            /**
-             * Priority
-             * @description 优先级
-             */
-            priority?: ("紧急" | "高" | "中" | "低") | null;
-            /**
-             * Responsible Person Id
-             * @description 责任人ID
-             */
-            responsible_person_id?: string | null;
-            /**
-             * Status
-             * @description 工单状态
-             */
-            status?: ("待处理" | "执行中" | "待验收" | "已完成" | "已关闭") | null;
-        };
-        /**
-         * WorkOrderVerify
-         * @description 验收工单请求
-         */
-        WorkOrderVerify: {
-            /**
-             * Remark
-             * @description 验收备注
-             */
-            remark?: string | null;
-            /**
-             * Result
-             * @description 验收结果
-             * @enum {string}
-             */
-            result: "合格" | "不合格";
         };
         /**
          * WorkRecordStatusEnum
@@ -77245,27 +74939,6 @@ export interface components {
             /** Year */
             year: number;
         };
-        /**
-         * WorkshopCreateRequest
-         * @description 新增车间请求
-         */
-        WorkshopCreateRequest: {
-            /**
-             * Code
-             * @description 车间代码：2~10 位小写字母/数字，可带 -序号（如 204 / 204-1 / dlz），创建后不可改
-             */
-            code: string;
-            /**
-             * Feishu Chat Id
-             * @description 车间维修群 chat_id（oc_ 开头，可后补）
-             */
-            feishu_chat_id?: string | null;
-            /**
-             * Name
-             * @description 车间显示名（如 204一车间 / 动力站）
-             */
-            name: string;
-        };
         /** WorkshopOrganization */
         WorkshopOrganization: {
             /**
@@ -77288,27 +74961,6 @@ export interface components {
             deputy_commander: string;
             /** Groups */
             groups?: components["schemas"]["OrgGroup"][];
-        };
-        /**
-         * WorkshopUpdateRequest
-         * @description 更新车间请求（改名/启停/维修群；代码不可改）
-         */
-        WorkshopUpdateRequest: {
-            /**
-             * Feishu Chat Id
-             * @description 车间维修群 chat_id；传空字符串清除
-             */
-            feishu_chat_id?: string | null;
-            /**
-             * Is Enabled
-             * @description 启用/停用
-             */
-            is_enabled?: boolean | null;
-            /**
-             * Name
-             * @description 车间显示名
-             */
-            name?: string | null;
         };
         /** WritePilotGrantIn */
         WritePilotGrantIn: {
@@ -82447,45 +80099,6 @@ export interface operations {
             };
         };
     };
-    quality_api_v1_energy_data_quality_get: {
-        parameters: {
-            query: {
-                start_date: string;
-                end_date: string;
-                page?: number;
-                page_size?: number;
-                workshop?: string | null;
-                category?: string | null;
-                quality_status?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EnergyApiResponse_ReportResponse_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     own_entry_card_receipts_api_v1_energy_entry_card_receipts_get: {
         parameters: {
             query: {
@@ -82677,7 +80290,6 @@ export interface operations {
                 year: number;
                 start_date?: string | null;
                 end_date?: string | null;
-                numbers_only?: boolean;
             };
             header?: never;
             path?: never;
@@ -82724,7 +80336,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ImportConfirm"] | components["schemas"]["NumberImportConfirm"];
+                "application/json": components["schemas"]["NumberImportConfirm"];
             };
         };
         responses: {
@@ -82735,39 +80347,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnergyApiResponse_ImportResponse_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    prepare_workbook_api_v1_energy_imports__batch_id__prepare_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                batch_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EnergyApiResponse_TemplateDraftResponse_"];
                 };
             };
             /** @description Validation Error */
@@ -82950,12 +80529,11 @@ export interface operations {
             };
         };
     };
-    history_api_v1_energy_ledger_history__kind___entity_id__get: {
+    reading_history_api_v1_energy_ledger_history_reading__entity_id__get: {
         parameters: {
             query?: never;
             header?: never;
             path: {
-                kind: string;
                 entity_id: string;
             };
             cookie?: {
@@ -83088,52 +80666,11 @@ export interface operations {
             };
         };
     };
-    report_api_v1_energy_reporting_get: {
-        parameters: {
-            query: {
-                start_date: string;
-                end_date: string;
-                report_scope?: "source" | "detail" | "plant" | "check";
-                workshop?: string | null;
-                category?: string | null;
-                metric_key?: string | null;
-                page?: number;
-                page_size?: number;
-                include_basis?: boolean;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EnergyApiResponse_ReportResponse_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     workbook_datasets_api_v1_energy_reporting_datasets_get: {
         parameters: {
-            query?: {
-                year?: number | null;
-                month?: number | null;
+            query: {
+                year: number;
+                month: number;
             };
             header?: never;
             path?: never;
@@ -83200,108 +80737,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-        };
-    };
-    export_report_api_v1_energy_reporting_export_get: {
-        parameters: {
-            query: {
-                start_date: string;
-                end_date: string;
-                report_scope?: "source" | "detail" | "plant" | "check";
-                workshop?: string | null;
-                category?: string | null;
-                metric_key?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    reporting_metrics_api_v1_energy_reporting_metrics_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EnergyApiResponse_list_EnergyMetricOption__"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    trace_api_v1_energy_reporting_trace__fact_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                fact_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EnergyApiResponse_UsageRow_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
             };
         };
     };
@@ -83491,144 +80926,6 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_equipment_category_api_v1_equipment_categories_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EquipmentCategoryCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_equipment_category_api_v1_equipment_categories__category_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                category_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_equipment_category_api_v1_equipment_categories__category_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                category_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EquipmentCategoryUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_equipment_category_api_v1_equipment_categories__category_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                category_id: string;
-            };
             cookie?: {
                 auth_token?: string | null;
             };
@@ -84244,41 +81541,6 @@ export interface operations {
             };
         };
     };
-    generate_report_api_v1_equipment_health_monthly_reports_generate_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MonthlyReportGenerateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_report_api_v1_equipment_health_monthly_reports__report_month__get: {
         parameters: {
             query?: never;
@@ -84345,182 +81607,11 @@ export interface operations {
             };
         };
     };
-    refresh_profile_api_v1_equipment_health_repair_profile__equipment_id__refresh_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                equipment_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    run_snapshots_api_v1_equipment_health_snapshots_run_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_feishu_apps_api_v1_equipment_inspection_feishu_apps_get: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_feishu_app_api_v1_equipment_inspection_feishu_apps_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FeishuAppCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_feishu_app_api_v1_equipment_inspection_feishu_apps__app_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 应用 ID */
-                app_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FeishuAppUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_feishu_app_api_v1_equipment_inspection_feishu_apps__app_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 应用 ID */
-                app_id: string;
-            };
             cookie?: {
                 auth_token?: string | null;
             };
@@ -84598,37 +81689,6 @@ export interface operations {
                 "application/json": components["schemas"]["EquipmentInspectionFeishuConfigUpdateRequest"];
             };
         };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_feishu_configs_api_v1_equipment_inspection_feishu_config_list_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -84937,221 +81997,6 @@ export interface operations {
             };
         };
     };
-    create_location_api_v1_equipment_locations_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LocationCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_location_api_v1_equipment_locations__location_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                location_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_location_api_v1_equipment_locations__location_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                location_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LocationUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_location_api_v1_equipment_locations__location_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                location_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_calibration_plans_api_v1_equipment_maintenance_calibration_plans_get: {
-        parameters: {
-            query?: {
-                /** @description 设备ID */
-                equipment_id?: string | null;
-                /** @description 状态 */
-                status?: string | null;
-                /** @description 车间代码（如 101-1 / dlz） */
-                workshop?: string | null;
-                /** @description 页码 */
-                page?: number;
-                /** @description 每页数量 */
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_calibration_plan_api_v1_equipment_maintenance_calibration_plans_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CalibrationPlanCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_overdue_plans_api_v1_equipment_maintenance_calibration_plans_overdue_get: {
         parameters: {
             query?: {
@@ -85219,153 +82064,6 @@ export interface operations {
             };
         };
     };
-    update_calibration_plan_api_v1_equipment_maintenance_calibration_plans__plan_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                plan_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CalibrationPlanUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_calibration_plan_api_v1_equipment_maintenance_calibration_plans__plan_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                plan_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_calibration_records_api_v1_equipment_maintenance_calibration_records_get: {
-        parameters: {
-            query?: {
-                /** @description 设备ID */
-                equipment_id?: string | null;
-                /** @description 计划ID */
-                plan_id?: string | null;
-                /** @description 车间代码（如 101-1 / dlz） */
-                workshop?: string | null;
-                /** @description 页码 */
-                page?: number;
-                /** @description 每页数量 */
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_calibration_record_api_v1_equipment_maintenance_calibration_records_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CalibrationRecordCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_calibration_record_api_v1_equipment_maintenance_calibration_records__record_id__get: {
         parameters: {
             query?: never;
@@ -85378,72 +82076,6 @@ export interface operations {
             };
         };
         requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_claim_timeout_api_v1_equipment_maintenance_config_claim_timeout_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_claim_timeout_api_v1_equipment_maintenance_config_claim_timeout_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ClaimTimeoutUpdateRequest"];
-            };
-        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -85496,112 +82128,7 @@ export interface operations {
             };
         };
     };
-    create_api_v1_equipment_maintenance_failure_codes_actions_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FailureCodeCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_one_api_v1_equipment_maintenance_failure_codes_actions__code_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                code_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_api_v1_equipment_maintenance_failure_codes_actions__code_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                code_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FailureCodeUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_api_v1_equipment_maintenance_failure_codes_actions__code_id__delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -85665,112 +82192,7 @@ export interface operations {
             };
         };
     };
-    create_api_v1_equipment_maintenance_failure_codes_causes_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FailureCodeCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_one_api_v1_equipment_maintenance_failure_codes_causes__code_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                code_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_api_v1_equipment_maintenance_failure_codes_causes__code_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                code_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FailureCodeUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_api_v1_equipment_maintenance_failure_codes_causes__code_id__delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -85834,41 +82256,6 @@ export interface operations {
             };
         };
     };
-    create_api_v1_equipment_maintenance_failure_codes_symptoms_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FailureCodeCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_one_api_v1_equipment_maintenance_failure_codes_symptoms__code_id__get: {
         parameters: {
             query?: never;
@@ -85881,113 +82268,6 @@ export interface operations {
             };
         };
         requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_api_v1_equipment_maintenance_failure_codes_symptoms__code_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                code_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["FailureCodeUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_api_v1_equipment_maintenance_failure_codes_symptoms__code_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                code_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    complete_inspection_api_v1_equipment_maintenance_inspection_templates_complete__work_order_id__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                work_order_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["InspectionCompleteRequest"];
-            };
-        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -86053,225 +82333,7 @@ export interface operations {
             };
         };
     };
-    create_maintenance_plan_api_v1_equipment_maintenance_plans_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MaintenancePlanCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_maintenance_plans_api_v1_equipment_maintenance_plans__get: {
-        parameters: {
-            query?: {
-                /** @description 设备ID */
-                equipment_id?: string | null;
-                /** @description 状态 */
-                status?: string | null;
-                /** @description 关键词搜索 */
-                keyword?: string | null;
-                /** @description 车间代码（如 101-1 / dlz） */
-                workshop?: string | null;
-                /** @description 页码 */
-                page?: number;
-                /** @description 每页数量 */
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_maintenance_plan_api_v1_equipment_maintenance_plans__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MaintenancePlanCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_overdue_plans_api_v1_equipment_maintenance_plans_overdue_get: {
-        parameters: {
-            query?: {
-                /** @description 提前天数，0=仅逾期 */
-                days?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_maintenance_plan_api_v1_equipment_maintenance_plans__plan_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                plan_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_maintenance_plan_api_v1_equipment_maintenance_plans__plan_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                plan_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MaintenancePlanUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_maintenance_plan_api_v1_equipment_maintenance_plans__plan_id__delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -86450,52 +82512,6 @@ export interface operations {
             };
         };
     };
-    list_work_orders_api_v1_equipment_maintenance_work_orders__get: {
-        parameters: {
-            query?: {
-                /** @description 工单状态 */
-                status?: string | null;
-                /** @description 设备ID */
-                equipment_id?: string | null;
-                /** @description 优先级 */
-                priority?: string | null;
-                /** @description 工单类型 */
-                order_type?: string | null;
-                /** @description 车间代码（如 101-1 / dlz） */
-                workshop?: string | null;
-                /** @description 页码 */
-                page?: number;
-                /** @description 每页数量 */
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     create_work_order_api_v1_equipment_maintenance_work_orders__post: {
         parameters: {
             query?: never;
@@ -86569,76 +82585,6 @@ export interface operations {
             };
         };
     };
-    get_work_order_efficiency_api_v1_equipment_maintenance_work_orders_efficiency_get: {
-        parameters: {
-            query?: {
-                /** @description 车间代码（空=全车间） */
-                workshop?: string | null;
-                /** @description 统计月数（默认 6） */
-                months?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_work_order_statistics_api_v1_equipment_maintenance_work_orders_statistics_get: {
-        parameters: {
-            query?: {
-                /** @description 车间代码（如 101-1 / dlz） */
-                workshop?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__get: {
         parameters: {
             query?: never;
@@ -86672,216 +82618,6 @@ export interface operations {
             };
         };
     };
-    update_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                work_order_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkOrderUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                work_order_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    assign_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__assign_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                work_order_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkOrderAssign"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    claim_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__claim_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                work_order_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    close_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__close_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                work_order_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    complete_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__complete_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                work_order_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkOrderComplete"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_work_order_events_api_v1_equipment_maintenance_work_orders__work_order_id__events_get: {
         parameters: {
             query?: never;
@@ -86894,43 +82630,6 @@ export interface operations {
             };
         };
         requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    set_external_cost_api_v1_equipment_maintenance_work_orders__work_order_id__external_cost_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                work_order_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkOrderExternalCostUpdate"];
-            };
-        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -87052,40 +82751,6 @@ export interface operations {
             };
         };
     };
-    remove_work_order_image_api_v1_equipment_maintenance_work_orders__work_order_id__images__image_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                work_order_id: string;
-                image_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     serve_work_order_image_api_v1_equipment_maintenance_work_orders__work_order_id__images__image_id__file_get: {
         parameters: {
             query?: never;
@@ -87153,227 +82818,6 @@ export interface operations {
             };
         };
     };
-    consume_materials_api_v1_equipment_maintenance_work_orders__work_order_id__materials_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                work_order_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["MaterialConsumeRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    start_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__start_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                work_order_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    transfer_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__transfer_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                work_order_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkOrderTransfer"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    verify_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__verify_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                work_order_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkOrderVerify"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_personnel_api_v1_equipment_personnel_get: {
-        parameters: {
-            query?: {
-                /** @description 按角色 ID 筛选 */
-                role_id?: string[] | null;
-                /** @description 在岗状态筛选 */
-                is_active?: boolean | null;
-                /** @description 姓名搜索 */
-                keyword?: string | null;
-                /** @description 车间代码（如 101-1 / dlz） */
-                workshop?: string | null;
-                page?: number;
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    add_personnel_api_v1_equipment_personnel_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PersonnelAddRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_PersonnelAddResult_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_candidates_api_v1_equipment_personnel_candidates_get: {
         parameters: {
             query: {
@@ -87412,190 +82856,7 @@ export interface operations {
             };
         };
     };
-    refresh_feishu_api_v1_equipment_personnel_refresh_feishu_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_roles_api_v1_equipment_personnel_roles_get: {
-        parameters: {
-            query?: {
-                /** @description 作用域筛选 */
-                scope?: string | null;
-                /** @description 启用状态筛选 */
-                is_active?: boolean | null;
-                page?: number;
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_role_api_v1_equipment_personnel_roles_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RoleCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description 角色编码已存在（EQUIPMENT_ROLE_CODE_EXISTS） */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EquipmentRoleConflictResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_role_api_v1_equipment_personnel_roles__role_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                role_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_role_api_v1_equipment_personnel_roles__role_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                role_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RoleUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_role_api_v1_equipment_personnel_roles__role_id__delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -87661,224 +82922,6 @@ export interface operations {
             };
         };
     };
-    update_personnel_api_v1_equipment_personnel__personnel_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                personnel_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PersonnelUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_personnel_api_v1_equipment_personnel__personnel_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                personnel_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_categories_api_v1_equipment_personnel__personnel_id__categories_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                personnel_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PersonnelCategoryAssign"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    assign_categories_api_v1_equipment_personnel__personnel_id__categories_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                personnel_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PersonnelCategoryAssign"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_roles_api_v1_equipment_personnel__personnel_id__roles_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                personnel_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PersonnelRoleAssign"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    assign_roles_api_v1_equipment_personnel__personnel_id__roles_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                personnel_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PersonnelRoleAssign"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_cases_api_v1_equipment_repair_knowledge_cases_get: {
         parameters: {
             query?: {
@@ -87891,105 +82934,6 @@ export interface operations {
             };
             header?: never;
             path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    dismiss_case_api_api_v1_equipment_repair_knowledge_cases__case_id__dismiss_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                case_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    mark_used_api_api_v1_equipment_repair_knowledge_cases__case_id__use_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                case_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    verify_case_api_api_v1_equipment_repair_knowledge_cases__case_id__verify_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                case_id: string;
-            };
             cookie?: {
                 auth_token?: string | null;
             };
@@ -88628,120 +83572,6 @@ export interface operations {
             };
         };
     };
-    create_spare_part_api_v1_equipment_spare_parts_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SparePartCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_spare_parts_api_v1_equipment_spare_parts__get: {
-        parameters: {
-            query?: {
-                /** @description 备件分类 */
-                category?: string | null;
-                /** @description 关键词搜索 */
-                keyword?: string | null;
-                /** @description 是否启用 */
-                is_active?: boolean | null;
-                /** @description 车间代码（如 101-1 / dlz） */
-                workshop?: string | null;
-                /** @description 页码 */
-                page?: number;
-                /** @description 每页数量 */
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    create_spare_part_api_v1_equipment_spare_parts__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SparePartCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_suggestions_api_v1_equipment_spare_parts_purchase_suggestions_get: {
         parameters: {
             query?: {
@@ -88811,389 +83641,7 @@ export interface operations {
             };
         };
     };
-    add_labor_rate_api_v1_equipment_spare_parts_purchase_suggestions_labor_rates_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LaborRateCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    edit_labor_rate_api_v1_equipment_spare_parts_purchase_suggestions_labor_rates__rate_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                rate_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["LaborRateUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    remove_labor_rate_api_v1_equipment_spare_parts_purchase_suggestions_labor_rates__rate_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                rate_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    run_scan_api_v1_equipment_spare_parts_purchase_suggestions_scan_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    submit_api_v1_equipment_spare_parts_purchase_suggestions_submit_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PurchaseSuggestionSubmitRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    arrival_api_v1_equipment_spare_parts_purchase_suggestions__suggestion_id__arrival_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                suggestion_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PurchaseSuggestionArrivalRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    cancel_api_v1_equipment_spare_parts_purchase_suggestions__suggestion_id__cancel_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                suggestion_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_qty_api_v1_equipment_spare_parts_purchase_suggestions__suggestion_id__qty_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                suggestion_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["PurchaseSuggestionQtyUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_stock_warnings_api_v1_equipment_spare_parts_stock_warnings_get: {
-        parameters: {
-            query?: {
-                /** @description 车间代码（如 101-1 / dlz） */
-                workshop?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     get_spare_part_api_v1_equipment_spare_parts__spare_part_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                spare_part_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_spare_part_api_v1_equipment_spare_parts__spare_part_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                spare_part_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SparePartUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_spare_part_api_v1_equipment_spare_parts__spare_part_id__delete: {
         parameters: {
             query?: never;
             header?: never;
@@ -89259,80 +83707,6 @@ export interface operations {
             };
         };
     };
-    adjust_stock_api_v1_equipment_spare_parts__spare_part_id__stock_adjust_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                spare_part_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StockAdjustRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    inbound_stock_api_v1_equipment_spare_parts__spare_part_id__stock_inbound_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                spare_part_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StockInboundRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_enabled_workshops_api_v1_equipment_workshops_get: {
         parameters: {
             query?: never;
@@ -89364,41 +83738,6 @@ export interface operations {
             };
         };
     };
-    create_workshop_api_v1_equipment_workshops_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkshopCreateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_all_workshops_api_v1_equipment_workshops_all_get: {
         parameters: {
             query?: never;
@@ -89409,44 +83748,6 @@ export interface operations {
             };
         };
         requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_workshop_api_v1_equipment_workshops__code__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 车间代码（如 101-1 / dlz） */
-                code: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkshopUpdateRequest"];
-            };
-        };
         responses: {
             /** @description Successful Response */
             200: {

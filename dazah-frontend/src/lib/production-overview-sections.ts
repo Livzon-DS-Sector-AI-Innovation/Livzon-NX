@@ -21,6 +21,8 @@ export const PRODUCTION_SCHEDULING_SECTIONS = PRODUCTION_OVERVIEW_SECTIONS.filte
 
 export function productionPageSections(pageKey?: string) {
   if (pageKey === 'production:overview') return PRODUCTION_OVERVIEW_SECTIONS
-  if (pageKey === 'production:plan:scheduling') return PRODUCTION_SCHEDULING_SECTIONS
+  if (pageKey === 'production:plan:scheduling' || pageKey === 'production:anomalies') {
+    return PRODUCTION_SCHEDULING_SECTIONS
+  }
   return []
 }

@@ -348,6 +348,14 @@ async def test_prepare_and_confirm_store_monthly_bindings_without_creating_shift
     )
     stale.provenance = {**stale.provenance, "source_cell": "F2", "source_column": 6}
     await db_session.flush()
+    report = await service.report(
+        date(2026, 9, 1), date(2026, 9, 1), workshop="102-1车间"
+    )
+    rows = report.rows
+    assert len(rows) == 1 and rows[0].metric_key == keys[0][1]
+    assert rows[0].calculated_value == Decimal(10)
+    assert rows[0].provenance["source_column"] == 5
+    assert rows[0].provenance["reference"]["formula"] == "=电量!B2"
 
     from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
@@ -360,20 +368,6 @@ async def test_prepare_and_confirm_store_monthly_bindings_without_creating_shift
     async with AsyncClient(
         transport=ASGITransport(app=api), base_url="http://test"
     ) as client:
-        response = await client.get(
-            "/reporting",
-            params={
-                "start_date": "2026-09-01",
-                "end_date": "2026-09-01",
-                "workshop": "102-1车间",
-            },
-        )
-        assert response.status_code == 200
-        rows = response.json()["data"]["rows"]
-        assert len(rows) == 1 and rows[0]["metric_key"] == keys[0][1]
-        assert Decimal(rows[0]["calculated_value"]) == 10
-        assert rows[0]["provenance"]["source_column"] == 5
-        assert rows[0]["provenance"]["reference"]["formula"] == "=电量!B2"
         workbook = await client.get(
             "/reporting/workbook",
             params={"year": 2026, "month": 9, "dataset": "102-1车间"},

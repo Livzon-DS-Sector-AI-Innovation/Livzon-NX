@@ -484,12 +484,14 @@ const server = createServer(async (request, response) => {
       } }))
       return
     }
-    if (pageTestToken === 'energy-report-reader') {
+    if (pageTestToken === 'energy-report-reader' || pageTestToken === 'energy-retired-entry-grant') {
+      const entry = pageTestToken === 'energy-retired-entry-grant'
       response.end(JSON.stringify({ code: 200, data: { ...currentUser, role: 'user',
         module_codes: ['energy'], page_permission_rollouts: { energy: 'enforced' },
         page_permissions: [{
-          page_key: 'energy:reports', module_code: 'energy', permissions: ['access', 'query'],
-          sensitive_actions: [], source: 'user', data_scope: { scope_type: 'all' },
+          page_key: entry ? 'energy:entry' : 'energy:reports', module_code: 'energy',
+          permissions: entry ? ['access', 'query', 'operate'] : ['access', 'query'],
+          sensitive_actions: [], source: 'user', data_scope: { scope_type: 'not_applicable' },
         }],
       } }))
       return

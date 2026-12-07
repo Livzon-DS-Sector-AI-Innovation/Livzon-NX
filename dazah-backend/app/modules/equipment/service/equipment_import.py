@@ -45,6 +45,7 @@ from app.modules.equipment.service.equipment_ledger_word import (
     parse_word_ledger,
 )
 from app.modules.equipment.service.ledger_excel import LedgerSheet, ledger_excel
+from app.platform.identity.data_scope import current_page_visible_sections
 
 # 台账模板列（序号仅占位，导入时忽略）
 LEDGER_COLUMNS = [
@@ -551,6 +552,15 @@ async def import_equipment_ledger(
                     "设备编号超过 "
                     f"{_LEN_LIMITS['equipment_no']} 字：{equipment_no[:20]}…"
                 )
+            existing = existing_by_no.get(equipment_no)
+            if existing is None:
+                existing = await repo.get_equipment_by_no(db, equipment_no)
+            if (
+                existing is not None
+                and current_page_visible_sections.get() is not None
+                and existing.workshop_code != workshop_code
+            ):
+                raise _RowError("设备编号与当前车间台账不匹配")
 
             name = _cell_text(merged_row["设备名称"])
             if not name:
@@ -610,42 +620,28 @@ async def import_equipment_ledger(
             else:
                 raise _RowError("安装地点为空，且未指定默认安装地点")
 
-            if equipment_no in existing_by_no:
-                equipment = existing_by_no[equipment_no]
+            if existing is not None:
                 await repo.update_equipment(
                     db,
-                    equipment.id,
+                    existing.id,
                     {
                         key: value
                         for key, value in payload.items()
                         if key != "equipment_no"
                     },
                 )
+                existing_by_no[equipment_no] = existing
                 updated += 1
             else:
-                existing = await repo.get_equipment_by_no(db, equipment_no)
-                if existing is not None:
-                    await repo.update_equipment(
-                        db,
-                        existing.id,
-                        {
-                            key: value
-                            for key, value in payload.items()
-                            if key != "equipment_no"
-                        },
-                    )
-                    existing_by_no[equipment_no] = existing
-                    updated += 1
-                else:
-                    equipment = await repo.create_equipment(
-                        db,
-                        {**payload, "workshop_code": workshop_code},
-                        category_ids=[default_category_id]
-                        if default_category_id is not None
-                        else [],
-                    )
-                    existing_by_no[equipment_no] = equipment
-                    created += 1
+                equipment = await repo.create_equipment(
+                    db,
+                    {**payload, "workshop_code": workshop_code},
+                    category_ids=[default_category_id]
+                    if default_category_id is not None
+                    else [],
+                )
+                existing_by_no[equipment_no] = equipment
+                created += 1
         except _RowError as error:
             failures.append(
                 {

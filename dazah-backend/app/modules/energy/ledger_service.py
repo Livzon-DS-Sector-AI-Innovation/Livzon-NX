@@ -1065,26 +1065,13 @@ class EnergyLedgerService:
             ),
         )
 
-    async def trace(self, fact_id: UUID) -> UsageRow:
-        item = await self.repo.get(EnergyUsageFact, fact_id)
-        rows = await self.calculated_rows(item.usage_date)
-        fresh = rows.get(self._rule_aliases.get(item.metric_key, item.metric_key))
-        if fresh is None:
-            raise AppException(409, "该计算字段已不存在，请刷新报表")
-        provenance = dict(fresh.provenance)
-        provenance.pop("unmaterialized", None)
-        return fresh.model_copy(update={"id": item.id, "provenance": provenance})
-
-    async def history(self, kind: str, entity_id: UUID) -> list[RevisionResponse]:
-        if kind == "reading":
-            await self.repo.get(EnergyReading, entity_id)
-        else:
-            await self.require_manager()
+    async def reading_history(self, entity_id: UUID) -> list[RevisionResponse]:
+        await self.repo.get(EnergyReading, entity_id)
         items = (
             await self.db.scalars(
                 select(EnergyLedgerRevision)
                 .where(
-                    EnergyLedgerRevision.entity_kind == kind,
+                    EnergyLedgerRevision.entity_kind == "reading",
                     EnergyLedgerRevision.entity_id == entity_id,
                 )
                 .order_by(EnergyLedgerRevision.created_at.desc())

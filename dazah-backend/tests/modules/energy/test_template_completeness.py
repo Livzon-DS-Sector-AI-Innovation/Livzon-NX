@@ -9,7 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.main import app
-from app.modules.energy.ledger_imports import inspect_xlsx
+from app.modules.energy.ledger_imports import (
+    inspect_xlsx,
+    prepare_import,
+    preview_import,
+)
+from app.modules.energy.ledger_service import EnergyLedgerService
 from app.modules.energy.ledger_template import extract_template, stable_code
 from app.platform.identity.deps import get_current_user
 from app.platform.identity.models import User
@@ -202,7 +207,7 @@ def test_manual_output_zero_is_reviewed_and_not_created_as_a_raw_meter() -> None
 
 
 @pytest.mark.asyncio
-async def test_real_preview_and_draft_routes_preserve_empty_source(
+async def test_excel_preview_and_offline_template_preserve_empty_source(
     db_session: AsyncSession,
 ) -> None:
     actor = User(
@@ -240,7 +245,7 @@ async def test_real_preview_and_draft_routes_preserve_empty_source(
         ) as client:
             uploaded = await client.post(
                 "/api/v1/energy/imports/preview",
-                params={"year": 2026, "numbers_only": False},
+                params={"year": 2026},
                 files={
                     "file": (
                         "source.xlsx",
@@ -254,9 +259,12 @@ async def test_real_preview_and_draft_routes_preserve_empty_source(
             drafted = await client.post(
                 f"/api/v1/energy/imports/{batch['id']}/prepare"
             )
-            assert drafted.status_code == 200, drafted.text
-            assert len(drafted.json()["data"]["meters"]) == 2
-            assert len(drafted.json()["data"]["rules"][0]["terms"]) == 2
+            assert drafted.status_code == 404
+            service = EnergyLedgerService(db_session, actor)
+            source_batch = await preview_import(service, output.getvalue(), 2026)
+            draft = await prepare_import(service, source_batch.id)
+            assert len(draft.meters) == 2
+            assert len(draft.rules[0].terms) == 2
             invalid = await client.post(
                 "/api/v1/energy/imports/preview",
                 params={"year": 2026},

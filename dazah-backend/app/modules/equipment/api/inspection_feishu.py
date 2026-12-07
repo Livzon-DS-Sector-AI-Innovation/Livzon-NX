@@ -13,6 +13,7 @@ from app.core.database import get_db
 from app.core.deps import CurrentUser
 from app.core.exceptions import AppException
 from app.core.response import paginated_response, success_response
+from app.modules.equipment.page_scope import require_workshop
 from app.modules.equipment.schemas.inspection import (
     EquipmentInspectionFeishuConfigUpdateRequest,
     FeishuAppCreateRequest,
@@ -59,6 +60,7 @@ async def list_feishu_records(
     page_size: int = Query(20, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
+    require_workshop(workshop)
     if source is not None and source not in ("today", "history"):
         raise AppException(message="source 仅支持 today / history")
     items, total = await mirror.list_records(
@@ -117,6 +119,7 @@ async def list_feishu_devices(
     keyword: str | None = Query(None, description="设备名称/编号搜索"),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
+    require_workshop(workshop)
     return success_response(
         data=await mirror.list_devices(db, workshop, keyword=keyword)
     )
@@ -127,6 +130,7 @@ async def feishu_today_summary(
     workshop: str = WORKSHOP_QUERY,
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
+    require_workshop(workshop)
     return success_response(data=await mirror.today_summary(db, workshop))
 
 
@@ -142,6 +146,7 @@ async def feishu_sync_status(
     workshop: str = WORKSHOP_QUERY,
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
+    require_workshop(workshop)
     return success_response(
         data={
             "enabled": await config_service.is_mirror_enabled(db, workshop),
@@ -157,6 +162,7 @@ async def feishu_sync_now(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
+    require_workshop(workshop)
     if not await config_service.is_mirror_enabled(db, workshop):
         raise AppException(message="巡检飞书镜像同步未配置（缺少应用凭据或表格 ID）")
     results = await mirror.sync_all(db, workshop, incremental=True)
@@ -171,6 +177,7 @@ async def get_feishu_config(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
+    require_workshop(workshop)
     return success_response(
         data=await config_service.get_config_detail(db, workshop)
     )
@@ -198,6 +205,7 @@ async def save_feishu_config(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
+    require_workshop(workshop)
     return success_response(
         data=await config_service.update_config(db, workshop, data)
     )
@@ -210,6 +218,7 @@ async def test_feishu_config(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
+    require_workshop(workshop)
     return success_response(data=await config_service.test_config(db, workshop))
 
 

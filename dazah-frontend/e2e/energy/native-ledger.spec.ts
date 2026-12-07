@@ -6,10 +6,10 @@ test.beforeEach(async ({ page }) => {
   page.on('dialog', dialog => dialog.accept())
 })
 
-test('original entry redirects to the editable report with undo and retained failures', async ({ context, page }) => {
+test('edits report readings with undo and retained failures', async ({ context, page, baseURL }) => {
   test.setTimeout(90_000)
-  await context.addCookies([{ name: 'auth_token', value: `energy-${randomUUID()}`, url: 'http://127.0.0.1:3200' }])
-  await page.goto('/energy/entry?date=2026-07-02&dataset=饮用水码', { waitUntil: 'domcontentloaded' })
+  await context.addCookies([{ name: 'auth_token', value: `energy-${randomUUID()}`, url: baseURL! }])
+  await page.goto('/energy/reports?year=2026&month=7&dataset=饮用水码', { waitUntil: 'domcontentloaded' })
   await expect(page).toHaveURL(/energy\/reports\?.*year=2026/)
   await expect(page.getByText('原始数据填写', { exact: true })).toHaveCount(0)
   const cell = page.locator('[data-grid-row="0"][data-grid-column="1"]')
@@ -30,9 +30,9 @@ test('original entry redirects to the editable report with undo and retained fai
   expect((await (await page.request.get('/api/v1/energy/e2e-state')).json()).data.task.items[0].value).toBe('110')
 })
 
-test('energy reports query all 21 worksheets with web filters and copy in both appearances', async ({ context, page }, testInfo) => {
+test('energy reports query all 21 worksheets with web filters and copy in both appearances', async ({ context, page, baseURL }, testInfo) => {
   test.setTimeout(120_000)
-  await context.addCookies([{ name: 'auth_token', value: `energy-${randomUUID()}`, url: 'http://127.0.0.1:3200' }])
+  await context.addCookies([{ name: 'auth_token', value: `energy-${randomUUID()}`, url: baseURL! }])
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   await page.route('**/api/v1/energy/reporting/workbook?*', route => {

@@ -320,15 +320,6 @@
         "children": null
       },
       {
-        "key": "entry",
-        "name": "原始数据填写",
-        "path": "/energy/entry",
-        "icon": null,
-        "permission_code": null,
-        "disabled": false,
-        "children": null
-      },
-      {
         "key": "reports",
         "name": "能源报表",
         "path": "/energy/reports",

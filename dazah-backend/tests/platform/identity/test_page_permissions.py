@@ -179,7 +179,14 @@ async def test_schedule_history_fix_follows_role_and_exact_user_override(
 
 
 @pytest.mark.asyncio
-async def test_user_permission_output_uses_live_integration_checks() -> None:
+async def test_user_permission_output_uses_live_integration_checks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.platform.identity import page_permissions
+
+    monkeypatch.setattr(
+        page_permissions, "_workshop_scope_options", AsyncMock(return_value={})
+    )
     service = PagePermissionService(repo=_PageRepo())
     service.effective_grants = AsyncMock(return_value=[])  # type: ignore[method-assign]
     service.integration_gaps = AsyncMock(  # type: ignore[method-assign]
@@ -403,7 +410,7 @@ def test_overview_sections_are_validated_and_preserved() -> None:
             [grant.model_copy(update={"visible_sections": ["invalid"]})],
             allow_inherit=True,
         )
-    with pytest.raises(HTTPException, match="仅生产管理概览"):
+    with pytest.raises(HTTPException, match="当前页面不支持配置页面内可见项"):
         service.normalize_inputs(
             [PageGrantInput(
                 page_key="hr:employee-management:profile", visible_sections=["MC"],

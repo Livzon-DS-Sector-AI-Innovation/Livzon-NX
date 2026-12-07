@@ -342,11 +342,11 @@ class DirectReadingWrite(LedgerSchema):
         return self
 
 
-class EnergyMetricOption(LedgerSchema):
-    metric_key: str
-    name: str
-    category: EnergyCategory
-    unit: str
+class EnergyApiResponse[ResponseData](BaseModel):
+    code: int = 200
+    message: str = "success"
+    data: ResponseData
+    meta: dict[str, object] | None = None
 
 
 class WorkbookColumn(LedgerSchema):

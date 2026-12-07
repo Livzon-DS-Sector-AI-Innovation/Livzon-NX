@@ -3,17 +3,20 @@ from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from json import dumps, loads
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient, HTTPStatusError, Request, Response
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from app.api.router import api_router
 from app.core.database import get_db
 from app.main import app
-from app.modules.energy import entry_cards, ledger_notifications, scheduler
+from app.modules.energy import entry_cards, ledger_api, ledger_notifications, scheduler
 from app.modules.energy.entry_card_schedule import (
     SHANGHAI,
     EntryCardField,
@@ -34,22 +37,200 @@ from app.modules.energy.ledger_models import (
 )
 from app.modules.energy.ledger_schemas import (
     BotDefinition,
+    BotResponse,
     DirectReadingItem,
+    DirectReadingResponse,
     DirectReadingValue,
     DirectReadingWrite,
     EntryCardSendResponse,
     EntryCardSettings,
+    ImportResponse,
     MeterDefinition,
     NotificationResponse,
+    WorkbookReport,
 )
 from app.modules.energy.ledger_service import EnergyLedgerService
+from app.modules.energy.ledger_workbook import EnergyWorkbookService
 from app.platform.audit.models import AuditLog
 from app.platform.identity.deps import get_current_user
 from app.platform.identity.models import User, UserPageGrant
+from app.platform.identity.page_permissions import PagePermissionService
+from app.platform.identity.schemas import EffectivePageGrantOut, PageDataScopeInput
 from app.platform.integrations.feishu.im import FeishuMessageSendResult
 
 BOT = BotDefinition(app_id="cli_test", enabled=True, base_url="https://energy.test")
 ENERGY_API = "/api/v1/energy"
+
+
+@pytest.mark.asyncio
+async def test_energy_actions_require_their_own_page_and_grant(monkeypatch):
+    actor = SimpleNamespace(id=uuid4(), role="user")
+    db = SimpleNamespace(scalars=AsyncMock(return_value=SimpleNamespace(all=list)))
+    test_app = FastAPI()
+    test_app.include_router(api_router, prefix="/api/v1")
+    test_app.dependency_overrides.update(
+        {get_db: lambda: db, get_current_user: lambda: actor}
+    )
+    scope = PageDataScopeInput(scope_type="not_applicable")
+    settings = EffectivePageGrantOut(
+        page_key="energy:settings",
+        module_code="energy",
+        data_scope=scope,
+        permissions=["access", "query"],
+        source="user",
+    )
+    reports = EffectivePageGrantOut(
+        page_key="energy:reports",
+        module_code="energy",
+        data_scope=scope,
+        permissions=["access", "query"],
+        source="user",
+    )
+    monkeypatch.setattr(
+        PagePermissionService,
+        "effective_grants",
+        AsyncMock(return_value=[settings, reports]),
+    )
+    bot = BotResponse(definition=BOT, secret_configured=True)
+    monkeypatch.setattr(ledger_api, "read_bot", AsyncMock(return_value=bot))
+    monkeypatch.setattr(
+        ledger_api,
+        "read_entry_card_settings",
+        AsyncMock(return_value=EntryCardSettings(version=0, schedules=[], people=[])),
+    )
+    save_bot = AsyncMock(return_value=bot)
+    monkeypatch.setattr(ledger_api, "save_bot", save_bot)
+    monkeypatch.setattr(
+        "app.modules.energy.ledger_repository.EnergyLedgerRepository.serialize_write",
+        AsyncMock(),
+    )
+    report = AsyncMock(
+        return_value=WorkbookReport(
+            year=2026,
+            month=7,
+            dataset="电量",
+            rows=[],
+            columns=[],
+            available_count=0,
+            expected_count=0,
+        )
+    )
+    monkeypatch.setattr(EnergyWorkbookService, "report", report)
+    settings_headers = {"X-Dazah-Page-Path": "/energy/settings"}
+    report_headers = {"X-Dazah-Page-Path": "/energy/reports"}
+    export_path = f"{ENERGY_API}/reporting/workbook/export"
+    export_params = {"year": 2026, "month": 7, "dataset": "电量"}
+    bot_payload = {"version": 0, "definition": BOT.model_dump(mode="json")}
+    batch_id = uuid4()
+    import_path = f"{ENERGY_API}/imports/{batch_id}/confirm"
+    import_payload = {"reason": "补录台账"}
+    import_result = ImportResponse(id=batch_id, status="imported", payload={})
+    confirm_import = AsyncMock(return_value=import_result)
+    monkeypatch.setattr(ledger_api, "confirm_import", confirm_import)
+    readings = DirectReadingResponse(reading_date=READING_DAY, dataset="电量", items=[])
+    write_readings = AsyncMock(return_value=readings)
+    monkeypatch.setattr("app.modules.energy.ledger_entry.write_entries", write_readings)
+    input_url = f"{ENERGY_API}/input-readings"
+    input_body = {
+        "reading_date": str(READING_DAY),
+        "dataset": "电量",
+        "values": [{"point_id": str(uuid4()), "version": 0, "value": "1"}],
+    }
+
+    async with AsyncClient(
+        transport=ASGITransport(app=test_app), base_url="http://test"
+    ) as client:
+        response = await client.get(
+            f"{ENERGY_API}/bot-config", headers=settings_headers
+        )
+        assert response.status_code == 200
+        assert response.json()["data"] == bot.model_dump(mode="json")
+        cards = await client.get(
+            f"{ENERGY_API}/entry-card-settings", headers=settings_headers
+        )
+        assert cards.status_code == 200 and cards.json()["data"]["schedules"] == []
+        runs = await client.get(
+            f"{ENERGY_API}/notification-runs", headers=settings_headers
+        )
+        assert runs.status_code == 200 and runs.json()["data"] == []
+        assert (
+            await client.get(f"{ENERGY_API}/data-quality", headers=settings_headers)
+        ).status_code == 404
+        denied = await client.put(input_url, json=input_body, headers=report_headers)
+        assert denied.status_code == 403
+        write_readings.assert_not_awaited()
+
+        settings.permissions.append("operate")
+        reports.permissions.append("operate")
+        denied = await client.put(input_url, json=input_body, headers=settings_headers)
+        assert denied.status_code == 403
+        retired = await client.put(
+            input_url, json=input_body, headers={"X-Dazah-Page-Key": "energy:entry"}
+        )
+        assert retired.status_code == 403
+        write_readings.assert_not_awaited()
+        saved = await client.put(input_url, json=input_body, headers=report_headers)
+        assert saved.status_code == 200
+        assert saved.json()["data"] == readings.model_dump(mode="json")
+        write_readings.assert_awaited_once()
+        for method, path, body in (
+            ("PUT", "/bot-config", bot_payload),
+            ("PUT", "/entry-card-settings", {"version": 0, "schedules": []}),
+            (
+                "POST",
+                "/entry-card-sends",
+                {"dataset": "电量", "reading_date": "2026-07-01"},
+            ),
+            ("POST", f"/notification-runs/{uuid4()}/retry", None),
+        ):
+            denied = await client.request(
+                method, f"{ENERGY_API}{path}", json=body, headers=settings_headers
+            )
+            assert denied.status_code == 403 and "高风险" in denied.json()["detail"]
+        assert (
+            await client.get(export_path, params=export_params, headers=report_headers)
+        ).status_code == 403
+        save_bot.assert_not_awaited()
+        confirm_import.assert_not_awaited()
+        report.assert_not_awaited()
+
+        settings.sensitive_actions.append("sync_config")
+        response = await client.put(
+            f"{ENERGY_API}/bot-config", json=bot_payload, headers=settings_headers
+        )
+        assert response.status_code == 200
+        assert response.json()["data"] == bot.model_dump(mode="json")
+        save_bot.assert_awaited_once()
+        denied_import = await client.post(
+            import_path, json=import_payload, headers=settings_headers
+        )
+        assert denied_import.status_code == 403
+        assert "高风险" in denied_import.json()["detail"]
+        confirm_import.assert_not_awaited()
+        settings.sensitive_actions.append("bulk_import")
+        imported = await client.post(
+            import_path, json=import_payload, headers=settings_headers
+        )
+        assert imported.status_code == 200
+        assert imported.json()["data"] == import_result.model_dump(mode="json")
+        confirm_import.assert_awaited_once()
+        reports.sensitive_actions.append("sensitive_export")
+        assert (
+            await client.get(
+                export_path, params=export_params, headers=settings_headers
+            )
+        ).status_code == 403
+        exported = await client.get(
+            export_path, params=export_params, headers=report_headers
+        )
+        assert exported.status_code == 200
+        assert (
+            exported.headers["content-disposition"]
+            == 'attachment; filename="energy-workbook-2026-07.xlsx"'
+        )
+        report.assert_awaited_once_with(2026, 7, "电量")
+
+
 READING_DAY = date(2026, 3, 3)
 FEISHU_USER = "employee-test"
 
@@ -543,7 +724,7 @@ async def test_manual_send_uses_selected_recipient_without_saving_plan(
     forbidden = await client.post(
         send_url,
         json={**body, "recipient_id": str(other.id)},
-        headers={"X-Dazah-Page-Key": "energy:entry"},
+        headers={"X-Dazah-Page-Key": "energy:reports"},
     )
     assert forbidden.status_code == 403
     response = await client.post(send_url, json={**body, "recipient_id": str(other.id)})
@@ -567,7 +748,7 @@ async def test_settings_routes_validate_grants_and_avoid_duplicate_daily_deliver
     denied = await client.put(
         settings_url,
         json=_settings(("电量", manager, "08:00", False)),
-        headers={"X-Dazah-Page-Key": "energy:entry"},
+        headers={"X-Dazah-Page-Key": "energy:reports"},
     )
     assert denied.status_code == 403
     bad = await client.put(
@@ -1066,7 +1247,7 @@ async def test_card_submission_rechecks_identity_and_uses_original_sheet_write(
             db_session.add(
                 UserPageGrant(
                     user_id=user.id,
-                    page_key="energy:entry",
+                    page_key="energy:reports",
                     permissions=["access", "query", "operate"],
                     scope_type="not_applicable",
                 )
@@ -1078,7 +1259,7 @@ async def test_card_submission_rechecks_identity_and_uses_original_sheet_write(
             return actor
 
         monkeypatch.setitem(app.dependency_overrides, get_current_user, current_user)
-        entry_page = {"X-Dazah-Page-Key": "energy:entry"}
+        entry_page = {"X-Dazah-Page-Key": "energy:reports"}
         receipt_list = ENERGY_API + "/entry-card-receipts"
         receipt_query = {"dataset": "电量", "reading_date": str(READING_DAY)}
         denied = await client.get(
@@ -1317,7 +1498,7 @@ def test_cards_exclude_existing_values_and_split_at_the_component_limit(monkeypa
         assert f"{part.part_number}/2" in content["header"]["title"]["content"]
         elements = content["body"]["elements"]
         assert elements[-1]["behaviors"][0]["default_url"].endswith(
-            "date=2026-03-03&source=feishu-entry-card"
+            "reading_date=2026-03-03"
         )
         assert elements[1]["elements"][-1]["behaviors"][0]["value"]["run_id"] == str(
             part_id
@@ -1368,8 +1549,39 @@ def test_card_size_limit_and_optional_links():
     assert button["tag"] == "button"
     assert button["behaviors"][0]["type"] == "open_url"
     assert button["behaviors"][0]["default_url"].startswith(
-        "https://energy.test/energy/entry?"
+        "https://energy.test/energy/reports?"
     )
+
+
+@pytest.mark.asyncio
+async def test_prepared_card_uses_the_live_report_link_without_changing_fields(
+    monkeypatch,
+) -> None:
+    actor = SimpleNamespace(id=uuid4(), feishu_user_id=FEISHU_USER)
+    monkeypatch.setattr(entry_cards, "entry_actor", AsyncMock(return_value=actor))
+    form = {"tag": "form", "elements": [{"tag": "input", "name": "electricity"}]}
+    cached = entry_cards.render_energy_card(
+        "电量填报",
+        "待填写",
+        form=form,
+        link=("旧入口", "https://energy.test/energy/entry"),
+    )
+    data = EntryCardRun(
+        dataset="电量",
+        reading_date=READING_DAY,
+        target=actor.id,
+        dispatch="daily",
+        card_payload=cached,
+    )
+    run = EnergyNotificationRun(definition=data.model_dump(mode="json"))
+    prepared = await entry_cards.prepare_entry_card(AsyncMock(), run, BOT)
+    assert prepared is not None and prepared[0] == FEISHU_USER
+    elements = loads(prepared[1])["body"]["elements"]
+    assert elements[1] == form
+    url = elements[-1]["behaviors"][0]["default_url"]
+    assert url.startswith("https://energy.test/energy/reports?")
+    assert f"reading_date={READING_DAY}" in url
+    assert EntryCardRun.model_validate(run.definition).card_payload == prepared[1]
 
 
 @pytest.mark.asyncio
