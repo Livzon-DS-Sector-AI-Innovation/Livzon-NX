@@ -97,7 +97,9 @@ describe('plan review actions', () => {
     if (outcome.ok) {
       expect(outcome.base64).toBe(Buffer.from(new ArrayBuffer(4)).toString('base64'))
     }
-    expect(fetchMock.mock.calls[0]?.[0]).toContain('plan-review/download')
+    expect(
+      (fetchMock.mock.calls[0] as unknown as [string] | undefined)?.[0],
+    ).toContain('plan-review/download')
   })
 
   it('下载：失败响应透出后端 message', async () => {
