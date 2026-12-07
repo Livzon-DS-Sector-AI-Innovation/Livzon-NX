@@ -26541,7 +26541,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 全厂已绑定飞书的人员候选（填报人/安全部/签署人选人） */
+        /**
+         * 全厂已绑定飞书的人员候选（填报人/安全部/签署人选人）
+         * @description open_ids 传逗号分隔 id 时按 id 精确回查姓名（设置页回显存量推送对象）。
+         */
         get: operations["search_workshop_person_options_api_v1_safety_safety_commitment_workshops_person_options_get"];
         put?: never;
         post?: never;
@@ -143282,6 +143285,7 @@ export interface operations {
             query?: {
                 keyword?: string;
                 limit?: number;
+                open_ids?: string;
             };
             header?: never;
             path?: never;

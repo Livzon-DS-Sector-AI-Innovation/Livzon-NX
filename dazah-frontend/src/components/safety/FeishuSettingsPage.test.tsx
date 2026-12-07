@@ -163,6 +163,14 @@ describe('FeishuSettingsPage', () => {
     expect(markup).toContain('发送测试填报卡')
   })
 
+  it('推送个人按姓名搜索选人，不再手填 open_id', () => {
+    const markup = renderToStaticMarkup(<FeishuSettingsPage initialSettings={null} initialWsStatus={null} />)
+
+    expect(markup).toContain('搜索姓名选择通知个人')
+    expect(markup).toContain('搜索姓名选择提醒个人')
+    expect(markup).not.toContain('个人 open_id')
+  })
+
   it('修改汇总推送时间写入表单状态', async () => {
     const container = document.createElement('div')
     document.body.appendChild(container)
