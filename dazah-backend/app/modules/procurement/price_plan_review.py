@@ -105,7 +105,7 @@ NUDE_SPEC_WORDS = re.compile(
 )
 
 # 型号后缀到 PN 的推断（GB/T 32808：-25 即 PN25）
-PRESSURE_INFER_PATTERN = re.compile(r"-(10|16|25|40|63|100)$")
+PRESSURE_INFER_PATTERN = re.compile(r"-(10|16|25|40|63|100)(?=[A-Z]{0,2}$)")
 
 
 def _unrecognized(message: str) -> ProcurementOperationError:
