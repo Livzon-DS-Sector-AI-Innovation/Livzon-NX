@@ -37,7 +37,6 @@ const previewOk = {
           conclusion: 'skip',
           issues: [],
           suggestion: '',
-          suspected_code: '',
           notes: [],
         },
         {
@@ -50,7 +49,6 @@ const previewOk = {
           conclusion: 'warn',
           issues: ['阀门型号（必须含数字的型号代码）'],
           suggestion: '阀门型号（必须含数字的型号代码）',
-          suspected_code: '',
           notes: [],
         },
       ],
@@ -191,6 +189,21 @@ describe('PlanReviewPanel', () => {
     expect(text).toContain('51019228')
     expect(text).toContain('通过 1 · 需补 1 · 不通过 0')
     expect(text).toContain('阀门型号（必须含数字的型号代码）')
+  })
+
+  it('renders result table without the removed suspected-code column', async () => {
+    actions.previewPlanReview.mockResolvedValue(previewOk)
+    render()
+    triggerUpload(buildFile())
+    await flush()
+
+    const headers = [...container.querySelectorAll('.ant-table-thead th')].map(
+      (th) => th.textContent ?? '',
+    )
+    expect(headers).toContain('行号')
+    expect(headers).toContain('缺项/问题')
+    expect(headers).toContain('建议写法')
+    expect(headers).not.toContain('疑似编码')
   })
 
   it('reports preview failure through message', async () => {

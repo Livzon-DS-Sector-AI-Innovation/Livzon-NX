@@ -76,12 +76,6 @@ const columns: TableProps<PlanReviewRow>['columns'] = [
         '-'
       ),
   },
-  {
-    title: '疑似编码',
-    dataIndex: 'suspected_code',
-    width: 110,
-    render: (value: string | undefined) => value || '-',
-  },
 ]
 
 export function PlanReviewPanel() {
