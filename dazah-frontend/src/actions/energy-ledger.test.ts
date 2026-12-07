@@ -22,7 +22,7 @@ describe('energy import server action', () => {
     data.set('year', '2026'); data.set('start_date', '2026-06-27'); data.set('end_date', '2026-07-19')
     data.set('file', new Blob(['workbook']), 'energy.xlsx')
     expect((await previewLedgerImport(data)).ok).toBe(true)
-    expect(ledgerRequest).toHaveBeenCalledWith('/imports/preview?year=2026&start_date=2026-06-27&end_date=2026-07-19', { method: 'POST', body: data }, { 'X-Dazah-Page-Path': '/energy/settings' })
+    expect(ledgerRequest).toHaveBeenCalledWith('/imports/preview?numbers_only=true&year=2026&start_date=2026-06-27&end_date=2026-07-19', { method: 'POST', body: data }, { 'X-Dazah-Page-Path': '/energy/settings' })
     expect(data.get('file')).toBeInstanceOf(Blob)
     expect(data.has('start_date')).toBe(false)
   })
@@ -30,7 +30,15 @@ describe('energy import server action', () => {
     vi.mocked(ledgerRequest).mockRejectedValue(new Error('offline'))
     const data = new FormData(); data.set('year', '2026'); data.set('end_date', '2026-07-19')
     expect((await previewLedgerImport(data)).ok).toBe(false)
-    expect(ledgerRequest).toHaveBeenCalledWith('/imports/preview?year=2026&end_date=2026-07-19', expect.anything(), { 'X-Dazah-Page-Path': '/energy/settings' })
+    expect(ledgerRequest).toHaveBeenCalledWith('/imports/preview?numbers_only=true&year=2026&end_date=2026-07-19', expect.anything(), { 'X-Dazah-Page-Path': '/energy/settings' })
+  })
+  it('uses the workbook import default range when the page sends file and year', async () => {
+    vi.mocked(ledgerRequest).mockResolvedValue({ id: 'batch', status: 'preview', payload: {} })
+    const data = new FormData()
+    data.set('year', '2026')
+    data.set('file', new Blob(['workbook']), 'energy.xlsx')
+    expect((await previewLedgerImport(data)).ok).toBe(true)
+    expect(ledgerRequest).toHaveBeenCalledWith('/imports/preview?numbers_only=true&year=2026', { method: 'POST', body: data }, { 'X-Dazah-Page-Path': '/energy/settings' })
   })
 })
 
@@ -44,14 +52,12 @@ describe('energy mutation contracts', () => {
   const cases: { name: string; invoke: () => Promise<unknown>; path: string; method: string; payload: unknown }[] = [
     { name: 'bot configuration', invoke: () => actions.saveLedgerBot({ definition: { enabled: false, app_id: '', base_url: '' }, version: 2 }), path: '/bot-config', method: 'PUT', payload: { definition: { enabled: false, app_id: '', base_url: '' }, version: 2 } },
     { name: 'notification retry', invoke: () => actions.retryLedgerNotification('notice/1'), path: '/notification-runs/notice%2F1/retry', method: 'POST', payload: {} },
-    { name: 'import confirmation', invoke: () => actions.confirmLedgerImport('batch/1', { mappings: [{ sheet: '电量', column: 2, point_id: 'meter-1' }], reason: '核对映射' }), path: '/imports/batch%2F1/confirm', method: 'POST', payload: { mappings: [{ sheet: '电量', column: 2, point_id: 'meter-1' }], reason: '核对映射' } },
-    { name: 'template draft', invoke: () => actions.prepareLedgerImport('batch/1'), path: '/imports/batch%2F1/prepare', method: 'POST', payload: {} },
-    { name: 'usage review', invoke: () => actions.saveUsageReviews({ reviews: [{ dataset: '冰水量', column: 14, periods: [] }], reason: '复核' }), path: '/usage-reviews', method: 'PUT', payload: { reviews: [{ dataset: '冰水量', column: 14, periods: [] }], reason: '复核' } },
+    { name: 'import confirmation', invoke: () => actions.confirmLedgerImport('batch/1'), path: '/imports/batch%2F1/confirm', method: 'POST', payload: { reason: '通过能源报表导入 Excel' } },
   ]
   it.each(cases)('$name preserves its payload, authentication and invalidates the energy layout', async ({ invoke, path, method, payload }) => {
     vi.mocked(ledgerRequest).mockResolvedValue({ id: 'saved' })
     expect(await invoke()).toEqual({ ok: true, data: { id: 'saved' } })
-    expect(ledgerRequest).toHaveBeenCalledWith(path, { method, body: JSON.stringify(payload) }, { 'Content-Type': 'application/json', ...(path.startsWith('/imports/') || path.startsWith('/usage-reviews') ? { 'X-Dazah-Page-Path': '/energy/settings' } : {}) })
+    expect(ledgerRequest).toHaveBeenCalledWith(path, { method, body: JSON.stringify(payload) }, { 'Content-Type': 'application/json', ...(path.startsWith('/imports/') ? { 'X-Dazah-Page-Path': '/energy/settings' } : {}) })
     expect(revalidatePath).toHaveBeenCalledWith('/energy', 'layout')
   })
   it.each([new EnergyLedgerRequestError('版本已变化，请刷新'), new Error('internal connection detail')])('keeps public failures and hides internal failures without invalidating data', async error => {
@@ -63,20 +69,64 @@ describe('energy mutation contracts', () => {
 })
 
 describe('Feishu entry card mutations', () => {
+  it.each(['entry', 'settings'] as const)('retries the original card update with the %s page context', async page => {
+    vi.mocked(getAuthHeaders).mockResolvedValueOnce({ Authorization: 'Bearer test' })
+    const id = '00000000-0000-4000-8000-000000000002'
+    const data = { id, status: 'completed', receipt_status: 'pending' }
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ data }))
+    vi.stubGlobal('fetch', fetcher)
+    expect(await actions.retryEnergyEntryCardReceipt(id, page)).toEqual({ ok: true, data })
+    expect(fetcher).toHaveBeenCalledWith(expect.stringContaining(`/api/v1/energy/entry-card-receipts/${id}/retry`), {
+      method: 'POST', cache: 'no-store',
+      headers: { Authorization: 'Bearer test', 'X-Dazah-Page-Path': `/energy/${page}` },
+    })
+  })
+
+  it('sends the selected recipient and rejects malformed recipient IDs locally', async () => {
+    vi.mocked(getAuthHeaders).mockResolvedValueOnce({ Authorization: 'Bearer test' })
+      .mockResolvedValueOnce({ Authorization: 'Bearer test' })
+    const data = { id: 'card', status: 'pending' }
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ data }))
+    vi.stubGlobal('fetch', fetcher)
+    const payload = {
+      dataset: '电量', reading_date: '2026-11-26',
+      recipient_id: '00000000-0000-4000-8000-000000000002',
+    } as const
+    expect(await actions.sendEnergyEntryCard({ ...payload, recipient_id: 'invalid' })).toMatchObject({ ok: false })
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(await actions.sendEnergyEntryCard(payload)).toEqual({ ok: true, data })
+    expect(fetcher).toHaveBeenCalledWith(expect.stringContaining('/api/v1/energy/entry-card-sends'), {
+      method: 'POST', cache: 'no-store', body: JSON.stringify(payload),
+      headers: { Authorization: 'Bearer test', 'X-Dazah-Page-Path': '/energy/settings' },
+    })
+  })
+
   it('writes independent schedules with the authenticated settings grant', async () => {
     vi.mocked(getAuthHeaders).mockResolvedValueOnce({ Authorization: 'Bearer test' })
     const data = { version: 2, schedules: [], people: [] }
     const fetcher = vi.fn().mockResolvedValue(Response.json({ data }))
     vi.stubGlobal('fetch', fetcher)
-    const schedules = [
+    const payload = { version: 1, schedules: [
       { dataset: '空气码', recipient_id: '00000000-0000-4000-8000-000000000001', send_time: '07:40', previous_day: true },
-      { dataset: '电量', recipient_id: '00000000-0000-4000-8000-000000000002', send_time: '09:00', previous_day: false },
-    ] as const
-    const payload = { version: 1, schedules: [...schedules] }
+      { dataset: '电量', assignments: [
+        { recipient_id: '00000000-0000-4000-8000-000000000002', point_ids: ['00000000-0000-4000-8000-000000000003'] },
+      ], send_time: '09:00', previous_day: false },
+    ] } satisfies Parameters<typeof actions.saveEnergyEntryCardSettings>[0]
     expect(await actions.saveEnergyEntryCardSettings(payload)).toEqual({ ok: true, data })
     expect(fetcher).toHaveBeenCalledWith(expect.stringContaining('/api/v1/energy/entry-card-settings'), {
       method: 'PUT', cache: 'no-store', body: JSON.stringify(payload),
       headers: { Authorization: 'Bearer test', 'X-Dazah-Page-Path': '/energy/settings' },
+    })
+  })
+
+  it('directs users to refresh the page after a schedule version conflict', async () => {
+    vi.mocked(getAuthHeaders).mockResolvedValueOnce({ Authorization: 'Bearer test' })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json(
+      { detail: { error_code: 'ENERGY_ENTRY_CARD_SETTINGS_CHANGED' } }, { status: 409 },
+    )))
+    expect(await actions.saveEnergyEntryCardSettings({ version: 1, schedules: [] })).toEqual({
+      ok: false,
+      message: '填报计划已被修改，请刷新页面后重新编辑并保存',
     })
   })
 
@@ -92,5 +142,31 @@ describe('Feishu entry card mutations', () => {
     expect(await actions.sendEnergyEntryCard({ dataset: '电量', reading_date: '2026-11-26' }))
       .toEqual({ ok: false, message: '请先启用能源飞书机器人' })
     expect(fetcher).toHaveBeenCalledWith(expect.stringContaining('/api/v1/energy/entry-card-sends'), expect.objectContaining({ method: 'POST' }))
+  })
+})
+
+describe('monthly workbook server actions', () => {
+  it('requires authentication before creating a report and validates the selected month', async () => {
+    const fetcher = vi.fn()
+    vi.stubGlobal('fetch', fetcher)
+    expect(await actions.createEnergyWorkbook({ year: 2026, month: 7, name: '本月产量' })).toMatchObject({ ok: false })
+    vi.mocked(getAuthHeaders).mockResolvedValueOnce({ Authorization: 'Bearer test' })
+    expect(await actions.createEnergyWorkbook({ year: 2026, month: 13, name: '本月产量' })).toMatchObject({ ok: false })
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('sends the formula and version with the report operation page context', async () => {
+    vi.mocked(getAuthHeaders).mockResolvedValueOnce({ Authorization: 'Bearer test' })
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ detail: { error_code: 'ENERGY_WORKBOOK_STALE' } }, { status: 409 }))
+    vi.stubGlobal('fetch', fetcher)
+    const payload = {
+      year: 2026, month: 7, dataset: '本月产量', reason: '核对后更正', version: 2,
+      cells: [{ day: 2, column: 3, input: { kind: 'formula' as const, content: '=B3*2' } }],
+    }
+    expect(await actions.saveEnergyWorkbook(payload)).toMatchObject({ ok: false, message: expect.stringContaining('报表已被修改') })
+    expect(fetcher).toHaveBeenCalledWith(expect.stringContaining('/api/v1/energy/reporting/workbook'), expect.objectContaining({
+      method: 'PUT', headers: { Authorization: 'Bearer test', 'X-Dazah-Page-Path': '/energy/reports' },
+      body: expect.stringContaining('"content":"=B3*2"'),
+    }))
   })
 })

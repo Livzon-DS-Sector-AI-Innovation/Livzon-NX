@@ -4,7 +4,7 @@ import type { NextRequest } from 'next/server'
 import { getServerApiBaseUrl } from '@/lib/server-api'
 import { getModuleByKey, getPageKeyByPath, getAuthorizedPageMenus, getAuthorizedDirectoryEntryPath, expandEquipmentPagePermissions } from '@/lib/menu-config'
 import type { SubMenuItem } from '@/lib/menu-config'
-import { EQUIPMENT_CONSOLE_MODULE_HEADER, getQueryableEquipmentTabs, isEquipmentModule } from '@/lib/equipment-page-permissions'
+import { EQUIPMENT_CONSOLE_MODULE_HEADER, equipmentConsolePageKey, getQueryableEquipmentTabs, isEquipmentModule } from '@/lib/equipment-page-permissions'
 import { readServerIdentitySession } from '@/lib/server-identity-session'
 import { isSystemAdministrator, isSystemSettingsPath } from '@/lib/administrator-role'
 import { getEffectiveToken, IMPERSONATION_COOKIE, IMPERSONATION_RECOVERY_PATH, IMPERSONATION_SETTINGS_RECOVERY_REASON } from '@/lib/impersonation'
@@ -78,9 +78,14 @@ export async function proxy(request: NextRequest) {
       requestHeaders.set('Authorization', `Bearer ${token}`)
     }
     const referer = request.headers.get('referer')
-    if (referer && !requestHeaders.has('X-Dazah-Page-Path')) {
+    if (referer) {
       try {
-        requestHeaders.set('X-Dazah-Page-Path', new URL(referer).pathname)
+        const page = new URL(referer)
+        if (!requestHeaders.has('X-Dazah-Page-Path')) requestHeaders.set('X-Dazah-Page-Path', page.pathname)
+        if (pathname.startsWith('/api/v1/equipment/') && !requestHeaders.has('X-Dazah-Page-Key')) {
+          const key = equipmentConsolePageKey(page.pathname, page.searchParams.get('module'))
+          if (key) requestHeaders.set('X-Dazah-Page-Key', key)
+        }
       } catch {
         // Invalid external Referer is ignored; enforced modules fail closed.
       }
@@ -162,9 +167,8 @@ export async function proxy(request: NextRequest) {
           return NextResponse.redirect(new URL(entry, request.url))
         }
       }
-      const key = getPageKeyByPath(
-        hasConsoleModule ? `/equipment/${consoleModule}` : request.nextUrl.pathname,
-      )
+      const key = equipmentConsolePageKey(request.nextUrl.pathname, consoleModule)
+        ?? getPageKeyByPath(request.nextUrl.pathname)
       // 展开旧「车间×功能」叶授权后再查找，避免投影授权被误拒
       const grant = expandEquipmentPagePermissions(user.page_permissions)
         .find((item) => item.page_key === key)

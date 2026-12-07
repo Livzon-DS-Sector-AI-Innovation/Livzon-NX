@@ -134,6 +134,7 @@ describe('application shell permission boundary', () => {
     const html = renderToStaticMarkup(await DashboardLayout({ children: '业务内容' }))
     expect(html).toContain(message)
     expect(html).not.toContain('业务内容')
+    expect(html).not.toContain('data-agent-page')
   })
 
   it('renders the authorized notice route with navigation and skips mapped business data', async () => {
@@ -155,6 +156,7 @@ describe('application shell permission boundary', () => {
     expect(html).toContain('href="/purchasing"')
     expect(html).toMatch(/aria-current="page"[^>]*>采购订单/)
     expect(html).not.toContain('data-mapped-page')
+    expect(html).not.toContain('data-agent-page')
     expect(html).not.toContain('了解访问规则')
   })
 
@@ -182,12 +184,14 @@ describe('application shell permission boundary', () => {
     session.user = makeUser({ page_permissions: pageGrant(['access', 'query']) })
     const html = renderToStaticMarkup(await DashboardLayout({ children: '业务内容' }))
     expect(html).toContain('业务内容')
+    expect(html).toContain('data-agent-page="/purchasing/supplier"')
     expect(html).toContain('href="/purchasing"')
     expect(html).not.toContain('href="/quality"')
     session.pathname = '/purchasing/order'
     const denied = renderToStaticMarkup(await DashboardLayout({ children: '业务内容' }))
     expect(denied).toContain('暂无页面访问权限')
     expect(denied).not.toContain('业务内容')
+    expect(denied).not.toContain('data-agent-page')
   })
 
   it('admits the equipment console with only a legacy workshop-leaf grant', () => {

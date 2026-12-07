@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
-import { Empty, Input, Skeleton } from 'antd'
-import { SearchOutlined } from '@ant-design/icons'
+import { Button, Empty, Input, Skeleton } from 'antd'
+import { PlusOutlined, SearchOutlined } from '@ant-design/icons'
 import { DAILY_USAGE_DATASET, reportQuery, workbookDatasetName, type WorkbookDataset } from '@/lib/api/energy-ledger'
 import styles from './EnergyWorkbookGrid.module.css'
 
-const GROUPS = ['汇总报表', '计量读数', '用量明细', '车间报表']
+const GROUPS = ['汇总报表', '原表读数', '用量明细', '车间报表', '自定义报表']
 function group(dataset: WorkbookDataset) {
+  if (dataset.custom) return '自定义报表'
   if (workbookDatasetName(dataset.name) === DAILY_USAGE_DATASET) return '汇总报表'
   if (dataset.name.endsWith('车间')) return '车间报表'
-  return dataset.kind === 'reading' ? '计量读数' : '用量明细'
+  return dataset.kind === 'reading' ? '原表读数' : '用量明细'
 }
 
-export function EnergyReportNavigator({ datasets, selected, year, month, loading, onSelect }: {
-  datasets: WorkbookDataset[]; selected: string; year: number; month: number; loading: boolean; onSelect: (name: string) => void
+export function EnergyReportNavigator({ datasets, selected, year, month, loading, onSelect, onCreate }: {
+  datasets: WorkbookDataset[]; selected: string; year: number; month: number; loading: boolean; onSelect: (name: string) => void; onCreate?: () => void
 }) {
   const [search, setSearch] = useState('')
   const navigation = useRef<HTMLElement>(null)
@@ -34,6 +35,7 @@ export function EnergyReportNavigator({ datasets, selected, year, month, loading
   const filtered = datasets.filter(item => item.name.toLowerCase().includes(search.trim().toLowerCase()))
   return <aside className={styles.reportDirectory}>
     <div className={styles.directoryHeading}><strong>报表目录</strong><span>{datasets.length} 张</span></div>
+    {onCreate && <Button className={styles.directoryCreate} size="small" icon={<PlusOutlined aria-hidden="true" />} onClick={onCreate}>新增报表</Button>}
     <Input aria-label="搜索报表" prefix={<SearchOutlined />} placeholder="搜索报表名称" value={search} allowClear onChange={event => setSearch(event.target.value)} />
     {loading ? <Skeleton active paragraph={{ rows: 6 }} /> : <nav ref={navigation} aria-label="报表工作表" className={styles.reportNavigation}>
       {GROUPS.map(label => {

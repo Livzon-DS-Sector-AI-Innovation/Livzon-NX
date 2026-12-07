@@ -11,10 +11,7 @@ vi.mock('@/lib/server-api', () => ({
   getServerApiBaseUrl: () => 'http://backend.test',
 }))
 
-import {
-  executeLivzonTaskConfirmation,
-  requestLivzonTaskTool,
-} from './livzon-task'
+import { requestLivzonTaskTool } from './livzon-task'
 
 describe('Livzon task actions', () => {
   afterEach(() => {
@@ -54,18 +51,19 @@ describe('Livzon task actions', () => {
     )
   })
 
-  it('surfaces confirmation API error messages', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ message: '确认项已过期' }), {
-          status: 410,
-        }),
-      ),
+  it('surfaces control-plane rejection without a second request', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ message: '当前助手控制面仅允许查询' }), {
+        status: 403,
+      }),
     )
+    vi.stubGlobal('fetch', fetchMock)
 
-    await expect(
-      executeLivzonTaskConfirmation('confirmation-1'),
-    ).rejects.toThrow('确认项已过期')
+    await expect(requestLivzonTaskTool({
+      operation: 'agent.set_automation_enabled',
+      params: {},
+      body: { automation_id: 'task-1', enabled: false },
+    })).rejects.toThrow('当前助手控制面仅允许查询')
+    expect(fetchMock).toHaveBeenCalledOnce()
   })
 })

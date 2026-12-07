@@ -20,6 +20,7 @@ import { PAGE_ACCESS_NOTICE_SEGMENT, QUERY_PERMISSION_REQUIRED } from '@/lib/pag
 import { TopNav } from "./TopNav"
 import { Sidebar } from "./Sidebar"
 import { PageNavigation } from "./PageNavigation"
+import { getNavigationHierarchy } from "./navigationHierarchy"
 import { PageAccessNotice } from './PageAccessNotice'
 import noticeStyles from './PageAccessNotice.module.css'
 import type { User } from "@/types/user"
@@ -36,7 +37,7 @@ function MobileModuleMenu({ label, user, modules, noticeOnly }: { label: string;
   const [open, setOpen] = useState(false)
 
   return (
-    <div className={`mb-3 min-[701px]:hidden ${noticeOnly ? noticeStyles.noticeMenu : ''}`}>
+    <div data-agent-private className={`mb-3 min-[701px]:hidden ${noticeOnly ? noticeStyles.noticeMenu : ''}`}>
       <Button icon={<MenuOutlined aria-hidden />} aria-haspopup="dialog" aria-expanded={open}
         onClick={() => setOpen(true)}>
         {label}
@@ -107,6 +108,11 @@ export function AppShell({ children, user }: AppShellProps) {
       pageGrant?.permissions?.includes("access") &&
       !pageGrant.permissions.includes("query"),
   )
+  const pageContextPath = currentPageKey && !isModuleDenied && !isPageDenied
+    && !isQueryDenied && !isAccessNoticeRoute && moduleKey !== 'system'
+    && !pathname.split('/').includes('settings') ? pathname : undefined
+  const pageContextName = pageContextPath && currentModule
+    ? getNavigationHierarchy(currentModule, pageContextPath).levels.at(-1)?.label : undefined
 
   if (/^\/system\/roles\/[^/]+\/page-permissions$/.test(pathname) && isSystemAdministrator(user)) {
     return <main className={`${noticeStyles.content} h-dvh overflow-hidden`}>{children}</main>
@@ -127,7 +133,10 @@ export function AppShell({ children, user }: AppShellProps) {
           <Sidebar user={user} modules={authorizedModules} />
         </Suspense>
         </div>
-        <main className={`${noticeStyles.content} flex-1 min-w-0 overflow-y-auto bg-[var(--color-surface)] ${showMobileMenu ? 'p-3 min-[701px]:p-6' : 'p-6'}`}>
+        <main
+          data-agent-page={pageContextPath}
+          className={`${noticeStyles.content} flex-1 min-w-0 overflow-y-auto bg-[var(--color-surface)] ${showMobileMenu ? 'p-3 min-[701px]:p-6' : 'p-6'}`}
+        >
           <MobileModuleMenu key={pathname} label={mobileMenuLabel} user={user} modules={authorizedModules} noticeOnly={!showMobileMenu} />
           {isModuleDenied ? (
             <section className="mx-auto flex min-h-full max-w-xl items-center justify-center">
@@ -173,7 +182,9 @@ export function AppShell({ children, user }: AppShellProps) {
           )}
         </main>
       </div>
-      <AgentFloatingEntry />
+      <AgentFloatingEntry page={pageContextPath ? {
+        path: pageContextPath, name: pageContextName ?? '当前业务页面',
+      } : undefined} />
     </div>
   )
 }

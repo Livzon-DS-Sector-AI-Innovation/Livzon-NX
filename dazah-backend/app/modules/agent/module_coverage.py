@@ -60,15 +60,19 @@ class AgentModuleCoverageService:
             ]
             pages = []
             for page in PAGE_DEFINITIONS:
-                if (
-                    page.module_code != module.code
-                    or page.page_key not in active_pages
-                    or tool_exclusion_reason(
-                        name="",
-                        path=page.route_path,
-                        page_keys=(page.page_key,),
-                        module=module.code,
-                    )
+                if page.module_code != module.code or page.page_key not in active_pages:
+                    continue
+                # Administrative business pages have a legacy /admin/ menu URL.
+                policy_path = page.route_path
+                if module.code == "administration" and policy_path.startswith(
+                    "/admin/"
+                ):
+                    policy_path = module.path + policy_path.removeprefix("/admin")
+                if tool_exclusion_reason(
+                    name="",
+                    path=policy_path,
+                    page_keys=(page.page_key,),
+                    module=module.code,
                 ):
                     continue
                 pages.append(

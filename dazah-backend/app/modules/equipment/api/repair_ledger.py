@@ -27,6 +27,7 @@ from app.modules.equipment.schemas.repair_ledger import (
     RepairSyncStateResponse,
 )
 from app.modules.equipment.service import repair_ledger as service
+from app.platform.identity.data_scope import current_page_key
 
 router = APIRouter()
 
@@ -59,6 +60,15 @@ def _parse_workshops(value: str | None) -> list[str] | None:
     return codes or None
 
 
+def _require_repair_workshop(
+    workshop: str | None, workshops: str | None = None
+) -> None:
+    if current_page_key.get() == "equipment:maintenance" and (
+        workshop is None or workshops is not None
+    ):
+        raise AppException(message="跨车间查询需要检修汇总权限", status_code=403)
+
+
 @router.get("/records", summary="检修记录（飞书镜像）")
 async def list_repair_records(
     workshop: str | None = WORKSHOP_QUERY_OPTIONAL,
@@ -76,6 +86,7 @@ async def list_repair_records(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
+    _require_repair_workshop(workshop, workshops)
     items, total = await service.list_records(
         db,
         workshop=workshop,
@@ -110,6 +121,7 @@ async def repair_frequency(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
+    _require_repair_workshop(workshop)
     items = await service.frequency(
         db, workshop=workshop, date_from=date_from, limit=limit
     )
@@ -232,6 +244,7 @@ async def export_repair_records(
     current_user: CurrentUser = None,
 ) -> Response:
     _require_user(current_user)
+    _require_repair_workshop(workshop, workshops)
     content, _rows = await service.export_records_xlsx(
         db,
         workshop=workshop,
@@ -263,6 +276,7 @@ async def repair_distinct_results(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
+    _require_repair_workshop(workshop)
     return success_response(data=await service.distinct_results(db, workshop))
 
 
@@ -273,6 +287,7 @@ async def repair_filter_options(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
+    _require_repair_workshop(workshop)
     data = await service.filter_options(db, workshop)
     return success_response(
         data=RepairFilterOptions.model_validate(data).model_dump(mode="json")

@@ -20,9 +20,31 @@ from app.platform.identity.models import (
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("page_key", "page_name", "route_path", "scope_type"),
+    [
+        ("hr:recruitment", "招聘管理", "/hr/recruitment", "department_tree"),
+        (
+            "equipment:maintenance",
+            "设备检修",
+            "/equipment/maintenance",
+            "not_applicable",
+        ),
+        (
+            "equipment:summary",
+            "检修汇总",
+            "/equipment?module=summary",
+            "not_applicable",
+        ),
+    ],
+)
 async def test_versioned_role_and_user_replacement_keeps_baseline_audit_and_outbox(
     db_session,
     monkeypatch,
+    page_key,
+    page_name,
+    route_path,
+    scope_type,
 ):
     # Endpoint commits release only savepoints; fixture rollback owns test data.
     connection = await db_session.connection()
@@ -37,16 +59,15 @@ async def test_versioned_role_and_user_replacement_keeps_baseline_audit_and_outb
         db.add_all([actor, user, role])
         await db.flush()
         db.add(UserRole(user_id=user.id, role_id=role.id, source="manual"))
-        page_key = "hr:recruitment"
         menu = await db.scalar(select(Menu).where(Menu.key == page_key))
         if menu is None:
-            menu = Menu(key=page_key, name="招聘管理", type="menu")
+            menu = Menu(key=page_key, name=page_name, type="menu")
             db.add(menu)
         menu.status = "active"
         menu.type = "menu"
         menu.is_deleted = False
         menu.parent_id = None
-        menu.route_path = "/hr/recruitment"
+        menu.route_path = route_path
         await db.flush()
 
         app = FastAPI()
@@ -60,6 +81,13 @@ async def test_versioned_role_and_user_replacement_keeps_baseline_audit_and_outb
         ) as client:
             role_url = f"/api/v1/identity/admin/roles/{role.id}/page-permissions"
             user_url = f"/api/v1/identity/admin/users/{user.id}/page-permissions"
+            response = await client.get(role_url)
+            assert response.status_code == 200
+            definition = next(
+                item for item in response.json()["data"]["definitions"]
+                if item["page_key"] == page_key
+            )
+            assert definition["page_name"] == page_name
             response = await client.put(
                 role_url,
                 json={
@@ -69,7 +97,7 @@ async def test_versioned_role_and_user_replacement_keeps_baseline_audit_and_outb
                         {
                             "page_key": page_key,
                             "permissions": ["query"],
-                            "data_scope": {"scope_type": "department_tree"},
+                            "data_scope": {"scope_type": scope_type},
                         }
                     ],
                 },
@@ -88,7 +116,7 @@ async def test_versioned_role_and_user_replacement_keeps_baseline_audit_and_outb
                     {
                         "page_key": page_key,
                         "permissions": [],
-                        "data_scope": {"scope_type": "department_tree"},
+                        "data_scope": {"scope_type": scope_type},
                     }
                 ],
             }

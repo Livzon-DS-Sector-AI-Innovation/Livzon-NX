@@ -7,6 +7,7 @@ import Alert from '@/components/shared/PlatformNotice'
 import { PlayCircleOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons'
 import { ProcessOptimizationWorkflowPage } from './ProcessOptimizationWorkflowPage'
 import { fetchOptimizations, createOptimization, deleteOptimization } from '@/lib/api/rd'
+import { usePagePermissions } from '@/hooks/usePagePermissions'
 import { fetchRoutes } from '@/lib/api/rd'
 import { ProcessOptimization, OptimizationStatus, OptimizationModule, RouteDevelopment } from '@/types/rd'
 
@@ -46,6 +47,7 @@ export function ProcessOptimizationPage({ initialOptimizations, initialTotal }: 
 
   // 创建表单状态
   const [showCreateForm, setShowCreateForm] = useState(false)
+  const { canOperate, canDelete } = usePagePermissions('rd:process-optimization')
   const [newName, setNewName] = useState('')
   const [newDescription, setNewDescription] = useState('')
   const [selectedRouteId, setSelectedRouteId] = useState<string | undefined>()
@@ -165,7 +167,7 @@ export function ProcessOptimizationPage({ initialOptimizations, initialTotal }: 
     void loadOptimizations()
   }
 
-  if (workflowOptimization) {
+  if (workflowOptimization && canOperate) {
     return (
       <ProcessOptimizationWorkflowPage
         optimizationId={workflowOptimization.id}
@@ -232,7 +234,7 @@ export function ProcessOptimizationPage({ initialOptimizations, initialTotal }: 
         const hasSaved = savedWorkflows.has(record.id)
         return (
           <Space>
-            <Button
+            {canOperate && <Button
               type="link"
               size="small"
               icon={<PlayCircleOutlined />}
@@ -240,8 +242,8 @@ export function ProcessOptimizationPage({ initialOptimizations, initialTotal }: 
               disabled={record.status === 'completed'}
             >
               {hasSaved ? '继续' : '开始'}
-            </Button>
-            <Popconfirm
+            </Button>}
+            {canDelete && <Popconfirm
               title="确认删除"
               description="删除后无法恢复，确认删除？"
               onConfirm={async () => {
@@ -271,7 +273,7 @@ export function ProcessOptimizationPage({ initialOptimizations, initialTotal }: 
               <Button type="link" size="small" danger icon={<DeleteOutlined />}>
                 删除
               </Button>
-            </Popconfirm>
+            </Popconfirm>}
             {hasSaved && (
               <Tag color="orange" style={{ fontSize: 11 }}>有未完成的进度</Tag>
             )}
@@ -293,7 +295,7 @@ export function ProcessOptimizationPage({ initialOptimizations, initialTotal }: 
         />
       )}
 
-      <Card title="🔬 创建新优化任务" style={{ marginBottom: 16 }}>
+      {canOperate && <Card title="🔬 创建新优化任务" style={{ marginBottom: 16 }}>
         {!showCreateForm ? (
           <Button
             type="primary"
@@ -365,7 +367,7 @@ export function ProcessOptimizationPage({ initialOptimizations, initialTotal }: 
             </Space>
           </div>
         )}
-      </Card>
+      </Card>}
 
       <Card title="已有优化任务">
         <Table

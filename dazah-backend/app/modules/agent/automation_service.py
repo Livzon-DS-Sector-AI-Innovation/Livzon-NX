@@ -154,6 +154,19 @@ class AgentAutomationService:
         await db.flush()
         return await self.get_automation_out(db, user=user, automation_id=automation.id)
 
+    async def create_and_enable(
+        self,
+        db: AsyncSession,
+        *,
+        user: User,
+        request: AgentAutomationDraftCreate,
+    ) -> AgentAutomationOut:
+        async with db.begin_nested():
+            reminder = await self.create_draft(db, user=user, request=request)
+            return await self.confirm_automation(
+                db, user=user, automation_id=reminder.id,
+            )
+
     async def preview(
         self,
         db: AsyncSession,

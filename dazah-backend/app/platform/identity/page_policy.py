@@ -50,10 +50,8 @@ PAGE_SCOPE_TYPES = frozenset(
 )
 FIRST_BATCH_MODULES = frozenset({"hr", "warehouse", "quality", "procurement"})
 PENDING_SCOPE_MODULES = frozenset({"equipment", "energy", "safety", "research"})
-# These pages now have a reviewed personal-task read adapter. Keep the legacy
-# option for existing grants; other endpoints in these modules remain subject
-# to their existing registration checks.
-PERSONAL_TODO_SCOPE_PAGES = frozenset(
+# Preserve department scopes already accepted for grants on these pages.
+LEGACY_DEPARTMENT_SCOPE_PAGES = frozenset(
     {
         "equipment:maintenance",
         "safety:risk-hazard:hazard-inspection:hazard-inspection-ledger",
@@ -750,6 +748,15 @@ def _sensitive_actions(
             "bulk_import",
             "sensitive_export",
         ),
+        "equipment:inspection": ("sync_config",),
+        "equipment:maintenance": ("sensitive_export", "sync_config"),
+        "equipment:summary": ("delete", "sensitive_export", "sync_config"),
+        "equipment:assets": ("delete", "bulk_import", "sensitive_export"),
+        "rd:ich-analysis": ("delete",),
+        "rd:pilot-workflow": ("approve", "delete"),
+        "rd:process-optimization": ("delete",),
+        "rd:projects": ("delete",),
+        "rd:route-development": ("delete",),
     }
     keys.extend(explicit_actions.get(page_key, ()))
     if page_key.startswith("quality:"):
@@ -809,6 +816,33 @@ def _sensitive_actions(
         "delete": "删除产量记录 / 解除检修标注",
         "sync_config": "FL 批次同步设置（飞书月表）",
     }
+    equipment_action_names = {
+        "equipment:inspection": {"sync_config": "同步与配置巡检数据"},
+        "equipment:maintenance": {
+            "sensitive_export": "导出检修记录",
+            "sync_config": "同步与配置检修数据",
+        },
+        "equipment:summary": {
+            "delete": "恢复检修汇总默认设置",
+            "sensitive_export": "导出检修汇总记录",
+            "sync_config": "保存检修汇总默认设置",
+        },
+        "equipment:assets": {
+            "delete": "删除设备或台账上传存档",
+            "bulk_import": "批量导入设备台账",
+            "sensitive_export": "导出设备码或下载台账存档",
+        },
+    }
+    research_action_names = {
+        "rd:ich-analysis": {"delete": "删除杂质识别记录"},
+        "rd:pilot-workflow": {
+            "approve": "确认中试工作流步骤",
+            "delete": "删除中试工作流",
+        },
+        "rd:process-optimization": {"delete": "删除工艺优化记录"},
+        "rd:projects": {"delete": "删除研发项目"},
+        "rd:route-development": {"delete": "删除路线或实验记录"},
+    }
 
     def _action_name(action_key: str) -> str:
         if action_key == "schedule-archive":
@@ -823,6 +857,10 @@ def _sensitive_actions(
             return overview_action_names.get(
                 action_key, f"{action_verbs[action_key]}{page_name}"
             )
+        if page_key in equipment_action_names:
+            return equipment_action_names[page_key][action_key]
+        if page_key in research_action_names:
+            return research_action_names[page_key][action_key]
         return f"{action_verbs[action_key]}{page_name}"
 
     return tuple(
@@ -865,7 +903,7 @@ def _walk_pages(
                 scopes = ("not_applicable",)
             if page_key in {"energy:entry", "energy:settings"}:
                 scopes = ("not_applicable",)
-            if page_key in PERSONAL_TODO_SCOPE_PAGES or (
+            if page_key in LEGACY_DEPARTMENT_SCOPE_PAGES or (
                 page_key.startswith("equipment:workshop-")
                 and raw_key.startswith(("maintenance-", "inspection-"))
             ):
@@ -1052,6 +1090,19 @@ FRONTEND_CONCRETE_PAGE_TEMPLATES = frozenset(
 )
 
 
+# These disabled screens contain only development placeholders. If enabled in
+# the menu seed, each requires its own reviewed page and API policy.
+_FRONTEND_RESEARCH_PLACEHOLDERS = frozenset(
+    {
+        "/rd/experiments",
+        "/rd/process-validation",
+        "/rd/project-initiation",
+        "/rd/registration-filing",
+        "/rd/reports",
+    }
+)
+
+
 def frontend_page_catalog_issues(
     module_code: str, routes: Sequence[str]
 ) -> IntegrationGaps:
@@ -1067,13 +1118,22 @@ def frontend_page_catalog_issues(
     navigation_roots = {
         str(node.get("path")) for node in SEED_MENUS if node.get("children")
     }
+    research_placeholders = {
+        str(child.get("path"))
+        for node in SEED_MENUS
+        if node["key"] == "rd"
+        for child in node.get("children") or ()
+        if child.get("disabled")
+        and child.get("path") in _FRONTEND_RESEARCH_PLACEHOLDERS
+    }
+    reviewed_static_routes = exact_routes | navigation_roots | research_placeholders
     for route in sorted(set(routes)):
         if not any(
             route == prefix or route.startswith(prefix + "/") for prefix in prefixes
         ):
             continue
         alias_key = REVIEWED_ROUTE_ALIASES.get(route) or PAGE_ROUTE_ALIASES.get(route)
-        if route in exact_routes or route in navigation_roots:
+        if route in reviewed_static_routes:
             continue
         if alias_key in page_keys:
             continue
@@ -1140,45 +1200,6 @@ PAGE_API_BINDINGS = _purchase_request_bindings() + tuple(
         ("/export", "operate", "sensitive_export"),
     )
     if "purchasing:order" in PAGES_BY_KEY
-)
-
-PAGE_API_BINDINGS += tuple(
-    PageApiBinding(
-        route_path=f"/api/v1/{module_code}/my-todos",
-        method="GET",
-        page_keys=pages,
-        permission="query",
-        sensitive_action=None,
-        scope_adapter=f"{module_code}.personal_todos",
-    )
-    for module_code, pages in (
-        ("hr", ("hr:training:plan-tracking", "hr:position-transfer")),
-        (
-            "registration",
-            (
-                "registration:project:declaration-progress:international-planned-in-progress",
-            ),
-        ),
-        (
-            "quality",
-            (
-                "quality:deviations:deviation-ledger",
-                "quality:capas:capa-ledger",
-                "quality:capas:capa-plans",
-                "quality:change:change-action-plans",
-            ),
-        ),
-        # 巡检待办 kind 已下线，my-todos 仅维保页可读
-        ("equipment", ("equipment:maintenance",)),
-        (
-            "safety",
-            (
-                "safety:risk-hazard:hazard-inspection:hazard-inspection-ledger",
-                "safety:emergency-accident:accident-ledger",
-                "safety:training-check:safety-check",
-            ),
-        ),
-    )
 )
 
 PAGE_API_BINDINGS += tuple(
@@ -7693,6 +7714,219 @@ def _hr_api_bindings() -> tuple[PageApiBinding, ...]:
 PAGE_API_BINDINGS += _hr_api_bindings()
 
 
+def _research_api_bindings() -> tuple[PageApiBinding, ...]:
+    projects = ("rd:projects",)
+    routes = ("rd:route-development",)
+    optimization = ("rd:process-optimization",)
+    pilot = ("rd:pilot-workflow",)
+    ich = ("rd:ich-analysis",)
+    return _module_api_bindings(
+        "research",
+        [
+            (method, path, pages, permission, action, "not_applicable")
+            for method, path, pages, permission, action in (
+                (
+                    "GET",
+                    "/",
+                    projects + routes + optimization + pilot + ich,
+                    "query",
+                    None,
+                ),
+                ("GET", "/projects", projects, "query", None),
+                ("GET", "/projects/{project_id}", projects, "query", None),
+                ("POST", "/projects", projects, "operate", None),
+                ("PUT", "/projects/{project_id}", projects, "operate", None),
+                ("DELETE", "/projects/{project_id}", projects, "operate", "delete"),
+                # The optimization form selects a route as its source.
+                ("GET", "/routes", routes + optimization, "query", None),
+                ("GET", "/routes/{route_id}", routes, "query", None),
+                ("POST", "/routes", routes, "operate", None),
+                ("PUT", "/routes/{route_id}", routes, "operate", None),
+                ("DELETE", "/routes/{route_id}", routes, "operate", "delete"),
+                ("POST", "/routes/{route_id}/experiments", routes, "operate", None),
+                ("PUT", "/experiments/{exp_id}", routes, "operate", None),
+                ("DELETE", "/experiments/{exp_id}", routes, "operate", "delete"),
+                ("POST", "/literature/analyze", routes, "operate", None),
+                ("GET", "/optimizations", optimization, "query", None),
+                (
+                    "GET",
+                    "/optimizations/{optimization_id}",
+                    optimization,
+                    "query",
+                    None,
+                ),
+                ("POST", "/optimizations", optimization, "operate", None),
+                (
+                    "PUT",
+                    "/optimizations/{optimization_id}",
+                    optimization,
+                    "operate",
+                    None,
+                ),
+                (
+                    "DELETE",
+                    "/optimizations/{optimization_id}",
+                    optimization,
+                    "operate",
+                    "delete",
+                ),
+                ("GET", "/pilot/workflow", pilot, "query", None),
+                ("GET", "/pilot/workflow/{workflow_id}", pilot, "query", None),
+                (
+                    "GET",
+                    "/pilot/workflow/{workflow_id}/steps/{step_id}",
+                    pilot,
+                    "query",
+                    None,
+                ),
+                ("POST", "/pilot/workflow", pilot, "operate", None),
+                ("POST", "/pilot/workflow/{workflow_id}/start", pilot, "operate", None),
+                (
+                    "POST",
+                    "/pilot/workflow/{workflow_id}/upload",
+                    pilot,
+                    "operate",
+                    None,
+                ),
+                (
+                    "POST",
+                    "/pilot/workflow/{workflow_id}/approve",
+                    pilot,
+                    "operate",
+                    "approve",
+                ),
+                ("DELETE", "/pilot/workflow/{workflow_id}", pilot, "operate", "delete"),
+                ("GET", "/ich/records", ich, "query", None),
+                ("GET", "/ich/records/{record_id}", ich, "query", None),
+                ("POST", "/ich/analyze", ich, "operate", None),
+                ("POST", "/ich/q3c/analyze", ich, "operate", None),
+                ("DELETE", "/ich/records/{record_id}", ich, "operate", "delete"),
+            )
+        ],
+    )
+
+PAGE_API_BINDINGS += _research_api_bindings()
+
+
+def _equipment_workbench_bindings() -> tuple[PageApiBinding, ...]:
+    summary = ("equipment:summary",)
+    inspection = ("equipment:inspection",)
+    maintenance = ("equipment:maintenance",)
+    assets = ("equipment:assets",)
+    workbench_pages = (
+        (
+            inspection,
+            (
+                "/inspection/feishu/records",
+                "/inspection/feishu/devices",
+                "/inspection/feishu/today-summary",
+                "/inspection/feishu/sync-status",
+            ),
+            (
+                ("POST", "/inspection/feishu/sync", "sync_config"),
+                ("GET", "/inspection/feishu/config", "sync_config"),
+                ("PUT", "/inspection/feishu/config", "sync_config"),
+                ("POST", "/inspection/feishu/config/test", "sync_config"),
+            ),
+        ),
+        (
+            inspection + maintenance,
+            (),
+            (("GET", "/inspection/feishu/apps", "sync_config"),),
+        ),
+        (
+            summary,
+            ("/repair/summary", "/repair/summary/settings"),
+            (
+                ("PUT", "/repair/summary/settings", "sync_config"),
+                ("DELETE", "/repair/summary/settings", "delete"),
+            ),
+        ),
+        (
+            summary + maintenance,
+            ("/repair/records", "/repair/results", "/repair/filter-options"),
+            (("GET", "/repair/export", "sensitive_export"),),
+        ),
+        (
+            maintenance,
+            (
+                "/repair/frequency",
+                "/repair/sync-status",
+            ),
+            (
+                ("POST", "/repair/sync", "sync_config"),
+                ("GET", "/repair/config", "sync_config"),
+                ("PUT", "/repair/config", "sync_config"),
+                ("POST", "/repair/config/test", "sync_config"),
+            ),
+        ),
+        (
+            assets,
+            (
+                "/categories",
+                "/locations",
+                "/departments",
+                "/equipments",
+                "/equipments/statistics",
+                "/equipments/{equipment_id}",
+                "/equipments/import-archives",
+                "/equipments/import-archives/{archive_id}",
+                "/equipments/import-template",
+            ),
+            (
+                ("POST", "/equipments", None),
+                ("PUT", "/equipments/{equipment_id}", None),
+                ("DELETE", "/equipments/{equipment_id}", "delete"),
+                ("POST", "/equipments/import", "bulk_import"),
+                ("DELETE", "/equipments/import-archives/{archive_id}", "delete"),
+                (
+                    "GET",
+                    "/equipments/import-archives/{archive_id}/file",
+                    "sensitive_export",
+                ),
+                ("GET", "/equipments/qrcode-pdf", "sensitive_export"),
+                ("GET", "/maintenance/failure-codes/symptoms", None),
+                ("GET", "/maintenance/staff/all-users", None),
+                ("GET", "/repair-knowledge/search", None),
+                ("POST", "/maintenance/work-orders/", None),
+                ("POST", "/maintenance/work-orders", None),
+                ("POST", "/maintenance/work-orders/{work_order_id}/images", None),
+            ),
+        ),
+    )
+    rules: list[tuple[str, str, tuple[str, ...], str, str | None, str]] = [
+        (
+            "GET",
+            "/",
+            summary + inspection + maintenance + assets,
+            "query",
+            None,
+            "not_applicable",
+        ),
+        (
+            "GET",
+            "/workshops",
+            summary + inspection + maintenance + assets,
+            "query",
+            None,
+            "equipment.workshop_registry",
+        ),
+    ]
+    for pages, reads, operations in workbench_pages:
+        rules.extend(
+            ("GET", path, pages, "query", None, "equipment.workbench")
+            for path in reads
+        )
+        rules.extend(
+            (method, path, pages, "operate", action, "equipment.workbench")
+            for method, path, action in operations
+        )
+    return _module_api_bindings("equipment", rules)
+
+
+PAGE_API_BINDINGS += _equipment_workbench_bindings()
+
+
 def get_page_definition(page_key: str) -> PageDefinition | None:
     page = PAGES_BY_KEY.get(canonical_page_key(page_key))
     return page if page is not None and not page_lifecycle_errors(page) else None
@@ -7766,8 +8000,18 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
     settings = ("energy:settings",)
     reads = viewing + entry + settings
     rules = [
+        ("GET", "/", reads, "query", None, "not_applicable"),
         ("GET", "/ledger-options", reads, "query", None, "energy.ledger"),
         ("GET", "/input-fields", entry + settings, "query", None, "not_applicable"),
+        ("GET", "/entry-card-receipts", entry, "query", None, "not_applicable"),
+        (
+            "POST",
+            "/entry-card-receipts/{record_id}/retry",
+            entry + settings,
+            "operate",
+            None,
+            "not_applicable",
+        ),
         (
             "GET",
             "/input-readings",
@@ -7784,6 +8028,8 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
             None,
             "not_applicable",
         ),
+        ("GET", "/input-number", entry + settings, "query", None, "not_applicable"),
+        ("PUT", "/input-number", entry + settings, "operate", None, "not_applicable"),
         ("GET", "/reporting", viewing + settings, "query", None, "not_applicable"),
         (
             "GET",
@@ -7796,7 +8042,7 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
         (
             "GET",
             "/reporting/datasets",
-            viewing + settings,
+            reads,
             "query",
             None,
             "not_applicable",
@@ -7808,6 +8054,14 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
             "query",
             None,
             "not_applicable",
+        ),
+        (
+            "POST", "/reporting/datasets", ("energy:reports",),
+            "operate", None, "not_applicable",
+        ),
+        (
+            "PUT", "/reporting/workbook", ("energy:reports",),
+            "operate", None, "not_applicable",
         ),
         (
             "GET",
@@ -7863,8 +8117,6 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
             ("POST", "/imports/preview", "operate"),
             ("POST", "/imports/{batch_id}/confirm", "operate"),
             ("POST", "/imports/{batch_id}/prepare", "operate"),
-            ("GET", "/usage-reviews", "query"),
-            ("PUT", "/usage-reviews", "operate"),
         )
     )
     return _module_api_bindings("energy", rules)
@@ -8527,7 +8779,7 @@ PAGE_API_BINDINGS += _module_api_bindings(
         ),
         (
             "PUT",
-            "/feishu-read/page-bindings/{page_key}",
+            "/feishu-read/page-bindings/{page_key:path}",
             _ADMIN_FEISHU_SETTINGS,
             "operate",
             "sync_config",

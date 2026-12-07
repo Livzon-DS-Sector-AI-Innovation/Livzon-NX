@@ -5,6 +5,15 @@ vi.mock('next/headers', () => ({
 }))
 import { getAuthHeaders } from './auth'
 import { headers } from 'next/headers'
+
+it('passes the selected equipment workbench grant to server-side API calls', async () => {
+  vi.mocked(headers).mockResolvedValueOnce(new Headers({
+    'X-Dazah-Page-Path': '/equipment', 'X-Dazah-Equipment-Module': 'assets',
+  }))
+  expect(await getAuthHeaders()).toMatchObject({
+    'X-Dazah-Page-Path': '/equipment', 'X-Dazah-Page-Key': 'equipment:assets',
+  })
+})
 it('forwards the stable operation ID alongside existing authentication and page context', async () => {
   expect(await getAuthHeaders()).toMatchObject({
     'X-Dazah-Operation-ID': '12345678-1234-1234-1234-123456789abc',

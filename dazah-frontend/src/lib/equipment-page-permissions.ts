@@ -10,6 +10,7 @@ import {
  * 与生产模块 useProductionPermissions 同语义）。
  */
 export const EQUIPMENT_PAGE_KEYS = {
+  summary: 'equipment:summary',
   stats: 'equipment:stats',
   assets: 'equipment:assets',
   maintenance: 'equipment:maintenance',
@@ -30,8 +31,7 @@ export const EQUIPMENT_CONSOLE_MODULE_HEADER = 'X-Dazah-Equipment-Module'
  * （equipment:maintenance），无需重新授权。
  */
 export const EQUIPMENT_MODULES = [
-  // 汇总复用「设备检修」授权，不新增权限项；菜单排在最前，方便领导直接进入。
-  { module: 'summary', key: 'equipment:maintenance', label: '检修汇总' },
+  { module: 'summary', key: EQUIPMENT_PAGE_KEYS.summary, label: '检修汇总' },
   { module: 'inspection', key: 'equipment:inspection', label: '设备巡检' },
   { module: 'maintenance', key: 'equipment:maintenance', label: '设备检修' },
   { module: 'assets', key: 'equipment:assets', label: '设备台账' },
@@ -44,6 +44,11 @@ export function isEquipmentModule(
   value: string | null | undefined,
 ): value is EquipmentModule {
   return EQUIPMENT_MODULES.some((item) => item.module === value)
+}
+
+export function equipmentConsolePageKey(pathname: string | null, module: string | null) {
+  if (pathname !== '/equipment' && pathname !== '/equipment/') return undefined
+  return EQUIPMENT_MODULES.find((item) => item.module === module)?.key
 }
 
 type EquipmentPermissionUser = Pick<AuthUser, 'id' | 'role'> & {
@@ -105,8 +110,7 @@ export function hasAnyEquipmentModuleAccess(
 
 /** 当前用户可进入的首个功能模块（按菜单顺序）；未带 ?module= 进入工作台时的落地模块。
  *
- * 汇总页排菜单第一，但不作为默认落地：保留巡检/检修/台账原有落点，
- * 领导可从左侧菜单第一项进入汇总。
+ * 优先保留巡检、检修和台账的原有落点，只有汇总授权时进入汇总。
  */
 export function firstAccessibleEquipmentModule(
   user: EquipmentPermissionUser | null | undefined,
@@ -114,6 +118,7 @@ export function firstAccessibleEquipmentModule(
   const landing = EQUIPMENT_MODULES.filter((item) => item.module !== 'summary')
   return (
     landing.find((item) => hasEquipmentPageAccess(user, item.key))?.module
+    ?? EQUIPMENT_MODULES.find((item) => hasEquipmentPageAccess(user, item.key))?.module
     ?? landing[0].module
   )
 }

@@ -48,7 +48,7 @@ vi.mock('@/components/icons', () => ({
 import { TopNav } from './TopNav'
 
 vi.mock('./ToolbarActions', () => ({ ToolbarActions: () => createElement('div', null,
-  createElement('button', null, '反馈'), createElement('button', null, '我的待办'),
+  createElement('button', null, '反馈'), createElement('button', null, '智能助手'),
 ) }))
 
 const user: User = {
@@ -84,7 +84,7 @@ it('renders module navigation and account actions without page search', async ()
     expect([...host.querySelectorAll('nav[aria-label="业务模块"] a')].map((link) => link.getAttribute('href')))
       .toEqual(['/production', '/quality'])
     expect(host.textContent).toContain('测试用户')
-    expect(host.textContent?.indexOf('我的待办')).toBeLessThan(host.textContent?.indexOf('头像') || 0)
+    expect(host.textContent?.indexOf('智能助手')).toBeLessThan(host.textContent?.indexOf('头像') || 0)
     expect(host.textContent).toContain('反馈')
     expect(host.textContent).not.toContain('外观')
     expect(host.querySelector('form[action="/auth/logout/session"][method="post"] button')?.textContent).toBe('退出')
@@ -110,7 +110,7 @@ describe('TopNav module feedback', () => {
       expect(host.querySelector('form[action="/auth/logout/session"]')).toBeNull()
       expect(host.querySelector('header [data-simulation-notice]')?.textContent).toContain('测试用户')
       expect(host.querySelectorAll('header nav a')).toHaveLength(modules.length)
-      expect([...host.querySelectorAll('header button')].map((button) => button.textContent)).toEqual(['反馈', '我的待办'])
+      expect([...host.querySelectorAll('header button')].map((button) => button.textContent)).toEqual(['反馈', '智能助手'])
     } finally {
       await act(async () => root.unmount())
     }

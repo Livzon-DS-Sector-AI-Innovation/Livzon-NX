@@ -1,80 +1,201 @@
 'use client'
 
-import { getUserErrorMessage } from '@/lib/user-error'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { App, Button, Form, Input, Skeleton, Switch, Table, Tabs } from 'antd'
-import PlatformNotice from '@/components/shared/PlatformNotice'
-import { retryLedgerNotification, saveLedgerBot } from '@/actions/energy-ledger'
-import { resolveLedgerAction, ledgerRequest, type Bot, type BotWrite, type Meter, type Notification, type Options } from '@/lib/api/energy-ledger'
-import { EnergyImportClient } from './EnergyImportClient'
-import { EnergyReviewClient } from './EnergyReviewClient'
+import { App, Button, Empty, Form, Input, Skeleton, Switch, Tabs, Typography } from 'antd'
+import { saveLedgerBot } from '@/actions/energy-ledger'
+import { ledgerRequest, resolveLedgerAction, type Bot, type BotWrite, type Options } from '@/lib/api/energy-ledger'
+import { getUserErrorMessage } from '@/lib/user-error'
+import { EnergyNotificationRuns } from './EnergyNotificationRuns'
 import { EnergyEntryCardSettings } from './EnergyEntryCardSettings'
+import styles from './EnergySettingsClient.module.css'
 
-const notificationStatus: Record<string, string> = {
-  pending: '待发送',
-  sending: '发送中',
-  retry: '待重试',
-  failed: '发送失败',
-  sent: '已发送',
-  received: '已收件，待写入',
-  completed: '填报已保存',
-  submission_failed: '填报写入失败',
-  skipped: '已跳过',
-}
+const botKey = ['energy-ledger', 'bot']
 
-export function EnergySettingsClient({ options }: { options?: Options }) {
+type BotFormValues = BotWrite['definition'] & { app_secret?: string }
+
+function BotConfigForm({ saved, onDirtyChange }: {
+  saved: Bot
+  onDirtyChange: (dirty: boolean) => void
+}) {
   const { message } = App.useApp()
   const client = useQueryClient()
-  const [botForm] = Form.useForm<BotWrite['definition'] & { app_secret?: string }>()
-  const [activeTab, setActiveTab] = useState('bot')
-  const [busy, setBusy] = useState(false)
+  const [form] = Form.useForm<BotFormValues>()
+  const [draftBase, setDraftBase] = useState<Bot>()
+  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const enabled = Boolean(options?.is_manager)
-  // Import mappings still read existing definitions; there are no editing tabs.
-  const meters = useQuery({ queryKey: ['energy-ledger', 'meters'], queryFn: () => ledgerRequest<Meter[]>('/input-fields'), enabled: enabled && activeTab === 'imports' })
-  const bot = useQuery({ queryKey: ['energy-ledger', 'bot'], queryFn: () => ledgerRequest<Bot>('/bot-config'), enabled: enabled && activeTab === 'bot' })
-  const notifications = useQuery({ queryKey: ['energy-ledger', 'notifications'], queryFn: () => ledgerRequest<Notification[]>('/notification-runs'), enabled: enabled && activeTab === 'bot', refetchInterval: 30_000 })
-  const queryError = activeTab === 'bot' ? bot.error || notifications.error : meters.error
-  useEffect(() => { if (bot.data && !botForm.isFieldsTouched()) botForm.setFieldsValue(bot.data.definition) }, [bot.data, botForm])
+  const baseline = draftBase ?? saved
+  const dirty = Boolean(draftBase)
 
-  async function run(action: () => Promise<unknown>, text: string) {
-    setBusy(true); setError('')
-    try { await action(); await client.invalidateQueries({ queryKey: ['energy-ledger'] }); message.success(text) }
-    catch (cause) { setError(getUserErrorMessage(cause instanceof Error ? cause.message : '操作未完成，请核对后重试', '操作未完成，请核对后重试')) }
-    finally { setBusy(false) }
+  useEffect(() => {
+    if (!dirty) form.setFieldsValue({ ...saved.definition, app_secret: '' })
+  }, [dirty, form, saved])
+
+  function applySaved(result: Bot) {
+    // Reset the password input's visibility and clear any entered secret.
+    form.resetFields()
+    form.setFieldsValue({ ...result.definition, app_secret: '' })
+    setDraftBase(undefined)
+    onDirtyChange(false)
+    setError('')
   }
 
+  async function save({ app_secret, app_id, base_url, enabled }: BotFormValues) {
+    if (!dirty || saving) return
+    setSaving(true)
+    setError('')
+    try {
+      const result = await resolveLedgerAction(saveLedgerBot({
+        definition: { app_id: app_id?.trim() ?? '', base_url: base_url?.trim() ?? '', enabled: Boolean(enabled) },
+        app_secret: app_secret || undefined,
+        version: baseline.version,
+      }))
+      await client.cancelQueries({ queryKey: botKey })
+      client.setQueryData(botKey, result)
+      applySaved(result)
+      message.success('机器人配置已保存')
+    } catch (cause) {
+      setError(getUserErrorMessage(cause instanceof Error ? cause.message : undefined, '机器人配置未保存，请核对后重试'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return <Form
+    form={form}
+    layout="vertical"
+    initialValues={baseline.definition}
+    disabled={saving}
+    onValuesChange={(_, values) => {
+      const changed = Boolean(values.app_secret) ||
+        (values.app_id?.trim() ?? '') !== (baseline.definition.app_id ?? '') ||
+        (values.base_url?.trim() ?? '') !== (baseline.definition.base_url ?? '') ||
+        Boolean(values.enabled) !== Boolean(baseline.definition.enabled)
+      setDraftBase(changed ? baseline : undefined)
+      onDirtyChange(changed)
+      setError('')
+    }}
+    onFinish={save}
+  >
+    <div className={styles.botFields}>
+      <Form.Item name="app_id" label="能源应用 App ID" dependencies={['enabled']} rules={[
+        ({ getFieldValue }) => ({ required: Boolean(getFieldValue('enabled')), whitespace: true, message: '请输入能源应用 App ID' }),
+      ]}>
+        <Input autoComplete="off" maxLength={128} />
+      </Form.Item>
+      <Form.Item name="app_secret" label="应用密钥" dependencies={['app_id', 'enabled']} rules={[
+        ({ getFieldValue }) => ({
+          required: Boolean(
+            (getFieldValue('enabled') && !baseline.secret_configured) ||
+            (baseline.definition.app_id && baseline.definition.app_id !== getFieldValue('app_id')?.trim()),
+          ),
+          message: '请输入当前应用的密钥',
+        }),
+      ]}>
+        <Input.Password autoComplete="new-password" maxLength={1024} placeholder={baseline.secret_configured ? '已配置，留空保留' : undefined} />
+      </Form.Item>
+      <Form.Item name="base_url" label="平台 HTTPS 访问地址（选填）" rules={[
+        {
+          validator: (_, value?: string) => {
+            const address = value?.trim()
+            if (!address) return Promise.resolve()
+            const url = URL.canParse(address) ? new URL(address) : undefined
+            return url?.protocol === 'https:' && url.hostname && !url.username && !url.password && !/[?#]/.test(address) && /^https:\/\//i.test(address)
+              ? Promise.resolve()
+              : Promise.reject(new Error('请输入不含账号、查询参数或片段的 HTTPS 地址'))
+          },
+        },
+      ]}>
+        <Input placeholder="https://平台域名" maxLength={500} />
+      </Form.Item>
+      <Form.Item name="enabled" label="启用机器人" valuePropName="checked">
+        <Switch checkedChildren="启用" unCheckedChildren="停用" />
+      </Form.Item>
+      <div className={`${styles.buttons} ${styles.botActions}`}>
+        <Button htmlType="submit" type="primary" disabled={!dirty} loading={saving}>保存机器人配置</Button>
+      </div>
+    </div>
+    {error && <Typography.Text type="danger" role="alert">{error}</Typography.Text>}
+  </Form>
+}
+
+function FeishuSettings() {
+  const { modal } = App.useApp()
+  const bot = useQuery({ queryKey: botKey, queryFn: () => ledgerRequest<Bot>('/bot-config') })
+  const [botDirty, setBotDirty] = useState(false)
+  const [scheduleDirty, setScheduleDirty] = useState(false)
+  const [draftRevision, setDraftRevision] = useState(0)
+  const navigation = useRef<'idle' | 'confirming' | 'leaving'>('idle')
+  const dirty = botDirty || scheduleDirty
+
+  useEffect(() => {
+    if (!dirty) return
+    function beforeUnload(event: BeforeUnloadEvent) {
+      if (navigation.current !== 'leaving') event.preventDefault()
+    }
+    function confirmNavigation(event: MouseEvent) {
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+      const anchor = event.target instanceof Element ? event.target.closest('a[href]') : null
+      if (!(anchor instanceof HTMLAnchorElement) || anchor.href === window.location.href ||
+          (anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return
+      if (navigation.current === 'leaving') return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (navigation.current === 'confirming') return
+      navigation.current = 'confirming'
+      modal.confirm({
+        title: '离开飞书机器人配置',
+        content: '本次修改尚未保存，离开后将丢弃这些修改。',
+        okText: '放弃并离开',
+        cancelText: '继续编辑',
+        onOk: () => {
+          navigation.current = 'leaving'
+          setBotDirty(false)
+          setScheduleDirty(false)
+          setDraftRevision(value => value + 1)
+          anchor.click()
+        },
+        afterClose: () => { navigation.current = 'idle' },
+      })
+    }
+    window.addEventListener('beforeunload', beforeUnload)
+    document.addEventListener('click', confirmNavigation, true)
+    return () => {
+      window.removeEventListener('beforeunload', beforeUnload)
+      document.removeEventListener('click', confirmNavigation, true)
+    }
+  }, [dirty, modal])
+
+  return <div className={styles.settings}>
+    <section className={styles.section} aria-labelledby="energy-bot-heading">
+      <Typography.Title id="energy-bot-heading" level={4}>飞书机器人</Typography.Title>
+      {bot.data ? <BotConfigForm
+        key={draftRevision}
+        saved={bot.data}
+        onDirtyChange={setBotDirty}
+      /> : bot.isPending ? <Skeleton active paragraph={{ rows: 2 }} /> : <div className={styles.status}>
+        <Typography.Text type="danger" role="alert">{getUserErrorMessage(bot.error?.message)}</Typography.Text>
+        <Button size="small" loading={bot.isFetching} onClick={() => void bot.refetch()}>重新加载配置</Button>
+      </div>}
+    </section>
+    <EnergyEntryCardSettings key={draftRevision} botEnabled={Boolean(bot.data?.definition.enabled)} onDirtyChange={setScheduleDirty} />
+  </div>
+}
+
+export function EnergySettingsClient({ options, optionsError, reloadOptions }: {
+  options?: Options
+  optionsError?: Error | null
+  reloadOptions?: () => void
+}) {
+  const [tab, setTab] = useState('configuration')
+  if (!options && optionsError) return <div className={styles.status}>
+    <Typography.Text type="danger" role="alert">{getUserErrorMessage(optionsError.message)}</Typography.Text>
+    <Button size="small" onClick={reloadOptions}>重新加载配置权限</Button>
+  </div>
   if (!options) return <Skeleton active />
-  if (!options.is_manager) return <PlatformNotice type="warning" title="需要能源配置管理操作权限" />
-  return <>
-    {(error || queryError) && <PlatformNotice type="error" title={getUserErrorMessage(error || queryError?.message)} description="输入已保留，请核对错误后重试。" action={queryError ? <Button onClick={() => { if (activeTab === 'bot') { void bot.refetch(); void notifications.refetch() } else { void meters.refetch() } }}>重试</Button> : undefined} />}
-    <Tabs activeKey={activeTab} onChange={key => { setActiveTab(key); setError('') }} items={[
-      { key: 'bot', label: '飞书机器人', children: <>
-        <PlatformNotice title="通过飞书机器人发送填报卡片和提交回执" description="启用能源自建应用的机器人与应用发消息权限，开通获取用户 user ID 权限，在飞书开放平台使用长连接接收卡片回传交互。收件人需具有原始数据填写权限，且在应用可用范围内。" />
-        <Form form={botForm} layout="vertical" onFinish={({ app_secret, ...definition }) => void run(() => resolveLedgerAction(saveLedgerBot({ definition, app_secret: app_secret || undefined, version: bot.data?.version || 0 })), '机器人配置已保存')}>
-          <Button onClick={() => botForm.setFieldsValue(bot.data?.definition || { enabled: false })}>载入已保存配置</Button>
-          <Form.Item name="app_id" label="能源应用 App ID"><Input autoComplete="off" /></Form.Item><Form.Item name="app_secret" label={bot.data?.secret_configured ? '应用密钥（已配置，留空保留）' : '应用密钥'}><Input.Password autoComplete="new-password" /></Form.Item><Form.Item name="base_url" label="平台 HTTPS 访问地址"><Input placeholder="https://平台域名" /></Form.Item><Form.Item name="enabled" label="启用机器人" valuePropName="checked"><Switch /></Form.Item><Button htmlType="submit" type="primary" loading={busy}>保存机器人配置</Button>
-        </Form>
-        <EnergyEntryCardSettings botEnabled={Boolean(bot.data?.definition.enabled)} />
-        <Table<Notification>
-          rowKey="id"
-          loading={notifications.isPending}
-          dataSource={notifications.data}
-          scroll={{ x: 720 }}
-          columns={[
-            { title: '消息', render: (_, row) => row.is_entry_card ? `${row.dataset}填报` : '提交回执' },
-            { title: '收件人', dataIndex: 'recipient_name' },
-            { title: '填报日期', dataIndex: 'reading_date' },
-            { title: '状态', dataIndex: 'status', render: (status: string) => notificationStatus[status] ?? status },
-            { title: '尝试次数', dataIndex: 'attempts' },
-            { title: '处理结果', dataIndex: 'error' },
-            { title: '操作', render: (_, row) => <Button disabled={!['failed', 'retry'].includes(row.status)} onClick={() => void run(() => resolveLedgerAction(retryLedgerNotification(row.id)), '消息已加入重试队列')}>重试</Button> },
-          ]}
-        />
-      </> },
-      { key: 'imports', label: 'Excel 导入', children: meters.isPending ? <Skeleton active /> : queryError ? null : <EnergyImportClient meters={meters.data ?? []} onChanged={() => client.invalidateQueries({ queryKey: ['energy-ledger'] })} /> },
-      { key: 'reviews', label: '待确认复核', children: <EnergyReviewClient /> },
-    ]} />
-  </>
+  if (!options.is_manager) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="需要能源配置管理操作权限" />
+  return <Tabs activeKey={tab} onChange={setTab} destroyOnHidden={false} items={[
+    { key: 'configuration', label: '飞书配置', children: <FeishuSettings /> },
+    { key: 'notifications', label: '消息记录', children: <EnergyNotificationRuns active={tab === 'notifications'} /> },
+  ]} />
 }

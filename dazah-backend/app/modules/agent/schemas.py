@@ -11,6 +11,7 @@ from .automation_schema import (
     AutomationRunStatus,
     TriggerType,
 )
+from .runtime_progress import AgentRunProgress, AgentSessionRun
 
 AgentRole = Literal["system", "user", "assistant", "tool"]
 AgentBackendEventType = Literal[
@@ -307,6 +308,8 @@ class AgentSessionDetail(BaseModel):
     session: AgentSessionItem
     messages: list[AgentMessageOut] = Field(default_factory=list)
     confirmations: list[AgentConfirmationOut] = Field(default_factory=list)
+    run_progress: list[AgentRunProgress] = Field(default_factory=list)
+    active_run: AgentSessionRun | None = None
 
 
 class AgentAutomationAuditItem(BaseModel):

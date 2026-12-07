@@ -809,26 +809,6 @@ class AgentRepository:
         )
         return refreshed.scalar_one()
 
-    async def expire_confirmation(
-        self,
-        db: AsyncSession,
-        confirmation: AgentConfirmation,
-        *,
-        user_id: uuid.UUID | None,
-    ) -> AgentConfirmation:
-        confirmation.status = "expired"
-        confirmation.updated_by = user_id
-        await db.flush()
-        refreshed = await db.execute(
-            select(AgentConfirmation)
-            .where(
-                AgentConfirmation.id == confirmation.id,
-                AgentConfirmation.is_deleted.is_(False),
-            )
-            .execution_options(populate_existing=True)
-        )
-        return refreshed.scalar_one()
-
     async def cancel_confirmation(
         self,
         db: AsyncSession,
@@ -976,30 +956,6 @@ class AgentRepository:
             query = query.where(AgentWorkflow.user_id.is_(None))
         result = await db.execute(query)
         return result.scalar_one_or_none()
-
-    async def create_workflow_run(
-        self,
-        db: AsyncSession,
-        *,
-        workflow: AgentWorkflow,
-        user_id: uuid.UUID | None,
-        session_id: uuid.UUID | None,
-    ) -> AgentWorkflowRun:
-        run = AgentWorkflowRun(
-            workflow_id=workflow.id,
-            user_id=user_id,
-            session_id=session_id,
-            status="running",
-            current_step=0,
-            steps_snapshot=workflow.steps,
-            step_results=[],
-            started_at=datetime.now(UTC),
-        )
-        run.created_by = user_id
-        run.updated_by = user_id
-        db.add(run)
-        await db.flush()
-        return run
 
     async def get_workflow_run(
         self,

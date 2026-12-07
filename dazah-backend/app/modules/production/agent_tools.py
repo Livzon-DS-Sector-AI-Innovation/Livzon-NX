@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from app.core.exceptions import NotFoundException
 from app.modules.agent.tools import ToolContext, agent_tool
@@ -20,6 +20,8 @@ from app.modules.production.schemas import (
     BatchResponse,
     ProductionPlanCreate,
     ProductionPlanResponse,
+    ProductionPlanStatisticsInput,
+    ProductionPlanStatisticsOut,
     SalesPlanDetailResponse,
 )
 from app.modules.production.service import ProductionService
@@ -316,6 +318,32 @@ async def list_plans(context: ToolContext, data: PlanListInput) -> dict[str, Any
         ],
         "meta": {"page": data.page, "page_size": data.page_size, "total": total},
     }
+
+
+@agent_tool(
+    name="production.get_plan_statistics",
+    summary="按日期范围汇总生产计划记录数、各车间产量及计划完成率，可按月拆分",
+    input_model=ProductionPlanStatisticsInput,
+    method="GET",
+    path="/production/plans/monthly-summary",
+    page_keys=("production:plan:sales-plan",),
+    risk_level="low",
+    result_kind="statistics",
+    output_schema=ProductionPlanStatisticsOut.model_json_schema(),
+    output_hint=(
+        "生产计划台账的大范围、多月或车间汇总优先使用此工具。"
+        "数据库先统计全范围再分页。matching_plans 是全范围计划记录数，不等同于工单数；"
+        "meta.total 是分组数。默认按车间和单位汇总，仅在需要月度明细时按月拆分。"
+        "产量仅合计有数值且单位已知的记录。"
+        "用 planned_count、actual_count 区分部分填报和完整填报；"
+        "完成率为空时说明未核实，不能跨单位加总或平均各组完成率。"
+    ),
+)
+async def get_plan_statistics(
+    context: ToolContext, data: ProductionPlanStatisticsInput,
+) -> dict[str, JsonValue]:
+    report = await ProductionService(context.db).get_plan_statistics(data)
+    return report.model_dump(mode="json")
 
 
 @agent_tool(

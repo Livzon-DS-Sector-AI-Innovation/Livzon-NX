@@ -7,6 +7,7 @@ import { Equipment, EquipmentStatus } from '@/types/equipment'
 import { useEquipmentStore } from '@/stores/equipment'
 import { linkPrimary, linkWarning } from '@/components/equipment/shared-styles'
 import { EquipmentImportModal } from './EquipmentImportModal'
+import { usePagePermissions } from '@/hooks/usePagePermissions'
 
 const statusOptions: { label: EquipmentStatus; value: EquipmentStatus }[] = (
   ['在用', '备用', '维修中', '停用', '报废'] as EquipmentStatus[]
@@ -51,6 +52,7 @@ export function EquipmentTable({ loading = false, equipments, total, page, pageS
   } = useEquipmentStore()
 
   const [importOpen, setImportOpen] = useState(false)
+  const { canImport, canOperate } = usePagePermissions('equipment:assets')
 
   // 展开行渲染：设备完整信息
   const expandedRowRender = (record: Equipment) => (
@@ -84,7 +86,7 @@ export function EquipmentTable({ loading = false, equipments, total, page, pageS
       title: '状态', dataIndex: 'status', key: 'status', width: 64,
       render: (v: string) => <Tag color={STATUS_TAG_COLOR[v] || 'default'}>{v}</Tag>,
     },
-    {
+    ...(canOperate ? [{
       title: '操作', key: 'action', width: 180, fixed: 'right' as const,
       render: (_: unknown, record: Equipment) => (
         <Space size={8}>
@@ -96,7 +98,7 @@ export function EquipmentTable({ loading = false, equipments, total, page, pageS
           </span>
         </Space>
       ),
-    },
+    }] : []),
   ]
 
   // 分类选项（树转平）
@@ -142,8 +144,8 @@ export function EquipmentTable({ loading = false, equipments, total, page, pageS
           options={departments.map(d => ({ label: d.name, value: d.id }))}
         />
         <div style={{ flex: 1 }} />
-        <Button icon={<ImportOutlined />} onClick={() => setImportOpen(true)}>导入</Button>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => openEquipmentDrawer()}>新增</Button>
+        {canImport && <Button icon={<ImportOutlined />} onClick={() => setImportOpen(true)}>导入</Button>}
+        {canOperate && <Button type="primary" icon={<PlusOutlined />} onClick={() => openEquipmentDrawer()}>新增</Button>}
       </div>
 
       {/* 表格 */}
@@ -168,7 +170,7 @@ export function EquipmentTable({ loading = false, equipments, total, page, pageS
       </div>
 
       <EquipmentImportModal
-        open={importOpen}
+        open={canImport && importOpen}
         onClose={() => setImportOpen(false)}
         onImported={onRefresh}
         workshopCode={workshopCode}

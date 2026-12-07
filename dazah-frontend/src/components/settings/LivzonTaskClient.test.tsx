@@ -7,8 +7,6 @@ import dayjs from 'dayjs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const actions = vi.hoisted(() => ({
-  cancelLivzonTaskConfirmation: vi.fn(),
-  executeLivzonTaskConfirmation: vi.fn(),
   requestLivzonTaskTool: vi.fn(),
 }))
 
@@ -239,16 +237,10 @@ beforeEach(() => {
   api.fetchLivzonTaskRuns.mockResolvedValue({ items: [run], page: 1, page_size: 10, total: 1 })
   api.fetchLivzonTaskRun.mockResolvedValue({ run, steps: [{ id: 'step-run-1', step_key: 'check', operation: 'quality.list', attempt: 1, status: 'failed', error_code: 'E_TOOL', error_message: '工具失败', started_at: run.started_at }] })
   api.submitAgentInteraction.mockResolvedValue({ ...interactions[0], status: 'completed' })
-  actions.executeLivzonTaskConfirmation.mockResolvedValue({ ok: true })
-  actions.cancelLivzonTaskConfirmation.mockResolvedValue(undefined)
   actions.requestLivzonTaskTool.mockImplementation(async ({ operation }: { operation: string }) => (
     operation === 'agent.simulate_automation'
       ? { ok: true, data: { dry_run_plan: [{ step_key: 'check', type: 'tool', operation: 'quality.list', suppressed: true }] } }
-      : {
-        ok: false,
-        requires_confirmation: true,
-        confirmation: { id: 'confirmation-1', summary: '确认 Livzon Task 操作', risk_level: 'medium' },
-      }
+      : { ok: false }
   ))
 })
 
@@ -258,7 +250,7 @@ afterEach(() => {
 })
 
 describe('LivzonTaskClient', () => {
-  it('loads tasks and exercises details, schedules, dry-run, toggle, edit, and interaction forms', async () => {
+  it('loads tasks and exercises details, schedules, dry-run, and interaction forms', async () => {
     mount()
     await flush()
     expect(container.textContent).toContain('Livzon Agent Task')
@@ -279,22 +271,6 @@ describe('LivzonTaskClient', () => {
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain('执行步骤与分支')
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain('工具失败')
     act(() => findButton('关闭')?.click())
-
-    await act(async () => findButton('修改', true)?.click())
-    await flush()
-    expect(container.querySelector('[role="dialog"]')?.textContent).toContain('修改自动化流程')
-    await act(async () => findButton('提交修改')?.click())
-    await flush()
-    await ui.modal.confirm.mock.calls.at(-1)?.[0].onOk()
-    await flush()
-    expect(actions.requestLivzonTaskTool).toHaveBeenCalledWith(expect.objectContaining({ operation: 'agent.update_automation' }))
-    expect(actions.executeLivzonTaskConfirmation).toHaveBeenCalledWith('confirmation-1')
-
-    await act(async () => findButton('禁用')?.click())
-    await flush()
-    await ui.modal.confirm.mock.calls.at(-1)?.[0].onOk()
-    await flush()
-    expect(actions.requestLivzonTaskTool).toHaveBeenCalledWith(expect.objectContaining({ operation: 'agent.set_automation_enabled' }))
 
     act(() => findButton('定时任务')?.click())
     await flush()
@@ -366,28 +342,19 @@ describe('LivzonTaskClient', () => {
     await flush()
     expect(ui.message.error).toHaveBeenCalledTimes(2)
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain('修改自动化流程')
-    expect(actions.executeLivzonTaskConfirmation).not.toHaveBeenCalled()
+    expect(ui.modal.confirm).not.toHaveBeenCalled()
   })
 
-  it('shows failures before and after confirmation without refreshing unchanged task state', async () => {
-    const internal = new Error('TypeError: internal confirmation failure')
-    const expected = '操作未完成，请稍后重试'
+  it('shows the control-plane write rejection and keeps the current task state', async () => {
+    const expected = '当前助手控制面仅允许查询'
     mount()
     await flush()
-    actions.requestLivzonTaskTool.mockRejectedValueOnce(internal)
+    actions.requestLivzonTaskTool.mockRejectedValueOnce(new Error(expected))
     await act(async () => findButton('禁用')?.click())
     await flush()
     expect(ui.message.error).toHaveBeenLastCalledWith(expected)
     expect(ui.modal.confirm).not.toHaveBeenCalled()
 
-    await act(async () => findButton('禁用')?.click())
-    await flush()
-    actions.executeLivzonTaskConfirmation.mockRejectedValueOnce(internal)
-    const confirmation = ui.modal.confirm.mock.calls.at(-1)?.[0]
-    expect(confirmation).toBeDefined()
-    await expect(confirmation?.onOk()).rejects.toBe(internal)
-    expect(ui.message.error).toHaveBeenCalledTimes(2)
-    expect(ui.message.error).toHaveBeenLastCalledWith(expected)
     expect(api.fetchLivzonTasks).toHaveBeenCalledOnce()
     expect(findButton('禁用')).toBeDefined()
   })

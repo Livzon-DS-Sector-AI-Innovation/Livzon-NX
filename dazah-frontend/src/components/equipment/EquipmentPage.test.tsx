@@ -3,6 +3,7 @@
 import { act, type ComponentProps, type ReactNode } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { useAuthStore } from '@/stores/auth'
 
 import { useEquipmentStore } from '@/stores/equipment'
 import type { Equipment, EquipmentListResponse, EquipmentStatistics } from '@/types/equipment'
@@ -49,6 +50,7 @@ let host: HTMLDivElement
 let root: Root
 
 beforeEach(() => {
+  useAuthStore.getState().setUser({ id: 'equipment-admin', name: '设备管理员', role: 'admin' })
   vi.resetAllMocks()
   useEquipmentStore.setState(useEquipmentStore.getInitialState())
   api.fetchCategoriesClient.mockResolvedValue([])
@@ -63,6 +65,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount())
+  useAuthStore.getState().clearUser()
   host.remove()
 })
 
@@ -86,6 +89,20 @@ it('renders a successful server snapshot without repeating the list, statistics 
   expect(children.repair.mock.calls.at(-1)?.[0].equipments).toEqual([
     { id: 'server-row', equipment_no: 'server-row', name: 'server-row', importance: '高' },
   ])
+})
+
+it('keeps the ledger visible to query-only users and hides export and write controls', async () => {
+  useAuthStore.getState().setUser({
+    id: 'ledger-reader', name: '台账查询员', role: 'user',
+    page_permissions: [{
+      page_key: 'equipment:assets', module_code: 'equipment', permissions: ['access', 'query'],
+      data_scope: { scope_type: 'not_applicable' }, source: 'role',
+    }],
+  })
+  await renderPage()
+  expect(table()).toMatchObject({ equipments: [{ id: 'server-row' }] })
+  expect(host.textContent).not.toContain('导出设备码')
+  expect(children.repair).not.toHaveBeenCalled()
 })
 
 it('applies retained filters without presenting the unfiltered server result', async () => {

@@ -2,6 +2,7 @@
 
 import hashlib
 import re
+from collections.abc import Callable
 from datetime import date
 from decimal import Decimal
 
@@ -9,6 +10,7 @@ from openpyxl.utils.cell import column_index_from_string, get_column_letter
 from pydantic import BaseModel, JsonValue
 
 from app.modules.energy.ledger_calculations import validate_graph
+from app.modules.energy.ledger_fields import reading_frequency, workbook_field_label
 from app.modules.energy.ledger_imports import (
     SOURCE_CATEGORIES,
     calculated_columns,
@@ -26,6 +28,7 @@ REFERENCE = re.compile(
     r"(?:(?P<sheet>'(?:[^']|'')+'|[\w.]+)!)?"
     r"\$?(?P<column>[A-Z]{1,3})\$?(?P<row>\d+)"
 )
+FormulaComposition = str | tuple[tuple[str, str], ...]
 CATEGORIES: dict[str, EnergyCategory] = {
     "饮用水码": "drinking_water",
     "冰水码": "chilled_water",
@@ -58,6 +61,23 @@ def formula_expression(formula: str) -> str:
         lambda match: "" if match[0].isspace() else match[0],
         formula.lstrip("="),
     )
+
+
+def formula_composition(
+    expression: str, reference: Callable[[re.Match[str]], str]
+) -> FormulaComposition:
+    operators = REFERENCE.sub("R", expression)
+    if re.fullmatch(r"R(?:[+\-]R)+", operators):
+        signs = ["+"] + re.findall(r"[+\-]", operators)
+        return tuple(
+            sorted(
+                (sign, reference(match))
+                for sign, match in zip(
+                    signs, REFERENCE.finditer(expression), strict=True
+                )
+            )
+        )
+    return REFERENCE.sub(reference, expression)
 
 
 def electricity_fallback(
@@ -240,7 +260,7 @@ def extract_template(payload: dict[str, JsonValue]) -> TemplateDraftResponse:
                         "不生成原始计量点或自动补零"
                     )
                 continue
-            label = str(headers[column - 1]).strip()
+            label = workbook_field_label(str(headers[column - 1]))
             if not label or "大罐数量" in label:
                 continue
             if column not in populated:
@@ -257,24 +277,28 @@ def extract_template(payload: dict[str, JsonValue]) -> TemplateDraftResponse:
                 if "热值" in label
                 else "volume"
             )
-            duplicate = headers.count(headers[column - 1]) > 1
+            duplicate = (
+                sum(workbook_field_label(str(header)) == label for header in headers)
+                > 1
+            )
             points[(name, column)] = MeterDefinition(
                 code=stable_code(name, column),
-                name=f"{label}〔{get_column_letter(column)}列〕"
-                if duplicate
-                else label,
+                name=label,
                 category=CATEGORIES[name],
                 area=label,
                 department="",
                 unit="待确认",
                 workshop=label if "车间" in label else "",
                 reading_type="direct" if name == "电量" else "counter",
-                frequency="monthly" if "月底抄表" in label else "daily",
+                frequency=reading_frequency(
+                    name, label, "monthly" if "月底抄表" in label else "daily"
+                ),
                 active_from=min(dates),
                 enabled=False,
                 quantity_kind=quantity,
                 source_sheet=name,
                 source_column=column,
+                source_label_repeated=duplicate,
                 temperature=temperature(label) if name == "冰水码" else "",
                 precision=max(
                     [3]
@@ -356,17 +380,17 @@ def extract_template(payload: dict[str, JsonValue]) -> TemplateDraftResponse:
                 candidates.append(candidate)
         if not candidates:
             raise ValueError("温度不一致，没有已确认的正确计算来源，保留待确认")
-        compositions = {
-            REFERENCE.sub(
-                lambda match: f"{reference_sheet(match, sheet_name)}!{match['column']}",
+        compositions: dict[FormulaComposition, dict[str, JsonValue]] = {}
+        for candidate in candidates:
+            composition = formula_composition(
                 formula_expression(str(candidate["formula"])),
+                lambda match: f"{reference_sheet(match, sheet_name)}!{match['column']}",
             )
-            for candidate in candidates
-        }
+            compositions.setdefault(composition, candidate)
         if len(compositions) > 1:
             evidence = "；".join(
                 f"{item.get('date')} {item['cell']} {item['formula']}"
-                for item in (candidates[0], candidates[-1])
+                for item in list(compositions.values())[:2]
             )
             raise ValueError(
                 f"计算组成变化，设备归属或分摊待确认，未生成规则：{evidence}"
@@ -523,7 +547,7 @@ def extract_template(payload: dict[str, JsonValue]) -> TemplateDraftResponse:
         )
         visiting.remove(key)
         # Detect changed row offsets and changed source compositions.
-        signatures: dict[str, dict[str, JsonValue]] = {}
+        signatures: dict[FormulaComposition, dict[str, JsonValue]] = {}
         dated = all(
             formula.get("date")
             and all(
@@ -551,7 +575,9 @@ def extract_template(payload: dict[str, JsonValue]) -> TemplateDraftResponse:
                 )
                 return f"{source}!{match['column']}[{offset}]"
 
-            signature = REFERENCE.sub(reference_signature, str(formula["formula"]))
+            signature = formula_composition(
+                formula_expression(str(formula["formula"])), reference_signature
+            )
             signatures.setdefault(signature, formula)
         if len(signatures) > 1:
             evidence = "；".join(

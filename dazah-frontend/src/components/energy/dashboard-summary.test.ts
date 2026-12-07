@@ -3,7 +3,7 @@ import type { WorkbookReport } from '@/lib/api/energy-ledger'
 import { displayMetric, monthlyOption, summarizeMetric, dashboardPeriods, summarizeSteamComposition } from './dashboard-summary'
 
 function report(month = 7): WorkbookReport {
-  return { year: 2026, month, dataset: '日总量', available_count: 31, expected_count: 31,
+  return { numbers_only: false, year: 2026, month, dataset: '日总量', available_count: 31, expected_count: 31,
     columns: [{ key: '6', label: '电日用量', unit: 'kWh', quantity_kind: 'electricity', value_kind: 'usage' }],
     rows: Array.from({ length: new Date(2026, month, 0).getDate() }, (_, index) => ({ date: `2026-${String(month).padStart(2, '0')}-${String(index + 1).padStart(2, '0')}`, cells: { '6': { value: index === 0 ? '0' : '10', status: 'complete' } } })),
   }
@@ -38,13 +38,13 @@ it('rejects missing/duplicate dates, source errors and missing columns', () => {
   expect(summarizeMetric(data, '6').available).toBe(29)
   expect(summarizeMetric(data, 'unknown').available).toBe(0)
 })
-it('compares partial months while leaving unavailable and unit-mismatched months as gaps', () => {
+it('compares partial months while leaving unavailable months as gaps', () => {
   const changed = report(9); changed.columns[0].unit = '万kWh'
   const partial = report(10); partial.rows.pop()
-  expect(monthlyOption('电量', 'kWh', [report(), undefined, changed, partial], '6', false, dashboardPeriods(2026, 10))).toMatchObject({ series: [{ data: [300, null, null, 290] }] })
-  expect(monthlyOption('电量', 'kWh', [partial], '6', true, [{ year: 2026, month: 10 }])).toMatchObject({ series: [{ data: [290 / 30] }] })
-  expect(monthlyOption('电量', 'kWh', [report()], '6', true, [{ year: 2026, month: 7 }])).toMatchObject({ yAxis: { name: 'kWh/日' }, series: [{ data: [300 / 31] }] })
-  expect(monthlyOption('电量', '待确认', [report()], '6', false, dashboardPeriods(2026, 10))).toMatchObject({ yAxis: { name: '数值' } })
+  expect(monthlyOption('电量', [report(), undefined, changed, partial], '6', false, dashboardPeriods(2026, 10))).toMatchObject({ series: [{ data: [300, null, 290, 290] }] })
+  expect(monthlyOption('电量', [partial], '6', true, [{ year: 2026, month: 10 }])).toMatchObject({ series: [{ data: [290 / 30] }] })
+  expect(monthlyOption('电量', [report()], '6', true, [{ year: 2026, month: 7 }])).toMatchObject({ yAxis: { name: '数值' }, series: [{ data: [300 / 31] }] })
+  expect(monthlyOption('电量', [report()], '6', false, dashboardPeriods(2026, 10))).toMatchObject({ yAxis: { name: '数值' } })
 })
 
 it('counts a single zero day as valid and leaves a month with no valid days empty', () => {
@@ -83,10 +83,10 @@ it('pools matched steam quantities and keeps daily percentages and unavailable m
   }))
 
   const summary = summarizeMetric(data, '5')
-  expect(summary).toMatchObject({ unit: '%', share: 80 / 300, shareDays: 2, total: null, average: null, available: 3 })
+  expect(summary).toMatchObject({ share: 80 / 300, shareDays: 2, total: null, average: null, available: 3 })
   expect(summary.points.slice(0, 5).map(point => point.value)).toEqual([0, 0.4, null, null, 0.1])
   expect(displayMetric(summary.share, true)).toBe('26.67%')
-  expect(monthlyOption('外供蒸汽占比', '%', [undefined, data], '5', true, dashboardPeriods(2026, 7))).toMatchObject({
+  expect(monthlyOption('外供蒸汽占比', [undefined, data], '5', true, dashboardPeriods(2026, 7), true)).toMatchObject({
     yAxis: { name: '%' }, series: [{ name: '外供蒸汽占比', data: [null, 80 / 300 * 100] }],
   })
 
@@ -95,7 +95,7 @@ it('pools matched steam quantities and keeps daily percentages and unavailable m
   expect(summarizeMetric(data, '5').points[1].value).toBe(0.4)
 })
 
-it('builds the steam composition from paired source days in comparable units', () => {
+it('builds the steam composition from paired source days without requiring unit metadata', () => {
   const data = report()
   data.columns = [
     { key: '2', label: '锅炉产气量', unit: 't', quantity_kind: 'mass', value_kind: 'usage' },
@@ -111,5 +111,38 @@ it('builds the steam composition from paired source days in comparable units', (
     { name: '锅炉产气量', value: 190 }, { name: '外供用量', value: 10 },
   ] })
   data.columns[1].unit = 'kg'
-  expect(getComposition()).toMatchObject({ days: 0, total: 0 })
+  expect(getComposition()).toMatchObject({ days: 2, total: 200 })
+})
+
+it('excludes imported negatives from usage and ratio summaries without changing workbook values', () => {
+  const data = report()
+  data.numbers_only = true
+  data.rows[29].cells['6'] = { value: '-1000000.25', status: 'adjusted' }
+  data.rows[30].cells['6'].value = '-2.75'
+  const summary = summarizeMetric(data, '6')
+  expect(summary.points[0].value).toBe(0)
+  expect(summary.points.slice(-2)).toEqual([
+    { date: '2026-07-30', value: null },
+    { date: '2026-07-31', value: null },
+  ])
+  expect(summary).toMatchObject({ total: 280, average: 280 / 29, available: 29, complete: false })
+  expect(data.rows.slice(-2).map(row => row.cells['6'].value)).toEqual(['-1000000.25', '-2.75'])
+
+  data.columns.push({ key: '5', label: '占比', quantity_kind: '', value_kind: 'usage', unit: '' })
+  data.rows[0].cells['5'] = { value: '0', status: 'complete' }
+  data.rows[1].cells['5'] = { value: '0.4', status: 'complete' }
+  data.rows[29].cells['5'] = { value: '-0.3', status: 'complete' }
+  expect(summarizeMetric(data, '5')).toMatchObject({ share: 0.2, shareDays: 2, available: 2 })
+  expect(summarizeMetric(data, '5').points[29].value).toBeNull()
+})
+
+it('leaves an imported month with only negative values blank in monthly comparisons', () => {
+  const data = report()
+  data.numbers_only = true
+  for (const row of data.rows) row.cells['6'].value = '-1'
+  expect(summarizeMetric(data, '6')).toMatchObject({ total: null, average: null, peak: null, available: 0 })
+  const periods = [{ year: 2026, month: 7 }]
+  for (const dailyAverage of [false, true]) {
+    expect(monthlyOption('电量', [data], '6', dailyAverage, periods)).toMatchObject({ series: [{ data: [null] }] })
+  }
 })

@@ -8,10 +8,13 @@ import { App, Button, Drawer, Grid, Input, InputNumber, Modal, Select, Space, Ta
 import dayjs from 'dayjs'
 import PlatformNotice from '@/components/shared/PlatformNotice'
 import { saveDirectReadings } from '@/actions/energy-ledger'
-import { resolveLedgerAction, formatAmount, ledgerRequest, reportQuery, type DirectReading, type Revision } from '@/lib/api/energy-ledger'
+import { resolveLedgerAction, formatAmount, ledgerRequest, reportQuery, type DirectReading, type Revision, type WorkbookDataset, type WorkbookReport } from '@/lib/api/energy-ledger'
 import { useAuthStore } from '@/stores/auth'
 import styles from './EnergyWorkspace.module.css'
+import { OwnEnergyCardReceipts } from './EnergyCardReceiptRetry'
 import { EnergyDatePicker } from './EnergyDatePicker'
+import { EnergyWorkbookView } from './EnergyWorkbookView'
+import { EnergyWorkbookNumberEditor } from './EnergyWorkbookNumberEditor'
 
 const SOURCES = ['饮用水码', '冰水码', '蒸汽码', '循环水码', '空气码', '电量']
 type Item = DirectReading['items'][number]
@@ -27,7 +30,7 @@ export function EnergyEntryClient() {
   const client = useQueryClient()
   const canOperate = useAuthStore(state => state.hasPagePermission('energy:entry', 'operate'))
   const [date, setDate] = useState(() => /^\d{4}-\d{2}-\d{2}$/.test(params.get('date') || '') && dayjs(params.get('date')).isValid() ? params.get('date')! : dayjs().format('YYYY-MM-DD'))
-  const [dataset, setDataset] = useState(() => SOURCES.includes(params.get('dataset') || '') ? params.get('dataset')! : SOURCES[0])
+  const [dataset, setDataset] = useState(() => params.get('dataset') || SOURCES[0])
   const [values, setValues] = useState<Record<string, string | undefined>>({})
   const [reason, setReason] = useState('')
   const [error, setError] = useState('')
@@ -36,15 +39,33 @@ export function EnergyEntryClient() {
   const [historyId, setHistoryId] = useState<string>()
   const screens = Grid.useBreakpoint()
   const compact = !screens.md
+  const [editingColumn, setEditingColumn] = useState<string>()
+  const [numberDirty, setNumberDirty] = useState(false)
+  const monthQuery = reportQuery({ year: date.slice(0, 4), month: date.slice(5, 7) })
+  const sheets = useQuery({
+    queryKey: ['energy-ledger', 'datasets', monthQuery],
+    queryFn: () => ledgerRequest<WorkbookDataset[]>(`/reporting/datasets?${monthQuery}`),
+    enabled: Boolean(date),
+  })
   const query = reportQuery({ reading_date: date, dataset })
-  const readings = useQuery({ queryKey: ['energy-ledger', 'input-readings', query], queryFn: () => ledgerRequest<DirectReading>(`/input-readings?${query}`), enabled: Boolean(date) })
+  const numbers = useQuery({
+    queryKey: ['energy-ledger', 'input-number', query],
+    queryFn: () => ledgerRequest<WorkbookReport | null>(`/input-number?${query}`),
+    enabled: Boolean(date),
+  })
+  const readings = useQuery({
+    queryKey: ['energy-ledger', 'input-readings', query],
+    queryFn: () => ledgerRequest<DirectReading>(`/input-readings?${query}`),
+    enabled: Boolean(date) && numbers.data === null && SOURCES.includes(dataset),
+  })
+  const availableSheets = [...new Set([...SOURCES, ...(sheets.data ?? []).map(sheet => sheet.name)])]
   const history = useQuery({ queryKey: ['energy-ledger', 'history', historyId], queryFn: () => ledgerRequest<Revision[]>(`/ledger-history/reading/${historyId}`), enabled: Boolean(historyId) })
   const items = readings.data?.items ?? []
   const pending = items.flatMap(row => {
     const value = values[row.point_id] ?? row.draft_value
     return value !== undefined && value !== null && value !== '' && (value !== row.value || row.draft_value !== null) ? [{ point_id: row.point_id, version: row.version, value }] : []
   })
-  const dirty = Object.keys(values).length > 0
+  const dirty = numberDirty || Object.keys(values).length > 0
   useEffect(() => {
     if (!dirty) return
     function unload(event: BeforeUnloadEvent) { if (!allowNavigation.current) event.preventDefault() }
@@ -62,7 +83,7 @@ export function EnergyEntryClient() {
   }, [dirty, modal])
 
   function changeSelection(change: () => void) {
-    const apply = () => { setValues({}); setReason(''); setError(''); change() }
+    const apply = () => { setValues({}); setReason(''); setError(''); setEditingColumn(undefined); change() }
     if (dirty) {
       modal.confirm({ title: '切换数据范围', content: '有未保存的输入，切换将放弃这些输入。', okText: '放弃并切换', cancelText: '继续填写', onOk: apply })
     } else apply()
@@ -84,17 +105,29 @@ export function EnergyEntryClient() {
   return <>
     <div className={styles.filters}>
       <div className={styles.filterField}><label htmlFor="energy-entry-date">数据日期</label><EnergyDatePicker id="energy-entry-date" label="数据日期" disabled={busy} allowClear={false} value={date} onChange={value => changeSelection(() => setDate(value))} /></div>
-      <div className={styles.filterField}><label htmlFor="energy-entry-dataset">原始数据表</label><Select id="energy-entry-dataset" aria-label="原始数据表" disabled={busy} value={dataset} onChange={value => changeSelection(() => setDataset(value))} options={SOURCES.map(value => ({ value, label: value }))} /></div>
-      <Typography.Text className={styles.entryDateHint} type="secondary">{dataset === '电量' ? '填写所选日期已计算的用电量' : '填写所选日期抄录的累计表码'}</Typography.Text>
+      <div className={styles.filterField}><label htmlFor="energy-entry-dataset">原始数据表</label><Select id="energy-entry-dataset" aria-label="原始数据表" disabled={busy} value={dataset} onChange={value => changeSelection(() => setDataset(value))} options={availableSheets.map(value => ({ value, label: value }))} /></div>
+
     </div>
+    {canOperate && <OwnEnergyCardReceipts date={date} dataset={dataset} />}
+    {(sheets.error || numbers.error) && <PlatformNotice type="error" title={getUserErrorMessage(sheets.error?.message || numbers.error?.message)} action={<Button onClick={() => { void sheets.refetch(); void numbers.refetch() }}>重试</Button>} />}
+    {numbers.isLoading && <Typography.Text role="status">正在加载数据…</Typography.Text>}
+    {numbers.data && <EnergyWorkbookView key={query} report={numbers.data} loading={numbers.isFetching} editing={{
+      canEdit: () => canOperate,
+      start: (_, column) => { if (column !== editingColumn) changeSelection(() => setEditingColumn(column)) },
+      render: (day, column) => {
+        const cell = numbers.data?.rows[0]?.cells[column]
+        return editingColumn === column && cell ? <EnergyWorkbookNumberEditor key={`${query}:${column}`} date={day} dataset={dataset} column={Number(column)} cell={cell} onDirtyChange={setNumberDirty} onClose={() => setEditingColumn(undefined)} /> : null
+      },
+    }} />}
+    {numbers.data === null && !SOURCES.includes(dataset) && <Typography.Text>该日期所在月份暂无此工作表</Typography.Text>}
+    {numbers.data === null && SOURCES.includes(dataset) && <>
     {(error || readings.error) && <PlatformNotice type="error" title={error || readings.error?.message} description="输入已保留，请核对字段数值或数据版本后重试。" action={<Button onClick={() => void readings.refetch()}>重试</Button>} />}
-    {!readings.isPending && !readings.error && !items.length && <PlatformNotice title="该原始表暂无当前权限内的字段" description="能源管理员可通过历史导入识别原表字段与公式，无需配置责任分组或生成清单。" />}
+    {!readings.isPending && !readings.error && !items.length && <PlatformNotice title="该原始表暂无当前权限内的字段" description="请核对数据表。已导入的 Excel 数值可在能源报表中查看。" />}
     <Table<Item> className={styles.entryTable} tableLayout="fixed" rowKey="point_id" dataSource={items} loading={readings.isFetching} pagination={false} columns={compact ? [
       { title: '原始字段', dataIndex: 'name', ellipsis: true, render: (name: string, row) => <div>{fieldName(name)}<span className={styles.savedHint}>已保存 {formatAmount(row.value)}</span></div> },
       { title: '本次填写', width: 200, render: (_, row) => valueInput(row) },
     ] : [
       { title: '原始字段', dataIndex: 'name', ellipsis: true, render: (name: string) => fieldName(name) },
-      { title: '单位', dataIndex: 'unit', width: 90 },
       { title: '已保存数值', width: 200, align: 'right', render: (_, row) => formatAmount(row.value) },
       { title: '本次填写', width: 240, render: (_, row) => valueInput(row) },
       { title: '修改记录', width: 140, align: 'center', render: (_, row) => row.reading_id ? <Button type="link" onClick={() => setHistoryId(row.reading_id!)}>查看记录</Button> : '—' },
@@ -111,5 +144,6 @@ export function EnergyEntryClient() {
       {history.error && <PlatformNotice type="error" title={history.error.message} />}
       <Table<Revision> rowKey="id" dataSource={history.data} loading={history.isFetching} pagination={false} columns={[{ title: '版本', dataIndex: 'version' }, { title: '时间', dataIndex: 'created_at' }, { title: '数值', render: (_, row) => String(row.payload.value ?? '—') }, { title: '原因', dataIndex: 'reason' }]} />
     </Drawer>
+    </>}
   </>
 }

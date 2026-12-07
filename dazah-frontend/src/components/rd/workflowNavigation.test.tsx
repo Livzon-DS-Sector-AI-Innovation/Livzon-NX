@@ -2,9 +2,10 @@
 import { act, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App, ConfigProvider, theme } from 'antd'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createRoute, fetchOptimizations, fetchRoutes, updateRoute } from '@/lib/api/rd'
 import type { CandidateRoute, ProcessOptimization, RouteDevelopment } from '@/types/rd'
+import { useAuthStore } from '@/stores/auth'
 import { ProcessOptimizationPage } from './process-optimization/ProcessOptimizationPage'
 import { RouteDevelopmentPage } from './route-development/RouteDevelopmentPage'
 import { ModuleResearch } from './route-development/ModuleResearch'
@@ -41,11 +42,36 @@ const route: RouteDevelopment = {
 }
 const optimization: ProcessOptimization = { ...record, optimization_no: 'OPT-1', current_module: 'doe' }
 
+beforeEach(() => {
+  useAuthStore.getState().setUser({ id: 'research-admin', name: '研发管理员', role: 'admin' })
+})
+
 afterEach(() => {
+  useAuthStore.getState().clearUser()
   localStorage.clear()
   vi.useRealTimers()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+it('preserves the route list and hides write controls for a query-only role', async () => {
+  useAuthStore.getState().setUser({
+    id: 'research-reader', name: '研发查询员', role: 'user',
+    page_permissions: [{
+      page_key: 'rd:route-development', module_code: 'research',
+      permissions: ['access', 'query'], source: 'role', data_scope: { scope_type: 'not_applicable' },
+    }],
+  })
+  vi.mocked(fetchRoutes).mockResolvedValue({ items: [route], total: 1 })
+  const view = await render(<RouteDevelopmentPage initialRoutes={[route]} initialTotal={1} />, 'light')
+  try {
+    expect(view.host.textContent).toContain(route.name)
+    expect(view.host.textContent).not.toContain('创建新工作流')
+    expect(view.button('开始')).toBeUndefined()
+    expect(view.button('删除')).toBeUndefined()
+  } finally {
+    await view.close()
+  }
 })
 
 async function render(content: ReactNode, mode: string) {

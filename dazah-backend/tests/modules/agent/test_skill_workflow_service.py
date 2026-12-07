@@ -4,9 +4,7 @@ from types import SimpleNamespace as _SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.agent.catalog import ToolCatalogService
 from app.modules.agent.schemas import (
     AgentSkillResolveRequest,
     AgentToolExecuteRequest,
@@ -24,7 +22,6 @@ from app.modules.agent.service import (
 )
 from app.modules.agent.tool_registration import ensure_agent_tools_registered
 from app.modules.agent.tools import tool_registry
-from app.platform.identity.models import User
 
 SimpleNamespace: Any = _SimpleNamespace
 
@@ -308,58 +305,3 @@ async def test_workflow_creation_stores_user_scoped_workflow() -> None:
     assert workflows == [workflow]
     assert other_user_workflows == []
     assert workflow.source_skill == BUILTIN_WORKFLOW_SKILL_NAME
-
-
-@pytest.mark.anyio
-async def test_workflow_run_refetches_updated_state_before_response(
-    db_session: AsyncSession,
-) -> None:
-    user = User(
-        name="工作流测试用户",
-        username=f"workflow-{uuid.uuid4().hex[:12]}",
-        # Workflow execution is not the subject of this regression test; use
-        # the administrator path so the page-publication gate is covered by
-        # its dedicated authorization tests instead.
-        role="admin",
-        status="active",
-        auth_source="local",
-    )
-    db_session.add(user)
-    await db_session.flush()
-    service = AgentService(
-        settings=SimpleNamespace(),
-        access_scope_service=AllowAllAccessScopeService(),
-    )
-    await ToolCatalogService().set_enabled(
-        db_session,
-        operation="procurement.list_contract_templates",
-        enabled=True,
-    )
-    workflow = await service._create_workflow_from_request(
-        db_session,
-        request=AgentWorkflowCreate(
-            name="合同模板查询工作流",
-            steps=[
-                {
-                    "order": 1,
-                    "title": "查询合同模板",
-                    "operation": "procurement.list_contract_templates",
-                }
-            ],
-        ),
-        user_id=user.id,
-        session_id=None,
-    )
-
-    result = await service._start_workflow_run(
-        db_session,
-        workflow=workflow,
-        user_id=user.id,
-        session_id=None,
-    )
-
-    run = result["run"]
-    assert run["status"] == "succeeded", run["error_message"]
-    assert run["current_step"] == 1
-    assert run["updated_at"] is not None
-    assert run["step_results"][0]["operation"] == "procurement.list_contract_templates"

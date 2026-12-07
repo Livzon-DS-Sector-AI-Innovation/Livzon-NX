@@ -1,6 +1,8 @@
-import { useState } from "react"
-import { Button, Input, Radio } from "antd"
+import { useId, useState } from "react"
+import { Button, Input, Radio, theme } from "antd"
 import { z } from "zod"
+
+const MAX_MESSAGE_LENGTH = 8000
 
 function optionText(maxLength: number) {
   return z.string().trim().min(1).refine(
@@ -35,18 +37,25 @@ export function AgentClarification({
   busy: boolean
   onContinue?: (message: string) => void
 }) {
+  const { token: { controlHeight } } = theme.useToken()
+  const lengthErrorId = useId()
   const [selectedTitle, setSelectedTitle] = useState<string>()
   const [draft, setDraft] = useState("")
   const selected = options.find((option) => option.title === selectedTitle)
   const blocked = busy || !onContinue
+  const supplement = draft.trim()
+  const selection = selected
+    ? `我选择「${selected.title}」（${selected.description}），请按这个方向给出下一步方案。`
+    : ""
+  const confirmation = selection && supplement ? `${selection}\n补充要求：${supplement}` : selection
+  const exceedsLimit = confirmation.length > MAX_MESSAGE_LENGTH
 
   function submitDraft() {
-    const content = draft.trim()
-    if (!busy && content) onContinue?.(content)
+    if (!busy && supplement) onContinue?.(supplement)
   }
 
   return (
-    <section aria-label="推荐方案" className="mt-3 space-y-2">
+    <section aria-label="推荐方案" className="mt-3 flex min-w-0 flex-col gap-3">
       <Radio.Group
         aria-label="选择推荐方案"
         style={{ display: "flex", flexDirection: "column", gap: 8 }}
@@ -73,22 +82,14 @@ export function AgentClarification({
       </Radio.Group>
       {onContinue && (
         <>
-          <Button
-            block
-            type="primary"
-            disabled={!selected || blocked}
-            onClick={() => {
-              if (selected) onContinue(`我选择「${selected.title}」（${selected.description}），请按这个方向给出下一步方案。`)
-            }}
-          >
-            选择此方案，查看下一步
-          </Button>
-          <div className="flex items-start gap-2">
+          <div className="flex w-full min-w-0 gap-2">
             <Input
               aria-label="补充或重新描述需求"
+              aria-describedby={exceedsLimit ? lengthErrorId : undefined}
               placeholder="补充或重新描述需求…"
               className="min-w-0 flex-1"
-              maxLength={8000}
+              style={{ height: controlHeight }}
+              maxLength={MAX_MESSAGE_LENGTH}
               value={draft}
               disabled={blocked}
               onChange={(event) => setDraft(event.target.value)}
@@ -98,10 +99,28 @@ export function AgentClarification({
                 submitDraft()
               }}
             />
-            <Button className="shrink-0" disabled={blocked || !draft.trim()} onClick={submitDraft}>
+            <Button
+              className="shrink-0"
+              style={{ height: controlHeight }}
+              disabled={blocked || !supplement}
+              onClick={submitDraft}
+            >
               发送补充
             </Button>
           </div>
+          {exceedsLimit && (
+            <p id={lengthErrorId} className="text-xs text-[var(--color-error)]">
+              方案和补充内容合计最多 {MAX_MESSAGE_LENGTH} 字。请缩短补充内容，或单独发送补充。
+            </p>
+          )}
+          <Button
+            block
+            type="primary"
+            disabled={!selected || blocked || exceedsLimit}
+            onClick={() => onContinue(confirmation)}
+          >
+            选择此方案，查看下一步
+          </Button>
         </>
       )}
     </section>

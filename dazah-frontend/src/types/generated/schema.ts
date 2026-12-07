@@ -678,40 +678,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/agent/confirmations/{confirmation_id}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Cancel Confirmation */
-        post: operations["cancel_confirmation_api_v1_agent_confirmations__confirmation_id__cancel_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/agent/confirmations/{confirmation_id}/execute": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Execute Confirmation */
-        post: operations["execute_confirmation_api_v1_agent_confirmations__confirmation_id__execute_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/agent/control/capabilities/{user_id}": {
         parameters: {
             query?: never;
@@ -1202,6 +1168,23 @@ export interface paths {
         put?: never;
         /** Decide */
         post: operations["decide_api_v1_agent_runs__run_id__interactions__interaction_id__decisions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent/runs/{run_id}/steering": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Steer Run */
+        post: operations["steer_run_api_v1_agent_runs__run_id__steering_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1965,6 +1948,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/energy/entry-card-receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Own Entry Card Receipts */
+        get: operations["own_entry_card_receipts_api_v1_energy_entry_card_receipts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/energy/entry-card-receipts/{record_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Retry Card Receipt */
+        post: operations["retry_card_receipt_api_v1_energy_entry_card_receipts__record_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/energy/entry-card-sends": {
         parameters: {
             query?: never;
@@ -2061,6 +2078,24 @@ export interface paths {
         /** Meters */
         get: operations["meters_api_v1_energy_input_fields_get"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/energy/input-number": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Workbook Entry Numbers */
+        get: operations["workbook_entry_numbers_api_v1_energy_input_number_get"];
+        /** Update Workbook Number */
+        put: operations["update_workbook_number_api_v1_energy_input_number_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2181,7 +2216,8 @@ export interface paths {
         /** Workbook Datasets */
         get: operations["workbook_datasets_api_v1_energy_reporting_datasets_get"];
         put?: never;
-        post?: never;
+        /** Create Workbook Dataset */
+        post: operations["create_workbook_dataset_api_v1_energy_reporting_datasets_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2248,7 +2284,8 @@ export interface paths {
         };
         /** Workbook Report */
         get: operations["workbook_report_api_v1_energy_reporting_workbook_get"];
-        put?: never;
+        /** Save Workbook Report */
+        put: operations["save_workbook_report_api_v1_energy_reporting_workbook_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2266,24 +2303,6 @@ export interface paths {
         /** Export Workbook */
         get: operations["export_workbook_api_v1_energy_reporting_workbook_export_get"];
         put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/energy/usage-reviews": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Usage Reviews */
-        get: operations["list_usage_reviews_api_v1_energy_usage_reviews_get"];
-        /** Update Usage Reviews */
-        put: operations["update_usage_reviews_api_v1_energy_usage_reviews_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3645,23 +3664,6 @@ export interface paths {
         get?: never;
         /** 验收 */
         put: operations["verify_work_order_api_v1_equipment_maintenance_work_orders__work_order_id__verify_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/equipment/my-todos": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 本人设备待办 */
-        get: operations["equipment_my_todos_api_v1_equipment_my_todos_get"];
-        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -6421,23 +6423,6 @@ export interface paths {
          * @description 更新招聘职位信息，同步到飞书多维表格。
          */
         put: operations["update_job_api_v1_hr_jobs__record_id__put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/hr/my-todos": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 本人人事待办 */
-        get: operations["hr_my_todos_api_v1_hr_my_todos_get"];
-        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -19190,23 +19175,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/quality/my-todos": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 本人质量待办 */
-        get: operations["quality_my_todos_api_v1_quality_my_todos_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/quality/notification-settings": {
         parameters: {
             query?: never;
@@ -22262,23 +22230,6 @@ export interface paths {
         };
         /** 查询异步任务状态 */
         get: operations["get_task_status_api_v1_registration_knowledge_tasks__task_id__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/registration/my-todos": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 本人注册待办 */
-        get: operations["registration_my_todos_api_v1_registration_my_todos_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -26132,23 +26083,6 @@ export interface paths {
          * @description PDF/图片浏览器内联预览，其余类型回退为下载。
          */
         get: operations["preview_knowledge_local_attachment_api_v1_safety_knowledge_articles__article_id__attachments__token__preview_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/my-todos": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 本人安全待办 */
-        get: operations["safety_my_todos_api_v1_safety_my_todos_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -31488,6 +31422,22 @@ export interface components {
             /** Permissions */
             permissions?: string[];
         };
+        /** AgentProgress */
+        AgentProgress: {
+            /** Sequence */
+            sequence?: number | null;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "plan" | "query" | "result" | "review";
+            /** Status */
+            status?: ("started" | "completed" | "failed") | null;
+            /** Step Id */
+            step_id: string;
+            /** Text */
+            text: string;
+        };
         /** AgentRunExplanationOut */
         AgentRunExplanationOut: {
             /** Error Code */
@@ -31530,12 +31480,30 @@ export interface components {
             /** Step Key */
             step_key?: string | null;
         };
+        /** AgentRunProgress */
+        AgentRunProgress: {
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            /** Steps */
+            steps: components["schemas"]["AgentProgress"][];
+        };
         /** AgentSessionDetail */
         AgentSessionDetail: {
+            active_run?: components["schemas"]["AgentSessionRun"] | null;
             /** Confirmations */
             confirmations?: components["schemas"]["AgentConfirmationOut"][];
             /** Messages */
             messages?: components["schemas"]["AgentMessageOut"][];
+            /** Run Progress */
+            run_progress?: components["schemas"]["AgentRunProgress"][];
             session: components["schemas"]["AgentSessionItem"];
         };
         /** AgentSessionItem */
@@ -31587,6 +31555,19 @@ export interface components {
             page_size: number;
             /** Total */
             total: number;
+        };
+        /** AgentSessionRun */
+        AgentSessionRun: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
         };
         /** AgentSkillCreate */
         AgentSkillCreate: {
@@ -39465,6 +39446,7 @@ export interface components {
             app_id: string;
             /**
              * Base Url
+             * @description 可选的 HTTPS 网页跳转地址
              * @default
              */
             base_url: string;
@@ -39721,28 +39703,6 @@ export interface components {
              * @description 效价(u/mL)
              */
             titer_u_ml?: number | null;
-        };
-        /** BusinessTodoItem */
-        BusinessTodoItem: {
-            /** Detail */
-            detail: string;
-            /** Due Date */
-            due_date?: string | null;
-            /** Id */
-            id: string;
-            /** Title */
-            title: string;
-        };
-        /** BusinessTodoPage */
-        BusinessTodoPage: {
-            /** Items */
-            items: components["schemas"]["BusinessTodoItem"][];
-            /** Page */
-            page: number;
-            /** Page Size */
-            page_size: number;
-            /** Total */
-            total: number;
         };
         /** C0 */
         C0: {
@@ -49620,6 +49580,24 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** EnergyApiResponse[EntryCardSendResponse] */
+        EnergyApiResponse_EntryCardSendResponse_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["EntryCardSendResponse"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** EnergyApiResponse[EntryCardSettings] */
         EnergyApiResponse_EntryCardSettings_: {
             /**
@@ -49728,6 +49706,24 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** EnergyApiResponse[Union[WorkbookReport, NoneType]] */
+        EnergyApiResponse_Union_WorkbookReport__NoneType__: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["WorkbookReport"] | null;
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** EnergyApiResponse[UsageRow] */
         EnergyApiResponse_UsageRow_: {
             /**
@@ -49736,6 +49732,42 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["UsageRow"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** EnergyApiResponse[WorkbookCell] */
+        EnergyApiResponse_WorkbookCell_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["WorkbookCell"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** EnergyApiResponse[WorkbookDataset] */
+        EnergyApiResponse_WorkbookDataset_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["WorkbookDataset"];
             /**
              * Message
              * @default success
@@ -49840,25 +49872,6 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
-        /** EnergyApiResponse[list[UsageReviewResponse]] */
-        EnergyApiResponse_list_UsageReviewResponse__: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            /** Data */
-            data: components["schemas"]["UsageReviewResponse"][];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
         /** EnergyApiResponse[list[WorkbookDataset]] */
         EnergyApiResponse_list_WorkbookDataset__: {
             /**
@@ -49892,6 +49905,30 @@ export interface components {
             /** Unit */
             unit: string;
         };
+        /** EntryCardAssignment */
+        EntryCardAssignment: {
+            /** Point Ids */
+            point_ids: string[];
+            /**
+             * Recipient Id
+             * Format: uuid
+             */
+            recipient_id: string;
+        };
+        /** EntryCardFieldOption */
+        EntryCardFieldOption: {
+            /** Column */
+            column?: number | null;
+            /** Name */
+            name: string;
+            /**
+             * Point Id
+             * Format: uuid
+             */
+            point_id: string;
+            /** Unit */
+            unit: string;
+        };
         /** EntryCardPerson */
         EntryCardPerson: {
             /** Department */
@@ -49906,6 +49943,8 @@ export interface components {
         };
         /** EntryCardSchedule */
         EntryCardSchedule: {
+            /** Assignments */
+            assignments?: components["schemas"]["EntryCardAssignment"][];
             /**
              * Dataset
              * @enum {string}
@@ -49923,19 +49962,68 @@ export interface components {
         };
         /** EntryCardSend */
         EntryCardSend: {
-            /**
-             * Dataset
-             * @enum {string}
-             */
-            dataset: "饮用水码" | "冰水码" | "蒸汽码" | "循环水码" | "空气码" | "电量";
+            /** Assignments */
+            assignments?: components["schemas"]["EntryCardAssignment"][];
+            /** Dataset */
+            dataset: string;
             /**
              * Reading Date
              * Format: date
              */
             reading_date: string;
+            /**
+             * Recipient Id
+             * @description 整表发送的收件人。收件人和字段分配均省略时，使用已保存的填报计划
+             */
+            recipient_id?: string | null;
+        };
+        /** EntryCardSendResponse */
+        EntryCardSendResponse: {
+            /** Attempts */
+            attempts: number;
+            /** Dataset */
+            dataset?: string | null;
+            /** Error */
+            error: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Is Entry Card
+             * @default false
+             */
+            is_entry_card: boolean;
+            /** Message Id */
+            message_id: string | null;
+            /** Next Attempt At */
+            next_attempt_at: string | null;
+            /** Part Count */
+            part_count?: number | null;
+            /** Part Number */
+            part_number?: number | null;
+            /** Queued Count */
+            queued_count: number;
+            /** Reading Date */
+            reading_date?: string | null;
+            /** Receipt Status */
+            receipt_status?: ("pending" | "failed") | null;
+            /** Recipient Name */
+            recipient_name?: string | null;
+            /** Saved At */
+            saved_at?: string | null;
+            /** Sent At */
+            sent_at?: string | null;
+            /** Status */
+            status: string;
         };
         /** EntryCardSettings */
         EntryCardSettings: {
+            /** Field Options */
+            field_options?: {
+                [key: string]: components["schemas"]["EntryCardFieldOption"][];
+            };
             /** People */
             people: components["schemas"]["EntryCardPerson"][];
             /** Schedules */
@@ -57886,6 +57974,11 @@ export interface components {
             /** Source Column */
             source_column?: number | null;
             /**
+             * Source Label Repeated
+             * @default false
+             */
+            source_label_repeated: boolean;
+            /**
              * Source Sheet
              * @default
              */
@@ -58502,12 +58595,27 @@ export interface components {
             message_id: string | null;
             /** Next Attempt At */
             next_attempt_at: string | null;
+            /** Part Count */
+            part_count?: number | null;
+            /** Part Number */
+            part_number?: number | null;
             /** Reading Date */
             reading_date?: string | null;
+            /** Receipt Status */
+            receipt_status?: ("pending" | "failed") | null;
             /** Recipient Name */
             recipient_name?: string | null;
+            /** Saved At */
+            saved_at?: string | null;
+            /** Sent At */
+            sent_at?: string | null;
             /** Status */
             status: string;
+        };
+        /** NumberImportConfirm */
+        NumberImportConfirm: {
+            /** Reason */
+            reason: string;
         };
         /** OffboardingDeleteResult */
         OffboardingDeleteResult: {
@@ -67111,6 +67219,8 @@ export interface components {
             interaction?: components["schemas"]["InteractionOut"] | null;
             /** Lease Until */
             lease_until: string | null;
+            /** Progress */
+            progress?: components["schemas"]["AgentProgress"][];
             /** Result */
             result: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -67124,6 +67234,12 @@ export interface components {
             session_id: string;
             /** Status */
             status: string;
+            /**
+             * Steering Status
+             * @default unavailable
+             * @enum {string}
+             */
+            steering_status: "unavailable" | "available" | "pending";
             /** Timeline */
             timeline: components["schemas"]["RunHistoryEvent"][];
             /** Tool Calls */
@@ -70843,6 +70959,13 @@ export interface components {
             count: number;
             /** Name */
             name: string;
+        };
+        /** SteeringIn */
+        SteeringIn: {
+            /** Expected Version */
+            expected_version: number;
+            /** Text */
+            text: string;
         };
         /**
          * StockAdjustRequest
@@ -74580,80 +74703,6 @@ export interface components {
             /** Validation Type */
             validation_type?: string | null;
         };
-        /** UsageReview */
-        UsageReview: {
-            /** Column */
-            column: number;
-            /** Dataset */
-            dataset: string;
-            /** Periods */
-            periods?: components["schemas"]["UsageReviewPeriod-Input"][];
-        };
-        /** UsageReviewPeriod */
-        "UsageReviewPeriod-Input": {
-            /**
-             * End Date
-             * Format: date
-             */
-            end_date: string;
-            /** Reason */
-            reason: string;
-            /** Reported Values */
-            reported_values?: {
-                [key: string]: number | string;
-            };
-            /** Source */
-            source: string;
-            /**
-             * Start Date
-             * Format: date
-             */
-            start_date: string;
-        };
-        /** UsageReviewPeriod */
-        "UsageReviewPeriod-Output": {
-            /**
-             * End Date
-             * Format: date
-             */
-            end_date: string;
-            /** Reason */
-            reason: string;
-            /** Reported Values */
-            reported_values?: {
-                [key: string]: string;
-            };
-            /** Source */
-            source: string;
-            /**
-             * Start Date
-             * Format: date
-             */
-            start_date: string;
-        };
-        /** UsageReviewResponse */
-        UsageReviewResponse: {
-            /** Column */
-            column: number;
-            /** Dataset */
-            dataset: string;
-            /** Periods */
-            periods?: components["schemas"]["UsageReviewPeriod-Output"][];
-            /** Updated At */
-            updated_at?: string | null;
-            /** Updated By */
-            updated_by?: string | null;
-        };
-        /** UsageReviewUpdate */
-        UsageReviewUpdate: {
-            /**
-             * Reason
-             * @default Web 复核
-             */
-            reason: string;
-            /** Reviews */
-            reviews: components["schemas"]["UsageReview"][];
-        };
         /** UsageRow */
         UsageRow: {
             /** Calculated Value */
@@ -77689,6 +77738,7 @@ export interface components {
         WorkbookCell: {
             /** Calculated Value */
             calculated_value?: string | null;
+            edit_input?: components["schemas"]["WorkbookInput"] | null;
             /** Provenance */
             provenance?: {
                 [key: string]: components["schemas"]["JsonValue"];
@@ -77702,8 +77752,18 @@ export interface components {
             /** Value */
             value?: string | null;
         };
+        /** WorkbookCellEdit */
+        WorkbookCellEdit: {
+            /** Column */
+            column: number;
+            /** Day */
+            day: number;
+            input: components["schemas"]["WorkbookInput"] | null;
+        };
         /** WorkbookColumn */
         WorkbookColumn: {
+            /** Feishu Input */
+            feishu_input?: boolean | null;
             /** Key */
             key: string;
             /** Label */
@@ -77718,8 +77778,21 @@ export interface components {
              */
             value_kind: "reading" | "usage";
         };
+        /** WorkbookCreate */
+        WorkbookCreate: {
+            /** Month */
+            month: number;
+            /** Name */
+            name: string;
+            /** Year */
+            year: number;
+        };
         /** WorkbookDataset */
         WorkbookDataset: {
+            /** Custom */
+            custom?: boolean | null;
+            /** Feishu Configured */
+            feishu_configured?: boolean | null;
             /**
              * Kind
              * @enum {string}
@@ -77740,18 +77813,103 @@ export interface components {
              */
             date: string;
         };
+        /** WorkbookEdit */
+        WorkbookEdit: {
+            /** Cells */
+            cells?: components["schemas"]["WorkbookCellEdit"][];
+            /** Dataset */
+            dataset: string;
+            /** Fields */
+            fields?: components["schemas"]["WorkbookFieldEdit"][];
+            /** Month */
+            month: number;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Version */
+            version: number;
+            /** Year */
+            year: number;
+        };
+        /** WorkbookFieldEdit */
+        WorkbookFieldEdit: {
+            /** Column */
+            column: number;
+            /**
+             * Create
+             * @default false
+             */
+            create: boolean;
+            /**
+             * Feishu Input
+             * @default false
+             */
+            feishu_input: boolean;
+            /** Label */
+            label: string;
+            /**
+             * Unit
+             * @default
+             */
+            unit: string;
+        };
+        /** WorkbookInput */
+        WorkbookInput: {
+            /**
+             * Content
+             * @default
+             */
+            content: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "number" | "text" | "formula" | "blank";
+        };
+        /** WorkbookNumberWrite */
+        WorkbookNumberWrite: {
+            /** Column */
+            column: number;
+            /** Dataset */
+            dataset: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Value */
+            value: number | string;
+            /** Version */
+            version: number;
+        };
         /** WorkbookReport */
         WorkbookReport: {
             /** Available Count */
             available_count: number;
             /** Columns */
             columns: components["schemas"]["WorkbookColumn"][];
+            /** Custom */
+            custom?: boolean | null;
             /** Dataset */
             dataset: string;
+            /** Edit Version */
+            edit_version?: number | null;
             /** Expected Count */
             expected_count: number;
             /** Month */
             month: number;
+            /**
+             * Numbers Only
+             * @default false
+             */
+            numbers_only: boolean;
             /** Rows */
             rows: components["schemas"]["WorkbookDay"][];
             /** Year */
@@ -80114,72 +80272,6 @@ export interface operations {
             };
         };
     };
-    cancel_confirmation_api_v1_agent_confirmations__confirmation_id__cancel_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                confirmation_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    execute_confirmation_api_v1_agent_confirmations__confirmation_id__execute_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                confirmation_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     diagnose_user_capabilities_api_v1_agent_control_capabilities__user_id__get: {
         parameters: {
             query?: never;
@@ -81254,6 +81346,66 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RunOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    steer_run_api_v1_agent_runs__run_id__steering_post: {
+        parameters: {
+            query?: never;
+            header: {
+                "idempotency-key": string;
+            };
+            path: {
+                run_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SteeringIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOut"];
+                };
+            };
+            /** @description 任务身份授权已变化或当前使用模拟登录 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 任务不存在或不属于当前用户 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 补充指令冲突。detail.error_code 为 AGENT_STEERING_KEY、AGENT_STEERING_UNAVAILABLE、AGENT_STEERING_VERSION 或 AGENT_STEERING_PENDING */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -83004,6 +83156,80 @@ export interface operations {
             };
         };
     };
+    own_entry_card_receipts_api_v1_energy_entry_card_receipts_get: {
+        parameters: {
+            query: {
+                reading_date: string;
+                dataset: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnergyApiResponse_list_NotificationResponse__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_card_receipt_api_v1_energy_entry_card_receipts__record_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                record_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnergyApiResponse_NotificationResponse_"];
+                };
+            };
+            /** @description ENERGY_ENTRY_CARD_RECEIPT_NOT_RETRYABLE 或 ENERGY_ENTRY_CARD_RECEIPT_BOT_UNAVAILABLE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     send_entry_card_api_v1_energy_entry_card_sends_post: {
         parameters: {
             query?: never;
@@ -83025,7 +83251,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["EnergyApiResponse_NotificationResponse_"];
+                    "application/json": components["schemas"]["EnergyApiResponse_EntryCardSendResponse_"];
                 };
             };
             /** @description ENERGY_ENTRY_CARD_BOT_DISABLED – 机器人未启用 */
@@ -83035,7 +83261,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID 或 ENERGY_ENTRY_CARD_DATE_IN_FUTURE */
+            /** @description 输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID、ENERGY_ENTRY_CARD_FIELDS_INVALID、ENERGY_ENTRY_CARD_WORKBOOK_FIELDS_MISSING 或 ENERGY_ENTRY_CARD_DATE_IN_FUTURE */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -83106,7 +83332,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 输入不合法或 ENERGY_ENTRY_CARD_RECIPIENT_INVALID */
+            /** @description 输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID 或 ENERGY_ENTRY_CARD_FIELDS_INVALID */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -83121,6 +83347,7 @@ export interface operations {
                 year: number;
                 start_date?: string | null;
                 end_date?: string | null;
+                numbers_only?: boolean;
             };
             header?: never;
             path?: never;
@@ -83167,7 +83394,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ImportConfirm"];
+                "application/json": components["schemas"]["ImportConfirm"] | components["schemas"]["NumberImportConfirm"];
             };
         };
         responses: {
@@ -83242,6 +83469,75 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EnergyApiResponse_list_MeterResponse__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    workbook_entry_numbers_api_v1_energy_input_number_get: {
+        parameters: {
+            query: {
+                reading_date: string;
+                dataset: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnergyApiResponse_Union_WorkbookReport__NoneType__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_workbook_number_api_v1_energy_input_number_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkbookNumberWrite"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnergyApiResponse_WorkbookCell_"];
                 };
             };
             /** @description Validation Error */
@@ -83394,6 +83690,12 @@ export interface operations {
             query?: {
                 page?: number;
                 page_size?: number;
+                message_type?: ("entry_card" | "submission_receipt") | null;
+                recipient?: string | null;
+                reading_date_from?: string | null;
+                reading_date_to?: string | null;
+                send_status?: ("pending" | "sending" | "retry" | "failed" | "sent" | "skipped") | null;
+                save_status?: ("unsaved" | "received" | "completed" | "submission_failed") | null;
             };
             header?: never;
             path?: never;
@@ -83499,7 +83801,10 @@ export interface operations {
     };
     workbook_datasets_api_v1_energy_reporting_datasets_get: {
         parameters: {
-            query?: never;
+            query?: {
+                year?: number | null;
+                month?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: {
@@ -83525,6 +83830,46 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    create_workbook_dataset_api_v1_energy_reporting_datasets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkbookCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnergyApiResponse_WorkbookDataset_"];
+                };
+            };
+            /** @description ENERGY_WORKBOOK_NAME_EXISTS 或 ENERGY_WORKBOOK_LIMIT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ENERGY_WORKBOOK_NAME 或请求校验失败 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -83665,6 +84010,46 @@ export interface operations {
             };
         };
     };
+    save_workbook_report_api_v1_energy_reporting_workbook_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkbookEdit"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnergyApiResponse_WorkbookReport_"];
+                };
+            };
+            /** @description ENERGY_WORKBOOK_STALE、ENERGY_WORKBOOK_FIELD 或 ENERGY_WORKBOOK_LIMIT */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description ENERGY_WORKBOOK_CELL 或请求校验失败 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     export_workbook_api_v1_energy_reporting_workbook_export_get: {
         parameters: {
             query: {
@@ -83687,72 +84072,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    list_usage_reviews_api_v1_energy_usage_reviews_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EnergyApiResponse_list_UsageReviewResponse__"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_usage_reviews_api_v1_energy_usage_reviews_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UsageReviewUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EnergyApiResponse_list_UsageReviewResponse__"];
                 };
             };
             /** @description Validation Error */
@@ -87635,43 +87954,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    equipment_my_todos_api_v1_equipment_my_todos_get: {
-        parameters: {
-            query: {
-                kind: "maintenance" | "inspection";
-                page?: number;
-                page_size?: number;
-                /** @description 车间代码（功能页授权下生效） */
-                workshop?: string | null;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BusinessTodoPage"];
                 };
             };
             /** @description Validation Error */
@@ -94675,41 +94957,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    hr_my_todos_api_v1_hr_my_todos_get: {
-        parameters: {
-            query: {
-                kind: "plan-tracking" | "position-transfer";
-                page?: number;
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BusinessTodoPage"];
                 };
             };
             /** @description Validation Error */
@@ -127559,41 +127806,6 @@ export interface operations {
             };
         };
     };
-    quality_my_todos_api_v1_quality_my_todos_get: {
-        parameters: {
-            query: {
-                kind: "deviations" | "capas" | "capa-plans" | "change-plans";
-                page?: number;
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BusinessTodoPage"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_quality_notification_settings_api_v1_quality_notification_settings_get: {
         parameters: {
             query?: never;
@@ -136793,41 +137005,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    registration_my_todos_api_v1_registration_my_todos_get: {
-        parameters: {
-            query: {
-                kind: "validation-audits";
-                page?: number;
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BusinessTodoPage"];
                 };
             };
             /** @description Validation Error */
@@ -146488,41 +146665,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    safety_my_todos_api_v1_safety_my_todos_get: {
-        parameters: {
-            query: {
-                kind: "hazards" | "accidents" | "checks";
-                page?: number;
-                page_size?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BusinessTodoPage"];
                 };
             };
             /** @description Validation Error */

@@ -91,7 +91,7 @@ export function TopNav({ user, modules, impersonationNotice }: TopNavProps) {
 
       {/* Right Section */}
       <div className={`flex items-center gap-1.5 ml-2 lg:ml-4 shrink-0 ${impersonationNotice ? `${styles.impersonationActions} xl:ml-0 xl:flex-1 xl:justify-end` : ''}`}>
-        <ToolbarActions key={user.id} user={user} modules={modules} />
+        <ToolbarActions key={user.id} user={user} />
         <div className={`ml-2 flex items-center gap-2 h-8 px-2 rounded-[var(--rounded-md)] ${impersonationNotice ? styles.impersonationAvatar : ''}`}>
           <Avatar
             size={28}

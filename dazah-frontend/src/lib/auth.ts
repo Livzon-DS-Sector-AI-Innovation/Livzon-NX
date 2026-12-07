@@ -3,6 +3,7 @@ import { cache } from 'react'
 import { getEffectiveToken } from './impersonation'
 import type { IdentitySession } from './identity-session'
 import { readServerIdentitySession } from './server-identity-session'
+import { EQUIPMENT_CONSOLE_MODULE_HEADER, equipmentConsolePageKey } from './equipment-page-permissions'
 
 export async function getServerToken(): Promise<string | undefined> {
   const cookieStore = await cookies()
@@ -30,6 +31,8 @@ export async function getAuthHeaders(): Promise<Record<string, string>> {
   if (forwardedFor) authHeaders['X-Forwarded-For'] = forwardedFor
   if (operationId) authHeaders['X-Dazah-Operation-ID'] = operationId
   if (pagePath) authHeaders['X-Dazah-Page-Path'] = pagePath
+  const equipmentPageKey = equipmentConsolePageKey(pagePath, requestHeaders.get(EQUIPMENT_CONSOLE_MODULE_HEADER))
+  if (equipmentPageKey) authHeaders['X-Dazah-Page-Key'] = equipmentPageKey
   const rawToken = rawCookie?.match(/(?:^|;\s*)impersonation_token=([^;]*)/)?.[1]
     ?? rawCookie?.match(/(?:^|;\s*)auth_token=([^;]+)/)?.[1]
 

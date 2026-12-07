@@ -6,6 +6,7 @@ from uuid import uuid4
 import openpyxl
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -128,6 +129,27 @@ async def test_original_datasets_readings_usage_quality_filters_and_exports(
             )
         ),
     )
+    negative = await seed_rule(
+        service,
+        RuleWrite(
+            definition=RuleDefinition(
+                code="water_signed_" + uuid4().hex,
+                name="反向核算",
+                category="drinking_water",
+                unit="m3",
+                active_from=day,
+                enabled=True,
+                terms=[
+                    RuleTerm(
+                        metric_key="point:" + meter.definition.code,
+                        coefficient=Decimal(-1),
+                    )
+                ],
+                source_sheet="饮用水量",
+                source_column=3,
+            )
+        ),
+    )
     for current, value in [
         (day, "100"),
         (date(2026, 7, 2), "110"),
@@ -146,6 +168,19 @@ async def test_original_datasets_readings_usage_quality_filters_and_exports(
         )
     await db_session.flush()
     await service.rebuild({day, date(2026, 7, 2)})
+    fact = await db_session.scalar(
+        select(EnergyUsageFact).where(
+            EnergyUsageFact.metric_key == "rule:" + negative.definition.code,
+            EnergyUsageFact.usage_date == day,
+        )
+    )
+    assert fact is not None
+    assert fact.status == "negative_usage" and fact.effective_value is None
+    assert fact.calculated_value == Decimal(-10)
+    fact.calculated_value = (
+        None  # Reproduce a materialized fact from the previous display policy.
+    )
+    await db_session.flush()
 
     async def user():
         return actor
@@ -195,6 +230,10 @@ async def test_original_datasets_readings_usage_quality_filters_and_exports(
             )
             assert usage.status_code == 200, usage.text
             assert Decimal(usage.json()["data"]["rows"][0]["cells"]["2"]["value"]) == 10
+            signed = usage.json()["data"]["rows"][0]["cells"]["3"]
+            assert (
+                signed["status"] == "negative_usage" and Decimal(signed["value"]) == -10
+            )
             assert (
                 usage.json()["data"]["rows"][1]["cells"]["2"]["status"]
                 == "abnormal_dependency"
@@ -223,6 +262,8 @@ async def test_original_datasets_readings_usage_quality_filters_and_exports(
             assert len(book.sheetnames) == 21
             assert book["饮用水码"].cell(2, 2).value == 100
             assert book["饮用水量"].cell(2, 2).value == 10
+            assert book["饮用水量"].cell(2, 4).value == -10
+            assert book["饮用水量"].cell(3, 3).value in (None, "")
             assert book["饮用水码"].cell(4, 2).value == 0
             assert book["饮用水码"].cell(5, 2).value is None
             book.close()

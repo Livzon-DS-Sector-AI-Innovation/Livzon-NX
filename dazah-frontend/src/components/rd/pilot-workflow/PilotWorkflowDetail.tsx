@@ -2,6 +2,7 @@
 
 import { getUserErrorMessage } from '@/lib/user-error'
 import PlatformNotice from '@/components/shared/PlatformNotice'
+import { usePagePermissions } from '@/hooks/usePagePermissions'
 
 import { useState, useEffect, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
@@ -70,6 +71,7 @@ interface Props {
 }
 
 export function PilotWorkflowDetail({ workflowId, initialWorkflow }: Props) {
+  const { canOperate, canDelete, canApprove } = usePagePermissions('rd:pilot-workflow')
   const router = useRouter()
   const { message } = App.useApp()
   const [workflow, setWorkflow] = useState<PilotWorkflow | null>(initialWorkflow)
@@ -192,7 +194,7 @@ export function PilotWorkflowDetail({ workflowId, initialWorkflow }: Props) {
           <Tag color={statusColors[workflow.status]}>
             {statusLabels[workflow.status]}
           </Tag>
-          <Popconfirm
+          {canDelete && <Popconfirm
               title="确认删除"
               description="删除后不可恢复，确认删除？"
               onConfirm={handleDelete}
@@ -207,9 +209,9 @@ export function PilotWorkflowDetail({ workflowId, initialWorkflow }: Props) {
               >
                 删除
               </Button>
-            </Popconfirm>
+            </Popconfirm>}
 
-          {workflow.status === 'pending' && (
+          {canOperate && workflow.status === 'pending' && (
             <Upload
               accept=".pdf,.doc,.docx,.txt"
               showUploadList={false}
@@ -221,7 +223,7 @@ export function PilotWorkflowDetail({ workflowId, initialWorkflow }: Props) {
               </Button>
             </Upload>
           )}
-          {workflow.status === 'pending' && (
+          {canOperate && workflow.status === 'pending' && (
             <Button
               type="primary"
               icon={<PlayCircleOutlined />}
@@ -231,7 +233,7 @@ export function PilotWorkflowDetail({ workflowId, initialWorkflow }: Props) {
               启动执行
             </Button>
           )}
-          {(workflow.status === 'running' || workflow.status === 'waiting_approval') && hasWaitingStep && (
+          {canApprove && (workflow.status === 'running' || workflow.status === 'waiting_approval') && hasWaitingStep && (
             <Button
               type="primary"
               icon={<CheckCircleOutlined />}

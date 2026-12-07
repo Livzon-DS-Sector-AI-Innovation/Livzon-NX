@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { operationReceipts } from './operation-receipts.mjs'
 import { handleFeedbackRequest } from './feedback-api.mjs'
-import { businessTodoUser, handleBusinessTodos } from './business-todos-api.mjs'
 import { handleEnergyRequest } from './energy-api.mjs'
 import { handleProductionOverlays } from './production-api.mjs'
 import { handleModuleOverlays } from './module-overlays-api.mjs'
@@ -179,6 +178,25 @@ async function runtimeRequest(request, response) {
   if (suffix === '/cancel') {
     run.status = 'cancelled'
     for (const stream of run.streams) stream.end()
+  } else if (suffix === '/steering' && request.method === 'POST') {
+    const instruction = await readJsonBody(request)
+    if (run.status !== 'running' || run.steering_status !== 'available'
+      || instruction.expected_version !== run.version) {
+      response.statusCode = 409
+      response.end(JSON.stringify({ detail: { error_code: 'AGENT_STEERING_VERSION' } }))
+      return true
+    }
+    run.version += 1
+    run.steering_status = 'pending'
+    response.statusCode = 202
+    response.end(JSON.stringify(runtimeSnapshot(run)))
+    const accepted = runtimeEvent(run, 'steering_queued', { version: run.version })
+    const applied = runtimeEvent(run, 'steering_applied', { version: ++run.version })
+    run.steering_status = 'unavailable'
+    const closed = runtimeEvent(run, 'steering_closed', { version: ++run.version })
+    const finished = finishRun(run, `已按补充条件核对：${instruction.text}`)
+    for (const stream of run.streams) stream.end(accepted + applied + closed + finished)
+    return true
   } else if (suffix.endsWith('/decisions')) {
     const decision = await readJsonBody(request)
     if (decision.choice === 'confirm' && decision.revision === 1 && decision.payload_hash === 'a'.repeat(64)) {
@@ -193,6 +211,13 @@ async function runtimeRequest(request, response) {
     response.on('close', () => run.streams.delete(response))
     const message = run.input.message ?? ''
     const cursor = Number(request.headers['last-event-id'] ?? 0)
+    if (message.startsWith('运行中补充指令验收 ')) {
+      run.status = 'running'
+      run.steering_status = 'available'
+      run.version = 2
+      response.write(runtimeEvent(run, 'steering_opened', { version: run.version }))
+      return true
+    }
     if (message.includes('停止生成测试')) {
       run.status = 'running'
       response.write(runtimeEvent(run, 'thinking'))
@@ -205,6 +230,26 @@ async function runtimeRequest(request, response) {
       } else {
         response.end(finishRun(run, '断线后已恢复任务回复'))
       }
+      return true
+    }
+    if (message.startsWith('执行步骤验收 ')) {
+      run.status = 'running'
+      run.progress = []
+      const step = (step_id, status, text) => {
+        const data = { step_id, stage: 'query', status, text, sequence: run.sequence + 1 }
+        const index = run.progress.findIndex(existing => existing.step_id === step_id)
+        if (index < 0) run.progress.push(data)
+        else run.progress[index] = data
+        response.write(runtimeEvent(run, 'agent_progress', data))
+      }
+      step('query-1', 'started', '正在查询供应商台账。')
+      pendingAgentReplies.set(message, () => {
+        step('query-1', 'failed', '供应商台账暂不可用。')
+        step('query-2', 'started', '正在查询合同台账。')
+        step('query-2', 'completed', '合同台账返回 1 条记录。')
+        response.end(finishRun(run, '已汇总现有证据。'))
+      })
+      response.on('close', () => pendingAgentReplies.delete(message))
       return true
     }
     if (message.includes('长回复滚动测试')) {
@@ -304,7 +349,6 @@ const server = createServer(async (request, response) => {
   if (handleModuleOverlays(request, response, pageTestToken)) return
   if (handleProductionOverlays(request, response, pageTestToken)) return
   if (await handleEnergyRequest(request, response, pageTestToken)) return
-  if (handleBusinessTodos(request, response, pageTestToken)) return
   if (pageTestToken.startsWith('page-') && request.url?.startsWith('/api/v1/procurement/')) {
     pageBusinessRequests.set(pageTestToken, (pageBusinessRequests.get(pageTestToken) || 0) + 1)
     const pathname = request.url.split('?')[0]
@@ -422,10 +466,6 @@ const server = createServer(async (request, response) => {
       response.end(JSON.stringify({ code: 200, data: { ...currentUser, roles: ['ordinary_admin'] } }))
       return
     }
-    if (pageTestToken.startsWith('business-todos')) {
-      response.end(JSON.stringify({ code: 200, data: businessTodoUser(currentUser, pageTestToken) }))
-      return
-    }
     if (pageTestToken === 'admin-no-page-grants') {
       response.end(JSON.stringify({ code: 200, data: { ...currentUser,
         module_codes: [], page_permissions: [],
@@ -441,6 +481,16 @@ const server = createServer(async (request, response) => {
         module_codes: ['quality'], page_permission_rollouts: { quality: 'enforced' },
         page_permissions: [{ page_key: 'quality:deviations:deviation-ledger', module_code: 'quality', permissions,
           sensitive_actions: pageTestToken === 'ledger-delete' ? ['delete'] : [], source: 'user', data_scope: { scope_type: 'all' } }],
+      } }))
+      return
+    }
+    if (pageTestToken === 'energy-report-reader') {
+      response.end(JSON.stringify({ code: 200, data: { ...currentUser, role: 'user',
+        module_codes: ['energy'], page_permission_rollouts: { energy: 'enforced' },
+        page_permissions: [{
+          page_key: 'energy:reports', module_code: 'energy', permissions: ['access', 'query'],
+          sensitive_actions: [], source: 'user', data_scope: { scope_type: 'all' },
+        }],
       } }))
       return
     }

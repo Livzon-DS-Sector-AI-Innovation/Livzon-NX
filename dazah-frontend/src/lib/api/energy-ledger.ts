@@ -21,18 +21,19 @@ export type EntryCardSettings = Schema['EntryCardSettings']
 export type EntryCardSettingsWrite = Schema['EntryCardSettingsWrite']
 export type EntryCardSchedule = Schema['EntryCardSchedule']
 export type EntryCardSend = Schema['EntryCardSend']
+export type EntryCardSendResponse = Schema['EntryCardSendResponse']
 export type ImportPreview = Schema['ImportResponse']
-export type ImportConfirm = Schema['ImportConfirm']
+export type NumberImportConfirm = Schema['NumberImportConfirm']
 export type Revision = Schema['RevisionResponse']
-export type TemplateDraft = Schema['TemplateDraftResponse']
 export type DirectReading = Schema['DirectReadingResponse']
 export type DirectReadingWrite = Schema['DirectReadingWrite']
-export type UsageReview = Schema['UsageReview']
-export type UsageReviewResponse = Schema['UsageReviewResponse']
-export type UsageReviewUpdate = Schema['UsageReviewUpdate']
 export type WorkbookDataset = Schema['WorkbookDataset']
 export type WorkbookReport = Schema['WorkbookReport']
 export type WorkbookCell = Schema['WorkbookCell']
+export type WorkbookCreate = Schema['WorkbookCreate']
+export type WorkbookEdit = Schema['WorkbookEdit']
+export type WorkbookInput = NonNullable<WorkbookCell['edit_input']>
+export type WorkbookNumberWrite = Schema['WorkbookNumberWrite']
 export type EnergyMetricOption = Schema['EnergyMetricOption']
 
 export async function ledgerRequest<T>(path: string, init?: RequestInit, auth?: Record<string, string>): Promise<T> {
@@ -88,6 +89,7 @@ export const QUALITY_LABELS: Record<string, string> = {
   source_blank: '原表空白', source_non_numeric: '原表非数值',
   source_formula_error: '原表公式需核对', source_formula_cycle: '原表循环引用',
   source_missing_sheet: '原表缺少引用表',
+  workbook_invalid_reference: '引用超出报表范围',
 }
 
 

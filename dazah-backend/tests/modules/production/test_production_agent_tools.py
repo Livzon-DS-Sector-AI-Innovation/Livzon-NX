@@ -1,12 +1,19 @@
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from fastapi import HTTPException
+from pydantic import ValidationError
 
 from app.core.exceptions import NotFoundException
+from app.modules.agent.schemas import AgentToolExecuteRequest
+from app.modules.agent.tools import ToolExecutor
 from app.modules.production import agent_tools as tools
+from app.modules.production.models import ProductionPlan
+from app.platform.identity.page_permissions import PagePermissionService
+from app.platform.identity.schemas import EffectivePageGrantOut, PageDataScopeInput
 
 
 @pytest.mark.asyncio
@@ -218,6 +225,125 @@ def test_invalid_ipc_samples_are_rejected(invalid):
         IpcAnalysisInput(samples=[{**sample, **invalid}])
 
 
+async def test_production_statistics_query_full_range_through_tool_executor(
+    db_session, monkeypatch,
+):
+    product = f"统计样本-{uuid4()}"
+    period_a = date(2026, 10, 1)
+    period_b = date(2026, 11, 30)
+    db_session.add_all([
+        *[
+            ProductionPlan(
+                product_name=product, plan_date=period_a, workshop="A车间",
+                unit="kg", planned_yield=2, actual_completion=1, remarks="明细" * 200,
+            )
+            for _ in range(125)
+        ],
+        ProductionPlan(
+            product_name=product, plan_date=period_b, workshop="B车间",
+            unit="kg", planned_yield=4,
+        ),
+        ProductionPlan(
+            product_name=product, plan_date=period_b, workshop="B车间",
+            unit="批", planned_yield=2, actual_completion=1,
+        ),
+        ProductionPlan(
+            product_name=product, plan_date=period_b, workshop="A车间",
+            unit="kg", planned_yield=2, actual_completion=2,
+        ),
+        ProductionPlan(
+            product_name=product, plan_date=date(2026, 12, 1), workshop="外部车间",
+        ),
+        ProductionPlan(
+            product_name=product, plan_date=period_b, workshop="已删除车间",
+            is_deleted=True,
+        ),
+    ])
+    await db_session.flush()
+    operation = "production.get_plan_statistics"
+    user = SimpleNamespace(id=uuid4(), role="user")
+    grant = EffectivePageGrantOut(
+        page_key="production:plan:sales-plan", module_code="production",
+        permissions=["access", "query"],
+        data_scope=PageDataScopeInput(scope_type="not_applicable"), source="user",
+    )
+    grants = AsyncMock(return_value=[grant])
+    monkeypatch.setattr(PagePermissionService, "effective_grants", grants)
+    executor = ToolExecutor(
+        repo=SimpleNamespace(create_tool_call=AsyncMock(), finish_tool_call=AsyncMock())
+    )
+    monkeypatch.setattr(
+        executor, "_resolve_identity", AsyncMock(return_value=(None, user.id, user)),
+    )
+    monkeypatch.setattr(executor, "_check_catalog_enabled", AsyncMock())
+    monkeypatch.setattr(executor, "_check_access_scope", AsyncMock())
+    audit = AsyncMock()
+    monkeypatch.setattr(executor, "_write_audit", audit)
+
+    def request(page, *, group_by_month=True, workshop=None):
+        return AgentToolExecuteRequest.model_validate({
+            "operation": operation,
+            "params": {
+                "date_from": period_a.isoformat(), "date_to": period_b.isoformat(),
+                "product_name": product, "page": page, "page_size": 2,
+                "group_by_month": group_by_month, "workshop": workshop,
+            },
+            "subject": {
+                "tenant_id": "default", "user_id": user.id, "source": "internal",
+            },
+        })
+
+    first = await executor.execute(db_session, request=request(1))
+    assert first.ok and not first.requires_confirmation
+    assert first.meta["page_key"] == grant.page_key
+    data = first.data
+    assert data["matching_plans"] == 128
+    assert data["meta"] == {"page": 1, "page_size": 2, "total": 4, "has_more": True}
+    assert data["data"][0] == {
+        "month": "2026-10-01", "workshop": "A车间", "unit": "kg",
+        "plan_count": 125, "planned_count": 125, "actual_count": 125,
+        "planned_yield": 250.0, "actual_completion": 125.0, "completion_rate": 0.5,
+    }
+    assert data["data"][1]["workshop"] == "A车间"
+    assert data["data"][1]["month"] == "2026-11-01"
+    second = await executor.execute(db_session, request=request(2))
+    assert second.data["matching_plans"] == 128
+    assert second.data["meta"] == {
+        "page": 2, "page_size": 2, "total": 4, "has_more": False,
+    }
+    b_kg, b_batch = second.data["data"]
+    assert b_kg["workshop"] == "B车间" and b_kg["unit"] == "kg"
+    assert b_kg["actual_completion"] is None and b_kg["completion_rate"] is None
+    assert b_batch["unit"] == "批" and b_batch["completion_rate"] == 0.5
+    empty = await executor.execute(db_session, request=request(3))
+    assert empty.data["data"] == [] and empty.data["meta"]["total"] == 4
+    assert empty.data["matching_plans"] == 128
+    workshop = await executor.execute(
+        db_session, request=request(1, group_by_month=False, workshop="A车间"),
+    )
+    assert workshop.data["matching_plans"] == 126
+    assert workshop.data["meta"]["total"] == 1
+    assert workshop.data["data"][0]["month"] is None
+    assert workshop.data["data"][0]["actual_completion"] == 127.0
+    no_match = await executor.execute(db_session, request=request(1, workshop="未匹配"))
+    assert no_match.data["data"] == [] and no_match.data["matching_plans"] == 0
+    assert no_match.data["meta"]["total"] == 0
+    assert audit.await_args.kwargs["status_value"] == "succeeded"
+
+    grants.return_value = [grant.model_copy(update={"permissions": ["access"]})]
+    with pytest.raises(HTTPException) as denied:
+        await executor.execute(db_session, request=request(1))
+    assert denied.value.status_code == 403
+    assert audit.await_args.kwargs["status_value"] == "failed"
+
+
+def test_production_statistics_rejects_invalid_date_range():
+    with pytest.raises(ValidationError, match="结束日期"):
+        tools.ProductionPlanStatisticsInput(
+            date_from=date(2026, 12, 1), date_to=date(2026, 11, 1),
+        )
+
+
 @pytest.mark.asyncio
 async def test_sales_repository_preserves_filter_scope_and_pagination():
     from sqlalchemy.dialects import postgresql
@@ -247,16 +373,23 @@ async def test_sales_repository_preserves_filter_scope_and_pagination():
 def test_production_tool_bindings_cover_scheduling_and_business_pages():
     from app.modules.agent.tool_registration import ensure_agent_tools_registered
     from app.modules.agent.tools import tool_registry
-    from app.platform.identity.page_policy import PAGES_BY_MODULE
+    from app.platform.identity.page_policy import PAGES_BY_MODULE, api_binding_for_route
 
     ensure_agent_tools_registered()
     specs = [s for s in tool_registry.list() if s.module == "production"]
     reads = [spec for spec in specs if not spec.write]
-    assert len(reads) == 11
+    assert len(reads) == 12
     assert {spec.name for spec in specs if spec.write} == {"production.create_plan"}
     assert tool_registry.require("production.list_scheduling_drafts").page_keys == (
         "production:plan:auto-scheduling",
     )
+    statistics = tool_registry.require("production.get_plan_statistics")
+    assert statistics.page_keys == ("production:plan:sales-plan",)
+    assert statistics.result_kind == "statistics"
+    assert not statistics.confirmation_required and statistics.risk_level == "low"
+    binding = api_binding_for_route(statistics.method, f"/api/v1{statistics.path}")
+    assert binding is not None and binding.permission == "query"
+    assert statistics.page_keys == binding.page_keys
     covered = {key for spec in reads for key in spec.page_keys}
     pages = {page.page_key for page in PAGES_BY_MODULE["production"]}
     assert covered <= pages

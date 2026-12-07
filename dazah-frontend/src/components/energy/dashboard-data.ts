@@ -37,7 +37,11 @@ export function shareOption(name: string, data: { name: string; value: number }[
   return {
     aria: { enabled: true }, tooltip: { trigger: 'item', valueFormatter: value => String(value) },
     legend: { type: 'scroll', bottom: 0 },
-    series: [{ name, type: 'pie', radius: ['38%', '62%'], center: ['50%', '43%'], label: { show: false }, emphasis: { label: { show: true, formatter: '{b}: {d}%' } }, data }],
+    series: [{
+      name, type: 'pie', radius: ['38%', '62%'], center: ['50%', '43%'],
+      emptyCircleStyle: { color: 'var(--color-hairline)' },
+      label: { show: false }, emphasis: { label: { show: true, formatter: '{b}: {d}%' } }, data,
+    }],
   }
 }
 

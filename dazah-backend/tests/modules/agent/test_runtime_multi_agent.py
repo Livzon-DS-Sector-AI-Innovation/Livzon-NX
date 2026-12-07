@@ -1,6 +1,7 @@
 import asyncio
 import json
 from collections import Counter
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -189,6 +190,44 @@ async def test_planner_does_not_clarify_history_before_the_reply_stage(monkeypat
     assert not plan.clarification
 
 
+async def test_production_summary_planner_preserves_range_and_local_date(monkeypatch):
+    operation = "production.get_plan_statistics"
+    page_key = "production:plan:sales-plan"
+    spec = tool_registry.require(operation)
+    request = "汇总最近两个月各车间生产计划"
+    task = "统计 2026-10-01 到 2026-11-30 的生产计划"
+    params = {"date_from": "2026-10-01", "date_to": "2026-11-30"}
+    monkeypatch.setattr(
+        worker, "utcnow", lambda: datetime(2026, 11, 30, 18, tzinfo=UTC),
+    )
+    model = AsyncMock(side_effect=[
+        {"calls": [{"operation": operation, "task": task, "page_key": page_key}]},
+        {"arguments": params},
+    ])
+    monkeypatch.setattr(worker, "llm_client", SimpleNamespace(chat_json=model))
+    work = worker.Work(uuid4(), 1)
+    selection = worker.ModelSelection(None, AsyncMock())
+    plan = await work._build_plan(
+        request,
+        [{
+            "operation": operation, "page_keys": [page_key],
+            "result_kind": spec.result_kind, "output_hint": spec.output_hint,
+        }],
+        selection,
+    )
+    candidate, = plan.calls
+    parameters = await work._child_parameters(request, candidate, spec, selection)
+    assert parameters.arguments == params
+    assert not parameters.read_all_pages
+    planner, child = (call.args[0] for call in model.await_args_list)
+    assert "优先用同一数据源的汇总工具" in planner[0]["content"]
+    assert json.loads(planner[1]["content"])["today"] == "2026-12-01"
+    child_payload = json.loads(child[1]["content"])
+    assert child_payload["today"] == "2026-12-01"
+    assert child_payload["task"] == task
+    assert child_payload["assigned_tool"] == operation
+
+
 async def test_planner_distinguishes_preview_only_from_confirmed_followup(monkeypatch):
     operation = "hr.backfill_monthly_training"
     page = "hr:training:plan-tracking"
@@ -326,7 +365,8 @@ async def test_child_rejects_replacing_an_explicit_business_filter(monkeypatch):
     with pytest.raises(LLMOutputError, match="遗漏"):
         await work._child_parameters(request, candidate, spec, selection)
     model.return_value = {"arguments": {"workshop": "E2E-NO-RECORD"}}
-    assert await work._child_parameters(request, candidate, spec, selection) == {
+    parameters = await work._child_parameters(request, candidate, spec, selection)
+    assert parameters.arguments == {
         "workshop": "E2E-NO-RECORD",
     }
 

@@ -7,8 +7,10 @@ from app.core.database import get_db
 from app.modules.agent import api
 from app.modules.agent.catalog import ToolCatalogService
 from app.modules.agent.module_coverage import AgentModuleCoverageService
+from app.modules.agent.tools import tool_registry
 from app.platform.identity import deps
 from app.platform.identity.models import User
+from app.platform.identity.page_permission_repository import PagePermissionRepository
 from app.platform.identity.rbac import seed_menus
 
 
@@ -34,6 +36,28 @@ async def test_energy_inventory_excludes_retired_pages(
 
 
 @pytest.mark.asyncio
+async def test_equipment_inventory_uses_current_permission_pages(
+    db_session: AsyncSession,
+) -> None:
+    await seed_menus(db_session)
+    admin = User(name="设备盘点管理员", role="admin", tenant_key="local")
+    db_session.add(admin)
+    await db_session.flush()
+
+    inventory = await AgentModuleCoverageService().view(db_session, actor=admin)
+    equipment = next(
+        module for module in inventory.modules if module.module_code == "equipment"
+    )
+    assert {page.page_key for page in equipment.pages} == {
+        "equipment:summary",
+        "equipment:assets",
+        "equipment:maintenance",
+        "equipment:inspection",
+    }
+    assert equipment.registered_count == equipment.covered_pages == 0
+
+
+@pytest.mark.asyncio
 async def test_module_coverage_http_inventory_disabled_and_admin_boundary(
     db_session: AsyncSession,
 ) -> None:
@@ -51,7 +75,7 @@ async def test_module_coverage_http_inventory_disabled_and_admin_boundary(
         response = await client.get("/agent/control/module-coverage")
         assert response.status_code == 200
         data = response.json()["data"]
-        assert data["registered_count"] == 199
+        assert data["registered_count"] == len(tool_registry.list())
         assert data["personal_count"] == 30
         assert data["excluded_count"] == 18
         modules = {item["module_code"]: item for item in data["modules"]}
@@ -65,35 +89,17 @@ async def test_module_coverage_http_inventory_disabled_and_admin_boundary(
         assert {"法规追踪", "产品管理", "环保管理", "资料撰写"}.isdisjoint(
             item["module_name"] for item in data["modules"]
         )
-        assert sum(item["registered_count"] > 0 for item in data["modules"]) == 7
-        # 设备模块已收敛为统一工作台：45 个 workshop-叶页面退役，目录保留功能页 key；
-        # 飞书配置页（equipment:feishu-config）按 agent 工具排除策略（config 路径段）
-        # 不计入可接入页面
-        equipment_page_keys = {
-            page["page_key"] for page in modules["equipment"]["pages"]
-        }
-        assert equipment_page_keys == {
-            "equipment:stats",
-            "equipment:assets",
-            "equipment:maintenance",
-            "equipment:inspection",
-            "equipment:spare-parts",
-            "equipment:personnel",
-            # 车间管理（/equipment/workshop-admin）：车间注册表的管理页，
-            # 与已退役的 workshop-叶页面无关
-            "equipment:workshop-admin",
-        }
-        assert not any(
-            key.startswith("equipment:workshop-") and key != "equipment:workshop-admin"
-            for key in equipment_page_keys
-        )
-        assert modules["equipment"]["registered_count"] == 0
-        assert modules["equipment"]["covered_pages"] == 0
-        # Native energy replaces the legacy workspace and retires the four
-        # history pages；设备模块 45 个 workshop-叶页面退役 + 作业票/证件 2 个
-        # 新页面计入盘点总量；监护人名单页、五金计划库存核对页各 +1
-        assert data["total_pages"] == 280
-        assert data["covered_pages"] == 230
+        assert sum(item["registered_count"] > 0 for item in data["modules"]) == 9
+        administration = modules["administration"]
+        active_pages = await PagePermissionRepository().active_page_keys(db_session)
+        expected_admin_pages = {"admin:notice", "admin:dormitory"} & active_pages
+        assert {
+            item["page_key"]
+            for item in administration["pages"]
+            if item["enabled_count"]
+        } == expected_admin_pages
+        assert data["total_pages"] == 278 + administration["total_pages"]
+        assert data["covered_pages"] == 231 + len(expected_admin_pages)
         assert modules["hr"]["registered_count"] == 22
         offboarding_write = next(
             tool

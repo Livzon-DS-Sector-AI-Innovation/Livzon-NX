@@ -137,6 +137,7 @@ vi.mock('@/hooks/usePagePermissions', () => ({ usePagePermissions: () => ({
   canQuery: mocks.permissionAllowed, canOperate: mocks.permissionAllowed,
   canDelete: mocks.permissionAllowed, canImport: mocks.permissionAllowed,
   canExport: mocks.permissionAllowed, canSync: mocks.permissionAllowed,
+  canApprove: mocks.permissionAllowed,
 }) }))
 
 vi.mock('@/actions/hr', () => mocks.moduleFactory('actions/hr'))

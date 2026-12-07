@@ -160,6 +160,13 @@ describe('EquipmentConsolePage（设备工作台入口）', () => {
     auth.getCurrentSession.mockResolvedValue({ status: 'anonymous', user: null })
     expect(await redirectTarget(() => renderPage({}))).toBe('REDIRECT:/equipment?module=inspection')
   })
+
+  it('opens the summary by default for a user with only the summary grant', async () => {
+    auth.getCurrentSession.mockResolvedValue({
+      status: 'authenticated', user: grant('equipment:summary'),
+    })
+    expect(await redirectTarget(() => renderPage({}))).toBe('REDIRECT:/equipment?module=summary')
+  })
 })
 
 describe('旧设备路径收敛到工作台对应模块', () => {

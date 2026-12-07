@@ -7,6 +7,7 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 from sqlalchemy import select
 
 from app.core.exceptions import AppException
+from app.modules.energy.ledger_fields import workbook_field_label
 from app.modules.energy.ledger_models import EnergyReading
 from app.modules.energy.ledger_schemas import (
     DirectReadingItem,
@@ -22,17 +23,18 @@ from app.modules.energy.ledger_source_policy import (
 
 
 async def source_fields(
-    service: EnergyLedgerService, dataset: str
+    service: EnergyLedgerService, dataset: str | None = None
 ) -> list[MeterResponse]:
-    if dataset not in SOURCE_CATEGORIES:
+    if dataset is not None and dataset not in SOURCE_CATEGORIES:
         raise AppException(422, "仅支持五类表码与原始电量，自动计算表不能填写")
     fields = [
         item
         for item in await service.meters()
-        if item.definition.source_sheet == dataset
+        if item.definition.source_sheet in SOURCE_CATEGORIES
+        and (dataset is None or item.definition.source_sheet == dataset)
         and "大罐数量" not in item.definition.name
         and manual_input_allowed(
-            dataset,
+            item.definition.source_sheet,
             item.definition.name,
             item.definition.reading_type,
             item.definition.category,
@@ -66,7 +68,7 @@ async def read_entries(
         items=[
             DirectReadingItem(
                 point_id=item.id,
-                name=item.definition.name,
+                name=workbook_field_label(item.definition.name) or item.definition.name,
                 unit=item.definition.unit,
                 precision=item.definition.precision,
                 reading_id=readings[item.id].id if item.id in readings else None,

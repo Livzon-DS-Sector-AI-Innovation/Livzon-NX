@@ -4,13 +4,22 @@ import { createRoot, type Root } from 'react-dom/client'
 import { App, ConfigProvider, theme } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { DirectReading } from '@/lib/api/energy-ledger'
-const state = vi.hoisted(() => ({ data: undefined as DirectReading | undefined, params: 'date=2026-10-20&dataset=电量', error: undefined as Error | undefined, canOperate: true, invalidate: vi.fn(), refetch: vi.fn() }))
+import type { DirectReading, Notification, WorkbookReport } from '@/lib/api/energy-ledger'
+const state = vi.hoisted(() => ({ data: undefined as DirectReading | undefined, numbers: null as WorkbookReport | null, params: 'date=2026-10-20&dataset=电量', error: undefined as Error | undefined, receipts: [] as Notification[], canOperate: true, invalidate: vi.fn(), refetch: vi.fn(), mutate: vi.fn() }))
 vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(state.params) }))
-vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: state.invalidate }), useQuery: ({ queryKey }: { queryKey: string[] }) => queryKey[1] === 'input-readings' ? { data: state.data, error: state.error, refetch: state.refetch } : {} }))
-vi.mock('@/actions/energy-ledger', () => ({ saveDirectReadings: vi.fn() }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: (selector: (value: { hasPagePermission: () => boolean }) => boolean) => selector({ hasPagePermission: () => state.canOperate }) }))
-import { saveDirectReadings } from '@/actions/energy-ledger'
+vi.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({ invalidateQueries: state.invalidate }),
+  useMutation: () => ({ mutate: state.mutate }),
+  useQuery: ({ queryKey }: { queryKey: string[] }) => {
+    if (queryKey[1] === 'input-readings') return { data: state.data, error: state.error, refetch: state.refetch }
+    if (queryKey[1] === 'input-number') return { data: state.numbers }
+    if (queryKey[1] === 'entry-card-receipts') return { data: state.receipts }
+    return {}
+  },
+}))
+vi.mock('@/actions/energy-ledger', () => ({ saveDirectReadings: vi.fn(), saveWorkbookNumber: vi.fn() }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: (selector: (value: { hasPagePermission: () => boolean; user: { id: string } }) => unknown) => selector({ hasPagePermission: () => state.canOperate, user: { id: 'entry-user' } }) }))
+import { saveDirectReadings, saveWorkbookNumber } from '@/actions/energy-ledger'
 import { EnergyEntryClient } from './EnergyEntryClient'
 let root: Root | undefined
 const data: DirectReading = { reading_date: '2026-10-20', dataset: '电量', items: [{ point_id: 'p1', name: '101车间电量', unit: 'kWh', precision: 3, value: null, draft_value: null, version: 0 }] }
@@ -19,7 +28,7 @@ const currentMonthStartLabel = () => {
   const now = new Date()
   return `${now.getFullYear()}年${String(now.getMonth() + 1).padStart(2, '0')}月01日`
 }
-afterEach(async () => { await act(async () => root?.unmount()); root = undefined; state.data = undefined; state.error = undefined; state.canOperate = true; vi.clearAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren() })
+afterEach(async () => { await act(async () => root?.unmount()); root = undefined; state.data = undefined; state.error = undefined; state.receipts = []; state.canOperate = true; vi.clearAllMocks(); vi.unstubAllGlobals(); document.body.replaceChildren() })
 async function render(dark = false) {
   const host = document.createElement('div'); document.body.append(host); root = createRoot(host)
   await act(async () => root?.render(<ConfigProvider locale={zhCN} theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm }}><App><EnergyEntryClient /></App></ConfigProvider>))
@@ -40,7 +49,7 @@ it.each([false, true])('allows direct date-based filling without plans or task g
   state.data = data
   await render(dark)
   expect(document.body.textContent).toContain('101车间电量')
-    expect(document.body.textContent).toContain('填写所选日期已计算的用电量')
+  expect(document.body.textContent).not.toContain('kWh')
   expect(document.querySelector<HTMLInputElement>('[aria-label="数据日期"]')?.value).toBe('2026年10月20日')
   expect(document.body.textContent).not.toContain('生成该日清单')
   expect(document.body.textContent).not.toContain('我的待填清单')
@@ -67,7 +76,7 @@ it.each([false, true])('shows original field names without the development prefi
   const rows = document.querySelectorAll('tbody tr[data-row-key]')
   expect(rows[0].querySelector('td')?.textContent).toContain('201一车间（-5°）')
   expect(rows[1].querySelector('td')?.textContent).toContain('103车间开发验证管道')
-  expect(rows[1].querySelectorAll('td')[2].textContent).toBe('0')
+  expect(rows[1].querySelectorAll('td')[1].textContent).toBe('0')
   expect(document.querySelector('[aria-label="201一车间（-5°）本次填写"]')).not.toBeNull()
   expect(document.querySelector('label[for="energy-entry-date"]')?.textContent).toBe('数据日期')
   expect(document.querySelector('label[for="energy-entry-dataset"]')?.textContent).toBe('原始数据表')
@@ -85,9 +94,20 @@ it('preserves input when a concurrent save fails', async () => {
 })
 it('keeps read-only users from editing or submitting', async () => {
   state.data = data; state.canOperate = false
+  state.receipts = [{ id: 'notice-1', status: 'completed', is_entry_card: true, receipt_status: 'failed', attempts: 1, message_id: 'om-1', error: null, next_attempt_at: null }]
   await render()
   expect(document.querySelector<HTMLInputElement>('[aria-label="101车间电量本次填写"]')?.disabled).toBe(true)
   expect([...document.querySelectorAll('button')].find(button => button.textContent?.replace(/\s/g, '') === '提交生效')?.disabled).toBe(true)
+  expect(document.body.textContent).not.toContain('重试更新卡片')
+})
+
+it('lets an entry operator retry updating a card listed for their own filling date', async () => {
+  state.data = data
+  state.receipts = [{ id: 'notice-1', status: 'completed', is_entry_card: true, receipt_status: 'failed', attempts: 1, message_id: 'om-1', error: null, next_attempt_at: null }]
+  await render()
+  await click('重试更新卡片')
+  expect(state.mutate).toHaveBeenCalledOnce()
+  expect(saveDirectReadings).not.toHaveBeenCalled()
 })
 it('distinguishes denied access from an empty original table', async () => {
   state.error = new Error('无权查看当前能源数据')
@@ -128,4 +148,26 @@ it('guards link navigation with a themed confirmation and continues only after a
   await act(async () => link.click())
   await click('放弃并离开', document.querySelector('[role="dialog"]')!)
   expect(navigate).toHaveBeenCalledOnce()
+})
+
+it.each([false, true])('saves an imported coordinate without a meter (dark=%s)', async dark => {
+  state.numbers = {
+    year: 2026, month: 10, dataset: '电量', numbers_only: true, available_count: 0, expected_count: 1,
+    columns: [{ key: '3', label: 'Excel 数值', unit: '', value_kind: 'usage', quantity_kind: '' }],
+    rows: [{ date: '2026-10-20', cells: { '3': { status: 'source_blank' } } }],
+  }
+  vi.mocked(saveWorkbookNumber).mockResolvedValue({ ok: true, data: { status: 'complete', value: '-2.75' } })
+  await render(dark)
+  const cell = document.querySelector('[data-grid-row="0"][data-grid-column="1"]')
+  expect(cell?.getAttribute('aria-readonly')).toBe('false')
+  await act(async () => cell?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
+  const input = document.querySelector<HTMLInputElement>('[aria-label="单元格数值"]')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, '-2.75')
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await click('保存')
+  expect(saveWorkbookNumber).toHaveBeenCalledWith({ dataset: '电量', date: '2026-10-20', column: 3, version: 0, value: '-2.75', reason: '' })
+  expect(saveDirectReadings).not.toHaveBeenCalled()
+  expect(state.invalidate).toHaveBeenCalledWith({ queryKey: ['energy-ledger'] })
 })
