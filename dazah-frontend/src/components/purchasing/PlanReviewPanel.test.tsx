@@ -269,4 +269,67 @@ describe('PlanReviewPanel', () => {
     const sent = actions.previewPlanReview.mock.calls[0][0] as FormData
     expect(sent.get('sheet_url')).toBe('https://example.feishu.cn/sheets/IoAbCdEf')
   })
+
+  it('reports non-200 business payload through message and clears preview', async () => {
+    actions.previewPlanReview.mockResolvedValue({
+      ok: true,
+      data: { code: 500, message: '解析引擎异常', data: null, meta: null },
+    })
+    render()
+    triggerUpload(buildFile())
+    await flush()
+
+    expect(document.body.textContent).toContain('解析引擎异常')
+    expect(container.textContent).not.toContain('下载预审回填表')
+  })
+
+  it('reports thrown preview errors through message', async () => {
+    actions.previewPlanReview.mockRejectedValue(new Error('网络中断'))
+    render()
+    triggerUpload(buildFile())
+    await flush()
+
+    expect(document.body.textContent).toContain('申购单预审失败，请稍后重试')
+    expect(container.textContent).not.toContain('下载预审回填表')
+  })
+
+  it('rejects unsupported file extensions before previewing', async () => {
+    render()
+    triggerUpload(buildFile('申请书.pdf'))
+    await flush()
+
+    expect(document.body.textContent).toContain('仅支持 .xls / .xlsx 表格')
+    expect(actions.previewPlanReview).not.toHaveBeenCalled()
+  })
+
+  it('rejects oversized files before previewing', async () => {
+    render()
+    const oversized = new File([new Uint8Array(21 * 1024 * 1024)], '申购单.xlsx')
+    triggerUpload(oversized)
+    await flush()
+
+    expect(document.body.textContent).toContain('表格不能超过')
+    expect(actions.previewPlanReview).not.toHaveBeenCalled()
+  })
+
+  it('requires a sheet link before link preview', async () => {
+    render()
+    clickButton('预审该表')
+    await flush()
+
+    expect(document.body.textContent).toContain('请先粘贴飞书电子表格链接')
+    expect(actions.previewPlanReview).not.toHaveBeenCalled()
+  })
+
+  it('reports download throwing through message', async () => {
+    actions.previewPlanReview.mockResolvedValue(previewOk)
+    actions.downloadPlanReview.mockRejectedValue(new Error('网络中断'))
+    render()
+    triggerUpload(buildFile())
+    await flush()
+    clickButton('下载预审回填表')
+    await flush()
+
+    expect(document.body.textContent).toContain('预审回填表下载失败，请稍后重试')
+  })
 })
