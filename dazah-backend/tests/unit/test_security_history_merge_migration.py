@@ -73,3 +73,22 @@ def test_reviewed_plan_includes_the_other_branch_like_alembic_upgrade(monkeypatc
         assert len(heads) == 1
         assert plan.pending_revisions[-1] == heads[0]
         assert len(plan.pending_revisions) > 1
+
+
+def test_energy_and_main_heads_merge_without_rewriting_either_chain():
+    root = Path(__file__).resolve().parents[2]
+    config = Config(str(root / "alembic.ini"))
+    config.set_main_option("script_location", str(root / "alembic"))
+    script = ScriptDirectory.from_config(config)
+    merge = script.get_revision("7a92d071c6e5")
+    assert merge is not None
+    parents = {"f39aaf719c20", "d4e7a1c9b3f6"}
+    assert set(merge.down_revision) == parents
+    assert len(script.get_heads()) == 1
+    for parent in parents:
+        pending = {
+            step.revision.revision for step in script._upgrade_revs("head", parent)
+        }
+        assert merge.revision in pending
+        assert parents - {parent} <= pending
+        assert parent not in pending

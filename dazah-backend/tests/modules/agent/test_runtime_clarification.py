@@ -52,7 +52,7 @@ async def test_stream_hides_recommendation_json_and_completion_persists_options(
     session_id = uuid4()
     run = SimpleNamespace(
         id=work.run_id, session_id=session_id, message_id=uuid4(), impersonated=False,
-        tenant_id="test",
+        tenant_id="test", checkpoint={},
     )
     user = SimpleNamespace(id=uuid4(), grant_version=2, session_version=2)
     database = Mock()

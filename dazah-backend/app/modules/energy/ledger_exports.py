@@ -7,9 +7,13 @@ from io import BytesIO
 
 from openpyxl import Workbook
 from openpyxl.cell import WriteOnlyCell
+from openpyxl.cell.cell import Cell
+from openpyxl.comments import Comment
 from openpyxl.styles import Alignment, Font
 from openpyxl.utils.cell import get_column_letter
+from openpyxl.worksheet._write_only import WriteOnlyWorksheet
 
+from app.modules.energy.ledger_fields import workbook_field_label
 from app.modules.energy.ledger_schemas import WorkbookCell, WorkbookReport
 
 STATUS_LABELS = {
@@ -22,7 +26,7 @@ STATUS_LABELS = {
     "reading_rollback": "读数回退",
     "configuration_conflict": "配置冲突",
     "abnormal_usage": "用量超出阈值",
-    "abnormal_dependency": "来源存在异常",
+    "abnormal_dependency": "",
     "zero_denominator": "不适用",
     "out_of_range": "超出计量范围",
     "invalid_meter_event": "换表记录无效",
@@ -52,14 +56,13 @@ def export_value(cell: WorkbookCell) -> tuple[Decimal | None, str]:
         return cell.value, label
     if not number.is_finite() or abs(number) >= Decimal("1e20"):
         return cell.value, label
+    reason = STATUS_LABELS.get(str(comparison.get("calculation_status")), "来源待核对")
     system = (
         str(cell.calculated_value)
         if cell.calculated_value is not None
-        else (
-            "无法重算（"
-            + STATUS_LABELS.get(str(comparison.get("calculation_status")), "来源待核对")
-            + "）"
-        )
+        else f"无法重算（{reason}）"
+        if reason
+        else "无法重算"
     )
     difference = comparison.get("difference")
     return number, (
@@ -68,10 +71,65 @@ def export_value(cell: WorkbookCell) -> tuple[Decimal | None, str]:
     )
 
 
+def export_cell(sheet: WriteOnlyWorksheet, cell: WorkbookCell) -> Cell:
+    if cell.edit_input and cell.edit_input.kind == "text":
+        result = WriteOnlyCell(sheet, value=cell.edit_input.content)
+        result.data_type = "s"
+        return result
+    value = cell.value
+    result = WriteOnlyCell(
+        sheet,
+        value=float(value)
+        if value is not None and len(value.normalize().as_tuple().digits) <= 15
+        else str(value)
+        if value is not None
+        else None,
+    )
+    if cell.edit_input and cell.edit_input.kind == "formula":
+        result.comment = Comment(cell.edit_input.content, "Dazah")
+    return result
+
+
 def build_workbook_export(reports: list[WorkbookReport]) -> bytes:
     workbook = Workbook(write_only=True)
     for report in reports:
         sheet = workbook.create_sheet(report.dataset)
+        if report.numbers_only or report.custom:
+            sheet.freeze_panes = "B2"
+            columns = {int(column.key): column.label for column in report.columns}
+            positions = range(2, max(columns, default=1) + 1)
+            source_headers = dict(enumerate(report._source_headers, 1))
+            headings = [
+                WriteOnlyCell(sheet, value=workbook_field_label(label))
+                for label in [
+                    "日期",
+                    *(
+                        columns.get(index, source_headers.get(index, ""))
+                        if report.edit_version
+                        else source_headers.get(index, columns.get(index, ""))
+                        for index in positions
+                    ),
+                ]
+            ]
+            for heading in headings:
+                heading.data_type = "s"
+                heading.font = Font(bold=True)
+            sheet.append(headings)
+            for row in report.rows:
+                sheet.append(
+                    [
+                        row.date,
+                        *(
+                            None
+                            if index not in columns
+                            else export_cell(sheet, row.cells[str(index)])
+                            if row.cells[str(index)].edit_input
+                            else row.cells[str(index)].value
+                            for index in positions
+                        ),
+                    ]
+                )
+            continue
         sheet.freeze_panes = "B2"
         sheet.column_dimensions["A"].width = 14
         sheet.row_dimensions[1].height = 48
@@ -83,11 +141,17 @@ def build_workbook_export(reports: list[WorkbookReport]) -> bytes:
         )
 
         def append(
-            values: Sequence[str | float | datetime | None], *, header: bool = False
+            values: Sequence[str | float | datetime | WorkbookCell | None],
+            *,
+            header: bool = False,
         ) -> None:
             cells = []
             for index, value in enumerate(values):
-                cell = WriteOnlyCell(sheet, value=value)
+                cell = (
+                    export_cell(sheet, value)
+                    if isinstance(value, WorkbookCell)
+                    else WriteOnlyCell(sheet, value=value)
+                )
                 cell.alignment = Alignment(
                     horizontal="center"
                     if header or (index > 0 and index % 2 == 0)
@@ -116,14 +180,14 @@ def build_workbook_export(reports: list[WorkbookReport]) -> bytes:
                 label
                 for column in report.columns
                 for label in [
-                    f"{column.label}（{column.unit}）",
-                    f"{column.label}·状态",
+                    workbook_field_label(column.label),
+                    f"{workbook_field_label(column.label)}·状态",
                 ]
             ],
             header=True,
         )
         for row in report.rows:
-            values: list[str | float | datetime | None] = [
+            values: list[str | float | datetime | WorkbookCell | None] = [
                 datetime.combine(row.date, datetime.min.time())
             ]
             for column in report.columns:
@@ -131,7 +195,10 @@ def build_workbook_export(reports: list[WorkbookReport]) -> bytes:
                 number, status = export_value(cell)
                 values.extend(
                     [
-                        None
+                        cell
+                        if cell.edit_input
+                        and cell.edit_input.kind in {"text", "formula"}
+                        else None
                         if number is None
                         else float(number)
                         if len(number.normalize().as_tuple().digits) <= 15

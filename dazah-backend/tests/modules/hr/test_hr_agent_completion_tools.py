@@ -7,10 +7,18 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy.dialects import postgresql
 
+from app.modules.agent.tools import tool_registry
 from app.modules.hr import agent_query_service as queries
 from app.modules.hr import agent_tools as tools
 from app.modules.hr.models import HrFeishuMember
 from app.platform.identity.data_scope import DepartmentScope
+
+
+def test_contact_department_tool_declares_source_aggregated_results():
+    spec = tool_registry.require("hr.list_contact_departments")
+    assert spec.result_kind == "statistics"
+    assert "同一人可归属多个部门" in spec.output_hint
+
 
 SCOPED_QUERIES = [
     ("list_departments", "KeywordInput", "HrAgentQueryService", "list_departments"),

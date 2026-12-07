@@ -3,7 +3,7 @@ import type { Report, WorkbookReport } from '@/lib/api/energy-ledger'
 import { contributionOption, shareOption, trendOption, workbookMetric, workshopGroups } from './dashboard-data'
 
 function workbook(overrides: Partial<WorkbookReport> = {}): WorkbookReport {
-  return { year: 2026, month: 7, dataset: '饮用水量', available_count: 31, expected_count: 31,
+  return { numbers_only: false, year: 2026, month: 7, dataset: '饮用水量', available_count: 31, expected_count: 31,
     columns: [{ key: '2', label: '101用量', unit: 'm³', quantity_kind: 'volume', value_kind: 'usage' }],
     rows: Array.from({ length: 31 }, (_, index) => ({ date: `2026-07-${String(index + 1).padStart(2, '0')}`, cells: { '2': { value: index === 1 ? '20' : '0', status: 'complete' } } })), ...overrides }
 }

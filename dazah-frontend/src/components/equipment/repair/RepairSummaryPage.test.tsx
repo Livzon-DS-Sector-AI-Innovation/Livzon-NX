@@ -3,6 +3,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAuthStore } from '@/stores/auth'
 import { App as AntApp } from 'antd'
 import dayjs from 'dayjs'
 
@@ -149,6 +150,7 @@ describe('RepairSummaryPage', () => {
   let root: Root
 
   beforeEach(() => {
+    useAuthStore.getState().setUser({ id: 'equipment-admin', name: '设备管理员', role: 'admin' })
     globalThis.ResizeObserver =
       globalThis.ResizeObserver ||
       class {
@@ -206,6 +208,7 @@ describe('RepairSummaryPage', () => {
 
   afterEach(() => {
     act(() => root.unmount())
+    useAuthStore.getState().clearUser()
     container.remove()
     document.querySelectorAll('.ant-message').forEach((node) => node.remove())
   })

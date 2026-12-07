@@ -1523,14 +1523,16 @@ async def get_summary_settings(db: AsyncSession) -> dict[str, Any]:
 async def can_edit_summary_settings(
     db: AsyncSession, user: User | None
 ) -> bool:
-    """保存默认设置需要设备检修页的 operate 授权（管理员由权限服务放行）。"""
+    """修改检修汇总默认设置需要检修汇总页的操作授权。"""
     if user is None:
         return False
+    if user.role == "admin":
+        return True
     from app.platform.identity.page_permissions import PagePermissionService
 
     grants = await PagePermissionService().effective_grants(db, user=user)
     return any(
-        grant.page_key == "equipment:maintenance"
+        grant.page_key == "equipment:summary"
         and "operate" in grant.permissions
         for grant in grants
     )

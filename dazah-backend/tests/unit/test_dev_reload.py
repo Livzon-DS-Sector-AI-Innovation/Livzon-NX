@@ -1,5 +1,6 @@
 import asyncio
 import socket
+from collections.abc import AsyncIterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -10,8 +11,53 @@ import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import RedirectResponse
 from httpx import AsyncClient
+from watchfiles import Change
+from watchfiles._rust_notify import WatchfilesRustInternalError
 
 from app.core import dev_reload
+
+
+@pytest.mark.asyncio
+async def test_source_watcher_recovers_without_requesting_a_reload_during_failure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    changes = asyncio.Event()
+    retry_started = asyncio.Event()
+    watch_ready = asyncio.Event()
+    source_saved = asyncio.Event()
+
+    async def failing_watch() -> AsyncIterator[set[tuple[Change, str]]]:
+        yield set()
+        raise ExceptionGroup(
+            "unhandled errors in a TaskGroup",
+            [WatchfilesRustInternalError("Cannot allocate memory (os error 12)")],
+        )
+
+    async def recovered_watch() -> AsyncIterator[set[tuple[Change, str]]]:
+        retry_started.set()
+        await watch_ready.wait()
+        yield set()
+        await source_saved.wait()
+        yield {(Change.modified, "main.py")}
+        await asyncio.Future[None]()
+
+    watch = Mock(side_effect=[failing_watch(), recovered_watch()])
+    monkeypatch.setattr(dev_reload, "awatch", watch)
+    watcher = asyncio.create_task(dev_reload._watch_source(changes))
+    try:
+        async with asyncio.timeout(5):
+            await retry_started.wait()
+            assert not changes.is_set()
+            assert watch.call_args.kwargs["yield_on_timeout"] is True
+            watch_ready.set()
+            await changes.wait()
+            changes.clear()
+            source_saved.set()
+            await changes.wait()
+    finally:
+        watcher.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await watcher
 
 
 @pytest.mark.asyncio

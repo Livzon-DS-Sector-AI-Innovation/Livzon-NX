@@ -17,8 +17,37 @@ def test_requested_module_catalogs_cover_all_live_api_routes():
     page_policy.register_api_catalog_provider(
         lambda: page_policy.collect_http_route_catalog(app.routes)
     )
-    for module_code in ("warehouse", "hr", "registration", "production", "quality"):
+    for module_code in (
+        "warehouse",
+        "hr",
+        "registration",
+        "production",
+        "quality",
+        "energy",
+        "safety",
+        "research",
+        "administration",
+    ):
         assert page_policy.page_api_catalog_gaps(module_code) == []
+
+
+def test_research_placeholders_do_not_hide_unreviewed_frontend_routes():
+    routes = ("/rd/projects", "/rd/pilot-workflow/[id]", "/rd/pilot-workflow/new")
+    assert page_policy.frontend_page_catalog_issues("research", routes).messages() == []
+    assert page_policy.frontend_page_catalog_issues(
+        "research", ("/rd/experimental-unregistered",)
+    ).messages()
+
+
+def test_hazard_ledger_list_and_detail_resolve_to_the_same_independent_grant():
+    ledger = "safety:risk-hazard:risk-grading:hazard-ledger"
+    assert (
+        page_policy.page_key_for_route("/safety/hazard-identification/ledger") == ledger
+    )
+    assert (
+        page_policy.page_key_for_route("/safety/hazard-identification/ledger/example")
+        == ledger
+    )
 
 
 def test_position_training_import_requires_bulk_import_action():

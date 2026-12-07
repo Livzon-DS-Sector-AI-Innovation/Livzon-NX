@@ -228,7 +228,7 @@ async def test_offboarding_runtime_confirmation_rechecks_scope_and_queues_draft(
         "offboarding-confirm",
         actor_id=actor.id,
     )
-    checked, _, _ = await checked_business_write(
+    checked, request, _ = await checked_business_write(
         db_session,
         service,
         run,
@@ -243,13 +243,21 @@ async def test_offboarding_runtime_confirmation_rechecks_scope_and_queues_draft(
         grant.permissions = ["access", "query"]
 
     if after_prepare == "unchanged":
-        resolved, result = await service.execute_confirmation(
+        result = await service.tool_executor.execute_confirmed(
             db_session,
-            confirmation_id=checked.id,
+            request=request,
             current_user=actor,
+            confirmation=checked,
+            agent_service=service,
+        )
+        assert result.ok
+        resolved = await service.repo.execute_confirmation(
+            db_session,
+            checked,
+            result_payload=result.model_dump(mode="json"),
+            user_id=actor.id,
         )
         assert resolved.status == "executed"
-        assert result is not None and result.ok
         row = await db_session.scalar(query)
         assert row is not None and row.id == UUID(result.data["id"])
         assert row.status == result.data["status"] == "在职"
@@ -265,19 +273,18 @@ async def test_offboarding_runtime_confirmation_rechecks_scope_and_queues_draft(
         )
         assert audit is not None and audit.user_id == actor.id
         assert audit.extra["confirmation_id"] == str(checked.id)
-        with pytest.raises(HTTPException) as replay:
-            await service.execute_confirmation(
-                db_session,
-                confirmation_id=checked.id,
-                current_user=actor,
-            )
-        assert replay.value.status_code == 409
+        with pytest.raises(
+            RecoverableAgentError, match="business_confirmation_invalid",
+        ):
+            await checked_business_write(db_session, service, run, interaction, actor)
     else:
         with pytest.raises(HTTPException) as denied:
-            await service.execute_confirmation(
+            await service.tool_executor.execute_confirmed(
                 db_session,
-                confirmation_id=checked.id,
+                request=request,
                 current_user=actor,
+                confirmation=checked,
+                agent_service=service,
             )
         assert denied.value.status_code == 403
         assert await db_session.scalar(query) is None

@@ -1,33 +1,55 @@
-import { useState } from 'react'
-import { App, Button, Checkbox, DatePicker, Empty, Input, Pagination, Popover, Segmented } from 'antd'
-import { CopyOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons'
+import { useId, useState } from 'react'
+import { App, Button, DatePicker, Empty, Input, Pagination, Segmented, Typography } from 'antd'
+import { CopyOutlined, SearchOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import type { WorkbookReport } from '@/lib/api/energy-ledger'
-import { EnergyWorkbookGrid, type WorkbookEditing } from './EnergyWorkbookGrid'
-import { needsWorkbookAttention, sortWorkbookRows, workbookClipboardText, type WorkbookSort } from './workbook-view'
+import { EnergyWorkbookGrid, type WorkbookEditing, type WorkbookSelection } from './EnergyWorkbookGrid'
+import { EnergyWorkbookTrend } from './EnergyWorkbookTrend'
+import { sortWorkbookRows, workbookCellSource, workbookClipboardText, workbookColumnLetter, type WorkbookSort } from './workbook-view'
 import styles from './EnergyWorkbookGrid.module.css'
+
+const DEFAULT_PAGE_SIZE = 31
 
 export function EnergyWorkbookView({ report, loading, editing }: { report: WorkbookReport; loading: boolean; editing?: WorkbookEditing }) {
   const { message } = App.useApp()
   const [search, setSearch] = useState('')
-  const [customFields, setCustomFields] = useState<string[]>()
-  const [onlyIssues, setOnlyIssues] = useState(false)
   const [range, setRange] = useState<[string, string]>()
-  const [density, setDensity] = useState<'middle' | 'small'>('middle')
+  const [mode, setMode] = useState<'table' | 'trend'>('table')
+  const [chartType, setChartType] = useState<'line' | 'bar'>('line')
+  const [trendField, setTrendField] = useState<string>()
+  const [mobileOptionsOpen, setMobileOptionsOpen] = useState(false)
+  const optionsId = useId()
   const [sort, setSort] = useState<WorkbookSort>()
   const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(10)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [copying, setCopying] = useState(false)
-  const matches = report.columns.filter(column => column.label.toLowerCase().includes(search.trim().toLowerCase()))
-  const columns = customFields ? matches.filter(column => customFields.includes(column.key)) : matches
-  const filteredRows = report.rows.filter(row => (!range || (row.date >= range[0] && row.date <= range[1])) && (!onlyIssues || columns.some(column => needsWorkbookAttention(row.cells[column.key]))))
+  const [active, setActive] = useState<{ date: string; key: string }>()
+  const query = search.trim().toLowerCase()
+  const columns = report.columns.filter(column => column.label.toLowerCase().includes(query))
+  const filteredRows = range ? report.rows.filter(row => row.date >= range[0] && row.date <= range[1]) : report.rows
   const sortedRows = sortWorkbookRows(filteredRows, sort && (sort.key === 'date' || columns.some(column => column.key === sort.key)) ? sort : undefined)
   const currentPage = Math.min(page, Math.max(1, Math.ceil(sortedRows.length / pageSize)))
   const rows = sortedRows.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+  const isTable = mode === 'table'
+  const hasFilters = Boolean(query || range)
   const view = { ...report, columns, rows }
   const viewKey = JSON.stringify([columns.map(column => column.key), rows.map(row => row.date)])
+  const activeRowIndex = rows.findIndex(row => row.date === active?.date)
+  const activeColumnIndex = columns.findIndex(column => column.key === active?.key)
+  const activeRow = rows[activeRowIndex]
+  const activeColumn = columns[activeColumnIndex]
+  const initialCell = activeRow && activeColumn ? { row: activeRowIndex, column: activeColumnIndex + 1 } : undefined
+  const activeCell = activeRow && activeColumn ? activeRow.cells[activeColumn.key] : undefined
+  const source = workbookCellSource(activeCell)
   function resetView() {
-    setSearch(''); setCustomFields(undefined); setOnlyIssues(false); setRange(undefined); setSort(undefined); setPage(1); setPageSize(10); setDensity('middle')
+    setSearch(''); setRange(undefined)
+    setSort(undefined); setPage(1); setPageSize(DEFAULT_PAGE_SIZE)
+    setTrendField(undefined); setChartType('line'); setActive(undefined)
+  }
+  function selectCell({ end }: WorkbookSelection) {
+    const row = rows[end.row]
+    const column = columns[end.column - 1]
+    setActive(row && column ? { date: row.date, key: column.key } : undefined)
   }
   async function copyPage() {
     setCopying(true)
@@ -40,25 +62,37 @@ export function EnergyWorkbookView({ report, loading, editing }: { report: Workb
   }
   return <>
     <div className={styles.viewToolbar}>
-      <div className={styles.viewFilters}>
-        <Input className={styles.fieldSearch} aria-label="搜索报表字段" prefix={<SearchOutlined />} placeholder="搜索车间 / 字段" allowClear value={search} onChange={event => { setSearch(event.target.value); setPage(1) }} />
-        <DatePicker.RangePicker aria-label="筛选日期范围" placeholder={['开始日期', '结束日期']} defaultPickerValue={[dayjs(`${report.year}-${report.month}-01`), dayjs(`${report.year}-${report.month}-01`)]} value={range ? [dayjs(range[0]), dayjs(range[1])] : null} onChange={value => { setRange(value?.[0] && value[1] ? [value[0].format('YYYY-MM-DD'), value[1].format('YYYY-MM-DD')] : undefined); setPage(1) }} disabledDate={date => date.year() !== report.year || date.month() + 1 !== report.month} />
-        <Checkbox checked={onlyIssues} onChange={event => { setOnlyIssues(event.target.checked); setPage(1) }}>仅看当前字段异常</Checkbox>
-      </div>
-      <div className={styles.viewActions}>
-        <Popover trigger="click" placement="bottomRight" title="选择展示字段" content={<div className={styles.fieldPicker}>
-          <div className={styles.fieldPickerActions}><Button size="small" onClick={() => { setCustomFields(report.columns.map(column => column.key)); setPage(1) }}>全选</Button><Button size="small" onClick={() => { setCustomFields(undefined); setPage(1) }}>显示全部</Button></div>
-          <Checkbox.Group value={customFields ?? columns.map(column => column.key)} onChange={keys => { setCustomFields(keys.map(String)); setPage(1) }} options={report.columns.map(column => ({ value: column.key, label: column.label }))} />
-        </div>}><Button aria-label={`显示字段 ${columns.length}/${report.columns.length}`} icon={<SettingOutlined />}>显示字段 {columns.length}/{report.columns.length}</Button></Popover>
-        <Segmented aria-label="表格密度" value={density} onChange={value => setDensity(value === 'small' ? 'small' : 'middle')} options={[{ label: '舒适', value: 'middle' }, { label: '紧凑', value: 'small' }]} />
-        <Button icon={<CopyOutlined />} disabled={!rows.length || !columns.length} loading={copying} onClick={() => void copyPage()}>复制本页</Button>
+      <Segmented size="small" aria-label="报表视图" value={mode} onChange={setMode} options={[{ label: '表格', value: 'table' }, { label: '趋势', value: 'trend' }]} />
+      <Button
+        className={styles.mobileOptionsToggle}
+        size="small"
+        aria-expanded={mobileOptionsOpen}
+        aria-controls={optionsId}
+        onClick={() => setMobileOptionsOpen(open => !open)}
+      >{hasFilters ? '筛选与显示（已筛选）' : '筛选与显示'}</Button>
+      <div id={optionsId} className={styles.viewOptions} data-open={mobileOptionsOpen}>
+        <div className={styles.viewFilters}>
+          <Input size="small" className={styles.fieldSearch} aria-label="搜索报表字段" prefix={<SearchOutlined />} placeholder="搜索车间 / 字段" allowClear value={search} onChange={event => { setSearch(event.target.value); setPage(1) }} />
+          <DatePicker.RangePicker size="small" aria-label="筛选日期范围" placeholder={['开始日期', '结束日期']} defaultPickerValue={[dayjs(`${report.year}-${report.month}-01`), dayjs(`${report.year}-${report.month}-01`)]} value={range ? [dayjs(range[0]), dayjs(range[1])] : null} onChange={value => { setRange(value?.[0] && value[1] ? [value[0].format('YYYY-MM-DD'), value[1].format('YYYY-MM-DD')] : undefined); setPage(1) }} disabledDate={date => date.year() !== report.year || date.month() + 1 !== report.month} />
+        </div>
+        <div className={styles.viewActions}>
+          {isTable && <Button size="small" icon={<CopyOutlined />} disabled={!rows.length || !columns.length} loading={copying} onClick={() => void copyPage()}>复制本页</Button>}
+          <Button size="small" type="link" onClick={resetView}>重置视图</Button>
+        </div>
       </div>
     </div>
-    <div className={styles.viewSummary}>
+    {isTable && columns.length > 0 && rows.length > 0 && <div className={styles.formulaBar}>
+      <Typography.Text keyboard>{activeRow && activeColumn ? `${workbookColumnLetter(Number(activeColumn.key))}${Number(activeRow.date.slice(-2)) + 1}` : '—'}</Typography.Text>
+      <Input size="small" aria-label="单元格内容与公式" value={source.content} placeholder={activeRow && activeColumn ? undefined : '选择单元格查看内容或公式'} readOnly />
+      <Typography.Text type="secondary">{activeRow && activeColumn ? source.type : '—'}</Typography.Text>
+    </div>}
+    {!columns.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={report.columns.length ? '没有匹配的字段' : report.custom ? '尚未添加字段' : '暂无报表字段'} />
+      : !filteredRows.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前筛选没有匹配的日期" />
+      : isTable ? <EnergyWorkbookGrid key={viewKey} report={view} loading={loading} editing={editing} density="small" sort={sort} initialCell={initialCell} onSelection={selectCell} onSort={next => { setSort(next); setPage(1) }} />
+      : <EnergyWorkbookTrend report={{ ...report, columns, rows: filteredRows }} field={trendField} onFieldChange={setTrendField} chartType={chartType} onChartTypeChange={setChartType} />}
+    <div className={styles.tableFooter}>
       <span>显示 {filteredRows.length} 个日期 · {columns.length} 个字段</span>
-      <Button type="link" onClick={resetView}>重置视图</Button>
+      {isTable && <Pagination size="small" current={currentPage} total={filteredRows.length} pageSize={pageSize} showSizeChanger pageSizeOptions={[10, 20, 31]} onChange={(next, size) => { setPage(size === pageSize ? next : 1); setPageSize(size) }} />}
     </div>
-    {!columns.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={search ? '没有匹配的字段' : '请选择展示字段'} /> : !rows.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前筛选没有匹配的日期" /> : <EnergyWorkbookGrid key={viewKey} report={view} loading={loading} editing={editing} density={density} sort={sort} onSort={next => { setSort(next); setPage(1) }} />}
-    <div className={styles.tableFooter}><span>共 {filteredRows.length} 个日期</span><Pagination size="small" current={currentPage} total={filteredRows.length} pageSize={pageSize} showSizeChanger pageSizeOptions={[10, 20, 31]} onChange={(next, size) => { setPage(size === pageSize ? next : 1); setPageSize(size) }} /></div>
   </>
 }

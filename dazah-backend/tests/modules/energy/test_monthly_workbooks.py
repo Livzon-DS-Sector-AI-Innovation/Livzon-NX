@@ -458,7 +458,7 @@ async def test_preview_http_reports_formula_errors_and_keeps_invalid_upload_4xx(
     ) as client:
         response = await client.post(
             "/imports/preview",
-            params={"year": 2026},
+            params={"year": 2026, "numbers_only": False},
             files={
                 "file": (
                     "report.xlsx",

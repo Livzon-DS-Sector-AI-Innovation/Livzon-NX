@@ -232,7 +232,9 @@ async def test_module_coverage_http_projects_new_providers_and_rejects_non_admin
         assert modules["production"]["covered_pages"] == 22
         assert modules["production"]["total_pages"] == 23
         assert modules["production"]["coverage_percent"] == 95.7
-        assert modules["production"]["registered_count"] == 12
+        assert modules["production"]["registered_count"] == sum(
+            spec.module == "production" for spec in specs
+        )
         assert {
             page["page_key"]
             for page in modules["production"]["pages"]
@@ -272,7 +274,23 @@ async def test_module_coverage_http_projects_new_providers_and_rejects_non_admin
         )
         assert offboarding["enabled_count"] == 2
         assert all(page["enabled_count"] > 0 for page in modules["hr"]["pages"])
-        assert payload["covered_pages"] == 230
+        for code, expected_pages in (
+            (
+                "safety",
+                {"safety:risk-hazard:hazard-inspection:hazard-inspection-ledger"},
+            ),
+            ("administration", {"admin:notice", "admin:dormitory"}),
+        ):
+            module = modules[code]
+            assert module["state"] == "partial"
+            assert module["registered_count"] == 3
+            assert module["covered_pages"] == module["enabled_pages"]
+            assert module["covered_pages"] == len(expected_pages)
+            assert {
+                page["page_key"] for page in module["pages"] if page["enabled_count"]
+            } == expected_pages
+            assert all(not tool["write"] for tool in module["tools"])
+        assert payload["covered_pages"] == 233
         actor.role = "user"
         denied = await client.get("/api/v1/agent/control/module-coverage")
         assert denied.status_code == 403

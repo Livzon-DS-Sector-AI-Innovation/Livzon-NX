@@ -1,14 +1,12 @@
-"""Audited, date-bounded review overlays; original readings remain immutable."""
+"""Apply historical review overlays to calculations and reports."""
 
 import hashlib
 from datetime import date
 from typing import TYPE_CHECKING
-from uuid import NAMESPACE_URL, uuid5
 
 from pydantic import JsonValue
 from sqlalchemy import select
 
-from app.core.exceptions import AppException
 from app.modules.energy.ledger_models import EnergyLedgerRevision
 from app.modules.energy.ledger_schemas import (
     MeterDefinition,
@@ -127,56 +125,3 @@ async def load_usage_reviews(service: "EnergyLedgerService") -> list[UsageReview
         UsageReview.model_validate(record.payload)
         for record in await load_usage_review_records(service)
     ]
-
-
-async def save_usage_reviews(
-    service: "EnergyLedgerService", reviews: list[UsageReview], reason: str
-) -> None:
-    """Maintenance entry point: append audit metadata, never edit readings/imports."""
-    await service.require_manager()
-    await service.repo.serialize_write()
-    from app.modules.energy.ledger_workbook import DATASETS
-
-    reviews = [
-        review.model_copy(update={"dataset": canonical_sheet(review.dataset)})
-        for review in reviews
-    ]
-    allowed = {
-        canonical_sheet(dataset.name)
-        for dataset in DATASETS
-        if dataset.kind != "reading"
-    }
-    if any(review.dataset not in allowed for review in reviews):
-        raise AppException(422, "只允许标记用量字段，原始表码保持不变")
-    existing = await load_usage_reviews(service)
-    if len({(review.dataset, review.column) for review in reviews}) != len(reviews):
-        raise AppException(422, "同一字段不能重复核对")
-    for review in reviews:
-        if review in existing:
-            continue
-        identity = uuid5(
-            NAMESPACE_URL, f"energy:usage-review:{review.dataset}:{review.column}"
-        )
-        previous = await service.db.scalar(
-            select(EnergyLedgerRevision)
-            .where(
-                EnergyLedgerRevision.entity_kind == REVIEW_KIND,
-                EnergyLedgerRevision.entity_id == identity,
-            )
-            .order_by(EnergyLedgerRevision.version.desc())
-            .limit(1)
-        )
-        service.db.add(
-            EnergyLedgerRevision(
-                entity_kind=REVIEW_KIND,
-                entity_id=identity,
-                version=previous.version + 1 if previous else 1,
-                payload=review.model_dump(mode="json"),
-                reason=reason,
-                created_by=service.actor_id,
-                updated_by=service.actor_id,
-            )
-        )
-    await service.db.flush()
-    service._usage_reviews = None
-    service._monthly_sources.clear()

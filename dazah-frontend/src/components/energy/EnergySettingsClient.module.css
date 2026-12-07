@@ -1,0 +1,224 @@
+.settings {
+  display: grid;
+  gap: 28px;
+  min-width: 0;
+}
+
+.section {
+  min-width: 0;
+}
+
+.section + .section {
+  padding-top: 24px;
+  border-top: 1px solid var(--color-hairline-soft);
+}
+
+.section h4 {
+  margin: 0 0 16px;
+}
+
+.section:has(.botFields) {
+  container-type: inline-size;
+}
+
+.botFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(15em, 1fr) max-content;
+  align-items: start;
+  column-gap: 20px;
+  max-width: 1100px;
+}
+
+.botFields > :global(.ant-form-item) {
+  margin-bottom: 16px;
+}
+
+.botActions {
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+}
+
+.actions, .status, .buttons {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.actions {
+  max-width: 840px;
+  min-width: 0;
+}
+
+.buttons {
+  margin-inline-start: auto;
+}
+
+.notificationFilters {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-block-end: 12px;
+}
+
+.notificationFilter {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 8rem;
+  min-width: 0;
+  max-width: 12rem;
+}
+
+.notificationDateFilter {
+  flex-basis: 14rem;
+  max-width: 16rem;
+}
+
+.notificationPagination {
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+
+.planActions {
+  margin-top: 12px;
+  max-width: none;
+}
+
+.planHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-block-end: 12px;
+}
+
+.planHeader h4 {
+  margin: 0;
+}
+
+.status {
+  margin-bottom: 12px;
+}
+
+.rowAction {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+}
+
+.result, .rowAction {
+  overflow-wrap: anywhere;
+}
+
+.scheduleControl {
+  width: 100%;
+}
+
+.planSummary {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.planForm, .planField, .planTiming {
+  display: grid;
+  min-width: 0;
+}
+
+.planForm {
+  gap: 16px;
+}
+
+.planField, .planTiming {
+  gap: 6px;
+}
+
+.planFields, .planTiming {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-inline-size: 0;
+}
+
+.planFields legend, .planTiming legend {
+  margin-block-end: 6px;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.assignmentHeader, .drawerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.drawerActions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.assignmentList, .assignmentGroup {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.assignmentGroup {
+  gap: 6px;
+  padding-block: 12px;
+  border-block-start: 1px solid var(--color-hairline-soft);
+}
+
+.addAssignment {
+  justify-self: start;
+}
+
+.sendRecipients {
+  max-height: 12rem;
+  overflow: auto;
+  margin-block: 0;
+  padding-inline-start: 1.25rem;
+}
+
+@container (min-width: 920px) {
+  .botFields {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(15em, 1fr) max-content max-content;
+  }
+
+  .botActions {
+    grid-column: auto;
+    /* Align with the input row below the Ant Design label and its padding. */
+    padding-block-start: calc(1lh + 8px);
+  }
+}
+
+@container (max-width: 720px) {
+  .botFields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 700px) {
+  .settings {
+    gap: 20px;
+  }
+
+  .section + .section {
+    padding-top: 16px;
+  }
+
+  .botFields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .notificationFilter {
+    max-width: none;
+  }
+
+  .buttons {
+    justify-content: flex-end;
+  }
+}

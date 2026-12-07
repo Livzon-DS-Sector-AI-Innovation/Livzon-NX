@@ -1,6 +1,7 @@
 'use client'
 
 import { getUserErrorMessage } from '@/lib/user-error'
+import { usePagePermissions } from '@/hooks/usePagePermissions'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { Button, Input, Table, Tag, Card, Upload, App, Progress, Tooltip, Space, Popconfirm } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
@@ -17,6 +18,7 @@ interface RouteDevelopmentPageProps {
 
 export function RouteDevelopmentPage({ initialRoutes, initialTotal }: RouteDevelopmentPageProps) {
   const { message } = App.useApp()
+  const { canOperate, canDelete } = usePagePermissions('rd:route-development')
   const [routes, setRoutes] = useState<RouteDevelopment[]>(initialRoutes)
   const [total, setTotal] = useState(initialTotal)
   const [page, setPage] = useState(1)
@@ -139,7 +141,7 @@ export function RouteDevelopmentPage({ initialRoutes, initialTotal }: RouteDevel
     void loadRoutes()
   }
 
-  if (workflowRoute) {
+  if (workflowRoute && canOperate) {
     return (
       <RouteWorkflowPage
         routeId={workflowRoute.id}
@@ -242,7 +244,7 @@ export function RouteDevelopmentPage({ initialRoutes, initialTotal }: RouteDevel
         const hasSaved = savedWorkflows.has(record.id)
         return (
           <Space>
-            <Button 
+            {canOperate && <Button
               type="link" 
               size="small" 
               icon={<PlayCircleOutlined />} 
@@ -250,8 +252,8 @@ export function RouteDevelopmentPage({ initialRoutes, initialTotal }: RouteDevel
               disabled={record.status === 'completed'}
             >
               {hasSaved ? '继续' : '开始'}
-            </Button>
-            <Popconfirm
+            </Button>}
+            {canDelete && <Popconfirm
               title="确认删除"
               description="删除后无法恢复，确认删除？"
               onConfirm={async () => {
@@ -280,7 +282,7 @@ export function RouteDevelopmentPage({ initialRoutes, initialTotal }: RouteDevel
               >
                 删除
               </Button>
-            </Popconfirm>
+            </Popconfirm>}
             {hasSaved && (
               <Tag color="orange" style={{ fontSize: 11 }}>有未完成的进度</Tag>
             )}
@@ -292,7 +294,7 @@ export function RouteDevelopmentPage({ initialRoutes, initialTotal }: RouteDevel
 
   return (
     <div>
-      <Card title="📎 创建新工作流" style={{ marginBottom: 16 }}>
+      {canOperate && <Card title="📎 创建新工作流" style={{ marginBottom: 16 }}>
         <div style={{ marginBottom: 16 }}>
           <div style={{ fontWeight: 500, marginBottom: 8 }}>上传文献或输入文献信息</div>
           <Upload.Dragger
@@ -347,7 +349,7 @@ export function RouteDevelopmentPage({ initialRoutes, initialTotal }: RouteDevel
             🚀 创建工作流并开始解析
           </Button>
         </div>
-      </Card>
+      </Card>}
 
       <Card title="已有路线">
         <Table

@@ -4,12 +4,37 @@ from types import SimpleNamespace as _SimpleNamespace
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.router import api_router
+from app.main import app
 from app.modules.agent.service import AgentService
 from app.platform.identity.models import User
 
 SimpleNamespace: Any = _SimpleNamespace
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("action", ["execute", "cancel"])
+async def test_legacy_confirmation_actions_are_unrouted(action: str) -> None:
+    route_app = FastAPI()
+    route_app.include_router(api_router, prefix="/api/v1")
+    async with AsyncClient(
+        transport=ASGITransport(app=route_app), base_url="http://test",
+    ) as client:
+        response = await client.post(
+            f"/api/v1/agent/confirmations/{uuid.uuid4()}/{action}",
+        )
+
+    assert response.status_code == 404
+    paths = app.openapi()["paths"]
+    assert f"/api/v1/agent/confirmations/{{confirmation_id}}/{action}" not in paths
+    run_decisions = (
+        "/api/v1/agent/runs/{run_id}/interactions/{interaction_id}/decisions"
+    )
+    assert "post" in paths[run_decisions]
 
 
 @pytest.mark.anyio

@@ -3,7 +3,7 @@
 import hashlib
 import re
 from collections import Counter
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from openpyxl.utils.cell import get_column_letter
 from pydantic import JsonValue
@@ -14,6 +14,27 @@ from app.modules.energy.ledger_source_policy import (
 )
 from app.modules.energy.ledger_source_policy import canonical_sheet as canonical_sheet
 
+FILTER_202_LABEL = "202过滤(月底抄表)"
+DEVELOPMENT_FIELD_PREFIX = re.compile(r"^\s*(?:开发验证[\s·•:：\-–—]*)+")
+FIELD_DISPLAY_SUFFIX = re.compile(r"(?:\s*(?:〔[A-Z]+列〕|[（(]原表数值单位[）)]))+$")
+
+# These older 循环水码 U:AG definitions were copied from steam meters.
+LEGACY_CIRCULATION_LABELS = (
+    "固废站主管",
+    "203-3车间",
+    "污水车间",
+    "201车间直供",
+    "MVR车间",
+    "锅炉除氧器加热",
+    "西动力采暖",
+    "203-2色氨酸过滤",
+    "热动站总管",
+    "大地蒸汽(外用表)",
+    "大地蒸汽(内用表)",
+    "空压机余热回收总表",
+    "防爆区余热回收",
+)
+
 if TYPE_CHECKING:
     from app.modules.energy.ledger_schemas import MeterDefinition, RuleDefinition
 
@@ -21,6 +42,10 @@ if TYPE_CHECKING:
 def normalize_label(label: str) -> str:
     value = re.sub(r"\s+", "", label).replace("（", "(").replace("）", ")")
     return value.replace("(-5℃)", "-5℃")
+
+
+def workbook_field_label(label: str) -> str:
+    return FIELD_DISPLAY_SUFFIX.sub("", DEVELOPMENT_FIELD_PREFIX.sub("", label).strip())
 
 
 def business_key(sheet: str, label: str, duplicate_column: int | None = None) -> str:
@@ -31,15 +56,63 @@ def business_key(sheet: str, label: str, duplicate_column: int | None = None) ->
 
 
 def definition_label(definition: "MeterDefinition | RuleDefinition") -> str:
-    return re.sub(r"〔[A-Z]+列〕$", "", definition.name.rsplit("·", 1)[-1]).strip()
+    return workbook_field_label(definition.name.rsplit("·", 1)[-1])
 
 
 def definition_key(definition: "MeterDefinition | RuleDefinition") -> str:
-    duplicate = bool(re.search(r"〔[A-Z]+列〕$", definition.name))
+    suffix = FIELD_DISPLAY_SUFFIX.search(definition.name)
+    duplicate = getattr(definition, "source_label_repeated", False) or (
+        suffix is not None and "列〕" in suffix.group()
+    )
     return business_key(
         definition.source_sheet,
         definition_label(definition),
         definition.source_column if duplicate else None,
+    )
+
+
+def reading_frequency(
+    sheet: str, label: str, configured: Literal["daily", "monthly"]
+) -> Literal["daily", "monthly"]:
+    # October's 饮用水码 F column supplies consecutive-day differences in 饮用水量 H.
+    if sheet == "饮用水码" and normalize_label(label) == FILTER_202_LABEL:
+        return "daily"
+    return configured
+
+
+def is_legacy_circulation_meter(definition: "MeterDefinition") -> bool:
+    index = (definition.source_column or 0) - 21
+    return (
+        definition.source_sheet == "循环水码"
+        and 0 <= index < len(LEGACY_CIRCULATION_LABELS)
+        and normalize_label(definition_label(definition))
+        == LEGACY_CIRCULATION_LABELS[index]
+    )
+
+
+def workbook_meter_name(definition: "MeterDefinition") -> str:
+    legacy = "102-2车间(色氨酸烘干和去甲使用)"
+    if (
+        definition.source_sheet == "蒸汽码"
+        and definition.source_column == 6
+        and normalize_label(definition_label(definition)) == legacy
+    ):
+        prefix, separator, _ = definition.name.rpartition("·")
+        return f"{prefix}{separator}102-2车间(色氨酸烘干使用)"
+    return definition.name
+
+
+def is_workshop_102_air(definition: "RuleDefinition") -> bool:
+    return (
+        definition.category == "air"
+        and normalize_label(definition_label(definition)) == "压缩空气"
+        and (
+            definition.source_sheet == "102-1车间"
+            or (
+                not definition.source_sheet
+                and definition.name.endswith("102-1车间·压缩空气")
+            )
+        )
     )
 
 
@@ -63,7 +136,9 @@ def build_field_mappings(payload: dict[str, JsonValue]) -> list[dict[str, JsonVa
             or not isinstance(grid, list)
         ):
             continue
-        labels = [normalize_label(str(label or "")) for label in headers]
+        labels = [
+            normalize_label(workbook_field_label(str(label or ""))) for label in headers
+        ]
         counts = Counter(labels)
         computed: dict[int, list[JsonValue]] = {}
         for row_index, row in enumerate(grid, 1):

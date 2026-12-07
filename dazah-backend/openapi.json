@@ -2716,6 +2716,68 @@
         "title": "AgentModuleScopeOut",
         "type": "object"
       },
+      "AgentProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "sequence": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sequence"
+          },
+          "stage": {
+            "enum": [
+              "plan",
+              "query",
+              "result",
+              "review"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "started",
+                  "completed",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "step_id": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Step Id",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 400,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "step_id",
+          "stage",
+          "text"
+        ],
+        "title": "AgentProgress",
+        "type": "object"
+      },
       "AgentRunExplanationOut": {
         "properties": {
           "error_code": {
@@ -2831,8 +2893,46 @@
         "title": "AgentRunFactOut",
         "type": "object"
       },
+      "AgentRunProgress": {
+        "properties": {
+          "message_id": {
+            "format": "uuid",
+            "title": "Message Id",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/AgentProgress"
+            },
+            "title": "Steps",
+            "type": "array"
+          }
+        },
+        "required": [
+          "run_id",
+          "message_id",
+          "steps"
+        ],
+        "title": "AgentRunProgress",
+        "type": "object"
+      },
       "AgentSessionDetail": {
         "properties": {
+          "active_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentSessionRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "confirmations": {
             "items": {
               "$ref": "#/components/schemas/AgentConfirmationOut"
@@ -2845,6 +2945,13 @@
               "$ref": "#/components/schemas/AgentMessageOut"
             },
             "title": "Messages",
+            "type": "array"
+          },
+          "run_progress": {
+            "items": {
+              "$ref": "#/components/schemas/AgentRunProgress"
+            },
+            "title": "Run Progress",
             "type": "array"
           },
           "session": {
@@ -2953,6 +3060,26 @@
           "total"
         ],
         "title": "AgentSessionPage",
+        "type": "object"
+      },
+      "AgentSessionRun": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "message_id": {
+            "format": "uuid",
+            "title": "Message Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "message_id"
+        ],
+        "title": "AgentSessionRun",
         "type": "object"
       },
       "AgentSkillCreate": {
@@ -18522,6 +18649,7 @@
           },
           "base_url": {
             "default": "",
+            "description": "可选的 HTTPS 网页跳转地址",
             "maxLength": 500,
             "title": "Base Url",
             "type": "string"
@@ -19127,76 +19255,6 @@
           }
         },
         "title": "BrothReceiveUpdate",
-        "type": "object"
-      },
-      "BusinessTodoItem": {
-        "properties": {
-          "detail": {
-            "title": "Detail",
-            "type": "string"
-          },
-          "due_date": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Due Date"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "title": {
-            "title": "Title",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "title",
-          "detail"
-        ],
-        "title": "BusinessTodoItem",
-        "type": "object"
-      },
-      "BusinessTodoPage": {
-        "properties": {
-          "items": {
-            "items": {
-              "$ref": "#/components/schemas/BusinessTodoItem"
-            },
-            "title": "Items",
-            "type": "array"
-          },
-          "page": {
-            "minimum": 1.0,
-            "title": "Page",
-            "type": "integer"
-          },
-          "page_size": {
-            "maximum": 50.0,
-            "minimum": 1.0,
-            "title": "Page Size",
-            "type": "integer"
-          },
-          "total": {
-            "minimum": 0.0,
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "items",
-          "total",
-          "page",
-          "page_size"
-        ],
-        "title": "BusinessTodoPage",
         "type": "object"
       },
       "C0": {
@@ -45603,6 +45661,40 @@
         "title": "EnergyApiResponse[DirectReadingResponse]",
         "type": "object"
       },
+      "EnergyApiResponse_EntryCardSendResponse_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/EntryCardSendResponse"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "EnergyApiResponse[EntryCardSendResponse]",
+        "type": "object"
+      },
       "EnergyApiResponse_EntryCardSettings_": {
         "properties": {
           "code": {
@@ -45807,6 +45899,47 @@
         "title": "EnergyApiResponse[TemplateDraftResponse]",
         "type": "object"
       },
+      "EnergyApiResponse_Union_WorkbookReport__NoneType__": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkbookReport"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "EnergyApiResponse[Union[WorkbookReport, NoneType]]",
+        "type": "object"
+      },
       "EnergyApiResponse_UsageRow_": {
         "properties": {
           "code": {
@@ -45839,6 +45972,74 @@
           "data"
         ],
         "title": "EnergyApiResponse[UsageRow]",
+        "type": "object"
+      },
+      "EnergyApiResponse_WorkbookCell_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/WorkbookCell"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "EnergyApiResponse[WorkbookCell]",
+        "type": "object"
+      },
+      "EnergyApiResponse_WorkbookDataset_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/WorkbookDataset"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "EnergyApiResponse[WorkbookDataset]",
         "type": "object"
       },
       "EnergyApiResponse_WorkbookReport_": {
@@ -46027,44 +46228,6 @@
         "title": "EnergyApiResponse[list[RevisionResponse]]",
         "type": "object"
       },
-      "EnergyApiResponse_list_UsageReviewResponse__": {
-        "properties": {
-          "code": {
-            "default": 200,
-            "title": "Code",
-            "type": "integer"
-          },
-          "data": {
-            "items": {
-              "$ref": "#/components/schemas/UsageReviewResponse"
-            },
-            "title": "Data",
-            "type": "array"
-          },
-          "message": {
-            "default": "success",
-            "title": "Message",
-            "type": "string"
-          },
-          "meta": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Meta"
-          }
-        },
-        "required": [
-          "data"
-        ],
-        "title": "EnergyApiResponse[list[UsageReviewResponse]]",
-        "type": "object"
-      },
       "EnergyApiResponse_list_WorkbookDataset__": {
         "properties": {
           "code": {
@@ -46140,6 +46303,67 @@
         "title": "EnergyMetricOption",
         "type": "object"
       },
+      "EntryCardAssignment": {
+        "additionalProperties": false,
+        "properties": {
+          "point_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "minItems": 1,
+            "title": "Point Ids",
+            "type": "array"
+          },
+          "recipient_id": {
+            "format": "uuid",
+            "title": "Recipient Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "recipient_id",
+          "point_ids"
+        ],
+        "title": "EntryCardAssignment",
+        "type": "object"
+      },
+      "EntryCardFieldOption": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Column"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "point_id": {
+            "format": "uuid",
+            "title": "Point Id",
+            "type": "string"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "point_id",
+          "name",
+          "unit"
+        ],
+        "title": "EntryCardFieldOption",
+        "type": "object"
+      },
       "EntryCardPerson": {
         "additionalProperties": false,
         "properties": {
@@ -46168,6 +46392,13 @@
       "EntryCardSchedule": {
         "additionalProperties": false,
         "properties": {
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/EntryCardAssignment"
+            },
+            "title": "Assignments",
+            "type": "array"
+          },
           "dataset": {
             "enum": [
               "饮用水码",
@@ -46219,15 +46450,16 @@
       "EntryCardSend": {
         "additionalProperties": false,
         "properties": {
+          "assignments": {
+            "items": {
+              "$ref": "#/components/schemas/EntryCardAssignment"
+            },
+            "title": "Assignments",
+            "type": "array"
+          },
           "dataset": {
-            "enum": [
-              "饮用水码",
-              "冰水码",
-              "蒸汽码",
-              "循环水码",
-              "空气码",
-              "电量"
-            ],
+            "maxLength": 100,
+            "minLength": 1,
             "title": "Dataset",
             "type": "string"
           },
@@ -46235,6 +46467,19 @@
             "format": "date",
             "title": "Reading Date",
             "type": "string"
+          },
+          "recipient_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "整表发送的收件人。收件人和字段分配均省略时，使用已保存的填报计划",
+            "title": "Recipient Id"
           }
         },
         "required": [
@@ -46244,9 +46489,189 @@
         "title": "EntryCardSend",
         "type": "object"
       },
+      "EntryCardSendResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "attempts": {
+            "title": "Attempts",
+            "type": "integer"
+          },
+          "dataset": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dataset"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_entry_card": {
+            "default": false,
+            "title": "Is Entry Card",
+            "type": "boolean"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message Id"
+          },
+          "next_attempt_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Attempt At"
+          },
+          "part_count": {
+            "anyOf": [
+              {
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Count"
+          },
+          "part_number": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Number"
+          },
+          "queued_count": {
+            "minimum": 1.0,
+            "title": "Queued Count",
+            "type": "integer"
+          },
+          "reading_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reading Date"
+          },
+          "receipt_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Status"
+          },
+          "recipient_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient Name"
+          },
+          "saved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved At"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "attempts",
+          "message_id",
+          "error",
+          "next_attempt_at",
+          "queued_count"
+        ],
+        "title": "EntryCardSendResponse",
+        "type": "object"
+      },
       "EntryCardSettings": {
         "additionalProperties": false,
         "properties": {
+          "field_options": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/EntryCardFieldOption"
+              },
+              "type": "array"
+            },
+            "title": "Field Options",
+            "type": "object"
+          },
           "people": {
             "items": {
               "$ref": "#/components/schemas/EntryCardPerson"
@@ -64059,6 +64484,11 @@
             ],
             "title": "Source Column"
           },
+          "source_label_repeated": {
+            "default": false,
+            "title": "Source Label Repeated",
+            "type": "boolean"
+          },
           "source_sheet": {
             "default": "",
             "maxLength": 100,
@@ -66013,6 +66443,30 @@
             ],
             "title": "Next Attempt At"
           },
+          "part_count": {
+            "anyOf": [
+              {
+                "minimum": 2.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Count"
+          },
+          "part_number": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Part Number"
+          },
           "reading_date": {
             "anyOf": [
               {
@@ -66025,6 +66479,21 @@
             ],
             "title": "Reading Date"
           },
+          "receipt_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pending",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Receipt Status"
+          },
           "recipient_name": {
             "anyOf": [
               {
@@ -66035,6 +66504,30 @@
               }
             ],
             "title": "Recipient Name"
+          },
+          "saved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Saved At"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
           },
           "status": {
             "title": "Status",
@@ -66050,6 +66543,22 @@
           "next_attempt_at"
         ],
         "title": "NotificationResponse",
+        "type": "object"
+      },
+      "NumberImportConfirm": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "NumberImportConfirm",
         "type": "object"
       },
       "OffboardingDeleteResult": {
@@ -85836,6 +86345,13 @@
             ],
             "title": "Lease Until"
           },
+          "progress": {
+            "items": {
+              "$ref": "#/components/schemas/AgentProgress"
+            },
+            "title": "Progress",
+            "type": "array"
+          },
           "result": {
             "anyOf": [
               {
@@ -85861,6 +86377,16 @@
           },
           "status": {
             "title": "Status",
+            "type": "string"
+          },
+          "steering_status": {
+            "default": "unavailable",
+            "enum": [
+              "unavailable",
+              "available",
+              "pending"
+            ],
+            "title": "Steering Status",
             "type": "string"
           },
           "timeline": {
@@ -94925,6 +95451,28 @@
           "count"
         ],
         "title": "StatDistributionItem",
+        "type": "object"
+      },
+      "SteeringIn": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "text": {
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "expected_version",
+          "text"
+        ],
+        "title": "SteeringIn",
         "type": "object"
       },
       "StockAdjustRequest": {
@@ -106148,216 +106696,6 @@
         "title": "UpdateValidationRequest",
         "type": "object"
       },
-      "UsageReview": {
-        "additionalProperties": false,
-        "properties": {
-          "column": {
-            "maximum": 16384.0,
-            "minimum": 2.0,
-            "title": "Column",
-            "type": "integer"
-          },
-          "dataset": {
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Dataset",
-            "type": "string"
-          },
-          "periods": {
-            "items": {
-              "$ref": "#/components/schemas/UsageReviewPeriod-Input"
-            },
-            "maxItems": 100,
-            "title": "Periods",
-            "type": "array"
-          }
-        },
-        "required": [
-          "dataset",
-          "column"
-        ],
-        "title": "UsageReview",
-        "type": "object"
-      },
-      "UsageReviewPeriod-Input": {
-        "additionalProperties": false,
-        "properties": {
-          "end_date": {
-            "format": "date",
-            "title": "End Date",
-            "type": "string"
-          },
-          "reason": {
-            "maxLength": 2000,
-            "minLength": 1,
-            "title": "Reason",
-            "type": "string"
-          },
-          "reported_values": {
-            "additionalProperties": {
-              "anyOf": [
-                {
-                  "type": "number"
-                },
-                {
-                  "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-                  "type": "string"
-                }
-              ]
-            },
-            "propertyNames": {
-              "format": "date"
-            },
-            "title": "Reported Values",
-            "type": "object"
-          },
-          "source": {
-            "maxLength": 2000,
-            "minLength": 1,
-            "title": "Source",
-            "type": "string"
-          },
-          "start_date": {
-            "format": "date",
-            "title": "Start Date",
-            "type": "string"
-          }
-        },
-        "required": [
-          "start_date",
-          "end_date",
-          "reason",
-          "source"
-        ],
-        "title": "UsageReviewPeriod",
-        "type": "object"
-      },
-      "UsageReviewPeriod-Output": {
-        "additionalProperties": false,
-        "properties": {
-          "end_date": {
-            "format": "date",
-            "title": "End Date",
-            "type": "string"
-          },
-          "reason": {
-            "maxLength": 2000,
-            "minLength": 1,
-            "title": "Reason",
-            "type": "string"
-          },
-          "reported_values": {
-            "additionalProperties": {
-              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
-              "type": "string"
-            },
-            "propertyNames": {
-              "format": "date"
-            },
-            "title": "Reported Values",
-            "type": "object"
-          },
-          "source": {
-            "maxLength": 2000,
-            "minLength": 1,
-            "title": "Source",
-            "type": "string"
-          },
-          "start_date": {
-            "format": "date",
-            "title": "Start Date",
-            "type": "string"
-          }
-        },
-        "required": [
-          "start_date",
-          "end_date",
-          "reason",
-          "source"
-        ],
-        "title": "UsageReviewPeriod",
-        "type": "object"
-      },
-      "UsageReviewResponse": {
-        "additionalProperties": false,
-        "properties": {
-          "column": {
-            "maximum": 16384.0,
-            "minimum": 2.0,
-            "title": "Column",
-            "type": "integer"
-          },
-          "dataset": {
-            "maxLength": 100,
-            "minLength": 1,
-            "title": "Dataset",
-            "type": "string"
-          },
-          "periods": {
-            "items": {
-              "$ref": "#/components/schemas/UsageReviewPeriod-Output"
-            },
-            "maxItems": 100,
-            "title": "Periods",
-            "type": "array"
-          },
-          "updated_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated At"
-          },
-          "updated_by": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Updated By"
-          }
-        },
-        "required": [
-          "dataset",
-          "column"
-        ],
-        "title": "UsageReviewResponse",
-        "type": "object"
-      },
-      "UsageReviewUpdate": {
-        "additionalProperties": false,
-        "properties": {
-          "reason": {
-            "default": "Web 复核",
-            "maxLength": 1000,
-            "title": "Reason",
-            "type": "string"
-          },
-          "reviews": {
-            "items": {
-              "$ref": "#/components/schemas/UsageReview"
-            },
-            "maxItems": 100,
-            "minItems": 1,
-            "title": "Reviews",
-            "type": "array"
-          }
-        },
-        "required": [
-          "reviews"
-        ],
-        "title": "UsageReviewUpdate",
-        "type": "object"
-      },
       "UsageRow": {
         "additionalProperties": false,
         "properties": {
@@ -112896,6 +113234,16 @@
             ],
             "title": "Calculated Value"
           },
+          "edit_input": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkbookInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "provenance": {
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
@@ -112950,9 +113298,54 @@
         "title": "WorkbookCell",
         "type": "object"
       },
+      "WorkbookCellEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "maximum": 200.0,
+            "minimum": 2.0,
+            "title": "Column",
+            "type": "integer"
+          },
+          "day": {
+            "maximum": 31.0,
+            "minimum": 1.0,
+            "title": "Day",
+            "type": "integer"
+          },
+          "input": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkbookInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "day",
+          "column",
+          "input"
+        ],
+        "title": "WorkbookCellEdit",
+        "type": "object"
+      },
       "WorkbookColumn": {
         "additionalProperties": false,
         "properties": {
+          "feishu_input": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feishu Input"
+          },
           "key": {
             "title": "Key",
             "type": "string"
@@ -112988,9 +113381,61 @@
         "title": "WorkbookColumn",
         "type": "object"
       },
+      "WorkbookCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "month": {
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Month",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 31,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "year": {
+            "maximum": 2100.0,
+            "minimum": 2000.0,
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "month",
+          "name"
+        ],
+        "title": "WorkbookCreate",
+        "type": "object"
+      },
       "WorkbookDataset": {
         "additionalProperties": false,
         "properties": {
+          "custom": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom"
+          },
+          "feishu_configured": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feishu Configured"
+          },
           "kind": {
             "enum": [
               "reading",
@@ -113035,6 +113480,188 @@
         "title": "WorkbookDay",
         "type": "object"
       },
+      "WorkbookEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/WorkbookCellEdit"
+            },
+            "maxItems": 6200,
+            "title": "Cells",
+            "type": "array"
+          },
+          "dataset": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Dataset",
+            "type": "string"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/WorkbookFieldEdit"
+            },
+            "maxItems": 199,
+            "title": "Fields",
+            "type": "array"
+          },
+          "month": {
+            "maximum": 12.0,
+            "minimum": 1.0,
+            "title": "Month",
+            "type": "integer"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          },
+          "year": {
+            "maximum": 2100.0,
+            "minimum": 2000.0,
+            "title": "Year",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "year",
+          "month",
+          "dataset",
+          "version"
+        ],
+        "title": "WorkbookEdit",
+        "type": "object"
+      },
+      "WorkbookFieldEdit": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "maximum": 200.0,
+            "minimum": 2.0,
+            "title": "Column",
+            "type": "integer"
+          },
+          "create": {
+            "default": false,
+            "title": "Create",
+            "type": "boolean"
+          },
+          "feishu_input": {
+            "default": false,
+            "title": "Feishu Input",
+            "type": "boolean"
+          },
+          "label": {
+            "maxLength": 120,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x1f]*$",
+            "title": "Label",
+            "type": "string"
+          },
+          "unit": {
+            "default": "",
+            "maxLength": 30,
+            "pattern": "^[^\\x00-\\x1f]*$",
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "column",
+          "label"
+        ],
+        "title": "WorkbookFieldEdit",
+        "type": "object"
+      },
+      "WorkbookInput": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "default": "",
+            "maxLength": 2048,
+            "pattern": "^[^\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]*$",
+            "title": "Content",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "number",
+              "text",
+              "formula",
+              "blank"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "WorkbookInput",
+        "type": "object"
+      },
+      "WorkbookNumberWrite": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "maximum": 200.0,
+            "minimum": 2.0,
+            "title": "Column",
+            "type": "integer"
+          },
+          "dataset": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Dataset",
+            "type": "string"
+          },
+          "date": {
+            "format": "date",
+            "title": "Date",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Reason",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "maximum": 1e+308,
+                "minimum": -1e+308,
+                "type": "number"
+              },
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              }
+            ],
+            "title": "Value"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dataset",
+          "date",
+          "column",
+          "version",
+          "value"
+        ],
+        "title": "WorkbookNumberWrite",
+        "type": "object"
+      },
       "WorkbookReport": {
         "additionalProperties": false,
         "properties": {
@@ -113049,9 +113676,31 @@
             "title": "Columns",
             "type": "array"
           },
+          "custom": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Custom"
+          },
           "dataset": {
             "title": "Dataset",
             "type": "string"
+          },
+          "edit_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Edit Version"
           },
           "expected_count": {
             "title": "Expected Count",
@@ -113060,6 +113709,11 @@
           "month": {
             "title": "Month",
             "type": "integer"
+          },
+          "numbers_only": {
+            "default": false,
+            "title": "Numbers Only",
+            "type": "boolean"
           },
           "rows": {
             "items": {
@@ -119047,120 +119701,6 @@
         ]
       }
     },
-    "/api/v1/agent/confirmations/{confirmation_id}/cancel": {
-      "post": {
-        "operationId": "cancel_confirmation_api_v1_agent_confirmations__confirmation_id__cancel_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "confirmation_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Confirmation Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Cancel Confirmation",
-        "tags": [
-          "中枢 Agent"
-        ]
-      }
-    },
-    "/api/v1/agent/confirmations/{confirmation_id}/execute": {
-      "post": {
-        "operationId": "execute_confirmation_api_v1_agent_confirmations__confirmation_id__execute_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "confirmation_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Confirmation Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {}
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Execute Confirmation",
-        "tags": [
-          "中枢 Agent"
-        ]
-      }
-    },
     "/api/v1/agent/control/capabilities/{user_id}": {
       "get": {
         "operationId": "diagnose_user_capabilities_api_v1_agent_control_capabilities__user_id__get",
@@ -121183,6 +121723,96 @@
           }
         },
         "summary": "Decide",
+        "tags": [
+          "中枢 Agent"
+        ]
+      }
+    },
+    "/api/v1/agent/runs/{run_id}/steering": {
+      "post": {
+        "operationId": "steer_run_api_v1_agent_runs__run_id__steering_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_.:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SteeringIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "任务身份授权已变化或当前使用模拟登录"
+          },
+          "404": {
+            "description": "任务不存在或不属于当前用户"
+          },
+          "409": {
+            "description": "补充指令冲突。detail.error_code 为 AGENT_STEERING_KEY、AGENT_STEERING_UNAVAILABLE、AGENT_STEERING_VERSION 或 AGENT_STEERING_PENDING"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Steer Run",
         "tags": [
           "中枢 Agent"
         ]
@@ -124447,6 +125077,138 @@
         ]
       }
     },
+    "/api/v1/energy/entry-card-receipts": {
+      "get": {
+        "operationId": "own_entry_card_receipts_api_v1_energy_entry_card_receipts_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "reading_date",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Reading Date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dataset",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "minLength": 1,
+              "title": "Dataset",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnergyApiResponse_list_NotificationResponse__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Own Entry Card Receipts",
+        "tags": [
+          "能源管理"
+        ]
+      }
+    },
+    "/api/v1/energy/entry-card-receipts/{record_id}/retry": {
+      "post": {
+        "operationId": "retry_card_receipt_api_v1_energy_entry_card_receipts__record_id__retry_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnergyApiResponse_NotificationResponse_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "ENERGY_ENTRY_CARD_RECEIPT_NOT_RETRYABLE 或 ENERGY_ENTRY_CARD_RECEIPT_BOT_UNAVAILABLE"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Retry Card Receipt",
+        "tags": [
+          "能源管理"
+        ]
+      }
+    },
     "/api/v1/energy/entry-card-sends": {
       "post": {
         "operationId": "send_entry_card_api_v1_energy_entry_card_sends_post",
@@ -124483,7 +125245,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EnergyApiResponse_NotificationResponse_"
+                  "$ref": "#/components/schemas/EnergyApiResponse_EntryCardSendResponse_"
                 }
               }
             },
@@ -124493,7 +125255,7 @@
             "description": "ENERGY_ENTRY_CARD_BOT_DISABLED – 机器人未启用"
           },
           "422": {
-            "description": "输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID 或 ENERGY_ENTRY_CARD_DATE_IN_FUTURE"
+            "description": "输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID、ENERGY_ENTRY_CARD_FIELDS_INVALID、ENERGY_ENTRY_CARD_WORKBOOK_FIELDS_MISSING 或 ENERGY_ENTRY_CARD_DATE_IN_FUTURE"
           }
         },
         "summary": "Send Entry Card",
@@ -124595,7 +125357,7 @@
             "description": "ENERGY_ENTRY_CARD_SETTINGS_CHANGED – 计划版本已变更"
           },
           "422": {
-            "description": "输入不合法或 ENERGY_ENTRY_CARD_RECIPIENT_INVALID"
+            "description": "输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID 或 ENERGY_ENTRY_CARD_FIELDS_INVALID"
           }
         },
         "summary": "Put Entry Cards",
@@ -124651,6 +125413,16 @@
                 }
               ],
               "title": "End Date"
+            }
+          },
+          {
+            "in": "query",
+            "name": "numbers_only",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Numbers Only",
+              "type": "boolean"
             }
           },
           {
@@ -124743,7 +125515,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ImportConfirm"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ImportConfirm"
+                  },
+                  {
+                    "$ref": "#/components/schemas/NumberImportConfirm"
+                  }
+                ],
+                "title": "Payload"
               }
             }
           },
@@ -124880,6 +125660,132 @@
           }
         },
         "summary": "Meters",
+        "tags": [
+          "能源管理"
+        ]
+      }
+    },
+    "/api/v1/energy/input-number": {
+      "get": {
+        "operationId": "workbook_entry_numbers_api_v1_energy_input_number_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "reading_date",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Reading Date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "dataset",
+            "required": true,
+            "schema": {
+              "maxLength": 100,
+              "title": "Dataset",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnergyApiResponse_Union_WorkbookReport__NoneType__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Workbook Entry Numbers",
+        "tags": [
+          "能源管理"
+        ]
+      },
+      "put": {
+        "operationId": "update_workbook_number_api_v1_energy_input_number_put",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkbookNumberWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnergyApiResponse_WorkbookCell_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Update Workbook Number",
         "tags": [
           "能源管理"
         ]
@@ -125153,6 +126059,123 @@
               "minimum": 1,
               "title": "Page Size",
               "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "message_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "entry_card",
+                    "submission_receipt"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Message Type"
+            }
+          },
+          {
+            "in": "query",
+            "name": "recipient",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 160,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Recipient"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reading_date_from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reading Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "reading_date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Reading Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "send_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "sending",
+                    "retry",
+                    "failed",
+                    "sent",
+                    "skipped"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Send Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "save_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "unsaved",
+                    "received",
+                    "completed",
+                    "submission_failed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Save Status"
             }
           },
           {
@@ -125433,6 +126456,42 @@
         "operationId": "workbook_datasets_api_v1_energy_reporting_datasets_get",
         "parameters": [
           {
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2100,
+                  "minimum": 2000,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Year"
+            }
+          },
+          {
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 12,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Month"
+            }
+          },
+          {
             "in": "cookie",
             "name": "auth_token",
             "required": false,
@@ -125472,6 +126531,59 @@
           }
         },
         "summary": "Workbook Datasets",
+        "tags": [
+          "能源管理"
+        ]
+      },
+      "post": {
+        "operationId": "create_workbook_dataset_api_v1_energy_reporting_datasets_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkbookCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnergyApiResponse_WorkbookDataset_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "ENERGY_WORKBOOK_NAME_EXISTS 或 ENERGY_WORKBOOK_LIMIT"
+          },
+          "422": {
+            "description": "ENERGY_WORKBOOK_NAME 或请求校验失败"
+          }
+        },
+        "summary": "Create Workbook Dataset",
         "tags": [
           "能源管理"
         ]
@@ -125796,6 +126908,59 @@
         "tags": [
           "能源管理"
         ]
+      },
+      "put": {
+        "operationId": "save_workbook_report_api_v1_energy_reporting_workbook_put",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkbookEdit"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnergyApiResponse_WorkbookReport_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "ENERGY_WORKBOOK_STALE、ENERGY_WORKBOOK_FIELD 或 ENERGY_WORKBOOK_LIMIT"
+          },
+          "422": {
+            "description": "ENERGY_WORKBOOK_CELL 或请求校验失败"
+          }
+        },
+        "summary": "Save Workbook Report",
+        "tags": [
+          "能源管理"
+        ]
       }
     },
     "/api/v1/energy/reporting/workbook/export": {
@@ -125879,112 +127044,6 @@
           }
         },
         "summary": "Export Workbook",
-        "tags": [
-          "能源管理"
-        ]
-      }
-    },
-    "/api/v1/energy/usage-reviews": {
-      "get": {
-        "operationId": "list_usage_reviews_api_v1_energy_usage_reviews_get",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnergyApiResponse_list_UsageReviewResponse__"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Usage Reviews",
-        "tags": [
-          "能源管理"
-        ]
-      },
-      "put": {
-        "operationId": "update_usage_reviews_api_v1_energy_usage_reviews_put",
-        "parameters": [
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UsageReviewUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EnergyApiResponse_list_UsageReviewResponse__"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Update Usage Reviews",
         "tags": [
           "能源管理"
         ]
@@ -133374,110 +134433,6 @@
           }
         },
         "summary": "验收",
-        "tags": [
-          "设备管理"
-        ]
-      }
-    },
-    "/api/v1/equipment/my-todos": {
-      "get": {
-        "operationId": "equipment_my_todos_api_v1_equipment_my_todos_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "kind",
-            "required": true,
-            "schema": {
-              "enum": [
-                "maintenance",
-                "inspection"
-              ],
-              "title": "Kind",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page",
-            "required": false,
-            "schema": {
-              "default": 1,
-              "minimum": 1,
-              "title": "Page",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page_size",
-            "required": false,
-            "schema": {
-              "default": 5,
-              "maximum": 50,
-              "minimum": 1,
-              "title": "Page Size",
-              "type": "integer"
-            }
-          },
-          {
-            "description": "车间代码（功能页授权下生效）",
-            "in": "query",
-            "name": "workshop",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "pattern": "^[0-9]{3}(-[0-9])?$",
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "车间代码（功能页授权下生效）",
-              "title": "Workshop"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BusinessTodoPage"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "本人设备待办",
         "tags": [
           "设备管理"
         ]
@@ -147558,91 +148513,6 @@
           }
         },
         "summary": "更新职位",
-        "tags": [
-          "人事管理"
-        ]
-      }
-    },
-    "/api/v1/hr/my-todos": {
-      "get": {
-        "operationId": "hr_my_todos_api_v1_hr_my_todos_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "kind",
-            "required": true,
-            "schema": {
-              "enum": [
-                "plan-tracking",
-                "position-transfer"
-              ],
-              "title": "Kind",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page",
-            "required": false,
-            "schema": {
-              "default": 1,
-              "minimum": 1,
-              "title": "Page",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page_size",
-            "required": false,
-            "schema": {
-              "default": 5,
-              "maximum": 50,
-              "minimum": 1,
-              "title": "Page Size",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BusinessTodoPage"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "本人人事待办",
         "tags": [
           "人事管理"
         ]
@@ -213874,93 +214744,6 @@
         ]
       }
     },
-    "/api/v1/quality/my-todos": {
-      "get": {
-        "operationId": "quality_my_todos_api_v1_quality_my_todos_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "kind",
-            "required": true,
-            "schema": {
-              "enum": [
-                "deviations",
-                "capas",
-                "capa-plans",
-                "change-plans"
-              ],
-              "title": "Kind",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page",
-            "required": false,
-            "schema": {
-              "default": 1,
-              "minimum": 1,
-              "title": "Page",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page_size",
-            "required": false,
-            "schema": {
-              "default": 5,
-              "maximum": 50,
-              "minimum": 1,
-              "title": "Page Size",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BusinessTodoPage"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "本人质量待办",
-        "tags": [
-          "质量管理"
-        ]
-      }
-    },
     "/api/v1/quality/notification-settings": {
       "get": {
         "operationId": "list_quality_notification_settings_api_v1_quality_notification_settings_get",
@@ -231927,88 +232710,6 @@
         "tags": [
           "注册管理",
           "注册知识库"
-        ]
-      }
-    },
-    "/api/v1/registration/my-todos": {
-      "get": {
-        "operationId": "registration_my_todos_api_v1_registration_my_todos_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "kind",
-            "required": true,
-            "schema": {
-              "const": "validation-audits",
-              "title": "Kind",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page",
-            "required": false,
-            "schema": {
-              "default": 1,
-              "minimum": 1,
-              "title": "Page",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page_size",
-            "required": false,
-            "schema": {
-              "default": 5,
-              "maximum": 50,
-              "minimum": 1,
-              "title": "Page Size",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BusinessTodoPage"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "本人注册待办",
-        "tags": [
-          "注册管理"
         ]
       }
     },
@@ -250935,92 +251636,6 @@
           }
         },
         "summary": "在线预览本地文档附件",
-        "tags": [
-          "安全管理"
-        ]
-      }
-    },
-    "/api/v1/safety/my-todos": {
-      "get": {
-        "operationId": "safety_my_todos_api_v1_safety_my_todos_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "kind",
-            "required": true,
-            "schema": {
-              "enum": [
-                "hazards",
-                "accidents",
-                "checks"
-              ],
-              "title": "Kind",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page",
-            "required": false,
-            "schema": {
-              "default": 1,
-              "minimum": 1,
-              "title": "Page",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page_size",
-            "required": false,
-            "schema": {
-              "default": 5,
-              "maximum": 50,
-              "minimum": 1,
-              "title": "Page Size",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "cookie",
-            "name": "auth_token",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Auth Token"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BusinessTodoPage"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "本人安全待办",
         "tags": [
           "安全管理"
         ]

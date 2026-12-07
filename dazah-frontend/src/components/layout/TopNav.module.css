@@ -13,7 +13,7 @@
     padding-inline: 0;
   }
 
-  .impersonationActions :global(.ant-btn) {
+  .impersonationActions :global(.ant-btn:not(.agent-toolbar-more)) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -21,7 +21,21 @@
     padding-inline: 0;
   }
 
-  .impersonationActions :global(.ant-btn-icon) + span {
+  .impersonationActions :global(.ant-btn:not(.agent-toolbar-more) .ant-btn-icon) + span {
+    display: none;
+  }
+
+  .impersonationActions :global(.agent-toolbar-more.ant-btn) {
+    padding-inline: 6px;
+  }
+
+  .impersonationActions :global(.agent-toolbar-more .ant-btn-icon) {
+    display: none;
+  }
+}
+
+@media (width < 360px) {
+  .impersonationAvatar {
     display: none;
   }
 }

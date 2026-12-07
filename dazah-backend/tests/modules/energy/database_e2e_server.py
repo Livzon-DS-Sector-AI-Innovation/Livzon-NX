@@ -10,7 +10,7 @@ import asyncio
 import json
 import os
 from datetime import UTC, date, datetime, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -25,42 +25,30 @@ from tests.modules.energy.workbook_fixtures import seed_meter, seed_rule
 
 
 def source_expectations(directory: Path) -> None:
-    """Independent numeric expectations from the value-only original file."""
+    """Independent numeric expectations from the original file."""
     book = openpyxl.load_workbook(directory / "download.xlsx", data_only=True)
     expected: dict[str, dict[str, str]] = {}
-    for name in ("饮用水码", "冰水码", "蒸汽码", "循环水码", "空气码", "电量"):
-        values = {}
-        for row in book[name]:
-            stamp = row[0].value
-            if not isinstance(stamp, (datetime, date)):
-                continue
-            day = stamp.date() if isinstance(stamp, datetime) else stamp
-            if not date(2026, 7, 1) <= day <= date(2026, 7, 29):
-                continue
-            for column, cell in enumerate(row[1:], 2):
-                if name == "电量" and column in {2, 41, 42, 43}:
+    try:
+        for sheet in book:
+            values: dict[str, str] = {}
+            for row in sheet.values:
+                stamp = row[0]
+                if not isinstance(stamp, (datetime, date)):
                     continue
-                if isinstance(cell.value, (int, float, str)):
-                    try:
-                        number = Decimal(str(cell.value))
-                    except InvalidOperation:
-                        continue
-                    if number.is_finite():
-                        values[f"{day}:{column}"] = str(number)
-        expected[name] = values
-    book.close()
-    electric = expected["电量"]
-    totals = {}
-    for day_number in range(1, 29):
-        key = f"2026-07-{day_number:02}"
-        totals[key] = str(
-            Decimal(electric[f"{key}:44"]) + Decimal(electric[f"{key}:45"])
-        )
+                day = stamp.date() if isinstance(stamp, datetime) else stamp
+                if (day.year, day.month) != (2026, 7):
+                    continue
+                for column, value in enumerate(row[1:], 2):
+                    if type(value) in (int, float):
+                        number = Decimal(str(value))
+                        if number.is_finite():
+                            values[f"{day}:{column}"] = str(number)
+            if values:
+                expected[sheet.title] = values
+    finally:
+        book.close()
     (directory / "expected.json").write_text(
-        json.dumps(
-            {"readings": expected, "electric_totals": totals}, ensure_ascii=False
-        ),
-        encoding="utf-8",
+        json.dumps(expected, ensure_ascii=False), encoding="utf-8"
     )
 
 

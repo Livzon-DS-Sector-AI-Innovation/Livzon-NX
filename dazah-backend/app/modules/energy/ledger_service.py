@@ -23,10 +23,16 @@ from app.modules.energy.ledger_calculations import (
     validate_graph,
 )
 from app.modules.energy.ledger_fields import (
+    FILTER_202_LABEL,
+    business_key,
     canonical_sheet,
     definition_key,
     definition_label,
+    is_legacy_circulation_meter,
+    is_workshop_102_air,
     normalize_label,
+    reading_frequency,
+    workbook_meter_name,
 )
 from app.modules.energy.ledger_models import (
     EnergyCalculationRule,
@@ -58,6 +64,7 @@ from app.modules.energy.ledger_schemas import (
     RevisionResponse,
     RuleDefinition,
     RuleResponse,
+    RuleTerm,
     UsageReview,
     UsageRow,
 )
@@ -66,7 +73,18 @@ from app.modules.energy.ledger_sources import MonthlySource, load_monthly_source
 from app.platform.identity.models import User
 from app.platform.identity.page_permissions import PagePermissionService
 
-CALCULATION_POLICY = "same-day-formulas-v2-source-review"
+CALCULATION_POLICY = "same-day-formulas-v4-october-field-bindings"
+
+# October's 冰水量!B adds F, H, J, L and N. Some legacy rules omit N.
+CHILLED_SEVEN_BASE = frozenset(
+    {
+        "103一车间7°",
+        "103二车间7°",
+        "103车间(7°三号管道)",
+        "新北江提炼7°(夏季使用冰水、冬季使用循环水)",
+    }
+)
+CHILLED_SEVEN_FERMENTATION = "新北江发酵7°"
 
 
 PointDefinitions = dict[str, tuple[UUID, int, MeterDefinition]]
@@ -95,7 +113,10 @@ def usable_usage(row: UsageRow) -> bool:
 def affected_dates(reading_date: date, point: MeterDefinition) -> set[date]:
     if point.reading_type == "direct":
         return {reading_date}
-    if point.frequency == "monthly":
+    frequency = reading_frequency(
+        point.source_sheet, definition_label(point), point.frequency
+    )
+    if frequency == "monthly":
         previous = reading_date.replace(day=1) - timedelta(days=1)
         current = reading_date.replace(
             day=monthrange(reading_date.year, reading_date.month)[1]
@@ -176,7 +197,7 @@ class EnergyLedgerService:
         selected: dict[tuple[str, int | str], MeterResponse] = {}
         for item in await self.repo.all(EnergyMeterPoint):
             definition = MeterDefinition.model_validate(item.definition)
-            if not manual_input_allowed(
+            if is_legacy_circulation_meter(definition) or not manual_input_allowed(
                 definition.source_sheet,
                 definition.name,
                 definition.reading_type,
@@ -194,6 +215,12 @@ class EnergyLedgerService:
                         "enabled": True,
                         "active_from": date(2000, 1, 1),
                         "active_to": None,
+                        "name": workbook_meter_name(definition),
+                        "frequency": reading_frequency(
+                            definition.source_sheet,
+                            definition_label(definition),
+                            definition.frequency,
+                        ),
                     }
                 ),
             )
@@ -202,16 +229,29 @@ class EnergyLedgerService:
     async def rules(self) -> list[RuleResponse]:
         selected: dict[tuple[str, str, str, str, str], RuleResponse] = {}
         aliases: dict[str, str] = {}
-        for item in await self.repo.all(EnergyCalculationRule):
-            definition = RuleDefinition.model_validate(item.definition)
+        definitions = [
+            (item, RuleDefinition.model_validate(item.definition))
+            for item in await self.repo.all(EnergyCalculationRule)
+        ]
+        # Prefer the existing explicit field over its unbound legacy duplicate.
+        definitions.sort(
+            key=lambda pair: not pair[1].source_sheet and is_workshop_102_air(pair[1])
+        )
+        for item, definition in definitions:
+            workshop_air = is_workshop_102_air(definition)
+            if workshop_air:
+                # The source workbook for a historical month still resolves by label.
+                definition = definition.model_copy(
+                    update={"source_sheet": "102-1车间", "source_column": 6}
+                )
             identity = (
                 definition_key(definition)
                 if definition.source_sheet and definition.source_column
                 else definition.code,
                 definition.category,
-                definition.unit,
-                definition.quantity_kind,
-                definition.temperature,
+                "" if workshop_air else definition.unit,
+                "" if workshop_air else definition.quantity_kind,
+                "" if workshop_air else definition.temperature,
             )
             existing = selected.get(identity)
             if existing is not None:
@@ -230,21 +270,53 @@ class EnergyLedgerService:
             )
         self._rule_aliases = aliases
         rows = list(selected.values())
+        rule_labels = {
+            "rule:" + row.definition.code: normalize_label(
+                definition_label(row.definition)
+            )
+            for row in rows
+        }
+        fermentation = next(
+            (
+                "rule:" + rule.code
+                for rule in (row.definition for row in rows)
+                if rule.source_sheet == "冰水量"
+                and rule.temperature == "7℃"
+                and rule_labels["rule:" + rule.code] == CHILLED_SEVEN_FERMENTATION
+            ),
+            "rule:" + business_key("冰水量", CHILLED_SEVEN_FERMENTATION),
+        )
         for row in rows:
             sheet_name = canonical_sheet(row.definition.source_sheet)
-            label = normalize_label(definition_label(row.definition))
+            label = rule_labels["rule:" + row.definition.code]
+            terms = [
+                term.model_copy(
+                    update={"metric_key": aliases.get(term.metric_key, term.metric_key)}
+                )
+                for term in row.definition.terms
+            ]
+            frequency = row.definition.frequency
+            if (
+                label == FILTER_202_LABEL
+                and row.definition.category == "drinking_water"
+                and sheet_name in {"饮用水量", ""}
+            ):
+                frequency = "daily"
+            if (
+                label == "7℃冰水总量"
+                and row.definition.category == "chilled_water"
+                and sheet_name in {"冰水量", ""}
+                and row.definition.operation == "sum"
+                and len(terms) == len(CHILLED_SEVEN_BASE)
+                and all(term.coefficient == 1 for term in terms)
+                and {rule_labels.get(term.metric_key) for term in terms}
+                == CHILLED_SEVEN_BASE
+            ):
+                terms.append(RuleTerm(metric_key=fermentation))
             row.definition = row.definition.model_copy(
                 update={
-                    "terms": [
-                        term.model_copy(
-                            update={
-                                "metric_key": aliases.get(
-                                    term.metric_key, term.metric_key
-                                )
-                            }
-                        )
-                        for term in row.definition.terms
-                    ],
+                    "terms": terms,
+                    "frequency": frequency,
                     **(
                         {"name": f"{sheet_name}·{label}"}
                         if row.definition.source_sheet and "·" in row.definition.name
@@ -307,6 +379,12 @@ class EnergyLedgerService:
                             "enabled": True,
                             "active_from": date(2000, 1, 1),
                             "active_to": None,
+                            "name": workbook_meter_name(raw),
+                            "frequency": reading_frequency(
+                                canonical.definition.source_sheet,
+                                definition_label(canonical.definition),
+                                raw.frequency,
+                            ),
                         }
                     ),
                 )
@@ -491,6 +569,7 @@ class EnergyLedgerService:
                             else {}
                         ),
                     },
+                    rejected_value=result.rejected_value,
                 ),
             )
             for key, definition, result in outputs
@@ -513,7 +592,7 @@ class EnergyLedgerService:
                 report_scope=definition.report_scope,
                 quantity_kind=definition.quantity_kind,
                 temperature=definition.temperature,
-                calculated_value=result.value,
+                calculated_value=result.calculated_value,
                 effective_value=None
                 if result.status == "pending_review"
                 else result.value,
@@ -555,7 +634,7 @@ class EnergyLedgerService:
                 item = existing.get(key) or EnergyUsageFact(
                     id=uuid4(), metric_key=key, usage_date=day, created_by=self.actor_id
                 )
-                item.calculated_value = result.value
+                item.calculated_value = result.calculated_value
                 item.effective_value = (
                     None if result.status == "pending_review" else result.value
                 )
@@ -727,6 +806,7 @@ class EnergyLedgerService:
             if (
                 row.provenance.get("calculation_policy") != CALCULATION_POLICY
                 or "source_cell" in row.provenance
+                or (row.status == "negative_usage" and row.calculated_value is None)
             ):
                 fresh = (await current_rows(row.usage_date)).get(row.metric_key)
                 if fresh is not None:
@@ -987,7 +1067,8 @@ class EnergyLedgerService:
 
     async def trace(self, fact_id: UUID) -> UsageRow:
         item = await self.repo.get(EnergyUsageFact, fact_id)
-        fresh = (await self.calculated_rows(item.usage_date)).get(item.metric_key)
+        rows = await self.calculated_rows(item.usage_date)
+        fresh = rows.get(self._rule_aliases.get(item.metric_key, item.metric_key))
         if fresh is None:
             raise AppException(409, "该计算字段已不存在，请刷新报表")
         provenance = dict(fresh.provenance)

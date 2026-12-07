@@ -1,10 +1,21 @@
 """Production database queries live here."""
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import Select, case, func, select, update
+from sqlalchemy import (
+    Date,
+    RowMapping,
+    Select,
+    case,
+    cast,
+    func,
+    null,
+    select,
+    true,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
@@ -230,6 +241,24 @@ class ProductionRepository:
 
     # ============ ProductionPlan Operations ============
 
+    @staticmethod
+    def _plan_conditions(
+        product_name: str | None,
+        workshop: str | None,
+        date_from: date | None,
+        date_to: date | None,
+    ) -> list[ColumnElement[bool]]:
+        conditions: list[ColumnElement[bool]] = [ProductionPlan.is_deleted.is_(False)]
+        if product_name:
+            conditions.append(ProductionPlan.product_name == product_name)
+        if workshop:
+            conditions.append(ProductionPlan.workshop == workshop)
+        if date_from is not None:
+            conditions.append(ProductionPlan.plan_date >= date_from)
+        if date_to is not None:
+            conditions.append(ProductionPlan.plan_date <= date_to)
+        return conditions
+
     async def get_plans(
         self,
         skip: int = 0,
@@ -240,30 +269,11 @@ class ProductionRepository:
         date_to: datetime | None = None,
     ) -> tuple[list[ProductionPlan], int]:
         """获取生产计划列表（按车间业务顺序 + 飞书行序稳定排序）"""
-        query = select(ProductionPlan).where(ProductionPlan.is_deleted.is_(False))
-
-        if product_name:
-            query = query.where(ProductionPlan.product_name == product_name)
-        if workshop:
-            query = query.where(ProductionPlan.workshop == workshop)
-        if date_from is not None:
-            query = query.where(ProductionPlan.plan_date >= date_from)
-        if date_to is not None:
-            query = query.where(ProductionPlan.plan_date <= date_to)
-
-        count_query = select(func.count(ProductionPlan.id)).where(
-            ProductionPlan.is_deleted.is_(False)
+        conditions = self._plan_conditions(product_name, workshop, date_from, date_to)
+        query = select(ProductionPlan).where(*conditions)
+        total = await self.session.scalar(
+            select(func.count(ProductionPlan.id)).where(*conditions)
         )
-        if product_name:
-            count_query = count_query.where(ProductionPlan.product_name == product_name)
-        if workshop:
-            count_query = count_query.where(ProductionPlan.workshop == workshop)
-        if date_from is not None:
-            count_query = count_query.where(ProductionPlan.plan_date >= date_from)
-        if date_to is not None:
-            count_query = count_query.where(ProductionPlan.plan_date <= date_to)
-
-        total = await self.session.scalar(count_query)
         workshop_rank = case(
             {name: index for index, name in enumerate(PRODUCTION_PLAN_WORKSHOP_ORDER)},
             value=ProductionPlan.workshop,
@@ -284,6 +294,63 @@ class ProductionRepository:
         result = await self.session.execute(query)
         plans = list(result.scalars().all())
         return plans, total or 0
+
+    async def get_plan_statistics(
+        self,
+        *,
+        date_from: date,
+        date_to: date,
+        product_name: str | None,
+        workshop: str | None,
+        group_by_month: bool,
+        offset: int,
+        limit: int,
+    ) -> tuple[list[RowMapping], int, int]:
+        """Aggregate the entire filtered period before paging the groups."""
+        month = (
+            cast(func.date_trunc("month", ProductionPlan.plan_date), Date)
+            if group_by_month
+            else cast(null(), Date)
+        )
+        unit = func.nullif(func.btrim(ProductionPlan.unit), "")
+        groups = (
+            select(
+                month.label("month"),
+                ProductionPlan.workshop,
+                unit.label("unit"),
+                func.count().label("plan_count"),
+                func.count(ProductionPlan.planned_yield).label("planned_count"),
+                func.count(ProductionPlan.actual_completion).label("actual_count"),
+                func.sum(ProductionPlan.planned_yield).label("planned_yield"),
+                func.sum(ProductionPlan.actual_completion).label("actual_completion"),
+            )
+            .where(*self._plan_conditions(product_name, workshop, date_from, date_to))
+            .group_by(month, ProductionPlan.workshop, unit)
+            .cte("plan_groups")
+        )
+        coverage = select(
+            func.count().label("total_groups"),
+            func.coalesce(func.sum(groups.c.plan_count), 0).label("matching_plans"),
+        ).select_from(groups).subquery()
+        page = (
+            select(groups)
+            .order_by(groups.c.month, groups.c.workshop, groups.c.unit)
+            .offset(offset)
+            .limit(limit)
+            .subquery()
+        )
+        # Keep full-range coverage even when the requested groups page is empty.
+        result = await self.session.execute(
+            select(coverage, page)
+            .select_from(coverage.outerjoin(page, true()))
+            .order_by(page.c.month, page.c.workshop, page.c.unit)
+        )
+        rows = result.mappings().all()
+        return (
+            [row for row in rows if row["plan_count"] is not None],
+            rows[0]["total_groups"],
+            int(rows[0]["matching_plans"]),
+        )
 
     async def get_plan_monthly_summary(
         self, *, date_from: datetime, date_to: datetime

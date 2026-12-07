@@ -1,5 +1,6 @@
 'use client'
 
+import { usePagePermissions } from '@/hooks/usePagePermissions'
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
@@ -35,6 +36,7 @@ interface Props {
 }
 
 export function PilotWorkflowList({ initialData }: Props) {
+  const { canOperate, canDelete } = usePagePermissions('rd:pilot-workflow')
   const router = useRouter()
   const { message } = App.useApp()
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -123,7 +125,7 @@ export function PilotWorkflowList({ initialData }: Props) {
       key: 'created_at',
       render: (v: string) => mounted ? new Date(v).toLocaleString('zh-CN') : v,
     },
-    {
+    ...(canDelete ? [{
       title: '操作',
       key: 'action',
       width: 80,
@@ -147,7 +149,7 @@ export function PilotWorkflowList({ initialData }: Props) {
           </Popconfirm>
         )
       },
-    },
+    }] : []),
   ]
 
   return (
@@ -177,13 +179,13 @@ export function PilotWorkflowList({ initialData }: Props) {
               { value: 'failed', label: '失败' },
             ]}
           />
-          <Button
+          {canOperate && <Button
             type="primary"
             icon={<PlusOutlined />}
             onClick={() => router.push('/rd/pilot-workflow/new')}
           >
             新建工作流
-          </Button>
+          </Button>}
         </Space>
       </div>
 

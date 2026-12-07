@@ -16,7 +16,7 @@ vi.mock('./EnergyDashboard', async () => {
   } }
 })
 vi.mock('./EnergySettingsClient', () => ({ EnergySettingsClient: ({ options }: { options?: { is_manager: boolean } }) => <p>配置管理：{String(options?.is_manager)}</p> }))
-vi.mock('./EnergyReportsClient', () => ({ EnergyReportsClient: () => <p>报表内容</p> }))
+vi.mock('./EnergyReportsClient', () => ({ EnergyReportsClient: () => <><h3>能源报表</h3><p>报表内容</p></> }))
 vi.mock('@/lib/api/energy-ledger', () => ({ ledgerRequest: vi.fn(async () => ({ is_manager: true, people: [] })) }))
 import { ledgerRequest } from '@/lib/api/energy-ledger'
 import { EnergyWorkspace, type EnergyMode } from './EnergyWorkspace'

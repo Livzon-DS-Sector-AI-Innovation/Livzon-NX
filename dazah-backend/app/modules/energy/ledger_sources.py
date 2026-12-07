@@ -36,6 +36,9 @@ async def load_monthly_source(
             .where(
                 EnergyImportBatch.is_deleted.is_(False),
                 EnergyImportBatch.status == "imported",
+                EnergyImportBatch.payload["import_mode"].astext.is_distinct_from(
+                    "numbers"
+                ),
                 (EnergyImportBatch.payload["report_period"].astext == period_text)
                 | EnergyImportBatch.payload["report_period"].astext.is_(None),
             )

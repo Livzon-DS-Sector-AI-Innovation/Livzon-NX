@@ -11,11 +11,12 @@ from typing import TYPE_CHECKING
 from uuid import UUID, uuid4
 
 import openpyxl
-from openpyxl.utils.datetime import from_excel
+from openpyxl.utils.datetime import WINDOWS_EPOCH, from_excel
 from pydantic import JsonValue
 from sqlalchemy import select
 
 from app.core.exceptions import AppException
+from app.modules.energy.ledger_fields import workbook_field_label
 from app.modules.energy.ledger_models import (
     EnergyImportBatch,
     EnergyMeterPoint,
@@ -27,6 +28,7 @@ from app.modules.energy.ledger_schemas import (
     ImportConfirm,
     ImportResponse,
     MeterDefinition,
+    NumberImportConfirm,
 )
 from app.modules.energy.ledger_service import EnergyLedgerService, affected_dates
 
@@ -54,13 +56,21 @@ def in_import_period(day: date, start: date | None, end: date | None) -> bool:
     return (start is None or day >= start) and (end is None or day <= end)
 
 
-def parse_source_date(value: object, year: int) -> date | None:
+def parse_source_date(
+    value: object, year: int, epoch: datetime = WINDOWS_EPOCH
+) -> date | None:
     if isinstance(value, datetime):
         return value.date()
     if isinstance(value, date):
         return value
     if isinstance(value, str):
-        match = re.fullmatch(r"(?:(\d{4})[-/])?(\d{1,2})[-/](\d{1,2})", value.strip())
+        text = value.strip()
+        if re.match(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}[ T][0-9]{2}:[0-9]{2}", text):
+            try:
+                return datetime.fromisoformat(text).date()
+            except ValueError:
+                return None
+        match = re.fullmatch(r"(?:(\d{4})[-/.年])?(\d{1,2})[-/.月](\d{1,2})日?", text)
         if match:
             try:
                 return date(int(match[1] or year), int(match[2]), int(match[3]))
@@ -71,9 +81,23 @@ def parse_source_date(value: object, year: int) -> date | None:
         and not isinstance(value, bool)
         and 20000 <= value <= 100000
     ):
-        converted = from_excel(value)
+        converted = from_excel(value, epoch)
         return converted.date() if isinstance(converted, datetime) else None
     return None
+
+
+def validate_xlsx_archive(content: bytes) -> None:
+    if len(content) > 10 * 1024 * 1024:
+        raise AppException(413, "Excel 文件不能超过 10 MiB")
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            if (
+                sum(item.file_size for item in archive.infolist()) > 100 * 1024 * 1024
+                or len(archive.infolist()) > 2000
+            ):
+                raise AppException(413, "Excel 解压内容超过允许上限")
+    except zipfile.BadZipFile as exc:
+        raise AppException(422, "文件不是有效的 XLSX 工作簿") from exc
 
 
 def inspect_xlsx(
@@ -85,15 +109,8 @@ def inspect_xlsx(
     validate_import_period(start_date, end_date)
     if not 2000 <= year <= 2100:
         raise AppException(422, "导入年份须在 2000 至 2100 年之间")
-    if len(content) > 10 * 1024 * 1024:
-        raise AppException(413, "Excel 文件不能超过 10 MiB")
+    validate_xlsx_archive(content)
     try:
-        with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            if (
-                sum(item.file_size for item in archive.infolist()) > 100 * 1024 * 1024
-                or len(archive.infolist()) > 2000
-            ):
-                raise AppException(413, "Excel 解压内容超过允许上限")
         workbook = openpyxl.load_workbook(
             io.BytesIO(content), read_only=True, data_only=False, keep_links=False
         )
@@ -133,7 +150,9 @@ def inspect_xlsx(
                     raise AppException(413, "原表快照最多保留100000个单元格")
                 source_grid.append(source_values)
                 if row_index == 1:
-                    headers = [str(cell.value or "") for cell in row]
+                    headers = [
+                        workbook_field_label(str(cell.value or "")) for cell in row
+                    ]
                     computed.update(calculated_columns(sheet.title, headers))
                 if (
                     row_index == 2
@@ -142,7 +161,7 @@ def inspect_xlsx(
                 ):
                     for index, cell in enumerate(row):
                         if cell.value is not None and index < len(headers):
-                            headers[index] = str(cell.value)
+                            headers[index] = workbook_field_label(str(cell.value))
                 day = parse_source_date(row[0].value if row else None, year)
                 formula_count += sum(cell.data_type == "f" for cell in row)
                 if day:
@@ -276,13 +295,22 @@ async def preview_import(
     year: int,
     start_date: date | None = None,
     end_date: date | None = None,
+    *,
+    numbers_only: bool = False,
 ) -> ImportResponse:
+    from app.modules.energy.ledger_numbers import (
+        NUMBER_IMPORT,
+        NUMBER_IMPORT_VERSION,
+        inspect_numbers,
+    )
+
     validate_import_period(start_date, end_date)
     await service.require_manager()
     await service.repo.serialize_write()
-    digest = hashlib.sha256(
-        f"{IMPORT_POLICY_VERSION}:{year}:{start_date}:{end_date}:".encode() + content
-    ).hexdigest()
+    prefix = f"{IMPORT_POLICY_VERSION}:{year}:{start_date}:{end_date}:"
+    if numbers_only:
+        prefix = f"{NUMBER_IMPORT}:{NUMBER_IMPORT_VERSION}:{prefix}"
+    digest = hashlib.sha256(prefix.encode() + content).hexdigest()
     existing = await service.db.scalar(
         select(EnergyImportBatch).where(EnergyImportBatch.content_hash == digest)
     )
@@ -292,7 +320,8 @@ async def preview_import(
         )
     from asyncio import to_thread
 
-    payload = await to_thread(inspect_xlsx, content, year, start_date, end_date)
+    inspect = inspect_numbers if numbers_only else inspect_xlsx
+    payload = await to_thread(inspect, content, year, start_date, end_date)
     item = EnergyImportBatch(
         id=uuid4(),
         content_hash=digest,
@@ -307,11 +336,30 @@ async def preview_import(
 
 
 async def confirm_import(
-    service: EnergyLedgerService, batch_id: UUID, payload: ImportConfirm
+    service: EnergyLedgerService,
+    batch_id: UUID,
+    payload: ImportConfirm | NumberImportConfirm,
 ) -> ImportResponse:
+    from app.modules.energy.ledger_numbers import NUMBER_IMPORT, count_new_numbers
+
     await service.require_manager()
     await service.repo.serialize_write()
     batch = await service.repo.get(EnergyImportBatch, batch_id)
+    if batch.payload.get("import_mode") == NUMBER_IMPORT:
+        if not isinstance(payload, NumberImportConfirm):
+            raise AppException(422, "请直接确认导入 Excel 数值")
+        if batch.status != "imported":
+            count = await count_new_numbers(service.db, batch)
+            batch.status = "imported"
+            batch.updated_by = service.actor_id
+            batch.payload = {**batch.payload, "imported_count": count}
+            service.revision(
+                "import", batch, 1, {"imported_count": count}, payload.reason
+            )
+            await service.db.flush()
+        return ImportResponse(id=batch.id, status=batch.status, payload=batch.payload)
+    if not isinstance(payload, ImportConfirm):
+        raise AppException(422, "请重新预览 Excel 数值")
     confirmation = hashlib.sha256(payload.model_dump_json().encode()).hexdigest()
     confirmations = batch.payload.get("confirmations", [])
     if isinstance(confirmations, list) and confirmation in confirmations:
@@ -486,6 +534,8 @@ async def prepare_import(
     await service.require_manager()
     await service.repo.serialize_write()
     batch = await service.repo.get(EnergyImportBatch, batch_id)
+    if batch.payload.get("import_mode") == "numbers":
+        raise AppException(422, "数值导入可直接确认")
     try:
         draft = extract_template(batch.payload)
     except ValueError as exc:

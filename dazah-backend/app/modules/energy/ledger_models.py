@@ -99,6 +99,18 @@ class EnergyImportBatch(LedgerBase):
     payload: Mapped[dict[str, JsonValue]] = mapped_column(JSONB)
 
 
+class EnergyWorkbookEdit(LedgerBase):
+    __tablename__ = "workbook_edits"
+    __table_args__ = (
+        Index("uq_energy_workbook_edit", "period", "dataset", unique=True),
+        {"schema": "energy"},
+    )
+    period: Mapped[date] = mapped_column(Date)
+    dataset: Mapped[str] = mapped_column(String(100))
+    version: Mapped[int] = mapped_column(Integer)
+    definition: Mapped[dict[str, JsonValue]] = mapped_column(JSONB)
+
+
 class EnergyBotConfig(LedgerBase):
     __tablename__ = "bot_configs"
     __table_args__ = (
@@ -137,6 +149,7 @@ LEDGER_TABLES = tuple(
         EnergyUsageFact,
         EnergyLedgerRevision,
         EnergyImportBatch,
+        EnergyWorkbookEdit,
         EnergyBotConfig,
         EnergyNotificationRun,
     )

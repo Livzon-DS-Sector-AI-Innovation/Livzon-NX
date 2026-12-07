@@ -664,6 +664,32 @@ it('shows only the selected module pages in the sidebar and opens leaf details',
   expect(host.querySelector('#role-page-permission-detail')?.getAttribute('aria-label')).toBe('页面权限详情：生产管理概览')
 })
 
+it('lists repair summary and maintenance as separate equipment permission pages', async () => {
+  const data = result('A')
+  data.definitions = [
+    { page_key: 'equipment:summary', module_code: 'equipment', page_name: '检修汇总',
+      route_path: '/equipment?module=summary', supported_scope_types: ['not_applicable'] },
+    { page_key: 'equipment:maintenance', module_code: 'equipment', page_name: '设备检修',
+      route_path: '/equipment/maintenance', supported_scope_types: ['not_applicable'] },
+  ]
+  mocks.get.mockResolvedValue(data)
+  await show('A')
+
+  const pages = host.querySelector('nav[aria-label="页面"]')!
+  const selectPage = async (name: string) => {
+    const button = [...pages.querySelectorAll('button')].find((item) => item.textContent === name)!
+    await act(async () => button.click())
+  }
+  const query = () => host.querySelector<HTMLInputElement>('#role-page-permission-detail input[value="query"]')!
+  await selectPage('检修汇总')
+  expect(host.querySelector('#role-page-permission-detail')?.getAttribute('aria-label')).toBe('页面权限详情：检修汇总')
+  await act(async () => query().click())
+  expect(query().checked).toBe(true)
+  await selectPage('设备检修')
+  expect(host.querySelector('#role-page-permission-detail')?.getAttribute('aria-label')).toBe('页面权限详情：设备检修')
+  expect(query().checked).toBe(false)
+})
+
 it.each(['light', 'dark'] as const)('defaults to the selected page branch in %s mode', async (mode) => {
   const data = result('A')
   const definition = data.definitions![0]

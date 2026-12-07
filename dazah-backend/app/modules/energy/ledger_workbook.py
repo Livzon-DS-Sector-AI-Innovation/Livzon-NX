@@ -5,12 +5,12 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from openpyxl.utils.cell import get_column_letter
 from pydantic import BaseModel
 from sqlalchemy import select
 
 from app.core.exceptions import AppException
 from app.modules.energy.ledger_models import EnergyReading
+from app.modules.energy.ledger_numbers import NumberMonth, load_number_month, sheet_kind
 from app.modules.energy.ledger_schemas import (
     MeterDefinition,
     RuleDefinition,
@@ -32,6 +32,7 @@ from app.modules.energy.ledger_source_policy import (
 )
 from app.modules.energy.ledger_source_workbook import SourceWorkbook, canonical_sheet
 from app.modules.energy.ledger_template import stable_code
+from app.modules.energy.ledger_workbook_edits import WorkbookEdits
 
 DATASETS = [
     WorkbookDataset(name=name, kind=kind)
@@ -49,6 +50,14 @@ DATASETS = [
 DATASETS_BY_NAME = {canonical_sheet(dataset.name): dataset for dataset in DATASETS}
 # These are the same additive daily-usage columns shown by the dashboard.
 DAILY_USAGE_AMOUNT_COLUMNS = frozenset({"2", "3", "4", "6", "7", "8", "9", "10"})
+
+# The October sheet has these headings but no readings or formula dependencies.
+FALLBACK_UNCONFIGURED_HEADERS = {
+    "102-1车间": {7: "循环水"},
+    "201-1车间": {5: "压缩空气"},
+    "201-2车间": {5: "压缩空气"},
+    "203-2车间": {3: "电", 5: "压缩空气"},
+}
 
 
 class MonthlyColumnSummary(BaseModel):
@@ -84,6 +93,7 @@ def _summarize_column(
         is_usage
         and (
             column.quantity_kind in {"volume", "heat", "mass", "electricity"}
+            or report.numbers_only
             or (
                 not column.quantity_kind
                 and is_daily_usage
@@ -93,7 +103,7 @@ def _summarize_column(
         and not any(
             label in column.label for label in ("占比", "比例", "差值", "差额", "排空")
         )
-        and column.unit not in {"%", "％", "比例"}
+        and (report.numbers_only or column.unit not in {"%", "％", "比例"})
     )
     expected = monthrange(report.year, report.month)[1]
     values: list[tuple[date, Decimal]] = []
@@ -107,7 +117,7 @@ def _summarize_column(
             cell.status in {"complete", "adjusted"}
             and cell.value is not None
             and cell.value.is_finite()
-            and (not is_daily_usage or cell.value >= 0)
+            and (report.numbers_only or not is_daily_usage or cell.value >= 0)
         ):
             values.append((row.date, cell.value))
 
@@ -138,6 +148,8 @@ def _summarize_column(
 class EnergyWorkbookService:
     def __init__(self, service: EnergyLedgerService) -> None:
         self.service = service
+        self.number_months: dict[tuple[int, int], NumberMonth] = {}
+        self.monthly_edits: dict[tuple[int, int], WorkbookEdits] = {}
         self.facts: dict[tuple[str, date], UsageRow] = {}
         self.readings: dict[tuple[str, date], EnergyReading] = {}
         self.definitions: dict[str, MeterDefinition | RuleDefinition] = {}
@@ -170,7 +182,7 @@ class EnergyWorkbookService:
         return MonthlyWorkbookSummary(
             year=report.year,
             month=report.month,
-            dataset=DATASETS_BY_NAME[canonical_sheet(report.dataset)].name,
+            dataset=report.dataset,
             columns=[
                 _summarize_column(report, column)
                 for column in columns[offset : offset + page_size]
@@ -244,7 +256,47 @@ class EnergyWorkbookService:
         original = stable_code(sheet, column)
         return code == original or code.endswith("_" + original)
 
+    async def number_month(self, year: int, month: int) -> NumberMonth:
+        key = year, month
+        if key not in self.number_months:
+            self.number_months[key] = await load_number_month(
+                self.service.db, year, month
+            )
+        return self.number_months[key]
+
+    async def datasets(self, year: int, month: int) -> list[WorkbookDataset]:
+        edits = await self.edits(year, month)
+        return edits.datasets(await self.base_datasets(year, month))
+
+    async def base_datasets(self, year: int, month: int) -> list[WorkbookDataset]:
+        numbers = await self.number_month(year, month)
+        return [sheet_kind(sheet.name) for sheet in numbers.sheets.values()] or DATASETS
+
+    async def reserved_datasets(self, year: int, month: int) -> list[WorkbookDataset]:
+        return DATASETS + await self.base_datasets(year, month)
+
+    async def edits(self, year: int, month: int) -> WorkbookEdits:
+        key = year, month
+        if key not in self.monthly_edits:
+            edits = WorkbookEdits(self, year, month)
+            await edits.load()
+            self.monthly_edits[key] = edits
+        return self.monthly_edits[key]
+
     async def report(self, year: int, month: int, dataset: str) -> WorkbookReport:
+        return await (await self.edits(year, month)).report(dataset)
+
+    async def base_report(self, year: int, month: int, dataset: str) -> WorkbookReport:
+        numbers = await self.number_month(year, month)
+        numeric_report = numbers.report(dataset)
+        if numeric_report is not None:
+            if numeric_report.dataset in WORKSHOP_SHEETS:
+                source = await self.service.monthly_source(
+                    date(year, month, 1), for_report=True
+                )
+                if source is not None:
+                    numbers.apply_workshop_calculations(numeric_report, source)
+            return numeric_report
         dataset_definition = DATASETS_BY_NAME.get(canonical_sheet(dataset))
         if dataset_definition is None:
             raise AppException(404, "能源数据表不存在")
@@ -255,6 +307,9 @@ class EnergyWorkbookService:
             else dataset
         )
         headers = self.headers.get(source_name, [])
+        unconfigured_headers = (
+            FALLBACK_UNCONFIGURED_HEADERS.get(dataset, {}) if not headers else {}
+        )
         kind = dataset_definition.kind
         source_fields = (
             {
@@ -289,12 +344,14 @@ class EnergyWorkbookService:
             if not label and keys:
                 label = self.definitions[keys[0]].name
             binding = source_fields.get(column)
+            if binding is not None and binding["kind"] == "excluded":
+                continue
             if not label and binding is not None and binding["kind"] == "calculated":
                 label = str(binding["business_name"])
+            if not label:
+                label = unconfigured_headers.get(column, "")
             if not label or "大罐数量" in label:
                 continue
-            if sum(header.strip() == label for header in headers) > 1:
-                label = f"{label}〔{get_column_letter(column)}列〕"
             definition = next(
                 (
                     self.definitions[key]
@@ -355,7 +412,7 @@ class EnergyWorkbookService:
                         self.source_workbook.report_cell(
                             source_name, int(field.key), current
                         )
-                        if binding is not None and binding["kind"] != "excluded"
+                        if binding is not None
                         else None
                     )
                     if source_cell is not None:
@@ -415,7 +472,9 @@ class EnergyWorkbookService:
                     elif fact := self.facts.get((key, current)):
                         choices.append(
                             WorkbookCell(
-                                value=fact.effective_value,
+                                value=fact.calculated_value
+                                if fact.status == "negative_usage"
+                                else fact.effective_value,
                                 calculated_value=fact.calculated_value,
                                 status=fact.status,
                                 trace_id=None

@@ -6,27 +6,11 @@ import type { components } from '@/types/generated/schema'
 
 type AgentToolControlRequest = components['schemas']['AgentToolControlRequest']
 
-interface AgentConfirmation {
-  id: string
-  operation: string
-  summary: string
-  risk_level: string
-  status: string
-  expires_at: string
-}
-
 interface AgentToolExecuteResponse {
   ok: boolean
   operation: string
   data?: unknown
   meta?: Record<string, unknown>
-  requires_confirmation?: boolean
-  confirmation?: AgentConfirmation | null
-}
-
-interface AgentConfirmationExecuteData {
-  confirmation: AgentConfirmation
-  result: AgentToolExecuteResponse
 }
 
 interface ApiEnvelope<T> {
@@ -55,18 +39,4 @@ export async function requestLivzonTaskTool(
   input: AgentToolControlRequest,
 ): Promise<AgentToolExecuteResponse> {
   return postAgentApi<AgentToolExecuteResponse>('/control/tools/execute', input)
-}
-
-export async function executeLivzonTaskConfirmation(
-  confirmationId: string,
-): Promise<AgentConfirmationExecuteData> {
-  return postAgentApi<AgentConfirmationExecuteData>(
-    `/confirmations/${confirmationId}/execute`,
-  )
-}
-
-export async function cancelLivzonTaskConfirmation(
-  confirmationId: string,
-): Promise<AgentConfirmation> {
-  return postAgentApi<AgentConfirmation>(`/confirmations/${confirmationId}/cancel`)
 }

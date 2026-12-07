@@ -133,6 +133,12 @@ def require_module_view(module_code: str) -> Callable[..., Awaitable[User]]:
                 request.method, getattr(request.scope.get("route"), "path", "")
             )
             if binding is not None:
+                if binding.scope_adapter in {
+                    "equipment.workbench", "equipment.workshop_registry",
+                }:
+                    # These existing handlers do not consume page context.
+                    # Admin calls also originate from cross-module detail views.
+                    return user
                 key = request.headers.get("X-Dazah-Page-Key")
                 path = request.headers.get("X-Dazah-Page-Path")
                 if not key and path:
@@ -219,6 +225,13 @@ def require_module_view(module_code: str) -> Callable[..., Awaitable[User]]:
                 status.HTTP_403_FORBIDDEN,
                 f"未获授权在页面“{definition.page_name}”执行当前业务请求",
             )
+        if binding.scope_adapter == "equipment.workbench" and (
+            grant.data_scope.scope_type not in {"all", "not_applicable"}
+            or grant.visible_sections is not None
+        ):
+            # The workbench APIs do not enforce row-level filtering for these
+            # older grants. A scoped grant must never open unscoped data.
+            raise HTTPException(403, "当前设备接口不支持此授权的数据范围")
         if page_key == "production:overview" and grant.visible_sections is not None:
             # Shared production routes can accept a product even when their
             # original page binding predates overview section permissions.

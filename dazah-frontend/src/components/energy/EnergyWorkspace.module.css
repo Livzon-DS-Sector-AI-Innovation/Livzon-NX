@@ -1,6 +1,7 @@
 .workspace { display: flex; flex-direction: column; gap: 18px; padding: 24px; color: var(--color-ink); }
 .workspace h3 { margin: 0; }
 .dashboardWorkspace { padding: 16px 20px; gap: 12px; }
+.reportsWorkspace { padding: 12px 18px; gap: 12px; }
 .ledgerNavigation { min-width: 0; }
 .ledgerNavigation > :global(.ant-menu) { background: transparent; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
@@ -50,5 +51,6 @@
 .mobileCards { display: none; }
 .mobileEntry { padding: 14px 0; border-bottom: 1px solid var(--color-hairline); }
 @media (max-width: 700px) { .workspace { padding: 12px; gap: 12px; } .forms { grid-template-columns: 1fr; } .input { min-width: 120px; } }
+@media (max-width: 600px) { .reportsWorkspace { padding: 8px 0; } }
 @media (max-width: 700px) { .desktopTable { display: none; } .mobileCards { display: grid; gap: 12px; } }
 .savedHint { display: block; color: var(--color-text-secondary); font-size: 12px; }

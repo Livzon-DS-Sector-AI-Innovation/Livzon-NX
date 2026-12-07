@@ -19,10 +19,11 @@ export async function handleEnergyRequest(request, response, token) {
   if (url.pathname.endsWith('/reporting/workbook')) {
     const dataset = url.searchParams.get('dataset')
     const raw = dataset.endsWith('码')
-    return send({ year: Number(url.searchParams.get('year')), month: Number(url.searchParams.get('month')), dataset, columns: [{ key: '2', label: '101车间水表', unit: 'm3', value_kind: raw ? 'reading' : 'usage', quantity_kind: 'volume' }], rows: [{ date: '2026-07-01', cells: { '2': { value: raw ? '100' : '10', status: 'complete', provenance: {} } } }], available_count: 1, expected_count: 1 })
+    return send({ numbers_only: false, year: Number(url.searchParams.get('year')), month: Number(url.searchParams.get('month')), dataset, columns: [{ key: '2', label: '101车间水表', unit: 'm3', value_kind: raw ? 'reading' : 'usage', quantity_kind: 'volume' }], rows: [{ date: '2026-07-01', cells: { '2': { value: raw ? '100' : '10', status: 'complete', provenance: {} } } }], available_count: 1, expected_count: 1 })
   }
   if (url.pathname.endsWith('/e2e-state')) return send(state)
   if (url.pathname.endsWith('/ledger-options')) return send({ is_manager: true, people: [] })
+  if (url.pathname.endsWith('/input-number') && request.method === 'GET') return send(null)
   if (url.pathname.endsWith('/input-readings')) {
     const dataset = url.searchParams.get('dataset')
     const readingDate = url.searchParams.get('reading_date')
@@ -48,6 +49,30 @@ export async function handleEnergyRequest(request, response, token) {
   }
   if (url.pathname.endsWith('/input-fields')) return send([{ id: state.task.items[0].point_id, version: 1, definition: { enabled: true, source_sheet: '饮用水码', source_column: 2 } }])
   if (url.pathname.endsWith('/entry-card-settings')) return send({ version: 0, people: [], schedules: [] })
+  if (token.startsWith('energy-card-receipt-')) {
+    const receiptId = 'a1000000-0000-4000-8000-000000000003'
+    const receipt = {
+      id: receiptId, dataset: '电量', reading_date: '2026-07-02', is_entry_card: true,
+      status: 'completed', receipt_status: state.receiptPending ? 'pending' : 'failed',
+      attempts: 1, message_id: 'om_receipt_fixture', error: null, next_attempt_at: null,
+    }
+    if (url.pathname.endsWith('/entry-card-receipts') || url.pathname.endsWith('/notification-runs')) return send([receipt])
+    if (url.pathname.endsWith(`/entry-card-receipts/${receiptId}/retry`) && request.method === 'POST') {
+      state.receiptPending = true
+      return send({ ...receipt, receipt_status: 'pending' })
+    }
+  }
+  if (url.pathname.endsWith('/entry-card-receipts')) return send([])
+  if (url.pathname.endsWith('/entry-card-sends') && request.method === 'POST') {
+    const chunks = []
+    for await (const chunk of request) chunks.push(chunk)
+    state.lastEntryCardSend = JSON.parse(Buffer.concat(chunks).toString())
+    return send({
+      id: taskId, status: 'pending', is_entry_card: true, attempts: 0,
+      queued_count: state.lastEntryCardSend.assignments?.length || 1,
+      message_id: null, error: null, next_attempt_at: null,
+    })
+  }
   if (url.pathname.endsWith('/notification-runs')) return send([])
   if (url.pathname.endsWith('/bot-config')) return send({ definition: { app_id: '', base_url: '', enabled: false }, secret_configured: false, version: 0 })
   return false

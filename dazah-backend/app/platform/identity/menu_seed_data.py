@@ -335,7 +335,7 @@ _LEGACY_SEED_MENUS: list[dict[str, Any]] = [
                 "/rd/registration-filing",
                 disabled=True,
             ),
-            _n("projects", "研发项目（开发中）", "/rd/projects", disabled=True),
+            _n("projects", "研发项目", "/rd/projects"),
             _n("experiments", "实验记录（开发中）", "/rd/experiments", disabled=True),
             _n("reports", "研发报告（开发中）", "/rd/reports", disabled=True),
             _n("ich-analysis", "ICH Q3C/Q3D 杂质识别", "/rd/ich-analysis"),
@@ -1388,9 +1388,3 @@ _PAGE_MENU_BY_KEY = {node["key"]: node for node in _PAGE_MENU_CATALOG}
 SEED_MENUS: list[dict[str, Any]] = [
     _PAGE_MENU_BY_KEY.get(node["key"], node) for node in _LEGACY_SEED_MENUS
 ]
-
-# 设备模块前端已收敛为统一工作台（/equipment?workshop=&module=，车间切换与
-# 功能模块 Tab 都在页内）：目录与种子保留 6 个功能页 key 作为授权实体
-# （页面 key 即模块 Tab 的权限门槛），route_path 是生命周期台账的稳定授权
-# 锚点，保持旧功能页路径不随前端 URL 合并而变（旧路径已 307 到工作台）；
-# 存量车间叶授权由前端 expandEquipmentPagePermissions 投影为功能页授权。

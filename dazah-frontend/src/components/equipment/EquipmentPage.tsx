@@ -11,6 +11,7 @@ import { fetchEquipmentsClient, fetchEquipmentStatisticsClient, fetchCategoriesC
 import { fetchEquipmentQrcodePdf } from '@/lib/api/client/equipmentQrcode'
 import { equipmentLedgerPath, EQUIPMENT_LEDGER_PAGE_SIZE, type EquipmentLedgerFilters } from '@/lib/api/equipment-ledger'
 import { ActionRequestError } from '@/lib/server-action-result'
+import { usePagePermissions } from '@/hooks/usePagePermissions'
 import PlatformNotice from '@/components/shared/PlatformNotice'
 import { EquipmentTable } from './EquipmentTable'
 import { EquipmentDrawer } from './EquipmentDrawer'
@@ -123,6 +124,7 @@ export function EquipmentPage({
   const equipments = ledger.data?.items ?? []
   const total = ledger.status ? 0 : ledger.data?.total ?? ledger.previousData?.total ?? (!hasActiveFilters ? initialLedger?.total : undefined) ?? 0
   const [qrcodeExporting, setQrcodeExporting] = useState(false)
+  const { canExport, canOperate } = usePagePermissions('equipment:assets')
   const { message } = App.useApp()
 
   const handleExportQrcode = useCallback(async () => {
@@ -204,13 +206,13 @@ export function EquipmentPage({
           </Button>
         )}
         <div style={{ flex: 1 }} />
-        <Button
+        {canExport && <Button
           size="small" icon={<QrcodeOutlined />}
           loading={qrcodeExporting}
           onClick={() => { void handleExportQrcode() }}
         >
           导出设备码
-        </Button>
+        </Button>}
       </div>
 
       {statistics.status && (
@@ -245,14 +247,14 @@ export function EquipmentPage({
       />
 
       {/* 抽屉 */}
-      <EquipmentDrawer workshopCode={workshopCode} onRefresh={refresh} />
-      <RepairDrawer
+      {canOperate && <EquipmentDrawer workshopCode={workshopCode} onRefresh={refresh} />}
+      {canOperate && <RepairDrawer
         equipments={equipments.map(e => ({
           id: e.id, equipment_no: e.equipment_no, name: e.name, importance: e.importance,
         }))}
         symptoms={failureCodes.symptoms}
         onRefresh={refresh}
-      />
+      />}
     </div>
   )
 }

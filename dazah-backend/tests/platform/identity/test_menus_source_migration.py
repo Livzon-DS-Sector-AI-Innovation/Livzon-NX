@@ -114,13 +114,15 @@ async def test_seed_menus_structure_and_idempotent(db_session) -> None:
     assert workshop.route_path == "/production/batches/workshop/101-1"
 
     # disabled 种子 → status=disabled（emergency-plan 已被安全治理批次替换为
-    # emergency-card/emergency-mgmt 两个启用菜单，禁用示例改用研发项目占位）
+    # emergency-card/emergency-mgmt 两个启用菜单，禁用示例使用工艺验证占位）
     emergency_card = next(
         m for m in menus if m.key == "safety:emergency-accident:emergency-card"
     )
     assert emergency_card.status == "active"
+    rd_placeholder = next(m for m in menus if m.key == "rd:process-validation")
+    assert rd_placeholder.status == "disabled"
     rd_projects = next(m for m in menus if m.key == "rd:projects")
-    assert rd_projects.status == "disabled"
+    assert rd_projects.status == "active"
 
     # permission_code 映射（hr:write）
     dept_mapping = next(

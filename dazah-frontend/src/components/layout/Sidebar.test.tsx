@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { moduleMenus, type ModuleMenu, type SubMenuItem } from '@/lib/menu-config'
+import { interceptSidebarNavigation } from '@/lib/sidebar-navigation'
 import type { User } from '@/types/user'
 
 const navigation = vi.hoisted(() => ({
@@ -249,7 +250,7 @@ describe('Sidebar navigation feedback', () => {
     expect(styles).toMatch(/\.sidebar-module-title,\s*\.sidebar-module-title:hover,\s*\.sidebar-module-title:focus-visible\s*\{\s*color:\s*var\(--color-ink-deep\)/)
   })
 
-  it('shows a live pending message until the route changes', async () => {
+  it('shows a live pending message after navigation is approved and until the route changes', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     navigation.searchParams = new URLSearchParams('auth_token=preview')
     const host = document.createElement('div')
@@ -263,6 +264,8 @@ describe('Sidebar navigation feedback', () => {
       path: '/purchasing',
       children: menuItems,
     }]
+    const confirm = vi.fn<(proceed: () => void) => void>()
+    const stopIntercepting = interceptSidebarNavigation(confirm)
 
     try {
       await act(async () => {
@@ -274,6 +277,10 @@ describe('Sidebar navigation feedback', () => {
 
       await act(async () => requestMenu?.click())
 
+      expect(confirm).toHaveBeenCalledOnce()
+      expect(navigation.push).not.toHaveBeenCalled()
+      expect(host.querySelector('[role="status"]')).toBeNull()
+      await act(async () => confirm.mock.calls[0][0]())
       expect(navigation.push).toHaveBeenCalledWith('/purchasing/request')
       const status = host.querySelector<HTMLElement>('[role="status"]')
       expect(status?.textContent).toContain('正在打开页面')
@@ -287,6 +294,7 @@ describe('Sidebar navigation feedback', () => {
       })
       expect(host.querySelector('[role="status"]')).toBeNull()
     } finally {
+      stopIntercepting()
       await act(async () => root.unmount())
     }
   })

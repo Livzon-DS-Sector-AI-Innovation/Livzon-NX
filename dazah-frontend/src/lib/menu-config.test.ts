@@ -199,12 +199,12 @@ describe('page permission menu boundary', () => {
       role: 'user',
       module_codes: ['quality', 'administration', 'research'],
       page_permissions: [{
-        page_key: 'rd:project-initiation',
+        page_key: 'rd:projects',
         module_code: 'research',
         permissions: ['access'],
       }],
       page_permission_rollouts: {},
-    })).toBe('/rd/project-initiation')
+    })).toBe('/rd/projects')
   })
 
   it('keeps the first platform module as the administrator landing page', () => {
@@ -449,7 +449,7 @@ describe('equipment menu structure', () => {
     ['/equipment', 'equipment:console'],
     ['/equipment?module=inspection', 'equipment:inspection'],
     ['/equipment?module=maintenance', 'equipment:maintenance'],
-    ['/equipment?module=summary', 'equipment:maintenance'],
+    ['/equipment?module=summary', 'equipment:summary'],
     ['/equipment?module=assets', 'equipment:assets'],
     // 旧功能页与旧车间子路径仍按原功能页 key 解析（路由层重定向到工作台）
     ['/equipment/assets', 'equipment:assets'],
@@ -503,8 +503,7 @@ describe('equipment menu structure', () => {
     })).toBe('/equipment?module=inspection')
   })
 
-  it('lands users holding the repair grant on the summary entry first', () => {
-    // 汇总排菜单第一并复用设备检修授权：登录后落到工作台时与工作台默认落地一致
+  it('prioritizes the summary only when the user holds its page grant', () => {
     const user: Parameters<typeof getFirstAuthorizedModulePath>[0] = {
       role: 'user',
       page_permissions: [
@@ -512,7 +511,14 @@ describe('equipment menu structure', () => {
         { page_key: 'equipment:inspection', module_code: 'equipment', permissions: ['access', 'query'] },
       ],
     }
-    expect(getFirstAuthorizedModulePath(user)).toBe('/equipment?module=summary')
+    expect(getFirstAuthorizedModulePath(user)).toBe('/equipment?module=inspection')
+    expect(getFirstAuthorizedModulePath({
+      ...user,
+      page_permissions: [
+        ...(user.page_permissions ?? []),
+        { page_key: 'equipment:summary', module_code: 'equipment', permissions: ['access', 'query'] },
+      ],
+    })).toBe('/equipment?module=summary')
   })
 
   it('lets a user who only holds the ledger grant see and enter the ledger module', () => {
@@ -531,6 +537,23 @@ describe('equipment menu structure', () => {
     expect(getPostLoginPath(user, '/equipment?workshop=101-1&module=assets')).toBe('/equipment?workshop=101-1&module=assets')
     expect(getPostLoginPath(user, '/equipment?workshop=101-1&module=inspection')).toBe('/equipment?module=assets')
     expect(getPostLoginPath(user, '/equipment?workshop=101-1')).toBe('/equipment?workshop=101-1')
+  })
+
+  it('lists and restores the repair summary only for its own grant', () => {
+    const target = '/equipment?module=summary'
+    const summaryUser: Parameters<typeof getFirstAuthorizedModulePath>[0] = {
+      role: 'user',
+      page_permissions: [
+        { page_key: 'equipment:summary', module_code: 'equipment', permissions: ['access', 'query'] },
+      ],
+    }
+    const equipment = getAuthorizedPageMenus([], summaryUser.page_permissions).find((menu) => menu.key === 'equipment')
+    expect(equipment?.children.map((item) => item.key)).toEqual(['summary'])
+    expect(getPostLoginPath(summaryUser, target)).toBe(target)
+    expect(getPostLoginPath({ role: 'user', page_permissions: [
+      { page_key: 'equipment:summary', module_code: 'equipment', permissions: [] },
+      { page_key: 'equipment:maintenance', module_code: 'equipment', permissions: ['access', 'query'] },
+    ] }, '/equipment?workshop=101-1')).toBe('/equipment?workshop=101-1')
   })
 })
 

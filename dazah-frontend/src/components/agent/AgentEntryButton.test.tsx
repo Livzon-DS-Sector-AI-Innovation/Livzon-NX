@@ -3,7 +3,8 @@
 import { act } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { AgentEntryButton } from "./AgentEntryButton"
+import { useAgentStore } from "@/stores/agent"
+import { AGENT_PANEL_ID, AgentEntryButton } from "./AgentEntryButton"
 
 describe("AgentEntryButton", () => {
   let host: HTMLDivElement
@@ -19,36 +20,35 @@ describe("AgentEntryButton", () => {
   afterEach(async () => {
     await act(async () => root.unmount())
     host.remove()
+    useAgentStore.getState().setOpen(false)
     vi.unstubAllGlobals()
   })
 
-  it("shows the Agent identity and opens the assistant", async () => {
-    const onClick = vi.fn()
-    await act(async () => root.render(<AgentEntryButton onClick={onClick} />))
+  it("opens and reopens the assistant from the same labeled toolbar button", async () => {
+    await act(async () => root.render(<AgentEntryButton />))
 
-    const button = host.querySelector("button")
-    expect(button?.getAttribute("aria-label")).toBe("打开中枢助手")
-    expect(button?.textContent).toContain("LIVZON")
+    const button = host.querySelector<HTMLButtonElement>(".agent-toolbar-entry")
     expect(button?.textContent).toContain("智能助手")
+    expect(button?.querySelector(".agent-toolbar-mark")?.getAttribute("aria-hidden")).toBe("true")
+    expect(button?.getAttribute("aria-expanded")).toBe("false")
     await act(async () => button?.click())
-    expect(onClick).toHaveBeenCalledOnce()
+    expect(useAgentStore.getState().open).toBe(true)
+    expect(button?.getAttribute("aria-expanded")).toBe("true")
+    expect(button?.getAttribute("aria-controls")).toBe(AGENT_PANEL_ID)
+
+    await act(async () => useAgentStore.getState().setMinimized(true))
+    expect(button?.getAttribute("aria-expanded")).toBe("false")
+    await act(async () => button?.click())
+    expect(useAgentStore.getState().minimized).toBe(false)
+    expect(button?.getAttribute("aria-expanded")).toBe("true")
   })
 
-  it("identifies a minimized conversation and keeps loading non-interactive", async () => {
-    await act(async () => root.render(<AgentEntryButton minimized />))
-    expect(host.querySelector("button")?.getAttribute("aria-label")).toBe("展开中枢助手")
-    expect(host.querySelector("button")?.textContent).toContain("继续对话")
-
-    await act(async () => root.render(<AgentEntryButton loading />))
-    expect(host.querySelector("button")?.getAttribute("aria-label")).toBe("正在加载中枢助手")
-    expect(host.querySelector("button")?.disabled).toBe(true)
-  })
-
-  it.each([{}, { minimized: true }, { loading: true }])("ignores the retired visibility preference for every entry variant: %j", async (props) => {
+  it("ignores the retired visibility preference", async () => {
     localStorage.setItem('dazah.agent.floating-entry-visible', 'false')
     try {
-      await act(async () => root.render(<AgentEntryButton {...props} />))
-      expect(host.querySelector('button')).not.toBeNull()
+      await act(async () => root.render(<AgentEntryButton />))
+      expect(host.querySelector('.agent-toolbar-entry')?.textContent).toContain('智能助手')
+      expect(host.querySelector('.agent-toolbar-more')?.textContent).toContain('更多工具')
     } finally {
       localStorage.removeItem('dazah.agent.floating-entry-visible')
     }

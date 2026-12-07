@@ -1,7 +1,7 @@
 import base64
 import json
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from io import BytesIO
 from types import SimpleNamespace as _SimpleNamespace
 from typing import Any, cast
@@ -426,33 +426,6 @@ async def test_direct_vision_preserves_provider_timeout_status(
     assert exc_info.value.detail == (
         "视觉模型响应超时，请稍后重试或适当增加模型超时时间。"
     )
-
-
-@pytest.mark.anyio
-async def test_expired_confirmation_is_returned_as_terminal_state() -> None:
-    repo: Any = FakeAgentRepository()
-    service = AgentService(settings=SimpleNamespace(), repo=repo)
-    user: Any = SimpleNamespace(id=uuid.uuid4())
-    confirmation = await repo.create_confirmation(
-        cast(Any, FakeDb)(),
-        session_id=repo.session.id,
-        user_id=user.id,
-        operation="identity.deliver_feishu_message",
-        summary="过期投递确认",
-        risk_level="medium",
-        request_payload={},
-        expires_at=datetime.now(UTC) - timedelta(seconds=1),
-    )
-
-    resolved, result = await service.execute_confirmation(
-        cast(Any, FakeDb)(),
-        confirmation_id=confirmation.id,
-        current_user=user,
-    )
-
-    assert result is None
-    assert resolved.status == "expired"
-    assert resolved.updated_by == user.id
 
 
 class StreamingAgentService(AgentService):

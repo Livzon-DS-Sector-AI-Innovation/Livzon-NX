@@ -28,7 +28,16 @@ from .runtime_experience import (
     propose_experience,
 )
 from .runtime_models import RuntimeEvent, RuntimeRun
+from .runtime_progress import list_run_progress
 from .runtime_purchase import ReplenishmentIn
+from .runtime_steering import (
+    STEERING_EVENTS,
+    STEERING_QUEUED,
+    SteeringIn,
+    latest_steering,
+    steering_status,
+    submit_steering,
+)
 from .runtime_store import (
     ACTIVE,
     TERMINAL,
@@ -41,10 +50,10 @@ from .runtime_store import (
     RunOverview,
     RunPage,
     RunStatus,
+    cancel_locked_run,
     create_run,
     current_interaction,
     owned_run,
-    record,
     runtime_limits,
     runtime_usage,
     submit_decision,
@@ -64,6 +73,7 @@ TIMELINE_KINDS = frozenset({
     "context_compacted", "experience_reused",
     "recovery_attempt", "recovery_verified", "recovery_failed", "recovery_decision",
     "business_dispatch", "business_decision",
+    *STEERING_EVENTS,
 })
 
 
@@ -208,12 +218,17 @@ async def get_run(run_id: UUID, user: RequiredUser, db: Database) -> RunDetail:
         .order_by(RuntimeEvent.sequence.desc())
         .limit(12)
     )).all()
+    progress = await list_run_progress(
+        db, user, session_id=run.session_id, run_id=run.id,
+    )
     return RunDetail(
         **RunOut.model_validate(run).model_dump(),
         interaction=InteractionOut.model_validate(current) if current else None,
         claims=run.claims,
         tool_calls=run.tool_calls,
         lease_until=run.lease_until,
+        progress=progress[0].steps if progress else [],
+        steering_status=steering_status(run, await latest_steering(db, run)),
         timeline=[
             RunHistoryEvent(
                 sequence=event.sequence,
@@ -227,15 +242,43 @@ async def get_run(run_id: UUID, user: RequiredUser, db: Database) -> RunDetail:
     )
 
 
+@router.post(
+    "/runs/{run_id}/steering", status_code=202, response_model=RunOut,
+    responses={
+        403: {"description": "任务身份授权已变化或当前使用模拟登录"},
+        404: {"description": "任务不存在或不属于当前用户"},
+        409: {
+            "description": (
+                "补充指令冲突。detail.error_code 为 AGENT_STEERING_KEY、"
+                "AGENT_STEERING_UNAVAILABLE、AGENT_STEERING_VERSION "
+                "或 AGENT_STEERING_PENDING"
+            ),
+        },
+    },
+)
+async def steer_run(
+    run_id: UUID, instruction: SteeringIn, request: Request, user: RequiredUser,
+    db: Database, idempotency_key: IdempotencyKey,
+) -> RuntimeRun:
+    run = await owned_run(db, run_id, user, lock=True)
+    if user.session_version != run.session_version:
+        raise HTTPException(403, "任务的身份授权已变化，请重新发起")
+    if run.impersonated or getattr(request.state, "impersonation", None) is not None:
+        raise HTTPException(403, "模拟身份不能提交补充指令")
+    await submit_steering(db, run, instruction, idempotency_key)
+    await db.flush()
+    await db.refresh(run)
+    await db.commit()
+    return run
+
+
 @router.post("/runs/{run_id}/cancel", response_model=RunOut)
 async def cancel_run(
     run_id: UUID, request: Request, user: RequiredUser, db: Database
 ) -> RuntimeRun:
     run = await owned_run(db, run_id, user, lock=True)
-    if (
-        getattr(request.state, "impersonation", None) is not None
-        and not run.impersonated
-    ):
+    impersonation = getattr(request.state, "impersonation", None)
+    if impersonation is not None and not run.impersonated:
         raise HTTPException(403, "模拟登录不能修改此任务")
     if run.status not in TERMINAL:
         if run.status not in {
@@ -246,11 +289,10 @@ async def cancel_run(
             "waiting_confirmation",
         }:
             raise HTTPException(409, "任务正在执行，暂时不能取消")
-        run.status = "cancelled"
-        run.version += 1
-        run.fence += 1
-        run.lease_until = None
-        record(db, run, "cancelled", {})
+        await cancel_locked_run(
+            db, run,
+            actor_id=impersonation.administrator_id if impersonation else user.id,
+        )
         await db.flush()
         await db.refresh(run)
     return run
@@ -362,7 +404,8 @@ async def events(
                                 occurred_at=row.created_at,
                                 sequence=row.sequence,
                                 type=row.kind,
-                                data=row.data,
+                                data={"version": row.data.get("version")}
+                                if row.kind == STEERING_QUEUED else row.data,
                             ),
                         )
                     )

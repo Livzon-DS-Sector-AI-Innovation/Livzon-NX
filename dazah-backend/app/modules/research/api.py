@@ -25,6 +25,7 @@ from app.modules.research.schemas import (
     ResearchProjectResponse,
     ResearchProjectUpdate,
 )
+from app.platform.identity.data_scope import current_page_key
 from app.shared.module_api import create_module_router
 from app.shared.module_registry import MODULES_BY_CODE
 
@@ -373,6 +374,9 @@ async def get_routes(
     from sqlalchemy import func, or_, select
 
     from app.modules.research.models import RouteDevelopment
+
+    if current_page_key.get() == "rd:process-optimization" and status != "completed":
+        raise HTTPException(403, "工艺优化页面仅可查询已完成的来源路线")
 
     query = select(RouteDevelopment).where(RouteDevelopment.is_deleted.is_(False))
     count_query = (

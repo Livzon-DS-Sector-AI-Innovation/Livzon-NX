@@ -2,13 +2,14 @@
 
 import hashlib
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
-from sqlalchemy import Interval, case, func, literal, or_, select
+from sqlalchemy import Interval, case, func, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -17,21 +18,23 @@ from app.core.exceptions import AppException
 from app.platform.identity.models import User
 
 from .access_scope import AgentAccessScopeService
-from .models import AgentMessage, AgentSession
-from .runtime_models import RuntimeEvent, RuntimeInteraction, RuntimeRun
+from .models import AgentConfirmation, AgentMessage, AgentSession
+from .page_context import read_browser_snapshot
+from .runtime_models import ACTIVE as ACTIVE
+from .runtime_models import BUSY, RuntimeEvent, RuntimeInteraction, RuntimeRun
+from .runtime_models import WAITING as WAITING
+from .runtime_progress import AgentProgress
 from .schemas import AgentChatRequest
 from .service import AgentService
 
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
-WAITING = frozenset({"waiting_input", "waiting_confirmation"})
-ACTIVE = frozenset({"running", "recovering"})
-BUSY = frozenset({"queued", *ACTIVE, *WAITING})
 LEASE = timedelta(seconds=30)
 ACTIVE_RUN_PENALTY = timedelta(seconds=15)
 RunStatus = Literal[
     "queued", "running", "recovering", "waiting_input", "waiting_confirmation",
     "waiting_approval", "completed", "failed", "cancelled",
 ]
+SteeringStatus = Literal["unavailable", "available", "pending"]
 
 
 class LeaseLostError(Exception):
@@ -103,6 +106,8 @@ class RunDetail(RunOut):
     tool_calls: int
     lease_until: datetime | None
     timeline: list[RunHistoryEvent]
+    progress: list[AgentProgress] = Field(default_factory=list)
+    steering_status: SteeringStatus = "unavailable"
 
 
 class DecisionIn(BaseModel):
@@ -165,6 +170,18 @@ def payload_hash(value: object) -> str:
     ).hexdigest()
 
 
+def clear_page_context(run: RuntimeRun) -> None:
+    if run.checkpoint and "page_context" in run.checkpoint:
+        run.checkpoint = {
+            key: value for key, value in run.checkpoint.items() if key != "page_context"
+        }
+
+
+def page_sharing_read_only(run: RuntimeRun) -> bool:
+    checkpoint = run.checkpoint or {}
+    return checkpoint.get("page_read_only") is True or "page_context" in checkpoint
+
+
 def record(
     db: AsyncSession, run: RuntimeRun, kind: str, data: dict[str, JsonValue],
     *,
@@ -192,16 +209,31 @@ async def create_run(
 ) -> RuntimeRun:
     if not request.message.strip():
         raise HTTPException(422, "请输入任务内容")
+    raw_page_hint = request.context.get("page_context")
+    # Any browser page context enrolls the turn in the server-side read-only mode.
+    read_only = isinstance(raw_page_hint, Mapping)
+    if read_only and replenishment is not None:
+        raise HTTPException(422, "共享页面时仅支持数据读取")
     await db.execute(select(User.id).where(User.id == user.id).with_for_update())
     await AgentAccessScopeService().get_current_scope(db, user=user)
     tenant = user.tenant_key or "default"
-    # A browser page hint cannot grant capabilities.
-    request.context = (
-        {"page_context": request.context["page_context"]}
-        if "page_context" in request.context
+    snapshot = read_browser_snapshot(raw_page_hint)
+    snapshot_data = (
+        snapshot.model_dump(mode="json", exclude_none=True) if snapshot else None
+    )
+    # Only page identity and filters belong in conversation history.
+    request_context = (
+        {"page_context": {
+            key: value for key, value in raw_page_hint.items() if key != "snapshot"
+        }}
+        if isinstance(raw_page_hint, Mapping)
         else {}
     )
-    digest = payload_hash([request.model_dump(mode="json"), replenishment])
+    request = request.model_copy(update={"context": request_context})
+    digest = payload_hash([
+        request.model_dump(mode="json"), replenishment,
+        *([snapshot_data] if snapshot_data is not None else []),
+    ])
     previous = await db.scalar(
         select(RuntimeRun).where(
             RuntimeRun.tenant_id == tenant,
@@ -256,6 +288,17 @@ async def create_run(
         user_id=user.id,
         uploads=uploads,
     )
+    checkpoint: dict[str, JsonValue] = (
+        {"snapshots": {}, "writes": {}, "page_read_only": True} if read_only else {}
+    )
+    if resolved_page_hint := request.context.get("page_context"):
+        checkpoint.update({
+            "snapshots": {}, "writes": {},
+            "page_context": {
+                **resolved_page_hint,
+                **({"snapshot": snapshot_data} if snapshot_data else {}),
+            },
+        })
     run = RuntimeRun(
         tenant_id=tenant,
         user_id=user.id,
@@ -266,6 +309,7 @@ async def create_run(
         request_key=key,
         request_hash=digest,
         replenishment=replenishment,
+        checkpoint=checkpoint,
         status="queued",
         sequence=0,
     )
@@ -309,6 +353,33 @@ async def current_interaction(
         .limit(1)
     )
     return result.first()
+
+
+async def cancel_locked_run(
+    db: AsyncSession, run: RuntimeRun, *, actor_id: UUID | None = None,
+    reason: str | None = None,
+) -> None:
+    """Cancel a locked run and its pending tool confirmations in one transaction."""
+    request = AgentConfirmation.request_payload
+    await db.execute(
+        update(AgentConfirmation).where(
+            AgentConfirmation.user_id == run.user_id,
+            AgentConfirmation.session_id == run.session_id,
+            AgentConfirmation.status == "pending",
+            AgentConfirmation.is_deleted.is_(False),
+            request["trace_id"].as_string() == str(run.id),
+            request["subject"]["tenant_id"].as_string() == run.tenant_id,
+            request["execution_context"]["source"].as_string() == "runtime",
+        ).values(status="cancelled", updated_by=actor_id)
+    )
+    run.status = "cancelled"
+    clear_page_context(run)
+    run.version += 1
+    run.fence += 1
+    run.lease_until = None
+    record(
+        db, run, "cancelled", {"reason": reason} if reason else {}, actor_id=actor_id,
+    )
 
 
 async def submit_decision(
@@ -356,8 +427,6 @@ async def submit_decision(
         )
     current.decision = decision.choice
     current.decision_key = key
-    run.status = "cancelled" if decision.choice == "cancel" else "queued"
-    run.version += 1
     if current.kind in {"recovery", "business_write"}:
         event_kind = (
             "recovery_decision" if current.kind == "recovery" else "business_decision"
@@ -371,7 +440,12 @@ async def submit_decision(
             },
             actor_id=actor_id,
         )
-    record(db, run, "cancelled" if run.status == "cancelled" else "queued", {})
+    if decision.choice == "cancel":
+        await cancel_locked_run(db, run, actor_id=actor_id)
+    else:
+        run.status = "queued"
+        run.version += 1
+        record(db, run, "queued", {})
 
 
 async def claim(db: AsyncSession) -> tuple[UUID, int] | None:
@@ -458,6 +532,7 @@ async def claim(db: AsyncSession) -> tuple[UUID, int] | None:
     run.version += 1
     if run.claims >= limits.claims_per_run:
         run.status = "failed"
+        clear_page_context(run)
         run.fault_code = "recovery_budget_exhausted"
         run.lease_until = None
         record(db, run, "failed", {"fault_code": run.fault_code})

@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { App as AntApp } from 'antd'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAuthStore } from '@/stores/auth'
 
 const api = vi.hoisted(() => ({
   fetchInspectionFeishuRecords: vi.fn(),
@@ -110,6 +111,7 @@ describe('FeishuInspectionPage', () => {
   let root: Root
 
   beforeEach(() => {
+    useAuthStore.getState().setUser({ id: 'equipment-admin', name: '设备管理员', role: 'admin' })
     api.fetchInspectionFeishuRecords.mockResolvedValue(
       paged([todayRecord, multiFailRecord, emptyAmRecord]),
     )
@@ -154,6 +156,7 @@ describe('FeishuInspectionPage', () => {
 
   afterEach(() => {
     act(() => root.unmount())
+    useAuthStore.getState().clearUser()
     container.remove()
     vi.clearAllMocks()
   })

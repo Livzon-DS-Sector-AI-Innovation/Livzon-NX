@@ -1,7 +1,8 @@
 "use client"
 
 import { useMemo, useState, type ReactNode } from "react"
-import ReactMarkdown from "react-markdown"
+import ReactMarkdown, { type Components } from "react-markdown"
+import remarkCjkFriendly from "remark-cjk-friendly"
 
 import {
   type AgentArtifact,
@@ -18,7 +19,14 @@ type MessageSegment =
   | { type: "markdown"; content: string }
   | { type: "table"; table: BusinessTable }
 
+const markdownComponents = {
+  img: ({ alt }) => alt ? <span>{alt}</span> : null,
+} satisfies Components
+
+const markdownPlugins = [remarkCjkFriendly]
+
 const inlineMarkdownComponents = {
+  ...markdownComponents,
   p: ({ children }: { children?: ReactNode }) => <>{children}</>,
 }
 
@@ -129,7 +137,7 @@ function previewText(value: string): string {
 
 function InlineMarkdown({ children }: { children: string }) {
   return (
-    <ReactMarkdown components={inlineMarkdownComponents}>
+    <ReactMarkdown components={inlineMarkdownComponents} remarkPlugins={markdownPlugins}>
       {children}
     </ReactMarkdown>
   )
@@ -146,7 +154,9 @@ function DetailValue({ value }: { value: string }) {
         <span className="agent-business-details-action">展开明细</span>
       </summary>
       <div className="agent-business-details-body">
-        <ReactMarkdown>{normalizeDetailMarkdown(value)}</ReactMarkdown>
+        <ReactMarkdown components={markdownComponents} remarkPlugins={markdownPlugins}>
+          {normalizeDetailMarkdown(value)}
+        </ReactMarkdown>
       </div>
     </details>
   )
@@ -259,7 +269,9 @@ export function BusinessMessageContent({
             segment.type === "table" ? (
               <BusinessCardsFromTable key={`table-${index}`} table={segment.table} />
             ) : (
-              <ReactMarkdown key={`markdown-${index}`}>{segment.content}</ReactMarkdown>
+              <ReactMarkdown key={`markdown-${index}`} components={markdownComponents} remarkPlugins={markdownPlugins}>
+                {segment.content}
+              </ReactMarkdown>
             ),
           )}
           {streaming && <span className="agent-stream-cursor" aria-hidden="true" />}

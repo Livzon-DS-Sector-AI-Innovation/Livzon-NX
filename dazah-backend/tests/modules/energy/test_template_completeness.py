@@ -59,6 +59,54 @@ def test_empty_named_source_is_preserved_in_subtotal_dependencies() -> None:
     assert any("待核设备" in issue and "无原始读数" in issue for issue in draft.issues)
 
 
+def test_october_filter_is_a_daily_counter_despite_its_label() -> None:
+    book = openpyxl.Workbook()
+    source = book.active
+    source.title = "饮用水码"
+    source.append(["日期", None, None, None, None, "202过滤(月底抄表)"])
+    source.append(["10/1", None, None, None, None, 100])
+    source.append(["10/2", None, None, None, None, 110])
+    usage = book.create_sheet("饮用水量")
+    usage.append(["日期", None, None, None, None, None, None, "202过滤(月底抄表)"])
+    usage.append(
+        ["10/1", None, None, None, None, None, None, "=饮用水码!F3-饮用水码!F2"]
+    )
+
+    draft = extract_template(preview(book))
+
+    assert draft.meters[0].frequency == "daily"
+    assert draft.rules[0].frequency == "daily"
+    assert draft.rules[0].terms[0].metric_key == "point:" + stable_code("饮用水码", 6)
+
+
+def test_reordered_steam_difference_terms_share_one_calculation() -> None:
+    book = openpyxl.Workbook()
+    steam = book.active
+    steam.title = "蒸汽码"
+    steam.append(["日期", "来汽", "锅炉", "分表1", "分表2"])
+    for day in range(1, 4):
+        steam.append([f"10/{day}", 100 * day, 60 * day, 20 * day, 30 * day])
+    usage = book.create_sheet("蒸汽量")
+    usage.append(["日期", "来汽", "锅炉", "分表1", "分表2", "差值"])
+    for row, difference in ((2, "=B2+C2-E2-D2"), (3, "=B3+C3-D3-E3")):
+        usage.append(
+            [
+                f"10/{row - 1}",
+                *(f"=蒸汽码!{c}{row + 1}-蒸汽码!{c}{row}" for c in "BCDE"),
+                difference,
+            ]
+        )
+
+    draft = extract_template(preview(book))
+
+    rule = next(rule for rule in draft.rules if rule.source_column == 6)
+    assert [(term.metric_key, term.coefficient) for term in rule.terms] == [
+        ("rule:" + stable_code("蒸汽量", column), coefficient)
+        for column, coefficient in ((2, 1), (3, 1), (5, -1), (4, -1))
+    ]
+    assert not any("计算组成变化" in issue for issue in draft.issues)
+
+
 def test_unnamed_output_keeps_source_identity_and_downstream_sum() -> None:
     book = openpyxl.Workbook()
     source = book.active
@@ -192,7 +240,7 @@ async def test_real_preview_and_draft_routes_preserve_empty_source(
         ) as client:
             uploaded = await client.post(
                 "/api/v1/energy/imports/preview",
-                params={"year": 2026},
+                params={"year": 2026, "numbers_only": False},
                 files={
                     "file": (
                         "source.xlsx",

@@ -15,6 +15,7 @@ from app.platform.identity.models import User
 
 from .models import AgentMessage, AgentToolCatalog
 from .runtime_models import RuntimeEvent, RuntimeRun
+from .runtime_steering import STEERING_APPLIED
 from .runtime_store import owned_run, record
 from .tools import AgentToolSpec, tool_registry
 
@@ -138,7 +139,7 @@ async def _extract(
     # A fresh aggregation after the last recovery establishes a successful read batch.
     boundary = select(func.coalesce(func.max(RuntimeEvent.sequence), 0)).where(
         RuntimeEvent.run_id == run.id,
-        RuntimeEvent.kind == "recovering",
+        RuntimeEvent.kind.in_(("recovering", STEERING_APPLIED)),
     ).scalar_subquery()
     aggregated = await db.scalar(select(func.max(RuntimeEvent.sequence)).where(
         RuntimeEvent.run_id == run.id,

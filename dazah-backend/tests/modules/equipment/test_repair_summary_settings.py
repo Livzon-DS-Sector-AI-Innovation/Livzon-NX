@@ -2,18 +2,40 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from httpx import AsyncClient
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.router import api_router
+from app.core.database import get_db
 from app.core.exceptions import AppException
 from app.modules.equipment.models.repair_ledger import RepairSummarySettings
 from app.modules.equipment.service import repair_ledger as service
 from app.modules.equipment.service import workshop as workshop_service
+from app.platform.identity.deps import get_current_user
+from app.platform.identity.models import User
+from app.platform.identity.page_permissions import PagePermissionService
+
+
+@pytest.fixture
+async def summary_client(
+    _equipment_session: AsyncSession, test_reporter: User
+) -> AsyncIterator[AsyncClient]:
+    # Run the mounted routes and permission dependencies without Redis admission.
+    app = FastAPI()
+    app.include_router(api_router, prefix="/api/v1")
+    app.dependency_overrides[get_db] = lambda: _equipment_session
+    app.dependency_overrides[get_current_user] = lambda: test_reporter
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        yield client
 
 
 async def _purge(db: AsyncSession) -> None:
@@ -85,12 +107,34 @@ async def test_settings_reject_invalid_values(db_session: AsyncSession) -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("page_key", "permissions", "expected"),
+    [
+        ("equipment:maintenance", ["access", "query", "operate"], False),
+        ("equipment:summary", ["access", "query"], False),
+        ("equipment:summary", ["access", "query", "operate"], True),
+    ],
+)
+async def test_settings_require_summary_operate_grant(
+    monkeypatch: pytest.MonkeyPatch, page_key, permissions, expected
+) -> None:
+    get_grants = AsyncMock(return_value=[
+        SimpleNamespace(page_key=page_key, permissions=permissions)
+    ])
+    monkeypatch.setattr(PagePermissionService, "effective_grants", get_grants)
+    db = AsyncMock(spec=AsyncSession)
+    user = User(name="检修汇总用户", role="user")
+
+    assert await service.can_edit_summary_settings(db, user) is expected
+    get_grants.assert_awaited_once_with(db, user=user)
+
+
 async def test_settings_endpoints_read_save_and_reset(
-    _equipment_session: AsyncSession, client: AsyncClient
+    _equipment_session: AsyncSession, summary_client: AsyncClient
 ) -> None:
     await _purge(_equipment_session)
     try:
-        response = await client.get(
+        response = await summary_client.get(
             "/api/v1/equipment/repair/summary/settings"
         )
         assert response.status_code == 200
@@ -99,7 +143,7 @@ async def test_settings_endpoints_read_save_and_reset(
         assert payload["range_key"] == "30d"
         assert payload["can_edit"] is True
 
-        saved = await client.put(
+        saved = await summary_client.put(
             "/api/v1/equipment/repair/summary/settings",
             json={
                 "sort_field": "abnormal_count",
@@ -113,7 +157,7 @@ async def test_settings_endpoints_read_save_and_reset(
         assert saved.json()["data"]["range_key"] == "year"
         assert saved.json()["data"]["workshops"] is None
 
-        reset = await client.delete(
+        reset = await summary_client.delete(
             "/api/v1/equipment/repair/summary/settings"
         )
         assert reset.status_code == 200
@@ -124,8 +168,7 @@ async def test_settings_endpoints_read_save_and_reset(
 
 
 async def test_settings_write_requires_operate_permission(
-    _equipment_session: AsyncSession,
-    client: AsyncClient,
+    summary_client: AsyncClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
@@ -133,7 +176,7 @@ async def test_settings_write_requires_operate_permission(
         "can_edit_summary_settings",
         AsyncMock(return_value=False),
     )
-    response = await client.put(
+    response = await summary_client.put(
         "/api/v1/equipment/repair/summary/settings",
         json={
             "sort_field": "workshop",

@@ -36,7 +36,6 @@
 .compositionValues { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; text-align: center; }
 .compositionValues > div { display: grid; gap: 2px; }
 .compositionValues strong { font-size: 18px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.emptyChart { min-height: 235px; display: grid; place-content: center; }
 @container (1200px < width <= 1450px) {
   .metrics .metric { padding-inline: 6px; }
   .metricValue { font-size: 20px; line-height: 26px; }

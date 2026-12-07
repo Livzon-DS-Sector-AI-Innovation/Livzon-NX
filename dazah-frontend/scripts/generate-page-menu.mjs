@@ -32,6 +32,20 @@ function node(item) {
 const { moduleMenus } = load(path.join(root, 'src/lib/menu-config.ts'))
 const reviewedModules = new Set(['production', 'hr', 'warehouse', 'quality', 'procurement', 'equipment', 'energy'])
 const output = moduleMenus.filter((menuModule) => reviewedModules.has(menuModule.moduleCode)).map(node)
+// Preserve the existing ACL paths for legacy workbench pages. The summary
+// has its own permission identity at its current workbench URL.
+const equipment = output.find(item => item.key === 'equipment')
+if (equipment) {
+  const permissionRoutes = new Map([
+    ['summary', '/equipment?module=summary'],
+    ['inspection', '/equipment/inspection'],
+    ['maintenance', '/equipment/maintenance'],
+    ['assets', '/equipment/assets'],
+  ])
+  equipment.children = equipment.children
+    .filter(item => permissionRoutes.has(item.key))
+    .map(item => ({ ...item, path: permissionRoutes.get(item.key) }))
+}
 // The merged ledger has one navigation entry but two independently granted
 // pages. Export the input page too, so regenerating names cannot remove its ACL.
 const energy = output.find(item => item.key === 'energy')

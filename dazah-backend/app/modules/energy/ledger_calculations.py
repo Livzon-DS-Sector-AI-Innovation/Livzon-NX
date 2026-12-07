@@ -24,6 +24,11 @@ class Calculation:
     value: Decimal | None
     status: str
     provenance: dict[str, JsonValue]
+    rejected_value: Decimal | None = None
+
+    @property
+    def calculated_value(self) -> Decimal | None:
+        return self.rejected_value if self.rejected_value is not None else self.value
 
 
 def bounded_result(
@@ -170,7 +175,8 @@ def calculate_rule(rule: RuleDefinition, inputs: dict[str, Calculation]) -> Calc
         else:
             value = sum(weighted, Decimal(0))
     if value < 0 and rule.report_scope != "check":
-        return Calculation(None, "negative_usage", provenance)
+        result = bounded_result(value, "negative_usage", provenance)
+        return Calculation(None, result.status, provenance, rejected_value=result.value)
     return bounded_result(value, "complete", provenance)
 
 

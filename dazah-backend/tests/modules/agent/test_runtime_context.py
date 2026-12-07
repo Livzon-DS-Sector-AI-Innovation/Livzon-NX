@@ -10,17 +10,22 @@ import pytest
 from cryptography.fernet import Fernet
 from dazah_agent_runtime.conversation_context import HistoryEntry
 from dazah_agent_runtime.workflow import RecoverableAgentError, build_graph
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 from langgraph.checkpoint.memory import InMemorySaver
 
 from app.core import secrets
 from app.core.config import get_settings
+from app.core.database import get_db
 from app.core.llm.exceptions import LLMProviderError
+from app.modules.agent import runtime_api, worker
 from app.modules.agent import runtime_context as context
-from app.modules.agent import worker
 from app.modules.agent.models import AgentMessage, AgentSession
 from app.modules.agent.repository import AgentRepository
 from app.modules.agent.runtime_model_router import RuntimeModelRouter
+from app.modules.agent.runtime_models import RuntimeRun
 from app.modules.agent.schemas import AgentToolExecuteResponse
+from app.platform.identity.deps import require_current_user
 from app.platform.identity.models import User
 
 
@@ -137,6 +142,7 @@ async def test_context_provider_failure_and_revoke_do_not_create_a_cache(
     ("帮我查看AI创新部有哪些人", "hr.list_contacts"),
     ("一共有多少个部门", "hr.list_contact_departments"),
     ("下一页还有哪些批次", "production.list_batches"),
+    ("工作日上午 9 点", None),
 ])
 async def test_runtime_follow_up_uses_same_history_for_planning_and_reply(
     monkeypatch, summary_storage, question, operation,
@@ -145,8 +151,8 @@ async def test_runtime_follow_up_uses_same_history_for_planning_and_reply(
     user = SimpleNamespace(id=uuid4(), grant_version=4, session_version=2, role="user")
     run = SimpleNamespace(
         id=work.run_id, session_id=uuid4(), message_id=uuid4(), tenant_id="tenant-a",
-        session_version=2, impersonated=False, status="running", fence=1,
-        lease_until=worker.utcnow() + timedelta(minutes=1), tool_calls=0,
+        session_version=2, impersonated=False, status="running", fence=1, sequence=0,
+        lease_until=worker.utcnow() + timedelta(minutes=1), tool_calls=0, checkpoint={},
     )
     database = SimpleNamespace(get=AsyncMock(return_value=run))
 
@@ -177,6 +183,7 @@ async def test_runtime_follow_up_uses_same_history_for_planning_and_reply(
     ]
     count_departments = operation == "hr.list_contact_departments"
     next_batch_page = operation == "production.list_batches"
+    confirmed_schedule = question == "工作日上午 9 点"
     if count_departments:
         previous_turn.extend([
             {"role": "user", "content": "AI创新部有哪些人"},
@@ -190,19 +197,34 @@ async def test_runtime_follow_up_uses_same_history_for_planning_and_reply(
             {"role": "user", "content": "看看生产批次"},
             {"role": "assistant", "content": "已展示第 1 页的批次。"},
         ]
-    older = [] if operation else make_history()[:14]
+    if confirmed_schedule:
+        previous_turn = [
+            {"role": "user", "content": "请给我一条例行检查的提醒安排建议。"},
+            {
+                "role": "assistant",
+                "content": "本人定时触发记录为 0 条。你希望在哪些天、几点提醒？",
+            },
+        ]
+    older = [] if operation or confirmed_schedule else make_history()[:14]
     if older:
         older[0] = replace(older[0], content="登记代号为 CTX-A-771")
     prior_operation = (
         "production.list_batches" if next_batch_page else "hr.list_contacts"
     )
+    if confirmed_schedule:
+        prior_operation = "agent.list_scheduled_triggers"
     prior_spec = worker.query_tool(prior_operation)
     assert prior_spec is not None
-    page_key = prior_spec.page_keys[0]
+    page_key = prior_spec.page_keys[0] if prior_spec.page_keys else None
     prior_source = {
         "operation": prior_operation, "result_kind": "records", "total": 825,
         "page_key": page_key, "page": 1, "rows_returned": 20, "rows_presented": 20,
     }
+    if confirmed_schedule:
+        prior_source = {
+            "operation": prior_operation, "result_kind": "records", "total": 0,
+            "page": 1, "rows_returned": 0, "rows_presented": 0,
+        }
     prior_sources = [
         prior_source,
         {**prior_source, "page_key": "synthetic:revoked-page", "total": 404},
@@ -227,10 +249,13 @@ async def test_runtime_follow_up_uses_same_history_for_planning_and_reply(
         "hr.list_contact_departments": "统计飞书联系人部门",
         "production.list_batches": "查询生产批次",
     }
+    if confirmed_schedule:
+        operations = {prior_operation: "查询自动化定时触发"}
+    page_keys = [page_key] if page_key else []
     view = SimpleNamespace(tools=[
         SimpleNamespace(
-            operation=name, summary=label, state="available", page_keys=[page_key],
-            permission_sources=[SimpleNamespace(page_key=page_key)],
+            operation=name, summary=label, state="available", page_keys=page_keys,
+            permission_sources=[SimpleNamespace(page_key=key) for key in page_keys],
         )
         for name, label in operations.items()
     ])
@@ -241,7 +266,9 @@ async def test_runtime_follow_up_uses_same_history_for_planning_and_reply(
         return_value=SimpleNamespace(tool_names=list(operations)),
     ))
     monkeypatch.setattr(worker.PagePermissionService, "effective_grants", AsyncMock(
-        return_value=[SimpleNamespace(page_key=page_key, permissions=["query"])],
+        return_value=[
+            SimpleNamespace(page_key=key, permissions=["query"]) for key in page_keys
+        ],
     ))
     monkeypatch.setattr(worker, "reuse_experience", AsyncMock(return_value=[]))
     work.models = RuntimeModelRouter(
@@ -273,6 +300,8 @@ async def test_runtime_follow_up_uses_same_history_for_planning_and_reply(
             "飞书联系人中，AI创新部有示例联系人。"
             if operation else "刚才查到 825 条飞书联系人。"
         )
+    if confirmed_schedule:
+        result = "建议在每个工作日上午 9 点提醒你做例行检查。"
     tool = AsyncMock(return_value=AgentToolExecuteResponse(
         ok=True, operation=operation or "unused", data=result_data,
     ))
@@ -298,6 +327,8 @@ async def test_runtime_follow_up_uses_same_history_for_planning_and_reply(
             choices = payload["available_queries"]
             available = {item["operation"]: item for item in choices}
             assert set(available) == set(operations)
+            if confirmed_schedule:
+                assert "补齐上一轮所问的条件" in messages[0]["content"]
             if count_departments:
                 assert "meta.total" in available[operation]["output_hint"]
                 assert "只作对照" in messages[0]["content"]
@@ -321,6 +352,9 @@ async def test_runtime_follow_up_uses_same_history_for_planning_and_reply(
                 assert evidence["query_source"]["page"] == 2
         else:
             assert payload["evidence"] == []
+        if confirmed_schedule:
+            assert "继续完成原请求" in messages[0]["content"]
+            assert "工作日上午 9 点" in messages[0]["content"]
         yield {"type": "content", "text": result}
 
     monkeypatch.setattr(
@@ -350,8 +384,162 @@ async def test_runtime_follow_up_uses_same_history_for_planning_and_reply(
         assert request.operation == operation
         assert request.params == arguments
     else:
-        summarize.assert_awaited_once()
+        assert summarize.await_count == (1 if older else 0)
         tool.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("granted_at_enqueue, granted_at_reply", [
+    (True, True), (False, False), (True, False),
+])
+async def test_web_page_snapshot_reaches_only_the_authorized_turn(
+    monkeypatch, granted_at_enqueue, granted_at_reply,
+):
+    user = User(id=uuid4(), name="示例用户", tenant_key="local", grant_version=3,
+                session_version=1)
+    session = SimpleNamespace(id=uuid4(), user_id=user.id)
+    database = SimpleNamespace(
+        execute=AsyncMock(), scalar=AsyncMock(side_effect=[None, 0]), add=Mock(),
+        flush=AsyncMock(), commit=AsyncMock(),
+    )
+
+    async def refresh(run):
+        run.id = uuid4()
+        run.version = 0
+        run.tool_calls = 0
+        run.created_at = run.updated_at = datetime.now(UTC)
+
+    @asynccontextmanager
+    async def db_context():
+        yield database
+
+    database.refresh = refresh
+    database.begin = db_context
+    scope = SimpleNamespace(tool_names=[])
+    grant = SimpleNamespace(page_key="purchasing:supplier", permissions=["query"])
+    grants = AsyncMock(return_value=[grant] if granted_at_enqueue else [])
+    monkeypatch.setattr(worker.PagePermissionService, "effective_grants", grants)
+    monkeypatch.setattr(
+        worker.AgentAccessScopeService, "get_current_scope",
+        AsyncMock(return_value=scope),
+    )
+    monkeypatch.setattr(
+        AgentRepository, "create_session", AsyncMock(return_value=session),
+    )
+    monkeypatch.setattr(AgentRepository, "get_session", AsyncMock(return_value=session))
+    for method in ("list_messages", "list_runtime_history"):
+        monkeypatch.setattr(AgentRepository, method, AsyncMock(return_value=[]))
+    add_message = AsyncMock(side_effect=lambda *args, **kwargs: SimpleNamespace(
+        id=uuid4(), content=kwargs["content"], created_at=datetime.now(UTC),
+        message_metadata=kwargs["metadata"],
+    ))
+    monkeypatch.setattr(AgentRepository, "add_message", add_message)
+    attachment_service = type(worker.AgentService(get_settings()).attachment_service)
+    monkeypatch.setattr(
+        attachment_service, "list_for_session", AsyncMock(return_value=[]),
+    )
+    monkeypatch.setattr(runtime_api, "wake_worker", AsyncMock())
+
+    snapshot = {
+        "text": "供应商 | 状态\nS-01 | 待审核",
+        "charts": [{"title": "到货量", "data": "吨：1月=42", "truncated": False}],
+        "truncated": False,
+    }
+    hint = {
+        "route_path": "/purchasing/supplier",
+        "filters": {"page": "2"},
+    }
+    question = "统计本页到货量并新增供应商"
+    app = FastAPI()
+    app.include_router(runtime_api.router)
+    app.dependency_overrides.update({
+        get_db: lambda: database, require_current_user: lambda: user,
+    })
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test",
+    ) as client:
+        write_response = await client.post(
+            "/runs", headers={"Idempotency-Key": str(uuid4())}, json={
+                "message": question, "context": {"page_context": hint},
+                "replenishment": {
+                    "strategy": "conservative", "material_code": "M-01",
+                    "department": "示例部门", "unit_price": "1",
+                },
+            },
+        )
+        assert write_response.status_code == 422
+        assert write_response.json()["detail"] == "共享页面时仅支持数据读取"
+        response = await client.post(
+            "/runs", headers={"Idempotency-Key": str(uuid4())}, json={
+                "message": question,
+                "context": {"page_context": {**hint, "snapshot": snapshot}},
+            },
+        )
+    assert response.status_code == 202, response.text
+    assert response.json()["status"] == "queued"
+    assert "checkpoint" not in response.json()
+    run = next(call.args[0] for call in database.add.call_args_list
+               if isinstance(call.args[0], RuntimeRun))
+    assert ("page_context" in run.checkpoint) == granted_at_enqueue
+    assert run.checkpoint["page_read_only"] is True
+    assert "S-01" not in json.dumps(add_message.await_args.kwargs["metadata"])
+    if granted_at_enqueue:
+        assert run.checkpoint["page_context"]["snapshot"] == snapshot
+
+    grants.return_value = [grant] if granted_at_reply else []
+    work = worker.Work(run.id, 1)
+    monkeypatch.setattr(worker, "async_session_factory", db_context)
+    monkeypatch.setattr(worker, "locked_lease", AsyncMock(return_value=run))
+    monkeypatch.setattr(worker, "live_user", AsyncMock(return_value=user))
+    monkeypatch.setattr(worker, "live_identity", AsyncMock(return_value=(user, scope)))
+    monkeypatch.setattr(worker.AgentCapabilityViewService, "view", AsyncMock(
+        return_value=SimpleNamespace(tools=[]),
+    ))
+
+    def check_prompt(messages, *, require_read_only_instruction=True):
+        payload = json.loads(messages[-1]["content"])
+        assert payload["request"] == question
+        if require_read_only_instruction:
+            assert "此轮在共享页面只读模式" in messages[0]["content"]
+        if granted_at_reply:
+            page_context = payload["current_page"]
+            assert page_context["page_name"] == "供应商管理"
+            assert page_context["route_path"] == hint["route_path"]
+            assert page_context["filters"] == hint["filters"]
+            assert page_context["snapshot"] == snapshot
+        else:
+            assert "current_page" not in payload
+
+    async def plan(messages, **kwargs):
+        if kwargs["expected_keys"] == ["action", "gap"]:
+            check_prompt(messages, require_read_only_instruction=False)
+            return {"action": "answer", "gap": "none"}
+        check_prompt(messages)
+        assert json.loads(messages[-1]["content"])["confirmed_writes"] == []
+        return {"calls": [], "write": {"operation": "test.write", "arguments": {}}}
+
+    async def answer(messages, **kwargs):
+        check_prompt(messages)
+        content = (
+            "页面上显示 S-01，一月到货量为 42 吨。请在业务页面新增供应商。"
+            if granted_at_reply else "没有当前页面资料。"
+        )
+        yield {"type": "content", "text": content}
+
+    monkeypatch.setattr(
+        worker, "llm_client", SimpleNamespace(chat_json=plan, stream_chat=answer),
+    )
+    result_plan = await work.plan(question)
+    assert not result_plan.calls
+    assert result_plan.write is None
+    review = await work.review_evidence(question, {
+        "evidence": [], "attempts": [], "pending": [], "remaining": 0, "checks": {},
+    })
+    assert review.action == "answer"
+    result = await work.reply(question, [])
+    assert ("S-01" in result) == granted_at_reply
+    await worker.complete(database, run, user, result)
+    assert "page_context" not in run.checkpoint
 
 
 @pytest.mark.asyncio
