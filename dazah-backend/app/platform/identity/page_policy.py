@@ -8234,6 +8234,19 @@ PAGE_API_BINDINGS += _module_api_bindings(
         ),
         (
             "GET",
+            "/safety-commitment-workshops/person-options",
+            (
+                _SAFETY_COMMITMENT_PAGE,
+                # 飞书设置页（安全部人员/签署人选人）与安全承诺页共用该端点，
+                # 浏览器经代理会带上来源页路径，缺登记会导致设置页调用 403。
+                "safety:system-config:safety-feishu-settings",
+            ),
+            "query",
+            None,
+            "not_applicable",
+        ),
+        (
+            "GET",
             "/safety-commitment-cards",
             (_SAFETY_COMMITMENT_PAGE,),
             "query",

@@ -188,18 +188,18 @@ export default function FeishuSettingsPage({
     const query = new URLSearchParams({ limit: '50' })
     if (keyword.trim()) query.set('keyword', keyword.trim())
     try {
-      const res = await fetch(`/api/v1/identity/personnel?${query.toString()}`)
+      const res = await fetch(
+        `/api/v1/safety/safety-commitment-workshops/person-options?${query.toString()}`
+      )
       if (!res.ok) return
       const body = (await res.json()) as {
         data?: {
-          items?: {
-            name?: string
-            department?: string | null
-            feishu_open_id?: string | null
-          }[]
-        }
+          name?: string
+          department?: string | null
+          feishu_open_id?: string | null
+        }[]
       }
-      const items = body.data?.items ?? []
+      const items = body.data ?? []
       setPersonOptions(
         items
           .filter((item) => item.feishu_open_id)
@@ -432,6 +432,18 @@ export default function FeishuSettingsPage({
 
   const wsConnected = Boolean(wsStatus?.connected ?? wsStatus?.is_connected ?? wsStatus?.running)
 
+  // 每个设置卡片各自提供保存入口，避免滚回页面顶部保存
+  const saveButton = (
+    <Button
+      type="primary"
+      icon={<SaveOutlined />}
+      onClick={() => void handleSave()}
+      loading={saving}
+    >
+      保存配置
+    </Button>
+  )
+
   return (
     <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
       <PlatformNotice
@@ -460,9 +472,7 @@ export default function FeishuSettingsPage({
             >
               测试连接
             </Button>
-            <Button type="primary" icon={<SaveOutlined />} onClick={() => void handleSave()} loading={saving}>
-              保存配置
-            </Button>
+            {saveButton}
           </Space>
         }
       >
@@ -511,7 +521,7 @@ export default function FeishuSettingsPage({
         </Space>
       </Card>
 
-      <Card title="隐患多维表格绑定">
+      <Card title="隐患多维表格绑定" extra={saveButton}>
         <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
           <Space.Compact block>
             <Button disabled style={{ cursor: 'default', width: 140 }}>
@@ -556,7 +566,7 @@ export default function FeishuSettingsPage({
             label: '通知设置',
             children: (
       <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
-      <Card title="法规雷达通知（扫描结果推送到飞书）">
+      <Card title="法规雷达通知（扫描结果推送到飞书）" extra={saveButton}>
         <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
           <Space size={12} wrap>
             <Typography.Text>自动扫描（每周一 08:00）</Typography.Text>
@@ -625,7 +635,7 @@ export default function FeishuSettingsPage({
           </div>
         </Space>
       </Card>
-      <Card title="隐患到期提醒（按目标完成日期的提醒节点推送）">
+      <Card title="隐患到期提醒（按目标完成日期的提醒节点推送）" extra={saveButton}>
         <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
           <Space size={12} wrap>
             <Typography.Text>启用到期提醒</Typography.Text>
@@ -693,7 +703,7 @@ export default function FeishuSettingsPage({
           </div>
         </Space>
       </Card>
-      <Card title="消防器材有效期提醒（灭火器/消防栓到期推送）">
+      <Card title="消防器材有效期提醒（灭火器/消防栓到期推送）" extra={saveButton}>
         <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
           <Space size={12} wrap>
             <Typography.Text>启用有效期提醒</Typography.Text>
@@ -759,7 +769,7 @@ export default function FeishuSettingsPage({
           </div>
         </Space>
       </Card>
-      <Card title="妙搭作业票系统对接">
+      <Card title="妙搭作业票系统对接" extra={saveButton}>
         <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
           <Space.Compact block>
             <Button disabled style={{ cursor: 'default', width: 140 }}>
@@ -823,7 +833,7 @@ export default function FeishuSettingsPage({
           )}
         </Space>
       </Card>
-      <Card title="特种作业证件到期提醒">
+      <Card title="特种作业证件到期提醒" extra={saveButton}>
         <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
           <Switch
             checked={form.cert_expiry_notify_enabled}
@@ -870,7 +880,7 @@ export default function FeishuSettingsPage({
           </Typography.Text>
         </Space>
       </Card>
-      <Card title="安全承诺填报（应急〔2018〕74号 每日承诺公告）">
+      <Card title="安全承诺填报（应急〔2018〕74号 每日承诺公告）" extra={saveButton}>
         <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
           <Space size={12} wrap>
             <Typography.Text>启用每日填报推送</Typography.Text>
@@ -910,6 +920,7 @@ export default function FeishuSettingsPage({
             <Select
               mode="tags"
               showSearch
+              filterOption={false}
               style={{ width: '100%' }}
               placeholder="搜索姓名选择安全部人员（可多选）"
               value={form.commitment_safety_user_ids}
@@ -977,32 +988,49 @@ export default function FeishuSettingsPage({
                     }))
                   }
                 />
-                <Input
-                  style={{ width: 170 }}
-                  value={signer.name}
-                  placeholder="姓名"
-                  onChange={(e) =>
+                <Select
+                  showSearch
+                  allowClear
+                  filterOption={false}
+                  style={{ width: 240 }}
+                  placeholder="搜索姓名选择签署人（已绑定飞书）"
+                  value={signer.open_id || undefined}
+                  onSearch={(keyword) => void searchPersonnel(keyword)}
+                  onFocus={() => void searchPersonnel('')}
+                  options={
+                    signer.open_id &&
+                    !personOptions.some(
+                      (opt) => opt.value === signer.open_id
+                    )
+                      ? [
+                          ...personOptions,
+                          {
+                            label: signer.name || signer.open_id,
+                            value: signer.open_id,
+                          },
+                        ]
+                      : personOptions
+                  }
+                  onChange={(value, option) =>
                     setForm((current) => ({
                       ...current,
                       commitment_signers: (current.commitment_signers ?? []).map(
                         (s, i) =>
-                          i === idx ? { ...s, name: e.target.value } : s
+                          i === idx
+                            ? {
+                                ...s,
+                                open_id: (value as string) ?? '',
+                                name: value
+                                  ? String(
+                                      (option as { label?: string })?.label ?? ''
+                                    ).replace(/（.*）$/, '')
+                                  : '',
+                              }
+                            : s
                       ),
                     }))
                   }
-                />
-                <Input
-                  value={signer.open_id}
-                  placeholder="飞书 open_id（ou_ 开头）"
-                  onChange={(e) =>
-                    setForm((current) => ({
-                      ...current,
-                      commitment_signers: (current.commitment_signers ?? []).map(
-                        (s, i) =>
-                          i === idx ? { ...s, open_id: e.target.value } : s
-                      ),
-                    }))
-                  }
+                  notFoundContent="无匹配人员"
                 />
                 <Button
                   danger
@@ -1062,7 +1090,7 @@ export default function FeishuSettingsPage({
             label: '法规雷达',
             children: (
               <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
-      <Card title="EHS 法规库绑定（安全知识库）">
+      <Card title="EHS 法规库绑定（安全知识库）" extra={saveButton}>
         <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
           <Space.Compact block>
             <Button disabled style={{ cursor: 'default', width: 140 }}>
@@ -1113,13 +1141,16 @@ export default function FeishuSettingsPage({
       <Card
         title="飞书事件订阅（WebSocket）"
         extra={
-          <Button
-            icon={<ApiOutlined />}
-            onClick={() => void handleRestartWs()}
-            loading={restartingWs}
-          >
-            重连事件订阅
-          </Button>
+          <Space>
+            <Button
+              icon={<ApiOutlined />}
+              onClick={() => void handleRestartWs()}
+              loading={restartingWs}
+            >
+              重连事件订阅
+            </Button>
+            {saveButton}
+          </Space>
         }
       >
         <Space size={12} wrap>

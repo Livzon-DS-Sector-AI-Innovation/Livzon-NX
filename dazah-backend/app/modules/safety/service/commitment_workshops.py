@@ -338,3 +338,35 @@ async def fills_progress(db: AsyncSession, report_date: date | str) -> dict[str,
         "filled": filled,
         "workshops": rows,
     }
+
+
+async def search_person_options(
+    db: AsyncSession, keyword: str = "", limit: int = 50
+) -> list[dict[str, Any]]:
+    """全厂已绑定飞书的人员候选（车间填报人/安全部/签署人选人用）。
+
+    与 identity/personnel 不同：这里按安全承诺页权限放行，直接返回
+    open_id，避免普通账号因无 identity:read 拿不到联系人字段而搜不到人。
+    """
+    from app.platform.identity.models import User
+
+    stmt = (
+        select(User.name, User.department, User.feishu_open_id)
+        .where(User.is_deleted.is_(False))
+        .where(User.status == "active")
+        .where(User.feishu_open_id.is_not(None))
+        .where(User.feishu_open_id != "")
+        .order_by(User.name.asc())
+        .limit(max(1, min(limit, 200)))
+    )
+    if keyword.strip():
+        stmt = stmt.where(User.name.ilike(f"%{keyword.strip()}%"))
+    rows = (await db.execute(stmt)).all()
+    return [
+        {
+            "name": row.name or "",
+            "department": row.department or "",
+            "feishu_open_id": row.feishu_open_id or "",
+        }
+        for row in rows
+    ]

@@ -34,6 +34,10 @@ MIAO_PAGE_SIZE = 100
 MIAO_HTTP_TIMEOUT = 15.0
 MIAO_HTTP_ATTEMPTS = 3
 DETAIL_CACHE_SECONDS = 60
+# 安全模块固定对接的妙搭应用；设置页留空时回退到该地址
+DEFAULT_MIAO_API_BASE_URL = (
+    "https://j0eukrlohu.feishuapp.com/app/app_17jq1g6gkxz"
+)
 # 列表默认排除已作废票，需显式再拉一轮 cancelled 才能形成全量镜像
 MIAO_STATUS_FILTERS: tuple[str | None, ...] = (None, "cancelled")
 
@@ -62,7 +66,7 @@ async def load_miao_config(db: AsyncSession) -> MiaoConfig | None:
         return None
     base_url = (model.miao_api_base_url or "").strip().rstrip("/")
     if not base_url:
-        return None
+        base_url = DEFAULT_MIAO_API_BASE_URL
     try:
         api_key = decrypt_stored_secret(model.miao_api_key)
     except SafetyFeishuConfigError:
@@ -343,6 +347,7 @@ async def fetch_miao_detail(
 
 
 __all__ = [
+    "DEFAULT_MIAO_API_BASE_URL",
     "DETAIL_CACHE_SECONDS",
     "MiaoConfig",
     "MiaoSyncError",

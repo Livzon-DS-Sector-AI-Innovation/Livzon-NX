@@ -90,19 +90,33 @@ vi.mock('antd', async () => {
     Password: (props: AnyProps) => textInput(props, { type: 'password' }),
   })
   const InputNumber = (props: AnyProps) => textInput(props)
-  // Select(mode=tags) 简化为输入框：逗号分隔即多个值，onChange 收到数组
+  // Select 简化为输入框：mode=tags 逗号分隔多值；单选按选项值回调
   const Select = (props: AnyProps) => {
-    const { value, onChange, placeholder } = props
+    const { value, onChange, placeholder, mode, options, onFocus } = props
+    const opts = (options as { label?: string; value?: string }[] | undefined) ?? []
     return createElement('input', {
-      value: Array.isArray(value) ? (value as string[]).join(',') : '',
+      value: Array.isArray(value)
+        ? (value as string[]).join(',')
+        : ((value as string) ?? ''),
       placeholder: placeholder as string,
-      'data-select': 'tags',
+      'data-select': mode === 'tags' ? 'tags' : 'single',
       ref: (node: HTMLInputElement | null) => {
         if (!node) return
-        node.onchange = () =>
-          (onChange as ((values: string[]) => void) | undefined)?.(
-            node.value.split(',').map((s) => s.trim()).filter(Boolean)
-          )
+        node.onfocus = () => (onFocus as (() => void) | undefined)?.()
+        node.onchange = () => {
+          if (mode === 'tags') {
+            (onChange as ((values: string[]) => void) | undefined)?.(
+              node.value.split(',').map((s) => s.trim()).filter(Boolean)
+            )
+            return
+          }
+          const option = opts.find((opt) => opt.value === node.value)
+          ;(
+            onChange as
+              | ((value: string, option?: unknown) => void)
+              | undefined
+          )?.(node.value, option)
+        }
       },
     })
   }
@@ -618,12 +632,10 @@ describe('FeishuSettingsPage：远程搜索与承诺测试失败分支', () => {
     const fetchMock = vi.fn(async () => ({
       ok: true,
       json: async () => ({
-        data: {
-          items: [
-            { name: '张三', department_name: '安全科', feishu_open_id: 'ou_1' },
-            { name: '无飞书', department_name: null, feishu_open_id: null },
-          ],
-        },
+        data: [
+          { name: '张三', department: '安全科', feishu_open_id: 'ou_1' },
+          { name: '无飞书', department: null, feishu_open_id: null },
+        ],
       }),
     }))
     vi.stubGlobal('fetch', fetchMock)
@@ -711,65 +723,76 @@ describe('FeishuSettingsPage：远程搜索与承诺测试失败分支', () => {
 })
 
 describe('FeishuSettingsPage 承诺签署人编辑器', () => {
-  it('初始化 3 位签署人、编辑与保存 payload 携带列表', async () => {
-    rendered = renderPage({ initialSettings: settingsDetail, initialWsStatus: null })
-    await settle()
+  it('初始化 3 位签署人、搜索选人回填姓名与 open_id、保存', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        data: [
+          { name: '王总', department: '管理层', feishu_open_id: 'ou-signer-1' },
+          { name: '李总', department: null, feishu_open_id: 'ou-signer-2' },
+          { name: '无飞书', department: null, feishu_open_id: null },
+        ],
+      }),
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      rendered = renderPage({ initialSettings: settingsDetail, initialWsStatus: null })
+      await settle()
 
-    act(() => clickLastButton(rendered!.container, '初始化 3 位签署人'))
-    await settle()
+      act(() => clickLastButton(rendered!.container, '初始化 3 位签署人'))
+      await settle()
 
-    // 3 行编辑器：每行 role/name/open_id 三个输入
-    const roleInputs = Array.from(
-      rendered!.container.querySelectorAll('input[placeholder*="角色"]')
-    ) as HTMLInputElement[]
-    expect(roleInputs.length).toBe(3)
+      // 3 行编辑器：每行「角色 + 搜索选人」
+      const roleInputs = Array.from(
+        rendered!.container.querySelectorAll('input[placeholder*="角色"]')
+      ) as HTMLInputElement[]
+      expect(roleInputs.length).toBe(3)
 
-    // 编辑第一行的角色与姓名
-    const setNative = (node: HTMLInputElement, value: string) => {
-      node.value = value
-      node.dispatchEvent(new Event('change', { bubbles: true }))
-    }
-    act(() => setNative(roleInputs[0], '主要负责人'))
-    act(() => {
-      const nameInput = Array.from(
-        rendered!.container.querySelectorAll('input[placeholder="姓名"]')
-      )[0] as HTMLInputElement
-      setNative(nameInput, '王总')
-    })
-    act(() => {
-      const oidInput = Array.from(
-        rendered!.container.querySelectorAll(
-          'input[placeholder="飞书 open_id（ou_ 开头）"]'
-        )
-      )[0] as HTMLInputElement
-      setNative(oidInput, 'ou-signer-1')
-    })
-    await settle()
+      const setNative = (node: HTMLInputElement, value: string) => {
+        node.value = value
+        node.dispatchEvent(new Event('change', { bubbles: true }))
+      }
+      act(() => setNative(roleInputs[0], '主要负责人'))
 
-    act(() => clickLastButton(rendered!.container, '保存配置'))
-    await settle()
-
-    expect(mocks.saveSafetyFeishuSettings).toHaveBeenCalledWith(
-      expect.objectContaining({
-        commitment_signers: expect.arrayContaining([
-          expect.objectContaining({
-            role: '主要负责人',
-            name: '王总',
-            open_id: 'ou-signer-1',
-          }),
-        ]),
+      // 签署人选择器：聚焦拉取全厂人员，选中后自动回填姓名与 open_id
+      const signerSelects = Array.from(
+        rendered!.container.querySelectorAll('input[placeholder*="选择签署人"]')
+      ) as HTMLInputElement[]
+      expect(signerSelects.length).toBe(3)
+      act(() => {
+        signerSelects[0].dispatchEvent(new Event('focus'))
       })
-    )
+      await settle()
+      act(() => setNative(signerSelects[0], 'ou-signer-1'))
+      await settle()
 
-    // 删除一行后剩 2 行
-    const delButtons = Array.from(
-      rendered!.container.querySelectorAll('button')
-    ).filter((b) => b.textContent === '删除')
-    act(() => delButtons[0]?.click())
-    await settle()
-    const roleAfter = rendered!.container.querySelectorAll(
-      'input[placeholder*="角色"]'
-    )
-    expect(roleAfter.length).toBe(2)
+      act(() => clickLastButton(rendered!.container, '保存配置'))
+      await settle()
+
+      expect(mocks.saveSafetyFeishuSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          commitment_signers: expect.arrayContaining([
+            expect.objectContaining({
+              role: '主要负责人',
+              name: '王总',
+              open_id: 'ou-signer-1',
+            }),
+          ]),
+        })
+      )
+
+      // 删除一行后剩 2 行
+      const delButtons = Array.from(
+        rendered!.container.querySelectorAll('button')
+      ).filter((b) => b.textContent === '删除')
+      act(() => delButtons[0]?.click())
+      await settle()
+      const roleAfter = rendered!.container.querySelectorAll(
+        'input[placeholder*="角色"]'
+      )
+      expect(roleAfter.length).toBe(2)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
