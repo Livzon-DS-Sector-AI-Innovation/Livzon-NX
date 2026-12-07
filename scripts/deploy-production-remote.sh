@@ -274,7 +274,7 @@ database_revision() {
 }
 
 preflight_release() {
-  local version="$1" release_path="$2" before="$3"
+  local version="$1" release_path="$2" before="$3" forward_plan="${4:-}"
   local base="$release_path/compose.yml" edge="$release_path/compose.edge.yml"
   local images heads code
   [[ -f "$base" ]] || base="$COMPOSE_FILE"
@@ -283,9 +283,29 @@ preflight_release() {
   verify_compose_images "$images" || return 1
   heads="$(DAZAH_VERSION="$version" compose_with_files "$base" "$edge" run --rm --no-deps --entrypoint .venv/bin/python migrate -c "from alembic.config import Config; from alembic.script import ScriptDirectory; print('\\n'.join(ScriptDirectory.from_config(Config('alembic.ini')).get_heads()))")" || return 1
   [[ "$heads" =~ ^[A-Za-z0-9_]+$ && "$before" =~ ^[A-Za-z0-9_]+$ ]] || { fail "迁移 head 或数据库版本不唯一"; return 1; }
-  code='import importlib.util,json,sys; from pathlib import Path; s=importlib.util.spec_from_file_location("cd",sys.argv[1]); m=importlib.util.module_from_spec(s); s.loader.exec_module(m); p=json.loads(Path(sys.argv[2]).read_text()); h,b=sys.argv[3:5]; t=h if h==b else m.migration_target(p,h,b); assert t==b or any(x.get("from_revision")==b and x.get("to_revision")==t and x.get("backward_compatible") is True and x.get("review_reference") for x in p.get("transitions",[])), "migration approval required"; print(t)'
-  python3 -c "$code" "$CONTROL_SCRIPT" "$release_path/migration-policy.json" "$heads" "$before" 2>/dev/null \
-    || { fail "迁移缺少兼容性审批，发布预检中止"; return 1; }
+  code='import importlib.util, json, sys
+from pathlib import Path
+
+controller, policy_file, head, before, forward_plan = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("cd", controller)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+policy = json.loads(Path(policy_file).read_text())
+target = head if head == before else module.migration_target(policy, head, before)
+reviewed = [entry for entry in policy.get("transitions", [])
+            if entry.get("from_revision") == before and entry.get("to_revision") == target
+            and entry.get("review_reference")]
+if forward_plan:
+    allowed = (before != target == head and forward_plan == f"{before}:{target}"
+               and any(entry.get("backward_compatible") is False and entry.get("forward_only") is True
+                       for entry in reviewed))
+else:
+    allowed = target == before or any(entry.get("backward_compatible") is True for entry in reviewed)
+if not allowed:
+    sys.exit(1)
+print(target)'
+  python3 -c "$code" "$CONTROL_SCRIPT" "$release_path/migration-policy.json" "$heads" "$before" "$forward_plan" 2>/dev/null \
+    || { fail "迁移方案与已审查的发布策略不匹配，发布预检中止"; return 1; }
 }
 
 quiesce_traffic() {
@@ -302,9 +322,49 @@ quiesce_traffic() {
   [[ "$revision" == "$before" ]] || { fail "排空后数据库版本与预检不一致，拒绝停止应用"; return 1; }
 }
 
+verify_forward_backup() (
+  local backup_path="$1" before="$2" container="dazah-forward-restore-$BASHPID"
+  local db_id image restored attempt
+  umask 077
+  db_id="$(compose ps -q db)" || return 1
+  [[ -n "$db_id" ]] || return 1
+  image="$(docker inspect --format '{{.Image}}' "$db_id")" || return 1
+  [[ "$image" =~ ^sha256:[a-f0-9]{64}$ ]] || return 1
+  compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
+    >"$backup_path/database.dump" || return 1
+  [[ -s "$backup_path/database.dump" ]] || return 1
+  (cd "$backup_path" && sha256sum database.dump > database.dump.sha256) || return 1
+
+  # A disk-backed anonymous volume accommodates the restored database and WAL.
+  docker run --detach --rm --pull never --name "$container" --network none \
+    --memory 768m --cpus .5 --pids-limit 128 \
+    --mount type=volume,destination=/var/lib/postgresql/data \
+    --env POSTGRES_HOST_AUTH_METHOD=trust "$image" >/dev/null || return 1
+  trap 'docker stop -t 10 "$container" >/dev/null 2>&1 || log "WARNING: 隔离恢复容器清理失败: $container" >&2' EXIT
+  for ((attempt=0; attempt<30; attempt++)); do
+    if docker exec "$container" pg_isready -U postgres -h 127.0.0.1 >/dev/null 2>&1; then break; fi
+    sleep 1
+  done
+  (( attempt < 30 )) || { fail "隔离数据库未就绪"; return 1; }
+  timeout 600 docker exec -i "$container" pg_restore -U postgres -d postgres --no-owner --no-privileges --exit-on-error \
+    <"$backup_path/database.dump" >/dev/null 2>&1 || { fail "隔离备份恢复失败"; return 1; }
+  restored="$(docker exec "$container" psql -U postgres -d postgres -Atc \
+    'select version_num from alembic_version order by version_num')" || return 1
+  [[ "$restored" == "$before" ]] || { fail "备份恢复后的数据库版本不匹配"; return 1; }
+  docker stop -t 10 "$container" >/dev/null || return 1
+  trap - EXIT
+  printf '%s\n' "$restored" >"$backup_path/database-restore-verified" || return 1
+  log "隔离备份恢复验证通过，数据库版本: $restored，恢复点: $backup_path"
+)
+
 migrate_release() {
-  local target="$1" revision
+  local target="$1" before="${2:-}" forward_backup="${3:-}" revision
   compose stop --timeout 120 agent-worker app frontend || return 1
+  if [[ -n "$forward_backup" ]]; then
+    revision="$(database_revision)" || return 1
+    [[ "$revision" == "$before" ]] || { fail "停止应用后数据库版本与预检不一致"; return 1; }
+    verify_forward_backup "$forward_backup" "$before" || return 1
+  fi
   compose run --rm --no-deps migrate .venv/bin/alembic upgrade "$target" || return 1
   revision="$(database_revision)" || return 1
   [[ "$revision" == "$target" ]] || { fail "迁移后版本不一致"; return 1; }
@@ -413,14 +473,14 @@ write_success_marker() {
 }
 
 apply_release() {
-  local version="$1" release_path="$2" previous_version="$3" action="$4"
-  local release_tar before target backup_path
+  local version="$1" release_path="$2" previous_version="$3" action="$4" forward_plan="${5:-}"
+  local release_tar before target backup_path forward_backup=""
   release_tar="$(resolve_release_tar "$version" "$release_path" || true)"
   require_file "$CONTROL_SCRIPT"
   python3 "$CONTROL_SCRIPT" release-preflight || return 1
   load_release_images "$version" "$release_tar" || return 1
   before="$(database_revision)" || return 1
-  target="$(preflight_release "$version" "$release_path" "$before")" || return 1
+  target="$(preflight_release "$version" "$release_path" "$before" "$forward_plan")" || return 1
   log "发布预检通过，数据库版本计划: $before -> $target"
   if [[ "$action" == preflight ]]; then
     return 0
@@ -433,16 +493,18 @@ apply_release() {
     restore_backup "$backup_path" || log "WARNING: 配置恢复失败，请检查 $backup_path"
     return 1
   fi
-  migrate_release "$target" || return 1
-  if ! compose up -d --no-deps app agent-worker frontend; then
-    restore_after_failed_change "$backup_path"
-    return 1
-  fi
-  if ! wait_for_healthy \
+  if [[ -n "$forward_plan" ]]; then forward_backup="$backup_path"; fi
+  migrate_release "$target" "$before" "$forward_backup" || return 1
+  if ! compose up -d --no-deps app agent-worker frontend \
+    || ! wait_for_healthy \
     || ! recreate_nginx \
     || ! check_nginx \
     || ! verify_proxy_routes; then
-    restore_after_failed_change "$backup_path"
+    if [[ -n "$forward_plan" ]]; then
+      fail "前向迁移后新版本启动或验证失败，保持维护并使用已验证恢复点: $backup_path"
+    else
+      restore_after_failed_change "$backup_path"
+    fi
     return 1
   fi
 
@@ -451,7 +513,7 @@ apply_release() {
 }
 
 switch_version() {
-  local action="$1" version="$2" release_path="$3"
+  local action="$1" version="$2" release_path="$3" forward_plan="${4:-}"
   local previous_version
   validate_version "$version"
   check_release_store || return 1
@@ -459,7 +521,7 @@ switch_version() {
   require_file "$COMPOSE_FILE"
   validate_maintenance_release "$release_path" || return 1
   previous_version="$(current_version)" || return 1
-  apply_release "$version" "$release_path" "$previous_version" "$action" || return 1
+  apply_release "$version" "$release_path" "$previous_version" "$action" "$forward_plan" || return 1
   if [[ "$action" == preflight ]]; then
     return 0
   fi
@@ -519,11 +581,17 @@ usage() {
 
 发布目录默认位于 /opt/dazah/releases/<version>。
 按当前版本校验时使用 <deploy|preflight|rollback>-if-current <version> <release-directory> <notice-seconds> <expected-current-version>。
+经审查的前向迁移使用 <preflight|deploy>-forward-if-current <version> <release-directory> <notice-seconds> <expected-current-version> <from-revision:to-revision>。
 EOF
 }
 
 action="${1:-}"
 case "$action" in
+  deploy-forward-if-current|preflight-forward-if-current)
+    [[ $# -eq 6 && "$6" =~ ^[A-Za-z0-9_]+:[A-Za-z0-9_]+$ ]] || die "$action 需要当前版本和精确迁移方案"
+    check_expected_version "$5"
+    switch_version "${action%-forward-if-current}" "$2" "$3" "$6"
+    ;;
   deploy|rollback|preflight|deploy-if-current|rollback-if-current|preflight-if-current)
     [[ $# -ge 2 ]] || die "$action 需要版本号"
     if [[ "$action" == *-if-current ]]; then

@@ -238,12 +238,14 @@ switch_version {action} v2 release
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="Linux shell guard")
-@pytest.mark.parametrize("action", ["preflight-if-current", "deploy-if-current", "rollback-if-current"])
+@pytest.mark.parametrize("action", ["preflight-if-current", "deploy-if-current", "rollback-if-current",
+                                    "preflight-forward-if-current", "deploy-forward-if-current"])
 def test_remote_release_rejects_stale_current_version_before_reading_candidate(tmp_path, action):
     (tmp_path / ".env").write_text("DAZAH_VERSION=actual-release\n")
+    forward_plan = ["old:new"] if "-forward-" in action else []
     result = subprocess.run(
         ["bash", str(ROOT / "scripts/deploy-production-remote.sh"), action,
-         "candidate", str(tmp_path / "missing-candidate"), "180", "expected-release"],
+         "candidate", str(tmp_path / "missing-candidate"), "180", "expected-release", *forward_plan],
         env={**os.environ, "DAZAH_DEPLOY_ROOT": str(tmp_path),
              "DAZAH_DEPLOY_LOCK": str(tmp_path / "deploy.lock"), "DAZAH_ALLOW_UNPRIVILEGED": "1"},
         capture_output=True, text=True,
@@ -282,16 +284,22 @@ verify
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="Linux shell guard")
-@pytest.mark.parametrize("head,before,approved,drift,expected", [
-    ("same", "same", False, False, 0),
-    ("new", "old", False, False, 1),
-    ("new", "old", True, False, 0),
-    ("new", "old", True, True, 1),
-    ("new\nother", "old", True, False, 1),
-    ("f9a3d5c7e1b2", "4bd62e5d78a1", None, False, 0),
-    ("f9a3d5c7e1b2", "e7c2a9f4b6d8", None, False, 1),
+@pytest.mark.parametrize("head,before,approved,drift,forward_plan,expected", [
+    ("same", "same", False, False, "", 0),
+    ("new", "old", False, False, "", 1),
+    ("new", "old", True, False, "", 0),
+    ("new", "old", True, True, "", 1),
+    ("new\nother", "old", True, False, "", 1),
+    ("f9a3d5c7e1b2", "4bd62e5d78a1", None, False, "", 0),
+    ("f9a3d5c7e1b2", "e7c2a9f4b6d8", None, False, "", 1),
+    ("4a78c37fb128", "5782405bdc8b", None, False, "", 1),
+    ("4a78c37fb128", "5782405bdc8b", None, False, "5782405bdc8b:4a78c37fb128", 0),
+    ("4a78c37fb128", "5782405bdc8b", None, False, "5782405bdc8b:other", 1),
+    ("3b7f1a2c5e40", "c7e3a1b9d5f2", None, False, "c7e3a1b9d5f2:3b7f1a2c5e40", 1),
 ])
-def test_migration_preconditions_block_writers_before_unapproved_change(tmp_path, head, before, approved, drift, expected):
+def test_migration_preconditions_block_writers_before_unapproved_change(
+    tmp_path, head, before, approved, drift, forward_plan, expected
+):
     script = (ROOT / "scripts/deploy-production-remote.sh").read_text(encoding="utf-8")
     functions = "\n".join(re.search(rf"{name}\(\) \{{.*?\n\}}", script, re.DOTALL).group()
                           for name in ("database_revision", "preflight_release", "quiesce_traffic", "migrate_release"))
@@ -326,7 +334,7 @@ compose() {{
 }}
 {functions}
 before="$(database_revision)"
-target="$(preflight_release v2 '{tmp_path}' "$before")" || exit 1
+target="$(preflight_release v2 '{tmp_path}' "$before" '{forward_plan}')" || exit 1
 if [[ '{drift}' == True ]]; then printf 'drift' > '{revision}'; fi
 quiesce_traffic "$before" || exit 1
 migrate_release "$target"
@@ -342,6 +350,96 @@ migrate_release "$target"
         assert f"migrate .venv/bin/alembic upgrade {head}" in operations
         assert revision.read_text() == head
         assert operations.index("upgrade") < operations.index("resume-work")
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="Linux shell guard")
+@pytest.mark.parametrize("restored_revision", ["old", "wrong", "restore-failed"])
+def test_forward_migration_restores_final_backup_before_upgrade(tmp_path, restored_revision):
+    script = (ROOT / "scripts/deploy-production-remote.sh").read_text(encoding="utf-8")
+    functions = "\n".join(
+        re.search(rf"{name}\(\) [{{(].*?\n[}})]", script, re.DOTALL).group()
+        for name in ("verify_forward_backup", "migrate_release")
+    )
+    calls = tmp_path / "calls"
+    shell = f'''
+set -Eeuo pipefail
+CONTROL_SCRIPT=unused
+fake_revision=old
+database_revision() {{ printf '%s' "$fake_revision"; }}
+compose() {{
+ case "$1" in
+   ps) printf 'db';;
+   exec) printf 'stopped database backup';;
+   stop) printf 'app-stop\\n' >> '{calls}';;
+   run) printf 'upgrade\\n' >> '{calls}'; fake_revision=new;;
+ esac
+}}
+docker() {{
+ case "$1" in
+   inspect) printf 'sha256:%064d' 0;;
+   run) [[ "$*" == *'--network none'* && "$*" == *'--rm --pull never'* ]];;
+   stop) printf 'restore-cleanup\\n' >> '{calls}';;
+   exec)
+     if [[ "$*" == *pg_restore* ]]; then
+       grep -qx 'stopped database backup'; printf 'restore\\n' >> '{calls}'
+       [[ '{restored_revision}' != restore-failed ]]
+     elif [[ "$*" == *psql* ]]; then
+       printf '%s' '{restored_revision}'
+     fi;;
+ esac
+}}
+python3() {{ printf 'resume\\n' >> '{calls}'; }}
+timeout() {{ shift; "$@"; }}
+fail() {{ return 1; }}
+log() {{ :; }}
+{functions}
+migrate_release new old '{tmp_path}'
+'''
+    result = subprocess.run(["bash", "-c", shell], capture_output=True, text=True)
+    assert result.returncode == (0 if restored_revision == "old" else 1), result.stderr
+    expected = ["app-stop", "restore", "restore-cleanup"]
+    if restored_revision == "old":
+        expected.extend(["upgrade", "resume"])
+        assert (tmp_path / "database-restore-verified").read_text().strip() == "old"
+    else:
+        assert not (tmp_path / "database-restore-verified").exists()
+    assert calls.read_text().splitlines() == expected
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="Linux shell guard")
+@pytest.mark.parametrize("forward_plan", ["", "old:new"])
+def test_failed_forward_release_does_not_restart_the_old_application(forward_plan):
+    script = (ROOT / "scripts/deploy-production-remote.sh").read_text(encoding="utf-8")
+    function = re.search(r"apply_release\(\) \{.*?\n\}", script, re.DOTALL).group()
+    shell = f'''
+CONTROL_SCRIPT=unused
+NOTICE_SECONDS=180
+resolve_release_tar() {{ :; }}
+require_file() {{ :; }}
+python3() {{ :; }}
+load_release_images() {{ :; }}
+database_revision() {{ printf old; }}
+preflight_release() {{ printf new; }}
+backup_current_files() {{ printf recovery-point; }}
+quiesce_traffic() {{ :; }}
+stage_release_compose() {{ :; }}
+set_version() {{ :; }}
+compose() {{ [[ "$1" == config ]]; }}
+migrate_release() {{ printf 'migration %s %s %s\\n' "$1" "$2" "$3"; }}
+restore_after_failed_change() {{ printf 'restart old app\\n'; }}
+maintenance_off() {{ printf 'reopened\\n'; }}
+fail() {{ printf '%s\\n' "$*" >&2; return 1; }}
+log() {{ :; }}
+{function}
+apply_release v2 release v1 deploy '{forward_plan}'
+'''
+    result = subprocess.run(["bash", "-c", shell], capture_output=True, text=True)
+    assert result.returncode == 1
+    if forward_plan:
+        assert result.stdout.splitlines() == ["migration new old recovery-point"]
+        assert "recovery-point" in result.stderr
+    else:
+        assert result.stdout.splitlines() == ["migration new old ", "restart old app"]
 
 
 def test_production_frontend_cannot_be_republished_by_old_bind_host_setting():
