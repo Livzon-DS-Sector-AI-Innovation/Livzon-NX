@@ -1,5 +1,7 @@
 """申购单预审规则：分类、四道关必填项、编码核对与重码预防。"""
 
+import asyncio
+
 from app.modules.procurement import price_plan_review as review
 from app.modules.procurement.price_plan_review import (
     CONCLUSION_BAD,
@@ -162,3 +164,94 @@ def test_counts_property():
         "warn": 1,
         "bad": 0,
     }
+
+
+
+def test_levenshtein_distance():
+    from app.modules.procurement.price_plan_review import _levenshtein
+    assert _levenshtein('51012345', '51012345') == 0
+    assert _levenshtein('51012345', '51012354') == 2
+    assert _levenshtein('', 'abc') == 3
+
+
+def test_extract_model_ignores_standard_words():
+    from app.modules.procurement.price_plan_review import _extract_model
+    assert _extract_model('闸阀 Z41H-25C DN100') == 'Z41H-25C'
+    assert _extract_model('法兰 RF HG GB DN50') == ''
+    assert _extract_model('PN16 阀门') == ''
+
+
+def test_review_grid_and_build_workbook():
+    from io import BytesIO
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from openpyxl import load_workbook
+
+    grid = [
+        ['物料编码', '物料名称', '规格型号', '单位'],
+        ['51012399', '不锈钢球阀', 'Q11F DN25', '个'],
+        ['51012345', '随便写的名称', '', ''],
+    ]
+    class FakeResult:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def scalars(self):
+            return self
+
+        def all(self):
+            return list(self._rows)
+
+    fake_db = SimpleNamespace(execute=AsyncMock(return_value=FakeResult([])))
+    result = asyncio.run(
+        review.preview_plan_review_grid(
+            fake_db,
+            grid=grid,
+            file_name='链接表',
+            sheet_name='S1',
+        )
+    )
+    assert len(result.rows) == 2
+    assert result.counts['warn'] == 2
+
+    filled = review.build_grid_review_workbook(grid, result=result)
+    workbook = load_workbook(BytesIO(filled))
+    worksheet = workbook.active
+    assert worksheet.cell(row=1, column=5).value == '预审结论'
+    assert worksheet.cell(row=1, column=6).value == '缺项提示'
+    assert worksheet.cell(row=2, column=5).value == '需补项'
+
+
+def test_fill_plan_review_workbook_appends_two_columns():
+    from io import BytesIO
+
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.title = '五金'
+    ws.append(['物料编码', '物料名称'])
+    ws.append(['51012345', '不锈钢球阀'])
+    buffer = BytesIO()
+    wb.save(buffer)
+    content = buffer.getvalue()
+
+    result = review.PlanReviewResult(
+        file_name='x.xlsx',
+        sheet_name='五金',
+        header_row=1,
+        rows=[
+            _row('51012345', '不锈钢球阀', 'Q11F DN25 PN16 RF 304 HG', '个', ''),
+        ],
+        skipped_rows=0,
+    )
+    filled = review.fill_plan_review_workbook(content, result=result)
+    out = load_workbook_review(BytesIO(filled))
+    assert out.cell(row=1, column=3).value == '预审结论'
+    assert out.cell(row=1, column=4).value == '缺项提示'
+    assert out.cell(row=2, column=3).value == '通过（有编码在库）'
+
+
+def load_workbook_review(buffer):
+    from openpyxl import load_workbook as lw
+    return lw(buffer).active
