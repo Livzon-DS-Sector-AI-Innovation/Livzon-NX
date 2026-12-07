@@ -74,6 +74,12 @@ def clean_rows(
     *,
     rollback: bool = False,
 ) -> None:
+    # 能耗表并非所有环境都有（如 dev 未部署过能耗模块），
+    # 数据修补按表存在性跳过，避免阻塞迁移链。
+    connection = op.get_bind()
+    inspector = sa.inspect(connection)
+    if not inspector.has_table(table_name, schema="energy"):
+        return
     table = sa.table(
         table_name,
         sa.column("id", sa.Uuid()),
@@ -88,7 +94,6 @@ def clean_rows(
             for marker in ("开发验证", "列〕", "原表数值单位")
         )
     )
-    connection = op.get_bind()
     for row_id, data in connection.execute(
         sa.select(table.c.id, field).where(
             field.has_key("source_label_repeated") if rollback else has_decoration
