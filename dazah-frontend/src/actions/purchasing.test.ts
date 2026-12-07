@@ -24,6 +24,8 @@ import {
   deletePurchaseRequest,
   downloadHardwarePlanResult,
   generateMaterialPriceFill,
+  importPriceHistory,
+  previewPriceHistoryImport,
   importPurchaseRequestTable,
   saveProcurementMaterialSource,
   syncProcurementMaterialSource,
@@ -345,5 +347,124 @@ describe('procurement actions', () => {
       message: '库存核对未完成，请稍后重试',
       reference: expect.any(String),
     })
+  })
+
+  it('previews price history import and returns the parsed payload', async () => {
+    const body = {
+      code: 200,
+      message: 'success',
+      data: {
+        file_name: '2024.xlsx',
+        total_records: 2,
+        sheets: [],
+        skipped_sheets: [],
+        ai_used: false,
+        estimated_new: 2,
+        estimated_update: 0,
+      },
+    }
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(body))
+    vi.stubGlobal('fetch', fetchMock)
+    const formData = new FormData()
+    formData.append('file', new File(['bytes'], '2024.xlsx'))
+
+    await expect(previewPriceHistoryImport(formData)).resolves.toMatchObject({
+      ok: true,
+      data: body,
+    })
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe(
+      'http://backend.test/api/v1/procurement/material-prices/history-import/preview',
+    )
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(formData)
+    expect(init.headers).not.toHaveProperty('Content-Type')
+  })
+
+  it('surfaces preview recognition failures with the policy message', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse(
+          {
+            detail: { error_code: 'PROCUREMENT_IMPORT_TABLE_INVALID' },
+            message: '未能识别',
+          },
+          422,
+        ),
+      ),
+    )
+    const result = await previewPriceHistoryImport(new FormData())
+    expect(result.ok).toBe(false)
+    if (!result.ok) {
+      expect(result.message).toContain('无法从表格中识别出价格数据')
+    }
+  })
+
+  it('imports price history with the confirmed sheet plan', async () => {
+    const body = {
+      code: 200,
+      message: 'success',
+      data: {
+        file_name: '2024.xlsx',
+        total_records: 3,
+        inserted: 1,
+        updated: 2,
+        anomaly_flagged: true,
+        ai_used: false,
+        sheets: [],
+        skipped_sheets: [],
+      },
+    }
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse(body))
+    vi.stubGlobal('fetch', fetchMock)
+    const formData = new FormData()
+    formData.append('sheet_plan', '[]')
+
+    await expect(importPriceHistory(formData)).resolves.toMatchObject({
+      ok: true,
+      result: { inserted: 1, updated: 2 },
+    })
+
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe(
+      'http://backend.test/api/v1/procurement/material-prices/history-import',
+    )
+    expect(init.method).toBe('POST')
+  })
+
+  it('maps ai-unavailable import failures to a friendly message', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse(
+          {
+            code: 503,
+            detail: { error_code: 'PROCUREMENT_PRICE_IMPORT_AI_UNAVAILABLE' },
+          },
+          503,
+        ),
+      ),
+    )
+    const outcome = await importPriceHistory(new FormData())
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) {
+      expect(outcome.message).toContain('AI 服务尚未配置')
+    }
+  })
+
+  it('maps generic import failures to the backend message', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({ message: '导入确认参数格式不正确' }, 422),
+      ),
+    )
+    const outcome = await importPriceHistory(new FormData())
+    expect(outcome.ok).toBe(false)
+    if (!outcome.ok) {
+      expect(outcome.message).toBe('导入确认参数格式不正确')
+    }
   })
 })

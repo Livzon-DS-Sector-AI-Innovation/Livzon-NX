@@ -152,12 +152,20 @@ describe('EquipmentConsolePage（设备工作台入口）', () => {
       .toBe('REDIRECT:/equipment?module=assets&workshop=101-1')
   })
 
-  it('lands on inspection first for administrators and visitors without any grant', async () => {
+  it('lands on the summary first for administrators and visitors without any grant', async () => {
     auth.getCurrentSession.mockResolvedValue({ status: 'authenticated', user: { id: 'u-1', role: 'admin', page_permissions: [] } })
     expect(await redirectTarget(() => renderPage({ workshop: '203' })))
-      .toBe('REDIRECT:/equipment?module=inspection&workshop=203')
+      .toBe('REDIRECT:/equipment?module=summary&workshop=203')
 
     auth.getCurrentSession.mockResolvedValue({ status: 'anonymous', user: null })
+    expect(await redirectTarget(() => renderPage({}))).toBe('REDIRECT:/equipment?module=summary')
+  })
+
+  it('requires the summary grant for the summary and otherwise selects the first permitted module', async () => {
+    auth.getCurrentSession.mockResolvedValue({ status: 'authenticated', user: grant('equipment:maintenance') })
+    expect(await redirectTarget(() => renderPage({}))).toBe('REDIRECT:/equipment?module=maintenance')
+
+    auth.getCurrentSession.mockResolvedValue({ status: 'authenticated', user: grant('equipment:inspection') })
     expect(await redirectTarget(() => renderPage({}))).toBe('REDIRECT:/equipment?module=inspection')
   })
 

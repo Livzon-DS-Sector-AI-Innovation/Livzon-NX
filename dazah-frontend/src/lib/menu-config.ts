@@ -72,12 +72,12 @@ export const moduleMenus: ModuleMenu[] = [
         path: "",
         children: [
           { key: "workshop-101-1", label: "101一车间（菌种）", path: "/production/batches/workshop/101-1" },
-          { key: "workshop-101-2", label: "101二车间", path: "/production/batches/workshop/101-2" },
-          { key: "workshop-102-1", label: "102一车间", path: "/production/batches/workshop/102-1" },
-          { key: "workshop-102-2", label: "102二车间", path: "/production/batches/workshop/102-2" },
+          { key: "workshop-101-2", label: "101二车间（开发中）", path: "/production/batches/workshop/101-2" },
+          { key: "workshop-102-1", label: "102一车间（开发中）", path: "/production/batches/workshop/102-1" },
+          { key: "workshop-102-2", label: "102二车间（开发中）", path: "/production/batches/workshop/102-2" },
           {
             key: "workshop-103",
-            label: "103车间",
+            label: "103车间（开发中）",
             path: "",
             children: [
               { key: "ws103-phenylalanine", label: "苯丙氨酸", path: "/production/batches/workshop/103/phenylalanine" },
@@ -94,11 +94,11 @@ export const moduleMenus: ModuleMenu[] = [
               },
             ],
           },
-          { key: "workshop-201-1", label: "201一车间", path: "/production/batches/workshop/201-1" },
+          { key: "workshop-201-1", label: "201一车间（开发中）", path: "/production/batches/workshop/201-1" },
           { key: "workshop-201-2", label: "201二车间（MC）", path: "/production/batches/workshop/201-2" },
           { key: "workshop-201-3", label: "201二车间（DR）", path: "/production/batches/workshop/201-3" },
-          { key: "workshop-202", label: "202车间", path: "/production/batches/workshop/202" },
-          { key: "workshop-203", label: "203车间", path: "/production/batches/workshop/203" },
+          { key: "workshop-202", label: "202车间（开发中）", path: "/production/batches/workshop/202" },
+          { key: "workshop-203", label: "203车间（开发中）", path: "/production/batches/workshop/203" },
           { key: "workshop-203-3", label: "203三车间", path: "/production/batches/workshop/203-3" },
         ],
       },
@@ -119,7 +119,7 @@ export const moduleMenus: ModuleMenu[] = [
       },
       {
         key: "shift-log",
-        label: "生产日志",
+        label: "生产日志（开发中）",
         path: "",
         children: [
           { key: "shift-log-deviation", label: "非密事件与运行偏差", path: "/production/shift-log/deviation" },
@@ -128,8 +128,8 @@ export const moduleMenus: ModuleMenu[] = [
           { key: "shift-log-handover", label: "班组交接确认", path: "/production/shift-log/handover" },
         ],
       },
-      { key: "label-verification", label: "标签复核", path: "/production/label-verification" },
-      { key: "pressure", label: "压差统计", path: "/production/pressure" },
+      { key: "label-verification", label: "标签复核（开发中）", path: "/production/label-verification" },
+      { key: "pressure", label: "压差统计（开发中）", path: "/production/pressure" },
     ],
   },
   {
@@ -203,7 +203,7 @@ export const moduleMenus: ModuleMenu[] = [
         path: "",
         children: [
           { key: "special-ops-mgmt", label: "特殊作业管理", path: "/safety/special-ops" },
-          { key: "work-permits", label: "作业票审批", path: "/safety/work-permits" },
+          { key: "work-permits", label: "作业票台账", path: "/safety/work-permits" },
           { key: "work-certificates", label: "特种作业证件", path: "/safety/work-certificates" },
           { key: "guardian-roster", label: "监护人名单", path: "/safety/guardian-roster" },
           { key: "daily-risk-report", label: "关键风险作业报备", path: "/safety/risk-reporting" },

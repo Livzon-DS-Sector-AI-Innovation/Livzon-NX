@@ -37,6 +37,15 @@ const importModalMock = vi.hoisted(() => ({
 }))
 vi.mock('./EquipmentImportModal', () => importModalMock)
 
+const archiveDrawerMock = vi.hoisted(() => ({
+  lastProps: null as Record<string, unknown> | null,
+  EquipmentImportArchiveDrawer: (props: Record<string, unknown>) => {
+    archiveDrawerMock.lastProps = props
+    return null
+  },
+}))
+vi.mock('./EquipmentImportArchiveDrawer', () => archiveDrawerMock)
+
 import { EquipmentTable } from './EquipmentTable'
 import type { Equipment } from '@/types/equipment'
 
@@ -216,6 +225,7 @@ describe('EquipmentTable 导入入口', () => {
     document.body.append(container)
     root = createRoot(container)
     importModalMock.lastProps = null
+    archiveDrawerMock.lastProps = null
   })
 
   afterEach(() => {
@@ -248,6 +258,59 @@ describe('EquipmentTable 导入入口', () => {
       onClose()
     })
     expect(importModalMock.lastProps?.open).toBe(false)
+  })
+
+  it('opens and closes the upload history drawer from the toolbar button', () => {
+    act(() => {
+      root.render(
+        <AntApp>
+          <EquipmentTable {...ledgerProps()} onPageChange={() => {}} workshopCode="101-1" />
+        </AntApp>,
+      )
+    })
+    expect(archiveDrawerMock.lastProps?.open).toBe(false)
+    // 抽屉按页面所在车间过滤上传历史
+    expect(archiveDrawerMock.lastProps?.workshopCode).toBe('101-1')
+    const button = Array.from(document.querySelectorAll('button')).find(
+      (b) => b.textContent?.includes('上传历史'),
+    )
+    expect(button).toBeTruthy()
+    act(() => {
+      button?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    expect(archiveDrawerMock.lastProps?.open).toBe(true)
+    const onClose = archiveDrawerMock.lastProps?.onClose as () => void
+    act(() => {
+      onClose()
+    })
+    expect(archiveDrawerMock.lastProps?.open).toBe(false)
+  })
+
+  it('shows upload history to users with query permission without exposing import or create', () => {
+    useAuthStore.getState().setUser({
+      id: 'equipment-reader',
+      name: '设备查阅员',
+      role: 'user',
+      page_permissions: [{
+        page_key: 'equipment:assets',
+        module_code: 'equipment',
+        permissions: ['access', 'query'],
+        data_scope: { scope_type: 'not_applicable' },
+        source: 'role',
+      }],
+    })
+    act(() => {
+      root.render(
+        <AntApp>
+          <EquipmentTable {...ledgerProps()} onPageChange={() => {}} workshopCode="101-1" />
+        </AntApp>,
+      )
+    })
+    const actions = Array.from(container.querySelectorAll('button'))
+      .map((button) => button.textContent?.replace(/\s/g, ''))
+    expect(actions).toContain('上传历史')
+    expect(actions).not.toContain('导入')
+    expect(actions).not.toContain('新增')
   })
 
   it('opens the repair and edit drawers from the row actions, and the create drawer from the toolbar', async () => {

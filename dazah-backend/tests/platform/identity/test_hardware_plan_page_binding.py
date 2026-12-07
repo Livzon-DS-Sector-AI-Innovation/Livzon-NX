@@ -50,3 +50,22 @@ def test_retired_hardware_plan_lifecycle_entry_is_kept() -> None:
         "route_path": "/purchasing/hardware-plan",
         "actions": {},
     }
+
+
+def test_price_history_import_endpoints_are_bound_to_settings_page() -> None:
+    """历史价格导入是采购设置页的管理员写操作：operate 权限并挂审计。"""
+    preview = api_binding_for_route(
+        "POST", "/api/v1/procurement/material-prices/history-import/preview"
+    )
+    assert preview is not None
+    assert preview.page_keys == ("purchasing:settings",)
+    assert preview.permission == "operate"
+    assert preview.sensitive_action is None
+
+    import_binding = api_binding_for_route(
+        "POST", "/api/v1/procurement/material-prices/history-import"
+    )
+    assert import_binding is not None
+    assert import_binding.page_keys == ("purchasing:settings",)
+    assert import_binding.permission == "operate"
+    assert import_binding.sensitive_action == "sync_config"

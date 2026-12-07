@@ -2856,7 +2856,15 @@ class SafetyFeishuAppSettings(BaseModel):
         comment="每日填报卡片推送时间（HH:mm，上海时区）",
     )
     commitment_chat_ids: Mapped[list[Any] | None] = mapped_column(
-        JSON, nullable=True, default=list, comment="承诺公告推送群 chat_id 列表"
+        JSON, nullable=True, default=list, comment="（弃用）承诺公告推送群 chat_id 列表"
+    )
+    commitment_safety_user_ids: Mapped[list[Any] | None] = mapped_column(
+        JSON, nullable=True, default=list,
+        comment="安全部人员 open_id 列表（汇总推送/确认）",
+    )
+    commitment_summary_push_time: Mapped[str | None] = mapped_column(
+        String(5), nullable=True, server_default="14:00",
+        comment="汇总内容推送安全部的时间（HH:mm，上海时区）",
     )
     commitment_user_ids: Mapped[list[Any] | None] = mapped_column(
         JSON, nullable=True, default=list, comment="安全承诺填报人员 open_id 列表"
@@ -2864,13 +2872,116 @@ class SafetyFeishuAppSettings(BaseModel):
     commitment_signer_open_id: Mapped[str | None] = mapped_column(
         String(100),
         nullable=True,
-        comment="企业安全承诺签署人 open_id（主要负责人，发布后推手写签名）",
+        comment="（弃用，改用 commitment_signers）企业安全承诺签署人 open_id",
+    )
+    commitment_signers: Mapped[list[Any] | None] = mapped_column(
+        JSON,
+        nullable=True,
+        default=list,
+        comment="承诺签署人列表（包保三责任人 [{role,name,open_id}]，3 人都要手写签）",
     )
     commitment_remind_interval_minutes: Mapped[int | None] = mapped_column(
         Integer,
         nullable=True,
         server_default="30",
         comment="车间未填报催办间隔（分钟，默认 30）",
+    )
+    # ── 妙搭作业票系统对接（只读同步；原作业票引擎已下线） ──
+    miao_api_base_url: Mapped[str] = mapped_column(
+        String(200),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="妙搭作业票系统 OpenAPI 基址",
+    )
+    miao_api_key: Mapped[str | None] = mapped_column(
+        Text, nullable=True, comment="妙搭 OpenAPI Key（加密存储）"
+    )
+    miao_sync_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+        comment="是否启用分钟级作业票镜像同步",
+    )
+    miao_last_sync_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, comment="上次作业票镜像同步时间"
+    )
+    miao_last_sync_status: Mapped[str | None] = mapped_column(
+        String(16), nullable=True, comment="上次同步状态：ok / error / skipped"
+    )
+    miao_last_sync_error: Mapped[str | None] = mapped_column(
+        Text, nullable=True, comment="上次同步失败原因（脱敏）"
+    )
+
+
+class MiaoWorkPermit(BaseModel):
+    """妙搭作业票只读镜像（分钟级同步；本平台不再承接发起/审批）。"""
+
+    __tablename__ = "miao_work_permits"
+    __table_args__ = (
+        Index("ix_miao_work_permits_no", "permit_no"),
+        Index("ix_miao_work_permits_type_status", "permit_type", "status"),
+        Index("ix_miao_work_permits_created", "created_at_miao"),
+        {"schema": "safety"},
+    )
+
+    permit_no: Mapped[str] = mapped_column(
+        String(64), nullable=False, comment="妙搭票号（如 DH20261203-002）"
+    )
+    permit_type: Mapped[str] = mapped_column(
+        String(8), nullable=False, comment="票种代码：DH/SX/MB/GC/DZ/LD/DT/DL"
+    )
+    permit_type_label: Mapped[str | None] = mapped_column(
+        String(32), nullable=True, comment="票种中文名"
+    )
+    status: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        comment="draft/signing/pending/approved/rejected/completed/cancelled",
+    )
+    status_label: Mapped[str | None] = mapped_column(
+        String(32), nullable=True, comment="状态中文名"
+    )
+    applicant_unit: Mapped[str | None] = mapped_column(
+        String(200), nullable=True, comment="申请单位"
+    )
+    work_unit: Mapped[str | None] = mapped_column(
+        String(200), nullable=True, comment="作业单位"
+    )
+    content: Mapped[str | None] = mapped_column(Text, nullable=True, comment="作业内容")
+    location: Mapped[str | None] = mapped_column(
+        String(300), nullable=True, comment="作业地点"
+    )
+    planned_start: Mapped[str | None] = mapped_column(
+        String(40), nullable=True, comment="计划开始（审批通过后填写，可能为空串）"
+    )
+    planned_end: Mapped[str | None] = mapped_column(
+        String(40), nullable=True, comment="计划结束（审批通过后填写，可能为空串）"
+    )
+    created_at_miao: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, comment="妙搭创建时间"
+    )
+    created_by_miao: Mapped[str | None] = mapped_column(
+        String(64), nullable=True, comment="妙搭创建人 userId"
+    )
+    applicant_name: Mapped[str | None] = mapped_column(
+        String(100), nullable=True, comment="申请人姓名（妙搭返回，可能为空）"
+    )
+    current_step: Mapped[int | None] = mapped_column(
+        Integer, nullable=True, comment="当前审批步骤序号"
+    )
+    steps: Mapped[list[Any] | None] = mapped_column(
+        JSONB, nullable=True, default=list, comment="审批步骤（列表接口原样）"
+    )
+    detail: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB, nullable=True, comment="详情缓存（含签名图 base64，按需拉取）"
+    )
+    detail_fetched_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, comment="详情缓存时间"
+    )
+    last_seen_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, comment="最近一次在妙搭列表中出现"
     )
 
 
@@ -5501,7 +5612,16 @@ class SafetyCommitmentReport(BaseModel):
     workshop_summary: Mapped[list[Any] | None] = mapped_column(
         JSONB,
         nullable=True,
-        comment="车间填报明细快照（12 车间各自提交的企业状态全套，汇总生成时写入）",
+        comment="车间填报明细快照（各车间提交的企业状态全套，汇总生成时写入）",
+    )
+    safety_confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True, comment="安全部确认时间"
+    )
+    safety_confirmed_by: Mapped[str | None] = mapped_column(
+        String(100), nullable=True, comment="安全部确认人 open_id"
+    )
+    safety_confirm_source: Mapped[str | None] = mapped_column(
+        String(20), nullable=True, comment="安全部确认来源: feishu/web"
     )
 
 
@@ -5666,17 +5786,19 @@ class SafetyCommitmentWorkshopFill(BaseModel):
 
 
 class SafetyCommitmentSignature(BaseModel):
-    """企业安全承诺公告手写签名存档（每日一条，重签覆盖）。
+    """企业安全承诺公告手写签名存档（每日 × 每位签署人一条，重签覆盖）。
 
-    image_key 存储复用作业票签名同一对象存储 bucket（safety），key
-    前缀区分业务；签署人从设置页 commitment_signer_open_id 读取。
+    签署人为包保三责任人（设置页 commitment_signers 配置，3 人都要签，
+    全部签完当日公告才生效）。image_key 存储复用作业票签名同一对象
+    存储 bucket（safety），key 前缀区分业务。
     """
 
     __tablename__ = "safety_commitment_signatures"
     __table_args__ = (
         Index(
-            "uq_safety_commitment_signatures_date",
+            "uq_safety_commitment_signatures_date_signer",
             "report_date",
+            "signer_open_id",
             unique=True,
             postgresql_where=text("is_deleted = false"),
         ),
@@ -5686,8 +5808,8 @@ class SafetyCommitmentSignature(BaseModel):
     report_date: Mapped[date] = mapped_column(
         Date, nullable=False, comment="承诺公告日期"
     )
-    signer_open_id: Mapped[str | None] = mapped_column(
-        String(100), nullable=True, comment="签署人飞书 open_id"
+    signer_open_id: Mapped[str] = mapped_column(
+        String(100), nullable=False, comment="签署人飞书 open_id"
     )
     signer_name: Mapped[str] = mapped_column(
         String(100), nullable=False, default="", server_default="", comment="签署人姓名"

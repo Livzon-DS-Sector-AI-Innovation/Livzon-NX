@@ -71,6 +71,7 @@ async def _user(db_session: AsyncSession) -> User:
         name=f"{_MARK}用户{uuid4().hex[:6]}",
         role="user",
         status="active",
+        feishu_open_id=f"ou-sc-test-{uuid4().hex[:10]}",
     )
     db_session.add(user)
     await db_session.flush()
@@ -151,50 +152,57 @@ async def test_today_lazy_creates_and_inherits(
     assert resp2.json()["data"]["report"]["id"] == report["id"]
 
 
-async def test_update_report_and_publish(
+async def test_update_report_and_confirm(
     api_client: AsyncClient,
 ) -> None:
-    """编辑企业状态后发布承诺公告；缺承诺人时报 422 校验失败。"""
+    """编辑企业状态 → 平台确认（推送签署）；重复确认应被拒（先到生效）。"""
     resp = await api_client.get("/api/v1/safety/safety-commitments/today")
     report_id = resp.json()["data"]["report"]["id"]
 
     update = await api_client.put(
         f"/api/v1/safety/safety-commitments/{report_id}",
         json={
-            "enterprise_status": {"workshop_total": 8, "hazard_count": 1},
-            "commitment_text": "今日郑重承诺：装置安全运行，风险有效管控。",
+            "enterprise_status": {"workshop_total": 8},
+            "commitment_text": "今日郑重承诺。",
         },
     )
     assert update.status_code == 200
-    updated = update.json()["data"]
-    assert updated["enterprise_status"]["workshop_total"] == 8
-    assert updated["fill_source"] == "web"
+    assert update.json()["data"]["enterprise_status"]["workshop_total"] == 8
 
-    # 缺少承诺正文 → 发布被拒（编辑后已有正文，先造一条空正文场景）
-    empty_update = await api_client.put(
-        f"/api/v1/safety/safety-commitments/{report_id}",
-        json={"commitment_text": "  "},
-    )
-    assert empty_update.status_code == 200
-    publish_missing_text = await api_client.post(
+    confirm = await api_client.post(
         f"/api/v1/safety/safety-commitments/{report_id}/publish",
         json={"publisher_name": "秦刚"},
     )
-    assert publish_missing_text.status_code == 400
+    assert confirm.status_code == 200, confirm.text
+    item = confirm.json()["data"]
+    assert item["safety_confirm_source"] == "web"
+    assert item["safety_confirmed_at"] is not None
 
-    await api_client.put(
-        f"/api/v1/safety/safety-commitments/{report_id}",
-        json={"commitment_text": "今日郑重承诺。"},
-    )
-    publish = await api_client.post(
+    again = await api_client.post(
         f"/api/v1/safety/safety-commitments/{report_id}/publish",
         json={"publisher_name": "秦刚"},
     )
-    assert publish.status_code == 200
-    published = publish.json()["data"]
-    assert published["status"] == "published"
-    assert published["publisher_name"] == "秦刚"
-    assert published["published_at"] is not None
+    assert again.status_code == 400
+    assert "已由" in again.json()["message"]
+
+
+async def test_publish_requires_bound_feishu(db_session: AsyncSession) -> None:
+    """平台确认要求当前账号绑定飞书（确认人取账号 open_id）。"""
+    from types import SimpleNamespace
+
+    from app.modules.safety.api.safety_commitments import publish_commitment
+    from app.modules.safety.schemas.safety_commitment import (
+        SafetyCommitmentPublishRequest,
+    )
+
+    with pytest.raises(AppException) as exc:
+        await publish_commitment(
+            uuid4(),
+            SafetyCommitmentPublishRequest(publisher_name="秦刚"),
+            db_session,
+            SimpleNamespace(feishu_open_id=None),
+        )
+    assert "未绑定飞书" in str(exc.value.message)
 
 
 async def test_by_date_readonly(

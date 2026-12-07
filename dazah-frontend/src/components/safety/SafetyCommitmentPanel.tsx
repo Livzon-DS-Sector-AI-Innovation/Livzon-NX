@@ -23,6 +23,7 @@ import {
   Popconfirm,
   Radio,
   Row,
+  Select,
   Space,
   Spin,
   Switch,
@@ -40,12 +41,13 @@ import {
 import dayjs from 'dayjs'
 import PlatformNotice from '@/components/shared/PlatformNotice'
 import { usePagePermissions } from '@/hooks/usePagePermissions'
-import { SAFETY_COMMITMENT_PAGE_KEY, formatCnDateTime, todayStr, type CommitmentCardType, type EnterpriseStatus, type SafetyCommitmentCard, type SafetyCommitmentReport, type WorkshopConfig, type WorkshopFillsProgress } from '@/lib/safety-commitment'
+import { SAFETY_COMMITMENT_PAGE_KEY, formatCnDateTime, todayStr, type CommitmentCardType, type EnterpriseStatus, type SafetyCommitmentCard, type SafetyCommitmentReport, type SignatureStatus, type WorkshopConfig, type WorkshopFillsProgress } from '@/lib/safety-commitment'
 import {
   createCommitmentCard,
   deleteCommitmentCard,
   getCommitmentByDate,
   getCommitmentCards,
+  getCommitmentSignatureStatus,
   getCommitmentToday,
   getCommitmentWorkshopFills,
   getCommitmentWorkshops,
@@ -201,9 +203,42 @@ export function SafetyCommitmentPanel({
   const [wsProgress, setWsProgress] = useState<WorkshopFillsProgress | null>(
     null
   )
+  const [sigStatus, setSigStatus] = useState<SignatureStatus | null>(null)
   const [wsConfigOpen, setWsConfigOpen] = useState(false)
   const [wsConfigs, setWsConfigs] = useState<WorkshopConfig[]>([])
   const [wsSaving, setWsSaving] = useState(false)
+  const [wsPersonOptions, setWsPersonOptions] = useState<
+    { label: string; value: string }[]
+  >([])
+
+  /** 车间填报人搜索：全厂已绑定飞书的平台人员，选中即回填姓名 + open_id。 */
+  const searchWsPersonnel = useCallback(async (keyword: string) => {
+    const query = new URLSearchParams({ limit: '50' })
+    if (keyword.trim()) query.set('keyword', keyword.trim())
+    try {
+      const res = await fetch(
+        `/api/v1/safety/safety-commitment-workshops/person-options?${query.toString()}`
+      )
+      if (!res.ok) return
+      const body = (await res.json()) as {
+        data?: {
+          name?: string
+          department?: string | null
+          feishu_open_id?: string | null
+        }[]
+      }
+      setWsPersonOptions(
+        (body.data ?? [])
+          .filter((item) => item.feishu_open_id)
+          .map((item) => ({
+            label: `${item.name ?? ''}${item.department ? `（${item.department}）` : ''}`,
+            value: String(item.feishu_open_id),
+          }))
+      )
+    } catch {
+      // 搜索失败保留已选值可继续保存
+    }
+  }, [])
 
   // ── 信息卡 ──
   const [cardEditingId, setCardEditingId] = useState<string | null>(null)
@@ -215,10 +250,11 @@ export function SafetyCommitmentPanel({
   const readOnly = !isToday || !permissions.canOperate
 
   const reload = useCallback(async () => {
-    const [todayRes, cardsRes, fillsRes] = await Promise.all([
+    const [todayRes, cardsRes, fillsRes, sigRes] = await Promise.all([
       getCommitmentToday(PAGE_KEY),
       getCommitmentCards(undefined, PAGE_KEY),
       getCommitmentWorkshopFills(isToday ? null : viewDate, PAGE_KEY),
+      getCommitmentSignatureStatus(isToday ? null : viewDate, PAGE_KEY),
     ])
     if (todayRes.code === 200 && todayRes.data) {
       setReport(todayRes.data.report)
@@ -236,6 +272,11 @@ export function SafetyCommitmentPanel({
     }
     if (fillsRes.code === 200 && fillsRes.data) {
       setWsProgress(fillsRes.data)
+    }
+    if (sigRes.code === 200 && sigRes.data) {
+      setSigStatus(sigRes.data)
+    } else {
+      setSigStatus(null)
     }
   }, [isToday, viewDate])
 
@@ -261,13 +302,14 @@ export function SafetyCommitmentPanel({
 
   const openWsConfig = useCallback(async () => {
     setWsConfigOpen(true)
+    void searchWsPersonnel('')
     const res = await getCommitmentWorkshops(PAGE_KEY)
     if (res.code === 200 && res.data) {
       setWsConfigs(res.data)
     } else {
       message.error(res.message || '车间配置加载失败')
     }
-  }, [])
+  }, [searchWsPersonnel])
 
   const saveWsConfigs = async () => {
     setWsSaving(true)
@@ -292,7 +334,12 @@ export function SafetyCommitmentPanel({
     }
   }
 
-  const saveStatus = async () => {
+  // 挂载即拉取车间填报进度与签署状态（初始 props 不含这两项）
+  useEffect(() => {
+    void reload()
+  }, [reload])
+
+    const saveStatus = async () => {
     if (!report) return
     setStatusSaving(true)
     const res = await updateCommitment(
@@ -676,8 +723,8 @@ export function SafetyCommitmentPanel({
     const basis = risk.data_basis
     if (typeof basis.ops_report_total === 'number')
       parts.push(`特殊作业报备 ${basis.ops_report_total} 项`)
-    if (typeof basis.permit_total === 'number')
-      parts.push(`作业票 ${basis.permit_total} 张`)
+    if (typeof basis.risk_report_total === 'number')
+      parts.push(`风险作业报备 ${basis.risk_report_total} 项`)
     if (typeof basis.hazard_total === 'number')
       parts.push(`未关闭隐患 ${basis.hazard_total} 条`)
     if (typeof basis.over_limit_total === 'number')
@@ -752,10 +799,13 @@ export function SafetyCommitmentPanel({
               }
             }}
           />
-          {published ? (
-            <Tag color="green">已发布{report?.publisher_name ? ` · ${report.publisher_name}` : ''}</Tag>
+          {report?.safety_confirmed_at ? (
+            <Tag color="green">
+              安全部已确认（
+              {report?.safety_confirm_source === 'feishu' ? '飞书' : '平台'}）
+            </Tag>
           ) : (
-            <Tag color="orange">草稿</Tag>
+            <Tag color="orange">待安全部确认</Tag>
           )}
           {report?.fill_source && (
             <Tag>
@@ -788,9 +838,9 @@ export function SafetyCommitmentPanel({
               >
                 {risk ? '重新 AI 研判' : 'AI 风险研判'}
               </Button>
-              {published ? (
+              {report?.safety_confirmed_at ? (
                 <Button icon={<SendOutlined />} disabled>
-                  承诺公告已发布
+                  已确认并推送签署
                 </Button>
               ) : (
                 <Button
@@ -798,7 +848,7 @@ export function SafetyCommitmentPanel({
                   icon={<SendOutlined />}
                   onClick={() => setPublishOpen(true)}
                 >
-                  发布并推送签署
+                  确认并推送签署
                 </Button>
               )}
             </>
@@ -1138,23 +1188,48 @@ export function SafetyCommitmentPanel({
               </Typography.Paragraph>
             )}
             <div style={{ marginBottom: 8 }}>
-              <Space wrap>
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  主要负责人签名：
-                </Typography.Text>
-                {isToday && (
-                  <Button size="small" icon={<SendOutlined />}>
-                    <a
-                      href={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      style={{ textDecoration: 'none', color: 'inherit' }}
-                    >
-                      查看签名
-                    </a>
-                  </Button>
-                )}
-                <Button size="small" icon={<SendOutlined />}>
+              {sigStatus && sigStatus.total > 0 && (
+                <Space wrap style={{ marginBottom: 8 }}>
+                  <Tag color={sigStatus.all_signed ? 'green' : 'orange'}>
+                    签署进度 {sigStatus.signed_count}/{sigStatus.total}
+                    {sigStatus.all_signed ? ' · 公告已生效' : ' · 待其余签署人'}
+                  </Tag>
+                </Space>
+              )}
+              {sigStatus && sigStatus.total > 0 && (
+                <div
+                  style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}
+                  data-testid="signature-progress"
+                >
+                  {sigStatus.signers.map((signer) => (
+                    <div key={signer.open_id} style={{ textAlign: 'center' }}>
+                      <Typography.Text
+                        type="secondary"
+                        style={{ fontSize: 12 }}
+                      >
+                        {signer.role} · {signer.name || '—'}
+                      </Typography.Text>
+                      <div>
+                        {signer.signed ? (
+                          <img
+                            src={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}&signer=${encodeURIComponent(signer.open_id)}`}
+                            alt={`${signer.role}签名`}
+                            style={{ maxHeight: 70 }}
+                            onError={(e) => {
+                              (e.target as HTMLImageElement).style.display =
+                                'none'
+                            }}
+                          />
+                        ) : (
+                          <Tag>未签署</Tag>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <Space wrap style={{ marginTop: 8 }}>
+                <Button size="small">
                   <a
                     href={`/api/v1/safety/safety-commitments/${report.id}/download`}
                     style={{ textDecoration: 'none', color: 'inherit' }}
@@ -1163,16 +1238,6 @@ export function SafetyCommitmentPanel({
                   </a>
                 </Button>
               </Space>
-              <div style={{ marginTop: 8 }}>
-                <img
-                  src={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}`}
-                  alt="承诺签名"
-                  style={{ maxHeight: 90 }}
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).style.display = 'none'
-                  }}
-                />
-              </div>
             </div>
             {commitmentEditing ? (
               <Input.TextArea
@@ -1241,9 +1306,9 @@ export function SafetyCommitmentPanel({
         }
       >
         <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
-          每日推送时间到后，各车间负责人收到本车间企业状态填报卡；全部车间填齐后
-          自动汇总并推送到飞书设置的汇总群，由安全员在本页整理发布。车间名含括号
-          身份（如 201-2车间（MC）），请勿删改括号。
+          每日推送时间到后，各车间填报人收到本车间企业状态填报卡；全部车间填齐后
+          自动汇总，到汇总时间推送安全部人员确认。车间名含括号
+          身份（如 201二车间（多拉）），请勿删改括号。
         </Typography.Paragraph>
         {wsConfigs.map((row, idx) => (
           <Card
@@ -1288,24 +1353,43 @@ export function SafetyCommitmentPanel({
                   )
                 }
               />
-              <Input
-                value={row.reporter_name}
-                placeholder="填报负责人姓名"
-                onChange={(e) =>
-                  setWsConfigs((prev) =>
-                    prev.map((item, i) =>
-                      i === idx ? { ...item, reporter_name: e.target.value } : item
-                    )
+              <Select
+                showSearch
+                allowClear
+                filterOption={false}
+                style={{ width: '100%' }}
+                placeholder="搜索姓名选择填报负责人（已绑定飞书的人员）"
+                value={row.reporter_open_id || undefined}
+                onSearch={(keyword) => void searchWsPersonnel(keyword)}
+                onFocus={() => void searchWsPersonnel('')}
+                options={
+                  row.reporter_open_id &&
+                  !wsPersonOptions.some(
+                    (opt) => opt.value === row.reporter_open_id
                   )
+                    ? [
+                        ...wsPersonOptions,
+                        {
+                          label: row.reporter_name || row.reporter_open_id,
+                          value: row.reporter_open_id,
+                        },
+                      ]
+                    : wsPersonOptions
                 }
-              />
-              <Input
-                value={row.reporter_open_id}
-                placeholder="负责人飞书 open_id（ou_ 开头，人员管理页可查）"
-                onChange={(e) =>
+                onChange={(value, option) =>
                   setWsConfigs((prev) =>
                     prev.map((item, i) =>
-                      i === idx ? { ...item, reporter_open_id: e.target.value } : item
+                      i === idx
+                        ? {
+                            ...item,
+                            reporter_open_id: (value as string) ?? '',
+                            reporter_name: value
+                              ? String(
+                                  (option as { label?: string })?.label ?? ''
+                                ).replace(/（.*）$/, '')
+                              : '',
+                          }
+                        : item
                     )
                   )
                 }

@@ -76,7 +76,11 @@ async def test_module_coverage_http_inventory_disabled_and_admin_boundary(
         assert response.status_code == 200
         data = response.json()["data"]
         assert data["registered_count"] == len(tool_registry.list())
-        assert data["personal_count"] == 30
+        assert data["personal_count"] == 31
+        assert any(
+            spec.name == "agent.create_scheduled_reminder" and spec.module is None
+            for spec in tool_registry.list()
+        )
         assert data["excluded_count"] == 18
         modules = {item["module_code"]: item for item in data["modules"]}
         assert len(modules) == 11

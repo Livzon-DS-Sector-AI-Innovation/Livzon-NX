@@ -50,6 +50,9 @@ interface EquipmentImportModalProps {
   workshopCode?: string
 }
 
+/** 可上传的台账文件：Excel 与 Word 由后端按文件类型自动识别 */
+export const LEDGER_UPLOAD_ACCEPT = '.xlsx,.docx,.doc,.wps'
+
 // 组装导入请求体（导出便于单测校验字段契约）
 export function buildImportFormData(
   rawFile: File,
@@ -96,7 +99,7 @@ export function EquipmentImportModal({ open, onClose, onImported, workshopCode }
 
   const handleSubmit = async () => {
     if (!rawFile) {
-      message.warning('请先选择台账 .xlsx 文件')
+      message.warning('请先选择台账文件')
       return
     }
     setSubmitting(true)
@@ -153,7 +156,7 @@ export function EquipmentImportModal({ open, onClose, onImported, workshopCode }
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <Upload.Dragger
-          accept=".xlsx"
+          accept={LEDGER_UPLOAD_ACCEPT}
           maxCount={1}
           fileList={fileList}
           beforeUpload={(selected) => {
@@ -172,7 +175,9 @@ export function EquipmentImportModal({ open, onClose, onImported, workshopCode }
           <p style={{ fontSize: 28, color: '#8c8c8c', marginBottom: 8 }}>
             <InboxOutlined />
           </p>
-          <p style={{ margin: 0 }}>点击或拖拽选择台账 Excel（.xlsx，≤2MB，最多 1000 行）</p>
+          <p style={{ margin: 0 }}>
+            点击或拖拽选择台账 Excel 或 Word（.xlsx / .docx / .doc / .wps）
+          </p>
           <p style={{ margin: '4px 0 0', fontSize: 12, color: '#8c8c8c' }}>
             按模板列填写：设备编号、设备名称、规格型号、技术参数、生产厂家、出厂日期、出厂编号、入厂日期、安装地点、备注
           </p>
@@ -187,7 +192,7 @@ export function EquipmentImportModal({ open, onClose, onImported, workshopCode }
           options={flattenCategories(categories)}
         />
         <Select
-          placeholder="默认安装地点（可选，Excel 安装地点匹配不上时使用）"
+          placeholder="默认安装地点（可选，台账安装地点匹配不上时使用）"
           value={defaultLocationId}
           onChange={setDefaultLocationId}
           allowClear
@@ -196,7 +201,7 @@ export function EquipmentImportModal({ open, onClose, onImported, workshopCode }
           options={flattenLocations(locations)}
         />
         <p style={{ margin: 0, fontSize: 12, color: '#8c8c8c' }}>
-          按设备编号增量导入：编号已存在则更新台账字段，不存在则新建；「安装地点」按名称匹配已有位置，匹配不上自动新建位置；「-」等占位符视为无日期。
+          按设备编号增量导入：编号已存在则更新台账字段，不存在则新建；「安装地点」按名称匹配已有位置，匹配不上自动新建位置；「-」等占位符视为无日期。Excel ≤2MB、Word ≤10MB，最多 1000 行；Word 需为表格且表头含「设备编号」。
         </p>
         {result && (
           <div

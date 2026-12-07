@@ -27,6 +27,7 @@ import type {
   ScheduleValidationReport,
 } from '@/types/production'
 import BoardNavBlocks from '@/components/production/board-nav-blocks'
+import SyncSettingsButton from '@/components/production/SyncSettingsButton'
 import { useProductContextStore } from '@/stores/product-context'
 import { useAuthStore } from '@/stores/auth'
 import { PRODUCTION_SCHEDULING_SECTIONS } from '@/lib/production-overview-sections'
@@ -684,7 +685,7 @@ function SchedulingContent({ productCode, hideCodes }: {
 
       {/* 上传 */}
       <Row gutter={16} className="mb-6">
-        <Col span={18}>
+        <Col span={12}>
           <Dragger
             accept=".xlsx,.xls"
             multiple={false}
@@ -704,7 +705,26 @@ function SchedulingContent({ productCode, hideCodes }: {
             </p>
           </Dragger>
         </Col>
-        <Col span={6}>
+        {productCode === 'DR' && (
+          <Col span={6}>
+            <Card size="small" styles={{ body: { padding: 14, height: '100%' } }}>
+              <div className="flex flex-col items-start gap-2">
+                <p className="text-sm font-bold">飞书排产同步</p>
+                <p className="text-xs text-gray-500">
+                  排产表已在飞书在线维护：配置应用与表格后一键同步，
+                  生成与上传等价的存档（含校验与菌种联动）
+                </p>
+                <SyncSettingsButton
+                  productName="多拉菌素"
+                  syncTarget="schedule_excel"
+                  pageKey={PRODUCTION_PAGE_KEYS.scheduling}
+                  onSync={() => { void reloadList() }}
+                />
+              </div>
+            </Card>
+          </Col>
+        )}
+        <Col span={productCode === 'DR' ? 6 : 6}>
           <Card size="small" styles={{ body: { padding: 14 } }}>
             <div className="text-xs text-gray-500">
               <p className="mb-1 font-bold text-gray-300">使用说明</p>

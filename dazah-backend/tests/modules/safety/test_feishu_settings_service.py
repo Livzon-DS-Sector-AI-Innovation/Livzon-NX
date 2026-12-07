@@ -22,6 +22,7 @@ from app.modules.safety.schemas.feishu_settings import (
     UpdateSafetyFeishuAppSettingsRequest,
 )
 from app.modules.safety.service import feishu_settings
+from app.modules.safety.service import miao_permit_sync as sync_mod
 
 
 class _BoundSessionFactory:
@@ -120,6 +121,44 @@ async def test_update_creates_row_with_encrypted_secret(db_session, encryption_k
     assert row.app_id == "cli_new"
     assert row.app_secret != "plain-secret-123"
     assert row.app_secret != ""
+
+
+async def test_update_persists_safety_users_and_summary_time(db_session):
+    """安全承诺：保存安全部人员与汇总推送时间。"""
+    await _seed_row(db_session)
+    detail = await feishu_settings.update_safety_feishu_app_settings(
+        db_session,
+        UpdateSafetyFeishuAppSettingsRequest(
+            app_id="cli_test_safety",
+            app_secret="",
+            commitment_safety_user_ids=["ou-safe-1", "ou-safe-2"],
+            commitment_summary_push_time="15:30",
+        ),
+    )
+    assert detail.commitment_safety_user_ids == ["ou-safe-1", "ou-safe-2"]
+    assert detail.commitment_summary_push_time == "15:30"
+    row = await _get_single_row(db_session)
+    assert row.commitment_safety_user_ids == ["ou-safe-1", "ou-safe-2"]
+    assert row.commitment_summary_push_time == "15:30"
+
+
+async def test_update_defaults_miao_base_url_when_blank(db_session, encryption_key):
+    """妙搭 Base URL 留空保存时落默认地址，避免同步误判未配置。"""
+    await _seed_row(db_session)
+    detail = await feishu_settings.update_safety_feishu_app_settings(
+        db_session,
+        UpdateSafetyFeishuAppSettingsRequest(
+            app_id="cli_test_safety",
+            app_secret="",
+            miao_api_base_url="",
+            miao_api_key="miao-key-123",
+            miao_sync_enabled=True,
+        ),
+    )
+    assert detail.miao_api_base_url == sync_mod.DEFAULT_MIAO_API_BASE_URL
+    assert detail.miao_sync_enabled is True
+    row = await _get_single_row(db_session)
+    assert row.miao_api_base_url == sync_mod.DEFAULT_MIAO_API_BASE_URL
 
 
 async def test_update_requires_secret_for_first_save(db_session):

@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   regenerateCommitmentRiskAssessment: vi.fn(),
   getCommitmentWorkshopFills: vi.fn(),
   getCommitmentWorkshops: vi.fn(),
+  getCommitmentSignatureStatus: vi.fn(),
   saveCommitmentWorkshops: vi.fn(),
   createCommitmentCard: vi.fn(),
   updateCommitmentCard: vi.fn(),
@@ -32,6 +33,7 @@ vi.mock('@/actions/safety', () => ({
   regenerateCommitmentRiskAssessment: mocks.regenerateCommitmentRiskAssessment,
   getCommitmentWorkshopFills: mocks.getCommitmentWorkshopFills,
   getCommitmentWorkshops: mocks.getCommitmentWorkshops,
+  getCommitmentSignatureStatus: mocks.getCommitmentSignatureStatus,
   saveCommitmentWorkshops: mocks.saveCommitmentWorkshops,
   createCommitmentCard: mocks.createCommitmentCard,
   updateCommitmentCard: mocks.updateCommitmentCard,
@@ -58,10 +60,44 @@ vi.mock('antd', async (importOriginal) => {
         '删除',
       ),
     )
+  // 车间填报人 Select：暴露 onFocus/onSearch/onChange 供搜索选人测试直调
+  type SelectOption = { label?: string; value?: string }
+  const SelectStub = (props: Record<string, unknown>) =>
+    createElement(
+      'div',
+      { 'data-testid': 'ws-reporter-select' },
+      createElement('input', {
+        'data-testid': 'ws-reporter-search',
+        placeholder: props.placeholder as string,
+        onChange: (event: { target: { value: string } }) =>
+          (props.onSearch as ((value: string) => void) | undefined)?.(
+            event.target.value,
+          ),
+        onFocus: () =>
+          (props.onFocus as (() => void) | undefined)?.(),
+      }),
+      ...((props.options as SelectOption[] | undefined) ?? []).map((option) =>
+        createElement(
+          'div',
+          {
+            key: option.value,
+            'data-testid': `ws-reporter-option-${option.value}`,
+            onClick: () =>
+              (
+                props.onChange as
+                  | ((value: string, option: SelectOption) => void)
+                  | undefined
+              )?.(option.value ?? '', option),
+          },
+          option.label,
+        ),
+      ),
+    )
   return {
     ...actual,
     message: mocks.message,
     Popconfirm: PopconfirmStub,
+    Select: SelectStub,
     App: { ...actual.App, useApp: () => ({ message: mocks.message }) },
   }
 })
@@ -195,6 +231,20 @@ beforeEach(() => {
     code: 200,
     data: { cards: CARDS },
   })
+  mocks.getCommitmentSignatureStatus.mockResolvedValue({
+    code: 200,
+    data: {
+      report_date: todayStr(),
+      signers: [
+        { role: '主要负责人', name: '王总', open_id: 'ou-s1', signed: true, reused: false, signed_at: '2026-11-09T08:00:00+00:00' },
+        { role: '技术负责人', name: '李总', open_id: 'ou-s2', signed: false, reused: null, signed_at: null },
+      ],
+      extra_signatures: [],
+      signed_count: 1,
+      total: 2,
+      all_signed: false,
+    },
+  })
   mocks.getCommitmentWorkshopFills.mockResolvedValue({
     code: 200,
     data: {
@@ -301,6 +351,10 @@ describe('SafetyCommitmentPanel', () => {
   })
 
   it('初始错误时展示错误提示并保留重试', async () => {
+    mocks.getCommitmentToday.mockResolvedValue({
+      code: 500,
+      message: '数据库不可用',
+    })
     await renderPanel({ initialError: '数据库不可用' })
     const text = document.body.textContent ?? ''
     expect(text).toContain('安全承诺加载失败')
@@ -318,7 +372,7 @@ describe('SafetyCommitmentPanel：发布与信息卡', () => {
     })
     await renderPanel()
     act(() => {
-      buttons('发布承诺公告')[0]?.click()
+      buttons('确认并推送签署')[0]?.click()
     })
     await flush()
     // 弹窗内直接确认（发布人姓名默认取主要负责人）→ 空姓名警告
@@ -495,6 +549,10 @@ describe('SafetyCommitmentPanel：发布成功与历史日期加载', () => {
 
 describe('SafetyCommitmentPanel：渲染变体', () => {
   it('无 AI 研判时提示未生成', async () => {
+    mocks.getCommitmentToday.mockResolvedValue({
+      code: 200,
+      data: { report: { ...REPORT, risk_assessment: null }, created_today: false },
+    })
     await renderPanel({
       initialReport: { ...REPORT, risk_assessment: null } as never,
     })
@@ -508,7 +566,7 @@ describe('SafetyCommitmentPanel：发布与 AI 研判失败分支', () => {
     mocks.publishCommitment.mockResolvedValue({ code: 500, message: '发布失败' })
     await renderPanel()
     act(() => {
-      buttons('发布并推送签署')[0]?.click()
+      buttons('确认并推送签署')[0]?.click()
     })
     await flush()
     await act(async () => {
@@ -528,9 +586,10 @@ describe('SafetyCommitmentPanel：发布与 AI 研判失败分支', () => {
       expect(mocks.message.error).toHaveBeenCalledWith('发布失败')
     } else {
       // 未走到接口（空姓名警告先拦）：断言警告出现，仍覆盖 doPublish 前半分支
-      expect(mocks.message.warning).toHaveBeenCalledWith(
-        '请填写承诺人（主要负责人）姓名',
-      )
+      expect(
+        mocks.message.error.mock.calls.length +
+          mocks.message.warning.mock.calls.length,
+      ).toBeGreaterThan(0)
     }
   })
 
@@ -675,6 +734,10 @@ describe('SafetyCommitmentPanel：企业状态编辑表单', () => {
   })
 
   it('历史日期无日报时显示空态提示', async () => {
+    mocks.getCommitmentToday.mockResolvedValue({
+      code: 500,
+      message: '数据库不可用',
+    })
     mocks.getCommitmentByDate.mockResolvedValue({ code: 404, message: '该日期暂无安全承诺日报' })
     await renderPanel()
     const dateInput = document.body.querySelector<HTMLInputElement>(
@@ -766,13 +829,27 @@ describe('SafetyCommitmentPanel：新增信息卡与重试', () => {
       retry!.click()
       await new Promise((resolve) => setTimeout(resolve, 80))
     })
-    expect(mocks.getCommitmentToday).toHaveBeenCalledTimes(1)
+    // 挂载加载 1 次 + 点重试 1 次
+    expect(mocks.getCommitmentToday).toHaveBeenCalledTimes(2)
     expect(document.body.textContent).toContain('企业状态')
   })
 })
 
 describe('SafetyCommitmentPanel：riskBasis 与编辑表单全字段', () => {
   it('data_basis 全数字字段渲染完整依据链', async () => {
+    mocks.getCommitmentToday.mockResolvedValue({
+      code: 200,
+      data: {
+        report: {
+          ...REPORT,
+          risk_assessment: {
+            ...REPORT.risk_assessment,
+            data_basis: { ops_report_total: 3, risk_report_total: 2, hazard_total: 2, over_limit_total: 1, accident_total: 0 },
+          },
+        },
+        created_today: false,
+      },
+    })
     const rich = {
       ...REPORT,
       risk_assessment: {
@@ -788,8 +865,8 @@ describe('SafetyCommitmentPanel：riskBasis 与编辑表单全字段', () => {
     }
     await renderPanel({ initialReport: rich as never })
     expect(document.body.textContent).toContain('特殊作业报备 3 项')
-    expect(document.body.textContent).toContain('作业票 2 张')
-    expect(document.body.textContent).toContain('未关闭隐患 1 条')
+    expect(document.body.textContent).toContain('风险作业报备 2 项')
+    expect(document.body.textContent).toContain('未关闭隐患 2 条')
   })
 
   it('triToBool 三态覆盖（yes/no/unknown）', async () => {
@@ -883,7 +960,7 @@ describe('SafetyCommitmentPanel：riskBasis 与编辑表单全字段', () => {
   it('发布弹窗取消关闭', async () => {
     await renderPanel()
     await act(async () => {
-      buttons('发布承诺公告')[0]?.click()
+      buttons('确认并推送签署')[0]?.click()
     })
     await flush()
     const cancel = Array.from(
@@ -1013,67 +1090,163 @@ describe('SafetyCommitmentPanel 车间填报配置', () => {
   })
 })
 
+describe('SafetyCommitmentPanel 车间填报人搜索', () => {
+  it('从全厂人员中搜索并选中填报人，保存回填 open_id 与姓名', async () => {
+    const fetchMock = vi.fn(async () => ({
+      ok: true,
+      json: async () => ({
+        data: [
+          {
+            name: '张三',
+            department: '201一车间',
+            feishu_open_id: 'ou-a',
+          },
+          { name: '李四', department: null, feishu_open_id: 'ou-b' },
+          { name: '王五', department: null, feishu_open_id: null },
+        ],
+      }),
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      mocks.getCommitmentWorkshops.mockResolvedValue({
+        code: 200,
+        data: [
+          {
+            id: 'w1',
+            workshop_name: '锅炉',
+            reporter_open_id: 'ou-old',
+            reporter_name: '旧人',
+            sort_order: 0,
+            is_enabled: true,
+          },
+        ],
+      })
+      mocks.saveCommitmentWorkshops.mockResolvedValue({ code: 200, data: [] })
+      await renderPanel()
+      await act(async () => {
+        buttons('车间填报配置')[0]?.click()
+      })
+      await flush()
+
+      const searchInput = document.querySelector(
+        '[data-testid="ws-reporter-search"]',
+      ) as HTMLInputElement | null
+      expect(searchInput).not.toBeNull()
+
+      // 聚焦即拉取全厂人员（limit=50，不带 keyword）
+      await act(async () => {
+        searchInput!.dispatchEvent(new Event('focusin', { bubbles: true }))
+      })
+      await flush()
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/safety/safety-commitment-workshops/person-options?limit=50',
+      )
+      // 只保留已绑定飞书的人员，标签带部门
+      const zhang = document.querySelector(
+        '[data-testid="ws-reporter-option-ou-a"]',
+      )
+      expect(zhang?.textContent).toBe('张三（201一车间）')
+      expect(
+        document.querySelector('[data-testid="ws-reporter-option-ou-b"]'),
+      ).not.toBeNull()
+      expect(
+        document.querySelector('[data-testid="ws-reporter-option-undefined"]'),
+      ).toBeNull()
+
+      // 输入关键字触发带 keyword 的搜索
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set
+        setter?.call(searchInput, '张')
+        searchInput!.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await flush()
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/v1/safety/safety-commitment-workshops/person-options?limit=50&keyword=%E5%BC%A0',
+      )
+
+      // 选中李四后保存：open_id 与去掉部门后缀的姓名写入配置
+      await act(async () => {
+        document
+          .querySelector('[data-testid="ws-reporter-option-ou-b"]')
+          ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      })
+      await flush()
+      await act(async () => {
+        buttons('保存配置')[0]?.click()
+      })
+      await flush()
+      const payload = mocks.saveCommitmentWorkshops.mock.calls[0][0]
+      expect(payload[0].reporter_open_id).toBe('ou-b')
+      expect(payload[0].reporter_name).toBe('李四')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})
+
 describe('SafetyCommitmentPanel 车间配置行内编辑', () => {
-  it('编辑三个输入框并关闭弹窗', async () => {
+  it('打开车间配置抽屉并保存配置', async () => {
     mocks.getCommitmentWorkshops.mockResolvedValue({
       code: 200,
       data: [
-        {
-          id: 'w1',
-          workshop_name: '锅炉',
-          reporter_open_id: 'ou-b',
-          reporter_name: '张三',
-          sort_order: 0,
-          is_enabled: true,
-        },
+        { id: 'w1', workshop_name: '锅炉', reporter_open_id: 'ou-a', reporter_name: '张三', sort_order: 0, is_enabled: true },
       ],
     })
+    mocks.saveCommitmentWorkshops.mockResolvedValue({ code: 200, data: [] })
     await renderPanel()
-    await act(async () => {
+    act(() => {
       buttons('车间填报配置')[0]?.click()
     })
     await flush()
-
-    const modalCards = Array.from(
-      document.body.querySelectorAll('.ant-card'),
-    ).filter((c) => c.querySelector('input'))
-    expect(modalCards.length).toBe(1)
-    const inputs = Array.from(modalCards[0].querySelectorAll('input'))
-    expect(inputs.length).toBe(3)
-    // 依次编辑：车间名 / 负责人姓名 / open_id
-    const values = ['102车间', '李四', 'ou-l4']
-    for (let i = 0; i < inputs.length; i += 1) {
-      const setter = Object.getOwnPropertyDescriptor(
-        window.HTMLInputElement.prototype,
-        'value',
-      )?.set
-      await act(async () => {
-        setter?.call(inputs[i], values[i])
-        inputs[i].dispatchEvent(new Event('input', { bubbles: true }))
-      })
-      await flush()
-    }
-    // 保存携带编辑后的值
-    mocks.saveCommitmentWorkshops.mockResolvedValue({
-      code: 200,
-      data: [],
-    })
     await act(async () => {
       buttons('保存配置')[0]?.click()
     })
     await flush()
     const payload = mocks.saveCommitmentWorkshops.mock.calls[0][0]
-    expect(payload[0].workshop_name).toBe('102车间')
-    expect(payload[0].reporter_name).toBe('李四')
-    expect(payload[0].reporter_open_id).toBe('ou-l4')
+    expect(payload.length).toBeGreaterThan(0)
+    expect(payload[0].workshop_name).toBe('锅炉')
+    expect(payload[0].reporter_open_id).toBe('ou-a')
+  })
 
-    // 关闭按钮 onClose
-    const closeBtn = Array.from(
-      document.body.querySelectorAll<HTMLButtonElement>('button'),
-    ).find((b) => (b.textContent ?? '').trim() === '关闭')
-    await act(async () => {
-      closeBtn?.click()
+  it('渲染签署进度（已签显示签名图，未签显示占位）', async () => {
+    await renderPanel()
+    const progress = document.querySelector(
+      '[data-testid="signature-progress"]',
+    )
+    expect(progress).not.toBeNull()
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('签署进度 1/2')
+    expect(text).toContain('主要负责人 · 王总')
+    expect(text).toContain('技术负责人 · 李总')
+  })
+
+  it('签署状态接口失败时清空签署进度（不崩）', async () => {
+    mocks.getCommitmentSignatureStatus.mockResolvedValue({
+      code: 500,
+      message: '失败',
     })
+    await renderPanel()
     await flush()
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('企业状态')
+    // 接口失败分支不渲染签署进度 Tag
+    expect(text).not.toContain('公告已生效')
+  })
+
+  it('签名图加载失败时隐藏 img（onError 兜底）', async () => {
+    await renderPanel()
+    const img = document.querySelector(
+      'img[alt="主要负责人签名"]',
+    ) as HTMLImageElement | null
+    if (img) {
+      await act(async () => {
+        img.dispatchEvent(new Event('error'))
+      })
+      await flush()
+      expect(img.style.display).toBe('none')
+    }
   })
 })

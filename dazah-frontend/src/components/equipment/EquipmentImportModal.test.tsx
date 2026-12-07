@@ -93,6 +93,11 @@ describe('EquipmentImportModal', () => {
       'a[href="/api/v1/equipment/equipments/import-template"]',
     )
     expect(templateLink).not.toBeNull()
+    // 文件选择框同时接受 Excel 与 Word，由后端按文件类型自动识别
+    expect(
+      document.body.querySelector('input[type=file]')?.getAttribute('accept'),
+    ).toBe('.xlsx,.docx,.doc,.wps')
+    expect(text).toContain('Word 需为表格且表头含「设备编号」')
   })
 
   it('blocks submit without a file and never calls onImported', async () => {
@@ -116,18 +121,19 @@ describe('EquipmentImportModal', () => {
     expect(fetchMock).not.toHaveBeenCalled()
     expect(onImported).not.toHaveBeenCalled()
     expect(document.querySelector('.ant-message')?.textContent).toContain(
-      '请先选择台账 .xlsx 文件',
+      '请先选择台账文件',
     )
   })
 
-  async function pickFile() {
+  async function pickFile(
+    name = 'ledger.xlsx',
+    type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ) {
     const input = document.body.querySelector(
       'input[type=file]',
     ) as HTMLInputElement | null
     expect(input).toBeTruthy()
-    const file = new File(['bytes'], 'ledger.xlsx', {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    })
+    const file = new File(['bytes'], name, { type })
     Object.defineProperty(input, 'files', { value: [file] })
     await act(async () => {
       input!.dispatchEvent(new Event('change', { bubbles: true }))
@@ -183,6 +189,49 @@ describe('EquipmentImportModal', () => {
     expect(text).toContain('共616行：新建257台、更新1台、失败3行')
     expect(text).toContain('新建位置35处')
     expect(text).toContain('第9行（IMP-009）：设备编号为空')
+    expect(onImported).toHaveBeenCalledTimes(1)
+  })
+
+  it('submits a Word ledger to the same import endpoint', async () => {
+    let sentUrl = ''
+    let sentBody: BodyInit | null | undefined
+    const fetchMock = vi.fn((url: string, init?: RequestInit) => {
+      sentUrl = url
+      sentBody = init?.body
+      return Promise.resolve(
+        new Response(
+          JSON.stringify({
+            code: 200,
+            data: { total_rows: 1, created: 1, updated: 0, failed: 0, failures: [] },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      )
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    act(() => {
+      root.render(
+        <AntApp>
+          <EquipmentImportModal open onClose={onClose} onImported={onImported} />
+        </AntApp>,
+      )
+    })
+    await pickFile(
+      '车间台账.docx',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    )
+    await act(async () => {
+      findSubmitButton().dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await new Promise((r) => setTimeout(r, 80))
+    })
+    // Word 与 Excel 走同一个入口，不做前端格式分支
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(sentUrl).toBe('/api/v1/equipment/equipments/import')
+    const body = sentBody
+    if (!(body instanceof FormData)) throw new Error('导入请求未携带上传文件')
+    const file = body.get('file')
+    if (!(file instanceof File)) throw new Error('导入请求未携带台账文件')
+    expect(file.name).toBe('车间台账.docx')
     expect(onImported).toHaveBeenCalledTimes(1)
   })
 

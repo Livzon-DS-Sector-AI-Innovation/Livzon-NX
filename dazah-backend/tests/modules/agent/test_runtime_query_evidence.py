@@ -34,7 +34,7 @@ def _query_worker(monkeypatch, operation, data, *, page_key=None):
         id=uuid4(),
         status="running", fence=1, lease_until=utcnow() + timedelta(seconds=30),
         user_id=uuid4(), tenant_id="default", session_id=uuid4(), tool_calls=0,
-        sequence=0,
+        sequence=0, checkpoint={}, impersonated=False, message_id=uuid4(),
     )
 
     @asynccontextmanager

@@ -103,9 +103,9 @@ function buildChartOption(detail: MaterialPriceDetail | null) {
   const labels = years.map((item) => `${item.data_year}`)
   const series = (
     [
-      ['均价', 'avg_price'],
-      ['最低', 'min_price'],
-      ['最高', 'max_price'],
+      ['含税均价', 'avg_price'],
+      ['含税最低', 'min_price'],
+      ['含税最高', 'max_price'],
     ] as const
   ).map(([name, key], index) => ({
     name,
@@ -221,7 +221,7 @@ export function MaterialPriceClient({
       width: 100,
     },
     {
-      title: '均价',
+      title: '含税均价',
       dataIndex: 'avg_price',
       key: 'avg_price',
       width: 110,
@@ -238,7 +238,7 @@ export function MaterialPriceClient({
       ),
     },
     {
-      title: '价格区间',
+      title: '含税价格区间',
       key: 'price_range',
       width: 150,
       align: 'right',
@@ -283,21 +283,21 @@ export function MaterialPriceClient({
     { title: '年度', dataIndex: 'data_year', key: 'data_year', width: 90 },
     unitColumn,
     {
-      title: '均价',
+      title: '含税均价',
       dataIndex: 'avg_price',
       key: 'avg_price',
       align: 'right',
       render: (value) => formatPrice(value),
     },
     {
-      title: '最低',
+      title: '含税最低',
       dataIndex: 'min_price',
       key: 'min_price',
       align: 'right',
       render: (value) => formatPrice(value),
     },
     {
-      title: '最高',
+      title: '含税最高',
       dataIndex: 'max_price',
       key: 'max_price',
       align: 'right',
@@ -336,7 +336,7 @@ export function MaterialPriceClient({
     },
     unitColumn,
     {
-      title: '单价',
+      title: '含税单价',
       dataIndex: 'unit_price',
       key: 'unit_price',
       width: 110,
@@ -359,7 +359,7 @@ export function MaterialPriceClient({
       render: (value) => formatPrice(value),
     },
     {
-      title: '金额',
+      title: '含税金额',
       dataIndex: 'amount',
       key: 'amount',
       width: 130,
@@ -587,34 +587,38 @@ export function MaterialPriceClient({
               </div>
             )}
 
-            <div>
-              <h3 className="mb-2 text-[15px] font-semibold text-[var(--color-charcoal)]">
-                年度汇总
-              </h3>
-              <Table<MaterialPriceYear>
-                columns={yearColumns}
-                dataSource={detail.years ?? []}
-                rowKey={(record) => JSON.stringify([record.data_year, record.unit])}
-                size="small"
-                bordered
-                pagination={false}
-              />
-            </div>
+            {(detail.years?.length ?? 0) > 0 && (
+              <div>
+                <h3 className="mb-2 text-[15px] font-semibold text-[var(--color-charcoal)]">
+                  年度汇总
+                </h3>
+                <Table<MaterialPriceYear>
+                  columns={yearColumns}
+                  dataSource={detail.years ?? []}
+                  rowKey={(record) => JSON.stringify([record.data_year, record.unit])}
+                  size="small"
+                  bordered
+                  pagination={false}
+                />
+              </div>
+            )}
 
-            <div>
-              <h3 className="mb-2 text-[15px] font-semibold text-[var(--color-charcoal)]">
-                价格明细
-              </h3>
-              <Table<MaterialPriceBatch>
-                columns={batchColumns}
-                dataSource={detail.batches}
-                rowKey="id"
-                size="small"
-                bordered
-                pagination={{ pageSize: 20, hideOnSinglePage: true }}
-                scroll={{ x: 1100 }}
-              />
-            </div>
+            {(detail.batches?.length ?? 0) > 0 && (
+              <div>
+                <h3 className="mb-2 text-[15px] font-semibold text-[var(--color-charcoal)]">
+                  价格明细
+                </h3>
+                <Table<MaterialPriceBatch>
+                  columns={batchColumns}
+                  dataSource={detail.batches}
+                  rowKey="id"
+                  size="small"
+                  bordered
+                  pagination={{ pageSize: 20, hideOnSinglePage: true }}
+                  scroll={{ x: 1100 }}
+                />
+              </div>
+            )}
 
             {(detail.live_batches?.length ?? 0) > 0 && (
               <div>

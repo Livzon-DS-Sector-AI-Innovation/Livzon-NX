@@ -43,6 +43,7 @@ from app.modules.procurement.price_live_source import (
     latest_live_prices_by_unit,
     list_live_prices,
 )
+from app.modules.procurement.price_service import with_history_vat
 from app.modules.procurement.repository import (
     HistoricalUnitPrice,
     MaterialPriceRepository,
@@ -610,7 +611,20 @@ async def preview_fill(
 
     if targets:
         codes = {code for _, code, _ in targets}
-        history = await repository.latest_prices_by_unit(codes)
+        history_by_code = await repository.latest_prices_by_unit(codes)
+        # 历史均价为不含税价，补价口径与价格查询一致，统一折算为含税价
+        history = {
+            code: {
+                unit: HistoricalUnitPrice(
+                    material_name=price.material_name,
+                    unit_price=(
+                        with_history_vat(price.unit_price) or price.unit_price
+                    ),
+                )
+                for unit, price in prices.items()
+            }
+            for code, prices in history_by_code.items()
+        }
         live_records = await list_live_prices(db, material_codes=codes)
         live, _ = latest_live_prices_by_unit(live_records)
         for match, code, name in targets:

@@ -53,6 +53,8 @@ export type SafetyCommitmentReport = {
   publisher_name?: string | null
   published_at?: string | null
   fill_source?: string | null
+  safety_confirmed_at?: string | null
+  safety_confirm_source?: string | null
   created_at?: string | null
   updated_at?: string | null
 }
@@ -157,4 +159,25 @@ export type WorkshopFillsProgress = {
   total: number
   filled: number
   workshops: WorkshopFillRow[]
+}
+
+export type CommitmentSigner = {
+  role: string
+  name: string
+  open_id: string
+}
+
+export type SignatureStatusItem = CommitmentSigner & {
+  signed: boolean
+  reused: boolean | null
+  signed_at: string | null
+}
+
+export type SignatureStatus = {
+  report_date: string
+  signers: SignatureStatusItem[]
+  extra_signatures: (SignatureStatusItem & { role: string })[]
+  signed_count: number
+  total: number
+  all_signed: boolean
 }

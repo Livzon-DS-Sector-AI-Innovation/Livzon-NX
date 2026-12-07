@@ -1,9 +1,9 @@
 """安全承诺车间分填报服务。
 
-流程：定时推车间填报卡（12 车间负责人）→ 各车间提交（覆盖更新）→
-全部填齐自动汇总（数值按最后提交预填日报草稿 + 12 份明细存档 +
-自动 AI 研判一次 + 推汇总卡到配置群）；催办与推群去重由调用方
-（定时生成器 / Redis）控制，本模块只提供幂等的业务动作。
+流程：定时推车间填报卡（各车间填报人）→ 各车间提交（覆盖更新）→
+全部填齐自动汇总（数值按最后提交预填日报草稿 + 各车间明细存档 +
+自动 AI 研判一次），到汇总时间由通知层推安全部人员；催办与推送去重
+由调用方（定时生成器 / Redis）控制，本模块只提供幂等的业务动作。
 """
 
 from __future__ import annotations
@@ -30,38 +30,56 @@ from app.platform.audit.service import record_audit_log
 
 logger = logging.getLogger(__name__)
 
-# 生产口径 12 车间（用户指定名单，含括号身份——括号是车间身份的一部分）
+# 生产口径 15 车间（用户最终确认名单，含归口合并；括号是车间身份的一部分）
 WORKSHOP_SEED_NAMES: tuple[str, ...] = (
-    "201-1车间",
-    "201-2车间（MC）",
-    "201-2车间（DR）",
+    "201一车间",
+    "201二车间",
+    "201二车间（多拉）",
+    "201三车间",
+    # 归口合并：203一、二车间 + 203三车间
     "203车间",
-    "102-2车间",
-    "101-2发酵车间",
-    "102-1发酵车间",
-    "103发酵车间",
-    "菌种中心",
-    "污水车间",
-    "锅炉",
-    "动力部",
+    "101一车间",
+    # 归口合并：101二车间 + 102一车间
+    "101二/102一车间",
+    # 归口合并：103车间公用部门 + 103一车间 + 103二车间
+    "103车间",
+    "污水处理车间",
+    "动力科",
+    "热动站",
+    # 生产管理部 + 生产管理 + 仓储部（全部 6 个分组）
+    "生产管理部",
+    # 行政组 + 食堂 + 绿化队 + 后勤组
+    "行政部",
+    "QC",
+    "应急消保队",
 )
 
 
 async def ensure_seed(db: AsyncSession) -> None:
-    """配置表为空时播种 12 车间（含软删行则视为已初始化，不重复播种）。"""
-    from sqlalchemy import func
-
-    total = await db.scalar(select(func.count(SafetyCommitmentWorkshopConfig.id)))
-    if total:
-        return
+    """按名称补齐缺失的车间种子（幂等）：已有同名车间保留，不覆盖配置。"""
+    existing = {
+        row
+        for row in (
+            await db.execute(
+                select(SafetyCommitmentWorkshopConfig.workshop_name).where(
+                    SafetyCommitmentWorkshopConfig.is_deleted.is_(False)
+                )
+            )
+        ).scalars()
+    }
+    added = False
     for idx, name in enumerate(WORKSHOP_SEED_NAMES):
+        if name in existing:
+            continue
         db.add(
             SafetyCommitmentWorkshopConfig(
                 id=uuid4(), workshop_name=name, sort_order=idx, is_enabled=True
             )
         )
-    await db.commit()
-    logger.info("安全承诺车间配置已播种 %s 个车间", len(WORKSHOP_SEED_NAMES))
+        added = True
+    if added:
+        await db.commit()
+        logger.info("安全承诺车间配置已补齐种子（%s 个）", len(WORKSHOP_SEED_NAMES))
 
 
 async def list_configs(
@@ -230,7 +248,7 @@ async def summarize_if_complete(
 
     幂等：已汇总过（workshop_summary 非空）直接返回 False。汇总动作：
     草稿取最近提交的车间填报 → 写日报 + 明细快照 → 自动 AI 研判一次
-    （失败不阻断）→ 审计。推群由调用方完成。
+    （失败不阻断）→ 审计。汇总内容由通知层到点推安全部。
     """
     from app.modules.safety.service.safety_commitment import _as_date
 
@@ -320,3 +338,35 @@ async def fills_progress(db: AsyncSession, report_date: date | str) -> dict[str,
         "filled": filled,
         "workshops": rows,
     }
+
+
+async def search_person_options(
+    db: AsyncSession, keyword: str = "", limit: int = 50
+) -> list[dict[str, Any]]:
+    """全厂已绑定飞书的人员候选（车间填报人/安全部/签署人选人用）。
+
+    与 identity/personnel 不同：这里按安全承诺页权限放行，直接返回
+    open_id，避免普通账号因无 identity:read 拿不到联系人字段而搜不到人。
+    """
+    from app.platform.identity.models import User
+
+    stmt = (
+        select(User.name, User.department, User.feishu_open_id)
+        .where(User.is_deleted.is_(False))
+        .where(User.status == "active")
+        .where(User.feishu_open_id.is_not(None))
+        .where(User.feishu_open_id != "")
+        .order_by(User.name.asc())
+        .limit(max(1, min(limit, 200)))
+    )
+    if keyword.strip():
+        stmt = stmt.where(User.name.ilike(f"%{keyword.strip()}%"))
+    rows = (await db.execute(stmt)).all()
+    return [
+        {
+            "name": row.name or "",
+            "department": row.department or "",
+            "feishu_open_id": row.feishu_open_id or "",
+        }
+        for row in rows
+    ]

@@ -19,7 +19,7 @@ vi.mock('@/lib/api/purchasing', () => ({
   fetchMaterialSourceConfig: mocks.fetchMaterialSourceConfig,
 }))
 vi.mock('@/components/purchasing', () => ({
-  ProcurementMaterialSourceSettingsClient: (props: Record<string, unknown>) => (
+  ProcurementSettingsTabs: (props: Record<string, unknown>) => (
     <div data-failed={String(props.initialLoadFailed)}>
       {props.initialConfig ? 'configured' : 'not-configured'}
     </div>

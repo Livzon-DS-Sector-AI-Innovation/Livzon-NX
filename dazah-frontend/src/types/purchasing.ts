@@ -99,3 +99,13 @@ export type HardwarePlanCheckResult =
   components['schemas']['HardwarePlanCheckResult']
 export type HardwarePlanCheckApiResponse =
   components['schemas']['HardwarePlanCheckApiResponse']
+export type PriceImportSampleRow =
+  components['schemas']['PriceImportSampleRow']
+export type PriceImportPreviewSheet =
+  components['schemas']['PriceImportPreviewSheet']
+export type PriceImportPreview = components['schemas']['PriceImportPreview']
+export type PriceImportPreviewApiResponse =
+  components['schemas']['PriceImportPreviewApiResponse']
+export type PriceImportResult = components['schemas']['PriceImportResult']
+export type PriceImportResultApiResponse =
+  components['schemas']['PriceImportResultApiResponse']

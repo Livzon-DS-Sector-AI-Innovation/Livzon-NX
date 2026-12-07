@@ -522,7 +522,7 @@ def build_reminder_card(
 
 def build_receipt_card(
     report_date: str, status: str, publisher_hint: str,
-    *, ws_name: str = "",
+    *, ws_name: str = "", next_ws: str = "",
 ) -> dict[str, Any]:
     """填报完成回执卡。"""
     title = (
@@ -536,6 +536,15 @@ def build_receipt_card(
         _md(publisher_hint),
         _md("如需修改可在网页端编辑；感谢您的填报。"),
     ]
+    if next_ws:
+        body.append(
+            _btn(
+                f"继续填报 {next_ws}",
+                {"act": "start_form", "date": report_date, "ws": next_ws},
+                module=MODULE_WORKSHOP,
+                type_="primary",
+            )
+        )
     return _card(title, body, template="green")
 
 
@@ -582,6 +591,87 @@ def build_announcement_markdown(item: dict[str, Any]) -> str:
         "（应急〔2018〕74号）每日发布"
     )
     return "\n".join(lines)
+
+
+def build_multi_ws_reminder_card(
+    report_date: str,
+    person_name: str,
+    entries: list[dict[str, Any]],
+    *,
+    kind: str = "reminder",
+) -> dict[str, Any]:
+    """一人负责多车间时合并成一条消息：逐车间按钮，已填的置灰说明。"""
+    body: list[dict[str, Any]] = [
+        _md(f"**日期**：{report_date}\n**填报人**：{person_name or '—'}"),
+        _hr(),
+    ]
+    for entry in entries:
+        ws = str(entry.get("workshop") or "")
+        filled = bool(entry.get("filled"))
+        if filled:
+            body.append(_md(f"✅ {ws} 已提交"))
+        else:
+            body.append(_md(f"⬜ {ws} 待填报"))
+            body.append(
+                _btn(
+                    f"填报 {ws}",
+                    {"act": "start_form", "date": report_date, "ws": ws},
+                    module=MODULE_WORKSHOP,
+                    type_="primary",
+                )
+            )
+    return _card(
+        f"{'催办' if kind == 'remind' else '企业状态填报'} · {report_date}",
+        body,
+        template="orange",
+    )
+
+
+def build_safety_summary_card(
+    report_date: str,
+    summary_markdown: str,
+    confirmed: bool,
+    confirmed_label: str = "",
+    page_url: str = "",
+) -> dict[str, Any]:
+    """安全部汇总确认卡：未确认时提供「确认并推送签署」按钮。"""
+    body: list[dict[str, Any]] = [
+        _md(summary_markdown),
+        _hr(),
+    ]
+    if confirmed:
+        body.append(_md(f"✅ 已确认（{confirmed_label}），已推送签署人"))
+    else:
+        body.append(_md("请核对各车间填报内容，确认后推送签署人。"))
+        body.append(
+            _btn(
+                "确认并推送签署",
+                {"act": "safety_confirm", "date": report_date},
+                module="commitment_safety",
+                type_="primary",
+            )
+        )
+    if page_url:
+        body.append(
+            {
+                "tag": "button",
+                "text": {"tag": "plain_text", "content": "网页端查看"},
+                "type": "default",
+                "url": page_url,
+            }
+        )
+    return _card(
+        f"安全部确认 · 企业状态汇总 · {report_date}", body, template="blue"
+    )
+
+
+def build_confirm_receipt_card(report_date: str, status: str) -> dict[str, Any]:
+    """安全部确认结果卡。"""
+    return _card(
+        f"安全部确认 · {report_date}",
+        [_md(status)],
+        template="green",
+    )
 
 
 def build_signature_card(

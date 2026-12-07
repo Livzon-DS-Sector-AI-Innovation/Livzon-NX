@@ -27,6 +27,8 @@ class SafetyCommitmentReportItem(BaseModel):
     published_at: datetime | None = None
     fill_source: str | None = None
     workshop_summary: list[dict[str, Any]] | None = None
+    safety_confirmed_at: datetime | None = None
+    safety_confirm_source: str | None = None
     created_at: datetime | None = None
     updated_at: datetime | None = None
 

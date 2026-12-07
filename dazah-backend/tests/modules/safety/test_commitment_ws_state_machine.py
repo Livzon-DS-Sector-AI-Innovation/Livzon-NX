@@ -187,23 +187,31 @@ class TestWsStateMachine:
 
         monkeypatch.setattr(report_mod, "get_report_by_date", _get_report)
 
-        import app.modules.safety.service.commitment_notify as notify_mod
+        async def _list_configs(
+            db: Any, *, ensure: bool = True, enabled_only: bool = True
+        ) -> list[Any]:
+            return [
+                SimpleNamespace(workshop_name="二车间", reporter_open_id="ou-f"),
+                SimpleNamespace(workshop_name="一车间", reporter_open_id="ou-f"),
+            ]
 
-        async def _push_group(db: Any, item: Any) -> None:
-            patched.append(("group", item))
+        async def _list_fills(db: Any, date: str) -> list[Any]:
+            return [SimpleNamespace(workshop_name="一车间")]
 
-        monkeypatch.setattr(notify_mod, "push_summary_to_group", _push_group)
+        monkeypatch.setattr(ws_mod, "list_configs", _list_configs)
+        monkeypatch.setattr(ws_mod, "list_fills", _list_fills)
 
         event: dict[str, Any] = {"action": {"form_value": {}}}
         await h._submit_ws_form("ou-f", event, {"date": "2026-11-14", "ws": "一车间"})
-        # 成功：PATCH 回执 + 汇总推群 + 状态清除
-        kinds = [k for k, _ in patched]
-        assert "ok" in kinds and "group" in kinds, f"replied={replied}"
+        # 成功：PATCH 回执（不推群，汇总到点推安全部）+ 状态清除
+        assert [k for k, _ in patched] == ["ok"], f"replied={replied}"
         assert "k" not in store
         receipt = json.dumps(patched[0][1], ensure_ascii=False)
         assert "自动汇总" in receipt
+        # 同一填报人还有未填车间 → 回执带继续填报入口
+        assert "继续填报 二车间" in receipt
 
-        # 未齐全路径：summarize=False → 不推群
+        # 未齐全路径：summarize=False → 回执提示等待汇总时间推安全部
         store["k"] = json.dumps(state, ensure_ascii=False)
         patched.clear()
 
@@ -212,8 +220,9 @@ class TestWsStateMachine:
 
         monkeypatch.setattr(ws_mod, "summarize_if_complete", _summarize_false)
         await h._submit_ws_form("ou-f", event, {"date": "2026-11-14", "ws": "一车间"})
-        kinds = [k for k, _ in patched]
-        assert "ok" in kinds and "group" not in kinds
+        assert [k for k, _ in patched] == ["ok"]
+        receipt = json.dumps(patched[0][1], ensure_ascii=False)
+        assert "等待到汇总时间推送安全部" in receipt
 
     async def test_ensure_bound_user_rejects_unbound(self) -> None:
         from app.core.exceptions import AppException

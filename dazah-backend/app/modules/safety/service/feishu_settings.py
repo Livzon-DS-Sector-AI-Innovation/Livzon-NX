@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError, ProgrammingError
@@ -26,6 +27,9 @@ from app.modules.safety.schemas.feishu_settings import (
     SafetyFeishuAppSettingsDetail,
     SafetyFeishuSettingsTestResult,
     UpdateSafetyFeishuAppSettingsRequest,
+)
+from app.modules.safety.service.miao_permit_sync import (
+    DEFAULT_MIAO_API_BASE_URL,
 )
 from app.platform.integrations.feishu.auth import FeishuAuth
 
@@ -65,6 +69,27 @@ def _is_settings_table_missing(exc: Exception) -> bool:
 def _clean_optional(value: str | None) -> str | None:
     normalized = (value or "").strip()
     return normalized or None
+
+
+def _clean_signers(value: list[dict[str, Any]] | None) -> list[dict[str, str]]:
+    """签署人列表清洗：去除空行；open_id 不允许含「|」（卡片 name 编码分隔符）。"""
+    cleaned: list[dict[str, str]] = []
+    for item in value or []:
+        if not isinstance(item, dict):
+            continue
+        open_id = str(item.get("open_id") or "").strip()
+        if not open_id:
+            continue
+        if "|" in open_id:
+            raise AppException(message="签署人 open_id 不能包含「|」")
+        cleaned.append(
+            {
+                "role": str(item.get("role") or "").strip(),
+                "name": str(item.get("name") or "").strip(),
+                "open_id": open_id,
+            }
+        )
+    return cleaned
 
 
 def _decrypt_for_settings_page(encrypted: str | None) -> str:
@@ -140,10 +165,24 @@ def _build_detail(
         commitment_notify_enabled=model.commitment_notify_enabled,
         commitment_push_time=model.commitment_push_time or "08:30",
         commitment_user_ids=list(model.commitment_user_ids or []),
-        commitment_signer_open_id=model.commitment_signer_open_id,
+        commitment_signers=list(model.commitment_signers or []),
+        commitment_safety_user_ids=list(
+            model.commitment_safety_user_ids or []
+        ),
+        commitment_summary_push_time=(
+            model.commitment_summary_push_time or "14:00"
+        ),
         commitment_remind_interval_minutes=(
             model.commitment_remind_interval_minutes or 30
         ),
+        miao_api_base_url=model.miao_api_base_url or "",
+        miao_api_key_masked=mask_api_key(
+            _decrypt_for_settings_page(model.miao_api_key)
+        ),
+        miao_sync_enabled=model.miao_sync_enabled,
+        miao_last_sync_at=model.miao_last_sync_at,
+        miao_last_sync_status=model.miao_last_sync_status,
+        miao_last_sync_error=model.miao_last_sync_error,
         is_enabled=model.is_enabled,
         knowledge_last_sync_status=model.knowledge_last_sync_status,
         knowledge_last_sync_error=model.knowledge_last_sync_error,
@@ -219,8 +258,14 @@ async def update_safety_feishu_app_settings(
                 commitment_notify_enabled=data.commitment_notify_enabled,
                 commitment_push_time=_clean_optional(data.commitment_push_time),
                 commitment_user_ids=list(data.commitment_user_ids or []),
-                commitment_signer_open_id=_clean_optional(
-                    data.commitment_signer_open_id
+                commitment_signers=_clean_signers(
+                    data.commitment_signers
+                ),
+                commitment_safety_user_ids=list(
+                    data.commitment_safety_user_ids or []
+                ),
+                commitment_summary_push_time=(
+                    _clean_optional(data.commitment_summary_push_time) or "14:00"
                 ),
                 commitment_remind_interval_minutes=(
                     data.commitment_remind_interval_minutes or 30
@@ -316,14 +361,34 @@ async def update_safety_feishu_app_settings(
                 )
             if "commitment_user_ids" in data.model_fields_set:
                 model.commitment_user_ids = list(data.commitment_user_ids or [])
-            if "commitment_signer_open_id" in data.model_fields_set:
-                model.commitment_signer_open_id = _clean_optional(
-                    data.commitment_signer_open_id
+            if "commitment_signers" in data.model_fields_set:
+                model.commitment_signers = _clean_signers(
+                    data.commitment_signers
+                )
+            if "commitment_safety_user_ids" in data.model_fields_set:
+                model.commitment_safety_user_ids = list(
+                    data.commitment_safety_user_ids or []
+                )
+            if "commitment_summary_push_time" in data.model_fields_set:
+                model.commitment_summary_push_time = (
+                    _clean_optional(data.commitment_summary_push_time) or "14:00"
                 )
             if "commitment_remind_interval_minutes" in data.model_fields_set:
                 model.commitment_remind_interval_minutes = (
                     data.commitment_remind_interval_minutes or 30
                 )
+            if "miao_api_base_url" in data.model_fields_set:
+                model.miao_api_base_url = (
+                    (data.miao_api_base_url or "").strip()
+                    or DEFAULT_MIAO_API_BASE_URL
+                )
+            if "miao_sync_enabled" in data.model_fields_set:
+                model.miao_sync_enabled = bool(data.miao_sync_enabled)
+            miao_key = (data.miao_api_key or "").strip()
+            if miao_key and miao_key != mask_api_key(
+                _decrypt_for_settings_page(model.miao_api_key)
+            ):
+                model.miao_api_key = encrypt_api_key(miao_key)
         await db.commit()
         return _build_detail(model)
     except (OperationalError, ProgrammingError) as exc:

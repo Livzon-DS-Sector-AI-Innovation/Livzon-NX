@@ -74,6 +74,10 @@ import {
   deleteFermentationBatchActual,
   setFermentationMonthCapacity,
   getPlanMonthlySummary,
+  syncScheduleFromFeishu,
+  getScheduleFeishuSyncConfig,
+  listScheduleFeishuSyncSheets,
+  saveScheduleFeishuSyncConfig,
 } from './production'
 
 const API_BASE = process.env.API_BASE_URL || 'http://localhost:8000'
@@ -855,5 +859,107 @@ describe('production actions', () => {
       `${API_BASE}/api/v1/production/plans/monthly-summary?month=2026-09`,
       expect.anything(),
     )
+  })
+
+  it('syncs the DR schedule from feishu via POST', async () => {
+    const fetchMock = vi.fn(() =>
+      jsonResponse({ code: 200, data: { id: 'arc-1', file_name: '飞书排产同步.xlsx' } }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await syncScheduleFromFeishu('DR')
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE}/api/v1/production/schedule-excel/feishu-sync?product=DR`,
+      expect.objectContaining({ method: 'POST' }),
+    )
+    expect(res.code).toBe(200)
+    expect(res.data.file_name).toBe('飞书排产同步.xlsx')
+  })
+
+  it('reads the saved feishu sync config', async () => {
+    const fetchMock = vi.fn(() =>
+      jsonResponse({
+        code: 200,
+        data: { app_id: 'cli_test', spreadsheet_token: 'sheet-token', sheet_id: 'EIOdfH' },
+      }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await getScheduleFeishuSyncConfig()
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE}/api/v1/production/schedule-excel/feishu-sync/config`,
+      expect.anything(),
+    )
+    expect(res.data.app_id).toBe('cli_test')
+    expect(res.data.sheet_id).toBe('EIOdfH')
+  })
+
+  it('lists feishu sync sheets with app credential params', async () => {
+    const fetchMock = vi.fn(
+      (_input: RequestInfo | URL, _init?: RequestInit) =>
+        jsonResponse({
+          code: 200,
+          data: {
+            spreadsheet_token: 'sheet-token',
+            sheets: [{ sheet_id: 'EIOdfH', title: '2026.11.22' }],
+          },
+        }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await listScheduleFeishuSyncSheets(
+      'https://xxx.feishu.cn/sheets/sheet-token',
+      'cli_test',
+      'secret-1',
+    )
+
+    const calledUrl = String(fetchMock.mock.calls[0]?.[0])
+    expect(calledUrl).toContain('/feishu-sync/sheets?')
+    expect(calledUrl).toContain('app_id=cli_test')
+    expect(calledUrl).toContain('app_secret=secret-1')
+    expect(res.data.sheets).toHaveLength(1)
+  })
+
+  it('saves the feishu sync config with app credentials and sheet selection', async () => {
+    const fetchMock = vi.fn(
+      (_input: RequestInfo | URL, _init?: RequestInit) =>
+        jsonResponse({ code: 200, data: { spreadsheet_token: 'sheet-token', sheet_id: 'EIOdfH' } }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    const res = await saveScheduleFeishuSyncConfig(
+      'cli_test',
+      'https://xxx.feishu.cn/sheets/sheet-token',
+      'EIOdfH',
+      'secret-1',
+    )
+
+    const [url, init] = fetchMock.mock.calls[0] ?? []
+    expect(String(url)).toContain('/feishu-sync/config')
+    expect(init?.method).toBe('POST')
+    const body = JSON.parse(String(init?.body))
+    expect(body).toEqual({
+      app_id: 'cli_test',
+      spreadsheet: 'https://xxx.feishu.cn/sheets/sheet-token',
+      sheet_id: 'EIOdfH',
+      app_secret: 'secret-1',
+    })
+    expect(res.code).toBe(200)
+  })
+
+  it('omits the secret when saving the feishu sync config without one', async () => {
+    const fetchMock = vi.fn(
+      (_input: RequestInfo | URL, _init?: RequestInit) =>
+        jsonResponse({ code: 200, data: { spreadsheet_token: 'sheet-token', sheet_id: 'EIOdfH' } }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await saveScheduleFeishuSyncConfig('cli_test', 'sheet-token', 'EIOdfH')
+
+    const [url, init] = fetchMock.mock.calls[0] ?? []
+    expect(String(url)).toContain('/feishu-sync/config')
+    expect(JSON.parse(String(init?.body)).app_secret).toBe('')
   })
 })

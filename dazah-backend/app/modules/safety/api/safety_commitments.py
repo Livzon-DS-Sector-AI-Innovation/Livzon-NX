@@ -122,18 +122,29 @@ async def publish_commitment(
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser | None = Depends(get_current_user),
 ) -> ApiResponseEnvelope[SafetyCommitmentReportItem]:
-    item = await commitment_service.publish_report(
+    """平台确认并推送签署（与飞书卡片确认二选一，先到生效）。"""
+    from app.core.exceptions import AppException
+    from app.modules.safety.service.commitment_notify import confirm_safety
+
+    open_id = str(getattr(current_user, "feishu_open_id", None) or "")
+    if not open_id:
+        raise AppException(message="当前账号未绑定飞书，无法确认")
+    # 保留承诺人姓名入参（兼容旧前端），确认人取当前账号
+    ok, reason = await confirm_safety(
         db,
         report_id,
-        data.publisher_name,
-        user_id=_current_user_id(current_user),
+        open_id,
+        source="web",
+        publisher_name=data.publisher_name,
     )
-    # 发布后推签署卡给设置的签署人；未配置/失败不影响发布结果
-    from app.modules.safety.service.commitment_notify import (
-        push_signature_card,
+    if not ok:
+        raise AppException(message=reason)
+    report_row = await db.get(SafetyCommitmentReport, report_id)
+    if report_row is None:
+        raise AppException(message="安全承诺日报不存在")
+    item = await commitment_service.get_report_by_date(
+        db, report_row.report_date
     )
-
-    await push_signature_card(db, item)
     return ApiResponseEnvelope[SafetyCommitmentReportItem](
         data=SafetyCommitmentReportItem(**item)
     )
@@ -145,22 +156,44 @@ async def publish_commitment(
 )
 async def get_commitment_signature_image(
     date: date_type | None = Query(default=None),
+    signer: str | None = Query(default=None, description="签署人 open_id"),
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser | None = Depends(get_current_user),
 ) -> Response:
     from app.modules.safety.service.commitment_signatures import (
-        get_by_date,
+        list_by_date,
         read_signature_image,
     )
     from app.modules.safety.service.safety_commitment import shanghai_today
 
-    signature = await get_by_date(db, date or shanghai_today())
-    if signature is None:
+    signatures = await list_by_date(db, date or shanghai_today())
+    if signer:
+        signatures = [s for s in signatures if s.signer_open_id == signer]
+    if not signatures:
         raise NotFoundException("承诺签名")
-    png = read_signature_image(signature.image_key)
+    png = read_signature_image(signatures[0].image_key)
     if not png:
         raise NotFoundException("承诺签名图")
     return Response(content=png, media_type="image/png")
+
+
+@safety_commitments_router.get(
+    "/safety-commitments/signature-status",
+    response_model=ApiResponseEnvelope[dict[str, Any]],
+    summary="当日签署进度（签署人名单 + 各自签署状态）",
+)
+async def get_commitment_signature_status(
+    date: date_type | None = Query(default=None),
+    db: AsyncSession = Depends(get_db),
+    current_user: CurrentUser | None = Depends(get_current_user),
+) -> ApiResponseEnvelope[dict[str, Any]]:
+    from app.modules.safety.service.commitment_signatures import (
+        signature_status,
+    )
+    from app.modules.safety.service.safety_commitment import shanghai_today
+
+    status = await signature_status(db, date or shanghai_today())
+    return ApiResponseEnvelope[dict[str, Any]](data=status)
 
 
 @safety_commitments_router.get(
@@ -173,20 +206,20 @@ async def download_commitment(
     current_user: CurrentUser | None = Depends(get_current_user),
 ) -> Response:
     from app.modules.safety.service.commitment_signatures import (
-        get_by_date,
+        list_by_date,
         read_signature_image,
     )
 
     report = await db.get(SafetyCommitmentReport, report_id)
     if report is None or report.is_deleted:
         raise NotFoundException("安全承诺日报")
-    signature = await get_by_date(db, report.report_date)
-    signature_png = (
-        read_signature_image(signature.image_key)
-        if signature
-        else None
-    )
-    pdf_bytes = await _render_commitment_pdf(report, signature, signature_png)
+    signatures = await list_by_date(db, report.report_date)
+    signature_pairs = []
+    for row in signatures:
+        png = read_signature_image(row.image_key)
+        if png:
+            signature_pairs.append((row.signer_name or row.signer_open_id, png))
+    pdf_bytes = await _render_commitment_pdf(report, signature_pairs)
     filename = f"企业安全承诺公告_{report.report_date.isoformat()}.pdf"
     return Response(
         content=pdf_bytes,
@@ -202,22 +235,28 @@ async def download_commitment(
 
 def _commitment_pdf_html(
     report: SafetyCommitmentReport,
-    signature: Any | None,
-    signature_png: bytes | None,
+    signature_pairs: list[tuple[str, bytes]],
 ) -> str:
-    """承诺公告 A4 HTML（正文/企业状态摘要/签名图 base64 嵌入）。"""
+    """承诺公告 A4 HTML（正文/企业状态摘要/全部签署人签名 base64 嵌入）。"""
     import base64
 
     es = report.enterprise_status or {}
     sw = es.get("special_work") or {}
     sig_html = ""
-    if signature_png:
-        b64 = base64.b64encode(signature_png).decode("ascii")
-        signer = signature.signer_name if signature else ""
+    if signature_pairs:
+        cells = []
+        for name, png in signature_pairs:
+            b64 = base64.b64encode(png).decode("ascii")
+            cells.append(
+                f'<div class="sig-item"><img src="data:image/png;base64,{b64}" '
+                f'alt="signature"/><div class="sig-name">{name}</div></div>'
+            )
+        status_label = "已签署" if signature_pairs else "待签署"
         sig_html = (
-            f'<div class="sig"><img src="data:image/png;base64,{b64}" '
-            f'alt="signature"/><div class="sig-name">'
-            f'主要负责人签名：{signer}</div></div>'
+            '<div class="sig">'
+            f'<div class="sig-row">{"".join(cells)}</div>'
+            f'<div class="sig-name">签署进度：{status_label}'
+            f"（{len(signature_pairs)} 人已完成手写签名）</div></div>"
         )
     rows = [
         ("生产车间", f"共 {es.get('workshop_total', 0)} 个，运行 "
@@ -243,7 +282,6 @@ def _commitment_pdf_html(
         f"<tr><th>{label}</th><td>{value}</td></tr>" for label, value in rows
     )
     body = (report.commitment_text or "").strip().replace("<", "&lt;")
-    status_label = "已签署" if signature_png else "待签署"
     published = ""
     if report.published_at:
         published = (
@@ -272,8 +310,10 @@ th, td {{ border: 1px solid #999; padding: 5px 8px; text-align: left;
          vertical-align: top; }}
 th {{ background: #f0f0f0; width: 34%; font-weight: bold; }}
 .section-title {{ font-weight: bold; margin: 10px 0 4px; }}
-.sig {{ margin-top: 18px; text-align: right; }}
-.sig img {{ height: 30mm; }}
+.sig {{ margin-top: 18px; }}
+.sig-row {{ display: flex; gap: 10mm; justify-content: flex-end; }}
+.sig-item {{ text-align: center; }}
+.sig-item img {{ height: 26mm; }}
 .sig-name {{ font-size: 10px; color: #555; margin-top: 2px; }}
 </style></head><body>
 <h1>企业安全承诺公告</h1>
@@ -394,13 +434,12 @@ async def delete_commitment_card(
 
 async def _render_commitment_pdf(
     report: SafetyCommitmentReport,
-    signature: Any | None,
-    signature_png: bytes | None,
+    signature_pairs: list[tuple[str, bytes]],
 ) -> bytes | None:
     """承诺公告 PDF（playwright chromium 渲染，容器内含 CJK 字体）。"""
     from playwright.async_api import async_playwright
 
-    html = _commitment_pdf_html(report, signature, signature_png)
+    html = _commitment_pdf_html(report, signature_pairs)
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(headless=True)
         try:

@@ -96,7 +96,7 @@ _LEGACY_SEED_MENUS: list[dict[str, Any]] = [
                     _n("special-ops-mgmt", "特殊作业管理", "/safety/special-ops"),
                     _n(
                         "work-permits",
-                        "作业票审批",
+                        "作业票台账",
                         "/safety/work-permits",
                     ),
                     _n(

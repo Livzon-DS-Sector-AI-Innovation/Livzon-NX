@@ -67,15 +67,32 @@ class FakePriceRepository:
     def __init__(self, session=None) -> None:
         self.session = session
 
+    @classmethod
+    def _matches(
+        cls,
+        row: SimpleNamespace,
+        *,
+        keyword: str | None,
+        material_codes: set[str] | None,
+    ) -> bool:
+        if keyword and not (
+            keyword in row.material_code or keyword in row.material_name
+        ):
+            return False
+        if material_codes is not None and row.material_code not in material_codes:
+            return False
+        return True
+
     async def search(self, **kwargs):
         keyword = kwargs.get("keyword")
-        rows = self.records
-        if keyword:
-            rows = [
-                row
-                for row in rows
-                if keyword in row.material_code or keyword in row.material_name
-            ]
+        material_codes = kwargs.get("material_codes")
+        rows = [
+            row
+            for row in self.records
+            if self._matches(
+                row, keyword=keyword, material_codes=material_codes
+            )
+        ]
         if not rows:
             return [], 0
         summary = {
@@ -93,6 +110,16 @@ class FakePriceRepository:
             "has_suspicious": any(row.price_flag == "suspicious" for row in rows),
         }
         return ([summary], 1) if rows else ([], 0)
+
+    async def search_matched_pairs(self, **kwargs):
+        keyword = kwargs.get("keyword")
+        return sorted(
+            {
+                (row.material_code, row.unit)
+                for row in self.records
+                if self._matches(row, keyword=keyword, material_codes=None)
+            }
+        )
 
     async def list_records(self, material_code: str):
         return [row for row in self.records if row.material_code == material_code]
@@ -135,7 +162,20 @@ def fake_price_repository(monkeypatch):
                 department="101-2 车间",
                 batch_no="25-101-2/12-28",
                 data_date=date(2026, 10, 1),
-            )
+            ),
+            # 只在台账有、历史价表没有的物料
+            LivePriceRecord(
+                material_code="51999999",
+                material_name="隔膜垫圈,不锈钢定制",
+                unit="件",
+                unit_price=Decimal("88.00"),
+                quantity=Decimal("2"),
+                amount=Decimal("176.00"),
+                supplier_name="实时供应商",
+                department="101-2 车间",
+                batch_no="26-101-2/11-20",
+                data_date=date(2026, 11, 20),
+            ),
         ]
         if material_codes:
             records = [
@@ -162,18 +202,61 @@ async def price_http(db_session: AsyncSession):
 
 @pytest.mark.anyio
 async def test_search_returns_aggregated_summary():
+    # 关键词只命中历史层（台账-only 的 51999999 名称不含该片段）
     async with _session() as session:
         rows, total = await price_service.search_material_prices(
-            session, keyword="隔膜垫"
+            session, keyword="DN15卫生级"
         )
     assert total == 1
     assert rows[0].material_code == "51069308"
     assert rows[0].batch_count == 3
     assert rows[0].has_suspicious is True
     assert isinstance(rows[0], MaterialPriceSummary)
-    # 实时层只补充最近入库价，不并入历史金额统计
+    # 历史层单价统一加 13% 税：min 30.00 / max 95.00 / avg 53.04
+    assert rows[0].min_price == Decimal("33.9000")
+    assert rows[0].max_price == Decimal("107.3500")
+    assert rows[0].avg_price == Decimal("59.9352")
+    # 实时层只补充最近入库价，不并入历史金额统计，也不加税
     assert rows[0].live_batch_count == 1
     assert rows[0].live_latest_price == Decimal("36.00")
+
+
+@pytest.mark.anyio
+async def test_search_normalizes_full_width_punctuation():
+    """用户用全角逗号输入（如"隔膜垫，DN15"）也要能命中半角存储的名称。"""
+    async with _session() as session:
+        rows, total = await price_service.search_material_prices(
+            session, keyword="隔膜垫，DN15"
+        )
+    assert total == 1
+    assert rows[0].material_code == "51069308"
+
+
+def test_normalize_price_keyword_variants():
+    normalize = price_service.normalize_price_keyword
+    assert normalize(None) is None
+    assert normalize("   ") is None
+    assert normalize(" 机封，109（新）：备件 ") == "机封,109(新):备件"
+
+
+@pytest.mark.anyio
+async def test_search_merges_history_and_live_only_materials():
+    """关键词同时命中历史价表与台账-only 物料时，结果合并并按编码排序。"""
+    async with _session() as session:
+        rows, total = await price_service.search_material_prices(
+            session, keyword="隔膜垫"
+        )
+    assert total == 2
+    assert [row.material_code for row in rows] == ["51069308", "51999999"]
+    history = rows[0]
+    assert history.batch_count == 3
+    assert history.avg_price == Decimal("59.9352")
+    live_only = rows[1]
+    assert live_only.batch_count == 0
+    assert live_only.avg_price is None
+    assert live_only.live_batch_count == 1
+    assert live_only.live_latest_price == Decimal("88.00")
+    assert live_only.latest_year == 2026
 
 
 @pytest.mark.anyio
@@ -204,13 +287,32 @@ async def test_detail_aggregates_years_and_dedupes_warehouses():
     assert [item.data_year for item in detail.years] == [2024, 2025]
     year_2025 = detail.years[1]
     assert year_2025.batch_count == 2
-    assert year_2025.min_price == Decimal("34.12")
-    assert year_2025.max_price == Decimal("95.00")
+    # 历史层年度汇总同样加 13% 税：34.12 / 95.00
+    assert year_2025.min_price == Decimal("38.5556")
+    assert year_2025.max_price == Decimal("107.3500")
     assert detail.sub_inventory == "C03 五金备件仓"
+    # 历史批次单价与金额折算含税：30.00 → 33.90，300.00 → 339.00
+    assert detail.batches[0].unit_price == Decimal("33.9000")
+    assert detail.batches[0].amount == Decimal("339.00")
     assert len(detail.live_batches) == 1
     assert detail.live_batches[0].source_type == "warehouse_live"
     assert detail.live_batches[0].supplier_name == "实时供应商"
     assert detail.live_batches[0].data_year == 2026
+    # 实时入库批次保持台账原值，不加税
+    assert detail.live_batches[0].unit_price == Decimal("36.00")
+
+
+@pytest.mark.anyio
+async def test_detail_for_live_only_material():
+    """只在台账有的物料也能出详情：历史区块为空，入库明细为台账原值。"""
+    async with _session() as session:
+        detail = await price_service.get_material_price_detail(session, "51999999")
+    assert detail.material_code == "51999999"
+    assert detail.material_name == "隔膜垫圈,不锈钢定制"
+    assert detail.years == []
+    assert detail.batches == []
+    assert len(detail.live_batches) == 1
+    assert detail.live_batches[0].unit_price == Decimal("88.00")
 
 
 @pytest.mark.anyio
@@ -227,7 +329,7 @@ async def test_material_prices_api_lists_and_returns_detail(price_http):
     )
     assert response.status_code == 200
     body = response.json()
-    assert body["meta"]["total"] == 1
+    assert body["meta"]["total"] == 2
     assert body["data"][0]["material_code"] == "51069308"
 
     detail = await price_http.get("/api/v1/procurement/material-prices/51069308")
@@ -269,8 +371,13 @@ async def test_material_price_apis_keep_units_separate(
 
     original_live = price_service.list_live_prices
 
-    async def mixed_live_prices(db, *, material_codes):
-        (piece,) = await original_live(db, material_codes=material_codes)
+    async def mixed_live_prices(db, *, material_codes=None, keyword=None, limit=None):
+        # 关键词合并搜索会先全量读取台账再按编码复核；这里只保留测试关注的编码
+        (piece,) = [
+            row
+            for row in await original_live(db, material_codes=material_codes)
+            if row.material_code == code
+        ]
         return [
             replace(
                 piece, unit="盒", unit_price=Decimal("210"), data_date=date(2026, 11, 1)
@@ -295,8 +402,8 @@ async def test_material_price_apis_keep_units_separate(
         (row,) = payload["data"]
         summaries[row["unit"]] = row
     assert set(summaries) == {"片", "盒", ""}
-    assert Decimal(summaries["片"]["avg_price"]) == Decimal("20")
-    assert Decimal(summaries["盒"]["avg_price"]) == Decimal("200")
+    assert Decimal(summaries["片"]["avg_price"]) == Decimal("22.6")
+    assert Decimal(summaries["盒"]["avg_price"]) == Decimal("226")
     assert summaries[""]["avg_price"] is None
     assert Decimal(summaries["片"]["live_latest_price"]) == Decimal("36")
     assert Decimal(summaries["盒"]["live_latest_price"]) == Decimal("210")
@@ -309,7 +416,7 @@ async def test_material_price_apis_keep_units_separate(
     assert len(detail["live_batches"]) == 3
     yearly = {(row["data_year"], row["unit"]): row for row in detail["years"]}
     assert set(yearly) == {(2024, "片"), (2025, "片"), (2025, "盒"), (2025, "")}
-    assert Decimal(yearly[2025, "片"]["avg_price"]) == Decimal("25")
+    assert Decimal(yearly[2025, "片"]["avg_price"]) == Decimal("28.25")
     assert Decimal(yearly[2025, "片"]["quantity"]) == Decimal("7")
     assert Decimal(yearly[2025, "盒"]["quantity"]) == Decimal("1")
     assert yearly[2025, ""]["avg_price"] is None

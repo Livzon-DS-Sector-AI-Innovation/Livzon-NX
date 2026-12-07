@@ -163,13 +163,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     safety_ws_task = asyncio.create_task(start_ws())
 
-    # ── 手写签名公网中转轮询（内网部署侧，配置网关后才启动）──
-    from app.modules.safety.sign_relay_poller import (
-        start_sign_relay_poller_task,
-    )
-
-    sign_relay_task = start_sign_relay_poller_task()
-
     # ── 人事模块专属飞书长连接（合同/岗位调动审批卡片回调）──
     try:
         from app.modules.hr.feishu.ws_client import start_hr_ws_if_configured
@@ -190,6 +183,11 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     from app.modules.safety.scheduled import mirror_sync_loop
 
     safety_mirror_sync_task = asyncio.create_task(mirror_sync_loop())
+
+    # ── 妙搭作业票镜像同步循环（每 60 秒；原作业票引擎已下线） ──
+    from app.modules.safety.scheduled import miao_permit_sync_loop
+
+    miao_permit_sync_task = asyncio.create_task(miao_permit_sync_loop())
 
     # ── 统一调度引擎（平台级，各模块可渐进迁移）──
     from app.platform.scheduler import (
@@ -326,13 +324,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     except Exception:
         logger.exception("注册安全模块消防器材有效期提醒调度任务失败")
 
-    # ── 安全模块作业票气体复检催办（每 15 分钟） ──
-    try:
-        from app.modules.safety.scheduled import SafetyWorkPermitGasDueGenerator
-
-        scheduler_registry.register_generator(SafetyWorkPermitGasDueGenerator())
-    except Exception:
-        logger.exception("注册安全模块作业票复检催办调度任务失败")
 
     # ── 安全模块特种作业证件到期提醒（每天 08:40） ──
     try:
@@ -468,8 +459,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # 停止安全模块 WebSocket
     await stop_ws()
     safety_ws_task.cancel()
-    if sign_relay_task is not None:
-        sign_relay_task.cancel()
 
     # 停止定时任务调度引擎
     stop_scheduled_task_flag.set()
@@ -480,6 +469,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     _mirror_sync_stop.set()
     safety_mirror_sync_task.cancel()
+    miao_permit_sync_task.cancel()
 
     from app.modules.production.ws_client import stop_ws as stop_production_ws
 

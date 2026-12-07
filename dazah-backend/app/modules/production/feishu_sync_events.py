@@ -6,14 +6,19 @@ import logging
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, delete, func, or_, select, tuple_
+from sqlalchemy import and_, delete, func, not_, or_, select, tuple_
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.database import async_session_factory
 from app.modules.production.dr_feishu_sync import DR_LEDGER_STEPS
+from app.modules.production.fa_feishu_scheduler import (
+    FA_CONFIG_PRODUCT,
+    FA_CONFIG_SYNC_TARGET,
+)
 from app.modules.production.feishu_snapshot_sync import snapshot_source_key
+from app.modules.production.mc_feishu_sheets_sync import MC_CONFIG_PRODUCT
 from app.modules.production.production_feishu_models import (
     ProductionFeishuConfig,
     ProductionFeishuSyncEvent,
@@ -26,7 +31,24 @@ from app.platform.scheduler import ScheduleConfig, TaskGenerator
 
 logger = logging.getLogger(__name__)
 
-_SPREADSHEET_TARGETS = ("dr_ledger", *DR_LEDGER_STEPS)
+# 电子表格型目标：只读工作表，不产生多维表格记录变更事件
+_SPREADSHEET_TARGETS = ("dr_ledger", "schedule_excel", *DR_LEDGER_STEPS)
+
+
+def bitable_source_filter() -> ColumnElement[bool]:
+    """只保留多维表格数据源。
+
+    FA / MC 车间沿用 production_plan 目标保存各自的电子表格配置（工作表 ID 存在
+    table_id），多维表格的读取与订阅接口都读不了它们；识别口径与两个车间同步
+    选配置的一致（MC 沿用同一同步目标）。
+    """
+    config = ProductionFeishuConfig
+    return not_(
+        and_(
+            config.sync_target == FA_CONFIG_SYNC_TARGET,
+            config.product_name.in_((FA_CONFIG_PRODUCT, MC_CONFIG_PRODUCT)),
+        )
+    )
 
 
 def event_sync_configs() -> tuple[ColumnElement[bool], ...]:
@@ -38,6 +60,7 @@ def event_sync_configs() -> tuple[ColumnElement[bool], ...]:
         config.encrypted_app_secret != "",
         config.bitable_app_token != "",
         config.sync_target.not_in(_SPREADSHEET_TARGETS),
+        bitable_source_filter(),
     )
 
 

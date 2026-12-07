@@ -10,6 +10,7 @@ from httpx import AsyncClient
 from openpyxl import Workbook, load_workbook
 
 from app.modules.equipment.service.equipment_import import (
+    _single_line_text,
     build_ledger_template,
     parse_date_cell,
     parse_tech_params_cell,
@@ -135,6 +136,90 @@ def test_parse_tech_params_cell_splits_pairs() -> None:
 
 def test_parse_tech_params_cell_keeps_separator_free_fragment() -> None:
     assert parse_tech_params_cell("见铭牌") == {"参数1": "见铭牌"}
+
+
+def test_parse_tech_params_cell_joins_line_broken_words() -> None:
+    # 从 PDF 等处粘贴进 Word 的硬换行会把一个词从中间劈开，不是参数分隔符
+    assert parse_tech_params_cell(
+        "环境温度要求（℃）：5~50；振\n荡频率范围（rpm）：30~300"
+    ) == {"环境温度要求（℃）": "5~50", "振荡频率范围（rpm）": "30~300"}
+    # 值中间断行；单位括注前断行
+    assert parse_tech_params_cell(
+        "温控范围：-50℃～-86℃（环境温度30℃，空\n载）；灭菌器外形尺寸\n"
+        "（L×W×H）：2450×1425×1880（mm）"
+    ) == {
+        "温控范围": "-50℃～-86℃（环境温度30℃，空载）",
+        "灭菌器外形尺寸（L×W×H）": "2450×1425×1880（mm）",
+    }
+
+
+def test_parse_tech_params_cell_keeps_line_breaks_between_items() -> None:
+    # 两侧都是完整参数的换行仍是分隔符
+    assert parse_tech_params_cell(
+        "电压（220±22）V/（50±1）Hz；功率650W；\n温度范围：0~60℃"
+    ) == {
+        "电压": "（220±22）V/（50±1）Hz",
+        "功率": "650W",
+        "温度范围": "0~60℃",
+    }
+    assert parse_tech_params_cell("线性误差（+/-）：0.03g\n环境温度10~30℃") == {
+        "线性误差（+/-）": "0.03g",
+        "环境温度": "10~30℃",
+    }
+
+
+def test_parse_tech_params_cell_splits_name_value_without_colon() -> None:
+    # 台账常不写冒号：汉字参数名后直接跟数值；单位括注留在参数名里
+    assert parse_tech_params_cell(
+        "电源3φ-380V-50Hz；外形尺寸（mm）3300*1300*880；日光灯，15W*1"
+    ) == {
+        "电源": "3φ-380V-50Hz",
+        "外形尺寸（mm）": "3300*1300*880",
+        "日光灯": "15W*1",
+    }
+    # 值以符号开头
+    assert parse_tech_params_cell("输入功率≤20W；使用温度-10~45℃") == {
+        "输入功率": "≤20W",
+        "使用温度": "-10~45℃",
+    }
+    # 单个汉字不算参数名；纯文字描述原样保留
+    assert parse_tech_params_cell("或1000ml×15；带紫外灭菌灯和补氧孔") == {
+        "参数1": "或1000ml×15",
+        "参数2": "带紫外灭菌灯和补氧孔",
+    }
+
+
+def test_parse_tech_params_cell_splits_items_separated_by_spaces() -> None:
+    # 空格/逗号后紧跟另一个「名：值」视为分段；值里的空格不受影响
+    assert parse_tech_params_cell(
+        "振荡频率：10~300rpm 振荡频率精度：±1rpm；电源：ACC220±10% 50~60Hz；"
+        "有效容积333L，冷却性能：箱体中心-86℃"
+    ) == {
+        "振荡频率": "10~300rpm",
+        "振荡频率精度": "±1rpm",
+        "电源": "ACC220±10% 50~60Hz",
+        "有效容积": "333L",
+        "冷却性能": "箱体中心-86℃",
+    }
+
+
+def test_parse_tech_params_cell_treats_placeholder_as_empty() -> None:
+    assert parse_tech_params_cell("—") is None
+    assert parse_tech_params_cell("-") is None
+    assert parse_tech_params_cell("／") is None
+
+
+def test_parse_tech_params_cell_merges_repeated_names() -> None:
+    # 同名参数出现多次：合并值，不让后者覆盖前者丢内容
+    assert parse_tech_params_cell("功率：3kW\n功率：5kW") == {"功率": "3kW；5kW"}
+    assert parse_tech_params_cell("功率：3kW；功率：3kW") == {"功率": "3kW"}
+
+
+def test_single_line_text_folds_cell_line_breaks() -> None:
+    # 汉字间的换行是断行，直接接回；其余换行/连续空白算一个空格
+    assert _single_line_text("101一车间三\n楼") == "101一车间三楼"
+    assert _single_line_text("BEQ6M\n20030 \t 0QEH6") == "BEQ6M 20030 0QEH6"
+    assert _single_line_text(datetime(2024, 5, 1)) == datetime(2024, 5, 1)
 
 
 def test_template_contains_ledger_headers_and_example() -> None:

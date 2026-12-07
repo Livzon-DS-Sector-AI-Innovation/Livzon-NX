@@ -96,20 +96,13 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
   }
 
   function clickTab(label: string) {
-    const tab = Array.from(document.body.querySelectorAll('.ant-tabs-tab')).find(
+    const tab = Array.from(document.body.querySelectorAll('.seed-product-tab')).find(
       (t) => (t.textContent || '').trim() === label,
     )
     expect(tab).toBeTruthy()
     act(() => {
       tab!.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     })
-  }
-
-  /** antd Tabs 默认保留非激活面板 DOM：激活面板外的元素查找必须限定作用域 */
-  function activePane(): HTMLElement {
-    const pane = document.querySelector('.ant-tabs-tabpane-active')
-    expect(pane).toBeTruthy()
-    return pane as HTMLElement
   }
 
   it('renders six fixed tabs; 多拉占位, 林可带台账', async () => {
@@ -119,15 +112,15 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 60))
     })
-    // 六个固定 Tab（不可配置；霉酚酸为后接入品种，先只开放菌种排产）
-    const tabs = Array.from(document.body.querySelectorAll('.ant-tabs-tab')).map(
+    // 六个固定 Tab（不可配置；每个品种均开放三视图入口）
+    const tabs = Array.from(document.body.querySelectorAll('.seed-product-tab')).map(
       (t) => (t.textContent || '').trim(),
     )
     expect(tabs).toEqual([
       '多拉菌素', '盐酸林可霉素', '苯丙氨酸', '洛伐他汀', '美伐他汀', '霉酚酸',
     ])
     // 默认激活多拉：按其飞书位表渲染台账（含多拉特有字段）
-    expect(bodyText()).toContain('多拉菌素 — 菌种台账')
+    expect(bodyText()).toContain('101一车间 — 菌种')
     expect(bodyText()).toContain('麦芽糊精/批号')
 
     // 切到林可 → 按飞书表列渲染台账
@@ -140,32 +133,74 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     expect(text).toContain('葡萄糖/批号')
     expect(text).toContain('配置日期')
     expect(text).toContain('SC-2026-01')
-    expect(text).toContain('新建记录')
-    expect(text).toContain('盐酸林可霉素 — 菌种台账')
     // 同步设置入口随台账渲染，且点击触发台账刷新
     const syncBtn = container.querySelector('[data-testid="sync-settings"]') as HTMLInputElement | null
     expect(syncBtn).toBeTruthy()
   })
 
-  it('clicking an inactive product tab (苯丙氨酸) shows the placeholder without crashing', async () => {
+  it('every product shows the three view entries (台账/人员统计/菌种排产)', async () => {
     act(() => {
       root.render(<App><SeedCulturePage /></App>)
     })
     await act(async () => {
       await new Promise((r) => setTimeout(r, 60))
     })
-    // 回归：未启用品种不在 enabledProducts 中，切换后 activeMeta 查找必须兜底
+    // 每个品种切换后，视图卡片均为三个入口（入口先开放，数据按品种逐步接入）
+    for (const label of ['多拉菌素', '盐酸林可霉素', '苯丙氨酸', '洛伐他汀', '美伐他汀', '霉酚酸']) {
+      clickTab(label)
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 60))
+      })
+      const views = Array.from(document.body.querySelectorAll('.seed-view-card')).map(
+        (t) => (t.textContent || '').trim(),
+      )
+      expect(views).toEqual(['台账', '人员统计', '菌种排产'])
+    }
+  })
+
+  it('苯丙氨酸 tab is enabled with an empty ledger (no borrowed columns)', async () => {
+    act(() => {
+      root.render(<App><SeedCulturePage /></App>)
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60))
+    })
+    // 回归：苯丙氨酸入口先开放（此前整卡置灰不可点），默认落在台账视图
     clickTab('苯丙氨酸')
     await act(async () => {
       await new Promise((r) => setTimeout(r, 80))
     })
-    expect(bodyText()).toContain('苯丙氨酸 · 内容建设中（待产品表格配置）')
-    // 再切回已启用品种，页面恢复正常渲染
+    expect(bodyText()).toContain('101一车间 — 菌种')
+    // 台账仍按苯丙氨酸产品名请求；位表未接入 → 空态，不渲染借用的林可列
+    const lastCall = actions.getSeedCultures.mock.calls.at(-1)
+    expect(lastCall?.[0]).toMatchObject({ product_name: '苯丙氨酸' })
+    // 测试环境无中文 locale，空态按组件而非文案断言
+    expect(container.querySelector('.ant-empty')).toBeTruthy()
+    expect(container.querySelector('.ant-table')).toBeNull()
+    expect(bodyText()).not.toContain('玉米淀粉/批号')
+    expect(bodyText()).not.toContain('摇瓶批号')
+    // 借用字段名的搜索框与同步入口一并不显示
+    expect(container.querySelector('[data-testid="sync-settings"]')).toBeNull()
+    expect(container.querySelector('input[placeholder="搜索摇瓶批号"]')).toBeNull()
+
+    // 洛伐他汀同样空态；切菌种排产视图显示未接入占位（该品种暂无排产模板）
     clickTab('洛伐他汀')
     await act(async () => {
       await new Promise((r) => setTimeout(r, 80))
     })
-    expect(bodyText()).toContain('洛伐他汀')
+    expect(container.querySelector('.ant-empty')).toBeTruthy()
+    expect(bodyText()).not.toContain('摇瓶批号')
+    const scheduleCard = Array.from(document.body.querySelectorAll('.seed-view-card')).find(
+      (t) => (t.textContent || '').trim() === '菌种排产',
+    ) as HTMLElement
+    expect(scheduleCard).toBeTruthy()
+    act(() => {
+      scheduleCard.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    })
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 80))
+    })
+    expect(bodyText()).toContain('任务月历')
   })
 
   it('renders person fields as avatar + name chips', async () => {
@@ -209,7 +244,7 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
       await new Promise((r) => setTimeout(r, 80))
     })
     const lastCall = actions.getSeedCultures.mock.calls.at(-1)
-    expect(lastCall?.[0]).toMatchObject({ page: 1, page_size: 200, product_name: '多拉菌素', batch_no: 'SC-2026-01' })
+    expect(lastCall?.[0]).toMatchObject({ page: 1, page_size: 200, product_name: '盐酸林可霉素', batch_no: 'SC-2026-01' })
   })
 
   it('renders unknown member fallback and text-valued person chips', async () => {
@@ -250,47 +285,6 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     expect(text).toContain('未知成员')
     expect(text).toContain('赵六')
     expect(text).toContain('钱七')
-  })
-
-  it('creates a new record and submits person names as person refs', async () => {
-    actions.createSeedCulture.mockResolvedValue({ code: 200, message: 'created', data: null })
-    act(() => {
-      root.render(<App><SeedCulturePage /></App>)
-    })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 60))
-    })
-    clickTab('盐酸林可霉素')
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 80))
-    })
-    const addBtn = Array.from(activePane().querySelectorAll('button')).find((b) => b.textContent?.includes('新建记录'))
-    expect(addBtn).toBeTruthy()
-    await act(async () => { addBtn!.click(); await new Promise((r) => setTimeout(r, 60)) })
-
-    const batchInput = Array.from(document.body.querySelectorAll('.ant-modal input')).find((i) => (i.getAttribute('placeholder') || '') === '请输入') as HTMLInputElement | undefined
-    expect(batchInput).toBeTruthy()
-    await act(async () => {
-      setInputValue(batchInput!, 'SC-NEW-01')
-      await new Promise((r) => setTimeout(r, 30))
-    })
-    // 人员字段：文本输入（逗号分隔）→ 提交为 PersonRef 数组
-    const personInput = Array.from(document.body.querySelectorAll('.ant-modal input')).find(
-      (i) => i.closest('.ant-form-item')?.textContent?.includes('配制操作人/复核人'),
-    ) as HTMLInputElement | undefined
-    expect(personInput).toBeTruthy()
-    await act(async () => {
-      setInputValue(personInput!, '张三,李四')
-      await new Promise((r) => setTimeout(r, 30))
-    })
-    const okBtn = Array.from(document.querySelectorAll('.ant-modal button')).find((b) => (b.textContent || '').replace(/\s/g, '') === '确认') as HTMLButtonElement | undefined
-    await act(async () => { okBtn!.click(); await new Promise((r) => setTimeout(r, 120)) })
-
-    const created = actions.createSeedCulture.mock.calls.at(-1)?.[0] as Record<string, unknown>
-    expect(created).toBeDefined()
-    expect(created.batch_no).toBe('SC-NEW-01')
-    expect(created.product_name).toBe('盐酸林可霉素')
-    expect(created.prepare_operator).toEqual([{ name: '张三' }, { name: '李四' }])
   })
 
   it('switches to person monthly stats view with role columns', async () => {
@@ -437,27 +431,6 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     const okBtn = Array.from(document.querySelectorAll('.ant-modal button')).find((b) => (b.textContent || '').replace(/\s/g, '') === '确认') as HTMLButtonElement | undefined
     await act(async () => { okBtn!.click(); await new Promise((r) => setTimeout(r, 120)) })
     expect(actions.updateSeedCulture).toHaveBeenCalledWith('sc-1', expect.objectContaining({ batch_no: 'SC-2026-01' }))
-  })
-
-  it('cancels the create modal via the cancel button', async () => {
-    act(() => {
-      root.render(<App><SeedCulturePage /></App>)
-    })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 60))
-    })
-    clickTab('盐酸林可霉素')
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 80))
-    })
-    const addBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('新建记录'))
-    await act(async () => { addBtn!.click(); await new Promise((r) => setTimeout(r, 60)) })
-    expect((document.body.textContent || '')).toContain('新建记录')
-    const cancelBtn = Array.from(document.querySelectorAll('.ant-modal button')).find((b) => (b.textContent || '').replace(/\s/g, '') === '取消') as HTMLButtonElement | undefined
-    expect(cancelBtn).toBeTruthy()
-    await act(async () => { cancelBtn!.click(); await new Promise((r) => setTimeout(r, 120)) })
-    // destroyOnHidden 会卸载弹窗内容
-    expect(document.body.querySelector('.ant-modal-content')).toBeNull()
   })
 
   it('shows an error state when the seed culture load rejects', async () => {

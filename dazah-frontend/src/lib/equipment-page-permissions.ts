@@ -110,16 +110,14 @@ export function hasAnyEquipmentModuleAccess(
 
 /** 当前用户可进入的首个功能模块（按菜单顺序）；未带 ?module= 进入工作台时的落地模块。
  *
- * 优先保留巡检、检修和台账的原有落点，只有汇总授权时进入汇总。
+ * 检修汇总排在首位，按独立的汇总页授权判断访问权限。
  */
 export function firstAccessibleEquipmentModule(
   user: EquipmentPermissionUser | null | undefined,
 ): EquipmentModule {
-  const landing = EQUIPMENT_MODULES.filter((item) => item.module !== 'summary')
   return (
-    landing.find((item) => hasEquipmentPageAccess(user, item.key))?.module
-    ?? EQUIPMENT_MODULES.find((item) => hasEquipmentPageAccess(user, item.key))?.module
-    ?? landing[0].module
+    EQUIPMENT_MODULES.find((item) => hasEquipmentPageAccess(user, item.key))?.module
+    ?? EQUIPMENT_MODULES[0].module
   )
 }
 

@@ -5534,15 +5534,15 @@
       "route_path": "/safety/work-permits",
       "actions": {
         "approve": {
-          "status": "active",
+          "status": "retired",
           "category": "decision"
         },
         "reject": {
-          "status": "active",
+          "status": "retired",
           "category": "decision"
         },
         "delete": {
-          "status": "active",
+          "status": "retired",
           "category": "destructive"
         }
       }

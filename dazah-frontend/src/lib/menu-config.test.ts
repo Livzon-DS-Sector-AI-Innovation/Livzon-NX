@@ -503,6 +503,24 @@ describe('equipment menu structure', () => {
     })).toBe('/equipment?module=inspection')
   })
 
+  it('prioritizes the summary only when the user holds its page grant', () => {
+    const user: Parameters<typeof getFirstAuthorizedModulePath>[0] = {
+      role: 'user',
+      page_permissions: [
+        { page_key: 'equipment:maintenance', module_code: 'equipment', permissions: ['access', 'query'] },
+        { page_key: 'equipment:inspection', module_code: 'equipment', permissions: ['access', 'query'] },
+      ],
+    }
+    expect(getFirstAuthorizedModulePath(user)).toBe('/equipment?module=inspection')
+    expect(getFirstAuthorizedModulePath({
+      ...user,
+      page_permissions: [
+        ...(user.page_permissions ?? []),
+        { page_key: 'equipment:summary', module_code: 'equipment', permissions: ['access', 'query'] },
+      ],
+    })).toBe('/equipment?module=summary')
+  })
+
   it('lets a user who only holds the ledger grant see and enter the ledger module', () => {
     const user: Parameters<typeof getFirstAuthorizedModulePath>[0] = {
       role: 'user',

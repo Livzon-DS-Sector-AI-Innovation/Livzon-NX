@@ -2450,7 +2450,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Excel 批量导入设备台账
+         * 批量导入设备台账（Excel 或 Word）
          * @description 按设备编号增量导入：已存在则更新台账字段，不存在则新建；成功后留上传存档
          */
         post: operations["import_equipments_api_v1_equipment_equipments_import_post"];
@@ -10108,6 +10108,46 @@ export interface paths {
          * @description 上传 xlsx/xlsm 表格，识别物料编码、名称、计价单位与单价列，返回同单位的逐行匹配结果。传入 sheet_name 可在该表自动识别列，回传 mapping 可覆盖列映射。
          */
         post: operations["preview_material_price_fill_api_v1_procurement_material_prices_fill_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/procurement/material-prices/history-import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 导入历史采购价格
+         * @description 按预览确认的列映射写入历史价格库；同一份报表重复上传按冲突更新，不会产生重复行。写入后自动重算价格离散异常标记。
+         */
+        post: operations["import_price_history_records_api_v1_procurement_material_prices_history_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/procurement/material-prices/history-import/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 预览历史价格导入
+         * @description 上传采购价格表格（.xls/.xlsx），先按表头关键词识别各列含义，认不出时由模型识别；返回各工作表的年度、记录数与样例，只解析不写库。
+         */
+        post: operations["preview_price_history_import_records_api_v1_procurement_material_prices_history_import_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -24788,7 +24828,7 @@ export interface paths {
         put?: never;
         /**
          * 测试安全承诺填报推送发送
-         * @description 向第一个配置了负责人的车间发送样例填报卡，验证推送通道。
+         * @description 向第一个配置了填报人的车间（或当前账号）发样例填报卡。
          */
         post: operations["test_commitment_notify_api_v1_safety_feishu_settings_commitment_notify_test_post"];
         delete?: never;
@@ -27279,7 +27319,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 车间填报配置列表（首次访问自动播种 12 车间） */
+        /** 车间填报配置列表（按名称幂等补齐种子车间） */
         get: operations["list_workshop_configs_api_v1_safety_safety_commitment_workshops_get"];
         /** 批量保存车间填报配置（名称/负责人/排序/启停，可增删） */
         put: operations["save_workshop_configs_api_v1_safety_safety_commitment_workshops_put"];
@@ -27299,6 +27339,23 @@ export interface paths {
         };
         /** 当日各车间填报状态与明细（汇总进度） */
         get: operations["get_workshop_fills_api_v1_safety_safety_commitment_workshops_fills_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/safety/safety-commitment-workshops/person-options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 全厂已绑定飞书的人员候选（填报人/安全部/签署人选人） */
+        get: operations["search_workshop_person_options_api_v1_safety_safety_commitment_workshops_person_options_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -27350,6 +27407,23 @@ export interface paths {
         };
         /** 读取当日承诺签名图（PNG，登录态） */
         get: operations["get_commitment_signature_image_api_v1_safety_safety_commitments_signature_image_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/safety/safety-commitments/signature-status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 当日签署进度（签署人名单 + 各自签署状态） */
+        get: operations["get_commitment_signature_status_api_v1_safety_safety_commitments_signature_status_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -27418,7 +27492,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 发布并推送签署（推签署卡给设置的主要负责人手写签名） */
+        /**
+         * 发布并推送签署（推签署卡给设置的主要负责人手写签名）
+         * @description 平台确认并推送签署（与飞书卡片确认二选一，先到生效）。
+         */
         post: operations["publish_commitment_api_v1_safety_safety_commitments__report_id__publish_post"];
         delete?: never;
         options?: never;
@@ -27979,75 +28056,6 @@ export interface paths {
          * @description 切换定时任务的启用/禁用状态
          */
         post: operations["toggle_scheduled_task_api_v1_safety_scheduled_tasks__task_id__toggle_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/sign-relay/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 手写签名中转提交（暂存收件箱，等待内网拉取） */
-        post: operations["sign_relay_submit_api_v1_safety_sign_relay__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/sign-relay/pdf/{pdf_key}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 公网下载完工 PDF（中转 7 天有效） */
-        get: operations["sign_relay_pdf_download_api_v1_safety_sign_relay_pdf__pdf_key__get"];
-        put?: never;
-        /** 内网上传完工 PDF 到公网中转（共享密钥认证，7 天有效） */
-        post: operations["sign_relay_pdf_upload_api_v1_safety_sign_relay_pdf__pdf_key__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/sign-relay/pull": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 内网拉取暂存签名（共享密钥认证，拉取即清空） */
-        post: operations["sign_relay_pull_api_v1_safety_sign_relay_pull_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/sign-relay/{token}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 手写签名中转页（公网网关渲染自包含手写板） */
-        get: operations["sign_relay_page_api_v1_safety_sign_relay__token__get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -28859,33 +28867,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/safety/work-permit-configs": {
+    "/api/v1/safety/work-permits": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** 节点默认审批人配置列表 */
-        get: operations["list_approver_configs_api_v1_safety_work_permit_configs_get"];
-        /** 保存节点默认审批人（按票种+节点 upsert） */
-        put: operations["upsert_approver_config_api_v1_safety_work_permit_configs_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permit-file/{token}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 下载票据 PDF（token 保护，审批结束后可用） */
-        get: operations["download_work_permit_pdf_api_v1_safety_work_permit_file__token__get"];
+        /** 作业票台账列表（妙搭镜像） */
+        get: operations["list_work_permits_api_v1_safety_work_permits_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -28894,25 +28884,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/safety/work-permit-settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 作业票运行参数（人员证件校验开关） */
-        get: operations["get_work_permit_settings_api_v1_safety_work_permit_settings_get"];
-        /** 保存作业票运行参数（人员证件校验开关） */
-        put: operations["update_work_permit_settings_api_v1_safety_work_permit_settings_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permit-sign": {
+    "/api/v1/safety/work-permits/mirror-sync": {
         parameters: {
             query?: never;
             header?: never;
@@ -28921,60 +28893,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 提交手写签名 PNG（token 保护） */
-        post: operations["submit_work_permit_signature_api_v1_safety_work_permit_sign_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permit-sign/{token}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 免登手写签名页（token 保护） */
-        get: operations["work_permit_sign_page_api_v1_safety_work_permit_sign__token__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permits": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 作业票分页列表（票种/级别/状态/日期/关键字） */
-        get: operations["list_work_permits_api_v1_safety_work_permits_get"];
-        put?: never;
-        /** 创建作业票草稿 */
-        post: operations["create_work_permit_api_v1_safety_work_permits_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permits/meta": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 作业票模板元数据（票种/级别/节点/措施/字段） */
-        get: operations["get_work_permit_meta_api_v1_safety_work_permits_meta_get"];
-        put?: never;
-        post?: never;
+        /** 手动触发妙搭作业票镜像同步 */
+        post: operations["trigger_mirror_sync_api_v1_safety_work_permits_mirror_sync_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -28988,7 +28908,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 作业票状态统计（含待我审批数） */
+        /** 作业票台账统计（妙搭镜像） */
         get: operations["get_work_permit_stats_api_v1_safety_work_permits_stats_get"];
         put?: never;
         post?: never;
@@ -29005,78 +28925,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 作业票详情（节点时间线/气体分析/关联票/附件） */
-        get: operations["get_work_permit_api_v1_safety_work_permits__permit_id__get"];
-        /** 编辑作业票（仅草稿/已驳回） */
-        put: operations["update_work_permit_api_v1_safety_work_permits__permit_id__put"];
-        post?: never;
-        /** 删除作业票草稿（软删除） */
-        delete: operations["delete_work_permit_api_v1_safety_work_permits__permit_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permits/{permit_id}/accept": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 完工验收（临时用电可带拆线确认字段） */
-        post: operations["accept_work_permit_api_v1_safety_work_permits__permit_id__accept_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permits/{permit_id}/attachments": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 上传作业票附件（盲板位置图/简图/示意图/照片） */
-        post: operations["upload_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permits/{permit_id}/attachments/{attachment_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** 删除作业票附件（软删除） */
-        delete: operations["delete_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments__attachment_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permits/{permit_id}/attachments/{attachment_id}/content": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 下载作业票附件 */
-        get: operations["download_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments__attachment_id__content_get"];
+        /** 作业票台账详情（镜像 + 妙搭详情缓存，含签名图） */
+        get: operations["get_work_permit_detail_api_v1_safety_work_permits__permit_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -29085,204 +28935,17 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/safety/work-permits/{permit_id}/attachments/{attachment_id}/preview": {
+    "/api/v1/safety/work-permits/{permit_id}/pdf": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** 作业票附件在线预览 */
-        get: operations["preview_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments__attachment_id__preview_get"];
+        /** 下载妙搭作业票 PDF（代理妙搭服务端生成，含签名图） */
+        get: operations["download_work_permit_pdf_api_v1_safety_work_permits__permit_id__pdf_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permits/{permit_id}/cancel": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 作废作业票 */
-        post: operations["cancel_work_permit_api_v1_safety_work_permits__permit_id__cancel_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permits/{permit_id}/download": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 下载票据 PDF（含签名图，审批结束后可用） */
-        get: operations["download_work_permit_pdf_api_v1_safety_work_permits__permit_id__download_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permits/{permit_id}/gas-analyses": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 录入气体分析（作业前/作业期间复检） */
-        post: operations["add_gas_analysis_api_v1_safety_work_permits__permit_id__gas_analyses_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permits/{permit_id}/gas-analyses/{analysis_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** 删除气体分析记录（软删除） */
-        delete: operations["delete_gas_analysis_api_v1_safety_work_permits__permit_id__gas_analyses__analysis_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permits/{permit_id}/nodes/{node_id}/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 审批同意（当前节点签批并推进） */
-        post: operations["approve_work_permit_node_api_v1_safety_work_permits__permit_id__nodes__node_id__approve_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permits/{permit_id}/nodes/{node_id}/reassign": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 改派未签字节点审批人（管理员） */
-        post: operations["reassign_work_permit_node_api_v1_safety_work_permits__permit_id__nodes__node_id__reassign_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permits/{permit_id}/nodes/{node_id}/reject": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 审批驳回（整票驳回，修改后重新提交） */
-        post: operations["reject_work_permit_node_api_v1_safety_work_permits__permit_id__nodes__node_id__reject_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permits/{permit_id}/relations": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 添加关联作业票 */
-        post: operations["add_work_permit_relation_api_v1_safety_work_permits__permit_id__relations_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permits/{permit_id}/relations/{related_permit_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        /** 移除关联作业票 */
-        delete: operations["remove_work_permit_relation_api_v1_safety_work_permits__permit_id__relations__related_permit_id__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permits/{permit_id}/submit": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 提交审批（生成逐级审批节点链） */
-        post: operations["submit_work_permit_api_v1_safety_work_permits__permit_id__submit_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/safety/work-permits/{permit_id}/verify": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 作业前验票（开工） */
-        post: operations["verify_work_permit_api_v1_safety_work_permits__permit_id__verify_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -30373,16 +30036,6 @@ export interface components {
             workflow_name?: string | null;
         };
         /**
-         * AcceptPermitInput
-         * @description 完工验收（临时用电拆线确认字段随 type_data 提交）。
-         */
-        AcceptPermitInput: {
-            /** Type Data */
-            type_data?: {
-                [key: string]: unknown;
-            };
-        };
-        /**
          * AccidentCreate
          * @description 创建事故
          */
@@ -30703,36 +30356,6 @@ export interface components {
             seq_no: number;
             /** Sub Tank Id */
             sub_tank_id: string;
-        };
-        /**
-         * ActionResponse
-         * @description 通用操作响应（提交/审批/驳回/验票/验收/关联等）。
-         */
-        ActionResponse: {
-            /**
-             * Current Node Seq
-             * @default 0
-             */
-            current_node_seq: number;
-            /**
-             * Message
-             * @default
-             */
-            message: string;
-            /**
-             * Permit Id
-             * Format: uuid
-             */
-            permit_id: string;
-            /** Permit No */
-            permit_no: string;
-            /** Status */
-            status: string;
-            /**
-             * Warnings
-             * @description 提交时的人员证件软校验提示（仅提交动作返回）
-             */
-            warnings?: string[];
         };
         /** AdministrationFeishuBindingItem */
         AdministrationFeishuBindingItem: {
@@ -31879,24 +31502,6 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
-        /** ApiResponseEnvelope[ActionResponse] */
-        ApiResponseEnvelope_ActionResponse_: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            data: components["schemas"]["ActionResponse"];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
         /** ApiResponseEnvelope[AdministrationFeishuConfigResponse] */
         ApiResponseEnvelope_AdministrationFeishuConfigResponse_: {
             /**
@@ -31959,24 +31564,6 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["AdministrationFeishuSyncResult"];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /** ApiResponseEnvelope[ApproverConfigListResponse] */
-        ApiResponseEnvelope_ApproverConfigListResponse_: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            data: components["schemas"]["ApproverConfigListResponse"];
             /**
              * Message
              * @default success
@@ -33715,24 +33302,6 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
-        /** ApiResponseEnvelope[GasAnalysisItem] */
-        ApiResponseEnvelope_GasAnalysisItem_: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            data: components["schemas"]["GasAnalysisItem"];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
         /** ApiResponseEnvelope[GuardianImportPreview] */
         ApiResponseEnvelope_GuardianImportPreview_: {
             /**
@@ -34137,6 +33706,78 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["KnowledgeOverview"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[MiaoPermitDetailResponse] */
+        ApiResponseEnvelope_MiaoPermitDetailResponse_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["MiaoPermitDetailResponse"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[MiaoPermitListResponse] */
+        ApiResponseEnvelope_MiaoPermitListResponse_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["MiaoPermitListResponse"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[MiaoPermitStatsResponse] */
+        ApiResponseEnvelope_MiaoPermitStatsResponse_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["MiaoPermitStatsResponse"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[MiaoSyncResult] */
+        ApiResponseEnvelope_MiaoSyncResult_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["MiaoSyncResult"];
             /**
              * Message
              * @default success
@@ -35786,114 +35427,6 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
-        /** ApiResponseEnvelope[WorkPermitAttachmentItem] */
-        ApiResponseEnvelope_WorkPermitAttachmentItem_: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            data: components["schemas"]["WorkPermitAttachmentItem"];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /** ApiResponseEnvelope[WorkPermitDetailResponse] */
-        ApiResponseEnvelope_WorkPermitDetailResponse_: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            data: components["schemas"]["WorkPermitDetailResponse"];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /** ApiResponseEnvelope[WorkPermitListResponse] */
-        ApiResponseEnvelope_WorkPermitListResponse_: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            data: components["schemas"]["WorkPermitListResponse"];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /** ApiResponseEnvelope[WorkPermitMetaResponse] */
-        ApiResponseEnvelope_WorkPermitMetaResponse_: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            data: components["schemas"]["WorkPermitMetaResponse"];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /** ApiResponseEnvelope[WorkPermitSettingsResponse] */
-        ApiResponseEnvelope_WorkPermitSettingsResponse_: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            data: components["schemas"]["WorkPermitSettingsResponse"];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
-        /** ApiResponseEnvelope[WorkPermitStatsResponse] */
-        ApiResponseEnvelope_WorkPermitStatsResponse_: {
-            /**
-             * Code
-             * @default 200
-             */
-            code: number;
-            data: components["schemas"]["WorkPermitStatsResponse"];
-            /**
-             * Message
-             * @default success
-             */
-            message: string;
-            /** Meta */
-            meta?: {
-                [key: string]: unknown;
-            } | null;
-        };
         /** ApiResponseEnvelope[dict[str, Any]] */
         ApiResponseEnvelope_dict_str__Any__: {
             /**
@@ -37136,41 +36669,6 @@ export interface components {
             approve: boolean;
             /** Operator */
             operator?: string | null;
-        };
-        /** ApproverConfigItem */
-        ApproverConfigItem: {
-            /** Approver User Id */
-            approver_user_id?: string | null;
-            /** Approver User Name */
-            approver_user_name?: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Node Key */
-            node_key: string;
-            /** Node Name */
-            node_name: string;
-            /** Permit Type */
-            permit_type: string;
-            /** Remark */
-            remark?: string | null;
-        };
-        /** ApproverConfigListResponse */
-        ApproverConfigListResponse: {
-            /** Items */
-            items: components["schemas"]["ApproverConfigItem"][];
-        };
-        /** ApproverConfigUpsertInput */
-        ApproverConfigUpsertInput: {
-            /** Approver User Id */
-            approver_user_id?: string | null;
-            /** Node Key */
-            node_key: string;
-            permit_type: components["schemas"]["app__modules__safety__schemas__enums__OperationType"];
-            /** Remark */
-            remark?: string | null;
         };
         /** AssignUserRoleRequest */
         AssignUserRoleRequest: {
@@ -38929,7 +38427,7 @@ export interface components {
             default_location_id?: string | null;
             /**
              * File
-             * @description 按模板填写的台账 .xlsx 文件
+             * @description 按模板列填写的台账文件（.xlsx / .docx / .doc / .wps）
              */
             file: string;
             /**
@@ -39084,6 +38582,19 @@ export interface components {
             /** File */
             file: string;
         };
+        /** Body_import_price_history_records_api_v1_procurement_material_prices_history_import_post */
+        Body_import_price_history_records_api_v1_procurement_material_prices_history_import_post: {
+            /**
+             * File
+             * @description 历史价格表格
+             */
+            file: string;
+            /**
+             * Sheet Plan
+             * @description 预览确认回传 JSON
+             */
+            sheet_plan?: string | null;
+        };
         /** Body_import_project_ledger_workbook_api_v1_registration_project_ledger_workbook_import_post */
         Body_import_project_ledger_workbook_api_v1_registration_project_ledger_workbook_import_post: {
             /** File */
@@ -39225,6 +38736,14 @@ export interface components {
         Body_preview_oot_limit_notice_import_api_v1_quality_oos_oot_oot_limit_products_import_preview_post: {
             /** Files */
             files: string[];
+        };
+        /** Body_preview_price_history_import_records_api_v1_procurement_material_prices_history_import_preview_post */
+        Body_preview_price_history_import_records_api_v1_procurement_material_prices_history_import_preview_post: {
+            /**
+             * File
+             * @description 历史价格表格
+             */
+            file: string;
         };
         /** Body_preview_training_import_api_v1_hr_training_ledgers_import_preview_post */
         Body_preview_training_import_api_v1_hr_training_ledgers_import_preview_post: {
@@ -39426,11 +38945,6 @@ export interface components {
              * @description 图片文件
              */
             files: string[];
-        };
-        /** Body_upload_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments_post */
-        Body_upload_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments_post: {
-            /** File */
-            file: string;
         };
         /** Body_upload_workflow_attachment_api_v1_safety_ai_workflow_configs_attachments_upload_post */
         Body_upload_workflow_attachment_api_v1_safety_ai_workflow_configs_attachments_upload_post: {
@@ -52539,76 +52053,6 @@ export interface components {
             /** Total */
             total: number;
         };
-        /** GasAnalysisCreate */
-        GasAnalysisCreate: {
-            /** Analysis Point */
-            analysis_point?: string | null;
-            /** Analyst Name */
-            analyst_name?: string | null;
-            /** Items */
-            items?: components["schemas"]["GasAnalysisItemInput"][];
-            /** Oxygen Value */
-            oxygen_value?: string | null;
-            /**
-             * Phase
-             * @default pre_work
-             */
-            phase: string;
-            /** Remark */
-            remark?: string | null;
-            /**
-             * Sampled At
-             * Format: date-time
-             */
-            sampled_at: string;
-        };
-        /** GasAnalysisItem */
-        GasAnalysisItem: {
-            /** Analysis Point */
-            analysis_point?: string | null;
-            /** Analyst Name */
-            analyst_name?: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Items */
-            items?: {
-                [key: string]: unknown;
-            }[];
-            /** Oxygen Value */
-            oxygen_value?: string | null;
-            /** Phase */
-            phase: string;
-            /** Remark */
-            remark?: string | null;
-            /**
-             * Sampled At
-             * Format: date-time
-             */
-            sampled_at: string;
-        };
-        /** GasAnalysisItemInput */
-        GasAnalysisItemInput: {
-            /**
-             * Name
-             * @description 项目名称
-             */
-            name: string;
-            /**
-             * Standard
-             * @description 合格标准
-             */
-            standard?: string | null;
-            /** Unit */
-            unit?: string | null;
-            /**
-             * Value
-             * @description 分析结果
-             */
-            value?: string | null;
-        };
         /** GeneralAuditLogDetail */
         GeneralAuditLogDetail: {
             /** Action */
@@ -56895,7 +56339,7 @@ export interface components {
             unit: string;
             /**
              * Unit Price
-             * @description 单位价格
+             * @description 单位价格（历史批次为含 13% 税价，实时批次为台账原值）
              */
             unit_price: string;
         };
@@ -57163,7 +56607,7 @@ export interface components {
         MaterialPriceSummary: {
             /**
              * Avg Price
-             * @description 历史平均单价，单位缺失时为空
+             * @description 历史平均单价（含税），单位缺失时为空
              */
             avg_price: string | null;
             /**
@@ -57218,12 +56662,12 @@ export interface components {
             material_name: string;
             /**
              * Max Price
-             * @description 历史最高单价，单位缺失时为空
+             * @description 历史最高单价（含税），单位缺失时为空
              */
             max_price: string | null;
             /**
              * Min Price
-             * @description 历史最低单价，单位缺失时为空
+             * @description 历史最低单价（含税），单位缺失时为空
              */
             min_price: string | null;
             /**
@@ -57273,7 +56717,7 @@ export interface components {
         MaterialPriceYear: {
             /**
              * Avg Price
-             * @description 年度平均单价，单位缺失时为空
+             * @description 年度平均单价（含税），单位缺失时为空
              */
             avg_price: string | null;
             /**
@@ -57289,12 +56733,12 @@ export interface components {
             data_year: number;
             /**
              * Max Price
-             * @description 年度最高单价，单位缺失时为空
+             * @description 年度最高单价（含税），单位缺失时为空
              */
             max_price: string | null;
             /**
              * Min Price
-             * @description 年度最低单价，单位缺失时为空
+             * @description 年度最低单价（含税），单位缺失时为空
              */
             min_price: string | null;
             /**
@@ -58009,6 +57453,216 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * MiaoPermitDetailResponse
+         * @description 台账详情：镜像字段 + 妙搭详情缓存（含签名图）。
+         */
+        MiaoPermitDetailResponse: {
+            /** Applicant Name */
+            applicant_name?: string | null;
+            /** Applicant Unit */
+            applicant_unit?: string | null;
+            /** Content */
+            content?: string | null;
+            /** Created At Miao */
+            created_at_miao?: string | null;
+            /** Created By Miao */
+            created_by_miao?: string | null;
+            /** Current Step */
+            current_step?: number | null;
+            /** Detail Fetched At */
+            detail_fetched_at?: string | null;
+            /** Form Data */
+            form_data?: {
+                [key: string]: string;
+            };
+            /** Gas Records */
+            gas_records?: {
+                [key: string]: unknown;
+            }[];
+            /** Guardian Id */
+            guardian_id?: string | null;
+            /** Guardian Name */
+            guardian_name?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Location */
+            location?: string | null;
+            /** Logs */
+            logs?: {
+                [key: string]: unknown;
+            }[];
+            /** Measure Signs */
+            measure_signs?: {
+                [key: string]: unknown;
+            }[];
+            /** Measures */
+            measures?: {
+                [key: string]: number[];
+            };
+            /** Permit No */
+            permit_no: string;
+            /** Permit Type */
+            permit_type: string;
+            /** Permit Type Label */
+            permit_type_label?: string | null;
+            /** Planned End */
+            planned_end?: string | null;
+            /** Planned Start */
+            planned_start?: string | null;
+            /** Risk Selected */
+            risk_selected?: number[];
+            /** Status */
+            status: string;
+            /** Status Label */
+            status_label?: string | null;
+            /** Steps */
+            steps?: components["schemas"]["MiaoPermitStepItem"][];
+            /** Work Unit */
+            work_unit?: string | null;
+        };
+        /**
+         * MiaoPermitItem
+         * @description 台账列表行（镜像字段）。
+         */
+        MiaoPermitItem: {
+            /** Applicant Name */
+            applicant_name?: string | null;
+            /** Applicant Unit */
+            applicant_unit?: string | null;
+            /** Content */
+            content?: string | null;
+            /** Created At Miao */
+            created_at_miao?: string | null;
+            /** Created By Miao */
+            created_by_miao?: string | null;
+            /** Current Step */
+            current_step?: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Location */
+            location?: string | null;
+            /** Permit No */
+            permit_no: string;
+            /** Permit Type */
+            permit_type: string;
+            /** Permit Type Label */
+            permit_type_label?: string | null;
+            /** Planned End */
+            planned_end?: string | null;
+            /** Planned Start */
+            planned_start?: string | null;
+            /** Status */
+            status: string;
+            /** Status Label */
+            status_label?: string | null;
+            /** Steps */
+            steps?: components["schemas"]["MiaoPermitStepItem"][];
+            /** Work Unit */
+            work_unit?: string | null;
+        };
+        /** MiaoPermitListResponse */
+        MiaoPermitListResponse: {
+            /** Items */
+            items?: components["schemas"]["MiaoPermitItem"][];
+            /**
+             * Page
+             * @default 1
+             */
+            page: number;
+            /**
+             * Page Size
+             * @default 20
+             */
+            page_size: number;
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+        };
+        /** MiaoPermitStatsResponse */
+        MiaoPermitStatsResponse: {
+            /** By Status */
+            by_status?: {
+                [key: string]: number;
+            };
+            /** By Type */
+            by_type?: {
+                [key: string]: number;
+            };
+            /**
+             * Total
+             * @default 0
+             */
+            total: number;
+        };
+        /**
+         * MiaoPermitStepItem
+         * @description 审批步骤（妙搭列表/详情原样映射，字段名 snake_case）。
+         */
+        MiaoPermitStepItem: {
+            /** Approver Id */
+            approver_id?: string | null;
+            /** Approver Name */
+            approver_name?: string | null;
+            /** Comment */
+            comment?: string | null;
+            /** Id */
+            id?: string | null;
+            /** Sign Mode */
+            sign_mode?: string | null;
+            /**
+             * Signature Url
+             * @description 手写签名图（PNG base64 data URL）
+             */
+            signature_url?: string | null;
+            /** Signed At */
+            signed_at?: string | null;
+            /**
+             * Status
+             * @default pending
+             */
+            status: string;
+            /** Status Label */
+            status_label?: string | null;
+            /**
+             * Step Name
+             * @default
+             */
+            step_name: string;
+            /**
+             * Step Order
+             * @default 0
+             */
+            step_order: number;
+        };
+        /**
+         * MiaoSyncResult
+         * @description 手动同步结果。
+         */
+        MiaoSyncResult: {
+            /** Error */
+            error?: string | null;
+            /**
+             * Removed
+             * @default 0
+             */
+            removed: number;
+            /** Status */
+            status: string;
+            /**
+             * Synced
+             * @default 0
+             */
+            synced: number;
+        };
         /** ModulePermissionDefinitionOut */
         ModulePermissionDefinitionOut: {
             /** Description */
@@ -58407,16 +58061,6 @@ export interface components {
              * @description 勾选的计划项ID（≤5个）
              */
             item_ids: string[];
-        };
-        /**
-         * NodeAssignmentInput
-         * @description 提交时为节点改派审批人（缺省用默认配置）。
-         */
-        NodeAssignmentInput: {
-            /** Approver User Id */
-            approver_user_id?: string | null;
-            /** Node Key */
-            node_key: string;
         };
         /**
          * NoticeContentResponse
@@ -61681,129 +61325,6 @@ export interface components {
             user_id: string;
         };
         /**
-         * PermitMeasureInput
-         * @description 安全措施勾选（key 对应票面措施模板）。
-         */
-        PermitMeasureInput: {
-            /** Fills */
-            fills?: {
-                [key: string]: string;
-            };
-            /** Key */
-            key: string;
-            /** Status */
-            status: string;
-        };
-        /** PermitMeasureItem */
-        PermitMeasureItem: {
-            /** Fills */
-            fills?: {
-                [key: string]: string;
-            };
-            /** Key */
-            key: string;
-            /** Status */
-            status: string;
-        };
-        /** PermitNodeActionInput */
-        PermitNodeActionInput: {
-            /** Opinion */
-            opinion?: string | null;
-        };
-        /**
-         * PermitPersonInput
-         * @description 作业相关人员（可携带证件引用，保存证件快照）。
-         */
-        PermitPersonInput: {
-            /** Certificate Category */
-            certificate_category?: string | null;
-            /**
-             * Certificate Id
-             * @description 关联证件（special_work_certificates）
-             */
-            certificate_id?: string | null;
-            /** Certificate No */
-            certificate_no?: string | null;
-            /**
-             * External
-             * @description 外部人员（证书名单外手工录入）
-             * @default false
-             */
-            external: boolean;
-            /**
-             * Name
-             * @description 姓名
-             */
-            name: string;
-            /**
-             * Role
-             * @description 角色（模板 person_roles）
-             */
-            role: string;
-            /**
-             * User Id
-             * @description 平台账号
-             */
-            user_id?: string | null;
-        };
-        /**
-         * PermitPersonItem
-         * @description 含证件有效性提示（service 计算后附上）。
-         */
-        PermitPersonItem: {
-            /** Certificate Category */
-            certificate_category?: string | null;
-            /**
-             * Certificate Id
-             * @description 关联证件（special_work_certificates）
-             */
-            certificate_id?: string | null;
-            /** Certificate No */
-            certificate_no?: string | null;
-            /** Certificate Status */
-            certificate_status?: string | null;
-            /**
-             * Certificate Valid
-             * @description 证件有效性（None=未关联证件）
-             */
-            certificate_valid?: boolean | null;
-            /**
-             * External
-             * @description 外部人员（证书名单外手工录入）
-             * @default false
-             */
-            external: boolean;
-            /**
-             * Name
-             * @description 姓名
-             */
-            name: string;
-            /**
-             * Role
-             * @description 角色（模板 person_roles）
-             */
-            role: string;
-            /**
-             * User Id
-             * @description 平台账号
-             */
-            user_id?: string | null;
-        };
-        /** PermitRelationItem */
-        PermitRelationItem: {
-            /**
-             * Related Permit Id
-             * Format: uuid
-             */
-            related_permit_id: string;
-            /** Related Permit No */
-            related_permit_no: string;
-            /** Related Permit Status */
-            related_permit_status: string;
-            /** Related Permit Type */
-            related_permit_type: string;
-        };
-        /**
          * PermitStatus
          * @description 作业票状态枚举
          * @enum {string}
@@ -62852,6 +62373,231 @@ export interface components {
             yield_rate?: number | null;
         };
         /**
+         * PriceImportPreview
+         * @description 历史价格导入预览：只解析不写库。
+         */
+        PriceImportPreview: {
+            /**
+             * Ai Used
+             * @description 是否动用了模型识别表头
+             * @default false
+             */
+            ai_used: boolean;
+            /**
+             * Estimated New
+             * @description 预计新增行数（库中不存在）
+             * @default 0
+             */
+            estimated_new: number;
+            /**
+             * Estimated Update
+             * @description 预计覆盖行数（库中已存在）
+             * @default 0
+             */
+            estimated_update: number;
+            /**
+             * File Name
+             * @description 文件名
+             */
+            file_name: string;
+            /**
+             * Sheets
+             * @description 各工作表识别结果
+             */
+            sheets?: components["schemas"]["PriceImportPreviewSheet"][];
+            /**
+             * Skipped Sheets
+             * @description 未能识别的工作表及原因
+             */
+            skipped_sheets?: string[];
+            /**
+             * Total Records
+             * @description 解析出的记录总数
+             * @default 0
+             */
+            total_records: number;
+        };
+        /** PriceImportPreviewApiResponse */
+        PriceImportPreviewApiResponse: {
+            /**
+             * Code
+             * @description 响应状态码
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["PriceImportPreview"];
+            /**
+             * Message
+             * @description 响应消息
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * PriceImportPreviewSheet
+         * @description 单个工作表的识别结果。
+         */
+        PriceImportPreviewSheet: {
+            /**
+             * Columns
+             * @description 字段角色到列号的映射（1 起，供导入确认回传）
+             */
+            columns: {
+                [key: string]: number;
+            };
+            /**
+             * Header Row
+             * @description 列标题行号（1 起）
+             */
+            header_row: number;
+            /**
+             * Headers
+             * @description 表头行各列文本（按列序）
+             */
+            headers?: string[];
+            /**
+             * Recognized By
+             * @description 识别方式：rules=表头关键词 / ai=模型识别 / manual=按确认结果
+             */
+            recognized_by: string;
+            /**
+             * Record Count
+             * @description 该表解析出的记录数
+             * @default 0
+             */
+            record_count: number;
+            /**
+             * Samples
+             * @description 前几条样例
+             */
+            samples?: components["schemas"]["PriceImportSampleRow"][];
+            /**
+             * Sheet Name
+             * @description 工作表名
+             */
+            sheet_name: string;
+            /**
+             * Year
+             * @description 识别到的数据年度；无法识别时为空，需在导入时指定
+             */
+            year?: number | null;
+        };
+        /**
+         * PriceImportResult
+         * @description 历史价格导入结果。
+         */
+        PriceImportResult: {
+            /**
+             * Ai Used
+             * @description 是否动用了模型识别表头
+             * @default false
+             */
+            ai_used: boolean;
+            /**
+             * Anomaly Flagged
+             * @description 是否已重算价格异常标记
+             * @default false
+             */
+            anomaly_flagged: boolean;
+            /**
+             * File Name
+             * @description 文件名
+             */
+            file_name: string;
+            /**
+             * Inserted
+             * @description 新增行数
+             * @default 0
+             */
+            inserted: number;
+            /**
+             * Sheets
+             * @description 实际使用的各工作表识别结果
+             */
+            sheets?: components["schemas"]["PriceImportPreviewSheet"][];
+            /**
+             * Skipped Sheets
+             * @description 未能识别的工作表及原因
+             */
+            skipped_sheets?: string[];
+            /**
+             * Total Records
+             * @description 写入/更新的记录总数
+             * @default 0
+             */
+            total_records: number;
+            /**
+             * Updated
+             * @description 覆盖行数
+             * @default 0
+             */
+            updated: number;
+        };
+        /** PriceImportResultApiResponse */
+        PriceImportResultApiResponse: {
+            /**
+             * Code
+             * @description 响应状态码
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["PriceImportResult"];
+            /**
+             * Message
+             * @description 响应消息
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * PriceImportSampleRow
+         * @description 预览样例行：识别结果的关键字段。
+         */
+        PriceImportSampleRow: {
+            /**
+             * Amount
+             * @description 金额
+             * @default 0
+             */
+            amount: string;
+            /**
+             * Material Code
+             * @description 物料编码
+             */
+            material_code: string;
+            /**
+             * Material Name
+             * @description 物料名称
+             * @default
+             */
+            material_name: string;
+            /**
+             * Quantity
+             * @description 数量
+             * @default 0
+             */
+            quantity: string;
+            /**
+             * Unit
+             * @description 单位
+             * @default
+             */
+            unit: string;
+            /**
+             * Unit Price
+             * @description 单价
+             */
+            unit_price: string;
+        };
+        /**
          * ProcessParameterCreate
          * @description 创建工艺参数
          */
@@ -63171,7 +62917,7 @@ export interface components {
          * ProcurementErrorCode
          * @enum {string}
          */
-        ProcurementErrorCode: "PROCUREMENT_IMPORT_TABLE_INVALID" | "PROCUREMENT_SUBMIT_ITEMS_MISSING" | "PROCUREMENT_SUBMIT_AMOUNT_MISMATCH" | "PROCUREMENT_APPROVAL_ALREADY_SIGNED" | "PROCUREMENT_APPROVAL_STALE" | "PROCUREMENT_HARDWARE_PLAN_UNRECOGNIZED" | "PROCUREMENT_HARDWARE_PLAN_AI_UNAVAILABLE" | "PROCUREMENT_HARDWARE_STOCK_NOT_SYNCED";
+        ProcurementErrorCode: "PROCUREMENT_IMPORT_TABLE_INVALID" | "PROCUREMENT_SUBMIT_ITEMS_MISSING" | "PROCUREMENT_SUBMIT_AMOUNT_MISMATCH" | "PROCUREMENT_APPROVAL_ALREADY_SIGNED" | "PROCUREMENT_APPROVAL_STALE" | "PROCUREMENT_HARDWARE_PLAN_UNRECOGNIZED" | "PROCUREMENT_HARDWARE_PLAN_AI_UNAVAILABLE" | "PROCUREMENT_HARDWARE_STOCK_NOT_SYNCED" | "PROCUREMENT_PRICE_IMPORT_AI_UNAVAILABLE";
         /** ProcurementErrorDetail */
         ProcurementErrorDetail: {
             error_code: components["schemas"]["ProcurementErrorCode"];
@@ -67635,6 +67381,10 @@ export interface components {
             risk_assessment?: {
                 [key: string]: unknown;
             } | null;
+            /** Safety Confirm Source */
+            safety_confirm_source?: string | null;
+            /** Safety Confirmed At */
+            safety_confirmed_at?: string | null;
             /**
              * Status
              * @default draft
@@ -68226,8 +67976,17 @@ export interface components {
              * @default 30
              */
             commitment_remind_interval_minutes: number;
-            /** Commitment Signer Open Id */
-            commitment_signer_open_id?: string | null;
+            /** Commitment Safety User Ids */
+            commitment_safety_user_ids?: string[];
+            /** Commitment Signers */
+            commitment_signers?: {
+                [key: string]: string;
+            }[];
+            /**
+             * Commitment Summary Push Time
+             * @default 14:00
+             */
+            commitment_summary_push_time: string;
             /** Commitment User Ids */
             commitment_user_ids?: string[];
             /** Fire Expiry Notify Chat Ids */
@@ -68273,6 +68032,27 @@ export interface components {
             last_test_status?: string | null;
             /** Last Tested At */
             last_tested_at?: string | null;
+            /**
+             * Miao Api Base Url
+             * @default
+             */
+            miao_api_base_url: string;
+            /**
+             * Miao Api Key Masked
+             * @default
+             */
+            miao_api_key_masked: string;
+            /** Miao Last Sync At */
+            miao_last_sync_at?: string | null;
+            /** Miao Last Sync Error */
+            miao_last_sync_error?: string | null;
+            /** Miao Last Sync Status */
+            miao_last_sync_status?: string | null;
+            /**
+             * Miao Sync Enabled
+             * @default false
+             */
+            miao_sync_enabled: boolean;
             /** Permit Notify Chat Ids */
             permit_notify_chat_ids?: string[];
             /**
@@ -74523,8 +74303,17 @@ export interface components {
              * @default 30
              */
             commitment_remind_interval_minutes: number;
-            /** Commitment Signer Open Id */
-            commitment_signer_open_id?: string | null;
+            /** Commitment Safety User Ids */
+            commitment_safety_user_ids?: string[];
+            /** Commitment Signers */
+            commitment_signers?: {
+                [key: string]: string;
+            }[];
+            /**
+             * Commitment Summary Push Time
+             * @default 14:00
+             */
+            commitment_summary_push_time: string;
             /** Commitment User Ids */
             commitment_user_ids?: string[];
             /** Fire Expiry Notify Chat Ids */
@@ -74558,6 +74347,21 @@ export interface components {
             knowledge_app_token?: string | null;
             /** Knowledge Table Id */
             knowledge_table_id?: string | null;
+            /**
+             * Miao Api Base Url
+             * @default
+             */
+            miao_api_base_url: string;
+            /**
+             * Miao Api Key
+             * @default
+             */
+            miao_api_key: string;
+            /**
+             * Miao Sync Enabled
+             * @default false
+             */
+            miao_sync_enabled: boolean;
             /** Permit Notify Chat Ids */
             permit_notify_chat_ids?: string[];
             /**
@@ -77253,480 +77057,6 @@ export interface components {
              * @enum {string}
              */
             result: "合格" | "不合格";
-        };
-        /** WorkPermitAttachmentItem */
-        WorkPermitAttachmentItem: {
-            /** Category */
-            category: string;
-            /** Content Type */
-            content_type?: string | null;
-            /** File Name */
-            file_name: string;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Size Bytes */
-            size_bytes: number;
-        };
-        /** WorkPermitCreate */
-        WorkPermitCreate: {
-            /** Apply Department */
-            apply_department?: string | null;
-            /** Apply Time */
-            apply_time?: string | null;
-            /**
-             * Permit Level
-             * @default none
-             */
-            permit_level: string;
-            permit_type: components["schemas"]["app__modules__safety__schemas__enums__OperationType"];
-            /** Persons */
-            persons?: components["schemas"]["PermitPersonInput"][];
-            /** Planned End Time */
-            planned_end_time?: string | null;
-            /** Planned Start Time */
-            planned_start_time?: string | null;
-            /** Related Legacy No Text */
-            related_legacy_no_text?: string | null;
-            /** Remark */
-            remark?: string | null;
-            /** Risk Identifications */
-            risk_identifications?: string[];
-            /** Safety Measures */
-            safety_measures?: components["schemas"]["PermitMeasureInput"][];
-            /** Type Data */
-            type_data?: {
-                [key: string]: unknown;
-            };
-            /** Work Description */
-            work_description?: string | null;
-            /** Work Location */
-            work_location?: string | null;
-            /** Work Unit */
-            work_unit?: string | null;
-        };
-        /**
-         * WorkPermitDetailResponse
-         * @description 详情：附审批节点时间线、气体分析、关联票与附件。
-         */
-        WorkPermitDetailResponse: {
-            /** Actual End Time */
-            actual_end_time?: string | null;
-            /** Actual Start Time */
-            actual_start_time?: string | null;
-            /** Apply Department */
-            apply_department?: string | null;
-            /** Apply Time */
-            apply_time?: string | null;
-            /** Approval Round */
-            approval_round: number;
-            /** Attachments */
-            attachments?: components["schemas"]["WorkPermitAttachmentItem"][];
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Created By */
-            created_by?: string | null;
-            /** Current Node Seq */
-            current_node_seq: number;
-            /** Gas Analyses */
-            gas_analyses?: components["schemas"]["GasAnalysisItem"][];
-            /**
-             * Gas Overdue
-             * @description 复检是否已超期
-             * @default false
-             */
-            gas_overdue: boolean;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /**
-             * Missing Brief Names
-             * @description 尚未完成交底学习签字的作业人姓名（仅 approved 状态非空）
-             */
-            missing_brief_names?: string[];
-            /**
-             * Next Gas Due At
-             * @description 下次气体复检到期时间（无周期复检要求为 None）
-             */
-            next_gas_due_at?: string | null;
-            /** Nodes */
-            nodes?: components["schemas"]["WorkPermitNodeItem"][];
-            /** Permit Level */
-            permit_level: string;
-            /** Permit No */
-            permit_no: string;
-            /** Permit Type */
-            permit_type: string;
-            /** Persons */
-            persons?: components["schemas"]["PermitPersonItem"][];
-            /** Planned End Time */
-            planned_end_time?: string | null;
-            /** Planned Start Time */
-            planned_start_time?: string | null;
-            /** Reject Opinion */
-            reject_opinion?: string | null;
-            /** Related Legacy No Text */
-            related_legacy_no_text?: string | null;
-            /** Relations */
-            relations?: components["schemas"]["PermitRelationItem"][];
-            /** Remark */
-            remark?: string | null;
-            /** Risk Identifications */
-            risk_identifications?: string[];
-            /** Safety Measures */
-            safety_measures?: components["schemas"]["PermitMeasureItem"][];
-            /**
-             * Signatures
-             * @description 本轮手写签名行（发起行 + 交底作业人行 + 节点行）
-             */
-            signatures?: components["schemas"]["WorkPermitSignatureItem"][];
-            /** Status */
-            status: string;
-            /** Type Data */
-            type_data?: {
-                [key: string]: unknown;
-            };
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-            /** Work Description */
-            work_description?: string | null;
-            /** Work Location */
-            work_location?: string | null;
-            /** Work Unit */
-            work_unit?: string | null;
-        };
-        /** WorkPermitListItem */
-        WorkPermitListItem: {
-            /** Apply Department */
-            apply_department?: string | null;
-            /** Apply Time */
-            apply_time?: string | null;
-            /** Approval Round */
-            approval_round: number;
-            /**
-             * Created At
-             * Format: date-time
-             */
-            created_at: string;
-            /** Current Node Seq */
-            current_node_seq: number;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Permit Level */
-            permit_level: string;
-            /** Permit No */
-            permit_no: string;
-            /** Permit Type */
-            permit_type: string;
-            /** Planned End Time */
-            planned_end_time?: string | null;
-            /** Planned Start Time */
-            planned_start_time?: string | null;
-            /** Status */
-            status: string;
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
-            /** Work Description */
-            work_description?: string | null;
-            /** Work Location */
-            work_location?: string | null;
-            /** Work Unit */
-            work_unit?: string | null;
-        };
-        /** WorkPermitListResponse */
-        WorkPermitListResponse: {
-            /** Items */
-            items: components["schemas"]["WorkPermitListItem"][];
-            /** Page */
-            page: number;
-            /** Page Size */
-            page_size: number;
-            /** Total */
-            total: number;
-        };
-        /**
-         * WorkPermitMetaResponse
-         * @description 前端渲染表单/详情所需的模板元数据。
-         */
-        WorkPermitMetaResponse: {
-            /** Certificate Categories */
-            certificate_categories: {
-                [key: string]: string;
-            }[];
-            /**
-             * Gas Cycle Minutes
-             * @description 作业期间复检间隔（分钟）
-             */
-            gas_cycle_minutes?: {
-                [key: string]: number;
-            };
-            /**
-             * Gas Types
-             * @description 需要气体分析的票种
-             */
-            gas_types?: string[];
-            /** Level Options */
-            level_options: {
-                [key: string]: {
-                    [key: string]: string;
-                }[];
-            };
-            /** Measures */
-            measures: {
-                [key: string]: {
-                    [key: string]: unknown;
-                }[];
-            };
-            /**
-             * Nodes
-             * @description 票种节点目录（key/name/kind/levels），提交审批指派用
-             */
-            nodes?: {
-                [key: string]: {
-                    [key: string]: unknown;
-                }[];
-            };
-            /** Permit Types */
-            permit_types: {
-                [key: string]: string;
-            }[];
-            /** Person Roles */
-            person_roles: {
-                [key: string]: {
-                    [key: string]: unknown;
-                }[];
-            };
-            /** Risk Identification Options */
-            risk_identification_options: string[];
-            /** Type Fields */
-            type_fields: {
-                [key: string]: {
-                    [key: string]: unknown;
-                }[];
-            };
-        };
-        /** WorkPermitNodeItem */
-        WorkPermitNodeItem: {
-            /** Acted At */
-            acted_at?: string | null;
-            /** Acted By */
-            acted_by?: string | null;
-            /** Acted By Name */
-            acted_by_name?: string | null;
-            /** Assigned Approver Id */
-            assigned_approver_id?: string | null;
-            /** Assigned Approver Name */
-            assigned_approver_name?: string | null;
-            /**
-             * Id
-             * Format: uuid
-             */
-            id: string;
-            /** Node Key */
-            node_key: string;
-            /** Node Kind */
-            node_kind: string;
-            /** Node Name */
-            node_name: string;
-            /** Opinion */
-            opinion?: string | null;
-            /** Round */
-            round: number;
-            /** Seq */
-            seq: number;
-            /** Status */
-            status: string;
-        };
-        /** WorkPermitRejectInput */
-        WorkPermitRejectInput: {
-            /**
-             * Opinion
-             * @description 驳回意见
-             */
-            opinion: string;
-        };
-        /** WorkPermitRelationInput */
-        WorkPermitRelationInput: {
-            /**
-             * Related Permit Id
-             * Format: uuid
-             */
-            related_permit_id: string;
-        };
-        /** WorkPermitReviewErrorResponse */
-        WorkPermitReviewErrorResponse: {
-            /** Code */
-            code: number;
-            /** Detail */
-            detail?: string | null;
-            /** Message */
-            message: string;
-        };
-        /**
-         * WorkPermitSettingsResponse
-         * @description 作业票运行参数（work_permit_settings 键值子集）。
-         */
-        WorkPermitSettingsResponse: {
-            /**
-             * Cert Check Strict
-             * @description 提交时人员证件校验：False=软提示，True=未通过拦截
-             * @default false
-             */
-            cert_check_strict: boolean;
-        };
-        /** WorkPermitSettingsUpdate */
-        WorkPermitSettingsUpdate: {
-            /** Cert Check Strict */
-            cert_check_strict: boolean;
-        };
-        /**
-         * WorkPermitSignatureItem
-         * @description 手写签名行（发起行 node_id 为空；节点行/交底作业人行带对应标识）。
-         */
-        WorkPermitSignatureItem: {
-            /** Image Key */
-            image_key?: string | null;
-            /**
-             * Node Id
-             * @description 所属节点（发起行为空）
-             */
-            node_id?: string | null;
-            /**
-             * Sign Key
-             * @description 签字行标识
-             */
-            sign_key: string;
-            /** Signed At */
-            signed_at?: string | null;
-            /** Signer Name */
-            signer_name?: string | null;
-        };
-        /**
-         * WorkPermitStatsResponse
-         * @description 列表页统计：按状态计数 + 待我审批数。
-         */
-        WorkPermitStatsResponse: {
-            /**
-             * Active
-             * @default 0
-             */
-            active: number;
-            /**
-             * Approved
-             * @default 0
-             */
-            approved: number;
-            /**
-             * Cancelled
-             * @default 0
-             */
-            cancelled: number;
-            /**
-             * Completed
-             * @default 0
-             */
-            completed: number;
-            /**
-             * Draft
-             * @default 0
-             */
-            draft: number;
-            /**
-             * My Pending Approvals
-             * @description 待当前用户审批的节点数
-             * @default 0
-             */
-            my_pending_approvals: number;
-            /**
-             * Pending Approval
-             * @default 0
-             */
-            pending_approval: number;
-            /**
-             * Rejected
-             * @default 0
-             */
-            rejected: number;
-            /**
-             * Total
-             * @default 0
-             */
-            total: number;
-        };
-        /**
-         * WorkPermitSubmitErrorCode
-         * @enum {string}
-         */
-        WorkPermitSubmitErrorCode: "SAFETY_WORK_PERMIT_TIME_INVALID" | "SAFETY_WORK_PERMIT_CERTIFICATE_INVALID" | "SAFETY_WORK_PERMIT_APPROVER_REQUIRED";
-        /** WorkPermitSubmitErrorDetail */
-        WorkPermitSubmitErrorDetail: {
-            error_code: components["schemas"]["WorkPermitSubmitErrorCode"];
-        };
-        /** WorkPermitSubmitErrorResponse */
-        WorkPermitSubmitErrorResponse: {
-            /** Code */
-            code: number;
-            /** Detail */
-            detail?: components["schemas"]["WorkPermitSubmitErrorDetail"] | string | null;
-            /** Message */
-            message: string;
-        };
-        /** WorkPermitSubmitInput */
-        WorkPermitSubmitInput: {
-            /** Assignments */
-            assignments?: components["schemas"]["NodeAssignmentInput"][];
-        };
-        /**
-         * WorkPermitUpdate
-         * @description 草稿/驳回态编辑（字段全部可空，仅提交的非空项生效）。
-         */
-        WorkPermitUpdate: {
-            /** Apply Department */
-            apply_department?: string | null;
-            /** Apply Time */
-            apply_time?: string | null;
-            /** Permit Level */
-            permit_level?: string | null;
-            /** Persons */
-            persons?: components["schemas"]["PermitPersonInput"][] | null;
-            /** Planned End Time */
-            planned_end_time?: string | null;
-            /** Planned Start Time */
-            planned_start_time?: string | null;
-            /** Related Legacy No Text */
-            related_legacy_no_text?: string | null;
-            /** Remark */
-            remark?: string | null;
-            /** Risk Identifications */
-            risk_identifications?: string[] | null;
-            /** Safety Measures */
-            safety_measures?: components["schemas"]["PermitMeasureInput"][] | null;
-            /** Type Data */
-            type_data?: {
-                [key: string]: unknown;
-            } | null;
-            /** Work Description */
-            work_description?: string | null;
-            /** Work Location */
-            work_location?: string | null;
-            /** Work Unit */
-            work_unit?: string | null;
         };
         /**
          * WorkRecordStatusEnum
@@ -103811,6 +103141,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MaterialPriceFillPreviewApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_price_history_records_api_v1_procurement_material_prices_history_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_import_price_history_records_api_v1_procurement_material_prices_history_import_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceImportResultApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_price_history_import_records_api_v1_procurement_material_prices_history_import_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_preview_price_history_import_records_api_v1_procurement_material_prices_history_import_preview_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PriceImportPreviewApiResponse"];
                 };
             };
             /** @description Validation Error */
@@ -149576,6 +148976,40 @@ export interface operations {
             };
         };
     };
+    search_workshop_person_options_api_v1_safety_safety_commitment_workshops_person_options_get: {
+        parameters: {
+            query?: {
+                keyword?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_list_dict_str__Any___"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_commitment_by_date_api_v1_safety_safety_commitments_by_date__report_date__get: {
         parameters: {
             query?: never;
@@ -149647,6 +149081,8 @@ export interface operations {
         parameters: {
             query?: {
                 date?: string | null;
+                /** @description 签署人 open_id */
+                signer?: string | null;
             };
             header?: never;
             path?: never;
@@ -149663,6 +149099,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_commitment_signature_status_api_v1_safety_safety_commitments_signature_status_get: {
+        parameters: {
+            query?: {
+                date?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_dict_str__Any__"];
                 };
             };
             /** @description Validation Error */
@@ -151434,152 +150903,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    sign_relay_submit_api_v1_safety_sign_relay__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
-    sign_relay_pdf_download_api_v1_safety_sign_relay_pdf__pdf_key__get: {
-        parameters: {
-            query?: {
-                name?: string;
-            };
-            header?: never;
-            path: {
-                pdf_key: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    sign_relay_pdf_upload_api_v1_safety_sign_relay_pdf__pdf_key__post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-Relay-Key"?: string | null;
-            };
-            path: {
-                pdf_key: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    sign_relay_pull_api_v1_safety_sign_relay_pull_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "X-Relay-Key"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    sign_relay_page_api_v1_safety_sign_relay__token__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/html": string;
                 };
             };
             /** @description Validation Error */
@@ -153520,229 +152843,16 @@ export interface operations {
             };
         };
     };
-    list_approver_configs_api_v1_safety_work_permit_configs_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_ApproverConfigListResponse_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    upsert_approver_config_api_v1_safety_work_permit_configs_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ApproverConfigUpsertInput"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_ApproverConfigListResponse_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    download_work_permit_pdf_api_v1_safety_work_permit_file__token__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_work_permit_settings_api_v1_safety_work_permit_settings_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_WorkPermitSettingsResponse_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    update_work_permit_settings_api_v1_safety_work_permit_settings_put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkPermitSettingsUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_WorkPermitSettingsResponse_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    submit_work_permit_signature_api_v1_safety_work_permit_sign_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-        };
-    };
-    work_permit_sign_page_api_v1_safety_work_permit_sign__token__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/html": string;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_work_permits_api_v1_safety_work_permits_get: {
         parameters: {
             query?: {
-                page?: number;
-                page_size?: number;
                 permit_type?: string | null;
-                permit_level?: string | null;
                 status?: string | null;
                 keyword?: string | null;
-                date_from?: string | null;
-                date_to?: string | null;
+                created_from?: string | null;
+                created_to?: string | null;
+                page?: number;
+                page_size?: number;
             };
             header?: never;
             path?: never;
@@ -153758,7 +152868,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_WorkPermitListResponse_"];
+                    "application/json": components["schemas"]["ApiResponseEnvelope_MiaoPermitListResponse_"];
                 };
             };
             /** @description Validation Error */
@@ -153772,42 +152882,7 @@ export interface operations {
             };
         };
     };
-    create_work_permit_api_v1_safety_work_permits_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkPermitCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_WorkPermitDetailResponse_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_work_permit_meta_api_v1_safety_work_permits_meta_get: {
+    trigger_mirror_sync_api_v1_safety_work_permits_mirror_sync_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -153824,7 +152899,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_WorkPermitMetaResponse_"];
+                    "application/json": components["schemas"]["ApiResponseEnvelope_MiaoSyncResult_"];
                 };
             };
             /** @description Validation Error */
@@ -153855,7 +152930,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_WorkPermitStatsResponse_"];
+                    "application/json": components["schemas"]["ApiResponseEnvelope_MiaoPermitStatsResponse_"];
                 };
             };
             /** @description Validation Error */
@@ -153869,7 +152944,7 @@ export interface operations {
             };
         };
     };
-    get_work_permit_api_v1_safety_work_permits__permit_id__get: {
+    get_work_permit_detail_api_v1_safety_work_permits__permit_id__get: {
         parameters: {
             query?: never;
             header?: never;
@@ -153888,7 +152963,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_WorkPermitDetailResponse_"];
+                    "application/json": components["schemas"]["ApiResponseEnvelope_MiaoPermitDetailResponse_"];
                 };
             };
             /** @description Validation Error */
@@ -153902,288 +152977,7 @@ export interface operations {
             };
         };
     };
-    update_work_permit_api_v1_safety_work_permits__permit_id__put: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                permit_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkPermitUpdate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_WorkPermitDetailResponse_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_work_permit_api_v1_safety_work_permits__permit_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                permit_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_NoneType_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    accept_work_permit_api_v1_safety_work_permits__permit_id__accept_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                permit_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["AcceptPermitInput"] | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_ActionResponse_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    upload_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments_post: {
-        parameters: {
-            query?: {
-                category?: string;
-            };
-            header?: never;
-            path: {
-                permit_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "multipart/form-data": components["schemas"]["Body_upload_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments_post"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_WorkPermitAttachmentItem_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments__attachment_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                permit_id: string;
-                attachment_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_NoneType_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    download_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments__attachment_id__content_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                permit_id: string;
-                attachment_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    preview_work_permit_attachment_api_v1_safety_work_permits__permit_id__attachments__attachment_id__preview_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                permit_id: string;
-                attachment_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    cancel_work_permit_api_v1_safety_work_permits__permit_id__cancel_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                permit_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_ActionResponse_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    download_work_permit_pdf_api_v1_safety_work_permits__permit_id__download_get: {
+    download_work_permit_pdf_api_v1_safety_work_permits__permit_id__pdf_get: {
         parameters: {
             query?: never;
             header?: never;
@@ -154203,425 +152997,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    add_gas_analysis_api_v1_safety_work_permits__permit_id__gas_analyses_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                permit_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GasAnalysisCreate"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_GasAnalysisItem_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    delete_gas_analysis_api_v1_safety_work_permits__permit_id__gas_analyses__analysis_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                permit_id: string;
-                analysis_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_NoneType_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    approve_work_permit_node_api_v1_safety_work_permits__permit_id__nodes__node_id__approve_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                permit_id: string;
-                node_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["PermitNodeActionInput"] | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_ActionResponse_"];
-                };
-            };
-            /** @description 登录已失效 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 没有操作权限 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 作业票不存在 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 作业票或审批节点的当前状态不允许该操作 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 请求校验失败 */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkPermitReviewErrorResponse"];
-                };
-            };
-        };
-    };
-    reassign_work_permit_node_api_v1_safety_work_permits__permit_id__nodes__node_id__reassign_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                permit_id: string;
-                node_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: {
-            content: {
-                "application/json": {
-                    [key: string]: string;
-                } | null;
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_ActionResponse_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    reject_work_permit_node_api_v1_safety_work_permits__permit_id__nodes__node_id__reject_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                permit_id: string;
-                node_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkPermitRejectInput"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_ActionResponse_"];
-                };
-            };
-            /** @description 登录已失效 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 没有操作权限 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 作业票不存在 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 作业票或审批节点的当前状态不允许该操作 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 请求校验失败 */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkPermitReviewErrorResponse"];
-                };
-            };
-        };
-    };
-    add_work_permit_relation_api_v1_safety_work_permits__permit_id__relations_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                permit_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkPermitRelationInput"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_WorkPermitDetailResponse_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    remove_work_permit_relation_api_v1_safety_work_permits__permit_id__relations__related_permit_id__delete: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                permit_id: string;
-                related_permit_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_WorkPermitDetailResponse_"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    submit_work_permit_api_v1_safety_work_permits__permit_id__submit_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                permit_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["WorkPermitSubmitInput"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_ActionResponse_"];
-                };
-            };
-            /** @description 登录已失效 */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 没有操作权限 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 作业票不存在 */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 作业票或审批节点的当前状态不允许该操作 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 请求校验失败。业务错误码：SAFETY_WORK_PERMIT_TIME_INVALID, SAFETY_WORK_PERMIT_CERTIFICATE_INVALID, SAFETY_WORK_PERMIT_APPROVER_REQUIRED */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["WorkPermitSubmitErrorResponse"];
-                };
-            };
-            /** @description 作业票正在提交 */
-            423: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-        };
-    };
-    verify_work_permit_api_v1_safety_work_permits__permit_id__verify_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                permit_id: string;
-            };
-            cookie?: {
-                auth_token?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseEnvelope_ActionResponse_"];
                 };
             };
             /** @description Validation Error */

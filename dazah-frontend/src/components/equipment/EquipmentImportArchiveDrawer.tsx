@@ -20,6 +20,7 @@ import {
 } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import type { TdHTMLAttributes } from 'react'
+import { usePagePermissions } from '@/hooks/usePagePermissions'
 import {
   deleteEquipmentImportArchive,
   getEquipmentImportArchive,
@@ -137,6 +138,7 @@ export function EquipmentImportArchiveDrawer({
   workshopCode,
 }: EquipmentImportArchiveDrawerProps) {
   const { message, modal } = App.useApp()
+  const { canDelete, canExport } = usePagePermissions('equipment:assets')
   const [items, setItems] = useState<EquipmentImportArchiveSummary[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
@@ -270,15 +272,15 @@ export function EquipmentImportArchiveDrawer({
           <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => void openArchive(record.id)}>
             查看
           </Button>
-          <Button
+          {canExport && <Button
             type="link"
             size="small"
             icon={<DownloadOutlined />}
             href={`/api/v1/equipment/equipments/import-archives/${record.id}/file`}
           >
             原件
-          </Button>
-          <Button
+          </Button>}
+          {canDelete && <Button
             type="link"
             size="small"
             danger
@@ -286,7 +288,7 @@ export function EquipmentImportArchiveDrawer({
             onClick={() => removeArchive(record)}
           >
             删除
-          </Button>
+          </Button>}
         </Space>
       ),
     },
@@ -325,12 +327,12 @@ export function EquipmentImportArchiveDrawer({
       destroyOnHidden
     >
       {active ? (
-        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+        <Space orientation="vertical" size={12} style={{ width: '100%' }}>
           <Input.TextArea
             value={`上传时间 ${formatDateTime(active.created_at)} · 上传人 ${active.created_by_name || '-'} · 导入结果 ${formatSummary(active)}`}
             autoSize
             readOnly
-            style={{ background: '#fafaf8' }}
+            style={{ background: 'var(--color-surface-soft)' }}
           />
           <SnapshotTable archive={active} />
         </Space>

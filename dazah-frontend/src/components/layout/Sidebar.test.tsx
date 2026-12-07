@@ -398,12 +398,12 @@ describe('Sidebar dashboard entries', () => {
 
 describe('Sidebar equipment console entries', () => {
   const equipment = moduleMenus.find((menu) => menu.key === 'equipment')!
-  const renderSidebar = async () => {
+  const renderSidebar = async (modules = [equipment]) => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     const host = document.createElement('div')
     document.body.append(host)
     const root = createRoot(host)
-    await act(async () => root.render(createElement(Sidebar, { user: { ...user, role: 'admin' }, modules: [equipment] })))
+    await act(async () => root.render(createElement(Sidebar, { user: { ...user, role: 'admin' }, modules })))
     return { host, unmount: () => act(async () => root.unmount()) }
   }
   const menuKeys = (host: HTMLElement) =>
@@ -447,10 +447,26 @@ describe('Sidebar equipment console entries', () => {
     }
   })
 
-  it('links the module title to the first module entry and keeps the workshop', async () => {
+  it('links the module title to the summary entry without carrying the workshop', async () => {
     navigation.pathname = '/equipment'
     navigation.searchParams = new URLSearchParams('workshop=103&module=assets')
     const { host, unmount } = await renderSidebar()
+    try {
+      // 检修汇总是跨车间视角，也是工作台的默认落地：回到模块首页时不携带车间
+      const title = host.querySelector<HTMLAnchorElement>('a[aria-label="返回设备管理首页"]')
+      expect(title?.getAttribute('href')).toBe('/equipment?module=summary')
+      await act(async () => title?.click())
+      expect(navigation.push).toHaveBeenCalledWith('/equipment?module=summary')
+    } finally {
+      await unmount()
+    }
+  })
+
+  it('links the module title to the first visible entry and keeps the workshop when the summary is hidden', async () => {
+    navigation.pathname = '/equipment'
+    navigation.searchParams = new URLSearchParams('workshop=103&module=assets')
+    const withoutSummary = { ...equipment, children: equipment.children.filter((item) => item.key !== 'summary') }
+    const { host, unmount } = await renderSidebar([withoutSummary])
     try {
       const title = host.querySelector<HTMLAnchorElement>('a[aria-label="返回设备管理首页"]')
       expect(title?.getAttribute('href')).toBe('/equipment?module=inspection&workshop=103')

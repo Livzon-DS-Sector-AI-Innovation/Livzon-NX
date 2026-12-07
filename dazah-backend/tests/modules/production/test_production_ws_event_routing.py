@@ -55,6 +55,10 @@ async def test_event_uses_app_and_table_scope_with_per_config_rollback(
             config("disabled", is_active=False),
             config("deleted", is_deleted=True),
             config("spreadsheet", target="dr_ledger"),
+            # FA / MC 车间计划表、DR 排产表是电子表格，不是多维表格事件源
+            config("L-苯丙氨酸"),
+            config("霉酚酸"),
+            config("sheet-plan", "schedule_excel"),
             config("missing-secret", encrypted_app_secret=""),
         ]
     )

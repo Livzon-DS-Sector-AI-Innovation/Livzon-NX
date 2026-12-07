@@ -1,45 +1,45 @@
-'use client'
-
 /**
- * 8 大特殊作业票前端常量（票种/级别/状态中文映射）。
- * 完整票面模板（措施清单/字段）以 /safety/work-permits/meta 接口为准，
- * 这里只放列表与详情渲染所需的稳定文案映射。
+ * 作业票台账前端常量（票种/状态中文映射）。
+ *
+ * 作业票已迁飞书妙搭：接口直接返回 permitTypeLabel/statusLabel，
+ * 这里只作为缺省兜底与筛选下拉选项。
  */
 
 export const PERMIT_TYPE_LABELS: Record<string, string> = {
-  hot_work: '动火作业',
-  confined_space: '受限空间作业',
-  blind_plate: '盲板抽堵作业',
-  height_work: '高处作业',
-  lifting: '吊装作业',
-  temporary_electricity: '临时用电作业',
-  excavation: '动土作业',
-  road_breaking: '断路作业',
+  DH: '动火作业',
+  SX: '受限空间作业',
+  MB: '盲板抽堵作业',
+  GC: '高处作业',
+  DZ: '吊装作业',
+  LD: '临时用电作业',
+  DT: '动土作业',
+  DL: '断路作业',
 }
 
-export const PERMIT_LEVEL_LABELS: Record<string, string> = {
-  special: '特级',
-  grade1: '一级',
-  grade2: '二级',
-  grade3: '三级',
-  none: '不分级别',
-}
+export const PERMIT_TYPE_OPTIONS = Object.entries(PERMIT_TYPE_LABELS).map(
+  ([value, label]) => ({ value, label })
+)
 
 export const PERMIT_STATUS_LABELS: Record<string, string> = {
   draft: '草稿',
-  pending_approval: '审批中',
-  approved: '已批准',
-  active: '作业中',
-  completed: '已完工',
+  signing: '待签字',
+  pending: '审批中',
+  approved: '已通过',
   rejected: '已驳回',
+  completed: '已完工',
   cancelled: '已作废',
 }
 
-export const NODE_KIND_LABELS: Record<string, string> = {
-  approve: '审批',
-  confirm: '确认',
-  verify: '作业前验票',
-  accept: '完工验收',
+export const PERMIT_STATUS_OPTIONS = Object.entries(PERMIT_STATUS_LABELS).map(
+  ([value, label]) => ({ value, label })
+)
+
+/** 详情页审批步骤状态（妙搭 steps[].statusLabel 兜底）。 */
+export const STEP_STATUS_LABELS: Record<string, string> = {
+  pending: '待审批',
+  approved: '已签署',
+  rejected: '已驳回',
+  skipped: '已跳过',
 }
 
 export function permitStatusLabel(status: string): string {
@@ -50,6 +50,6 @@ export function permitTypeLabel(type: string): string {
   return PERMIT_TYPE_LABELS[type] ?? type
 }
 
-export function permitLevelLabel(level: string): string {
-  return PERMIT_LEVEL_LABELS[level] ?? level
+export function stepStatusLabel(status: string): string {
+  return STEP_STATUS_LABELS[status] ?? status
 }

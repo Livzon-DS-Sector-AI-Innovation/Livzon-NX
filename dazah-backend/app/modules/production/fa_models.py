@@ -395,52 +395,50 @@ class FaPlateRecoveryRecord(Base):
 
 
 class FaDecolorCentrifugeRecord(Base):
-    """FA 脱色离心 — 17列"""
+    """FA 脱色离心 — 飞书「脱色离心台账」现行 21 列"""
 
     __tablename__ = "fa_decolor_centrifuge_records"
     __table_args__ = ({"schema": "production"},)
     id: Mapped[str] = mapped_column(String(16), primary_key=True)
     日期: Mapped[date | None] = mapped_column(Date, nullable=True)
     批号: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    进料体积_kl: Mapped[float | None] = mapped_column(
+        Float, nullable=True, name="进料体积（kl）"
+    )
+    出料体积_kl: Mapped[float | None] = mapped_column(
+        Float, nullable=True, name="出料体积（kl）"
+    )
+    顶洗时长_min: Mapped[float | None] = mapped_column(
+        Float, nullable=True, name="顶洗时长（min）"
+    )
+    甩料车数: Mapped[float | None] = mapped_column(Float, nullable=True)
+    水分: Mapped[float | None] = mapped_column(Float, nullable=True, name="水分（%）")
     体积_kl: Mapped[float | None] = mapped_column(
         Float, nullable=True, name="体积（kl）"
     )
-    含量_gL: Mapped[float | None] = mapped_column(
-        Float, nullable=True, name="含量（g/L）"
+    炭脱PH: Mapped[float | None] = mapped_column(Float, nullable=True)
+    炭前真实含量_gL: Mapped[float | None] = mapped_column(
+        Float, nullable=True, name="炭前真实含量（g/L）"
     )
-    电导_uscm: Mapped[float | None] = mapped_column(
-        Float, nullable=True, name="电导（us/cm)"
-    )
-    掺后电导碳脱: Mapped[float | None] = mapped_column(
-        Float, nullable=True, name="掺后电导碳脱（us/cm)"
-    )
-    混合含量: Mapped[float | None] = mapped_column(
-        Float, nullable=True, name="混合含量(g/L）"
-    )
-    体积_kl2: Mapped[float | None] = mapped_column(
-        Float, nullable=True, name="体积（kl）2"
-    )
-    含量_gL2: Mapped[float | None] = mapped_column(
-        Float, nullable=True, name="含量（g/L）2"
-    )
-    电导_uscm2: Mapped[float | None] = mapped_column(
-        Float, nullable=True, name="电导（us/cm)2"
-    )
+    炭前总量: Mapped[float | None] = mapped_column(Float, nullable=True)
     活性炭用量: Mapped[float | None] = mapped_column(
         Float, nullable=True, name="活性炭用量（kg)"
     )
-    炭后含量: Mapped[float | None] = mapped_column(
-        Float, nullable=True, name="炭后含量(g/L）"
+    活性炭品牌: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    炭后真实含量_gL: Mapped[float | None] = mapped_column(
+        Float, nullable=True, name="炭后真实含量(g/L）"
     )
-    湿重_kg: Mapped[float | None] = mapped_column(
-        Float, nullable=True, name="湿重(kg）"
+    透光: Mapped[float | None] = mapped_column(Float, nullable=True, name="透光（%）")
+    亚硫酸氢钠: Mapped[float | None] = mapped_column(
+        Float, nullable=True, name="亚硫酸氢钠（kg）"
     )
-    含量: Mapped[float | None] = mapped_column(Float, nullable=True, name="含量")
-    产品量: Mapped[float | None] = mapped_column(
-        Float, nullable=True, name="产品量(kg）"
+    顶洗时长_min2: Mapped[float | None] = mapped_column(
+        Float, nullable=True, name="顶洗时长（min)2"
     )
-    损失收率: Mapped[str | None] = mapped_column(String(32), nullable=True)
-    备注: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    收率: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    二次离心_批号: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    二次离心_甩料车数: Mapped[float | None] = mapped_column(Float, nullable=True)
+    二次离心_顶洗次数: Mapped[float | None] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

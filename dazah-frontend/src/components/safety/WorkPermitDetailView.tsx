@@ -1,600 +1,734 @@
 'use client'
 
 /**
- * 作业票详情视图：票面字段、逐级审批时间线（同意/驳回）、验票/完工、
- * 气体分析录入（动火/受限空间周期复检）、关联票据互链、人员证件链接与附件。
+ * 作业票详情（只读）：完整票面信息 + 风险辨识 + 措施确认/签字 +
+ * 气体取样/监测 + 交底 + 审批流程（含手写签名图）+ 流转日志 + PDF 下载。
+ *
+ * 数据来自妙搭 OpenAPI（含签名图 base64）；本平台不提供任何写操作。
  */
 
-import {
-  getActionErrorMessage,
-  unwrapServerActionResult,
-  type ServerActionResult,
-} from '@/lib/server-action-result'
-
-import {
-  WORK_PERMITS_PAGE_KEY,
-} from '@/lib/work-permit-api'
-
-import Link from 'next/link'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import {
   Button,
   Card,
-  DatePicker,
   Descriptions,
-  Drawer,
-  Form,
-  Input,
+  Empty,
   message,
-  Modal,
-  Popconfirm,
-  Select,
   Space,
   Table,
   Tag,
   Timeline,
   Typography,
 } from 'antd'
-import type { TableProps } from 'antd/es/table'
-import dayjs from 'dayjs'
+import type { ColumnsType } from 'antd/es/table'
+import Link from 'next/link'
 
-import {
-  acceptWorkPermit,
-  addWorkPermitGasAnalysis,
-  addWorkPermitRelation,
-  approveWorkPermitNode,
-  cancelWorkPermit,
-  getApproverConfigs,
-  getWorkPermitMeta,
-  getWorkPermits,
-  reassignWorkPermitNode,
-  rejectWorkPermitNode,
-  submitWorkPermit,
-  verifyWorkPermit,
-} from '@/actions/safety'
+import { WORK_PERMITS_PAGE_KEY, workPermitPdfUrl } from '@/lib/work-permit-api'
 import { usePagePermissions } from '@/hooks/usePagePermissions'
 import PlatformNotice from '@/components/shared/PlatformNotice'
 import {
-  NODE_KIND_LABELS,
-  permitLevelLabel,
   permitStatusLabel,
   permitTypeLabel,
+  stepStatusLabel,
 } from './workPermitConstants'
+import {
+  HANDOVER_ITEM_TEXTS,
+  HANDOVER_TITLES,
+  RISK_IDENTIFICATION_OPTIONS,
+} from './workPermitOptions'
 
-type Person = {
-  role: string
-  name: string
-  certificate_id?: string | null
-  certificate_no?: string | null
-  certificate_valid?: boolean | null
-  certificate_status?: string | null
-}
-
-type NodeItem = {
-  id: string
-  round: number
-  seq: number
-  node_key: string
-  node_name: string
-  node_kind: string
+type StepItem = {
+  step_order: number
+  step_name: string
+  approver_name: string | null
+  sign_mode: string | null
   status: string
-  assigned_approver_name: string | null
-  acted_by_name: string | null
-  acted_at: string | null
-  opinion: string | null
-}
-
-type GasItem = {
-  id: string
-  phase: string
-  sampled_at: string
-  analysis_point: string | null
-  items: { name?: string; standard?: string; value?: string }[]
-  oxygen_value: string | null
-  analyst_name: string | null
-}
-
-type RelationItem = {
-  related_permit_id: string
-  related_permit_no: string
-  related_permit_type: string
-  related_permit_status: string
-}
-
-type AttachmentItem = {
-  id: string
-  category: string
-  file_name: string
-  size_bytes: number
-}
-
-type SignatureItem = {
-  sign_key: string
-  node_id: string | null
-  signer_name: string | null
+  status_label: string | null
+  comment: string | null
   signed_at: string | null
-  image_key: string | null
+  signature_url: string | null
 }
 
-// 与后端 MULTI_PERSON_ROLES 同口径：需交底签字/可多人的角色
-const BRIEF_WORKER_ROLES = ['worker', 'rigger', 'rigging_slacker']
-const INITIATOR_SIGN_LABELS: Record<string, string> = {
-  initiator: '发起人（作业负责人）',
-  briefer: '安全交底人',
-  briefer_receiver: '接受交底人',
+type MeasureSignItem = {
+  id: string | null
+  section_key: string | null
+  item_index: number | null
+  label: string | null
+  measure_text: string | null
+  signer_kind: string | null
+  signer_name: string | null
+  cert_no: string | null
+  status: string | null
+  signed_at: string | null
+  signature_url: string | null
 }
 
-export type WorkPermitDetailShape = {
+type LogItem = {
+  action: string | null
+  operator_id: string | null
+  detail: string | null
+  created_at: string | null
+}
+
+export type MiaoPermitDetailShape = {
   id: string
   permit_no: string
   permit_type: string
-  permit_level: string
+  permit_type_label: string | null
   status: string
-  apply_department: string | null
-  apply_time: string | null
-  work_description: string | null
-  work_location: string | null
+  status_label: string | null
+  applicant_unit: string | null
   work_unit: string | null
-  planned_start_time: string | null
-  planned_end_time: string | null
-  actual_start_time: string | null
-  actual_end_time: string | null
-  persons: Person[]
-  risk_identifications: string[]
-  safety_measures: { key: string; status: string; fills?: Record<string, string> }[]
-  type_data: Record<string, unknown>
-  related_legacy_no_text: string | null
-  approval_round: number
-  current_node_seq: number
-  reject_opinion: string | null
-  remark: string | null
-  nodes: NodeItem[]
-  signatures?: SignatureItem[]
-  missing_brief_names?: string[]
-  gas_analyses: GasItem[]
-  relations: RelationItem[]
-  attachments: AttachmentItem[]
-  next_gas_due_at: string | null
-  gas_overdue: boolean
+  content: string | null
+  location: string | null
+  planned_start: string | null
+  planned_end: string | null
+  created_at_miao: string | null
+  applicant_name: string | null
+  current_step: number | null
+  steps: StepItem[]
+  guardian_name: string | null
+  form_data: Record<string, string>
+  risk_selected: number[]
+  measures: Record<string, number[]>
+  gas_records: Record<string, unknown>[]
+  measure_signs: MeasureSignItem[]
+  logs: LogItem[]
 }
 
-type MeasureTemplate = { key: string; text: string; group?: string; fill_keys?: string[] }
-
-function fmt(value: string | null): string {
-  if (!value) return '-'
-  return dayjs(value).format('YYYY-MM-DD HH:mm')
+const STATUS_COLORS: Record<string, string> = {
+  draft: 'default',
+  signing: 'gold',
+  pending: 'blue',
+  approved: 'green',
+  rejected: 'red',
+  completed: 'cyan',
+  cancelled: 'default',
 }
 
-const ROLE_LABELS: Record<string, string> = {
-  work_leader: '作业负责人',
-  worker: '作业人',
+const SECTION_LABELS: Record<string, string> = {
+  processRisk: '工艺风险',
+  constructionRisk: '施工风险',
+  safetyMeasures: '安全措施',
+}
+
+const SIGNER_KIND_LABELS: Record<string, string> = {
+  person: '人员库',
+  external: '手填',
+  user: '通讯录',
+}
+
+/** 票面字段中文名（键名与妙搭发起页一致，未知键按原文展示）。 */
+const FORM_KEY_LABELS: Record<string, string> = {
+  applyTime: '作业申请时间',
+  hotWorkLocation: '动火地点及动火部位',
+  hotLevel: '动火级别',
+  hotMethod: '动火方式',
+  relatedPermits: '关联的其他特殊作业票编号',
   guardian: '监护人',
-  briefer: '安全交底人',
-  briefer_receiver: '接受交底人',
-  process_tech: '工艺技术人员',
-  process_guardian: '工艺监护人',
-  rigger: '吊装作业人',
-  rigging_slacker: '司索人',
-  crane_commander: '指挥人员',
-  electricity_user: '用电人',
-  wiring_person: '接线人',
-  wiring_guardian: '接线监护人',
+  wiringPerson: '接电人',
+  wiringCertNo: '接电人证号',
+  wiringGuardian: '接线监护人',
+  wiringGuardianCertNo: '接线监护人证号',
+  electricityUser: '用电人',
+  workingVoltage: '工作电压(V)',
+  powerAccessPoint: '电源接入点(V)',
+  equipmentNamePower: '用电设备名称',
+  gasAnalysisTime: '气体分析时间',
+  gasAnalysisPoint: '气体分析部位',
+  gasDetectResult: '气体检测结果',
+  gasAnalyst: '气体分析人',
+  limitSpaceName: '受限空间名称',
+  heightLevel: '高处作业级别',
+  hoistLevel: '吊装级别',
+  digDepth: '动土深度(m)',
+  roadSection: '断路路段',
 }
 
-export function WorkPermitDetailView({ initialDetail }: { initialDetail: WorkPermitDetailShape }) {
+const FORM_PREFERRED_ORDER = [
+  'applyTime',
+  'hotWorkLocation',
+  'hotLevel',
+  'hotMethod',
+  'relatedPermits',
+  'guardian',
+  'wiringPerson',
+  'wiringCertNo',
+  'wiringGuardian',
+  'wiringGuardianCertNo',
+  'electricityUser',
+  'workingVoltage',
+  'powerAccessPoint',
+  'equipmentNamePower',
+  'gasAnalysisTime',
+  'gasAnalysisPoint',
+  'gasDetectResult',
+  'gasAnalyst',
+]
+
+/** 已在专用区块展示、不在「票面信息」重复的键。 */
+const CONSUMED_FORM_KEYS = new Set([
+  'content',
+  'location',
+  'applicantUnit',
+  'applyTime',
+  'gasRows',
+])
+
+const GAS_SAMPLE_LABELS: Record<string, string> = {
+  sampleTime: '气体取样分析时间',
+  representativeGas: '代表性气体',
+  analysisResult: '分析结果/%',
+  analyst: '分析人',
+  analystName: '分析人',
+  toxicGasName: '有毒气体名称',
+  combustibleGasName: '可燃气体名称',
+  oxygenContent: '氧含量/%',
+  part: '部位',
+}
+
+const GAS_RECORD_LABELS: Record<string, string> = {
+  sampleTime: '取样时间',
+  representativeGas: '代表性气体',
+  analysisResult: '分析结果',
+  analyst: '分析人',
+  analystName: '分析人',
+  toxicGasName: '有毒气体',
+  combustibleGasName: '可燃气体',
+  oxygenContent: '氧含量',
+  part: '部位',
+  detector: '检测人',
+}
+
+const GAS_RECORD_SKIP_KEYS = new Set([
+  'id',
+  'permitId',
+  'createdAt',
+  'createdBy',
+])
+
+function fmtTime(value: string | null | undefined): string {
+  if (!value) return '-'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '-'
+  return date.toLocaleString('zh-CN', { hour12: false })
+}
+
+function SignatureImage({ url }: { url: string | null }) {
+  if (!url) return <Typography.Text type="secondary">未签</Typography.Text>
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={url} alt="手写签名" style={{ height: 36 }} />
+  )
+}
+
+function parseJsonRows(text: string | undefined): Record<string, unknown>[] {
+  if (!text) return []
+  try {
+    const parsed = JSON.parse(text)
+    return Array.isArray(parsed)
+      ? parsed.filter((item) => typeof item === 'object' && item !== null)
+      : []
+  } catch {
+    return []
+  }
+}
+
+export function WorkPermitDetailView({
+  initialDetail,
+}: {
+  initialDetail: MiaoPermitDetailShape
+}) {
   const permissions = usePagePermissions(WORK_PERMITS_PAGE_KEY)
-  const [detail, setDetail] = useState(initialDetail)
-  const [meta, setMeta] = useState<{
-    measures: Record<string, MeasureTemplate[]>
-    gas_types?: string[]
-    gas_cycle_minutes?: Record<string, number>
-    nodes?: Record<
-      string,
-      { key: string; name: string; kind: string; levels: string[] | null }[]
-    >
-  } | null>(null)
-  const [rejectOpen, setRejectOpen] = useState<NodeItem | null>(null)
-  const [rejectOpinion, setRejectOpinion] = useState('')
-  const [acting, setActing] = useState(false)
-  const [reassignNode, setReassignNode] = useState<NodeItem | null>(null)
-  const [reassignUserId, setReassignUserId] = useState<string | null>(null)
-  const [gasForm] = Form.useForm()
-  const [relationOpen, setRelationOpen] = useState(false)
-  const [relationOptions, setRelationOptions] = useState<{ value: string; label: string }[]>([])
-  const [gasError, setGasError] = useState<string | null>(null)
+  const [detail] = useState(initialDetail)
+  const [downloading, setDownloading] = useState(false)
 
-  const reload = useCallback(async () => {
-    const { getWorkPermitDetail } = await import('@/actions/safety')
-    const response = await getWorkPermitDetail(detail.id)
-    if (response.code === 200 && response.data) {
-      setDetail(response.data as unknown as WorkPermitDetailShape)
-      return true
-    }
-    return false
-  }, [detail.id])
-
-  useEffect(() => {
-    void getWorkPermitMeta(WORK_PERMITS_PAGE_KEY).then((res) => {
-      if (res.code === 200 && res.data) setMeta(res.data as never)
-    })
-  }, [])
-
-  const measures = meta?.measures?.[detail.permit_type] ?? []
-  const currentNodes = detail.nodes.filter((node) => node.round === detail.approval_round)
-  const gasCycle = meta?.gas_cycle_minutes?.[detail.permit_type]
-  const isGasType = (meta?.gas_types ?? []).includes(detail.permit_type)
-
-  const doAction = useCallback(
-    async (action: () => Promise<{ code: number; message?: string }>, successText: string) => {
-      setActing(true)
-      const response = await action()
-      setActing(false)
-      if (response.code !== 200) {
-        message.error(response.message ?? '操作失败')
-        return
-      }
-      message.success(successText)
-      await reload()
-    },
-    [reload]
+  const gasRows = useMemo(
+    () => parseJsonRows(detail.form_data['gasRows']),
+    [detail.form_data]
+  )
+  const handoverItems = useMemo(
+    () => parseJsonRows(detail.form_data['handover.items']),
+    [detail.form_data]
   )
 
-  const doReviewAction = useCallback(
-    async <T,>(
-      action: () => Promise<ServerActionResult<T>>,
-      operation: string,
-      onSuccess: (data: T) => void,
-    ) => {
-      setActing(true)
-      let data: T
-      try {
-        data = unwrapServerActionResult(await action())
-      } catch (error) {
-        message.error(getActionErrorMessage(error, operation))
-        return
-      } finally {
-        setActing(false)
-      }
+  const handoverTexts = HANDOVER_ITEM_TEXTS[detail.permit_type] ?? []
+  const handoverTitle = HANDOVER_TITLES[detail.permit_type]
 
-      onSuccess(data)
-      const refreshed = await reload().catch(() => false)
-      if (!refreshed) message.warning('操作已完成，详情未能刷新，请手动刷新页面')
-    },
-    [reload],
-  )
-
-  const handleApprove = useCallback(
-    (node: NodeItem) => {
-      void doReviewAction(
-        () => approveWorkPermitNode(detail.id, node.id),
-        '作业票审批通过',
-        () => message.success(`已签批「${node.node_name}」`),
+  // 票面字段（票种专属表头等），未知键按原文兜底展示
+  const formEntries = useMemo(() => {
+    return Object.entries(detail.form_data)
+      .filter(
+        ([key, value]) =>
+          Boolean(value) &&
+          !CONSUMED_FORM_KEYS.has(key) &&
+          !key.startsWith('measure.') &&
+          !key.startsWith('handover.') &&
+          !key.includes('__')
       )
-    },
-    [detail.id, doReviewAction]
-  )
+      .sort((a, b) => {
+        const ia = FORM_PREFERRED_ORDER.indexOf(a[0])
+        const ib = FORM_PREFERRED_ORDER.indexOf(b[0])
+        return (
+          (ia < 0 ? Number.MAX_SAFE_INTEGER : ia) -
+            (ib < 0 ? Number.MAX_SAFE_INTEGER : ib) ||
+          a[0].localeCompare(b[0])
+        )
+      })
+      .map(([key, value]) => ({
+        key,
+        label: FORM_KEY_LABELS[key] ?? key,
+        value,
+      }))
+  }, [detail.form_data])
 
-  const handleReject = useCallback(async () => {
-    if (!rejectOpen) return
-    if (!rejectOpinion.trim()) {
-      message.warning('请填写驳回意见')
-      return
+  // 气体取样分析：按「第 N 次」横向展开（与妙搭票面一致，最多 4 次）
+  const gasSampleRows = useMemo(() => {
+    const samples = gasRows.slice(0, 4)
+    if (samples.length === 0) return []
+    const keys: string[] = []
+    for (const sample of samples) {
+      for (const key of Object.keys(sample)) {
+        if (!keys.includes(key)) keys.push(key)
+      }
     }
-    await doReviewAction(
-      () => rejectWorkPermitNode(detail.id, rejectOpen.id, rejectOpinion.trim()),
-      '作业票驳回',
-      () => {
-        message.success('已驳回')
-        setRejectOpen(null)
-        setRejectOpinion('')
+    return keys.map((key) => ({
+      key,
+      label: GAS_SAMPLE_LABELS[key] ?? key,
+      values: [0, 1, 2, 3].map((index) =>
+        samples[index] ? String(samples[index][key] ?? '-') : '-'
+      ),
+    }))
+  }, [gasRows])
+
+  // 措施填空（measure.<分组>.<序号>.fill*）按分组汇总显示
+  const measureFills = useMemo(() => {
+    const grouped: Record<string, { index: number; fills: string }[]> = {}
+    for (const [key, value] of Object.entries(detail.form_data)) {
+      const match = key.match(/^measure\.([^.]+)\.(\d+)\.fill(?:\.\d+)?$/)
+      if (!match || !value) continue
+      const [, section, indexText] = match
+      const list = grouped[section] ?? (grouped[section] = [])
+      const index = Number(indexText)
+      const existing = list.find((item) => item.index === index)
+      if (existing) {
+        existing.fills += ` / ${value}`
+      } else {
+        list.push({ index, fills: value })
+      }
+    }
+    return grouped
+  }, [detail.form_data])
+
+  const handleDownloadPdf = useCallback(async () => {
+    setDownloading(true)
+    try {
+      const response = await fetch(workPermitPdfUrl(detail.id), {
+        headers: { 'X-Dazah-Page-Key': WORK_PERMITS_PAGE_KEY },
+      })
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as
+          | { message?: string }
+          | null
+        message.error(body?.message ?? 'PDF 下载失败')
+        return
+      }
+      const blob = await response.blob()
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `${detail.permit_no}.pdf`
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      URL.revokeObjectURL(url)
+    } catch {
+      message.error('PDF 下载失败')
+    } finally {
+      setDownloading(false)
+    }
+  }, [detail.id, detail.permit_no])
+
+  const measureSignColumns: ColumnsType<MeasureSignItem> = useMemo(
+    () => [
+      {
+        title: '分组',
+        dataIndex: 'section_key',
+        width: 100,
+        render: (value: string | null) =>
+          SECTION_LABELS[value ?? ''] ?? value ?? '-',
       },
-    )
-  }, [rejectOpen, rejectOpinion, detail.id, doReviewAction])
-
-  const handleReassign = useCallback(async () => {
-    if (!reassignNode || !reassignUserId) {
-      message.warning('请选择新的审批人')
-      return
-    }
-    await doAction(
-      () => reassignWorkPermitNode(detail.id, reassignNode.id, reassignUserId),
-      `已改派「${reassignNode.node_name}」`
-    )
-    setReassignNode(null)
-    setReassignUserId(null)
-  }, [reassignNode, reassignUserId, detail.id, doAction])
-
-  const gasColumns: TableProps<GasItem>['columns'] = [
-    {
-      title: '阶段',
-      dataIndex: 'phase',
-      width: 100,
-      render: (value: string) =>
-        value === 'pre_work' ? '作业前分析' : '作业期间复检',
-    },
-    {
-      title: '取样时间',
-      dataIndex: 'sampled_at',
-      width: 150,
-      render: (value: string) => fmt(value),
-    },
-    { title: '分析部位', dataIndex: 'analysis_point', width: 120, render: (v: string | null) => v ?? '-' },
-    {
-      title: '分析项目',
-      dataIndex: 'items',
-      render: (items: GasItem['items']) =>
-        (items ?? [])
-          .map((item) => `${item.name ?? ''}：${item.value ?? '-'}（标准 ${item.standard ?? '-'}）`)
-          .join('；') || '-',
-    },
-    { title: '氧气含量', dataIndex: 'oxygen_value', width: 90, render: (v: string | null) => v ?? '-' },
-    { title: '分析人', dataIndex: 'analyst_name', width: 90, render: (v: string | null) => v ?? '-' },
-  ]
-
-  const openRelation = useCallback(async () => {
-    const listResponse = await getWorkPermits({ pageSize: 200 })
-    if (listResponse.code === 200 && listResponse.data) {
-      setRelationOptions(
-        listResponse.data.items
-          .filter((item) => item.id !== detail.id)
-          .map((item) => ({
-            value: item.id as string,
-            label: `${item.permit_no}（${permitTypeLabel(item.permit_type)}）`,
-          }))
-      )
-    }
-    setRelationOpen(true)
-  }, [detail.id])
-
-  const [relationTarget, setRelationTarget] = useState<string | null>(null)
-  const [submitOpen, setSubmitOpen] = useState(false)
-  const [userOptions, setUserOptions] = useState<
-    { value: string; label: string }[]
-  >([])
-  const [assignments, setAssignments] = useState<
-    Record<string, string | null>
-  >({})
-  const [defaultsMap, setDefaultsMap] = useState<Record<string, string>>({})
-
-  const activeNodeTemplates = (
-    meta?.nodes?.[detail.permit_type] ?? []
-  ).filter(
-    (node) =>
-      node.kind === 'approve' &&
-      (node.levels === null ||
-        node.levels.includes(detail.permit_level)),
+      {
+        title: '签字栏',
+        dataIndex: 'label',
+        width: 150,
+        render: (value: string | null) => value || '-',
+      },
+      {
+        title: '条文原文',
+        dataIndex: 'measure_text',
+        ellipsis: true,
+        render: (value: string | null) => value || '-',
+      },
+      {
+        title: '签字人',
+        dataIndex: 'signer_name',
+        width: 130,
+        render: (value: string | null, row) =>
+          value
+            ? `${value}（${SIGNER_KIND_LABELS[row.signer_kind ?? ''] ?? row.signer_kind ?? '-'}）`
+            : '-',
+      },
+      {
+        title: '签字时间',
+        dataIndex: 'signed_at',
+        width: 160,
+        render: (value: string | null) => fmtTime(value),
+      },
+      {
+        title: '手写签名',
+        dataIndex: 'signature_url',
+        width: 120,
+        render: (value: string | null) => <SignatureImage url={value} />,
+      },
+    ],
+    []
   )
 
-  const searchUsers = useCallback(async (keyword: string) => {
-    const params = new URLSearchParams({ limit: '50' })
-    if (keyword.trim()) params.set('keyword', keyword)
-    const response = await fetch(`/api/v1/identity/personnel?${params}`)
-    if (response.ok) {
-      const json = await response.json()
-      setUserOptions(
-        ((json.data?.items ?? []) as Record<string, unknown>[]).map((u) => ({
-          value: String(u.id),
-          label: `${String(u.name)} - ${String(u.department || '未知部门')}`,
+  const gasSampleColumns: ColumnsType<{ key: string; label: string; values: string[] }> =
+    useMemo(
+      () => [
+        {
+          title: '分析项目',
+          dataIndex: 'label',
+          width: 180,
+          render: (value: string) => value,
+        },
+        ...[1, 2, 3, 4].map((attempt, index) => ({
+          title: `第${attempt}次`,
+          key: `attempt-${attempt}`,
+          render: (_: unknown, row: { values: string[] }) =>
+            row.values[index] || '-',
         })),
-      )
-    }
-  }, [])
+      ],
+      []
+    )
 
-  const openSubmit = useCallback(
-    async () => {
-      const [configsRes] = await Promise.all([
-        getApproverConfigs(),
-        searchUsers(''),
-      ]);
-    if (configsRes.code === 200 && configsRes.data) {
-      const map: Record<string, string> = {}
-      for (const item of configsRes.data.items) {
-        if (item.permit_type === detail.permit_type && item.approver_user_id) {
-          map[item.node_key] = item.approver_user_id
-        }
-      }
-      setDefaultsMap(map)
-    }
-    setAssignments({})
-    setSubmitOpen(true)
-  }, [detail.permit_type, searchUsers])
+  const gasRecordLines = useMemo(
+    () =>
+      detail.gas_records.map((record) =>
+        Object.entries(record)
+          .filter(
+            ([key, value]) =>
+              !GAS_RECORD_SKIP_KEYS.has(key) &&
+              value !== null &&
+              value !== '' &&
+              String(value).trim() !== ''
+          )
+          .map(([key, value]) => {
+            const label = GAS_RECORD_LABELS[key] ?? key
+            return `${label} ${String(value)}`
+          })
+          .join(' · ')
+      ),
+    [detail.gas_records]
+  )
+
+  const logColumns: ColumnsType<LogItem> = useMemo(
+    () => [
+      {
+        title: '时间',
+        dataIndex: 'created_at',
+        width: 170,
+        render: (value: string | null) => fmtTime(value),
+      },
+      {
+        title: '操作',
+        dataIndex: 'action',
+        width: 130,
+        render: (value: string | null) => value || '-',
+      },
+      {
+        title: '详情',
+        dataIndex: 'detail',
+        render: (value: string | null) => value || '-',
+      },
+    ],
+    []
+  )
+
+  const inspectedRisks = new Set(detail.risk_selected)
 
   return (
     <Space orientation="vertical" size={16} style={{ display: 'flex' }}>
       {!permissions.canAccess && (
         <PlatformNotice
           type="warning"
-          message="无权访问作业票审批页面"
-          description="请联系管理员授予「作业票审批」页面权限。"
+          message="无权访问作业票台账页面"
+          description="请联系管理员授予「作业票台账」页面权限。"
         />
       )}
+
       <Card
         title={
           <Space>
             <span>{detail.permit_no}</span>
-            <Tag>{permitTypeLabel(detail.permit_type)}</Tag>
-            <Tag>{permitLevelLabel(detail.permit_level)}</Tag>
-            <Tag color="blue">{permitStatusLabel(detail.status)}</Tag>
-            <Typography.Text type="secondary">
-              第 {detail.approval_round || 1} 轮
-            </Typography.Text>
+            <Tag>
+              {detail.permit_type_label ?? permitTypeLabel(detail.permit_type)}
+            </Tag>
+            <Tag color={STATUS_COLORS[detail.status] ?? 'default'}>
+              {detail.status_label ?? permitStatusLabel(detail.status)}
+            </Tag>
           </Space>
         }
         extra={
           <Space>
-            {['draft', 'rejected'].includes(detail.status) &&
-              permissions.canOperate && (
-                <Button
-                  type="primary"
-                  onClick={() => void openSubmit()}
-                >
-                  提交审批
-                </Button>
-              )}
-            {detail.status === 'approved' && permissions.canOperate && (
-              <>
-                {(detail.missing_brief_names?.length ?? 0) > 0 && (
-                  <Typography.Text type="warning">
-                    以下作业人尚未完成交底学习签字：
-                    {detail.missing_brief_names!.join('、')}
-                  </Typography.Text>
-                )}
-                <Button
-                  type="primary"
-                  loading={acting}
-                  disabled={(detail.missing_brief_names?.length ?? 0) > 0}
-                  onClick={() => void doAction(() => verifyWorkPermit(detail.id), '验票完成，开工')}
-                >
-                  作业前验票（开工）
-                </Button>
-              </>
-            )}
-            {(detail.status === 'active' || detail.status === 'approved') &&
-              permissions.canOperate && (
-                <Popconfirm
-                  title="确认完工验收？"
-                  description="验收后作业票进入「已完工」，不可再录入检测数据。"
-                  onConfirm={() =>
-                    void doAction(
-                      () => acceptWorkPermit(detail.id, {}),
-                      '完工验收完成'
-                    )
-                  }
-                >
-                  <Button loading={acting}>完工验收</Button>
-                </Popconfirm>
-              )}
-            {['draft', 'pending_approval', 'approved', 'active'].includes(
-              detail.status
-            ) &&
-              permissions.canOperate && (
-                <Popconfirm
-                  title="确认作废该作业票？"
-                  description="作废后不可恢复。"
-                  onConfirm={() => void doAction(() => cancelWorkPermit(detail.id), '已作废')}
-                >
-                  <Button danger disabled={!permissions.canAccess} loading={acting}>
-                    作废
-                  </Button>
-                </Popconfirm>
-              )}
+            <Link href="/safety/work-permits">返回台账</Link>
+            <Button
+              type="primary"
+              loading={downloading}
+              onClick={() => void handleDownloadPdf()}
+            >
+              下载 PDF
+            </Button>
           </Space>
         }
       >
-        <Descriptions
-          column={3}
-          size="small"
-          items={[
-            { key: 'desc', label: '作业内容', children: detail.work_description ?? '-' },
-            { key: 'loc', label: '作业地点', children: detail.work_location ?? '-' },
-            { key: 'unit', label: '作业单位', children: detail.work_unit ?? '-' },
-            { key: 'dept', label: '申请单位', children: detail.apply_department ?? '-' },
-            { key: 'apply', label: '申请时间', children: fmt(detail.apply_time) },
-            {
-              key: 'plan',
-              label: '实施时间',
-              children: `${fmt(detail.planned_start_time)} ~ ${fmt(detail.planned_end_time)}`,
-            },
-            { key: 'start', label: '实际开工', children: fmt(detail.actual_start_time) },
-            { key: 'end', label: '实际完工', children: fmt(detail.actual_end_time) },
-          ]}
-        />
-        {detail.reject_opinion && detail.status === 'rejected' && (
-          <PlatformNotice
-            type="error"
-            showIcon
-            message={`驳回意见：${detail.reject_opinion}`}
-            style={{ marginTop: 12 }}
-          />
+        <Descriptions column={3} size="small" bordered>
+          <Descriptions.Item label="申请人">
+            {detail.applicant_name || '-'}
+          </Descriptions.Item>
+          <Descriptions.Item label="申请单位">
+            {detail.applicant_unit || '-'}
+          </Descriptions.Item>
+          <Descriptions.Item label="作业申请时间">
+            {detail.form_data['applyTime'] || '-'}
+          </Descriptions.Item>
+          <Descriptions.Item label="作业内容" span={2}>
+            {detail.content || '-'}
+          </Descriptions.Item>
+          <Descriptions.Item label="作业地点">
+            {detail.location || '-'}
+          </Descriptions.Item>
+          <Descriptions.Item label="作业实施时间" span={2}>
+            {detail.planned_start || detail.planned_end
+              ? `自 ${detail.planned_start || '-'} 至 ${detail.planned_end || '-'}`
+              : '-'}
+          </Descriptions.Item>
+          <Descriptions.Item label="创建时间">
+            {fmtTime(detail.created_at_miao)}
+          </Descriptions.Item>
+          <Descriptions.Item label="作业单位">
+            {detail.work_unit || '-'}
+          </Descriptions.Item>
+          <Descriptions.Item label="监护人" span={2}>
+            {detail.guardian_name ||
+              detail.form_data['guardian'] ||
+              '-'}
+          </Descriptions.Item>
+        </Descriptions>
+      </Card>
+
+      {formEntries.length > 0 && (
+        <Card title="票面信息">
+          <Descriptions column={2} size="small" bordered>
+            {formEntries.map((entry) => (
+              <Descriptions.Item key={entry.key} label={entry.label}>
+                {entry.value}
+              </Descriptions.Item>
+            ))}
+          </Descriptions>
+        </Card>
+      )}
+
+      <Card title="风险辨识">
+        {detail.risk_selected.length === 0 ? (
+          <Typography.Text type="secondary">未勾选</Typography.Text>
+        ) : (
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+              gap: 8,
+            }}
+          >
+            {RISK_IDENTIFICATION_OPTIONS.map((label, index) => {
+              const checked = inspectedRisks.has(index)
+              return (
+                <Typography.Text
+                  key={label}
+                  strong={checked}
+                  type={checked ? undefined : 'secondary'}
+                >
+                  {checked ? '☑' : '☐'} {label}
+                </Typography.Text>
+              )
+            })}
+          </div>
         )}
-        {detail.gas_overdue && (
-          <PlatformNotice
-            type="warning"
-            showIcon
-            message={`气体复检已超期（下次要求：${fmt(detail.next_gas_due_at)}），请立即复检`}
-            style={{ marginTop: 12 }}
-          />
+      </Card>
+
+      <Card title="安全措施确认">
+        {Object.keys(detail.measures).length === 0 &&
+        Object.keys(measureFills).length === 0 ? (
+          <Typography.Text type="secondary">未确认</Typography.Text>
+        ) : (
+          <Space direction="vertical" style={{ display: 'flex' }}>
+            {Object.entries(detail.measures).map(([section, indexes]) => (
+              <Typography.Text key={section}>
+                {SECTION_LABELS[section] ?? section}：已确认 {indexes.length} 项
+                {indexes.length > 0 &&
+                  `（第 ${indexes.map((i) => i + 1).join('、')} 条）`}
+              </Typography.Text>
+            ))}
+            {Object.entries(measureFills).map(([section, items]) => (
+              <Typography.Text key={`fills-${section}`} type="secondary">
+                {SECTION_LABELS[section] ?? section} 填空：
+                {items
+                  .map((item) => `第 ${item.index + 1} 条 = ${item.fills}`)
+                  .join('；')}
+              </Typography.Text>
+            ))}
+          </Space>
         )}
-        {Object.keys(detail.type_data ?? {}).length > 0 && (
-          <Descriptions
-            style={{ marginTop: 12 }}
-            column={3}
+      </Card>
+
+      <Card title="措施条文签字">
+        {detail.measure_signs.length === 0 ? (
+          <Typography.Text type="secondary">无条文签字记录</Typography.Text>
+        ) : (
+          <Table<MeasureSignItem>
+            rowKey={(row) =>
+              row.id ?? `${row.section_key}-${row.item_index}-${row.label}`
+            }
             size="small"
-            items={Object.entries(detail.type_data).map(([key, value]) => ({
-              key,
-              label: key,
-              children: String(value ?? '-'),
-            }))}
+            pagination={false}
+            columns={measureSignColumns}
+            dataSource={detail.measure_signs}
           />
         )}
       </Card>
 
-      <Card title="逐级审批（按票面签字顺序，任一节点驳回后需重新逐级签）">
-        {currentNodes.length === 0 ? (
-          <Typography.Text type="secondary">尚未提交审批</Typography.Text>
+      <Card title="气体取样分析">
+        {gasSampleRows.length === 0 ? (
+          <Typography.Text type="secondary">无气体分析行</Typography.Text>
+        ) : (
+          <Table<{ key: string; label: string; values: string[] }>
+            rowKey="key"
+            size="small"
+            pagination={false}
+            columns={gasSampleColumns}
+            dataSource={gasSampleRows}
+          />
+        )}
+      </Card>
+
+      <Card title="作业过程气体监测">
+        {gasRecordLines.length === 0 ? (
+          <Typography.Text type="secondary">无监测记录</Typography.Text>
+        ) : (
+          <Space direction="vertical" style={{ display: 'flex' }}>
+            {gasRecordLines.map((line, index) => (
+              <Typography.Text key={index}>{line || '-'}</Typography.Text>
+            ))}
+          </Space>
+        )}
+      </Card>
+
+      <Card title="安全交底">
+        {!detail.form_data['handover.date'] &&
+        handoverItems.length === 0 &&
+        !detail.form_data['handover.remark'] ? (
+          <Typography.Text type="secondary">无交底记录</Typography.Text>
+        ) : (
+          <Space direction="vertical" style={{ display: 'flex' }}>
+            {detail.form_data['handover.date'] && (
+              <Typography.Text>
+                交底日期：{detail.form_data['handover.date']}
+              </Typography.Text>
+            )}
+            {handoverTitle && (
+              <Typography.Text strong>{handoverTitle}</Typography.Text>
+            )}
+            {handoverItems.map((item, index) => {
+              const itemIndex = Number(item.index ?? index)
+              const result = String(item.result ?? '')
+              const resultLabel =
+                result === 'done'
+                  ? '已交底'
+                  : result === 'na'
+                    ? '不适用'
+                    : result
+              const itemText = handoverTexts[itemIndex]
+              return (
+                <Typography.Text key={itemIndex}>
+                  第 {itemIndex + 1} 条{itemText ? ` ${itemText}` : ''}
+                  <Tag
+                    color={result === 'done' ? 'green' : 'default'}
+                    style={{ marginLeft: 8 }}
+                  >
+                    {resultLabel}
+                  </Tag>
+                </Typography.Text>
+              )
+            })}
+            {detail.form_data['handover.emergencyAck'] && (
+              <Typography.Text>
+                应急处置措施已告知：
+                {detail.form_data['handover.emergencyAck'] === 'true'
+                  ? '是'
+                  : '否'}
+              </Typography.Text>
+            )}
+            {detail.form_data['handover.remark'] && (
+              <Typography.Text>
+                备注：{detail.form_data['handover.remark']}
+              </Typography.Text>
+            )}
+          </Space>
+        )}
+      </Card>
+
+      <Card title="审批流程（含手写签名）">
+        {detail.steps.length === 0 ? (
+          <Empty description="暂无审批步骤" />
         ) : (
           <Timeline
-            items={currentNodes.map((node) => ({
+            items={detail.steps.map((step) => ({
               color:
-                node.status === 'approved'
+                step.status === 'approved'
                   ? 'green'
-                  : node.status === 'pending'
+                  : step.status === 'pending'
                     ? 'blue'
-                    : node.status === 'rejected'
+                    : step.status === 'rejected'
                       ? 'red'
                       : 'gray',
               children: (
-                <Space wrap>
-                  <Typography.Text strong>{node.node_name}</Typography.Text>
-                  <Tag>
-                    {node.round}轮 · {NODE_KIND_LABELS[node.node_kind] ?? node.node_kind}
-                  </Tag>
-                  {node.assigned_approver_name && (
+                <Space direction="vertical" size={2} style={{ display: 'flex' }}>
+                  <Space wrap>
+                    <Typography.Text strong>
+                      {step.step_order}. {step.step_name}
+                    </Typography.Text>
+                    <Tag color={step.status === 'approved' ? 'green' : 'default'}>
+                      {step.status_label ?? stepStatusLabel(step.status)}
+                    </Tag>
+                    {step.approver_name && (
+                      <Typography.Text type="secondary">
+                        审批人：{step.approver_name}
+                      </Typography.Text>
+                    )}
+                    {step.signed_at && (
+                      <Typography.Text type="secondary">
+                        {fmtTime(step.signed_at)}
+                      </Typography.Text>
+                    )}
+                  </Space>
+                  {step.comment && (
                     <Typography.Text type="secondary">
-                      指派：{node.assigned_approver_name}
+                      意见：{step.comment}
                     </Typography.Text>
                   )}
-                  {node.status === 'approved' && (
-                    <>
-                      <Tag color="green">已签</Tag>
-                      <Typography.Text type="secondary">
-                        {node.acted_by_name} {fmt(node.acted_at)}
-                      </Typography.Text>
-                    </>
-                  )}
-                  {node.status === 'pending' && <Tag color="blue">待处理</Tag>}
-                  {node.status === 'rejected' && <Tag color="red">已驳回</Tag>}
-                  {node.opinion && (
-                    <Typography.Text type="secondary">意见：{node.opinion}</Typography.Text>
-                  )}
-                  {node.status === 'pending' && permissions.canOperate && (
-                    <>
-                      <Button
-                        size="small"
-                        type="primary"
-                        loading={acting}
-                        onClick={() => handleApprove(node)}
-                      >
-                        同意
-                      </Button>
-                      <Button size="small" danger onClick={() => setRejectOpen(node)}>
-                        驳回
-                      </Button>
-                    </>
-                  )}
-                  {['pending', 'waiting'].includes(node.status) &&
-                    permissions.canOperate && (
-                      <Button
-                        size="small"
-                        onClick={() => {
-                          setReassignNode(node)
-                          setReassignUserId(null)
-                          if (userOptions.length === 0) void searchUsers('')
-                        }}
-                      >
-                        改派
-                      </Button>
-                    )}
+                  <SignatureImage url={step.signature_url} />
                 </Space>
               ),
             }))}
@@ -602,438 +736,21 @@ export function WorkPermitDetailView({ initialDetail }: { initialDetail: WorkPer
         )}
       </Card>
 
-      <Card title="签字记录（手写签名，与飞书审批卡同口径）">
-        {(() => {
-          const sigMap = new Map(
-            (detail.signatures ?? []).map((item) => [item.sign_key, item])
-          )
-          const briefEntries: { key: string; name: string }[] = []
-          let briefIndex = 0
-          for (const person of detail.persons ?? []) {
-            if (BRIEF_WORKER_ROLES.includes(person.role)) {
-              briefEntries.push({
-                key: `brief_worker_${briefIndex}`,
-                name: person.name,
-              })
-              briefIndex += 1
-            }
-          }
-          const fmtTime = (value: string | null | undefined) =>
-            value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : ''
-          const sections: { title: string; rows: { label: string; signed: boolean; who: string; when: string }[] }[] = [
-            {
-              title: '发起签字行',
-              rows: Object.entries(INITIATOR_SIGN_LABELS).map(([key, label]) => {
-                const sig = sigMap.get(key)
-                return {
-                  label,
-                  signed: Boolean(sig),
-                  who: sig?.signer_name ?? '',
-                  when: fmtTime(sig?.signed_at),
-                }
-              }),
-            },
-          ]
-          if (briefEntries.length > 0) {
-            sections.push({
-              title: '交底作业人（批准后学习签字）',
-              rows: briefEntries.map((entry) => {
-                const sig = sigMap.get(entry.key)
-                return {
-                  label: entry.name,
-                  signed: Boolean(sig),
-                  who: sig?.signer_name ?? '',
-                  when: fmtTime(sig?.signed_at),
-                }
-              }),
-            })
-          }
-          return (
-            <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
-              {sections.map((section) => (
-                <div key={section.title}>
-                  <Typography.Text strong>{section.title}</Typography.Text>
-                  <div style={{ marginTop: 4 }}>
-                    {section.rows.map((row) => (
-                      <div key={row.label}>
-                        {row.signed ? (
-                          <Typography.Text>
-                            <Tag color="green">✔</Tag>
-                            {row.label}
-                            {row.who && `　${row.who}`}
-                            {row.when && `　${row.when}`}
-                          </Typography.Text>
-                        ) : (
-                          <Typography.Text type="secondary">
-                            <Tag>⏳</Tag>
-                            {row.label}（待签）
-                          </Typography.Text>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-              {sections.every((section) => section.rows.every((row) => !row.signed)) && (
-                <Typography.Text type="secondary">暂无手写签名记录</Typography.Text>
-              )}
-            </Space>
-          )
-        })()}
-      </Card>
-
-      <Card title="作业人员与证件（点击证件号跳转证件管理）">
-        {(detail.persons ?? []).length === 0 ? (
-          <Typography.Text type="secondary">未填写人员</Typography.Text>
+      <Card title="流转日志">
+        {detail.logs.length === 0 ? (
+          <Typography.Text type="secondary">无流转记录</Typography.Text>
         ) : (
-          <Space wrap size={12}>
-            {detail.persons.map((person, index) => (
-              <Space key={`${person.role}-${index}`} size={4}>
-                <Typography.Text>
-                  {ROLE_LABELS[person.role] ?? person.role}：{person.name}
-                </Typography.Text>
-                {person.certificate_id ? (
-                  <Link href={`/safety/work-certificates?cert=${person.certificate_id}`}>
-                    证件 {person.certificate_no ?? '查看'}
-                  </Link>
-                ) : (
-                  <Typography.Text type="warning">（未关联证件）</Typography.Text>
-                )}
-                {person.certificate_valid === false && (
-                  <Tag color="red">
-                    {person.certificate_status === 'expired' ? '证件已过期' : '证件异常'}
-                  </Tag>
-                )}
-              </Space>
-            ))}
-          </Space>
-        )}
-        {detail.related_legacy_no_text && (
-          <Typography.Text type="secondary" style={{ display: 'block', marginTop: 8 }}>
-            关联票号（历史口径）：{detail.related_legacy_no_text}
-          </Typography.Text>
-        )}
-        <div style={{ marginTop: 8 }}>
-          <Space wrap>
-            <span>结构化关联票据：</span>
-            {(detail.relations ?? []).map((relation) => (
-              <Link key={relation.related_permit_id} href={`/safety/work-permits/${relation.related_permit_id}`}>
-                {relation.related_permit_no}
-              </Link>
-            ))}
-            <Button size="small" onClick={() => void openRelation()}>
-              添加关联票
-            </Button>
-          </Space>
-        </div>
-      </Card>
-
-      <Card title="安全措施确认">
-        {measures.length === 0 ? (
-          <Typography.Text type="secondary">模板加载中…</Typography.Text>
-        ) : (
-          <Space orientation="vertical" size={4} style={{ display: 'flex' }}>
-            {measures.map((measure) => {
-              const filled = detail.safety_measures.find((item) => item.key === measure.key)
-              return (
-                <Space key={measure.key} wrap>
-                  <Typography.Text style={{ maxWidth: 520 }}>
-                    {measure.text}
-                  </Typography.Text>
-                  {filled?.status === 'yes' && <Tag color="green">是</Tag>}
-                  {filled?.status === 'not_applicable' && <Tag>不适用</Tag>}
-                  {!filled && <Tag color="default">未确认</Tag>}
-                  {filled?.status === 'yes' &&
-                    Object.entries(filled.fills ?? {})
-                      .filter(([, value]) => value)
-                      .map(([key, value]) => (
-                        <Typography.Text key={key} type="secondary">
-                          {key}={value}
-                        </Typography.Text>
-                      ))}
-                </Space>
-              )
-            })}
-          </Space>
-        )}
-        {(detail.risk_identifications ?? []).length > 0 && (
-          <>
-            <Typography.Title level={5} style={{ marginTop: 12 }}>
-              风险辨识结果
-            </Typography.Title>
-            <Space wrap>
-              {detail.risk_identifications.map((risk) => (
-                <Tag key={risk}>{risk}</Tag>
-              ))}
-            </Space>
-          </>
-        )}
-      </Card>
-
-      {(isGasType || (detail.gas_analyses ?? []).length > 0) && (
-        <Card
-          title={
-            <Space>
-              气体分析记录
-              {gasCycle && (
-                <Typography.Text type="secondary">
-                  复检间隔 {gasCycle} 分钟
-                  {detail.status === 'active' &&
-                    `（下次要求 ${fmt(detail.next_gas_due_at)}）`}
-                </Typography.Text>
-              )}
-            </Space>
-          }
-        >
-          <Table<GasItem>
-            rowKey="id"
+          <Table<LogItem>
+            rowKey={(row, index) => String(row.created_at ?? index)}
             size="small"
-            columns={gasColumns}
-            dataSource={detail.gas_analyses ?? []}
             pagination={false}
+            columns={logColumns}
+            dataSource={[...detail.logs].sort((a, b) =>
+              String(b.created_at ?? '').localeCompare(String(a.created_at ?? ''))
+            )}
           />
-          {detail.status === 'active' && permissions.canOperate && (
-            <Form
-              form={gasForm}
-              layout="inline"
-              style={{ marginTop: 12 }}
-              onFinish={async (values) => {
-                const response = await addWorkPermitGasAnalysis(detail.id, {
-                  phase: 'on_duty',
-                  sampled_at: values.sampled_at.toISOString(),
-                  analysis_point: values.analysis_point ?? null,
-                  items: [
-                    {
-                      name: values.gas_name ?? '可燃气体',
-                      standard: values.standard ?? '0',
-                      value: values.gas_value ?? null,
-                    },
-                  ],
-                  analyst_name: values.analyst_name ?? null,
-                })
-                if (response.code !== 200) {
-                  message.error(response.message ?? '录入失败')
-                  return
-                }
-                message.success('复检记录已录入')
-                gasForm.resetFields()
-                setGasError(null)
-                await reload()
-              }}
-            >
-              {gasError && <Typography.Text type="danger">{gasError}</Typography.Text>}
-              <Form.Item name="sampled_at" rules={[{ required: true, message: '选择时间' }]}>
-                <DatePicker showTime placeholder="取样时间" />
-              </Form.Item>
-              <Form.Item name="analysis_point">
-                <Input placeholder="分析部位" style={{ width: 120 }} />
-              </Form.Item>
-              <Form.Item name="gas_name" initialValue="可燃气体">
-                <Input style={{ width: 110 }} />
-              </Form.Item>
-              <Form.Item name="gas_value">
-                <Input placeholder="结果" style={{ width: 90 }} />
-              </Form.Item>
-              <Form.Item name="standard" initialValue="0">
-                <Input placeholder="合格标准" style={{ width: 100 }} />
-              </Form.Item>
-              <Form.Item name="analyst_name">
-                <Input placeholder="分析人" style={{ width: 100 }} />
-              </Form.Item>
-              <Form.Item>
-                <Button type="primary" htmlType="submit">
-                  录入复检
-                </Button>
-              </Form.Item>
-            </Form>
-          )}
-        </Card>
-      )}
-
-      {(detail.attachments ?? []).length > 0 && (
-        <Card title="附件（盲板位置图/简图/示意图等）">
-          <Space wrap>
-            {detail.attachments.map((attachment) => (
-              <a
-                key={attachment.id}
-                href={`/api/v1/safety/work-permits/${detail.id}/attachments/${attachment.id}/preview`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {attachment.file_name}
-              </a>
-            ))}
-          </Space>
-        </Card>
-      )}
-
-      <Modal
-        open={Boolean(rejectOpen)}
-        title={`驳回「${rejectOpen?.node_name ?? ''}」`}
-        onCancel={() => setRejectOpen(null)}
-        onOk={() => void handleReject()}
-        confirmLoading={acting}
-        okText="确认驳回"
-        okButtonProps={{ danger: true }}
-      >
-        <Typography.Paragraph type="secondary">
-          驳回后整票变为「已驳回」，申请人修改后重新提交，全部节点重新逐级签（历史轮次保留可追溯）。
-        </Typography.Paragraph>
-        <Input.TextArea
-          rows={3}
-          value={rejectOpinion}
-          placeholder="驳回意见（必填）"
-          onChange={(event) => setRejectOpinion(event.target.value)}
-        />
-      </Modal>
-
-      <Modal
-        open={Boolean(reassignNode)}
-        title={`改派「${reassignNode?.node_name ?? ''}」`}
-        onCancel={() => setReassignNode(null)}
-        onOk={() => void handleReassign()}
-        confirmLoading={acting}
-        okText="确认改派"
-        okButtonProps={{ disabled: !reassignUserId }}
-      >
-        <Typography.Paragraph type="secondary">
-          仅管理员可改派；限当前轮次未签字节点（审批中/未轮到）。
-        </Typography.Paragraph>
-        <Select
-          showSearch
-          allowClear
-          style={{ width: '100%' }}
-          placeholder={
-            reassignNode?.assigned_approver_name
-              ? `当前指派：${reassignNode.assigned_approver_name}`
-              : '搜索并选择新审批人'
-          }
-          value={reassignUserId ?? undefined}
-          options={userOptions}
-          onSearch={(keyword) => void searchUsers(keyword)}
-          filterOption={false}
-          notFoundContent={null}
-          onChange={(value) => setReassignUserId((value as string) ?? null)}
-        />
-      </Modal>
-
-      <Modal
-        open={submitOpen}
-        title={`提交审批（第 ${detail.approval_round + 1} 轮，逐级签批）`}
-        onCancel={() => setSubmitOpen(false)}
-        confirmLoading={acting}
-        okText="提交"
-        okButtonProps={{
-          disabled: activeNodeTemplates.some(
-            (node) => !assignments[node.key] && !defaultsMap[node.key],
-          ),
-        }}
-        onOk={() => doReviewAction(
-          () => submitWorkPermit(
-            detail.id,
-            activeNodeTemplates.map((node) => ({
-              node_key: node.key,
-              approver_user_id:
-                assignments[node.key] ?? defaultsMap[node.key] ?? null,
-            })),
-          ),
-          '作业票提交',
-          (data) => {
-            message.success('已提交审批')
-            setSubmitOpen(false)
-            const warnings = data?.warnings ?? []
-            if (warnings.length > 0) {
-              Modal.warning({
-                title: '已提交，但人员证件存在以下提示',
-                width: 520,
-                content: (
-                  <ul style={{ paddingLeft: 18, margin: '8px 0 0' }}>
-                    {warnings.map((item) => (
-                      <li key={item} style={{ fontSize: 13 }}>{item}</li>
-                    ))}
-                  </ul>
-                ),
-              })
-            }
-          },
         )}
-      >
-        <Typography.Paragraph type="secondary">
-          按「{permitTypeLabel(detail.permit_type)}
-          （{permitLevelLabel(detail.permit_level)}）」级别激活的审批节点顺序逐级签批；
-          可为每个节点搜索并指派审批人（留空使用默认配置）。
-        </Typography.Paragraph>
-        {activeNodeTemplates.length === 0 ? (
-          <Typography.Text type="warning">
-            该票种没有逐级审批节点，可直接验票开工。
-          </Typography.Text>
-        ) : (
-          activeNodeTemplates.map((node) => (
-            <Form layout="vertical" key={node.key}>
-              <Form.Item label={node.name}>
-                <Select
-                  showSearch
-                  optionFilterProp="label"
-                  placeholder={
-                    defaultsMap[node.key]
-                      ? `默认：${defaultsMap[node.key] === assignments[node.key] ? '' : '已配置，可改派'}`
-                      : '搜索并选择审批人（必选）'
-                  }
-                  style={{ width: '100%' }}
-                  value={assignments[node.key] ?? defaultsMap[node.key] ?? undefined}
-                  options={userOptions}
-                  onSearch={(keyword) => void searchUsers(keyword)}
-                  filterOption={false}
-                  notFoundContent={null}
-                  onChange={(value) =>
-                    setAssignments((current) => ({
-                      ...current,
-                      [node.key]: (value as string) ?? null,
-                    }))
-                  }
-                />
-              </Form.Item>
-            </Form>
-          ))
-        )}
-      </Modal>
-
-      <Drawer
-        open={relationOpen}
-        onClose={() => setRelationOpen(false)}
-        size={420}
-        title="添加关联作业票"
-        footer={
-          <Space style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <Button onClick={() => setRelationOpen(false)}>取消</Button>
-            <Button
-              type="primary"
-              disabled={!relationTarget}
-              onClick={async () => {
-                if (!relationTarget) return
-                await doAction(
-                  () => addWorkPermitRelation(detail.id, relationTarget),
-                  '关联已添加'
-                )
-                setRelationOpen(false)
-                setRelationTarget(null)
-              }}
-            >
-              关联
-            </Button>
-          </Space>
-        }
-      >
-        <Select
-          showSearch
-          optionFilterProp="label"
-          style={{ width: '100%' }}
-          placeholder="选择要关联的作业票"
-          value={relationTarget}
-          options={relationOptions}
-          onChange={(value) => setRelationTarget(value)}
-        />
-      </Drawer>
+      </Card>
     </Space>
   )
 }
