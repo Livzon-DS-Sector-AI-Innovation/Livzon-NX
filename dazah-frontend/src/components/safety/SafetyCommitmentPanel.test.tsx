@@ -60,7 +60,8 @@ vi.mock('antd', async (importOriginal) => {
         '删除',
       ),
     )
-  // 车间填报人 Select：暴露 onFocus/onSearch/onChange 供搜索选人测试直调
+  // 车间填报人 Select：暴露 onFocus/onChange 供搜索选人测试直调；
+  // 搜索输入带 ant-select-input 类，配合组件的原生 input 兜底监听
   type SelectOption = { label?: string; value?: string }
   const SelectStub = (props: Record<string, unknown>) =>
     createElement(
@@ -68,11 +69,8 @@ vi.mock('antd', async (importOriginal) => {
       { 'data-testid': 'ws-reporter-select' },
       createElement('input', {
         'data-testid': 'ws-reporter-search',
+        className: 'ant-select-input',
         placeholder: props.placeholder as string,
-        onChange: (event: { target: { value: string } }) =>
-          (props.onSearch as ((value: string) => void) | undefined)?.(
-            event.target.value,
-          ),
         onFocus: () =>
           (props.onFocus as (() => void) | undefined)?.(),
       }),
@@ -1153,7 +1151,7 @@ describe('SafetyCommitmentPanel 车间填报人搜索', () => {
         document.querySelector('[data-testid="ws-reporter-option-undefined"]'),
       ).toBeNull()
 
-      // 输入关键字触发带 keyword 的搜索
+      // 输入关键字触发带 keyword 的搜索：走原生 input 兜底监听（含 IME 场景）
       await act(async () => {
         const setter = Object.getOwnPropertyDescriptor(
           HTMLInputElement.prototype,
@@ -1162,7 +1160,8 @@ describe('SafetyCommitmentPanel 车间填报人搜索', () => {
         setter?.call(searchInput, '张')
         searchInput!.dispatchEvent(new Event('input', { bubbles: true }))
       })
-      await flush()
+      // 兜底监听有 300ms 防抖
+      await new Promise((resolve) => setTimeout(resolve, 450))
       expect(fetchMock).toHaveBeenCalledWith(
         '/api/v1/safety/safety-commitment-workshops/person-options?limit=50&keyword=%E5%BC%A0',
       )
