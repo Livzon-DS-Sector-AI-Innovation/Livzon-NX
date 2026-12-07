@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 import {
   ApiOutlined,
@@ -212,6 +212,29 @@ export default function FeishuSettingsPage({
       // 搜索失败保持手动粘贴 open_id 的能力
     }
   }, [])
+
+  // 中文输入法组词期间 rc-select 不派发 onSearch（部分输入法组词结束后也不派发），
+  // 这里用原生 input 事件兜底：凡 antd Select 搜索框有输入一律驱动服务端搜索。
+  useEffect(() => {
+    let timer: number | undefined
+    const onInput = (event: Event) => {
+      const target = event.target as HTMLElement | null
+      if (
+        !target ||
+        !target.classList.contains('ant-select-input') ||
+        !(target instanceof HTMLInputElement)
+      ) {
+        return
+      }
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => void searchPersonnel(target.value), 300)
+    }
+    document.addEventListener('input', onInput, true)
+    return () => {
+      document.removeEventListener('input', onInput, true)
+      window.clearTimeout(timer)
+    }
+  }, [searchPersonnel])
 
   /** 把多行/逗号分隔的目标输入解析为数组。 */
   const parseIds = (text: string) =>
@@ -924,7 +947,6 @@ export default function FeishuSettingsPage({
               style={{ width: '100%' }}
               placeholder="搜索姓名选择安全部人员（可多选）"
               value={form.commitment_safety_user_ids}
-              onSearch={(keyword) => void searchPersonnel(keyword)}
               onFocus={() => void searchPersonnel('')}
               options={personOptions}
               onChange={(values) =>
@@ -995,7 +1017,6 @@ export default function FeishuSettingsPage({
                   style={{ width: 240 }}
                   placeholder="搜索姓名选择签署人（已绑定飞书）"
                   value={signer.open_id || undefined}
-                  onSearch={(keyword) => void searchPersonnel(keyword)}
                   onFocus={() => void searchPersonnel('')}
                   options={
                     signer.open_id &&
