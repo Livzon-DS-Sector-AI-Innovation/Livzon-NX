@@ -503,6 +503,18 @@ describe('equipment menu structure', () => {
     })).toBe('/equipment?module=inspection')
   })
 
+  it('lands users holding the repair grant on the summary entry first', () => {
+    // 汇总排菜单第一并复用设备检修授权：登录后落到工作台时与工作台默认落地一致
+    const user: Parameters<typeof getFirstAuthorizedModulePath>[0] = {
+      role: 'user',
+      page_permissions: [
+        { page_key: 'equipment:maintenance', module_code: 'equipment', permissions: ['access', 'query'] },
+        { page_key: 'equipment:inspection', module_code: 'equipment', permissions: ['access', 'query'] },
+      ],
+    }
+    expect(getFirstAuthorizedModulePath(user)).toBe('/equipment?module=summary')
+  })
+
   it('lets a user who only holds the ledger grant see and enter the ledger module', () => {
     const user: Parameters<typeof getFirstAuthorizedModulePath>[0] = {
       role: 'user',

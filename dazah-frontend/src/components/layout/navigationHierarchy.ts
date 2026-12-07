@@ -50,13 +50,10 @@ export function getNavigationHierarchy(module: ModuleMenu, pathname: string): {
   levels: NavigationLevel[]
   modulePath: string
 } {
-  // 设备工作台的原首页是「设备巡检」；「检修汇总」只是菜单第一项，不作为模块首页
-  const homeChildren = module.key === "equipment"
-    ? module.children.filter((item) => item.key !== "summary")
-    : module.children
+  // 工作台型模块（如设备）没有独立首页：模块入口落到菜单首个子入口
   const modulePath = module.children.some((item) => item.path === module.path)
     ? module.path
-    : firstAccessiblePath(homeChildren) || module.path
+    : firstAccessiblePath(module.children) || module.path
   const trail = pathname === module.path
     ? []
     : (findMenuTrail(module.children, pathname) || [])
