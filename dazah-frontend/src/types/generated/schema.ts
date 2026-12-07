@@ -9341,6 +9341,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/procurement/material-prices/plan-review/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 下载申购单预审回填表
+         * @description 按与预审相同的规则重新审核后在副本上追加「预审结论」「缺项提示」两列，Excel 来源在原表副本回填，飞书表格来源生成新表；格式与合并单元格不动。
+         */
+        post: operations["download_plan_review_records_api_v1_procurement_material_prices_plan_review_download_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/procurement/material-prices/plan-review/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 申购单预审
+         * @description 上传五金申购单 Excel 或粘贴飞书电子表格链接，按采购标准逐行审核（编码核对、阀门/法兰必填要素、仪表品牌型号、普通五金规格），返回逐行结论与缺项提示。只读不写库。
+         */
+        post: operations["preview_plan_review_records_api_v1_procurement_material_prices_plan_review_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/procurement/material-prices/{material_code}": {
         parameters: {
             query?: never;
@@ -26541,7 +26581,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 全厂已绑定飞书的人员候选（填报人/安全部/签署人选人） */
+        /**
+         * 全厂已绑定飞书的人员候选（填报人/安全部/签署人选人）
+         * @description open_ids 传逗号分隔 id 时按 id 精确回查姓名（设置页回显存量推送对象）。
+         */
         get: operations["search_workshop_person_options_api_v1_safety_safety_commitment_workshops_person_options_get"];
         put?: never;
         post?: never;
@@ -37362,6 +37405,19 @@ export interface components {
              */
             file: string;
         };
+        /** Body_download_plan_review_records_api_v1_procurement_material_prices_plan_review_download_post */
+        Body_download_plan_review_records_api_v1_procurement_material_prices_plan_review_download_post: {
+            /**
+             * File
+             * @description 申购单 Excel
+             */
+            file?: string | null;
+            /**
+             * Sheet Url
+             * @description 飞书电子表格链接
+             */
+            sheet_url?: string | null;
+        };
         /** Body_dr_schedule_upload_api_v1_production_dr_schedule_upload_post */
         Body_dr_schedule_upload_api_v1_production_dr_schedule_upload_post: {
             /**
@@ -37905,6 +37961,19 @@ export interface components {
         Body_preview_oot_limit_notice_import_api_v1_quality_oos_oot_oot_limit_products_import_preview_post: {
             /** Files */
             files: string[];
+        };
+        /** Body_preview_plan_review_records_api_v1_procurement_material_prices_plan_review_preview_post */
+        Body_preview_plan_review_records_api_v1_procurement_material_prices_plan_review_preview_post: {
+            /**
+             * File
+             * @description 申购单 Excel
+             */
+            file?: string | null;
+            /**
+             * Sheet Url
+             * @description 飞书电子表格链接
+             */
+            sheet_url?: string | null;
         };
         /** Body_preview_price_history_import_records_api_v1_procurement_material_prices_history_import_preview_post */
         Body_preview_price_history_import_records_api_v1_procurement_material_prices_history_import_preview_post: {
@@ -60029,6 +60098,128 @@ export interface components {
             deputy_duties: string;
             /** Groups */
             groups?: components["schemas"]["OrgGroup"][];
+        };
+        /**
+         * PlanReviewPreview
+         * @description 申购单预审结果。
+         */
+        PlanReviewPreview: {
+            /**
+             * Counts
+             * @description 结论计数（skip/ok/warn/bad）
+             */
+            counts?: {
+                [key: string]: number;
+            };
+            /**
+             * File Name
+             * @description 来源文件名或表格标题
+             */
+            file_name: string;
+            /**
+             * Header Row
+             * @description 表头行号（0 表示链接来源）
+             * @default 0
+             */
+            header_row: number;
+            /**
+             * Rows
+             * @description 逐行结论
+             */
+            rows?: components["schemas"]["PlanReviewRow"][];
+            /**
+             * Sheet Name
+             * @description 工作表名
+             * @default
+             */
+            sheet_name: string;
+            /**
+             * Skipped Rows
+             * @description 空行数量
+             * @default 0
+             */
+            skipped_rows: number;
+        };
+        /** PlanReviewPreviewApiResponse */
+        PlanReviewPreviewApiResponse: {
+            /**
+             * Code
+             * @description 响应状态码
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["PlanReviewPreview"];
+            /**
+             * Message
+             * @description 响应消息
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * PlanReviewRow
+         * @description 单行预审结论。
+         */
+        PlanReviewRow: {
+            /**
+             * Category
+             * @description 分类：valve=阀门 flange=法兰 instrument=仪表 plain=普通五金
+             */
+            category: string;
+            /**
+             * Conclusion
+             * @description 结论：skip/ok=通过 warn=需补项 bad=不通过
+             */
+            conclusion: string;
+            /**
+             * Issues
+             * @description 缺项/问题清单
+             */
+            issues?: string[];
+            /**
+             * Material Code
+             * @description 申报物料编码
+             * @default
+             */
+            material_code: string;
+            /**
+             * Material Name
+             * @description 申报物料名称
+             * @default
+             */
+            material_name: string;
+            /**
+             * Notes
+             * @description 补充说明
+             */
+            notes?: string[];
+            /**
+             * Row Number
+             * @description 行号（含表头偏移）
+             */
+            row_number: number;
+            /**
+             * Spec
+             * @description 申报规格型号
+             * @default
+             */
+            spec: string;
+            /**
+             * Suggestion
+             * @description 缺项提示（可照抄的补法）
+             * @default
+             */
+            suggestion: string;
+            /**
+             * Unit
+             * @description 申报单位
+             * @default
+             */
+            unit: string;
         };
         /** PlanTrackingRecordCreate */
         PlanTrackingRecordCreate: {
@@ -97512,6 +97703,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PriceImportPreviewApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_plan_review_records_api_v1_procurement_material_prices_plan_review_download_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_download_plan_review_records_api_v1_procurement_material_prices_plan_review_download_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_plan_review_records_api_v1_procurement_material_prices_plan_review_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_preview_plan_review_records_api_v1_procurement_material_prices_plan_review_preview_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlanReviewPreviewApiResponse"];
                 };
             };
             /** @description Validation Error */
@@ -143282,6 +143541,7 @@ export interface operations {
             query?: {
                 keyword?: string;
                 limit?: number;
+                open_ids?: string;
             };
             header?: never;
             path?: never;

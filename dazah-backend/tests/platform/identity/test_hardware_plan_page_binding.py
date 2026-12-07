@@ -69,3 +69,16 @@ def test_price_history_import_endpoints_are_bound_to_settings_page() -> None:
     assert import_binding.page_keys == ("purchasing:settings",)
     assert import_binding.permission == "operate"
     assert import_binding.sensitive_action == "sync_config"
+
+
+def test_plan_review_endpoints_are_bound_to_material_price_page() -> None:
+    """申购单预审只读分析：绑物料价格计划查询页 operate，不挂敏感动作。"""
+    for route_path in (
+        "/api/v1/procurement/material-prices/plan-review/preview",
+        "/api/v1/procurement/material-prices/plan-review/download",
+    ):
+        binding = api_binding_for_route("POST", route_path)
+        assert binding is not None, route_path
+        assert binding.page_keys == ("purchasing:material-price",)
+        assert binding.permission == "operate"
+        assert binding.sensitive_action is None

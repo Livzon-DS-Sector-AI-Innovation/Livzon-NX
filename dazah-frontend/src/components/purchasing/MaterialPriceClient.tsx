@@ -26,6 +26,7 @@ import {
   fetchMaterialPrices,
 } from '@/lib/api/purchasing'
 import { MaterialPriceFillPanel } from './MaterialPriceFillPanel'
+import { PlanReviewPanel } from './PlanReviewPanel'
 import type {
   MaterialPriceBatch,
   MaterialPriceDetail,
@@ -68,7 +69,7 @@ type MaterialPriceClientProps = {
   initialTotal?: number
 }
 
-type MaterialPriceMode = 'query' | 'fill'
+type MaterialPriceMode = 'query' | 'fill' | 'review'
 
 const unitColumn = {
   title: '单位',
@@ -443,6 +444,7 @@ export function MaterialPriceClient({
           options={[
             { label: '价格查询', value: 'query' },
             { label: '表格补价', value: 'fill' },
+            { label: '申购单预审', value: 'review' },
           ]}
         />
         {mode === 'query' && (
@@ -457,6 +459,7 @@ export function MaterialPriceClient({
       </div>
 
       {mode === 'fill' && <MaterialPriceFillPanel />}
+      {mode === 'review' && <PlanReviewPanel />}
 
       {mode === 'query' && (
         <section className="rounded-[12px] border border-[var(--color-hairline)] bg-[var(--color-canvas)]">
