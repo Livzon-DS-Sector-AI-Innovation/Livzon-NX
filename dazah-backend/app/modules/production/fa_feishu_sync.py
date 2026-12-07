@@ -10,6 +10,7 @@ import asyncio
 import logging
 import re
 from typing import Any
+from uuid import uuid4
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -198,11 +199,13 @@ async def sync_fermentation(
         batch_val = quote_literal(s["批号"])
         parent_val = quote_literal(s["父罐号"])
         suffix_val = quote_literal(s["后缀"])
+        # 主键没有数据库默认值（模型上的默认值只对 ORM 生效），原生 upsert 自带 id
+        sub_id = quote_literal(uuid4().hex)
         sql = text(f"""
             INSERT INTO production.fa_fermentation_sub_batches
-                ("发酵批号", "父发酵罐号", "子批后缀", "放罐体积_kl", "放罐含量_gL",
+                (id, "发酵批号", "父发酵罐号", "子批后缀", "放罐体积_kl", "放罐含量_gL",
         "批总量_kg")
-            VALUES ({batch_val}, {parent_val}, {suffix_val},
+            VALUES ({sub_id}, {batch_val}, {parent_val}, {suffix_val},
                     {s["体积"]}, {s["含量"]}, {s["批总量"]})
             ON CONFLICT ("父发酵罐号", "子批后缀") DO UPDATE SET
                 "发酵批号" = EXCLUDED."发酵批号",
