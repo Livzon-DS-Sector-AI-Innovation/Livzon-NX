@@ -138,6 +138,26 @@ class GateTests(unittest.TestCase):
         ):
             self.assertIn(command, commands)
 
+    def test_development_compose_validation_uses_the_same_pinned_compose(self):
+        jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+        setups = []
+        for job, validation in (
+            ("repository-policy", "Test CI policies and repository scripts"),
+            ("frontend-image-verify", "Validate Compose"),
+        ):
+            with self.subTest(job=job):
+                steps = jobs[job]["steps"]
+                setup = next(
+                    step for step in steps
+                    if step.get("uses", "").startswith("docker/setup-compose-action@")
+                )
+                check = next(step for step in steps if step["name"] == validation)
+                self.assertLess(steps.index(setup), steps.index(check))
+                self.assertRegex(setup["uses"], r"@[0-9a-f]{40}$")
+                self.assertRegex(setup["with"]["version"], r"^v\d+\.\d+\.\d+$")
+                setups.append(setup)
+        self.assertEqual(*setups)
+
     def test_python_phases_and_environment_remain_blocking(self) -> None:
         workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
         jobs = workflow["jobs"]

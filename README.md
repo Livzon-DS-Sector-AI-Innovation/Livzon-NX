@@ -42,14 +42,15 @@ service has a separate profile and defaults to a read-only check. The launcher
 removes stopped migration containers left by older configurations, without
 removing database volumes. After migration, start the stack normally.
 
-The Docker frontend uses Turbopack and Compose Watch. Keep `dev.ps1` running to
-sync `src`, `public`, `next.config.ts`, `postcss.config.mjs` and `tsconfig.json`
-into the container for hot reload. Press `Ctrl+C` to end the watch session. The
-containers keep running. Use `-NoWatch` for a detached stack that serves the
-container's source snapshot. The frontend image contains the locked dependencies,
-and the compiler cache lives in a Docker volume. Rebuild the development image
-on first use of this setup, after package or lockfile changes, or after deleting
-source files while the watcher was stopped.
+The Docker frontend uses Turbopack and Compose Watch with `initial_sync`.
+CI validates this configuration with Docker Compose 5.3.0. Keep `dev.ps1`
+running to sync `src`, `public`, `next.config.ts`, `postcss.config.mjs` and
+`tsconfig.json` into the container for hot reload. Press `Ctrl+C` to end the
+watch session. The containers keep running. Use `-NoWatch` for a detached stack
+that serves the container's source snapshot. The frontend image contains the
+locked dependencies, and the compiler cache lives in a Docker volume. Rebuild
+the development image on first use of this setup, after package or lockfile
+changes, or after deleting source files while the watcher was stopped.
 
 Backend reload uses Watchfiles polling on `dazah-backend/app`. The Agent package
 source is mounted for development. Restart `agent-worker` after editing its
