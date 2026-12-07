@@ -58,6 +58,13 @@ from app.modules.procurement.price_history_import import (
     import_price_history,
     preview_price_import,
 )
+from app.modules.procurement.price_plan_review import (
+    build_grid_review_workbook,
+    fill_plan_review_workbook,
+    output_file_name,
+    preview_plan_review,
+    preview_plan_review_grid,
+)
 from app.modules.procurement.price_service import (
     get_material_price_detail,
     search_material_prices,
@@ -101,6 +108,7 @@ from app.modules.procurement.schemas import (
     MaterialSourceProbeResponse,
     MaterialSourceSyncApiResponse,
     MaterialSourceSyncResult,
+    PlanReviewPreviewApiResponse,
     PriceImportPreviewApiResponse,
     PriceImportResultApiResponse,
     PurchaseApprovalRequest,
@@ -146,6 +154,8 @@ from app.modules.procurement.service import (
 )
 from app.platform.audit.service import record_audit_log
 from app.platform.identity.deps import AdminUser
+from app.platform.integrations.feishu.client import FeishuClient
+from app.platform.integrations.feishu.sheets import read_sheet_grid
 from app.shared.module_api import create_module_router
 from app.shared.module_registry import MODULES_BY_CODE
 
@@ -1308,6 +1318,145 @@ async def import_price_history_records(
     )
     await db.commit()
     return success_response(data=result.model_dump(mode="json"))
+
+
+PLAN_REVIEW_MAX_UPLOAD_BYTES = PRICE_IMPORT_MAX_UPLOAD_BYTES
+
+
+async def _run_plan_review(
+    db: AsyncSession,
+    *,
+    content: bytes | None,
+    sheet_url: str | None,
+    file_name: str,
+) -> tuple[Any, bytes, str]:
+    """按来源执行预审：Excel 上传或飞书表格链接。返回 (结果, 回填字节, 文件名)。"""
+    if content is not None:
+        result = await preview_plan_review(
+            db, content=content, file_name=file_name
+        )
+        filled = fill_plan_review_workbook(content, result=result)
+        return result, filled, output_file_name(file_name)
+    from app.modules.warehouse import public_api as warehouse_public_api
+
+    credentials = await warehouse_public_api.get_active_feishu_credentials(db)
+    if credentials is None:
+        raise AppException(
+            status_code=422,
+            message="仓储飞书应用尚未配置，无法读取飞书表格；请先上传 Excel 或配置应用",
+        )
+    spreadsheet_title, sheet_title, grid = await read_sheet_grid(
+        FeishuClient(app_id=credentials.app_id, app_secret=credentials.app_secret),
+        link=sheet_url or "",
+    )
+    result = await preview_plan_review_grid(
+        db,
+        grid=grid,
+        file_name=spreadsheet_title,
+        sheet_name=sheet_title,
+    )
+    filled = build_grid_review_workbook(grid, result=result)
+    return result, filled, f"{spreadsheet_title}-预审回填.xlsx"
+
+
+@router.post(
+    "/material-prices/plan-review/preview",
+    summary="申购单预审",
+    description=(
+        "上传五金申购单 Excel 或粘贴飞书电子表格链接，按采购标准逐行审核"
+        "（编码核对、阀门/法兰必填要素、仪表品牌型号、普通五金规格），"
+        "返回逐行结论与缺项提示。只读不写库。"
+    ),
+    response_model=PlanReviewPreviewApiResponse,
+)
+async def preview_plan_review_records(
+    _admin: AdminUser,
+    file: UploadFile | None = File(None, description="申购单 Excel"),
+    sheet_url: str | None = Form(None, description="飞书电子表格链接"),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    content: bytes | None = None
+    filename = "飞书电子表格"
+    if file is not None and (file.filename or ""):
+        filename, content = await read_upload_secure(
+            file,
+            max_bytes=PLAN_REVIEW_MAX_UPLOAD_BYTES,
+            allowed_extensions={".xlsx", ".xlsm", ".xls"},
+            what="申购单表格",
+        )
+    if content is None and not sheet_url:
+        raise AppException(
+            status_code=422,
+            message="请上传申购单表格或粘贴飞书表格链接",
+        )
+    try:
+        result, _filled, _name = await _run_plan_review(
+            db, content=content, sheet_url=sheet_url, file_name=filename
+        )
+    except ProcurementOperationError as exc:
+        raise exc.as_http_error() from exc
+    return success_response(data=result.model_dump(mode="json"))
+
+
+@router.post(
+    "/material-prices/plan-review/download",
+    summary="下载申购单预审回填表",
+    description=(
+        "按与预审相同的规则重新审核后在副本上追加「预审结论」「缺项提示」两列，"
+        "Excel 来源在原表副本回填，飞书表格来源生成新表；格式与合并单元格不动。"
+    ),
+    response_class=StreamingResponse,
+)
+async def download_plan_review_records(
+    admin: AdminUser,
+    file: UploadFile | None = File(None, description="申购单 Excel"),
+    sheet_url: str | None = Form(None, description="飞书电子表格链接"),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    content: bytes | None = None
+    filename = "飞书电子表格"
+    if file is not None and (file.filename or ""):
+        filename, content = await read_upload_secure(
+            file,
+            max_bytes=PLAN_REVIEW_MAX_UPLOAD_BYTES,
+            allowed_extensions={".xlsx", ".xlsm", ".xls"},
+            what="申购单表格",
+        )
+    if content is None and not sheet_url:
+        raise AppException(
+            status_code=422,
+            message="请上传申购单表格或粘贴飞书表格链接",
+        )
+    try:
+        result, filled, output_name = await _run_plan_review(
+            db, content=content, sheet_url=sheet_url, file_name=filename
+        )
+    except ProcurementOperationError as exc:
+        raise exc.as_http_error() from exc
+
+    await record_audit_log(
+        db,
+        action="procurement_plan_reviewed",
+        user_id=admin.id,
+        resource_type="procurement_material_price",
+        extra={
+            "file_name": filename,
+            "total_rows": len(result.rows),
+            "counts": result.counts,
+        },
+    )
+    await db.commit()
+    encoded_filename = quote(output_name, safe="")
+    return StreamingResponse(
+        iter([filled]),
+        media_type=(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        ),
+        headers={
+            "Content-Disposition": f"attachment; filename*=utf-8''{encoded_filename}",
+            "X-Review-Total": str(len(result.rows)),
+        },
+    )
 
 
 @router.get(

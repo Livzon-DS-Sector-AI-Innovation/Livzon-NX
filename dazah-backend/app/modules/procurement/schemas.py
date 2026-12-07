@@ -903,6 +903,46 @@ class MaterialPriceDetailApiResponse(BaseModel):
     meta: dict[str, Any] | None = None
 
 
+class PlanReviewRow(BaseModel):
+    """单行预审结论。"""
+
+    row_number: int = Field(..., description="行号（含表头偏移）")
+    material_code: str = Field("", description="申报物料编码")
+    material_name: str = Field("", description="申报物料名称")
+    spec: str = Field("", description="申报规格型号")
+    unit: str = Field("", description="申报单位")
+    category: str = Field(
+        ..., description="分类：valve=阀门 flange=法兰 instrument=仪表 plain=普通五金"
+    )
+    conclusion: str = Field(
+        ..., description="结论：skip/ok=通过 warn=需补项 bad=不通过"
+    )
+    issues: list[str] = Field(default_factory=list, description="缺项/问题清单")
+    suggestion: str = Field("", description="缺项提示（可照抄的补法）")
+    suspected_code: str = Field("", description="疑似正确编码（如有）")
+    notes: list[str] = Field(default_factory=list, description="补充说明")
+
+
+class PlanReviewPreview(BaseModel):
+    """申购单预审结果。"""
+
+    file_name: str = Field(..., description="来源文件名或表格标题")
+    sheet_name: str = Field("", description="工作表名")
+    header_row: int = Field(0, description="表头行号（0 表示链接来源）")
+    rows: list[PlanReviewRow] = Field(default_factory=list, description="逐行结论")
+    skipped_rows: int = Field(0, description="空行数量")
+    counts: dict[str, int] = Field(
+        default_factory=dict, description="结论计数（skip/ok/warn/bad）"
+    )
+
+
+class PlanReviewPreviewApiResponse(BaseModel):
+    code: int = Field(200, description="响应状态码")
+    message: str = Field("success", description="响应消息")
+    data: PlanReviewPreview
+    meta: dict[str, Any] | None = None
+
+
 class MaterialPriceFillMapping(BaseModel):
     """表格补价的列映射；不传时由后端自动识别。"""
 
