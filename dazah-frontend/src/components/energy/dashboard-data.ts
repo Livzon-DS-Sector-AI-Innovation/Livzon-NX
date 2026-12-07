@@ -1,5 +1,5 @@
 import type { EChartsOption } from 'echarts'
-import type { Report, WorkbookReport } from '@/lib/api/energy-ledger'
+import type { WorkbookReport } from '@/lib/api/energy-ledger'
 import { reviewDetails } from './energy-review'
 
 export const QUANTITY_LABELS: Record<string, string> = { volume: '体积', heat: '热量', mass: '质量', electricity: '电量', ratio: '占比' }
@@ -74,21 +74,4 @@ export function contributionOption(name: string, data: { name: string; value: nu
     yAxis: { type: 'value', name: '%' },
     series: [{ name, type: 'bar', data: data.map(item => Number((item.value / total * 100).toFixed(2))) }],
   }
-}
-
-export function workshopGroups(report: Report) {
-  const groups = new Map<string, { label: string; unit: string; rows: NonNullable<Report['distribution']>; shares: { name: string; value: number }[] }>()
-  for (const row of report.distribution ?? []) {
-    if (row.quantity_kind === 'ratio') continue
-    const key = JSON.stringify([row.category, row.unit, row.quantity_kind, row.temperature])
-    const group = groups.get(key) ?? { label: `${row.category} ${row.temperature} · ${row.quantity_kind}`, unit: row.unit, rows: [], shares: [] }
-    group.rows.push(row)
-    groups.set(key, group)
-  }
-  for (const group of groups.values()) {
-    if (group.rows.length && group.rows.every(row => row.expected_count > 0 && row.available_count === row.expected_count && row.value !== null && Number.isFinite(Number(row.value)) && Number(row.value) >= 0) && group.rows.some(row => Number(row.value) > 0)) {
-      group.shares = group.rows.map(row => ({ name: row.workshop || '公共区域', value: Number(row.value) }))
-    }
-  }
-  return groups
 }

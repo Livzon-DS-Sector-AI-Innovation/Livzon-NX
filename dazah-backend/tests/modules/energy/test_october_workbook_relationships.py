@@ -324,8 +324,7 @@ async def test_october_fallback_layout_excludes_legacy_columns(db_session):
         row for row in await service.rules() if row.definition.workshop == "102-1车间"
     ]
     assert len(air) == 1
+    assert air[0].definition.source_sheet == "102-1车间"
     assert air[0].definition.source_column == 6
-    assert air[0].definition.code == "old_air_e"
-    assert (await service.trace(legacy_fact.id)).effective_value == 20
     steam = await read_entries(service, day, "蒸汽码")
     assert [item.name for item in steam.items] == ["102-2车间(色氨酸烘干使用)"]

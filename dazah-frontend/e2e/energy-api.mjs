@@ -15,7 +15,6 @@ export async function handleEnergyRequest(request, response, token) {
   const state = stateFor(token)
   const send = (data, status = 200) => { response.statusCode = status; response.end(JSON.stringify({ code: status, data })); return true }
   if (url.pathname.endsWith('/reporting/datasets')) return send(datasetNames.map(name => ({ name, kind: name.endsWith('码') ? 'reading' : name === '电量' ? 'mixed' : 'usage' })))
-  if (url.pathname.endsWith('/reporting/metrics')) return send([{ metric_key: 'point:p1', name: '101车间水表', category: 'drinking_water', unit: 'm3' }])
   if (url.pathname.endsWith('/reporting/workbook')) {
     const dataset = url.searchParams.get('dataset')
     const raw = dataset.endsWith('码')
@@ -40,12 +39,6 @@ export async function handleEnergyRequest(request, response, token) {
     }
     state.task.completed_count = state.task.items.filter(item => item.value !== null).length
     return send({ reading_date: body.reading_date, dataset: body.dataset, items: state.task.items.filter(item => body.dataset === '电量' ? item.category === 'electricity' : item.category === 'drinking_water').map(item => ({ ...item, reading_id: item.id })) })
-  }
-  if (url.pathname.endsWith('/reporting') || url.pathname.endsWith('/data-quality')) {
-    const rows = state.task.items.map((item, index) => ({ id: `a4000000-0000-0000-0000-00000000000${index + 1}`, metric_key: `point:p${index}`, usage_date: '2026-07-01', name: item.name, category: item.category, unit: item.unit, workshop: '101车间', department: '101车间', report_scope: 'detail', quantity_kind: index ? 'electricity' : 'volume', temperature: '', calculated_value: item.value === null ? null : String(Number(item.value) - (index ? 0 : 100)), effective_value: item.value === null ? null : String(Number(item.value) - (index ? 0 : 100)), status: item.value === null ? 'missing_reading' : 'complete', provenance: { reading_dates: ['2026-07-01', '2026-07-02'], reading_values: [item.previous_value, item.value], configuration_version: 1 } }))
-    const totals = rows.map(row => ({ category: row.category, unit: row.unit, quantity_kind: row.quantity_kind, temperature: '', value: row.effective_value, expected_count: 1, available_count: row.effective_value === null ? 0 : 1 }))
-    const selected = url.pathname.endsWith('/data-quality') ? rows.filter(row => row.effective_value === null) : rows
-    return send({ start_date: '2026-07-01', end_date: '2026-07-01', status: state.task.completed_count === 2 ? 'complete' : 'partial', rows: selected, totals, trend: totals.map(row => ({ ...row, usage_date: '2026-07-01' })), distribution: totals.map(row => ({ ...row, workshop: '101车间' })), period_metrics: [], total_count: selected.length, latest_complete_date: state.task.completed_count === 2 ? '2026-07-01' : null, entry_total: 2, entry_completed: state.task.completed_count })
   }
   if (url.pathname.endsWith('/input-fields')) return send([{ id: state.task.items[0].point_id, version: 1, definition: { enabled: true, source_sheet: '饮用水码', source_column: 2 } }])
   if (url.pathname.endsWith('/entry-card-settings')) return send({ version: 0, people: [], schedules: [] })

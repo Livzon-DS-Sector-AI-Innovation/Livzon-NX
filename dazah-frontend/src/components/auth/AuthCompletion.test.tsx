@@ -144,22 +144,22 @@ describe('AuthCompletion', () => {
       ok: true,
       json: async () => ({ data: {
         id: 'energy-owner', name: '能源填报人', role: 'user',
-        page_permissions: [{ page_key: 'energy:entry', module_code: 'energy', permissions: ['access'] }],
+        page_permissions: [{ page_key: 'energy:reports', module_code: 'energy', permissions: ['access'] }],
       } }),
     }))
     act(() => root.render(<AuthCompletion nextPath="/production" />))
     await act(async () => { await vi.advanceTimersByTimeAsync(0) })
     expect(container.textContent).toContain('身份验证成功')
-    expect(routerPrefetch).toHaveBeenCalledExactlyOnceWith('/energy/entry')
+    expect(routerPrefetch).toHaveBeenCalledExactlyOnceWith('/energy/reports')
     expect(beginWorkspaceEntry).not.toHaveBeenCalled()
     await act(async () => { await vi.advanceTimersByTimeAsync(650) })
-    expect(beginWorkspaceEntry).toHaveBeenCalledExactlyOnceWith('/energy/entry', expect.anything())
+    expect(beginWorkspaceEntry).toHaveBeenCalledExactlyOnceWith('/energy/reports', expect.anything())
     const frame = renderToStaticMarkup(beginWorkspaceEntry.mock.calls[0][1])
     expect(frame).toContain('身份验证成功')
     expect(frame).toContain('能源填报人')
     expect(frame).not.toContain('正在打开工作台')
     expect(container.querySelector('[data-state="entering"]')).not.toBeNull()
-    expect(routerReplace).toHaveBeenCalledExactlyOnceWith('/energy/entry')
+    expect(routerReplace).toHaveBeenCalledExactlyOnceWith('/energy/reports')
   })
 
   it('cancels entry when the verification page unmounts before navigation', async () => {
@@ -179,10 +179,10 @@ describe('AuthCompletion', () => {
       ok: true,
       json: async () => ({ data: {
         id: 'energy-owner', name: '填报人', role: 'user',
-        page_permissions: [{ page_key: 'energy:entry', module_code: 'energy', permissions: ['access', 'query', 'operate'] }],
+        page_permissions: [{ page_key: 'energy:reports', module_code: 'energy', permissions: ['access', 'query', 'operate'] }],
       } }),
     }))
-    const target = '/energy/entry?task=11111111-1111-4111-8111-111111111111&source=feishu'
+    const target = '/energy/reports?task=11111111-1111-4111-8111-111111111111&source=feishu'
     act(() => root.render(<AuthCompletion nextPath={target} />))
     await act(async () => { await vi.runAllTimersAsync() })
     expect(routerReplace).toHaveBeenCalledWith(target)
@@ -195,7 +195,7 @@ describe('AuthCompletion', () => {
         ok: true,
         json: async () => ({ data: {
           id: 'energy-owner', role: 'user',
-          page_permissions: [{ page_key: 'energy:entry', module_code: 'energy', permissions: ['access'] }],
+          page_permissions: [{ page_key: 'energy:reports', module_code: 'energy', permissions: ['access'] }],
         } }),
       }))
       vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(scenario === 'hidden' ? 'hidden' : 'visible')
@@ -217,10 +217,10 @@ describe('AuthCompletion', () => {
         Object.defineProperty(document, 'startViewTransition', { configurable: true, value: start })
       }
 
-      act(() => root.render(<AuthCompletion nextPath="/energy/entry" />))
+      act(() => root.render(<AuthCompletion nextPath="/energy/reports" />))
       await act(async () => { await vi.runAllTimersAsync() })
 
-      expect(routerReplace).toHaveBeenCalledExactlyOnceWith('/energy/entry')
+      expect(routerReplace).toHaveBeenCalledExactlyOnceWith('/energy/reports')
       expect(start).not.toHaveBeenCalled()
     },
   )

@@ -151,11 +151,13 @@ const EMPTY_LIST_FILTER: AnomalyListFilter = { batchNo: '', type: undefined, ran
 export default function ScheduleAnomalyLedger({
   visibleProducts,
   canOperate,
+  canExport,
   showHeader = true,
 }: {
   /** 当前用户可见的产品（页面已按权限过滤） */
   visibleProducts: ReadonlyArray<{ key: string; label: string }>
   canOperate: boolean
+  canExport: boolean
   /** 是否渲染组件自带标题行（嵌入卡片场景由外部卡片提供标题） */
   showHeader?: boolean
 }) {
@@ -312,13 +314,13 @@ export default function ScheduleAnomalyLedger({
             登记异常
           </Button>
         )}
-        <Button
+        {canExport && <Button
           icon={<DownloadOutlined />}
           href={exportUrl()}
           data-testid="anomaly-ledger-export"
         >
           导出 Excel
-        </Button>
+        </Button>}
       </Space>
 
       <Table

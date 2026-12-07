@@ -54,6 +54,15 @@ def _plain(content: str) -> dict[str, str]:
     return {"tag": "plain_text", "content": content}
 
 
+def _link_button(link: tuple[str, str]) -> dict[str, Any]:
+    text, url = link
+    return {
+        "tag": "button",
+        "text": _plain(text),
+        "behaviors": [{"type": "open_url", "default_url": url}],
+    }
+
+
 def render_energy_card(
     title: str,
     description: str,
@@ -72,14 +81,7 @@ def render_energy_card(
         *([form] if form else []),
     ]
     if link is not None:
-        text, url = link
-        elements.append(
-            {
-                "tag": "button",
-                "text": _plain(text),
-                "behaviors": [{"type": "open_url", "default_url": url}],
-            }
-        )
+        elements.append(_link_button(link))
     return json.dumps(
         {
             "schema": "2.0",
@@ -92,18 +94,24 @@ def render_energy_card(
     )
 
 
-def energy_entry_link(
+def energy_report_link(
     bot: BotDefinition,
     dataset: str,
-    reading_date: str | date,
+    reading_date: date,
     *,
-    source: str,
-    text: str,
+    open_entry: bool,
 ) -> tuple[str, str] | None:
     if not bot.base_url:
         return None
-    query = urlencode({"dataset": dataset, "date": reading_date, "source": source})
-    return text, f"{bot.base_url.rstrip('/')}/energy/entry?{query}"
+    params: dict[str, str | int] = {
+        "dataset": dataset,
+        "year": reading_date.year,
+        "month": reading_date.month,
+    }
+    if open_entry:
+        params["reading_date"] = reading_date.isoformat()
+    url = f"{bot.base_url.rstrip('/')}/energy/reports?{urlencode(params)}"
+    return "打开能源报表", url
 
 
 def _card(
@@ -115,27 +123,13 @@ def _card(
     title = f"{data.dataset}填报"
     if data.part_number is not None and data.part_count is not None:
         title += f"（第 {data.part_number}/{data.part_count} 张）"
-    link = energy_entry_link(
-        bot,
-        data.dataset,
-        data.reading_date,
-        source="feishu-entry-card",
-        text="打开原始数据表",
-    )
-    if data.workbook_mode and bot.base_url:
-        query = urlencode(
-            {
-                "dataset": data.dataset,
-                "year": data.reading_date.year,
-                "month": data.reading_date.month,
-            }
-        )
-        link = "打开能源报表", f"{bot.base_url.rstrip('/')}/energy/reports?{query}"
     return render_energy_card(
         title,
         description,
         form=form,
-        link=link,
+        link=energy_report_link(
+            bot, data.dataset, data.reading_date, open_entry=not data.workbook_mode
+        ),
         subtitle=f"数据日期：{data.reading_date}",
     )
 
@@ -302,12 +296,33 @@ async def prepare_entry_card(
     data = EntryCardRun.model_validate(run.definition)
     actor = await entry_actor(db, data.target)
     if actor is None or not actor.feishu_user_id:
-        raise AppException(422, "收件人需绑定飞书用户 ID 并具有原始数据填写权限")
+        raise AppException(422, "收件人需绑定飞书用户 ID 并具有能源报表操作权限")
     if data.app_id is not None and (
         data.app_id != bot.app_id or actor.feishu_user_id != data.feishu_user_id
     ):
         raise AppException(409, "飞书应用或收件人身份已变更，请重新发送卡片")
     if data.card_payload is not None:
+        # Keep the queued form and field versions, but resolve its link at delivery.
+        card = json.loads(data.card_payload)
+        elements = card["body"]["elements"]
+        for index, element in enumerate(elements):
+            if element.get("tag") != "button" or not any(
+                behavior.get("type") == "open_url"
+                for behavior in element.get("behaviors", [])
+            ):
+                continue
+            link = energy_report_link(
+                bot, data.dataset, data.reading_date, open_entry=not data.workbook_mode
+            )
+            if link is None:
+                del elements[index]
+            else:
+                elements[index] = _link_button(link)
+            card_payload = json.dumps(card, ensure_ascii=False, separators=(",", ":"))
+            if card_payload != data.card_payload:
+                data.card_payload = card_payload
+                run.definition = data.model_dump(mode="json")
+            break
         return actor.feishu_user_id, data.card_payload
     service = EnergyLedgerService(db, actor)
     day = data.reading_date

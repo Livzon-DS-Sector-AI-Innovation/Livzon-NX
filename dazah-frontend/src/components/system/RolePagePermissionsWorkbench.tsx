@@ -17,6 +17,7 @@ import type { RoleItem } from "@/lib/api/client/admin"
 import type { DepartmentItem } from "@/lib/api/server/admin"
 import { getPermissionModuleName } from "@/lib/menu-config"
 import { productionPageSections } from "@/lib/production-overview-sections"
+import { EquipmentWorkshopScope } from "@/components/shared/EquipmentWorkshopScope"
 import {
   pageGrantChanges, pagePermissionTier, pagePermissionTierLabel,
   pagePermissionTierOptions, pageScopeIssue, pageScopeSummary, permissionsForTier, type PagePermissionTier,
@@ -44,7 +45,7 @@ type Grant = {
 }
 const order: Level[] = ["access", "query", "operate"]
 const scopeNames: Record<string, string> = {
-  not_applicable: "待接入数据范围", department_tree: "本部门及下级",
+  not_applicable: "不按部门划分", department_tree: "本部门及下级",
   departments: "指定部门及下级", all: "本页面全部数据", self: "仅本人",
   production_fermentation: "发酵数据", production_extraction: "提炼数据",
 }
@@ -549,7 +550,7 @@ export function RolePagePermissionsWorkbench({ role, roles, departments, onClose
 
   const selectedActions = selected?.sensitive_actions ?? []
   const selectedScopeTypes = selected?.supported_scope_types ?? []
-  const supportsDataScope = selectedScopeTypes.some((value) => value !== "not_applicable")
+  const supportsDataScope = selectedScopeTypes.length > 1
   const selectedSections = productionPageSections(selected?.page_key)
   const selectedChange = changes.find((change) => change.pageKey === selected?.page_key)
   const configuredCount = definitionList.filter((definition) => editable[definition.page_key]?.permissions.length).length
@@ -715,20 +716,23 @@ export function RolePagePermissionsWorkbench({ role, roles, departments, onClose
             </section>
             <section className={`${styles.detailSection} ${styles.scopeSection}`} aria-label="数据范围">
               <h3><DatabaseOutlined /><label htmlFor="permission-data-scope">数据范围</label></h3>
-              <Select id="permission-data-scope" aria-label={`${selected.page_name}数据范围`} value={selectedGrant.scopeType}
+              {selected.workshop_scope_options &&
+                (selectedGrant.scopeType === "not_applicable" || selectedGrant.scopeType === "all") ?
+                <EquipmentWorkshopScope options={selected.workshop_scope_options} value={selectedGrant.visibleSections}
+                  disabled={controlsDisabled || !selectedGrant.permissions.includes("query")}
+                  onChange={(visibleSections) => update(selected.page_key, { visibleSections })} /> :
+                <Select id="permission-data-scope" aria-label={`${selected.page_name}数据范围`} value={selectedGrant.scopeType}
                 disabled={controlsDisabled || !selectedGrant.permissions.length || !supportsDataScope}
                 options={selectedScopeTypes.map((value) => ({
                   value, label: value === "all" && selected.page_key === "production:overview" ? "全部生产数据" : scopeNames[value],
                 }))}
-                onChange={(scopeType) => update(selected.page_key, { scopeType, departmentIds: [] })} />
+                onChange={(scopeType) => update(selected.page_key, { scopeType, departmentIds: [] })} />}
               {selectedGrant.scopeType === "departments" && <Select mode="multiple" aria-label={`${selected.page_name}指定部门`}
                 disabled={controlsDisabled || !selectedGrant.permissions.length} value={selectedGrant.departmentIds}
                 options={departments.map((department) => ({ value: department.feishu_department_id, label: department.name }))}
                 onChange={(departmentIds) => update(selected.page_key, { departmentIds })}
                 status={pageScopeIssue(selectedGrant.scopeType, selectedGrant.departmentIds,
                   selectedScopeTypes, activeDepartmentIds) ? "error" : undefined} />}
-              <p>{!supportsDataScope ? "此页面暂未接入数据范围。"
-                : selectedGrant.permissions.length ? "控制用户可查看和操作的数据范围。" : "授予页面入口后可配置数据范围。"}</p>
             </section>
             {selectedSections.length > 0 && <section className={styles.detailSection} aria-label="页面内可见项">
               <h3><FolderFilled />页面内可见项</h3>

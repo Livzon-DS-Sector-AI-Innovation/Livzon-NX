@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { App } from 'antd'
 import { afterEach, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({ allowed: true, save: vi.fn(), invalidate: vi.fn() }))
-vi.mock('@/stores/auth', () => ({ useAuthStore: (select: (auth: { hasPagePermission: (page: string) => boolean }) => boolean) => select({ hasPagePermission: page => page === 'energy:entry' && state.allowed }) }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: (select: (auth: { hasPagePermission: (page: string) => boolean }) => boolean) => select({ hasPagePermission: page => page === 'energy:reports' && state.allowed }) }))
 vi.mock('@/actions/energy-ledger', () => ({ saveDirectReadings: state.save }))
 vi.mock('./EnergyWorkbookImport', () => ({ EnergyWorkbookImport: () => null }))
 vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: state.invalidate }), useQuery: ({ queryKey }: { queryKey: string[] }) => ({ data: queryKey[1] === 'workbook' ? {
@@ -38,7 +38,7 @@ it('keeps an earlier pending edit when entering another cell, and undoes only th
   expect(state.save).toHaveBeenCalledTimes(1)
   expect(state.save.mock.calls[0][0].values).toEqual([{ point_id: 'p3', value: '13', version: 0 }])
 })
-it('leaves every cell read-only without the original entry grant', async () => {
+it('leaves every cell read-only without report operation permission', async () => {
   state.allowed = false; await mount()
   await act(async () => document.querySelector('[data-grid-column="1"]')?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
   expect(document.querySelector('input[aria-label="单元格数值"]')).toBeNull()

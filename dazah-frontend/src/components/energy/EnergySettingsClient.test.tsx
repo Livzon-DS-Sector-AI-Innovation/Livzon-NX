@@ -7,6 +7,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Bot, EntryCardSettings } from '@/lib/api/energy-ledger'
 
+const access = vi.hoisted(() => ({ query: true, configure: true }))
+vi.mock('@/stores/auth', () => ({
+  useAuthStore: (select: (state: { hasPagePermission: (key: string, level: string, action?: string) => boolean }) => boolean) =>
+    select({ hasPagePermission: (key, level, action) => key === 'energy:settings' &&
+      (level === 'query' ? access.query : level === 'operate' && action === 'sync_config' && access.configure) }),
+}))
+
 vi.mock('@/actions/energy-ledger', () => ({
   saveLedgerBot: vi.fn(), retryLedgerNotification: vi.fn(),
   saveEnergyEntryCardSettings: vi.fn(), sendEnergyEntryCard: vi.fn(),
@@ -38,6 +45,8 @@ let client: QueryClient
 const tick = () => new Promise(resolve => setTimeout(resolve, 30))
 beforeEach(() => {
   vi.clearAllMocks()
+  access.query = true
+  access.configure = true
   vi.mocked(ledgerRequest).mockImplementation(async path => {
     const data: Record<string, unknown> = {
       '/input-fields': [], '/workbook-formulas': [], '/bot-config': bot, '/entry-card-settings': cards,
@@ -48,6 +57,7 @@ beforeEach(() => {
 })
 afterEach(async () => { await act(async () => root?.unmount()); client?.clear(); root = undefined; document.body.replaceChildren() })
 async function render(manager = true, dark = false) {
+  access.configure = manager
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const host = document.createElement('div'); document.body.append(host); root = createRoot(host)
   await act(async () => {
@@ -65,6 +75,12 @@ async function click(label: string, scope: ParentNode = document) {
   expect(button, label).toBeDefined()
   await act(async () => { button!.click() })
   await act(async () => { await tick() })
+}
+async function confirmAction(label: string, confirm = '确认保存') {
+  await click(label)
+  const dialog = document.querySelector('[role=dialog]')
+  expect(dialog).not.toBeNull()
+  await click(confirm, dialog!)
 }
 async function openPlan(dataset: string) {
   const configure = document.querySelector<HTMLButtonElement>(`button[aria-label="配置${dataset}填报计划"]`)
@@ -117,10 +133,22 @@ async function fill(label: string, value: string) {
     await tick()
   })
 }
-it('blocks non-managers and does not fetch configuration', async () => {
+it('blocks access-only users and does not fetch configuration', async () => {
+  access.query = false
   await render(false)
-  expect(document.body.textContent).toContain('需要能源配置管理操作权限')
+  expect(document.body.textContent).toContain('需要能源配置管理查看权限')
   expect(ledgerRequest).not.toHaveBeenCalled()
+})
+it.each([false, true])('shows configuration and message history without write controls to viewers (dark=%s)', async dark => {
+  await render(false, dark)
+  expect(botRegion().querySelector<HTMLInputElement>('input')?.disabled).toBe(true)
+  expect(botRegion().querySelector('input[type=password]')).toBeNull()
+  expect(button('保存机器人配置')).toBeUndefined()
+  expect(button('保存填报计划')).toBeUndefined()
+  expect(button('发送填报卡片')).toBeUndefined()
+  await openTab('消息记录')
+  expect(document.body.textContent).toContain('发送失败')
+  expect(button('重试')).toBeUndefined()
 })
 it.each([false, true])('shows only Feishu settings and sends no retired requests (dark=%s)', async dark => {
   await render(true, dark)
@@ -166,7 +194,8 @@ it('keeps configured secrets blank and scopes notification retry feedback to the
   expect(button('保存机器人配置', botRegion())?.disabled).toBe(true)
   expect(actions.retryLedgerNotification).not.toHaveBeenCalled()
   await openTab('消息记录')
-  await click('重试'); expect(actions.retryLedgerNotification).toHaveBeenCalledWith('notice-1')
+  await confirmAction('重试', '确认重试')
+  expect(actions.retryLedgerNotification).toHaveBeenCalledWith('notice-1')
   expect(document.querySelector('tr[data-row-key="notice-1"] [aria-live="polite"]')?.textContent).toBe('通知仍不可达')
   expect(botRegion().querySelector('[role=alert]')).toBeNull()
 })
@@ -176,7 +205,7 @@ it('refreshes the message row once a retry is queued', async () => {
   await render()
   await openTab('消息记录')
   vi.mocked(ledgerRequest).mockResolvedValueOnce([queued])
-  await click('重试')
+  await confirmAction('重试', '确认重试')
   const row = document.querySelector('tr[data-row-key="notice-1"]')
   expect(row?.textContent).toContain('待发送')
   expect(row?.querySelector('button')).toBeNull()
@@ -387,12 +416,14 @@ it('preserves bot input and its original version on failure, then clears the sec
   await fill('应用密钥', 'new-test-secret')
   await act(async () => { client.setQueryData(['energy-ledger', 'bot'], latest); await tick() })
   await click('保存机器人配置')
+  expect(actions.saveLedgerBot).not.toHaveBeenCalled()
+  await click('确认保存', document.querySelector('[role=dialog]')!)
   expect(botRegion().textContent).toContain('机器人配置未保存')
   expect(botRegion().querySelector<HTMLInputElement>('input[type=password]')?.value).toBe('new-test-secret')
   expect(actions.saveLedgerBot).toHaveBeenLastCalledWith({
     definition: updated.definition, app_secret: 'new-test-secret', version: 6,
   })
-  await click('保存机器人配置')
+  await confirmAction('保存机器人配置')
   expect(actions.saveLedgerBot).toHaveBeenCalledTimes(2)
   expect(botRegion().querySelector<HTMLInputElement>('input[type=password]')?.value).toBe('')
   expect(button('保存机器人配置', botRegion())?.disabled).toBe(true)
@@ -424,7 +455,7 @@ it('enables a bot with credentials and no webpage address', async () => {
   const toggle = botRegion().querySelector<HTMLButtonElement>('[role=switch]')
   expect(toggle?.getAttribute('aria-checked')).toBe('false')
   await act(async () => { toggle?.click() })
-  await click('保存机器人配置')
+  await confirmAction('保存机器人配置')
   expect(actions.saveLedgerBot).toHaveBeenCalledWith({
     definition: enabled.definition, app_secret: undefined, version: 6,
   })
@@ -543,7 +574,7 @@ it('switches a saved field assignment to whole-sheet sending and saves the selec
   await chooseOption('energy-plan-recipient', '蒸汽填报员 · 锅炉房')
   await chooseOption('energy-plan-date', '发送当天')
   await click('应用配置', drawer)
-  await click('保存填报计划')
+  await confirmAction('保存填报计划')
   expect(actions.saveEnergyEntryCardSettings).toHaveBeenCalledWith(expect.objectContaining({
     schedules: expect.arrayContaining([{ dataset: '电量', recipient_id: 'owner-2', assignments: [], send_time: '07:40', previous_day: false }]),
   }))
@@ -589,7 +620,7 @@ it('saves a single schedule edit even when that schedule has no recipient', asyn
   })
   await render()
   await clearRecipient('电量')
-  await click('保存填报计划')
+  await confirmAction('保存填报计划')
   expect(actions.saveEnergyEntryCardSettings).toHaveBeenCalledWith(expect.objectContaining({
     version: 3, schedules: expect.arrayContaining(schedules),
   }))
@@ -624,9 +655,9 @@ it('recovers from a schedule load error and retains the draft if saving fails', 
   expect(document.body.textContent).toContain('蒸汽填报员')
   await clearRecipient('蒸汽码')
   expect(button('重新载入已保存计划')).toBeUndefined()
-  await click('保存填报计划')
+  await confirmAction('保存填报计划')
   expect(document.body.textContent).toContain('版本已更新，请重试')
-  await click('保存填报计划')
+  await confirmAction('保存填报计划')
   expect(actions.saveEnergyEntryCardSettings).toHaveBeenLastCalledWith(expect.objectContaining({
     version: 3,
     schedules: expect.arrayContaining([expect.objectContaining({ dataset: '蒸汽码', recipient_id: null })]),

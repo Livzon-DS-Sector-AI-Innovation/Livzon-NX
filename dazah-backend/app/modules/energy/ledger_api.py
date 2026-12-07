@@ -2,8 +2,6 @@
 
 from contextlib import suppress
 from datetime import UTC, date, datetime
-from decimal import Decimal
-from io import BytesIO
 from typing import Literal
 from uuid import UUID
 
@@ -34,23 +32,17 @@ from app.modules.energy.ledger_schemas import (
     BotWrite,
     DirectReadingResponse,
     DirectReadingWrite,
-    EnergyMetricOption,
+    EnergyApiResponse,
     EntryCardSend,
     EntryCardSendResponse,
     EntryCardSettings,
     EntryCardSettingsWrite,
-    ImportConfirm,
     ImportResponse,
     LedgerOptions,
-    MeterDefinition,
     MeterResponse,
     NotificationResponse,
     NumberImportConfirm,
-    ReportResponse,
-    ReportScope,
     RevisionResponse,
-    RuleDefinition,
-    UsageRow,
     WorkbookCell,
     WorkbookCreate,
     WorkbookDataset,
@@ -59,10 +51,8 @@ from app.modules.energy.ledger_schemas import (
     WorkbookReport,
 )
 from app.modules.energy.ledger_service import EnergyLedgerService
-from app.modules.energy.ledger_template import TemplateDraftResponse
-from app.modules.energy.ledger_workbook import DATASETS, EnergyWorkbookService
+from app.modules.energy.ledger_workbook import EnergyWorkbookService
 from app.modules.energy.ledger_workbook_edits import WorkbookEdits
-from app.modules.energy.schemas import EnergyApiResponse
 from app.platform.identity.deps import RequiredUser
 
 router = APIRouter()
@@ -94,56 +84,15 @@ async def meters(
     )
 
 
-@router.get("/reporting", response_model=EnergyApiResponse[ReportResponse])
-async def report(
-    start_date: date,
-    end_date: date,
-    report_scope: ReportScope = "detail",
-    workshop: str | None = Query(None, max_length=100),
-    category: str | None = Query(None, max_length=40),
-    metric_key: str | None = Query(None, max_length=100),
-    page: int = Query(1, ge=1),
-    page_size: int = Query(100, ge=1, le=500),
-    include_basis: bool = False,
-    service: EnergyLedgerService = Depends(ledger_service),
-) -> JSONResponse:
-    return success_response(
-        (
-            await service.report(
-                start_date,
-                end_date,
-                report_scope=report_scope,
-                workshop=workshop,
-                category=category,
-                metric_key=metric_key,
-                page=page,
-                page_size=page_size,
-                include_basis=include_basis,
-            )
-        ).model_dump(mode="json")
-    )
-
-
-@router.get("/reporting/trace/{fact_id}", response_model=EnergyApiResponse[UsageRow])
-async def trace(
-    fact_id: UUID, service: EnergyLedgerService = Depends(ledger_service)
-) -> JSONResponse:
-    return success_response((await service.trace(fact_id)).model_dump(mode="json"))
-
-
 @router.get(
     "/reporting/datasets", response_model=EnergyApiResponse[list[WorkbookDataset]]
 )
 async def workbook_datasets(
-    year: int | None = Query(None, ge=2000, le=2100),
-    month: int | None = Query(None, ge=1, le=12),
+    year: int = Query(..., ge=2000, le=2100),
+    month: int = Query(..., ge=1, le=12),
     service: EnergyLedgerService = Depends(ledger_service),
 ) -> JSONResponse:
-    datasets = (
-        await EnergyWorkbookService(service).datasets(year, month)
-        if year is not None and month is not None
-        else DATASETS
-    )
+    datasets = await EnergyWorkbookService(service).datasets(year, month)
     return success_response(
         [item.model_dump(mode="json", exclude_none=True) for item in datasets]
     )
@@ -163,30 +112,6 @@ async def create_workbook_dataset(
 ) -> JSONResponse:
     edits = WorkbookEdits(EnergyWorkbookService(service), payload.year, payload.month)
     return success_response((await edits.create(payload)).model_dump(mode="json"))
-
-
-@router.get(
-    "/reporting/metrics", response_model=EnergyApiResponse[list[EnergyMetricOption]]
-)
-async def reporting_metrics(
-    service: EnergyLedgerService = Depends(ledger_service),
-) -> JSONResponse:
-    definitions: list[tuple[str, MeterDefinition | RuleDefinition]] = [
-        *(("point:", item.definition) for item in await service.meters()),
-        *(("rule:", item.definition) for item in await service.rules()),
-    ]
-    return success_response(
-        [
-            EnergyMetricOption(
-                metric_key=kind + definition.code,
-                name=definition.name,
-                category=definition.category,
-                unit=definition.unit,
-            ).model_dump(mode="json")
-            for kind, definition in definitions
-            if definition.enabled
-        ]
-    )
 
 
 @router.get("/reporting/workbook", response_model=EnergyApiResponse[WorkbookReport])
@@ -285,138 +210,17 @@ async def export_workbook(
     )
 
 
-@router.get("/reporting/export")
-async def export_report(
-    start_date: date,
-    end_date: date,
-    report_scope: ReportScope = "detail",
-    workshop: str | None = None,
-    category: str | None = None,
-    metric_key: str | None = Query(None, max_length=100),
-    service: EnergyLedgerService = Depends(ledger_service),
-) -> Response:
-    report = await service.report(
-        start_date,
-        end_date,
-        report_scope=report_scope,
-        workshop=workshop,
-        category=category,
-        metric_key=metric_key,
-        include_all=True,
-    )
-    from asyncio import to_thread
-
-    import openpyxl
-
-    def build() -> bytes:
-        workbook = openpyxl.Workbook(write_only=True)
-        sheet = workbook.create_sheet("能源报表")
-        sheet.append(
-            ["日期", "指标", "能源", "车间", "温度", "单位", "计算值", "有效值", "状态"]
-        )
-        for row in report.rows:
-            # Preserve text as text, including formula-like external names.
-            from openpyxl.cell import WriteOnlyCell
-
-            def numeric(value: Decimal | None) -> float | str | None:
-                if value is None:
-                    return None
-                return (
-                    float(value)
-                    if len(value.normalize().as_tuple().digits) <= 15
-                    else str(value)
-                )
-
-            values: list[str | float | datetime | None] = [
-                datetime.combine(row.usage_date, datetime.min.time()),
-                row.name,
-                row.category,
-                row.workshop,
-                row.temperature,
-                row.unit,
-                numeric(row.calculated_value),
-                numeric(row.effective_value),
-                row.status,
-            ]
-            cells = []
-            for value in values:
-                cell = WriteOnlyCell(sheet, value=value)
-                if isinstance(value, str):
-                    cell.data_type = "s"
-                cells.append(cell)
-            sheet.append(cells)
-        output = BytesIO()
-        workbook.save(output)
-        return output.getvalue()
-
-    return Response(
-        await to_thread(build),
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={
-            "Content-Disposition": (
-                f'attachment; filename="energy-{start_date}-{end_date}.xlsx"'
-            )
-        },
-    )
-
-
-@router.get("/data-quality", response_model=EnergyApiResponse[ReportResponse])
-async def quality(
-    start_date: date,
-    end_date: date,
-    page: int = Query(1, ge=1),
-    page_size: int = Query(100, ge=1, le=500),
-    workshop: str | None = Query(None, max_length=100),
-    category: str | None = Query(None, max_length=40),
-    quality_status: str | None = Query(None, max_length=40),
-    service: EnergyLedgerService = Depends(ledger_service),
-) -> JSONResponse:
-    data = await service.report(
-        start_date,
-        end_date,
-        report_scope="all",
-        include_all=True,
-        workshop=workshop,
-        category=category,
-    )
-    data.rows = [
-        row
-        for row in data.rows
-        if row.status not in {"complete", "adjusted"} or row.provenance.get("late")
-    ]
-    from collections import Counter
-
-    data.quality_counts = dict(
-        Counter(
-            row.status
-            if row.status not in {"complete", "adjusted"}
-            else "late_submission"
-            for row in data.rows
-        )
-    )
-    if quality_status:
-        data.rows = [
-            row
-            for row in data.rows
-            if row.status == quality_status
-            or (quality_status == "late_submission" and row.provenance.get("late"))
-        ]
-    data.total_count = len(data.rows)
-    data.rows = data.rows[(page - 1) * page_size : page * page_size]
-    return success_response(data.model_dump(mode="json"))
-
-
 @router.get(
-    "/ledger-history/{kind}/{entity_id}",
+    "/ledger-history/reading/{entity_id}",
     response_model=EnergyApiResponse[list[RevisionResponse]],
 )
-async def history(
-    kind: str, entity_id: UUID, service: EnergyLedgerService = Depends(ledger_service)
+async def reading_history(
+    entity_id: UUID, service: EnergyLedgerService = Depends(ledger_service)
 ) -> JSONResponse:
     return success_response(
         [
             item.model_dump(mode="json")
-            for item in await service.history(kind, entity_id)
+            for item in await service.reading_history(entity_id)
         ]
     )
 
@@ -425,7 +229,6 @@ async def history(
 async def get_bot(
     service: EnergyLedgerService = Depends(ledger_service),
 ) -> JSONResponse:
-    await service.require_manager()
     return success_response((await read_bot(service.db)).model_dump(mode="json"))
 
 
@@ -444,7 +247,6 @@ async def put_bot(
 async def get_entry_cards(
     service: EnergyLedgerService = Depends(ledger_service),
 ) -> JSONResponse:
-    await service.require_manager()
     return success_response(
         (await read_entry_card_settings(service, datetime.now(UTC))).model_dump(
             mode="json"
@@ -590,7 +392,6 @@ async def notifications(
     | None = None,
     service: EnergyLedgerService = Depends(ledger_service),
 ) -> JSONResponse:
-    await service.require_manager()
     if reading_date_from and reading_date_to and reading_date_from > reading_date_to:
         raise AppException(422, "填报开始日期不能晚于结束日期")
     run = EnergyNotificationRun
@@ -667,7 +468,6 @@ async def import_preview(
     year: int = Query(..., ge=2000, le=2100),
     start_date: date | None = Query(None),
     end_date: date | None = Query(None),
-    numbers_only: bool = Query(True),
     file: UploadFile = File(...),
     service: EnergyLedgerService = Depends(ledger_service),
 ) -> JSONResponse:
@@ -686,7 +486,7 @@ async def import_preview(
     return success_response(
         (
             await preview_import(
-                service, content, year, start_date, end_date, numbers_only=numbers_only
+                service, content, year, start_date, end_date, numbers_only=True
             )
         ).model_dump(mode="json")
     )
@@ -697,7 +497,7 @@ async def import_preview(
 )
 async def import_confirm(
     batch_id: UUID,
-    payload: ImportConfirm | NumberImportConfirm,
+    payload: NumberImportConfirm,
     service: EnergyLedgerService = Depends(ledger_service),
 ) -> JSONResponse:
     return success_response(
@@ -726,18 +526,4 @@ async def save_input_readings(
 
     return success_response(
         (await write_entries(service, payload)).model_dump(mode="json")
-    )
-
-
-@router.post(
-    "/imports/{batch_id}/prepare",
-    response_model=EnergyApiResponse[TemplateDraftResponse],
-)
-async def prepare_workbook(
-    batch_id: UUID, service: EnergyLedgerService = Depends(ledger_service)
-) -> JSONResponse:
-    from app.modules.energy.ledger_imports import prepare_import
-
-    return success_response(
-        (await prepare_import(service, batch_id)).model_dump(mode="json")
     )

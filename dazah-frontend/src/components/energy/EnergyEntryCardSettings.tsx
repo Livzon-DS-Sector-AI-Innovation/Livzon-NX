@@ -33,11 +33,12 @@ function renderTiming(row: EntryCardSchedule) {
   </div>
 }
 
-export function EnergyEntryCardSettings({ botEnabled, onDirtyChange }: {
+export function EnergyEntryCardSettings({ botEnabled, canConfigure, onDirtyChange }: {
   botEnabled: boolean
+  canConfigure: boolean
   onDirtyChange: (dirty: boolean) => void
 }) {
-  const { message } = App.useApp()
+  const { message, modal } = App.useApp()
   const { sm } = Grid.useBreakpoint()
   const client = useQueryClient()
   const query = useQuery({
@@ -116,7 +117,7 @@ export function EnergyEntryCardSettings({ botEnabled, onDirtyChange }: {
   }
 
   async function save() {
-    if (!draft || saving) return
+    if (!canConfigure || !draft || saving) return
     setSaving(true)
     setSaveError('')
     try {
@@ -134,7 +135,7 @@ export function EnergyEntryCardSettings({ botEnabled, onDirtyChange }: {
   }
 
   async function sendNow() {
-    if (!canSend || !send || !sendDataset || sending) return
+    if (!canConfigure || !canSend || !send || !sendDataset || sending) return
     setSending(true)
     setSendError('')
     try {
@@ -159,10 +160,10 @@ export function EnergyEntryCardSettings({ botEnabled, onDirtyChange }: {
   return <section className={styles.section} aria-labelledby="energy-entry-card-heading">
     <div className={styles.planHeader}>
       {heading}
-      <Button disabled={!botEnabled || saving} onClick={() => {
+      {canConfigure && <Button disabled={!botEnabled || saving} onClick={() => {
         setSendError('')
         setSend({ mode: 'plan', readingDate: shanghaiDate.format(new Date()) })
-      }}>发送填报卡片</Button>
+      }}>发送填报卡片</Button>}
     </div>
     <Table<EntryCardSchedule>
       rowKey="dataset"
@@ -190,17 +191,23 @@ export function EnergyEntryCardSettings({ botEnabled, onDirtyChange }: {
           </div>
         } },
         ...(sm ? [{ title: '定时发送（北京时间）', width: 148, render: (_: unknown, row: EntryCardSchedule) => renderTiming(row) }] : []),
-        { title: '操作', width: 72, render: (_, row) => <Button size="small" disabled={saving}
-          aria-label={`配置${row.dataset}填报计划`} onClick={() => setEditing(row.dataset)}>配置</Button> },
+        ...(canConfigure ? [{ title: '操作', width: 72, render: (_: unknown, row: EntryCardSchedule) => <Button size="small" disabled={saving}
+          aria-label={`配置${row.dataset}填报计划`} onClick={() => setEditing(row.dataset)}>配置</Button> }] : []),
       ]}
     />
-    <div className={`${styles.actions} ${styles.planActions}`}>
+    {canConfigure && <div className={`${styles.actions} ${styles.planActions}`}>
       {saveError && <Typography.Text type="danger" aria-live="polite">{saveError}</Typography.Text>}
       <div className={styles.buttons}>
-        <Button type="primary" disabled={!draft || saving} loading={saving} onClick={() => void save()}>保存填报计划</Button>
+        <Button type="primary" disabled={!draft || saving} loading={saving} onClick={() => modal.confirm({
+          title: '保存能源填报计划？',
+          content: '后续飞书卡片将按更新后的收件人和发送时间投递。',
+          okText: '确认保存',
+          cancelText: '取消',
+          onOk: save,
+        })}>保存填报计划</Button>
       </div>
-    </div>
-    {editingRow && <EnergyEntryCardAssignments
+    </div>}
+    {canConfigure && editingRow && <EnergyEntryCardAssignments
       schedule={editingRow}
       fields={fieldOptions[editingRow.dataset] ?? []}
       people={people}
@@ -212,7 +219,7 @@ export function EnergyEntryCardSettings({ botEnabled, onDirtyChange }: {
     />}
     <Modal
       title="发送填报卡片"
-      open={Boolean(send)}
+      open={canConfigure && Boolean(send)}
       centered
       okText="确认发送"
       cancelText="取消"

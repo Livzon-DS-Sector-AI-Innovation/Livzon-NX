@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { usePathname, useSearchParams } from 'next/navigation'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { App, Button, Input, Modal, Select, Typography } from 'antd'
+import { App, Button, Drawer, Input, Modal, Select, Typography } from 'antd'
+import dayjs from 'dayjs'
 import { MenuFoldOutlined, MenuUnfoldOutlined, PlusOutlined } from '@ant-design/icons'
 import { createEnergyWorkbook } from '@/actions/energy-ledger'
 import PlatformNotice from '@/components/shared/PlatformNotice'
@@ -14,6 +15,7 @@ import { useAuthStore } from '@/stores/auth'
 import { EnergyPeriodSelect } from './EnergyPeriodSelect'
 import { EnergyWorkbookClient } from './EnergyWorkbookClient'
 import { EnergyReportNavigator } from './EnergyReportNavigator'
+import { EnergyReportEntry } from './EnergyReportEntry'
 import { resolveMonth } from './energy-period'
 import styles from './EnergyWorkbookGrid.module.css'
 
@@ -26,12 +28,14 @@ export function EnergyReportsClient() {
   const queryClient = useQueryClient()
   const selectedMonth = resolveMonth(new URLSearchParams(params))
   const [directoryOpen, setDirectoryOpen] = useState(true)
-  const [dirty, setDirty] = useState(false)
+  const [reportDirty, setReportDirty] = useState(false)
+  const [entryDirty, setEntryDirty] = useState(false)
   const [newName, setNewName] = useState<string>()
   const [createError, setCreateError] = useState('')
   const [creating, setCreating] = useState(false)
   const navigation = useRef<'idle' | 'confirming' | 'leaving'>('idle')
   const canEdit = useAuthStore(state => state.hasPagePermission('energy:reports', 'operate'))
+  const canQuery = useAuthStore(state => state.hasPagePermission('energy:reports', 'query'))
   const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false)
   const datasetQuery = reportQuery(selectedMonth)
   const datasetKey = ['energy-ledger', 'datasets', datasetQuery]
@@ -42,6 +46,15 @@ export function EnergyReportsClient() {
   const requestedDataset = workbookDatasetName(params.get('dataset') || DAILY_USAGE_DATASET)
   const selectedDataset = datasets.data?.find(sheet => workbookDatasetName(sheet.name) === requestedDataset)?.name
     ?? datasets.data?.[0]?.name ?? requestedDataset
+  const readingDate = params.get('reading_date')
+  const entryDate = hydrated && canQuery && params.get('dataset') && readingDate
+    && /^\d{4}-\d{2}-\d{2}$/.test(readingDate)
+    && dayjs(readingDate).format('YYYY-MM-DD') === readingDate
+    && dayjs(readingDate).year() === selectedMonth.year
+    && dayjs(readingDate).month() + 1 === selectedMonth.month
+    ? readingDate
+    : undefined
+  const dirty = reportDirty || entryDirty
 
   useEffect(() => {
     if (!dirty) return
@@ -65,17 +78,47 @@ export function EnergyReportsClient() {
       event.stopImmediatePropagation()
       confirmLeave(() => anchor.click())
     }
+    function protectUnload(event: BeforeUnloadEvent) {
+      if (navigation.current !== 'leaving') event.preventDefault()
+    }
     const stopInterceptingSidebar = interceptSidebarNavigation(confirmLeave)
     document.addEventListener('click', protectReport, true)
+    window.addEventListener('beforeunload', protectUnload)
     return () => {
       stopInterceptingSidebar()
       document.removeEventListener('click', protectReport, true)
+      window.removeEventListener('beforeunload', protectUnload)
     }
   }, [dirty, modal, pathname])
 
   function applyFilters(year: number, month: number, dataset: string) {
     // Keep worksheet and period navigation on the client.
+    setEntryDirty(false)
     window.history.replaceState(null, '', `${pathname}?${reportQuery({ year, month, dataset })}`)
+  }
+
+  function openEntry() {
+    const { year, month } = selectedMonth
+    const today = dayjs()
+    const reading_date = today.year() === year && today.month() + 1 === month
+      ? today.format('YYYY-MM-DD')
+      : `${year}-${String(month).padStart(2, '0')}-01`
+    window.history.replaceState(null, '', `${pathname}?${reportQuery({ year, month, dataset: selectedDataset, reading_date })}`)
+  }
+
+  function closeEntry() {
+    const close = () => applyFilters(selectedMonth.year, selectedMonth.month, requestedDataset)
+    if (!entryDirty) {
+      close()
+      return
+    }
+    modal.confirm({
+      title: '关闭当前填报？',
+      content: '关闭后将丢弃未保存的输入。',
+      okText: '放弃输入并关闭',
+      cancelText: '继续填写',
+      onOk: close,
+    })
   }
 
   function selectPeriod(change: Partial<typeof selectedMonth>) {
@@ -127,7 +170,10 @@ export function EnergyReportsClient() {
           onYear={year => selectPeriod({ year })}
           onMonth={month => selectPeriod({ month })}
         />
-        <Button size="small" onClick={() => confirmNavigation(() => window.history.replaceState(null, '', pathname))}>重置</Button>
+        <Button size="small" onClick={() => confirmNavigation(() => {
+          setEntryDirty(false)
+          window.history.replaceState(null, '', pathname)
+        })}>重置</Button>
       </div>
       <Select
         size="small"
@@ -164,9 +210,31 @@ export function EnergyReportsClient() {
         />}
       </div>
       <section className={styles.reportContent} aria-label="报表查询结果">
-        <EnergyWorkbookClient key={`${selectedMonth.year}:${selectedMonth.month}:${selectedDataset}`} year={selectedMonth.year} month={selectedMonth.month} dataset={selectedDataset} onDirtyChange={setDirty} />
+        <EnergyWorkbookClient
+          key={`${selectedMonth.year}:${selectedMonth.month}:${selectedDataset}`}
+          year={selectedMonth.year}
+          month={selectedMonth.month}
+          dataset={selectedDataset}
+          onDirtyChange={setReportDirty}
+          onOpenEntry={openEntry}
+        />
       </section>
     </div>
+    <Drawer
+      title={`按日填报 · ${requestedDataset}`}
+      open={Boolean(entryDate)}
+      onClose={closeEntry}
+      size={820}
+      destroyOnHidden
+      maskClosable={false}
+    >
+      {entryDate && <EnergyReportEntry
+        key={`${requestedDataset}:${entryDate}`}
+        dataset={requestedDataset}
+        initialDate={entryDate}
+        onDirtyChange={setEntryDirty}
+      />}
+    </Drawer>
     <Modal title={`新增 ${selectedMonth.year}年${selectedMonth.month}月报表`} open={newName !== undefined} okText="创建" cancelText="取消"
       confirmLoading={creating} okButtonProps={{ disabled: !newName?.trim() }} onOk={() => void createReport()}
       onCancel={() => { if (!creating) setNewName(undefined) }}>

@@ -5,7 +5,7 @@ import { useSearchParams } from 'next/navigation'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { BarChartOutlined, CalendarOutlined, FireOutlined, LineChartOutlined, PieChartOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons'
 import { Button, Card, Empty, Segmented, Skeleton, Statistic, Tag, Typography, theme } from 'antd'
-import ThemedEChart from '@/components/shared/ThemedEChart'
+import ThemedSeriesChart from '@/components/shared/ThemedSeriesChart'
 import { DAILY_USAGE_DATASET, ledgerRequest, reportQuery, type WorkbookReport } from '@/lib/api/energy-ledger'
 import { coverageOption, shareOption, trendOption } from './dashboard-data'
 import { DAILY_USAGE_GROUPS, STEAM_SHARE_KEY, dashboardPeriods, displayMetric, monthlyOption, summarizeMetric, summarizeSteamComposition, type DailyUsageField } from './dashboard-summary'
@@ -100,11 +100,11 @@ export function EnergyDashboard() {
             <Statistic title={`${ratio ? '最高日占比' : '最高日用量'}${metric.peak ? ` · ${metric.peak.date.slice(5)}` : ''}`} value={displayMetric(metric.peak?.value ?? null, showPercent)} />
             <Tag>已统计 {metric.available} 天</Tag>
           </div>
-          <ThemedEChart option={trendOption(label, showPercent ? '%' : '数值', showPercent ? metric.points.map(point => ({ ...point, value: point.value === null ? null : point.value * 100 })) : metric.points)} style={{ height: 250 }} />
+          <ThemedSeriesChart option={trendOption(label, showPercent ? '%' : '数值', showPercent ? metric.points.map(point => ({ ...point, value: point.value === null ? null : point.value * 100 })) : metric.points)} style={{ height: 250 }} />
         </Card>
         <Card size="small" title={<span className={styles.chartTitle}><PieChartOutlined aria-hidden />蒸汽来源构成</span>}
           extra={composition?.days ? <Tag>同日有效 {composition.days} 天</Tag> : undefined} className={styles.chart}>
-          <ThemedEChart option={{
+          <ThemedSeriesChart option={{
             ...shareOption('蒸汽来源构成', steamParts),
             color: [token.colorPrimary, token.colorInfo],
           }} style={{ height: 224 }} />
@@ -118,10 +118,10 @@ export function EnergyDashboard() {
         </Card>
         <Card size="small" title={<span className={styles.chartTitle}><BarChartOutlined aria-hidden />{`${label}月度对比`}</span>}
           extra={!ratio ? <Segmented size="small" aria-label="月度对比口径" value={comparison} onChange={setComparison} options={[{ value: 'total', label: '月累计' }, { value: 'average', label: '日均' }]} /> : undefined} className={styles.chart}>
-          <ThemedEChart option={monthlyOption(label, requests.map(request => request.data), selected, comparison === 'average', periods, showPercent)} style={{ height: 260 }} />
+          <ThemedSeriesChart option={monthlyOption(label, requests.map(request => request.data), selected, comparison === 'average', periods, showPercent)} style={{ height: 260 }} />
         </Card>
         <Card size="small" title={<span className={styles.chartTitle}><CalendarOutlined aria-hidden />数据覆盖</span>} className={styles.chart}>
-          <ThemedEChart option={coverageOption(coverage, metric.days, [token.colorPrimary, token.colorBorder])} style={{ height: 260 }} />
+          <ThemedSeriesChart option={coverageOption(coverage, metric.days, [token.colorPrimary, token.colorBorder])} style={{ height: 260 }} />
         </Card>
       </div>}
   </div>

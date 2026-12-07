@@ -92,7 +92,7 @@ class EntryCardRun(LedgerSchema):
 
 async def entry_actor(db: AsyncSession, user_id: UUID) -> User | None:
     user = await active_user_with_page_permission(
-        db, user_id, "energy:entry", "operate"
+        db, user_id, "energy:reports", "operate"
     )
     return user if user and user.feishu_user_id else None
 
@@ -177,7 +177,7 @@ async def _require_recipient(db: AsyncSession, user_id: UUID) -> User:
     if actor is None:
         raise AppException(
             422,
-            "收件人需绑定飞书用户 ID 并具有原始数据填写权限",
+            "收件人需绑定飞书用户 ID 并具有能源报表操作权限",
             detail={"error_code": "ENERGY_ENTRY_CARD_RECIPIENT_INVALID"},
         )
     return actor
@@ -293,7 +293,7 @@ async def queue_manual_entry_cards(
     if not targets:
         raise AppException(
             422,
-            "收件人需绑定飞书用户 ID 并具有原始数据填写权限",
+            "收件人需绑定飞书用户 ID 并具有能源报表操作权限",
             detail={"error_code": "ENERGY_ENTRY_CARD_RECIPIENT_INVALID"},
         )
     await _validate_fields(service, payload.dataset, routing, payload.reading_date)

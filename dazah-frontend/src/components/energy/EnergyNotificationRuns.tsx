@@ -40,7 +40,7 @@ function formatNotificationTime(value?: string | null) {
 }
 
 function NotificationRetry({ row }: { row: Notification }) {
-  const { message } = App.useApp()
+  const { message, modal } = App.useApp()
   const client = useQueryClient()
   const retry = useMutation({
     mutationFn: () => resolveLedgerAction(retryLedgerNotification(row.id)),
@@ -52,7 +52,13 @@ function NotificationRetry({ row }: { row: Notification }) {
   })
   if (!['failed', 'retry'].includes(row.status) && !retry.isPending) return '—'
   return <div className={styles.rowAction}>
-    <Button size="small" loading={retry.isPending} onClick={() => retry.mutate()}>重试</Button>
+    <Button size="small" loading={retry.isPending} onClick={() => modal.confirm({
+      title: '重试发送能源消息？',
+      content: `该消息将重新进入飞书发送队列${row.recipient_name ? `，收件人为${row.recipient_name}` : ''}。`,
+      okText: '确认重试',
+      cancelText: '取消',
+      onOk: () => retry.mutate(),
+    })}>重试</Button>
     {retry.error && <Typography.Text type="danger" aria-live="polite">{getUserErrorMessage(retry.error.message, '消息重试未完成')}</Typography.Text>}
   </div>
 }
@@ -66,7 +72,11 @@ function notificationPageQuery(page: number, filters: NotificationFilters) {
   }
 }
 
-export function EnergyNotificationRuns({ active }: { active: boolean }) {
+export function EnergyNotificationRuns({ active, canRetry, canRetryReceipt }: {
+  active: boolean
+  canRetry: boolean
+  canRetryReceipt: boolean
+}) {
   const [{ page, filters }, setView] = useState<{ page: number; filters: NotificationFilters }>({ page: 1, filters: {} })
   const [recipient, setRecipient] = useState('')
   const table = useRef<ComponentRef<typeof Table>>(null)
@@ -190,8 +200,11 @@ export function EnergyNotificationRuns({ active }: { active: boolean }) {
         { title: '保存时间', width: 145, render: (_, row) => formatNotificationTime(row.saved_at) },
         { title: '尝试次数', width: 90, align: 'right', dataIndex: 'attempts' },
         { title: '处理结果', dataIndex: 'error', render: (error?: string) => error ? <span className={styles.result}>{error}</span> : '—' },
-        { title: '操作', width: 128, render: (_, row) => row.receipt_status
-          ? <EnergyCardReceiptRetry row={row} page="settings" /> : <NotificationRetry row={row} /> },
+        ...(canRetry || canRetryReceipt ? [{
+          title: '操作', width: 128, render: (_: unknown, row: Notification) => row.receipt_status
+            ? canRetryReceipt && <EnergyCardReceiptRetry row={row} page="settings" />
+            : canRetry && <NotificationRetry row={row} />,
+        }] : []),
       ]}
     />
     {(page > 1 || canGoNext) && <nav aria-label="消息记录分页" className={`${styles.buttons} ${styles.notificationPagination}`}>

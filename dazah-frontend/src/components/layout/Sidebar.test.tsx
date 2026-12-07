@@ -108,12 +108,13 @@ afterEach(() => {
 })
 
 describe('Sidebar width control', () => {
-  it('highlights the single ledger item while filling through its compatible route', async () => {
-    navigation.pathname = '/energy/entry'
+  it('highlights the reports menu while the filling drawer is open', async () => {
+    navigation.pathname = '/energy/reports'
+    navigation.searchParams = new URLSearchParams('reading_date=2026-07-02')
     const host = document.createElement('div'); document.body.append(host)
     const root = createRoot(host)
     const modules: ModuleMenu[] = [{ key: 'energy', moduleCode: 'energy', label: '能源管理', icon: 'bolt', path: '/energy', children: [
-      { key: 'reports', label: '能源报表', path: '/energy/reports', activePaths: ['/energy/entry'] },
+      { key: 'reports', label: '能源报表', path: '/energy/reports' },
     ] }]
     try {
       await act(async () => root.render(createElement(Sidebar, { user: { ...user, role: 'admin' }, modules })))

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -113,6 +114,47 @@ async def client(
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+async def legacy_client(
+    _equipment_session: AsyncSession,
+    test_reporter: User,
+) -> AsyncIterator[AsyncClient]:
+    """Exercise retained business handlers in an isolated test application."""
+    from app.modules.equipment.api import (
+        calibration,
+        cost,
+        equipment,
+        failure_codes,
+        health,
+        inspection_feishu,
+        knowledge,
+        purchase_suggestion,
+        work_orders,
+        workshops,
+    )
+
+    test_app = FastAPI(exception_handlers=app.exception_handlers)
+    for prefix, subrouter in (
+        ("", equipment.router),
+        ("/maintenance/failure-codes", failure_codes.router),
+        ("/maintenance", cost.router),
+        ("/maintenance/work-orders", work_orders.router),
+        ("/maintenance/calibration", calibration.router),
+        ("/spare-parts/purchase-suggestions", purchase_suggestion.router),
+        ("/inspection", inspection_feishu.router),
+        ("/health", health.router),
+        ("/repair-knowledge", knowledge.router),
+        ("/workshops", workshops.router),
+    ):
+        test_app.include_router(subrouter, prefix=f"/api/v1/equipment{prefix}")
+    test_app.dependency_overrides[get_db] = lambda: _equipment_session
+    test_app.dependency_overrides[get_current_user] = lambda: test_reporter
+    async with AsyncClient(
+        transport=ASGITransport(app=test_app), base_url="http://test"
+    ) as ac:
+        yield ac
 
 
 @pytest.fixture(autouse=True)

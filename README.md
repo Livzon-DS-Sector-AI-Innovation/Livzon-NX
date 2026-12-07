@@ -42,19 +42,18 @@ service has a separate profile and defaults to a read-only check. The launcher
 removes stopped migration containers left by older configurations, without
 removing database volumes. After migration, start the stack normally.
 
-The root Docker stack enables Watchfiles and Watchpack polling for source changes.
-`WATCHPACK_POLLING` controls the frontend polling interval; recreate the
-application containers with `scripts/dev.ps1 -NoBuild` after changing it.
-Compilation and application startup add to the change detection delay.
+The Docker frontend uses Turbopack and Compose Watch. Keep `dev.ps1` running to
+sync `src`, `public`, `next.config.ts`, `postcss.config.mjs` and `tsconfig.json`
+into the container for hot reload. Press `Ctrl+C` to end the watch session. The
+containers keep running. Use `-NoWatch` for a detached stack that serves the
+container's source snapshot. The frontend image contains the locked dependencies,
+and the compiler cache lives in a Docker volume. Rebuild the development image
+on first use of this setup, after package or lockfile changes, or after deleting
+source files while the watcher was stopped.
 
-Backend reload watches `dazah-backend/app`. The Agent package source is mounted
-for development. Restart `agent-worker` after editing its workflow or worker code.
-Frontend mounts only
-`src`, `public`, `next.config.ts`, `postcss.config.mjs` and `tsconfig.json`; its
-dependencies and build cache remain in Docker volumes. After changing package
-manifests, lockfiles, startup scripts or other files outside these mounts, rebuild
-the affected development image. The native launcher continues using filesystem
-events and is unaffected by this Docker polling interval.
+Backend reload uses Watchfiles polling on `dazah-backend/app`. The Agent package
+source is mounted for development. Restart `agent-worker` after editing its
+workflow or worker code.
 
 For faster source reloads on Windows, use the hybrid native-development
 launcher. It keeps PostgreSQL, Redis, and MinIO in Docker, while running

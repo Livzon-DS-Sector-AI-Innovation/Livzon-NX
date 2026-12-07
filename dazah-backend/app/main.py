@@ -30,7 +30,9 @@ from app.core.llm import (
     LLMRateLimitError,
 )
 from app.core.response import error_response
+from app.modules.equipment.public_api import workshop_scope_options
 from app.platform.audit import AuditMiddleware
+from app.platform.identity.page_permissions import register_workshop_scope_options
 from app.platform.identity.page_policy import (
     collect_http_route_catalog,
     register_api_catalog_provider,
@@ -655,3 +657,4 @@ def _page_permission_api_catalog() -> list[tuple[str, str]]:
 
 
 register_api_catalog_provider(_page_permission_api_catalog)
+register_workshop_scope_options(workshop_scope_options)

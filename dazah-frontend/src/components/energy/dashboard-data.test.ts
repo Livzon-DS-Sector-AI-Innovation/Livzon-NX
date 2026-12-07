@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
-import type { Report, WorkbookReport } from '@/lib/api/energy-ledger'
-import { contributionOption, shareOption, trendOption, workbookMetric, workshopGroups } from './dashboard-data'
+import type { WorkbookReport } from '@/lib/api/energy-ledger'
+import { contributionOption, shareOption, trendOption, workbookMetric } from './dashboard-data'
 
 function workbook(overrides: Partial<WorkbookReport> = {}): WorkbookReport {
   return { numbers_only: false, year: 2026, month: 7, dataset: '饮用水量', available_count: 31, expected_count: 31,
@@ -37,15 +37,6 @@ it('never calculates shares for raw counters, ratios, differences, negative, mis
     const data = workbook(); data.rows[1].cells['2'].value = value
     expect(workbookMetric(data, '2').shares).toEqual([])
   }
-})
-it('keeps workshop energy, unit, quantity and temperature scopes independent and blocks partial shares', () => {
-  const row: NonNullable<Report['distribution']>[number] = { category: 'chilled_water', unit: 'm³', temperature: '7℃', quantity_kind: 'volume', workshop: '101车间', value: '20', available_count: 31, expected_count: 31 }
-  const report: Report = { start_date: '2026-07-01', end_date: '2026-07-31', status: 'partial', rows: [], totals: [], total_count: 0, entry_total: 0, entry_completed: 0, distribution: [row, { ...row, workshop: '102车间', value: '30' }, { ...row, temperature: '-5℃' }, { ...row, unit: '万m³' }, { ...row, quantity_kind: 'heat' }, { ...row, category: 'air' }, { ...row, quantity_kind: 'ratio' }] }
-  const groups = [...workshopGroups(report).values()]
-  expect(groups).toHaveLength(5)
-  expect(groups[0].shares.map(item => item.value)).toEqual([20, 30])
-  report.distribution![0].available_count = 30
-  expect([...workshopGroups(report).values()][0].shares).toEqual([])
 })
 it('produces accessible theme-neutral charts with dates, units, legends and explicit gaps', () => {
   const option = trendOption('101用量', 'm³', [{ date: '2026-07-01', value: 0 }, { date: '2026-07-02', value: null }])

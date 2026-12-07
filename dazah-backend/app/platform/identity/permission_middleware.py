@@ -27,6 +27,9 @@ from app.core.database import async_session_factory
 from app.core.response import error_response
 from app.platform.identity.access_check import check_access
 from app.platform.identity.deps import get_current_user
+from app.platform.identity.equipment_api_contract import (
+    EQUIPMENT_RETIRED_LITERAL_ROUTES,
+)
 from app.platform.identity.impersonation import COOKIE as IMPERSONATION_COOKIE
 from app.platform.identity.impersonation import (
     authentication_token,
@@ -157,6 +160,9 @@ class PermissionMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Any, call_next: Any) -> Any:
         settings = get_settings()
         path = request.url.path
+
+        if (request.method, path) in EQUIPMENT_RETIRED_LITERAL_ROUTES:
+            return error_response(message="Not Found", status_code=404)
 
         if not _trusted_browser_write_origin(request, settings.browser_origins):
             return error_response(

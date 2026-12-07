@@ -1,8 +1,7 @@
 """排产异常记录 API。
 
 人工登记计划外异常（延后/减批/补种/染菌/其他）的列表与新增。
-权限沿用排产计划页（production:plan:scheduling）：查询需 query，
-新增需 operate；产品可见范围与排产页一致（scope_adapter=production.plan）。
+异常记录和生产概览独立授权。列表需要查询权限，登记需要操作权限，导出独立授权。
 """
 from __future__ import annotations
 
@@ -19,10 +18,7 @@ from app.core.database import get_db
 from app.core.response import paginated_response, success_response
 from app.modules.production import schedule_anomaly_service
 from app.modules.production.schedule_anomaly_service import AnomalyValidationError
-from app.platform.identity.data_scope import (
-    current_page_key,
-    current_page_visible_sections,
-)
+from app.platform.identity.data_scope import current_page_visible_sections
 from app.platform.identity.deps import CurrentUser
 from app.shared.module_api import create_module_router
 from app.shared.module_registry import MODULES_BY_CODE
@@ -44,12 +40,8 @@ class ScheduleAnomalyBody(BaseModel):
 
 def _require_visible_product(product_code: str) -> None:
     sections = current_page_visible_sections.get()
-    if (
-        current_page_key.get() == "production:plan:scheduling"
-        and sections is not None
-        and product_code not in sections
-    ):
-        raise HTTPException(403, "未获授权访问排产计划中的该产品")
+    if sections is not None and product_code not in sections:
+        raise HTTPException(403, "未获授权访问该产品的排产异常记录")
 
 
 @router.get("/schedule-anomalies", summary="排产异常记录列表")

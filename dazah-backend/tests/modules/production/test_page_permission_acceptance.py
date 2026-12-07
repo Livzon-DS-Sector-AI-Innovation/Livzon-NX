@@ -242,6 +242,71 @@ def acceptance_app(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("page_key", ["production:anomalies", "production:overview"])
+async def test_anomaly_routes_enforce_product_and_export_grants(monkeypatch, page_key):
+    from app.modules.production import schedule_anomaly_api as anomaly
+
+    app, session = acceptance_app(
+        anomaly.router, monkeypatch, page_key, visible_sections=["FA"]
+    )
+    service = anomaly.schedule_anomaly_service
+    list_rows = AsyncMock(return_value=([], 0))
+    export_rows = AsyncMock(return_value=[])
+    record = SimpleNamespace(id=uuid4())
+    create = AsyncMock(return_value=record)
+    session.refresh = AsyncMock()
+    monkeypatch.setattr(service, "list_anomalies", list_rows)
+    monkeypatch.setattr(service, "list_anomalies_for_export", export_rows)
+    monkeypatch.setattr(service, "create_anomaly", create)
+    monkeypatch.setattr(service, "serialize_anomaly", lambda row: {"id": str(row.id)})
+    headers = {"X-Dazah-Page-Key": page_key}
+    base = "/api/v1/production/schedule-anomalies"
+    body = {"batch_no": "FA-1", "anomaly_type": "其他",
+            "event_date": "2026-01-01", "reason": "权限验证"}
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        allowed = await client.get(base, headers=headers, params={"product": "FA"})
+        assert (allowed.status_code, allowed.json()["data"]) == (200, [])
+        denied = await client.get(base, headers=headers, params={"product": "LN"})
+        assert denied.status_code == 403
+        list_rows.assert_awaited_once()
+
+        denied = await client.post(
+            base, headers=headers, json={**body, "product_code": "LN"}
+        )
+        assert denied.status_code == 403
+        create.assert_not_awaited()
+        created = await client.post(
+            base, headers=headers, json={**body, "product_code": "FA"}
+        )
+        assert (created.status_code, created.json()["data"]) == (
+            200, {"id": str(record.id)}
+        )
+        assert create.await_args.kwargs["product_code"] == "FA"
+
+        export_path = f"{base}/export"
+        denied = await client.get(
+            export_path, headers=headers, params={"product": "FA"}
+        )
+        assert denied.status_code == 403
+        assert "高风险" in denied.json()["detail"]
+        grant = (await PagePermissionService().effective_grants(None, user=None))[0]
+        grant.sensitive_actions = ["sensitive_export"]
+        denied = await client.get(
+            export_path, headers=headers, params={"product": "LN"}
+        )
+        assert denied.status_code == 403
+        export_rows.assert_not_awaited()
+        exported = await client.get(
+            export_path, headers=headers, params={"product": "FA"}
+        )
+        assert exported.status_code == 200
+        assert exported.content.startswith(b"PK")
+        assert export_rows.await_args.kwargs["product_code"] == "FA"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "scope_type,expected",
     [

@@ -140,7 +140,7 @@ async def test_knowledge_search_endpoint(
 
 
 async def test_knowledge_cases_list_and_verify_flow(
-    client: AsyncClient,
+    client: AsyncClient, legacy_client: AsyncClient,
     _equipment_session: AsyncSession,
     api_equipment: Equipment,
 ) -> None:
@@ -162,21 +162,21 @@ async def test_knowledge_cases_list_and_verify_flow(
     assert payload["data"], "草稿应出现在列表中"
 
     # 确认入库
-    resp_verify = await client.post(
+    resp_verify = await legacy_client.post(
         f"/api/v1/equipment/repair-knowledge/cases/{draft.id}/verify"
     )
     assert resp_verify.status_code == 200
     assert resp_verify.json()["data"]["status"] == "verified"
 
     # 重复确认 → 4xx 业务错误
-    resp_repeat = await client.post(
+    resp_repeat = await legacy_client.post(
         f"/api/v1/equipment/repair-knowledge/cases/{draft.id}/verify"
     )
     assert 400 <= resp_repeat.status_code < 500
 
 
 async def test_knowledge_dismiss_flow(
-    client: AsyncClient,
+    legacy_client: AsyncClient,
     _equipment_session: AsyncSession,
     api_equipment: Equipment,
 ) -> None:
@@ -189,30 +189,30 @@ async def test_knowledge_dismiss_flow(
     _equipment_session.add(draft)
     await _equipment_session.flush()
 
-    resp = await client.post(
+    resp = await legacy_client.post(
         f"/api/v1/equipment/repair-knowledge/cases/{draft.id}/dismiss"
     )
     assert resp.status_code == 200
     assert resp.json()["data"]["status"] == "dismissed"
 
     # 已忽略再忽略 → 4xx
-    resp_repeat = await client.post(
+    resp_repeat = await legacy_client.post(
         f"/api/v1/equipment/repair-knowledge/cases/{draft.id}/dismiss"
     )
     assert 400 <= resp_repeat.status_code < 500
 
 
-async def test_knowledge_case_not_found(client: AsyncClient) -> None:
+async def test_knowledge_case_not_found(legacy_client: AsyncClient) -> None:
     import uuid
 
-    resp = await client.post(
+    resp = await legacy_client.post(
         f"/api/v1/equipment/repair-knowledge/cases/{uuid.uuid4()}/verify"
     )
     assert 400 <= resp.status_code < 500
 
 
 async def test_monthly_report_generate_and_fetch(
-    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient, legacy_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # 不触碰 llm 单例：替换 app.core.llm 模块名下的 llm_client（函数
     # 体内局部 import 每次取该名字）。anyio 测试间对单例方法打补丁存在
@@ -228,7 +228,7 @@ async def test_monthly_report_generate_and_fetch(
     )
 
     month = "2026-01"
-    resp = await client.post(
+    resp = await legacy_client.post(
         "/api/v1/equipment/health/monthly-reports/generate",
         json={"report_month": month},
     )

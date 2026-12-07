@@ -47,17 +47,17 @@ def _uid() -> str:
 
 
 async def _prepare_category_and_location(
-    client: AsyncClient, location_name: str | None = None
+    legacy_client: AsyncClient, location_name: str | None = None
 ) -> tuple[str, str]:
     uid = _uid()
-    category = await client.post(
+    category = await legacy_client.post(
         "/api/v1/equipment/categories",
         json={"name": "反应设备", "code": f"IMP-CAT-{uid}"},
     )
     category_id = category.json()["data"]["id"]
     location_id = ""
     if location_name:
-        location = await client.post(
+        location = await legacy_client.post(
             "/api/v1/equipment/locations",
             json={"name": location_name, "code": f"IMP-LOC-{uid}"},
         )
@@ -233,10 +233,10 @@ def test_template_contains_ledger_headers_and_example() -> None:
 
 
 async def test_import_creates_updates_and_reports_failures(
-    client: AsyncClient, isolated_equipment_uploads: Any
+    client: AsyncClient, legacy_client: AsyncClient, isolated_equipment_uploads: Any
 ) -> Any:
     category_id, location_id = await _prepare_category_and_location(
-        client, location_name="201二车间"
+        legacy_client, location_name="201二车间"
     )
     excel = _ledger_bytes(
         [
@@ -329,11 +329,11 @@ async def test_import_creates_updates_and_reports_failures(
 
 
 async def test_import_fills_merged_cells_and_joins_multirow_equipment(
-    client: AsyncClient, isolated_equipment_uploads: Any,
+    client: AsyncClient, legacy_client: AsyncClient, isolated_equipment_uploads: Any,
 ) -> Any:
     """真实台账常见形态：编号/名称纵向合并，参数、备注分行填写。"""
     _, location_id = await _prepare_category_and_location(
-        client, location_name="201二车间"
+        legacy_client, location_name="201二车间"
     )
     workbook = Workbook()
     sheet = workbook.active
@@ -390,10 +390,10 @@ async def test_import_fills_merged_cells_and_joins_multirow_equipment(
 
 
 async def test_import_without_category_creates_uncategorized(
-    client: AsyncClient, isolated_equipment_uploads: Any,
+    client: AsyncClient, legacy_client: AsyncClient, isolated_equipment_uploads: Any,
 ) -> Any:
     _, location_id = await _prepare_category_and_location(
-        client, location_name="201二车间"
+        legacy_client, location_name="201二车间"
     )
     excel = _ledger_bytes(
         [
@@ -432,10 +432,10 @@ async def test_import_without_category_creates_uncategorized(
 
 
 async def test_import_auto_creates_unmatched_location(
-    client: AsyncClient, isolated_equipment_uploads: Any
+    client: AsyncClient, legacy_client: AsyncClient, isolated_equipment_uploads: Any
 ) -> Any:
     """安装地点为台账自由文本时自动新建为顶层位置。"""
-    category_id, _ = await _prepare_category_and_location(client)
+    category_id, _ = await _prepare_category_and_location(legacy_client)
     excel = _ledger_bytes(
         [
             [
@@ -484,9 +484,9 @@ async def test_import_auto_creates_unmatched_location(
 
 
 async def test_import_fails_when_location_empty_and_no_default(
-    client: AsyncClient, isolated_equipment_uploads: Any,
+    client: AsyncClient, legacy_client: AsyncClient, isolated_equipment_uploads: Any,
 ) -> Any:
-    category_id, _ = await _prepare_category_and_location(client)
+    category_id, _ = await _prepare_category_and_location(legacy_client)
     excel = _ledger_bytes(
         [[1, "IMP-103", "干燥机", None, None, None, None, None, None, None, None]]
     )
@@ -508,9 +508,9 @@ async def test_import_fails_when_location_empty_and_no_default(
 
 
 async def test_import_rejects_missing_header(
-    client: AsyncClient, isolated_equipment_uploads: Any
+    client: AsyncClient, legacy_client: AsyncClient, isolated_equipment_uploads: Any
 ) -> Any:
-    category_id, _ = await _prepare_category_and_location(client)
+    category_id, _ = await _prepare_category_and_location(legacy_client)
     workbook = Workbook()
     workbook.active.append(["序号", "设备名称", "备注"])
     buffer = io.BytesIO()

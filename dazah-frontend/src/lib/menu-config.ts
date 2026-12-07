@@ -177,7 +177,7 @@ export const moduleMenus: ModuleMenu[] = [
     path: "/energy",
     children: [
       { key: "ledger-overview", label: "能源仪表盘", path: "/energy", feishuPageKey: "" },
-      { key: "reports", label: "能源报表", path: "/energy/reports", activePaths: ["/energy/entry"], feishuPageKey: "" },
+      { key: "reports", label: "能源报表", path: "/energy/reports", feishuPageKey: "" },
       { key: "settings", label: "配置管理", path: "/energy/settings", placement: "bottom", feishuPageKey: "" },
     ],
   },
@@ -1052,10 +1052,6 @@ function filterPageChildren(
   allowedPageKeys: Set<string>,
 ): SubMenuItem[] {
   return items.flatMap((item): SubMenuItem[] => {
-    // Keep existing entry-only grants usable without granting report access.
-    if (parentKey === 'energy' && item.key === 'reports' && !allowedPageKeys.has('energy:reports') && allowedPageKeys.has('energy:entry')) {
-      return [{ ...item, key: 'entry', path: '/energy/entry', activePaths: [] }]
-    }
     const pageKey = `${parentKey}:${item.key}`
     const children = item.children
       ? filterPageChildren(item.children, pageKey, allowedPageKeys)
@@ -1158,7 +1154,6 @@ function collectPageRoutes(
 // aliases. Directory nodes are not permission pages, so their entry route
 // must explicitly inherit a stable leaf page identity.
 const pageRouteAliases: Record<string, string> = {
-  "/energy/entry": "energy:entry",
   // 设备统一工作台根路径不是权限页：具体功能页授权按 ?module= 解析（见 proxy
   // 与 getPostLoginPath），根路径按任一功能模块授权放行（见 AppShell consoleAccess）
   "/equipment": "equipment:console",
@@ -1221,7 +1216,7 @@ export function getPageKeyByPath(pathname: string): string | undefined {
   const normalized = pathname.replace(/\/$/, "") || "/"
   if ([
     '/production/process', '/production/records', '/production/balance',
-    '/energy/analysis', '/energy/data-quality',
+    '/energy/analysis', '/energy/data-quality', '/energy/entry',
     '/energy/sources', '/energy/data', '/energy/sync-runs', '/energy/feishu-config',
   ].some(
     (path) => normalized === path || normalized.startsWith(`${path}/`),

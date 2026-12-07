@@ -136,7 +136,10 @@ async def test_requested_modules_pass_full_integration_check(monkeypatch):
         "active_menu_page_catalog",
         AsyncMock(return_value=menus),
     )
-    modules = ["hr", "quality", "registration", "warehouse", "production"]
+    modules = [
+        "production", "energy", "safety", "registration", "quality",
+        "administration", "hr", "warehouse", "procurement",
+    ]
     result = await PagePermissionService().integration_gaps_for_modules(
         None, module_codes=modules
     )

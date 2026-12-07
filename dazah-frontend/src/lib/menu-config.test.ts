@@ -73,23 +73,10 @@ describe('page permission menu boundary', () => {
     expect(getAuthorizedPageMenus(['energy'], grants)).toEqual([])
     for (const path of paths) expect(getPageKeyByPath(path)).toBeUndefined()
   })
-  it('merges energy entry and reports into one ledger while preserving separate grants', () => {
-    const grant = (key: string) => ({ page_key: `energy:${key}`, module_code: 'energy', permissions: ['access' as const, 'query' as const] })
-    const both = getAuthorizedPageMenus(['energy'], [grant('entry'), grant('reports')])[0].children
-    expect(both).toHaveLength(1)
-    expect(both[0]).toMatchObject({ label: '能源报表', path: '/energy/reports', activePaths: ['/energy/entry'] })
-    const entryOnly = getAuthorizedPageMenus(['energy'], [grant('entry')])[0].children
-    expect(entryOnly).toHaveLength(1)
-    expect(entryOnly[0]).toMatchObject({ key: 'entry', label: '能源报表', path: '/energy/entry', activePaths: [] })
-    expect(getPageKeyByPath('/energy/entry')).toBe('energy:entry')
-    expect(getPageKeyByPath('/energy/reports')).toBe('energy:reports')
-    expect(getAuthorizedPageMenus(['energy'], [grant('reports')])[0].children).toHaveLength(1)
-  })
-
   it('does not expose retired energy screens in navigation or inherit another page grant', () => {
     const energy = moduleMenus.find(menu => menu.moduleCode === 'energy')
     expect(energy?.children.map(item => item.path)).toEqual(['/energy', '/energy/reports', '/energy/settings'])
-    for (const path of ['/energy/analysis', '/energy/data-quality']) {
+    for (const path of ['/energy/entry', '/energy/analysis', '/energy/data-quality']) {
       expect(getPageKeyByPath(path)).toBeUndefined()
     }
   })
@@ -212,10 +199,10 @@ describe('page permission menu boundary', () => {
   })
 
   it('preserves permitted task links and rejects unauthorized post-login targets', () => {
-    const user = { role: 'user', page_permissions: [{ page_key: 'energy:entry', module_code: 'energy', permissions: ['access' as const, 'query' as const] }] }
-    const target = '/energy/entry?task=task-1&source=feishu'
+    const user = { role: 'user', page_permissions: [{ page_key: 'energy:reports', module_code: 'energy', permissions: ['access' as const, 'query' as const] }] }
+    const target = '/energy/reports?year=2026&month=7&reading_date=2026-07-01&dataset=%E7%94%B5%E9%87%8F'
     expect(getPostLoginPath(user, target)).toBe(target)
-    expect(getPostLoginPath(user, '/energy/settings')).toBe('/energy/entry')
+    expect(getPostLoginPath(user, '/energy/settings')).toBe('/energy/reports')
     expect(getPostLoginPath({ role: 'admin' }, target)).toBe(target)
   })
 

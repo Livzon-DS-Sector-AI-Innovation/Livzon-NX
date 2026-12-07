@@ -2,7 +2,7 @@
 
 import hashlib
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import httpx
@@ -314,7 +314,7 @@ async def deliver_notifications(db: AsyncSession, now: datetime) -> bool:
 
 
 def _submission_notice(run: EnergyNotificationRun, definition: BotDefinition) -> str:
-    from app.modules.energy.entry_cards import energy_entry_link, render_energy_card
+    from app.modules.energy.entry_cards import energy_report_link, render_energy_card
 
     dataset = str(run.definition["dataset"])
     reading_date = str(run.definition["reading_date"])
@@ -325,7 +325,7 @@ def _submission_notice(run: EnergyNotificationRun, definition: BotDefinition) ->
             f"数据日期：{reading_date}\n"
             f"本次提交：{run.definition['count']} 项"
         ),
-        link=energy_entry_link(
-            definition, dataset, reading_date, source="feishu", text="查看原始数据"
+        link=energy_report_link(
+            definition, dataset, date.fromisoformat(reading_date), open_entry=True
         ),
     )

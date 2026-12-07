@@ -108,6 +108,31 @@ it('edits and saves the seven scheduling products independently', async () => {
   }))
 })
 
+it('saves an explicit workshop list independently of the permission tier', async () => {
+  const pageKey = 'equipment:assets'
+  const data: UserPagePermissionsOut = { ...result('A'),
+    definitions: [{ page_key: pageKey, module_code: 'equipment', page_name: '设备台账',
+      route_path: '/equipment/assets', supported_scope_types: ['not_applicable'],
+      workshop_scope_options: { '201-1': '201一车间', '201-2': '201二车间' } }],
+    custom_page_keys: [pageKey],
+    grants: [{ page_key: pageKey, module_code: 'equipment', source: 'user',
+      permissions: ['access', 'query'], data_scope: { scope_type: 'not_applicable' }, visible_sections: ['201-1'] }],
+  }
+  mocks.get.mockResolvedValue(data)
+  mocks.replace.mockResolvedValue({ ok: true, data })
+  await show('A')
+  expect(document.body.textContent).toContain('201一车间')
+  const all = [...document.querySelectorAll('label')].find((label) => label.textContent === '全部车间')!
+  const checkbox = all.querySelector<HTMLInputElement>('input[type="checkbox"]')!
+  expect(checkbox.checked).toBe(false)
+  await act(async () => checkbox.click())
+  const confirmation = await preview()
+  await act(async () => { await confirmation.onOk() })
+  expect(mocks.replace).toHaveBeenCalledWith('A', expect.objectContaining({
+    grants: [expect.objectContaining({ page_key: pageKey, visible_sections: null, permissions: ['access', 'query'] })],
+  }))
+})
+
 it.each([false, true])('independently toggles scheduling history correction for a user (existing=%s)', async (existing) => {
   const pageKey = 'production:plan:scheduling'
   const data: UserPagePermissionsOut = { ...result('A'),

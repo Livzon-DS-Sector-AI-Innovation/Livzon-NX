@@ -22,7 +22,7 @@ describe('energy import server action', () => {
     data.set('year', '2026'); data.set('start_date', '2026-06-27'); data.set('end_date', '2026-07-19')
     data.set('file', new Blob(['workbook']), 'energy.xlsx')
     expect((await previewLedgerImport(data)).ok).toBe(true)
-    expect(ledgerRequest).toHaveBeenCalledWith('/imports/preview?numbers_only=true&year=2026&start_date=2026-06-27&end_date=2026-07-19', { method: 'POST', body: data }, { 'X-Dazah-Page-Path': '/energy/settings' })
+    expect(ledgerRequest).toHaveBeenCalledWith('/imports/preview?year=2026&start_date=2026-06-27&end_date=2026-07-19', { method: 'POST', body: data }, { 'X-Dazah-Page-Path': '/energy/settings' })
     expect(data.get('file')).toBeInstanceOf(Blob)
     expect(data.has('start_date')).toBe(false)
   })
@@ -30,7 +30,7 @@ describe('energy import server action', () => {
     vi.mocked(ledgerRequest).mockRejectedValue(new Error('offline'))
     const data = new FormData(); data.set('year', '2026'); data.set('end_date', '2026-07-19')
     expect((await previewLedgerImport(data)).ok).toBe(false)
-    expect(ledgerRequest).toHaveBeenCalledWith('/imports/preview?numbers_only=true&year=2026&end_date=2026-07-19', expect.anything(), { 'X-Dazah-Page-Path': '/energy/settings' })
+    expect(ledgerRequest).toHaveBeenCalledWith('/imports/preview?year=2026&end_date=2026-07-19', expect.anything(), { 'X-Dazah-Page-Path': '/energy/settings' })
   })
   it('uses the workbook import default range when the page sends file and year', async () => {
     vi.mocked(ledgerRequest).mockResolvedValue({ id: 'batch', status: 'preview', payload: {} })
@@ -38,7 +38,7 @@ describe('energy import server action', () => {
     data.set('year', '2026')
     data.set('file', new Blob(['workbook']), 'energy.xlsx')
     expect((await previewLedgerImport(data)).ok).toBe(true)
-    expect(ledgerRequest).toHaveBeenCalledWith('/imports/preview?numbers_only=true&year=2026', { method: 'POST', body: data }, { 'X-Dazah-Page-Path': '/energy/settings' })
+    expect(ledgerRequest).toHaveBeenCalledWith('/imports/preview?year=2026', { method: 'POST', body: data }, { 'X-Dazah-Page-Path': '/energy/settings' })
   })
 })
 
@@ -47,7 +47,7 @@ describe('energy mutation contracts', () => {
     vi.mocked(ledgerRequest).mockResolvedValue({ items: [] })
     const payload = { dataset: '饮用水码', reading_date: '2026-07-01', draft: false, reason: '', values: [{ point_id: 'p1', version: 0, value: '0' }] }
     await actions.saveDirectReadings(payload)
-    expect(ledgerRequest).toHaveBeenCalledWith('/input-readings', { method: 'PUT', body: JSON.stringify(payload) }, { 'Content-Type': 'application/json', 'X-Dazah-Page-Path': '/energy/entry' })
+    expect(ledgerRequest).toHaveBeenCalledWith('/input-readings', { method: 'PUT', body: JSON.stringify(payload) }, { 'Content-Type': 'application/json', 'X-Dazah-Page-Path': '/energy/reports' })
   })
   const cases: { name: string; invoke: () => Promise<unknown>; path: string; method: string; payload: unknown }[] = [
     { name: 'bot configuration', invoke: () => actions.saveLedgerBot({ definition: { enabled: false, app_id: '', base_url: '' }, version: 2 }), path: '/bot-config', method: 'PUT', payload: { definition: { enabled: false, app_id: '', base_url: '' }, version: 2 } },
@@ -69,7 +69,7 @@ describe('energy mutation contracts', () => {
 })
 
 describe('Feishu entry card mutations', () => {
-  it.each(['entry', 'settings'] as const)('retries the original card update with the %s page context', async page => {
+  it.each(['reports', 'settings'] as const)('retries the original card update with the %s page context', async page => {
     vi.mocked(getAuthHeaders).mockResolvedValueOnce({ Authorization: 'Bearer test' })
     const id = '00000000-0000-4000-8000-000000000002'
     const data = { id, status: 'completed', receipt_status: 'pending' }
@@ -80,6 +80,16 @@ describe('Feishu entry card mutations', () => {
       method: 'POST', cache: 'no-store',
       headers: { Authorization: 'Bearer test', 'X-Dazah-Page-Path': `/energy/${page}` },
     })
+  })
+
+  it('rejects a retired page context before sending a receipt retry', async () => {
+    const fetcher = vi.fn()
+    vi.stubGlobal('fetch', fetcher)
+    const result = await Reflect.apply(actions.retryEnergyEntryCardReceipt, undefined, [
+      '00000000-0000-4000-8000-000000000002', 'entry',
+    ])
+    expect(result).toMatchObject({ ok: false, message: '当前页面不支持重试填报回执' })
+    expect(fetcher).not.toHaveBeenCalled()
   })
 
   it('sends the selected recipient and rejects malformed recipient IDs locally', async () => {

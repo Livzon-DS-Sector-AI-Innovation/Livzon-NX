@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import AppException, NotFoundException
 from app.modules.equipment import repository as repo
 from app.modules.equipment.models import WorkOrder, WorkOrderEvent
+from app.modules.equipment.page_scope import require_workshop
 from app.modules.equipment.schemas import (
     WorkOrderComplete,
     WorkOrderCreate,
@@ -244,6 +245,7 @@ async def create_work_order(
     equipment = await repo.get_equipment_by_id(db, data.equipment_id)
     if not equipment:
         raise NotFoundException("设备", str(data.equipment_id))
+    require_workshop(equipment.workshop_code)
 
     # 校验设备状态。「维修中」且旧单已提交完成待验收 → 自动结旧单解锁：
     # 刚修好又坏、旧单无人验收的重复故障场景，师傅无需找人验收即可再报修

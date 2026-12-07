@@ -60,10 +60,23 @@ test('monthly original dataset views replace duplicate navigation and preserve e
   await directory.getByRole('link', { name: '饮用水量', exact: true }).click()
   await expect(page).toHaveURL(/dataset=%E9%A5%AE%E7%94%A8%E6%B0%B4%E9%87%8F/)
   await expect(page.getByText('10', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: /导出报表/, exact: false }).click()
-  await expect(page.getByRole('link', { name: '导出当前数据表', exact: true })).toHaveAttribute('href', /year=2026&month=7&dataset=/)
-  await expect(page.getByRole('link', { name: '导出本月全部工作表', exact: true })).toHaveAttribute('href', '/api/v1/energy/reporting/workbook/export?year=2026&month=7')
-  await page.keyboard.press('Escape')
+  await page.route(url => url.pathname === '/api/v1/energy/reporting/workbook/export', route => route.fulfill({
+    contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    body: 'workbook test download',
+  }))
+  for (const [label, dataset] of [['导出当前数据表', '饮用水量'], ['导出本月全部工作表', null]] as const) {
+    await page.getByRole('button', { name: /导出报表/ }).click()
+    await page.getByRole('menuitem', { name: label, exact: true }).click()
+    const [request, download] = await Promise.all([
+      page.waitForRequest(request => request.url().includes('/reporting/workbook/export?'), { timeout: 15000 }),
+      page.waitForEvent('download', { timeout: 15000 }),
+      page.getByRole('button', { name: '确认导出', exact: true }).click(),
+    ])
+    expect(download.suggestedFilename()).toBe('energy-workbook-2026-07.xlsx')
+    const params = new URL(request.url()).searchParams
+    expect([params.get('year'), params.get('month'), params.get('dataset')]).toEqual(['2026', '7', dataset])
+    expect(request.headers()['x-dazah-page-path']).toBe('/energy/reports')
+  }
   const result = page.getByRole('region', { name: '报表查询结果' })
   const withDirectory = (await result.boundingBox())!.width
   await page.getByRole('button', { name: '收起目录', exact: true }).click()
@@ -108,10 +121,35 @@ test('retired energy pages report page not found when opened directly', async ({
   await context.addCookies([{ name: 'auth_token', value: `energy-${randomUUID()}`, url: baseURL! }])
   await page.route('**/__dazah_maintenance_status', route => route.fulfill({ json: { phase: 'normal' } }))
 
-  for (const path of ['/energy/analysis', '/energy/data-quality']) {
+  for (const path of ['/energy/entry', '/energy/analysis', '/energy/data-quality']) {
     await page.goto(path, { waitUntil: 'domcontentloaded' })
     await expect(page.getByRole('heading', { name: '页面未找到', exact: true })).toBeVisible()
   }
+})
+
+test('retired entry grants do not grant access to the reports route', async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: 'auth_token', value: 'energy-retired-entry-grant', url: baseURL! }])
+  await page.route('**/__dazah_maintenance_status', route => route.fulfill({ json: { phase: 'normal' } }))
+  const response = await page.goto('/energy/reports?year=2026&month=7&dataset=电量&reading_date=2026-07-02', { waitUntil: 'domcontentloaded' })
+  expect(response?.status()).toBe(403)
+  await expect(page.getByRole('heading', { name: '页面访问受限' })).toBeVisible()
+  await expect(page.getByRole('dialog', { name: '按日填报 · 电量' })).toHaveCount(0)
+  await expect(page.getByRole('region', { name: '报表查询结果' })).toHaveCount(0)
+})
+
+test('opens and closes the filling drawer from a report without changing menus', async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: 'auth_token', value: `energy-${randomUUID()}`, url: baseURL! }])
+  await page.route('**/__dazah_maintenance_status', route => route.fulfill({ json: { phase: 'normal' } }))
+  await page.goto('/energy/reports?year=2026&month=7&dataset=电量', { waitUntil: 'domcontentloaded' })
+  await page.getByRole('button', { name: '按日填报', exact: true }).click()
+  const drawer = page.getByRole('dialog', { name: '按日填报 · 电量' })
+  await expect(drawer.getByLabel('数据日期')).toHaveValue(/2026年07月\d{2}日/)
+  await expect(page).toHaveURL(/\/energy\/reports\?.*reading_date=2026-07-/)
+  await drawer.getByRole('spinbutton', { name: '101车间电量本次填写' }).fill('12')
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: '放弃输入并关闭', exact: true }).click()
+  await expect(drawer).toBeHidden()
+  expect(new URL(page.url()).searchParams.has('reading_date')).toBe(false)
 })
 
 test('refreshes the current worksheet when the year or month is selected', async ({ page, context, baseURL }) => {

@@ -46,14 +46,6 @@ if (equipment) {
     .filter(item => permissionRoutes.has(item.key))
     .map(item => ({ ...item, path: permissionRoutes.get(item.key) }))
 }
-// The merged ledger has one navigation entry but two independently granted
-// pages. Export the input page too, so regenerating names cannot remove its ACL.
-const energy = output.find(item => item.key === 'energy')
-const ledger = moduleMenus.find(item => item.moduleCode === 'energy')?.children.find(item => item.key === 'reports')
-if (energy && ledger?.activePaths?.includes('/energy/entry')) {
-  const index = energy.children.findIndex(item => item.key === 'reports')
-  energy.children.splice(index, 0, node({ key: 'entry', label: '原始数据填写', path: '/energy/entry' }))
-}
 const target = path.resolve(root, '../dazah-backend/app/platform/identity/page_menu_catalog.json')
 // Reviewed permission pages can differ from navigation in other modules.
 // Scope a name update so their catalog entries remain intact.

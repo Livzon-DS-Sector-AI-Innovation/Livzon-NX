@@ -219,33 +219,20 @@ async def test_apps_api_requires_login(db_session: AsyncSession) -> None:
 
     app.dependency_overrides[get_db] = _override_get_db
     transport = ASGITransport(app=app)
-    _missing = "00000000-0000-0000-0000-000000000000"
     try:
         async with AsyncClient(transport=transport, base_url="http://test") as ac:
-            for method, path in (
-                ("GET", "/api/v1/equipment/inspection/feishu/apps"),
-                ("POST", "/api/v1/equipment/inspection/feishu/apps"),
-                (
-                    "PUT",
-                    f"/api/v1/equipment/inspection/feishu/apps/{_missing}",
-                ),
-                (
-                    "DELETE",
-                    f"/api/v1/equipment/inspection/feishu/apps/{_missing}",
-                ),
-            ):
-                resp = await ac.request(method, path, json={})
-                assert resp.status_code == 401, (method, path, resp.status_code)
+            resp = await ac.get("/api/v1/equipment/inspection/feishu/apps")
+            assert resp.status_code == 401
     finally:
         app.dependency_overrides.clear()
 
 
-async def test_apps_api_crud_flow(client: Any) -> None:
+async def test_apps_api_crud_flow(client: Any, legacy_client: Any) -> None:
     resp = await client.get("/api/v1/equipment/inspection/feishu/apps")
     assert resp.status_code == 200
     assert resp.json()["data"] == []
 
-    resp = await client.post(
+    resp = await legacy_client.post(
         "/api/v1/equipment/inspection/feishu/apps",
         json={"name": "接口应用", "app_id": "cli_api", "app_secret": "api_secret"},
     )
@@ -257,14 +244,14 @@ async def test_apps_api_crud_flow(client: Any) -> None:
     app_uuid = created["id"]
 
     # 重复 App ID 返回业务 4xx
-    resp = await client.post(
+    resp = await legacy_client.post(
         "/api/v1/equipment/inspection/feishu/apps",
         json={"name": "重复", "app_id": "cli_api", "app_secret": "s"},
     )
     assert resp.status_code == 400
     assert "已登记" in resp.json()["message"]
 
-    resp = await client.put(
+    resp = await legacy_client.put(
         f"/api/v1/equipment/inspection/feishu/apps/{app_uuid}",
         json={"name": "接口应用改名"},
     )
@@ -274,7 +261,7 @@ async def test_apps_api_crud_flow(client: Any) -> None:
     resp = await client.get("/api/v1/equipment/inspection/feishu/apps")
     assert [a["name"] for a in resp.json()["data"]] == ["接口应用改名"]
 
-    resp = await client.delete(
+    resp = await legacy_client.delete(
         f"/api/v1/equipment/inspection/feishu/apps/{app_uuid}"
     )
     assert resp.status_code == 200
@@ -282,7 +269,7 @@ async def test_apps_api_crud_flow(client: Any) -> None:
     assert resp.json()["data"] == []
 
     # 删除不存在的应用返回 404
-    resp = await client.delete(
+    resp = await legacy_client.delete(
         f"/api/v1/equipment/inspection/feishu/apps/{app_uuid}"
     )
     assert resp.status_code == 404

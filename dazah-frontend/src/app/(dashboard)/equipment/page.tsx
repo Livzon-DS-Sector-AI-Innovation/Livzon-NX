@@ -44,6 +44,7 @@ export default async function EquipmentConsolePage({
 
   const pageKey = EQUIPMENT_MODULES.find((item) => item.module === selectedModule)?.key ?? EQUIPMENT_PAGE_KEYS.inspection
   const allowedCodes = visibleEquipmentWorkshops(user, pageKey)
+  if (allowedCodes?.length === 0) return <EquipmentQueryFailure status={403} />
   if (selectedModule !== 'summary' && requestedCode && allowedCodes && !allowedCodes.includes(requestedCode)) {
     return <EquipmentQueryFailure status={403} />
   }
@@ -53,6 +54,7 @@ export default async function EquipmentConsolePage({
 
   const enabled = registry.status === 'ready' ? registry.workshops : null
   const visibleWorkshops = enabled?.filter(({ code }) => allowedCodes == null || allowedCodes.includes(code)) ?? null
+  if (enabled?.length && visibleWorkshops?.length === 0) return <EquipmentQueryFailure status={403} />
 
   if (selectedModule === 'summary') {
     return (
@@ -65,7 +67,6 @@ export default async function EquipmentConsolePage({
 
   if (visibleWorkshops === null) return <WorkshopDirectoryNotice status="unavailable" />
   if (enabled?.length === 0) return <WorkshopDirectoryNotice status="empty" />
-  if (visibleWorkshops.length === 0) return <EquipmentQueryFailure status={403} />
 
   const selected = requestedCode
     ? visibleWorkshops.find(({ code }) => code === requestedCode)

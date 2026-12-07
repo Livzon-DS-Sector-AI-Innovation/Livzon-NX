@@ -11,14 +11,16 @@ def _uid() -> str:
     return uuid.uuid4().hex[:6].upper()
 
 
-async def test_equipment_lifecycle(client: AsyncClient) -> Any:
+async def test_equipment_lifecycle(
+    client: AsyncClient, legacy_client: AsyncClient
+) -> Any:
     """测试设备生命周期：创建分类 -> 创建位置 -> 创建设备 -> 更新设备 -> 删除设备"""
     uid = _uid()
     cat_code = f"RF-{uid}"
     loc_code = f"WS-{uid}"
 
     # 1. 创建设备分类
-    category_response = await client.post(
+    category_response = await legacy_client.post(
         "/api/v1/equipment/categories",
         json={"name": "反应釜", "code": cat_code, "description": "反应设备"},
     )
@@ -26,7 +28,7 @@ async def test_equipment_lifecycle(client: AsyncClient) -> Any:
     category_id = category_response.json()["data"]["id"]
 
     # 2. 创建位置
-    location_response = await client.post(
+    location_response = await legacy_client.post(
         "/api/v1/equipment/locations",
         json={"name": "一车间", "code": loc_code, "description": "一车间位置"},
     )
@@ -75,14 +77,16 @@ async def test_equipment_lifecycle(client: AsyncClient) -> Any:
     assert detail_response.status_code == 404
 
 
-async def test_equipment_number_is_preserved(client: AsyncClient) -> Any:
+async def test_equipment_number_is_preserved(
+    client: AsyncClient, legacy_client: AsyncClient
+) -> Any:
     """测试显式设备编号在批量创建时保持不变"""
     uid = _uid()
     cat_code = f"LXJ-{uid}"
     loc_code = f"WS-{uid}"
 
     # 创建分类
-    category_response = await client.post(
+    category_response = await legacy_client.post(
         "/api/v1/equipment/categories",
         json={"name": "离心机", "code": cat_code},
     )
@@ -90,7 +94,7 @@ async def test_equipment_number_is_preserved(client: AsyncClient) -> Any:
     category_id = category_response.json()["data"]["id"]
 
     # 创建位置
-    location_response = await client.post(
+    location_response = await legacy_client.post(
         "/api/v1/equipment/locations",
         json={"name": "二车间", "code": loc_code},
     )
@@ -112,21 +116,21 @@ async def test_equipment_number_is_preserved(client: AsyncClient) -> Any:
         assert response.json()["data"]["equipment_no"] == f"EQ-{cat_code}-{i:04d}"
 
 
-async def test_equipment_filter(client: AsyncClient) -> Any:
+async def test_equipment_filter(client: AsyncClient, legacy_client: AsyncClient) -> Any:
     """测试设备筛选功能"""
     uid = _uid()
     cat_code = f"RF-{uid}"
     loc_code = f"WS-{uid}"
 
     # 创建分类和位置
-    category_response = await client.post(
+    category_response = await legacy_client.post(
         "/api/v1/equipment/categories",
         json={"name": "反应釜", "code": cat_code},
     )
     assert category_response.status_code == 200
     category_id = category_response.json()["data"]["id"]
 
-    location_response = await client.post(
+    location_response = await legacy_client.post(
         "/api/v1/equipment/locations",
         json={"name": "一车间", "code": loc_code},
     )
@@ -177,13 +181,15 @@ async def test_equipment_filter(client: AsyncClient) -> Any:
     assert "R-101" in data["data"][0]["name"]
 
 
-async def test_create_equipment_with_nonexistent_category(client: AsyncClient) -> Any:
+async def test_create_equipment_with_nonexistent_category(
+    client: AsyncClient, legacy_client: AsyncClient
+) -> Any:
     """测试使用不存在的分类ID创建设备（应返回404）"""
     uid = _uid()
     loc_code = f"WS-{uid}"
 
     # 创建一个有效的位置
-    location_response = await client.post(
+    location_response = await legacy_client.post(
         "/api/v1/equipment/locations",
         json={"name": "测试车间", "code": loc_code},
     )
@@ -204,20 +210,20 @@ async def test_create_equipment_with_nonexistent_category(client: AsyncClient) -
     assert response.status_code == 404
 
 
-async def test_create_duplicate_category_code(client: AsyncClient) -> Any:
+async def test_create_duplicate_category_code(legacy_client: AsyncClient) -> Any:
     """测试创建重复的分类代码（应返回409）"""
     uid = _uid()
     cat_code = f"DUP-{uid}"
 
     # 创建第一个分类
-    response1 = await client.post(
+    response1 = await legacy_client.post(
         "/api/v1/equipment/categories",
         json={"name": "分类A", "code": cat_code},
     )
     assert response1.status_code == 200
 
     # 尝试创建相同代码的分类
-    response2 = await client.post(
+    response2 = await legacy_client.post(
         "/api/v1/equipment/categories",
         json={"name": "分类B", "code": cat_code},
     )

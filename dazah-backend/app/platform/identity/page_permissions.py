@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -20,6 +20,7 @@ from app.platform.identity.page_permission_repository import (
     PagePermissionRepository,
 )
 from app.platform.identity.page_policy import (
+    EQUIPMENT_WORKSHOP_SCOPE_PAGES,
     PAGE_DEFINITIONS,
     PAGE_PERMISSION_SET,
     PAGE_VISIBLE_SECTIONS,
@@ -64,6 +65,22 @@ from app.shared.module_registry import MODULES_BY_CODE
 REVIEW_PENDING_ROLLOUT_MODULES = frozenset(
     {"hr", "warehouse", "registration", "production"}
 )
+_workshop_scope_options: (
+    Callable[[AsyncSession], Awaitable[dict[str, str]]] | None
+) = None
+
+
+def register_workshop_scope_options(
+    provider: Callable[[AsyncSession], Awaitable[dict[str, str]]],
+) -> None:
+    global _workshop_scope_options
+    _workshop_scope_options = provider
+
+
+def _workshop_section_facts(
+    visible_sections: list[str] | None, available: set[str]
+) -> set[str]:
+    return available | {"*"} if visible_sections is None else set(visible_sections)
 
 
 @dataclass(frozen=True)
@@ -84,13 +101,19 @@ def module_codes_from_page_grants(grants: list[EffectivePageGrantOut]) -> list[s
     })
 
 
-def _definition_out(item: PageDefinition) -> PagePermissionDefinitionOut:
+def _definition_out(
+    item: PageDefinition, workshop_options: dict[str, str]
+) -> PagePermissionDefinitionOut:
     return PagePermissionDefinitionOut(
         page_key=item.page_key,
         module_code=item.module_code,
         page_name=item.page_name,
         route_path=item.route_path,
         supported_scope_types=list(item.supported_scope_types),
+        workshop_scope_options=(
+            workshop_options if item.page_key in EQUIPMENT_WORKSHOP_SCOPE_PAGES
+            else None
+        ),
         sensitive_actions=[
             SensitiveActionDefinitionOut(
                 key=action.key,
@@ -106,6 +129,21 @@ def _definition_out(item: PageDefinition) -> PagePermissionDefinitionOut:
 class PagePermissionService:
     def __init__(self, repo: PagePermissionRepository | None = None) -> None:
         self.repo = repo or PagePermissionRepository()
+
+    @staticmethod
+    async def _definitions(
+        db: AsyncSession, active_keys: set[str]
+    ) -> list[PagePermissionDefinitionOut]:
+        options = (
+            await _workshop_scope_options(db)
+            if _workshop_scope_options and active_keys & EQUIPMENT_WORKSHOP_SCOPE_PAGES
+            else {}
+        )
+        return [
+            _definition_out(item, options)
+            for item in PAGE_DEFINITIONS
+            if item.page_key in active_keys
+        ]
 
     @staticmethod
     def history_changes(
@@ -155,6 +193,18 @@ class PagePermissionService:
                             PAGE_VISIBLE_SECTIONS[page_key]
                             if after_sections is None else after_sections
                         )
+                    )
+                elif page_key in EQUIPMENT_WORKSHOP_SCOPE_PAGES:
+                    before_sections = before.get("visible_sections")
+                    after_sections = after.get("visible_sections")
+                    codes = set(before_sections or ()) | set(after_sections or ())
+                    before_values.update(
+                        f"section:{code}"
+                        for code in _workshop_section_facts(before_sections, codes)
+                    )
+                    after_values.update(
+                        f"section:{code}"
+                        for code in _workshop_section_facts(after_sections, codes)
                     )
                 scope_same = before.get("scope_type") == after.get(
                     "scope_type"
@@ -293,15 +343,24 @@ class PagePermissionService:
                     "role_sources": [],
                 },
             )
-            item["permissions"].update(grant.permissions or [])
             active_actions = list(grant.sensitive_actions or [])
-            item["sensitive_actions"].update(active_actions)
-            if getattr(grant, "visible_sections", None) is None:
-                item["all_sections"] = True
+            if (
+                page_key in EQUIPMENT_WORKSHOP_SCOPE_PAGES
+                and grant.scope_type not in {"all", "not_applicable"}
+            ):
+                # Legacy department grants already cannot read equipment
+                # records. Keep their menu entry without combining them with a
+                # valid workshop grant to unlock other data or write actions.
+                item["permissions"].add("access")
             else:
-                item["visible_sections"].update(grant.visible_sections)
-            item["scope_types"].add(grant.scope_type)
-            item["department_ids"].update(grant.department_ids or [])
+                item["permissions"].update(grant.permissions or [])
+                item["sensitive_actions"].update(active_actions)
+                if getattr(grant, "visible_sections", None) is None:
+                    item["all_sections"] = True
+                else:
+                    item["visible_sections"].update(grant.visible_sections)
+                item["scope_types"].add(grant.scope_type)
+                item["department_ids"].update(grant.department_ids or [])
             role = role_by_id.get(grant.role_id)
             if role is not None:
                 item["role_names"].add(role.name)
@@ -470,6 +529,13 @@ class PagePermissionService:
             for page_key in current_by_page.keys() | proposed_by_page.keys()
             if current_by_page.get(page_key) != proposed_by_page.get(page_key)
         }
+        workshop_codes = (
+            set(await _workshop_scope_options(db))
+            if _workshop_scope_options
+            and changed_page_keys & EQUIPMENT_WORKSHOP_SCOPE_PAGES
+            else set()
+        )
+
         def effective_facts(grants: list[EffectivePageGrantOut]) -> set[str]:
             facts: set[str] = set()
             for grant in grants:
@@ -488,6 +554,13 @@ class PagePermissionService:
                 sections = set(grant.visible_sections or [])
                 if grant.visible_sections is None and prefix in PAGE_VISIBLE_SECTIONS:
                     sections = set(PAGE_VISIBLE_SECTIONS[prefix])
+                elif (
+                    prefix in EQUIPMENT_WORKSHOP_SCOPE_PAGES
+                    and "query" in grant.permissions
+                ):
+                    sections = _workshop_section_facts(
+                        grant.visible_sections, workshop_codes
+                    )
                 facts.update(
                     f"{prefix}:section:{item}" for item in sections
                 )
@@ -619,11 +692,7 @@ class PagePermissionService:
         return UserPagePermissionsOut(
             user_id=user.id,
             grant_version=user.grant_version,
-            definitions=[
-                _definition_out(item)
-                for item in PAGE_DEFINITIONS
-                if item.page_key in active_keys
-            ],
+            definitions=await self._definitions(db, active_keys),
             grants=effective,
             role_grants=await self.effective_grants(
                 db, user=user, include_user_overrides=False
@@ -683,11 +752,7 @@ class PagePermissionService:
         return RolePagePermissionsOut(
             role_id=role.id,
             grant_version=role.grant_version,
-            definitions=[
-                _definition_out(item)
-                for item in PAGE_DEFINITIONS
-                if item.page_key in active_keys
-            ],
+            definitions=await self._definitions(db, active_keys),
             grants=sorted(outputs, key=lambda item: item.page_key),
         )
 
@@ -879,10 +944,13 @@ class PagePermissionService:
             if grant.sensitive_actions:
                 permissions = list(normalize_permissions([*permissions, "operate"]))
             visible_sections = grant.visible_sections
-            if visible_sections is not None:
+            if (
+                visible_sections is not None
+                and page_key not in EQUIPMENT_WORKSHOP_SCOPE_PAGES
+            ):
                 allowed_sections = PAGE_VISIBLE_SECTIONS.get(page_key)
                 if allowed_sections is None:
-                    raise HTTPException(400, "仅生产管理概览和排产计划支持页面内可见项")
+                    raise HTTPException(400, "当前页面不支持配置页面内可见项")
                 unknown_sections = (
                     set(visible_sections) - allowed_sections
                 )
@@ -921,6 +989,18 @@ class PagePermissionService:
             raise HTTPException(
                 400, "授权中包含已停用、不可路由或尚未同步的菜单页面，请刷新后重试"
             )
+        workshop_codes = {
+            code
+            for grant in grants
+            if grant["page_key"] in EQUIPMENT_WORKSHOP_SCOPE_PAGES
+            for code in grant.get("visible_sections") or []
+        }
+        if workshop_codes:
+            if _workshop_scope_options is None:
+                raise HTTPException(503, "设备车间目录暂不可用")
+            options = await _workshop_scope_options(db)
+            if workshop_codes - options.keys():
+                raise HTTPException(400, "授权中包含不存在的设备车间，请刷新后重试")
         requested = {
             department_id
             for grant in grants

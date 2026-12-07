@@ -17,7 +17,7 @@ const ANOMALY_HIDE_CODES: readonly string[] = ['SUMMARY', 'FL']
 
 export default function ProductionAnomaliesPage() {
   const user = useAuthStore((state) => state.user)
-  const { canQuery, canOperate } = useProductionPermissions(
+  const { canQuery, canOperate, canExport } = useProductionPermissions(
     PRODUCTION_PAGE_KEYS.anomalies,
   )
   const visibleProducts = useMemo(
@@ -55,6 +55,7 @@ export default function ProductionAnomaliesPage() {
       <ScheduleAnomalyLedger
         visibleProducts={visibleProducts}
         canOperate={canOperate}
+        canExport={canExport}
       />
     </div>
   )

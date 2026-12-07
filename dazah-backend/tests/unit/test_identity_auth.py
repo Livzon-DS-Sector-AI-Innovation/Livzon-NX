@@ -396,7 +396,7 @@ async def test_feishu_login_redirects_and_sets_state_cookie() -> None:
         ("/.//reports", "/production"),
         ("/%61pi/v1", "/production"),
         ("/login/complete?next=%2Flogin", "/login/complete?next=%2Fproduction"),
-        ("/energy/entry?task=sample#details", "/energy/entry?task=sample#details"),
+        ("/energy/reports?task=sample#details", "/energy/reports?task=sample#details"),
     ],
 )
 async def test_feishu_login_signs_only_validated_targets(
@@ -577,7 +577,10 @@ async def test_feishu_callback_retry_preserves_validated_energy_task(
 
     from app.platform.identity import api, service
 
-    target = "/login/complete?next=%2Fenergy%2Fentry%3Ftask%3Dtask-1%26source%3Dfeishu"
+    target = (
+        "/login/complete?next=%2Fenergy%2Freports"
+        "%3Fyear%3D2026%26month%3D7%26reading_date%3D2026-07-02"
+    )
     state = generate_state_token(target)
     monkeypatch.setattr(
         service,
@@ -612,7 +615,9 @@ async def test_feishu_callback_retry_preserves_validated_energy_task(
     assert response.status_code == 302
     query = parse_qs(urlsplit(response.headers["location"]).query)
     assert query["error"] == [failure]
-    assert query["next"] == ["/energy/entry?task=task-1&source=feishu"]
+    assert query["next"] == [
+        "/energy/reports?year=2026&month=7&reading_date=2026-07-02"
+    ]
 
 
 @pytest.mark.anyio

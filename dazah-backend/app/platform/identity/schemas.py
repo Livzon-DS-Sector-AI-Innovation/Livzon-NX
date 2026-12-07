@@ -351,7 +351,7 @@ class PageGrantInput(BaseModel):
         max_length=100,
         description="附加高风险操作；非空时服务端同时授予 operate 基础权限",
     )
-    visible_sections: list[str] | None = Field(default=None, max_length=9)
+    visible_sections: list[str] | None = Field(default=None, max_length=200)
     data_scope: PageDataScopeInput = Field(default_factory=PageDataScopeInput)
 
 
@@ -389,6 +389,7 @@ class PagePermissionDefinitionOut(BaseModel):
     page_name: str
     route_path: str
     supported_scope_types: list[PageScopeType] = Field(default_factory=list)
+    workshop_scope_options: dict[str, str] | None = None
     sensitive_actions: list[SensitiveActionDefinitionOut] = Field(default_factory=list)
 
 
