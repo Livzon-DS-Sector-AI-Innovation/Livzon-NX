@@ -206,7 +206,7 @@ export function EnergyWorkbookEditor({ report, onSaved, onClose, onDirtyChange }
       />
       <Typography.Text type="secondary">{selectedInput ? workbookCellSource({ status: 'complete', edit_input: selectedInput }).type : selectedColumn ? selectedSource.type : '—'}</Typography.Text>
     </div>}
-    {error && <Typography.Text type="danger" role="alert">{error}</Typography.Text>}
+    {error && <Typography.Text type="danger" aria-live="assertive">{error}</Typography.Text>}
     {columns.length ? <EnergyWorkbookGrid report={view} density="small" loading={saving} onSelection={setSelection} sheet={{
       paste, clear: select => stage(rangeChanges(select, { kind: 'blank', content: '' })),
       source: (row, column) => inputSource(row, column).content,

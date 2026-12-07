@@ -167,7 +167,7 @@ it('keeps configured secrets blank and scopes notification retry feedback to the
   expect(actions.retryLedgerNotification).not.toHaveBeenCalled()
   await openTab('消息记录')
   await click('重试'); expect(actions.retryLedgerNotification).toHaveBeenCalledWith('notice-1')
-  expect(document.querySelector('tr[data-row-key="notice-1"] [role=alert]')?.textContent).toBe('通知仍不可达')
+  expect(document.querySelector('tr[data-row-key="notice-1"] [aria-live="polite"]')?.textContent).toBe('通知仍不可达')
   expect(botRegion().querySelector('[role=alert]')).toBeNull()
 })
 it('refreshes the message row once a retry is queued', async () => {
@@ -322,7 +322,7 @@ it('reloads a failed notification page without returning to the first page', asy
   const region = document.querySelector('[aria-label="消息记录"]')!
   await waitForNextPage(region)
   await click('下一页', region)
-  expect(region.querySelector('[role=alert]')?.textContent).toBe('记录暂不可用')
+  expect(region.querySelector('[data-platform-notice="error"]')?.textContent).toContain('记录暂不可用')
   expect(button('上一页', region)?.disabled).toBe(false)
 
   pageAvailable = true

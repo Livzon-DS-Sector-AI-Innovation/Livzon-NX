@@ -144,7 +144,7 @@ it('retains the preview and shows inline feedback after a conflict', async () =>
   await render(false)
   await clickImport('预览文件')
   await clickImport('确认导入'); await clickImport('确定', document.querySelector('[role=dialog]')!)
-  expect(document.querySelector('[role="alert"]')?.textContent).toContain('整批未导入')
+  expect(document.querySelector('[aria-live="assertive"]')?.textContent).toContain('整批未导入')
   expect(document.querySelector('[data-platform-notice]')).toBeNull()
   expect(document.body.textContent).toContain('2.75')
   expect(changed).not.toHaveBeenCalled()

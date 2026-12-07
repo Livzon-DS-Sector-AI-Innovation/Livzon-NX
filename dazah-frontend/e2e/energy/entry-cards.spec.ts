@@ -131,7 +131,7 @@ test('assigns disjoint fields and sends each person their configured portion', a
   const drawer = page.getByRole('dialog', { name: '配置电量填报计划' })
   await drawer.getByRole('radio', { name: '按字段分配' }).check()
   await drawer.getByRole('button', { name: '应用配置' }).click()
-  await expect(drawer.getByRole('alert')).toContainText('请选择负责字段')
+  await expect(drawer.getByText('请选择负责字段，并移除已不可用的字段', { exact: true })).toBeVisible()
   const options = page.locator('.ant-select-dropdown:visible .ant-select-item-option')
   await drawer.getByRole('combobox', { name: '第 1 组负责字段' }).click()
   await options.filter({ hasText: '东区用电量' }).click()

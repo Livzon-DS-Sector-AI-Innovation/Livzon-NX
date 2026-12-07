@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { App, Button, Empty, Form, Input, Skeleton, Switch, Tabs, Typography } from 'antd'
 import { saveLedgerBot } from '@/actions/energy-ledger'
+import PlatformNotice from '@/components/shared/PlatformNotice'
 import { ledgerRequest, resolveLedgerAction, type Bot, type BotWrite, type Options } from '@/lib/api/energy-ledger'
 import { getUserErrorMessage } from '@/lib/user-error'
 import { EnergyNotificationRuns } from './EnergyNotificationRuns'
@@ -115,7 +116,7 @@ function BotConfigForm({ saved, onDirtyChange }: {
         <Button htmlType="submit" type="primary" disabled={!dirty} loading={saving}>保存机器人配置</Button>
       </div>
     </div>
-    {error && <Typography.Text type="danger" role="alert">{error}</Typography.Text>}
+    {error && <Typography.Text type="danger" aria-live="polite">{error}</Typography.Text>}
   </Form>
 }
 
@@ -173,10 +174,12 @@ function FeishuSettings() {
         key={draftRevision}
         saved={bot.data}
         onDirtyChange={setBotDirty}
-      /> : bot.isPending ? <Skeleton active paragraph={{ rows: 2 }} /> : <div className={styles.status}>
-        <Typography.Text type="danger" role="alert">{getUserErrorMessage(bot.error?.message)}</Typography.Text>
-        <Button size="small" loading={bot.isFetching} onClick={() => void bot.refetch()}>重新加载配置</Button>
-      </div>}
+      /> : bot.isPending ? <Skeleton active paragraph={{ rows: 2 }} /> : <PlatformNotice
+        type="error"
+        title={getUserErrorMessage(bot.error?.message)}
+        showRulesLink={false}
+        action={<Button size="small" loading={bot.isFetching} onClick={() => void bot.refetch()}>重新加载配置</Button>}
+      />}
     </section>
     <EnergyEntryCardSettings key={draftRevision} botEnabled={Boolean(bot.data?.definition.enabled)} onDirtyChange={setScheduleDirty} />
   </div>
@@ -188,10 +191,12 @@ export function EnergySettingsClient({ options, optionsError, reloadOptions }: {
   reloadOptions?: () => void
 }) {
   const [tab, setTab] = useState('configuration')
-  if (!options && optionsError) return <div className={styles.status}>
-    <Typography.Text type="danger" role="alert">{getUserErrorMessage(optionsError.message)}</Typography.Text>
-    <Button size="small" onClick={reloadOptions}>重新加载配置权限</Button>
-  </div>
+  if (!options && optionsError) return <PlatformNotice
+    type="error"
+    title={getUserErrorMessage(optionsError.message)}
+    showRulesLink={false}
+    action={<Button size="small" onClick={reloadOptions}>重新加载配置权限</Button>}
+  />
   if (!options) return <Skeleton active />
   if (!options.is_manager) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="需要能源配置管理操作权限" />
   return <Tabs activeKey={tab} onChange={setTab} destroyOnHidden={false} items={[

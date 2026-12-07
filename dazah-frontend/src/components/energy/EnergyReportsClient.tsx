@@ -171,7 +171,7 @@ export function EnergyReportsClient() {
       confirmLoading={creating} okButtonProps={{ disabled: !newName?.trim() }} onOk={() => void createReport()}
       onCancel={() => { if (!creating) setNewName(undefined) }}>
       <label className={styles.workbookForm}>报表名称<Input aria-label="报表名称" value={newName ?? ''} maxLength={31} disabled={creating} onChange={event => { setNewName(event.target.value); setCreateError('') }} /></label>
-      {createError && <Typography.Text type="danger" role="alert">{createError}</Typography.Text>}
+      {createError && <Typography.Text type="danger" aria-live="polite">{createError}</Typography.Text>}
     </Modal>
   </>
 }

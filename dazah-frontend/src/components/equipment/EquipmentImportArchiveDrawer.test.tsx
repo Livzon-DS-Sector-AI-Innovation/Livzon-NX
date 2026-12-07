@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { App as AntApp } from 'antd'
+import { useAuthStore } from '@/stores/auth'
 import type { EquipmentImportArchive } from '@/types/equipment'
 
 const actionsMock = vi.hoisted(() => ({
@@ -172,6 +173,7 @@ describe('EquipmentImportArchiveDrawer 操作覆盖', () => {
   const onClose = vi.fn()
 
   beforeEach(() => {
+    useAuthStore.getState().setUser({ id: 'equipment-admin', name: '设备管理员', role: 'admin' })
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
@@ -179,6 +181,7 @@ describe('EquipmentImportArchiveDrawer 操作覆盖', () => {
 
   afterEach(() => {
     act(() => root.unmount())
+    useAuthStore.getState().clearUser()
     container.remove()
     vi.clearAllMocks()
   })
@@ -204,6 +207,27 @@ describe('EquipmentImportArchiveDrawer 操作覆盖', () => {
       await new Promise((r) => setTimeout(r, ms))
     })
   }
+
+  it('lets read-only users view archives without downloading or deleting them', async () => {
+    useAuthStore.getState().setUser({
+      id: 'equipment-reader',
+      name: '设备查阅员',
+      role: 'user',
+      page_permissions: [{
+        page_key: 'equipment:assets',
+        module_code: 'equipment',
+        permissions: ['access', 'query'],
+        data_scope: { scope_type: 'not_applicable' },
+        source: 'role',
+      }],
+    })
+    actionsMock.getEquipmentImportArchives.mockResolvedValue(listEnvelope([archiveItem]))
+    render()
+    await settle()
+    expect(findButton('查看')).toBeTruthy()
+    expect(findButton('删除')).toBeUndefined()
+    expect(document.querySelector('a[href*="import-archives/arc-1/file"]')).toBeNull()
+  })
 
   it('deletes an archive after confirmation and reloads the list', async () => {
     actionsMock.getEquipmentImportArchives.mockResolvedValue(

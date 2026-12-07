@@ -74,7 +74,7 @@ it.each([false, true])('stages pasted numbers and formulas, saves the monthly ve
       { day: 1, column: 2, input: { kind: 'number', content: '0' } }, { day: 1, column: 3, input: { kind: 'formula', content: '=B2*2' } },
       { day: 2, column: 2, input: { kind: 'number', content: '5' } }, { day: 2, column: 3, input: { kind: 'formula', content: '=B3*2' } },
     ] }))
-    expect(host.querySelector('[role="alert"]')?.textContent).toBe('报表已被修改')
+    expect(host.querySelector('[aria-live="assertive"]')?.textContent).toBe('报表已被修改')
     expect(onSaved).not.toHaveBeenCalled()
     expect(host.querySelector<HTMLInputElement>('[aria-label="单元格公式栏"]')?.value).toBe('0')
     await act(async () => button('保存报表')?.click())

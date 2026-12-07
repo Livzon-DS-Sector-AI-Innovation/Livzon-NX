@@ -93,7 +93,7 @@ export function EnergyEntryCardAssignments({ schedule, fields, people, onApply, 
           labelRender={({ label }) => label ?? '收件人已不可用'}
           onChange={setRecipient}
         />
-        {wholeRecipientError && <Typography.Text id="energy-plan-recipient-error" type="danger" role="alert">请选择可用的飞书收件人</Typography.Text>}
+        {wholeRecipientError && <Typography.Text id="energy-plan-recipient-error" type="danger" aria-live="polite">请选择可用的飞书收件人</Typography.Text>}
       </div> : <div className={styles.assignmentList}>
         <Typography.Text type="secondary">已分配 {assigned.size}/{fields.length} 个字段</Typography.Text>
         {groups.map((group, index) => {
@@ -125,7 +125,7 @@ export function EnergyEntryCardAssignments({ schedule, fields, people, onApply, 
               labelRender={({ label }) => label ?? '收件人已不可用'}
               onChange={recipient => update(group.key, { recipient })}
             />
-            {recipientError && <Typography.Text id={`${recipientId}-error`} type="danger" role="alert">请选择可用的飞书收件人</Typography.Text>}
+            {recipientError && <Typography.Text id={`${recipientId}-error`} type="danger" aria-live="polite">请选择可用的飞书收件人</Typography.Text>}
             <label htmlFor={fieldsId}>负责字段</label>
             <Select<string[]>
               id={fieldsId}
@@ -146,7 +146,7 @@ export function EnergyEntryCardAssignments({ schedule, fields, people, onApply, 
               labelRender={({ label }) => label ?? '字段已不可用'}
               onChange={fields => update(group.key, { fields })}
             />
-            {fieldsError && <Typography.Text id={`${fieldsId}-error`} type="danger" role="alert">请选择负责字段，并移除已不可用的字段</Typography.Text>}
+            {fieldsError && <Typography.Text id={`${fieldsId}-error`} type="danger" aria-live="polite">请选择负责字段，并移除已不可用的字段</Typography.Text>}
           </div>
         })}
         <Button className={styles.addAssignment} disabled={groups.length >= Math.min(people.length, fields.length)} onClick={() => {

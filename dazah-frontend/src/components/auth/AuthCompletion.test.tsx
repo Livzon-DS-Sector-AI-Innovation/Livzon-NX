@@ -120,7 +120,7 @@ describe('AuthCompletion', () => {
           role: 'user',
           module_codes: ['quality', 'administration', 'research'],
           page_permissions: [{
-            page_key: 'rd:project-initiation',
+            page_key: 'rd:projects',
             module_code: 'research',
             permissions: ['access'],
           }],
@@ -136,7 +136,7 @@ describe('AuthCompletion', () => {
       await vi.runAllTimersAsync()
     })
 
-    expect(routerReplace).toHaveBeenCalledWith('/rd/project-initiation')
+    expect(routerReplace).toHaveBeenCalledWith('/rd/projects')
   })
 
   it('prefetches the authorized destination and retains the success screen for the route reveal', async () => {

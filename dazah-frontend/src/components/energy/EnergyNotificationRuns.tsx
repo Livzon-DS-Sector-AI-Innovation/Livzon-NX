@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { App, Button, DatePicker, Input, Select, Table, Tag, Typography } from 'antd'
 import dayjs from 'dayjs'
 import { retryLedgerNotification } from '@/actions/energy-ledger'
+import PlatformNotice from '@/components/shared/PlatformNotice'
 import { ledgerRequest, reportQuery, resolveLedgerAction, type Notification } from '@/lib/api/energy-ledger'
 import { getUserErrorMessage } from '@/lib/user-error'
 import type { paths } from '@/types/generated/schema'
@@ -52,7 +53,7 @@ function NotificationRetry({ row }: { row: Notification }) {
   if (!['failed', 'retry'].includes(row.status) && !retry.isPending) return '—'
   return <div className={styles.rowAction}>
     <Button size="small" loading={retry.isPending} onClick={() => retry.mutate()}>重试</Button>
-    {retry.error && <Typography.Text type="danger" role="alert">{getUserErrorMessage(retry.error.message, '消息重试未完成')}</Typography.Text>}
+    {retry.error && <Typography.Text type="danger" aria-live="polite">{getUserErrorMessage(retry.error.message, '消息重试未完成')}</Typography.Text>}
   </div>
 }
 
@@ -153,10 +154,12 @@ export function EnergyNotificationRuns({ active }: { active: boolean }) {
       </div>
       <Button disabled={!filtered && !recipient} onClick={clearFilters}>清空筛选</Button>
     </div>
-    {notifications.error && <div className={styles.status}>
-      <Typography.Text type="danger" role="alert">{getUserErrorMessage(notifications.error.message)}</Typography.Text>
-      <Button size="small" loading={notifications.isFetching} onClick={() => void notifications.refetch()}>重新加载记录</Button>
-    </div>}
+    {notifications.error && <PlatformNotice
+      type="error"
+      title={getUserErrorMessage(notifications.error.message)}
+      showRulesLink={false}
+      action={<Button size="small" loading={notifications.isFetching} onClick={() => void notifications.refetch()}>重新加载记录</Button>}
+    />}
     <Table<Notification>
       ref={table}
       rowKey="id"

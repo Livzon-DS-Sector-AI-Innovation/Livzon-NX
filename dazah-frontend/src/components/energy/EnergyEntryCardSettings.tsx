@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { App, Button, Grid, Modal, Radio, Select, Skeleton, Table, Typography } from 'antd'
 import { saveEnergyEntryCardSettings, sendEnergyEntryCard } from '@/actions/energy-ledger'
+import PlatformNotice from '@/components/shared/PlatformNotice'
 import {
   ledgerRequest, reportQuery, type EntryCardSchedule, type EntryCardSend, type EntryCardSettings, type EntryCardSettingsWrite, type WorkbookDataset,
 } from '@/lib/api/energy-ledger'
@@ -58,10 +59,12 @@ export function EnergyEntryCardSettings({ botEnabled, onDirtyChange }: {
   const heading = <Typography.Title id="energy-entry-card-heading" level={4}>飞书填报计划</Typography.Title>
   if (!query.data) return <section className={styles.section} aria-labelledby="energy-entry-card-heading">
     {heading}
-    {query.isPending ? <Skeleton active paragraph={{ rows: 2 }} /> : <div className={styles.status}>
-      <Typography.Text type="danger" role="alert">{getUserErrorMessage(query.error?.message)}</Typography.Text>
-      <Button size="small" loading={query.isFetching} onClick={() => void query.refetch()}>重试加载填报设置</Button>
-    </div>}
+    {query.isPending ? <Skeleton active paragraph={{ rows: 2 }} /> : <PlatformNotice
+      type="error"
+      title={getUserErrorMessage(query.error?.message)}
+      showRulesLink={false}
+      action={<Button size="small" loading={query.isFetching} onClick={() => void query.refetch()}>重试加载填报设置</Button>}
+    />}
   </section>
 
   const saved = query.data
@@ -192,7 +195,7 @@ export function EnergyEntryCardSettings({ botEnabled, onDirtyChange }: {
       ]}
     />
     <div className={`${styles.actions} ${styles.planActions}`}>
-      {saveError && <Typography.Text type="danger" role="alert">{saveError}</Typography.Text>}
+      {saveError && <Typography.Text type="danger" aria-live="polite">{saveError}</Typography.Text>}
       <div className={styles.buttons}>
         <Button type="primary" disabled={!draft || saving} loading={saving} onClick={() => void save()}>保存填报计划</Button>
       </div>
@@ -252,7 +255,7 @@ export function EnergyEntryCardSettings({ botEnabled, onDirtyChange }: {
             {people.find(person => person.value === item.recipient_id)?.label} · {item.point_ids.length} 个分配字段
           </li>)}
         </ul>}
-        {sendError && <Typography.Text type="danger" role="alert">{sendError}</Typography.Text>}
+        {sendError && <Typography.Text type="danger" aria-live="polite">{sendError}</Typography.Text>}
       </div>}
     </Modal>
   </section>

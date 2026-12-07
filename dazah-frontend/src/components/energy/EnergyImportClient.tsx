@@ -61,7 +61,7 @@ export function EnergyImportClient({ onChanged, initialYear }: { onChanged: () =
       <label className={`${styles.filterField} ${styles.filterFieldCompact}`} htmlFor="energy-import-year">导入年份<InputNumber id="energy-import-year" aria-label="导入年份" value={year} disabled={busy} onChange={value => { setYear(value || new Date().getFullYear()); clearPreview() }} min={2000} max={2100} /></label>
       <Button type="primary" disabled={!file} loading={busy} onClick={() => void inspect()}>预览文件</Button>
     </div>
-    {error && <Typography.Text type="danger" role="alert">{error}</Typography.Text>}
+    {error && <Typography.Text type="danger" aria-live="assertive">{error}</Typography.Text>}
     {preview && <>
       <Typography.Text>{preview.status === 'imported' ? `已导入 · 新增 ${typeof importedCount === 'number' ? importedCount : 0} 项` : `待确认 · ${typeof count === 'number' ? count : 0} 个数值`}</Typography.Text>
       {periods.length > 0 && <Typography.Text>报表月份 {periods.join('、')}</Typography.Text>}

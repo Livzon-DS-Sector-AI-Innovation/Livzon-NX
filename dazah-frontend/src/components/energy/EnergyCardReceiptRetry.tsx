@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { App, Button, Space, Typography } from 'antd'
 import { retryEnergyEntryCardReceipt } from '@/actions/energy-ledger'
+import PlatformNotice from '@/components/shared/PlatformNotice'
 import { ledgerRequest, reportQuery, type Notification } from '@/lib/api/energy-ledger'
 import { getActionErrorMessage, unwrapServerActionResult } from '@/lib/server-action-result'
 import { useAuthStore } from '@/stores/auth'
@@ -28,7 +29,7 @@ export function EnergyCardReceiptRetry({ row, page }: { row: Notification; page:
   if (row.receipt_status !== 'failed') return null
   return <Space orientation="vertical" size={4}>
     <Button size="small" loading={retry.isPending} onClick={() => retry.mutate()}>重试更新卡片</Button>
-    {retry.error && <Typography.Text type="danger" role="alert">{getActionErrorMessage(retry.error, '重试更新卡片')}</Typography.Text>}
+    {retry.error && <Typography.Text type="danger" aria-live="polite">{getActionErrorMessage(retry.error, '重试更新卡片')}</Typography.Text>}
   </Space>
 }
 
@@ -42,10 +43,12 @@ export function OwnEnergyCardReceipts({ date, dataset }: { date: string; dataset
     refetchInterval: ({ state }) => state.data?.some(row => row.receipt_status === 'pending') ? 2_000 : 30_000,
   })
 
-  if (receipts.isError) return <Space wrap>
-    <Typography.Text type="danger" role="alert">无法加载飞书卡片更新状态</Typography.Text>
-    <Button size="small" onClick={() => void receipts.refetch()}>重试加载</Button>
-  </Space>
+  if (receipts.isError) return <PlatformNotice
+    type="error"
+    title="无法加载飞书卡片更新状态"
+    showRulesLink={false}
+    action={<Button size="small" onClick={() => void receipts.refetch()}>重试加载</Button>}
+  />
   if (!receipts.data?.length) return null
   return <Space orientation="vertical" size={8} aria-label="飞书填报卡片更新">
     {receipts.data.map(row => <Space key={row.id} wrap>
