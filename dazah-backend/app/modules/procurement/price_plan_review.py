@@ -21,6 +21,7 @@ from difflib import SequenceMatcher
 from typing import Any
 
 from openpyxl import Workbook, load_workbook
+from openpyxl.styles import PatternFill
 from openpyxl.worksheet.worksheet import Worksheet
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -49,6 +50,14 @@ CONCLUSION_LABELS = {
 }
 
 REVIEW_RESULT_COLUMNS = ("预审结论", "缺项提示")
+
+# 回填表结论列颜色：绿=通过（可直接下单/询价）、黄=缺项待补、红=退回重报
+CONCLUSION_FILL_COLORS = {
+    CONCLUSION_SKIP: "C6EFCE",
+    CONCLUSION_OK: "C6EFCE",
+    CONCLUSION_WARN: "FFEB9C",
+    CONCLUSION_BAD: "FFC7CE",
+}
 
 HEADER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("code", re.compile(r"(物料)?(编码|编号|代码|料号)")),
@@ -579,6 +588,10 @@ def fill_plan_review_workbook(
         neighbor = worksheet.cell(row=row_number, column=anchor_column - 1)
         for target in (conclusion_cell, hint_cell):
             setattr(target, "_style", copy(getattr(neighbor, "_style")))
+        conclusion_cell.fill = PatternFill(
+            fill_type="solid",
+            fgColor=CONCLUSION_FILL_COLORS[row_result.conclusion],
+        )
     buffer = io.BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
@@ -689,8 +702,11 @@ def build_grid_review_workbook(
         cell.font = Font(bold=True)
     by_row = {row.row_number: row for row in result.rows}
     for row_number, row_result in by_row.items():
-        worksheet.cell(row=row_number, column=anchor_column).value = (
-            CONCLUSION_LABELS[row_result.conclusion]
+        conclusion_cell = worksheet.cell(row=row_number, column=anchor_column)
+        conclusion_cell.value = CONCLUSION_LABELS[row_result.conclusion]
+        conclusion_cell.fill = PatternFill(
+            fill_type="solid",
+            fgColor=CONCLUSION_FILL_COLORS[row_result.conclusion],
         )
         worksheet.cell(row=row_number, column=anchor_column + 1).value = (
             row_result.suggestion or "；".join(row_result.notes)

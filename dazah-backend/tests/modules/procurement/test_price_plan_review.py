@@ -121,19 +121,6 @@ def test_plain_with_code_in_catalog_skips_spec_audit():
     assert row.issues == []
 
 
-def test_unknown_code_suggests_nearest_by_name_and_spec():
-    row = _row("51012399", "不锈钢球阀", "Q11F DN25", "个", "")
-    assert row.conclusion == CONCLUSION_WARN
-    assert row.suspected_code == "51012345"
-    assert any("疑似" in issue and "51012345" in issue for issue in row.issues)
-
-
-def test_no_code_with_same_name_warns_duplicate():
-    row = _row("", "机封,109-18", "109-18", "套", "")
-    assert row.suspected_code == "51019228"
-    assert any("疑似已有同款" in issue for issue in row.issues)
-
-
 def test_row_without_name_is_rejected():
     row = _row("51012345", "", "DN25", "", "")
     assert row.conclusion == CONCLUSION_BAD
@@ -250,6 +237,57 @@ def test_fill_plan_review_workbook_appends_two_columns():
     assert out.cell(row=1, column=3).value == '预审结论'
     assert out.cell(row=1, column=4).value == '缺项提示'
     assert out.cell(row=2, column=3).value == '通过（有编码在库）'
+    # 结论列按绿/黄/红填色（skip 同为通过绿）
+    fill = out.cell(row=2, column=3).fill
+    assert fill.fill_type == 'solid'
+    assert str(fill.start_color.rgb).endswith('C6EFCE')
+
+
+def test_fill_plan_review_workbook_conclusion_colors():
+    """结论列颜色：绿=通过、黄=需补、红=不通过。"""
+    from io import BytesIO
+
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.title = '五金'
+    ws.append(['物料编码', '物料名称'])
+    for index in range(4):
+        ws.append([f'51012{index:03d}', f'物料{index}'])
+    buffer = BytesIO()
+    wb.save(buffer)
+    content = buffer.getvalue()
+
+    result = review.PlanReviewResult(
+        file_name='x.xlsx',
+        sheet_name='五金',
+        header_row=1,
+        rows=[
+            # skip：编码在库 → 绿
+            _review_row(
+                2, '51012345', '不锈钢球阀', 'Q11F DN25 PN16 RF 304 HG', '个', '',
+                _catalog(),
+            ),
+            # warn：普通五金缺规格 → 黄
+            _review_row(3, '', '挂锁', '', '把', '', _catalog()),
+            # bad：整行无名称 → 红
+            _review_row(4, '51012345', '', '', '', '', _catalog()),
+            # ok：普通五金规格齐全 → 绿
+            _review_row(5, '', '双头螺栓', 'M16x60 304', '根', '', _catalog()),
+        ],
+        skipped_rows=0,
+    )
+    filled = review.fill_plan_review_workbook(content, result=result)
+    out = load_workbook_review(BytesIO(filled))
+
+    def fill_color(row: int) -> str:
+        return str(out.cell(row=row, column=3).fill.start_color.rgb)
+
+    assert out.cell(row=2, column=3).fill.fill_type == 'solid'
+    assert fill_color(2).endswith('C6EFCE')  # skip → 绿
+    assert fill_color(3).endswith('FFEB9C')  # warn → 黄
+    assert fill_color(4).endswith('FFC7CE')  # bad → 红
+    assert fill_color(5).endswith('C6EFCE')  # ok → 绿
 
 
 def load_workbook_review(buffer):

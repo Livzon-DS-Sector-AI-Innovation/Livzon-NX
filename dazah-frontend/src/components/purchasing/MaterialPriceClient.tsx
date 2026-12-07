@@ -444,6 +444,7 @@ export function MaterialPriceClient({
           options={[
             { label: '价格查询', value: 'query' },
             { label: '表格补价', value: 'fill' },
+            { label: '申购单预审', value: 'review' },
           ]}
         />
         {mode === 'query' && (
