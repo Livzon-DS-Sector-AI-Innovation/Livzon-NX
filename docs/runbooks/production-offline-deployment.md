@@ -250,7 +250,7 @@ Alembic head 和数据库 revision 都是 `b6d8a2e4c9f1`，旧版仍可读写原
 和发布脚本。回滚到协议引入前的应用版本后，再次启用时按相同顺序操作。
 `release_preflight` 和 `online_drain_timeout` 事件记录在 `/var/lib/dazah-cd/events.jsonl`。
 
-解除维护必须通过所有依赖和应用容器状态、后端与 Hermes `/health`、内部依赖
+解除维护必须通过所有依赖和应用容器状态（含 Agent Worker）、后端 `/health`、内部依赖
 readiness、Nginx 配置及 `/health`、`/login` 代理路由、唯一代码 head 与数据库
 revision 检查。内部探针通过容器 loopback 的 8090 端口使用同一套路由；该端口
 不映射到宿主机，公开 URL 和请求头无法绕过维护。迁移策略中已审查的临时 hold

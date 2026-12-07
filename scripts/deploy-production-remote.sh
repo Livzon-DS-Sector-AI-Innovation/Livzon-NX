@@ -341,8 +341,7 @@ wait_for_healthy() {
     done
 
     if (( all_ok == 1 )) \
-      && curl --fail --silent --show-error http://127.0.0.1:8000/health >/dev/null \
-      && curl --fail --silent --show-error http://127.0.0.1:8100/health >/dev/null; then
+      && curl --fail --silent --show-error http://127.0.0.1:8000/health >/dev/null; then
       return 0
     fi
     sleep 3

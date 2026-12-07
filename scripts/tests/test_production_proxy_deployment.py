@@ -104,6 +104,33 @@ def test_deploy_recreates_nginx_and_runs_proxy_smoke_checks() -> None:
 
 
 @pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="Linux shell guard")
+@pytest.mark.parametrize("failure", ["", "agent-worker", "app-health"])
+def test_wait_for_healthy_checks_current_services(tmp_path, failure):
+    script = (ROOT / "scripts/deploy-production-remote.sh").read_text(encoding="utf-8")
+    function = re.search(r"wait_for_healthy\(\) \{.*?\n\}", script, re.DOTALL).group()
+    edge_compose = tmp_path / "compose.edge.yml"
+    edge_compose.touch()
+    shell = f'''
+EDGE_COMPOSE_FILE='{edge_compose}'
+compose() {{
+ if [[ "$*" == 'ps -q '* ]]; then printf '%s' "$3"; fi
+}}
+docker() {{
+ if [[ "$3" == *State.Status* ]]; then printf 'running';
+ elif [[ "${{@: -1}}" == '{failure}' ]]; then printf 'unhealthy';
+ elif [[ "${{@: -1}}" == nginx ]]; then printf 'none';
+ else printf 'healthy'; fi
+}}
+curl() {{ [[ "${{@: -1}}" == http://127.0.0.1:8000/health && '{failure}' != app-health ]]; }}
+sleep() {{ SECONDS=100; }}
+{function}
+wait_for_healthy 30
+'''
+    result = subprocess.run(["bash", "-c", shell], capture_output=True, text=True)
+    assert result.returncode == (1 if failure else 0), result.stderr
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="Linux shell guard")
 @pytest.mark.parametrize("store,configured,missing,expected_status,expected_checks", [
     ("/data/dazah/releases", "/opt/dazah/releases", False, 1, "checked"),
     ("/data/dazah/releases", "/opt/dazah/releases", True, 1, "checked"),
