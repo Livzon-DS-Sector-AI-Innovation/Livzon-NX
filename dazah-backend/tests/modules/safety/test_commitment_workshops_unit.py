@@ -166,6 +166,47 @@ class TestCommitmentChatHandlerPure:
         assert status["workshop_total"] == 8
         assert status["special_work"]["hot_work_level1"] == 1
 
+    def test_to_enterprise_status_na_mapping(self) -> None:
+        """「不涉及」与「未确认」同为中性值，落 None。"""
+        from app.modules.safety.feishu import commitment_chat_handler as h
+
+        status = h._to_enterprise_status(
+            {
+                "contractor_work": "yes",
+                "contractor_trained": "na",
+                "responsibility_implemented": "na",
+            }
+        )
+        assert status["contractor_trained"] is None
+        assert status["responsibility_implemented"] is None
+
+        status = h._to_enterprise_status(
+            {"contractor_trained": "yes", "responsibility_implemented": "no"}
+        )
+        assert status["contractor_trained"] is True
+        assert status["responsibility_implemented"] is False
+
+    def test_ws_card_offers_na_option_and_no_person_inputs(self) -> None:
+        """车间卡：承包商培训/包保责任制提供「不涉及」；不含三责任人输入。"""
+        from app.modules.safety.feishu import commitment_chat_handler as h
+
+        values = h.initial_values(None)
+        for step in (3, 4):
+            card = h.build_step_card(
+                "2026-12-07", step, values,
+                module=h.MODULE_WORKSHOP, ws_name="201一车间",
+            )
+            form = next(
+                el for el in card["body"]["elements"]
+                if el.get("tag") == "form"
+            )
+            text = str(form["elements"])
+            assert "不涉及" in text
+            if step == 4:
+                assert "主要负责人" not in text
+                assert "技术负责人" not in text
+                assert "操作负责人" not in text
+
 
 class TestCommitmentScheduledGenerator:
     """承诺填报推送生成器：非生产跳过/未启用跳过/启用执行。"""

@@ -1,62 +1,22 @@
 import { createAgentRun } from "@/actions/agent-runtime"
 import { unwrapServerActionResult } from "@/lib/server-action-result"
 import { getUserErrorMessage } from "@/lib/user-error"
-import type { components, operations } from "@/types/generated/schema"
+import type { components } from "@/types/generated/schema"
 
 export type AgentRun = components["schemas"]["RunOut"]
 export type AgentRunDetail = components["schemas"]["RunDetail"]
+export type AgentSteeringStatus = NonNullable<AgentRunDetail["steering_status"]>
 export type AgentRunDecision = components["schemas"]["DecisionIn"]
 export type AgentRunInput = components["schemas"]["CreateRun"]
-export type AgentRunOverview = components["schemas"]["RunOverview"]
-export type AgentRunStatus = NonNullable<
-  operations["list_runs_api_v1_agent_runs_get"]["parameters"]["query"]
->["status"]
-type AgentRunPage = components["schemas"]["RunPage"]
-export type AgentExperience = components["schemas"]["ExperienceOut"]
-
-export const runStatus: Record<string, string> = {
-  queued: "排队中", running: "执行中", recovering: "恢复中", waiting_input: "等待处理",
-  waiting_confirmation: "待确认", waiting_approval: "待采购审批",
-  completed: "已完成", failed: "失败", cancelled: "已取消",
-}
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-async function fetchRunResource<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(`/api/v1/agent/runs${path}`, { cache: "no-store", signal })
+export async function getAgentRun(id: string, signal?: AbortSignal): Promise<AgentRunDetail> {
+  const response = await fetch(`/api/v1/agent/runs/${encodeURIComponent(id)}`, { cache: "no-store", signal })
   if (!response.ok) throw new Error(getUserErrorMessage(undefined, undefined, response.status))
   return response.json()
-}
-
-export const agentRunPageSize = 20
-
-export function listAgentRuns(status?: AgentRunStatus, page = 0, signal?: AbortSignal) {
-  const params = new URLSearchParams({
-    limit: String(agentRunPageSize),
-    offset: String(page * agentRunPageSize),
-  })
-  if (status) params.set("status", status)
-  return fetchRunResource<AgentRunPage>(`?${params}`, signal)
-}
-
-export function getAgentRunOverview(signal?: AbortSignal) {
-  return fetchRunResource<AgentRunOverview>("/overview", signal)
-}
-
-export function getAgentRun(id: string, signal?: AbortSignal) {
-  return fetchRunResource<AgentRunDetail>(`/${encodeURIComponent(id)}`, signal)
-}
-
-export async function listAgentExperiences(page: number, signal?: AbortSignal) {
-  const query = new URLSearchParams({ limit: "20", offset: String(page * 20) })
-  const response = await fetch(`/api/v1/agent/experiences?${query}`, {
-    cache: "no-store", signal,
-  })
-  if (!response.ok) throw new Error(getUserErrorMessage(undefined, undefined, response.status))
-  const result: components["schemas"]["ExperiencePage"] = await response.json()
-  return result
 }
 
 export async function enqueueAgentRun(input: AgentRunInput, key = crypto.randomUUID()) {
@@ -64,8 +24,13 @@ export async function enqueueAgentRun(input: AgentRunInput, key = crypto.randomU
 }
 
 export async function followAgentRun(
-  run: AgentRun,
-  callbacks: { onFrame: (event: string, data: Record<string, unknown>) => void; onPing?: () => void },
+  run: Pick<AgentRun, "id">,
+  callbacks: {
+    onFrame: (event: string, data: Record<string, unknown>) => void
+    onPing?: () => void
+    onProgressSnapshot?: (steps: NonNullable<AgentRunDetail["progress"]>) => void
+    onSteeringStatus?: (status: AgentSteeringStatus) => void
+  },
   signal?: AbortSignal,
 ): Promise<AgentRunDetail> {
   let cursor = 0
@@ -112,7 +77,9 @@ export async function followAgentRun(
       reader.releaseLock()
     }
     const latest = await getAgentRun(run.id, signal)
+    if (latest.progress?.length) callbacks.onProgressSnapshot?.(latest.progress)
+    if (latest.steering_status) callbacks.onSteeringStatus?.(latest.steering_status)
     if (!["running", "recovering", "queued"].includes(latest.status)) return latest
   }
-  throw new Error("连接已中断，任务仍在后台运行，可在任务列表查看。")
+  throw new Error("连接已中断，请重新打开此对话查看进展。")
 }

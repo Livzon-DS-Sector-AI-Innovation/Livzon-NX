@@ -13,7 +13,7 @@ from app.platform.identity.page_policy import get_page_definition
 
 from .models import AgentConfirmation
 from .runtime_models import RuntimeInteraction, RuntimeRun
-from .runtime_store import payload_hash, utcnow
+from .runtime_store import page_sharing_read_only, payload_hash, utcnow
 from .schemas import AgentToolExecuteRequest, AgentTrustedSubject
 from .service import AgentService
 from .tools import AgentToolSpec, tool_registry
@@ -28,9 +28,12 @@ class RuntimeToolPreview(BaseModel):
 def write_tool(operation: str) -> AgentToolSpec | None:
     spec = tool_registry.get(operation)
     if (
-        spec and spec.module and spec.write and spec.confirmation_required
+        spec and spec.write and spec.confirmation_required
         and spec.runtime_write and not spec.human_decision_required
         and not spec.sensitive_action
+        and (
+            spec.module or (spec.runtime_write == "transaction" and not spec.page_keys)
+        )
     ):
         return spec
     return None
@@ -50,7 +53,7 @@ async def prepare_business_write(
     proposal: ProposedWrite,
 ) -> tuple[dict[str, JsonValue], AgentConfirmation | None]:
     spec = write_tool(proposal.operation)
-    if spec is None or run.impersonated:
+    if spec is None or run.impersonated or page_sharing_read_only(run):
         raise RecoverableAgentError("business_write_denied")
     request = AgentToolExecuteRequest(
         operation=spec.name,
@@ -84,15 +87,20 @@ async def prepare_business_write(
     if arguments != redact_sensitive(arguments):
         raise RecoverableAgentError("business_write_denied")
     request.params = arguments
-    grant = await service.tool_executor._resolve_tool_page_grant(
-        db, spec=spec, request=request, validated=validated, user=user,
-    )
-    page_key = grant.page_key if grant else proposal.page_key
-    if page_key is None and len(spec.page_keys) == 1:
-        page_key = spec.page_keys[0]
-    if page_key not in spec.page_keys:
-        raise HTTPException(403, "请选择此操作对应的授权页面")
-    page = get_page_definition(page_key)
+    page_key = proposal.page_key
+    if spec.module:
+        grant = await service.tool_executor._resolve_tool_page_grant(
+            db, spec=spec, request=request, validated=validated, user=user,
+        )
+        if grant:
+            page_key = grant.page_key
+        if page_key is None and len(spec.page_keys) == 1:
+            page_key = spec.page_keys[0]
+        if page_key not in spec.page_keys:
+            raise HTTPException(403, "请选择此操作对应的授权页面")
+    elif page_key is not None:
+        raise RecoverableAgentError("business_write_denied")
+    page = get_page_definition(page_key) if page_key else None
     request.execution_context["page_key"] = page_key
     prepared = await service.execute_tool(db, request=request)
     if not prepared.requires_confirmation or prepared.confirmation is None:
@@ -102,6 +110,7 @@ async def prepare_business_write(
         raise RecoverableAgentError("business_write_denied")
     return {
         "confirmation_id": str(confirmation.id), "operation": spec.name,
+        "operation_version": spec.capability_version,
         "summary": preview.summary if preview else spec.summary,
         "arguments": preview.display_arguments if preview else arguments,
         "page_key": page_key, "page_name": page.page_name if page else page_key,
@@ -119,7 +128,8 @@ async def checked_business_write(
 ) -> tuple[AgentConfirmation, AgentToolExecuteRequest, AgentToolSpec]:
     value = interaction.payload.get("confirmation_id")
     if (
-        run.impersonated or interaction.decision != "confirm"
+        run.impersonated or page_sharing_read_only(run)
+        or interaction.decision != "confirm"
         or not isinstance(value, str)
     ):
         raise RecoverableAgentError("business_write_denied")

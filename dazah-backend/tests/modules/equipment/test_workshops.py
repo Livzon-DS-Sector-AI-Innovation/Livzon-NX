@@ -157,8 +157,6 @@ async def test_workshops_api_requires_login(db_session: AsyncSession) -> None:
             for method, path in (
                 ("GET", "/api/v1/equipment/workshops"),
                 ("GET", "/api/v1/equipment/workshops/all"),
-                ("POST", "/api/v1/equipment/workshops"),
-                ("PUT", "/api/v1/equipment/workshops/101-1"),
             ):
                 resp = await ac.request(method, path, json={})
                 assert resp.status_code == 401, (method, path, resp.status_code)
@@ -166,12 +164,12 @@ async def test_workshops_api_requires_login(db_session: AsyncSession) -> None:
         app.dependency_overrides.clear()
 
 
-async def test_workshops_api_crud_flow(client: Any) -> None:
+async def test_workshops_api_crud_flow(client: Any, legacy_client: Any) -> None:
     resp = await client.get("/api/v1/equipment/workshops")
     assert resp.status_code == 200
     assert resp.json()["data"] == []
 
-    resp = await client.post(
+    resp = await legacy_client.post(
         "/api/v1/equipment/workshops",
         json={"code": "204", "name": "204车间"},
     )
@@ -179,7 +177,7 @@ async def test_workshops_api_crud_flow(client: Any) -> None:
     assert resp.json()["data"]["code"] == "204"
 
     # 重复代码返回业务 4xx
-    resp = await client.post(
+    resp = await legacy_client.post(
         "/api/v1/equipment/workshops",
         json={"code": "204", "name": "再来一个"},
     )
@@ -187,7 +185,7 @@ async def test_workshops_api_crud_flow(client: Any) -> None:
     assert "已存在" in resp.json()["message"]
 
     # 非法代码格式被 Schema 校验拦截
-    resp = await client.post(
+    resp = await legacy_client.post(
         "/api/v1/equipment/workshops",
         json={"code": "研发部", "name": "格式不对"},
     )
@@ -197,7 +195,7 @@ async def test_workshops_api_crud_flow(client: Any) -> None:
     assert [ws["code"] for ws in resp.json()["data"]] == ["204"]
 
     # 改名 + 停用；停用后从启用清单消失、仍在管理清单
-    resp = await client.put(
+    resp = await legacy_client.put(
         "/api/v1/equipment/workshops/204",
         json={"name": "204新车间", "is_enabled": False},
     )
@@ -211,7 +209,7 @@ async def test_workshops_api_crud_flow(client: Any) -> None:
     assert resp.json()["data"][0]["name"] == "204新车间"
 
     # 更新不存在的车间返回 404
-    resp = await client.put(
+    resp = await legacy_client.put(
         "/api/v1/equipment/workshops/999",
         json={"name": "不存在"},
     )

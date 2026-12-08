@@ -1,10 +1,10 @@
 from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
-from zoneinfo import ZoneInfo
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import HTTPException, status
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.modules.agent.attachment_service import AgentAttachmentService
 from app.modules.agent.automation_schema import AutomationDefinitionV1
@@ -92,6 +92,28 @@ class DirectAutomationCreateInput(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=4000)
     actions: list[DirectAutomationActionInput] = Field(min_length=1, max_length=20)
+
+
+class ScheduledReminderInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(min_length=1, max_length=200, description="用户指定的提醒事项")
+    time: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$", description="HH:mm")
+    repeat: Literal["weekdays", "daily"] = Field(
+        description="工作日（周一至周五）为 weekdays，每天为 daily",
+    )
+    timezone: str = Field(
+        default="Asia/Shanghai", max_length=64, pattern=r"^[A-Za-z_]+/[A-Za-z_]+$",
+    )
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError as exc:
+            raise ValueError("无效的提醒时区") from exc
+        return value
 
 
 class DirectScheduledTaskCreateInput(DirectAutomationCreateInput):
@@ -478,6 +500,54 @@ async def create_scheduled_task(
     context: ToolContext, data: DirectScheduledTaskCreateInput
 ) -> dict[str, Any]:
     return await _create_direct_automation(context, data, scheduled=True)
+
+
+@agent_tool(
+    name="agent.create_scheduled_reminder",
+    summary="创建并启用个人定时提醒",
+    input_model=ScheduledReminderInput,
+    write=True,
+    confirmation_required=True,
+    risk_level="medium",
+    workflow_allowed=False,
+    runtime_write="transaction",
+    capability_version="2.0",
+    method="POST",
+    path="/agent/automations",
+    output_hint=(
+        "用于给本人创建站内定时待办。沿用当前请求或前文确认的事项、时间和重复规则；"
+        "仅在用户明确要求创建时提议。确认后创建并启用，按安排生成待办。"
+    ),
+)
+async def create_scheduled_reminder(
+    context: ToolContext, data: ScheduledReminderInput,
+) -> dict[str, Any]:
+    user = _required_user(context)
+    if context.confirmation_id is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "需要先确认定时提醒安排")
+    hour, minute = map(int, data.time.split(":"))
+    days = "1-5" if data.repeat == "weekdays" else "*"
+    definition = AutomationDefinitionV1.model_validate({
+        "name": data.title,
+        "timezone": data.timezone,
+        "concurrency_policy": "allow",
+        "steps": [{"key": "reminder", "type": "manual_task", "title": data.title}],
+    })
+    reminder = await _automation_service(context).create_and_enable(
+        context.db,
+        user=user,
+        request=AgentAutomationDraftCreate(
+            definition=definition,
+            source_session_id=context.session_id,
+            triggers=[AgentAutomationTriggerCreate(
+                trigger_type="schedule",
+                schedule={"kind": "cron", "cron": f"{minute} {hour} * * {days}"},
+                timezone=data.timezone,
+            )],
+            change_summary="在助手对话中确认创建并启用个人定时提醒",
+        ),
+    )
+    return {"id": str(reminder.id)}
 
 
 @agent_tool(

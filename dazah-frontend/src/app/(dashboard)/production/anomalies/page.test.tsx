@@ -262,6 +262,7 @@ function popoverButton(text: string): HTMLButtonElement | null {
 }
 
 import { clearProductionAuthForTest, setProductionAdminForTest } from '@/test/production-auth'
+import { useAuthStore } from '@/stores/auth'
 import ProductionAnomaliesPage from './page'
 
 let root: Root
@@ -858,5 +859,61 @@ describe('排产异常记录页 · 权限', () => {
     expect(text).toContain('未获得异常记录查看权限')
     expect(actions.getScheduleAnomalies).not.toHaveBeenCalled()
     expect(actions.getScheduleDailySummary).not.toHaveBeenCalled()
+  })
+
+  it('导出单独授权：有操作权限但没有导出权限时，两个页签都不显示导出', async () => {
+    useAuthStore.getState().setUser({
+      id: 'operator',
+      name: '排产员',
+      role: 'user',
+      permissions: [],
+      page_permissions: [
+        {
+          page_key: 'production:anomalies',
+          module_code: 'production',
+          source: 'user',
+          permissions: ['access', 'query', 'operate'],
+          sensitive_actions: [],
+          data_scope: { scope_type: 'all' },
+        },
+      ],
+    })
+    await renderPage()
+    // 有操作权限：补录原因的入口照常，只是不能导出
+    expect(buttonByText('补录原因')).not.toBeNull()
+    expect(container.querySelector('[data-testid="daily-export"]')).toBeNull()
+    await openLedger()
+    expect(container.querySelector('[data-testid="anomaly-ledger-export"]')).toBeNull()
+  })
+
+  it('给了导出权限后，按日期汇总与异常记录都能导出；汇总导出带着当前产品和日期范围', async () => {
+    useAuthStore.getState().setUser({
+      id: 'operator',
+      name: '排产员',
+      role: 'user',
+      permissions: [],
+      page_permissions: [
+        {
+          page_key: 'production:anomalies',
+          module_code: 'production',
+          source: 'user',
+          permissions: ['access', 'query', 'operate'],
+          sensitive_actions: ['sensitive_export'],
+          data_scope: { scope_type: 'all' },
+        },
+      ],
+    })
+    await renderPage()
+    const dailyExport = container.querySelector(
+      '[data-testid="daily-export"]',
+    ) as HTMLAnchorElement | null
+    expect(dailyExport).not.toBeNull()
+    const href = dailyExport?.getAttribute('href') ?? ''
+    expect(href).toContain('/schedule-anomalies/daily/export?')
+    expect(href).toContain('product=FA')
+    expect(href).toMatch(/date_from=\d{4}-\d{2}-\d{2}/)
+    expect(href).toMatch(/date_to=\d{4}-\d{2}-\d{2}/)
+    await openLedger()
+    expect(container.querySelector('[data-testid="anomaly-ledger-export"]')).not.toBeNull()
   })
 })

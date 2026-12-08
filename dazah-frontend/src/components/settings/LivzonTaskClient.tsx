@@ -25,11 +25,7 @@ import type { TableColumnsType } from 'antd'
 import SettingsSegmentedNav from './SettingsSegmentedNav'
 import SettingsSubnav from './SettingsSubnav'
 
-import {
-  cancelLivzonTaskConfirmation,
-  executeLivzonTaskConfirmation,
-  requestLivzonTaskTool,
-} from '@/actions/livzon-task'
+import { requestLivzonTaskTool } from '@/actions/livzon-task'
 import {
   fetchLivzonTasks,
   fetchAgentInteractions,
@@ -345,7 +341,7 @@ export default function LivzonTaskClient() {
     [items],
   )
 
-  const confirmToolExecution = useCallback(async (
+  const requestTaskChange = useCallback(async (
     operation: string,
     body: Record<string, unknown>,
     successText: string,
@@ -356,47 +352,17 @@ export default function LivzonTaskClient() {
       params: {},
       reason: '用户在系统设置的 Livzon Task 页签发起操作',
     })
-    if (!response.requires_confirmation || !response.confirmation) {
-      if (response.ok) {
-        message.success(successText)
-        await loadTasks()
-      }
-      return
+    if (response.ok) {
+      message.success(successText)
+      await loadTasks()
     }
-    const confirmation = response.confirmation
-    modal.confirm({
-      title: confirmation.summary || '确认执行 Livzon Task 操作',
-      width: 520,
-      okText: '确认执行',
-      cancelText: '取消',
-      content: (
-        <div className="mt-3 space-y-2 text-[13px]">
-          <div>风险等级：<Tag color="warning">{confirmation.risk_level}</Tag></div>
-          <div className="text-[var(--color-text-secondary)]">请核对目标和修改内容，确认后系统才会执行。</div>
-          <div className="rounded-lg bg-[var(--color-bg-secondary)] px-3 py-2 text-[var(--color-text-secondary)]">
-            确认后将保存本次修改并记录审计信息。确认项将在 10 秒后失效。
-          </div>
-        </div>
-      ),
-      onOk: async () => {
-        try {
-          await executeLivzonTaskConfirmation(confirmation.id)
-          message.success(successText)
-          await loadTasks()
-        } catch (error) {
-          message.error(getUserErrorMessage(error instanceof Error ? error.message : '执行失败'))
-          throw error
-        }
-      },
-      onCancel: () => cancelLivzonTaskConfirmation(confirmation.id),
-    })
-  }, [loadTasks, message, modal])
+  }, [loadTasks, message])
 
   const handleToggle = async (item: LivzonTaskItem) => {
     setActionLoadingId(item.id)
     try {
       const confirmingDraft = item.status === 'draft'
-      await confirmToolExecution(
+      await requestTaskChange(
         confirmingDraft ? 'agent.confirm_automation' : 'agent.set_automation_enabled',
         confirmingDraft
           ? { automation_id: item.id }
@@ -527,7 +493,7 @@ export default function LivzonTaskClient() {
                 }
           ))
       }
-      await confirmToolExecution('agent.update_automation', body, editingKind === 'scheduled' ? '定时任务已修改' : '自动化已修改')
+      await requestTaskChange('agent.update_automation', body, editingKind === 'scheduled' ? '定时任务已修改' : '自动化已修改')
       setEditingItem(null)
     } catch (error) {
       if (error instanceof Error) message.error(getUserErrorMessage(error.message))

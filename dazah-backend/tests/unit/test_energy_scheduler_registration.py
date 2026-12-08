@@ -1,31 +1,30 @@
 """Protect both energy card jobs and the callback connection lifecycle."""
 
+import asyncio
 import inspect
+from contextlib import asynccontextmanager
 from unittest.mock import AsyncMock
 
 import pytest
 
 from app.main import lifespan
 from app.modules.energy import scheduler
+from app.modules.energy.entry_card_signals import EntryCardStage
 from app.modules.energy.ledger_models import EnergyBotConfig
-from app.platform.scheduler import SchedulerRegistry
 
 
-def test_energy_jobs_are_registered_and_connection_is_closed_on_shutdown() -> None:
+def test_energy_worker_is_started_and_drained_in_the_application_lifespan() -> None:
     source = inspect.getsource(lifespan)
-    registry = SchedulerRegistry()
-    registry.register_generator(scheduler.EnergyNotificationDeliveryGenerator())
-    registry.register_generator(scheduler.EnergyEntryCollectionGenerator())
-    assert "register_generator(energy_notification_delivery)" in source
-    assert "register_generator(EnergyEntryCollectionGenerator())" in source
-    assert "await energy_notification_delivery.aclose()" in source
+    assert 'energy_cards.run(), name="energy:entry-cards"' in source
+    assert "energy_cards.stop()" in source
+    assert "[*scheduler_engine_tasks, energy_cards_task]" in source
 
 
 @pytest.mark.asyncio
 async def test_energy_delivery_restarts_the_connection_when_the_app_changes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    generator = scheduler.EnergyNotificationDeliveryGenerator()
+    generator = scheduler.EnergyCardWorker()
     monkeypatch.setattr(generator._connection, "aclose", AsyncMock())
     starts = []
     monkeypatch.setattr(
@@ -49,12 +48,40 @@ async def test_energy_delivery_restarts_the_connection_when_the_app_changes(
     )
     monkeypatch.setattr(scheduler, "bot_config", AsyncMock(return_value=config))
     session = AsyncMock()
-    await generator.execute_one(session, "outbox")
-    await generator.execute_one(session, "outbox")
+    await generator._send(session, True)
+    await generator._send(session, False)
     config.encrypted_secret = "rotated"
-    await generator.execute_one(session, "outbox")
+    await generator._send(session, False)
     config.definition = {"enabled": False}
-    await generator.execute_one(session, "outbox")
+    await generator._send(session, True)
     assert starts == [("cli_first", "mock-first"), ("cli_first", "mock-rotated")]
     assert generator._connection.aclose.await_count == 3
     assert delivery.await_count == 4
+
+
+@pytest.mark.asyncio
+async def test_energy_worker_scans_periodically_without_notifications(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = scheduler.EnergyCardWorker()
+    executions = []
+    session = AsyncMock()
+
+    @asynccontextmanager
+    async def context(*_args: object):
+        yield session
+
+    async def execute(_session: object, periodic: bool) -> bool:
+        executions.append(periodic)
+        if len(executions) == 3:
+            worker.stop()
+        return len(executions) == 1
+
+    monkeypatch.setattr(scheduler, "SWEEP_INTERVAL_SECONDS", 0.03)
+    monkeypatch.setattr(scheduler, "business_activity", context)
+    monkeypatch.setattr(scheduler, "async_session_factory", context)
+    await asyncio.wait_for(
+        worker._run_stage(EntryCardStage.SAVE, execute, timeout=2), timeout=3
+    )
+    assert executions == [True, False, True]
+    assert session.commit.await_count == 3

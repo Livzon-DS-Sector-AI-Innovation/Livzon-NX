@@ -16,7 +16,6 @@ from app.modules.energy.ledger_reviews import (
     apply_usage_review,
     load_usage_reviews,
     pending_metrics,
-    save_usage_reviews,
 )
 from app.modules.energy.ledger_schemas import RuleDefinition, RuleTerm, UsageRow
 from app.modules.energy.ledger_service import CALCULATION_POLICY, EnergyLedgerService
@@ -134,12 +133,7 @@ def test_review_rejects_inverted_range_and_values_outside_range() -> None:
 
 
 @pytest.mark.asyncio
-async def test_reporting_route_excludes_pending_and_preserves_zero() -> None:
-    from fastapi import FastAPI
-    from httpx import ASGITransport, AsyncClient
-
-    from app.modules.energy.ledger_api import ledger_service, router
-
+async def test_workbook_calculation_excludes_pending_and_preserves_zero() -> None:
     definition = rule("ice", "冰水量", 14, "point:counter")
     definition.report_scope = "plant"
     facts = [
@@ -166,63 +160,48 @@ async def test_reporting_route_excludes_pending_and_preserves_zero() -> None:
     service = EnergyLedgerService(db)
     service._usage_reviews = [review()]
     service.definitions_on = AsyncMock(return_value=({}, {"rule:ice": (1, definition)}))
-    app = FastAPI()
-    app.include_router(router, prefix="/api/v1/energy")
-    app.dependency_overrides[ledger_service] = lambda: service
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://test"
-    ) as client:
-        response = await client.get(
-            "/api/v1/energy/reporting",
-            params={
-                "start_date": "2026-07-25",
-                "end_date": "2026-07-27",
-                "report_scope": "plant",
-            },
-        )
-        assert response.status_code == 200
-        data = response.json()["data"]
-        assert Decimal(data["totals"][0]["value"]) == Decimal("29915")
-        assert data["totals"][0]["available_count"] == 2
-        assert data["totals"][0]["expected_count"] == 3
-        assert Decimal(data["distribution"][0]["value"]) == Decimal("29915")
-        assert Decimal(data["period_metrics"][0]["value"]) == Decimal("29915")
-        assert data["period_metrics"][0]["status"] == "partial"
-        assert data["quality_counts"]["pending_review"] == 1
-        pending = next(row for row in data["rows"] if row["usage_date"] == "2026-07-26")
-        assert (
-            pending["status"] == "pending_review" and pending["effective_value"] is None
-        )
-        assert Decimal(pending["calculated_value"]) == Decimal("2049315")
-        assert pending["provenance"]["review"][0]["reported_value"] == "28674"
-        assert (
-            next(row for row in data["trend"] if row["usage_date"] == "2026-07-26")[
-                "value"
+    report = await service.report(
+        date(2026, 7, 25), date(2026, 7, 27), report_scope="plant"
+    )
+    data = report.model_dump(mode="json")
+    assert Decimal(data["totals"][0]["value"]) == Decimal("29915")
+    assert data["totals"][0]["available_count"] == 2
+    assert data["totals"][0]["expected_count"] == 3
+    assert Decimal(data["distribution"][0]["value"]) == Decimal("29915")
+    assert Decimal(data["period_metrics"][0]["value"]) == Decimal("29915")
+    assert data["period_metrics"][0]["status"] == "partial"
+    assert data["quality_counts"]["pending_review"] == 1
+    pending = next(row for row in data["rows"] if row["usage_date"] == "2026-07-26")
+    assert (
+        pending["status"] == "pending_review" and pending["effective_value"] is None
+    )
+    assert Decimal(pending["calculated_value"]) == Decimal("2049315")
+    assert pending["provenance"]["review"][0]["reported_value"] == "28674"
+    assert (
+        next(row for row in data["trend"] if row["usage_date"] == "2026-07-26")[
+            "value"
+        ]
+        is None
+    )
+    assert (
+        Decimal(
+            next(row for row in data["rows"] if row["usage_date"] == "2026-07-25")[
+                "effective_value"
             ]
-            is None
         )
-        assert (
-            Decimal(
-                next(row for row in data["rows"] if row["usage_date"] == "2026-07-25")[
-                    "effective_value"
-                ]
-            )
-            == 0
-        )
-        invalid = await client.get(
-            "/api/v1/energy/reporting",
-            params={"start_date": "invalid", "end_date": "2026-07-27"},
-        )
-        assert invalid.status_code == 422
+        == 0
+    )
     assert facts[1].effective_value == Decimal("2049315")
 
 
 @pytest.mark.asyncio
 async def test_unconfigured_cell_preserves_review_reason() -> None:
+    from app.modules.energy.ledger_numbers import NumberMonth
     from app.modules.energy.ledger_workbook import EnergyWorkbookService
 
     workbook = EnergyWorkbookService(EnergyLedgerService(SimpleNamespace()))
     workbook.loaded = (2026, 7)
+    workbook.number_months[2026, 7] = NumberMonth(2026, 7, [])
     workbook.headers["203-2车间"] = ["日期", "饮用水", "电"]
     workbook.reviews = [
         UsageReview(
@@ -238,7 +217,7 @@ async def test_unconfigured_cell_preserves_review_reason() -> None:
             ],
         )
     ]
-    report = await workbook.report(2026, 7, "203-2车间")
+    report = await workbook.base_report(2026, 7, "203-2车间")
     cell = report.rows[0].cells["3"]
     assert cell.status == "pending_review" and cell.value is None
     assert cell.provenance["review"][0]["reason"] == "无分配依据"
@@ -284,24 +263,6 @@ async def test_rebuild_retains_calculation_but_excludes_pending_value() -> None:
     fact = db.add.call_args.args[0]
     assert fact.calculated_value == Decimal("2049315")
     assert fact.effective_value is None and fact.status == "pending_review"
-
-
-@pytest.mark.asyncio
-async def test_review_write_requires_manager_and_cannot_target_raw_counters() -> None:
-    from app.core.exceptions import AppException
-
-    db = SimpleNamespace(add=Mock(), flush=AsyncMock())
-    service = EnergyLedgerService(db)
-    service.require_manager = AsyncMock(side_effect=AppException(403, "需要权限"))
-    with pytest.raises(AppException):
-        await save_usage_reviews(service, [review()], "核对")
-    db.add.assert_not_called()
-    service.require_manager = AsyncMock()
-    service.repo.serialize_write = AsyncMock()
-    raw = review().model_copy(update={"dataset": "冰水码"})
-    with pytest.raises(AppException):
-        await save_usage_reviews(service, [raw], "核对")
-    db.add.assert_not_called()
 
 
 @pytest.mark.asyncio
@@ -357,54 +318,22 @@ async def test_ratio_filter_cannot_bypass_a_review_on_its_hidden_source() -> Non
 
 
 @pytest.mark.asyncio
-async def test_usage_review_routes_save_and_clear(db_session) -> None:
+async def test_usage_review_routes_are_retired() -> None:
     from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
 
-    from app.modules.energy.ledger_api import ledger_service, router
-    from app.platform.identity.models import User
+    from app.modules.energy.ledger_api import router
 
-    actor = User(
-        id=uuid4(),
-        username="review-" + uuid4().hex,
-        name="能源复核员",
-        role="admin",
-        status="active",
-        auth_source="local",
-    )
-    db_session.add(actor)
-    await db_session.flush()
-    service = EnergyLedgerService(db_session, actor)
     app = FastAPI()
     app.include_router(router, prefix="/api/v1/energy")
-    app.dependency_overrides[ledger_service] = lambda: service
-    try:
-        async with AsyncClient(
-            transport=ASGITransport(app=app), base_url="http://test"
-        ) as client:
-            created = await client.put(
-                "/api/v1/energy/usage-reviews",
-                json={"reviews": [review().model_dump(mode="json")], "reason": "复核"},
-            )
-            assert created.status_code == 200, created.text
-            assert created.json()["data"][0]["periods"][0]["reason"] == (
-                "底码跳变与手填用量冲突，待确认"
-            )
-            listed = await client.get("/api/v1/energy/usage-reviews")
-            assert listed.status_code == 200
-            assert len(listed.json()["data"]) == 1
-            cleared = await client.put(
-                "/api/v1/energy/usage-reviews",
-                json={
-                    "reviews": [
-                        review()
-                        .model_copy(update={"periods": []})
-                        .model_dump(mode="json")
-                    ],
-                    "reason": "确认完成",
-                },
-            )
-            assert cleared.status_code == 200, cleared.text
-            assert cleared.json()["data"] == []
-    finally:
-        app.dependency_overrides.clear()
+    path = "/api/v1/energy/usage-reviews"
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        listed = await client.get(path)
+        updated = await client.put(
+            path, json={"reviews": [review().model_dump(mode="json")], "reason": "复核"}
+        )
+    assert listed.status_code == updated.status_code == 404
+    assert listed.json() == updated.json() == {"detail": "Not Found"}
+    assert path not in app.openapi()["paths"]

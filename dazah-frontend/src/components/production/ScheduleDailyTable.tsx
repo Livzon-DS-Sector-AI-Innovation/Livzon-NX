@@ -85,9 +85,12 @@ interface DayRow extends ScheduleDailyDay {
  */
 export default function ScheduleDailyTable({
   canOperate,
+  canExport,
 }: {
   /** 是否可登记异常（无权限时不显示"补录原因"） */
   canOperate: boolean
+  /** 是否可导出 Excel（导出是单独授权的敏感操作，与操作权限分开） */
+  canExport: boolean
 }) {
   const { message } = App.useApp()
   const productCode = useProductContextStore((state) => state.productCode)
@@ -523,13 +526,15 @@ export default function ScheduleDailyTable({
         >
           隐藏无安排的日子
         </Checkbox>
-        <Button
-          icon={<DownloadOutlined />}
-          href={exportUrl()}
-          data-testid="daily-export"
-        >
-          导出 Excel
-        </Button>
+        {canExport && (
+          <Button
+            icon={<DownloadOutlined />}
+            href={exportUrl()}
+            data-testid="daily-export"
+          >
+            导出 Excel
+          </Button>
+        )}
       </Space>
 
       <Space wrap size={16}>

@@ -31,9 +31,9 @@ function validAmount(cell: WorkbookCell | undefined) {
 export function summarizeMetric(report: WorkbookReport, key: string) {
   const column = report.columns.find(item => item.key === key)
   const ratio = key === STEAM_SHARE_KEY
-  const unit = ratio && column ? '%' : column?.unit
-  const percentageSource = ratio && ['%', '％'].includes(column?.unit ?? '')
-  const shareBasis = ratio && report.columns.some(item => item.key === '3') && report.columns.some(item => item.key === '4')
+  const numbersOnly = Boolean(report.numbers_only)
+  const percentageSource = !numbersOnly && ratio && ['%', '％'].includes(column?.unit ?? '')
+  const shareBasis = !numbersOnly && ratio && report.columns.some(item => item.key === '3') && report.columns.some(item => item.key === '4')
   let supplied = 0
   let steamTotal = 0
   let shareDays = 0
@@ -45,7 +45,7 @@ export function summarizeMetric(report: WorkbookReport, key: string) {
     const cell = cells?.[key]
     const amount = column ? validAmount(cell) : null
     const normalized = amount !== null && percentageSource ? amount / 100 : amount
-    const value = ratio && normalized !== null && normalized > 1 ? null : normalized
+    const value = ratio && !numbersOnly && normalized !== null && normalized > 1 ? null : normalized
     if (shareBasis && value !== null) {
       const part = validAmount(cells?.['3'])
       const total = validAmount(cells?.['4'])
@@ -60,8 +60,10 @@ export function summarizeMetric(report: WorkbookReport, key: string) {
   const available = points.filter(point => point.value !== null)
   const complete = available.length === days
   const subtotal = !ratio && available.length ? available.reduce((sum, point) => sum + (point.value ?? 0), 0) : null
-  return { column, unit, points, days, available: available.length, complete, subtotal, shareDays,
-    share: shareDays ? supplied / steamTotal : null,
+  const numericShare = ratio && numbersOnly && available.length > 0
+  return { column, points, days, available: available.length, complete, subtotal,
+    shareDays: numericShare ? available.length : shareDays,
+    share: numericShare ? available.reduce((sum, point) => sum + (point.value ?? 0), 0) / available.length : shareDays ? supplied / steamTotal : null,
     total: subtotal, average: subtotal !== null ? subtotal / available.length : null,
     peak: available.length ? available.reduce((best, point) => point.value! > best.value! ? point : best) : null }
 }
@@ -72,11 +74,11 @@ export function summarizeSteamComposition(boiler: DailyMetric, supplied: DailyMe
   let production = 0
   let supply = 0
   let days = 0
-  if (boiler.column && supplied.column && boiler.unit === supplied.unit) {
+  if (boiler.column && supplied.column) {
     const supplies = new Map(supplied.points.map(point => [point.date, point.value]))
     for (const point of boiler.points) {
       const amount = supplies.get(point.date)
-      if (point.value === null || amount == null) continue
+      if (point.value === null || amount == null || point.value < 0 || amount < 0) continue
       production += point.value
       supply += amount
       days += 1
@@ -98,18 +100,17 @@ const percentFormatter = new Intl.NumberFormat('zh-CN', { style: 'percent', maxi
 export function displayMetric(value: number | null, ratio = false) {
   return value === null ? '—' : (ratio ? percentFormatter : amountFormatter).format(value)
 }
-export function monthlyOption(label: string, unit: string, reports: (WorkbookReport | undefined)[], key: string, dailyAverage: boolean, periods: DashboardPeriod[]): EChartsOption {
+export function monthlyOption(label: string, reports: (WorkbookReport | undefined)[], key: string, dailyAverage: boolean, periods: DashboardPeriod[], showPercent = false): EChartsOption {
   const ratio = key === STEAM_SHARE_KEY
   return {
     aria: { enabled: true }, tooltip: { trigger: 'axis' }, legend: { bottom: 0 },
     grid: { left: 72, right: 24, top: 40, bottom: 52 },
     xAxis: { type: 'category', data: periods.map(period => `${period.year}-${String(period.month).padStart(2, '0')}`) },
-    yAxis: { type: 'value', name: ratio ? '%' : ['待确认', '原表数值单位'].includes(unit) ? '数值' : dailyAverage ? `${unit}/日` : unit },
+    yAxis: { type: 'value', name: showPercent && ratio ? '%' : '数值' },
     series: [{ name: ratio ? label : `${label}${dailyAverage ? '日均' : '月累计'}`, type: 'bar', barMaxWidth: 44, data: reports.map(report => {
       if (!report) return null
       const metric = summarizeMetric(report, key)
-      if (metric.unit !== unit) return null
-      if (ratio) return metric.share === null ? null : metric.share * 100
+      if (ratio) return metric.share === null ? null : metric.share * (showPercent ? 100 : 1)
       return dailyAverage ? metric.average : metric.total
     }) }],
   }

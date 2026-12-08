@@ -1,8 +1,7 @@
-"""设备模块 API 路由入口.
+"""设备工作台 API 和退役页面的管理员兼容入口。"""
 
-瘦身只下线前端页面，后端接口原地保留：台账报修（工单/图片/维修人员/故障代码/
-维修知识）与安全管理模块的设备详情抽屉仍在调用这些接口。
-"""
+from fastapi.routing import APIRoute
+from starlette.routing import BaseRoute
 
 from app.modules.equipment.api.calibration import (
     router as calibration_router,
@@ -41,6 +40,11 @@ from app.modules.equipment.api.work_orders import (
     router as work_orders_router,
 )
 from app.modules.equipment.api.workshops import router as workshops_router
+from app.platform.identity.equipment_api_contract import (
+    EQUIPMENT_API_PREFIX,
+    EQUIPMENT_DEPRECATED_ADMIN_ROUTES,
+    EQUIPMENT_RETIRED_API_ROUTES,
+)
 from app.shared.module_api import create_module_router
 from app.shared.module_registry import MODULES_BY_CODE
 
@@ -84,5 +88,21 @@ router.include_router(repair_ledger_router, prefix="/repair")
 router.include_router(health_router, prefix="/health")
 router.include_router(knowledge_router, prefix="/repair-knowledge")
 
-# 车间注册表路由（车间管理页与工作台车间数据源）
+# 车间注册表路由（工作台车间数据源与历史管理入口）
 router.include_router(workshops_router, prefix="/workshops")
+
+# 在模块挂载前筛选 HTTP 入口，子域业务实现仍可由内部调用方使用。
+mounted_routes: list[BaseRoute] = []
+for route in router.routes:
+    if isinstance(route, APIRoute):
+        route_keys = {
+            (method, f"{EQUIPMENT_API_PREFIX}{route.path}") for method in route.methods
+        }
+        if route_keys & EQUIPMENT_RETIRED_API_ROUTES:
+            if not route_keys <= EQUIPMENT_RETIRED_API_ROUTES:
+                raise RuntimeError(f"设备路由混用了下线和在用方法：{route.path}")
+            continue
+        if route_keys <= EQUIPMENT_DEPRECATED_ADMIN_ROUTES:
+            route.deprecated = True
+    mounted_routes.append(route)
+router.routes[:] = mounted_routes

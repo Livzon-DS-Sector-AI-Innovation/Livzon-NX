@@ -2,6 +2,7 @@
 
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useState, useEffect, useCallback } from 'react'
+import { usePagePermissions } from '@/hooks/usePagePermissions'
 import { 
   App,
   Card, 
@@ -138,6 +139,7 @@ interface HistoryRecord {
 }
 
 export function ICHAnalysisPage() {
+  const { canOperate, canDelete } = usePagePermissions('rd:ich-analysis')
   const [result, setResult] = useState<CombinedResult | null>(null)
   const [loading, setLoading] = useState(false)
 
@@ -348,9 +350,9 @@ export function ICHAnalysisPage() {
       render: (_: any, record: HistoryRecord) => (
         <Space size="small">
           <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => viewRecord(record.id)}>查看</Button>
-          <Popconfirm title="确定删除此记录？" onConfirm={() => deleteRecord(record.id)}>
+          {canDelete && <Popconfirm title="确定删除此记录？" onConfirm={() => deleteRecord(record.id)}>
             <Button type="link" size="small" danger icon={<DeleteOutlined />} />
-          </Popconfirm>
+          </Popconfirm>}
         </Space>
       ),
     },
@@ -370,7 +372,7 @@ export function ICHAnalysisPage() {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <h1 style={{ fontSize: 22, fontWeight: 600, margin: 0 }}>ICH Q3C/Q3D 杂质识别</h1>
-        <Space>
+        {canOperate && <Space>
           <Upload
             accept=".docx,.doc"
             showUploadList={false}
@@ -381,7 +383,7 @@ export function ICHAnalysisPage() {
               上传工艺文件
             </Button>
           </Upload>
-        </Space>
+        </Space>}
       </div>
 
       {result && (

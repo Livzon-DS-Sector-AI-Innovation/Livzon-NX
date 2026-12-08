@@ -14,6 +14,7 @@ from app.core.database import get_db
 from app.core.deps import CurrentUser
 from app.core.exceptions import AppException
 from app.core.response import paginated_response, success_response
+from app.modules.equipment.page_scope import require_workshop, scoped_workshops
 from app.modules.equipment.schemas.repair_ledger import (
     RepairConfigDetail,
     RepairConfigTestResult,
@@ -27,6 +28,10 @@ from app.modules.equipment.schemas.repair_ledger import (
     RepairSyncStateResponse,
 )
 from app.modules.equipment.service import repair_ledger as service
+from app.platform.identity.data_scope import (
+    current_page_key,
+    current_page_visible_sections,
+)
 
 router = APIRouter()
 
@@ -59,6 +64,27 @@ def _parse_workshops(value: str | None) -> list[str] | None:
     return codes or None
 
 
+def _require_repair_workshop(
+    workshop: str | None, workshops: str | None = None
+) -> None:
+    if current_page_key.get() == "equipment:maintenance" and (
+        workshop is None or workshops is not None
+    ):
+        raise AppException(message="跨车间查询需要检修汇总权限", status_code=403)
+
+
+def _repair_workshops(
+    workshop: str | None, workshops: str | None
+) -> list[str] | None:
+    _require_repair_workshop(workshop, workshops)
+    codes = _parse_workshops(workshops)
+    if workshop is not None:
+        require_workshop(workshop)
+        if codes is None:
+            return None
+    return scoped_workshops(codes)
+
+
 @router.get("/records", summary="检修记录（飞书镜像）")
 async def list_repair_records(
     workshop: str | None = WORKSHOP_QUERY_OPTIONAL,
@@ -76,10 +102,11 @@ async def list_repair_records(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
+    codes = _repair_workshops(workshop, workshops)
     items, total = await service.list_records(
         db,
         workshop=workshop,
-        workshops=_parse_workshops(workshops),
+        workshops=codes,
         date_from=date_from,
         date_to=date_to,
         keyword=keyword,
@@ -110,6 +137,8 @@ async def repair_frequency(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
+    _require_repair_workshop(workshop)
+    require_workshop(workshop)
     items = await service.frequency(
         db, workshop=workshop, date_from=date_from, limit=limit
     )
@@ -138,7 +167,7 @@ async def repair_summary(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
-    codes = _parse_workshops(workshops)
+    codes = scoped_workshops(_parse_workshops(workshops))
     data = await service.summary(
         db,
         workshops=codes,
@@ -163,9 +192,12 @@ async def get_repair_summary_settings(
 ) -> JSONResponse:
     _require_user(current_user)
     data = await service.get_summary_settings(db)
-    data["can_edit"] = await service.can_edit_summary_settings(
+    allowed = current_page_visible_sections.get()
+    data["can_edit"] = allowed is None and await service.can_edit_summary_settings(
         db, current_user
     )
+    if allowed is not None and data.get("workshops") is not None:
+        data["workshops"] = [code for code in data["workshops"] if code in allowed]
     return success_response(
         data=RepairSummarySettingsResponse.model_validate(data).model_dump(
             mode="json"
@@ -232,10 +264,11 @@ async def export_repair_records(
     current_user: CurrentUser = None,
 ) -> Response:
     _require_user(current_user)
+    codes = _repair_workshops(workshop, workshops)
     content, _rows = await service.export_records_xlsx(
         db,
         workshop=workshop,
-        workshops=_parse_workshops(workshops),
+        workshops=codes,
         date_from=date_from,
         date_to=date_to,
         keyword=keyword,
@@ -263,7 +296,10 @@ async def repair_distinct_results(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
-    return success_response(data=await service.distinct_results(db, workshop))
+    codes = _repair_workshops(workshop, None)
+    return success_response(
+        data=await service.distinct_results(db, workshop, workshops=codes)
+    )
 
 
 @router.get("/filter-options", summary="筛选下拉选项（人员/故障/设备）")
@@ -273,7 +309,8 @@ async def repair_filter_options(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
-    data = await service.filter_options(db, workshop)
+    codes = _repair_workshops(workshop, None)
+    data = await service.filter_options(db, workshop, workshops=codes)
     return success_response(
         data=RepairFilterOptions.model_validate(data).model_dump(mode="json")
     )
@@ -285,6 +322,7 @@ async def repair_sync_status(
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser = None,
 ) -> JSONResponse:
+    require_workshop(workshop)
     _require_user(current_user)
     state = await service.get_sync_state(db, workshop)
     return success_response(
@@ -299,6 +337,7 @@ async def trigger_repair_sync(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
+    require_workshop(workshop)
     results = await service.sync_enabled(db, workshop)
     return success_response(data=results)
 
@@ -310,6 +349,7 @@ async def get_repair_config(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
+    require_workshop(workshop)
     detail = await service.get_config_detail(db, workshop)
     return success_response(
         data=RepairConfigDetail.model_validate(detail).model_dump(mode="json")
@@ -324,6 +364,7 @@ async def update_repair_config(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
+    require_workshop(workshop)
     detail = await service.update_config(db, workshop, payload)
     return success_response(
         data=RepairConfigDetail.model_validate(detail).model_dump(mode="json")
@@ -337,6 +378,7 @@ async def test_repair_config(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     _require_user(current_user)
+    require_workshop(workshop)
     result = await service.test_config(db, workshop)
     return success_response(
         data=RepairConfigTestResult.model_validate(result).model_dump(mode="json")

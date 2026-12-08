@@ -118,7 +118,7 @@
       "actions": {}
     },
     "energy:entry": {
-      "status": "active",
+      "status": "retired",
       "module_code": "energy",
       "route_path": "/energy/entry",
       "actions": {}
@@ -158,15 +158,15 @@
       "route_path": "/energy",
       "actions": {
         "delete": {
-          "status": "active",
+          "status": "retired",
           "category": "destructive"
         },
         "sensitive_export": {
-          "status": "active",
+          "status": "retired",
           "category": "sensitive_export"
         },
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         }
       }
@@ -181,32 +181,60 @@
       "status": "active",
       "module_code": "energy",
       "route_path": "/energy/reports",
-      "actions": {}
+      "actions": {
+        "sensitive_export": {
+          "status": "active",
+          "category": "sensitive_export"
+        }
+      }
     },
     "energy:settings": {
       "status": "active",
       "module_code": "energy",
       "route_path": "/energy/settings",
       "actions": {
+        "bulk_import": {
+          "status": "active",
+          "category": "bulk_change"
+        },
         "sync_config": {
           "status": "active",
           "category": "integration_admin"
         }
       }
     },
+    "equipment:console": {
+      "status": "retired",
+      "module_code": "equipment",
+      "route_path": "/equipment",
+      "actions": {}
+    },
     "equipment:assets": {
       "status": "active",
       "module_code": "equipment",
       "route_path": "/equipment/assets",
-      "actions": {}
+      "actions": {
+        "bulk_import": {
+          "status": "active",
+          "category": "bulk_change"
+        },
+        "delete": {
+          "status": "active",
+          "category": "destructive"
+        },
+        "sensitive_export": {
+          "status": "active",
+          "category": "sensitive_export"
+        }
+      }
     },
     "equipment:feishu-config": {
-      "status": "active",
+      "status": "retired",
       "module_code": "equipment",
       "route_path": "/equipment/feishu-config",
       "actions": {
         "sync_config": {
-          "status": "active",
+          "status": "retired",
           "category": "integration_admin"
         }
       }
@@ -215,34 +243,67 @@
       "status": "active",
       "module_code": "equipment",
       "route_path": "/equipment/inspection",
-      "actions": {}
+      "actions": {
+        "sync_config": {
+          "status": "active",
+          "category": "integration_admin"
+        }
+      }
     },
     "equipment:maintenance": {
       "status": "active",
       "module_code": "equipment",
       "route_path": "/equipment/maintenance",
-      "actions": {}
+      "actions": {
+        "sensitive_export": {
+          "status": "active",
+          "category": "sensitive_export"
+        },
+        "sync_config": {
+          "status": "active",
+          "category": "integration_admin"
+        }
+      }
     },
     "equipment:personnel": {
-      "status": "active",
+      "status": "retired",
       "module_code": "equipment",
       "route_path": "/equipment/personnel",
       "actions": {}
     },
     "equipment:spare-parts": {
-      "status": "active",
+      "status": "retired",
       "module_code": "equipment",
       "route_path": "/equipment/spare-parts",
       "actions": {}
     },
     "equipment:stats": {
-      "status": "active",
+      "status": "retired",
       "module_code": "equipment",
       "route_path": "/equipment/stats",
       "actions": {}
     },
-    "equipment:workshop-admin": {
+    "equipment:summary": {
       "status": "active",
+      "module_code": "equipment",
+      "route_path": "/equipment?module=summary",
+      "actions": {
+        "delete": {
+          "status": "active",
+          "category": "destructive"
+        },
+        "sensitive_export": {
+          "status": "active",
+          "category": "sensitive_export"
+        },
+        "sync_config": {
+          "status": "active",
+          "category": "integration_admin"
+        }
+      }
+    },
+    "equipment:workshop-admin": {
+      "status": "retired",
       "module_code": "equipment",
       "route_path": "/equipment/workshop-admin",
       "actions": {}
@@ -1297,6 +1358,10 @@
         "sync_config": {
           "status": "active",
           "category": "integration_admin"
+        },
+        "sensitive_export": {
+          "status": "active",
+          "category": "sensitive_export"
         }
       }
     },
@@ -3836,25 +3901,60 @@
       "status": "active",
       "module_code": "research",
       "route_path": "/rd/ich-analysis",
-      "actions": {}
+      "actions": {
+        "delete": {
+          "status": "active",
+          "category": "destructive"
+        }
+      }
     },
     "rd:pilot-workflow": {
       "status": "active",
       "module_code": "research",
       "route_path": "/rd/pilot-workflow",
-      "actions": {}
+      "actions": {
+        "approve": {
+          "status": "active",
+          "category": "decision"
+        },
+        "delete": {
+          "status": "active",
+          "category": "destructive"
+        }
+      }
     },
     "rd:process-optimization": {
       "status": "active",
       "module_code": "research",
       "route_path": "/rd/process-optimization",
-      "actions": {}
+      "actions": {
+        "delete": {
+          "status": "active",
+          "category": "destructive"
+        }
+      }
+    },
+    "rd:projects": {
+      "status": "active",
+      "module_code": "research",
+      "route_path": "/rd/projects",
+      "actions": {
+        "delete": {
+          "status": "active",
+          "category": "destructive"
+        }
+      }
     },
     "rd:route-development": {
       "status": "active",
       "module_code": "research",
       "route_path": "/rd/route-development",
-      "actions": {}
+      "actions": {
+        "delete": {
+          "status": "active",
+          "category": "destructive"
+        }
+      }
     },
     "registration:authorization-letter": {
       "status": "active",
@@ -5492,7 +5592,12 @@
       "status": "active",
       "module_code": "production",
       "route_path": "/production/anomalies",
-      "actions": {}
+      "actions": {
+        "sensitive_export": {
+          "status": "active",
+          "category": "sensitive_export"
+        }
+      }
     }
   }
 }

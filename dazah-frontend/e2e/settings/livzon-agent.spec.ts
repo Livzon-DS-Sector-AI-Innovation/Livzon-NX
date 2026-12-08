@@ -50,7 +50,7 @@ test.describe('Livzon Agent 治理台', () => {
       await expect(page.getByText('助手悬浮入口', { exact: true })).toHaveCount(0)
       await expect(page.getByRole('switch', { name: 'Livzon助手悬浮按钮' })).toHaveCount(0)
 
-      await page.getByRole('button', { name: '打开中枢助手' }).click()
+      await page.getByRole('button', { name: '智能助手', exact: true }).click()
       await expect(page.getByRole('textbox', { name: '中枢助手输入框' })).toBeVisible()
     })
   }

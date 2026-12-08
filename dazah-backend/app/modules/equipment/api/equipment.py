@@ -27,6 +27,7 @@ from app.core.upload_security import validate_upload_metadata
 from app.modules.equipment import repository as repo
 from app.modules.equipment import service
 from app.modules.equipment.models.equipment import Equipment
+from app.modules.equipment.page_scope import require_workshop
 from app.modules.equipment.schemas import (
     EquipmentCategoryCreate,
     EquipmentCategoryResponse,
@@ -248,6 +249,7 @@ async def get_equipments(
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
     """获取设备列表"""
+    require_workshop(workshop)
     equipments, total = await service.get_equipments(
         db,
         category_id,
@@ -276,6 +278,7 @@ async def get_equipment_statistics(
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
     """获取设备统计"""
+    require_workshop(workshop)
     stats = await service.get_equipment_statistics(db, workshop)
     return success_response(data=EquipmentStatistics(**stats))
 
@@ -294,6 +297,7 @@ async def export_equipment_qrcode_pdf(
     码内容为纯文本「报修 {车间全名} {设备名} {设备编号}」，扫码后复制
     发到维修群即可建单，不编码任何平台地址。
     """
+    require_workshop(workshop)
     try:
         pdf_bytes, _workshop_name = (
             await equipment_qrcode.generate_workshop_qrcode_pdf(db, workshop)
@@ -387,6 +391,8 @@ async def import_equipments(
     current_user: CurrentUser = None,
 ) -> JSONResponse:
     """按设备编号增量导入：已存在则更新台账字段，不存在则新建；成功后留上传存档"""
+    workshop_code = workshop or "201-1"
+    require_workshop(workshop_code)
     filename = validate_upload_metadata(
         file,
         allowed_extensions=_ALLOWED_IMPORT_EXTENSIONS,
@@ -432,7 +438,7 @@ async def import_equipments(
             data,
             default_category_id=default_category_id,
             default_location_id=default_location_id,
-            workshop_code=workshop or "201-1",
+            workshop_code=workshop_code,
             file_format=file_format,
         )
     except Exception:
@@ -440,7 +446,7 @@ async def import_equipments(
         raise
     archive = await equipment_ledger_archive.create_archive(
         db,
-        workshop_code=workshop or "201-1",
+        workshop_code=workshop_code,
         file_name=filename,
         sheet_name=snapshot["sheet_name"],
         original_path=relative_path,
@@ -470,6 +476,7 @@ async def list_equipment_import_archives(
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
     """历次台账上传存档（新在前）；列表项不含大字段，点详情回看完整表格"""
+    require_workshop(workshop)
     items, total = await equipment_ledger_archive.list_archives(
         db, page=page, page_size=page_size, workshop_code=workshop
     )
@@ -497,6 +504,7 @@ async def get_equipment_import_archive(
     archive = await equipment_ledger_archive.get_archive(db, archive_id)
     if archive is None:
         raise HTTPException(status_code=404, detail="存档记录不存在")
+    require_workshop(archive.workshop_code)
     created_by_name = await equipment_ledger_archive.get_user_name(
         db, archive.created_by
     )
@@ -518,6 +526,7 @@ async def download_equipment_import_archive_file(
     archive = await equipment_ledger_archive.get_archive(db, archive_id)
     if archive is None:
         raise HTTPException(status_code=404, detail="存档记录不存在")
+    require_workshop(archive.workshop_code)
     path = _ensure_archive_file(archive.original_path)
     return FileResponse(
         path,
@@ -540,6 +549,7 @@ async def delete_equipment_import_archive(
     archive = await equipment_ledger_archive.get_archive(db, archive_id)
     if archive is None:
         raise HTTPException(status_code=404, detail="存档记录不存在")
+    require_workshop(archive.workshop_code)
     await equipment_ledger_archive.delete_archive(
         db, archive, deleted_by=current_user.id if current_user else None
     )
@@ -553,6 +563,7 @@ async def get_equipment(
 ) -> JSONResponse:
     """获取设备详情"""
     equipment = await service.get_equipment_by_id(db, equipment_id)
+    require_workshop(equipment.workshop_code)
     return success_response(data=await _equipment_to_response(equipment, db))
 
 

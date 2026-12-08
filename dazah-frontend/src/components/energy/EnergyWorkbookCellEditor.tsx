@@ -15,7 +15,7 @@ export function EnergyWorkbookCellEditor({ date, dataset, pointId, onClose }: { 
   const locked = useRef(false)
   const pending = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const messageKey = `energy-edit:${dataset}:${date}:${pointId}`
-  const query = useQuery({ queryKey: ['energy-ledger', 'input-readings', date, dataset], queryFn: () => ledgerRequest<DirectReading>(`/input-readings?${reportQuery({ reading_date: date, dataset })}`, { headers: { 'X-Dazah-Page-Path': '/energy/entry' } }), staleTime: 0 })
+  const query = useQuery({ queryKey: ['energy-ledger', 'input-readings', date, dataset], queryFn: () => ledgerRequest<DirectReading>(`/input-readings?${reportQuery({ reading_date: date, dataset })}`), staleTime: 0 })
   const item = query.data?.items.find(row => row.point_id === pointId)
   const current = value ?? item?.draft_value ?? item?.value ?? undefined
 

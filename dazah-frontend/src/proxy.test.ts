@@ -40,6 +40,19 @@ it('forwards regulatory analysis status reads with the session and ledger contex
   expect(result.headers.get('x-middleware-request-x-dazah-page-path')).toBe('/registration/regulation')
 })
 
+it.each([
+  ['summary', 'equipment:summary'],
+  ['maintenance', 'equipment:maintenance'],
+  ['inspection', 'equipment:inspection'],
+  ['assets', 'equipment:assets'],
+  ['unknown', null],
+])('forwards the equipment workbench page key for %s', async (module, key) => {
+  const result = await proxy(sessionRequest('http://frontend.test/api/v1/equipment/workshops', {
+    headers: { referer: `http://frontend.test/equipment?workshop=201-1&module=${module}` },
+  }))
+  expect(result.headers.get('x-middleware-request-x-dazah-page-key')).toBe(key)
+})
+
 it.each([undefined, 'expired-fixture'])('设备页未登录或会话失效时进入登录页：%s', async token => {
   const fetchMock = vi.fn().mockResolvedValue(new Response('{}', { status: 401 }))
   vi.stubGlobal('fetch', fetchMock)
@@ -106,12 +119,44 @@ it('从设备工作台 URL 提取权限上下文，并忽略客户端伪造的�
   expect(denied.status).toBe(403)
 })
 
+it('requires the separate repair summary grant', async () => {
+  const pagePermissions = (pageKey: string) => Response.json({ data: {
+    role: 'user',
+    page_permissions: [{ page_key: pageKey, module_code: 'equipment', permissions: ['access', 'query'] }],
+  } })
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(pagePermissions('equipment:maintenance'))
+    .mockResolvedValueOnce(pagePermissions('equipment:summary'))
+    .mockResolvedValueOnce(pagePermissions('equipment:summary'))
+  vi.stubGlobal('fetch', fetchMock)
+  const root = 'https://frontend.test/equipment'
+  expect((await proxy(sessionRequest(`${root}?module=summary`))).status).toBe(403)
+  const response = await proxy(sessionRequest(`${root}?module=summary`))
+  expect(response.headers.get('x-middleware-next')).toBe('1')
+  expect(response.headers.get('x-middleware-request-x-dazah-equipment-module')).toBe('summary')
+  expect((await proxy(sessionRequest(`${root}?module=maintenance`))).status).toBe(403)
+})
+
 it('retains the exact Feishu energy task destination through login', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 401 })))
-  const result = await proxy(new NextRequest('http://frontend.test/energy/entry?task=task-id&source=feishu'))
+  const result = await proxy(new NextRequest('http://frontend.test/energy/reports?task=task-id&source=feishu'))
   const location = new URL(result.headers.get('location') || '')
   expect(location.pathname).toBe('/login')
-  expect(location.searchParams.get('next')).toBe('/energy/entry?task=task-id&source=feishu')
+  expect(location.searchParams.get('next')).toBe('/energy/reports?task=task-id&source=feishu')
+})
+
+it('uses the hazard ledger grant for the ledger instead of the workflow grant', async () => {
+  const fixture = (pageKey: string) => Response.json({ data: {
+    role: 'user',
+    page_permissions: [{ page_key: pageKey, module_code: 'safety', permissions: ['access', 'query'] }],
+  } })
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(fixture('safety:risk-hazard:risk-grading:hazard-ledger'))
+    .mockResolvedValueOnce(fixture('safety:risk-hazard:risk-grading:hazard-identification')))
+  const ledger = 'http://frontend.test/safety/hazard-identification/ledger'
+  const allowed = await proxy(sessionRequest(ledger))
+  expect(allowed.headers.get('x-middleware-next')).toBe('1')
+  expect((await proxy(sessionRequest(ledger))).status).toBe(403)
 })
 
 function qualityMe(pageKey: string, permissions = ['access', 'query', 'operate']) {

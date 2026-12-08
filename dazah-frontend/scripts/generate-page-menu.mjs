@@ -32,13 +32,19 @@ function node(item) {
 const { moduleMenus } = load(path.join(root, 'src/lib/menu-config.ts'))
 const reviewedModules = new Set(['production', 'hr', 'warehouse', 'quality', 'procurement', 'equipment', 'energy'])
 const output = moduleMenus.filter((menuModule) => reviewedModules.has(menuModule.moduleCode)).map(node)
-// The merged ledger has one navigation entry but two independently granted
-// pages. Export the input page too, so regenerating names cannot remove its ACL.
-const energy = output.find(item => item.key === 'energy')
-const ledger = moduleMenus.find(item => item.moduleCode === 'energy')?.children.find(item => item.key === 'reports')
-if (energy && ledger?.activePaths?.includes('/energy/entry')) {
-  const index = energy.children.findIndex(item => item.key === 'reports')
-  energy.children.splice(index, 0, node({ key: 'entry', label: '原始数据填写', path: '/energy/entry' }))
+// Preserve the existing ACL paths for legacy workbench pages. The summary
+// has its own permission identity at its current workbench URL.
+const equipment = output.find(item => item.key === 'equipment')
+if (equipment) {
+  const permissionRoutes = new Map([
+    ['summary', '/equipment?module=summary'],
+    ['inspection', '/equipment/inspection'],
+    ['maintenance', '/equipment/maintenance'],
+    ['assets', '/equipment/assets'],
+  ])
+  equipment.children = equipment.children
+    .filter(item => permissionRoutes.has(item.key))
+    .map(item => ({ ...item, path: permissionRoutes.get(item.key) }))
 }
 const target = path.resolve(root, '../dazah-backend/app/platform/identity/page_menu_catalog.json')
 // Reviewed permission pages can differ from navigation in other modules.

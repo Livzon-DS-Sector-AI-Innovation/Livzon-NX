@@ -15,6 +15,14 @@ from app.modules.equipment.schemas.personnel import (
     PersonnelResponse,
     RoleResponse,
 )
+from app.modules.equipment.service import workshop as workshop_service
+
+
+async def workshop_scope_options(db: AsyncSession) -> dict[str, str]:
+    return {
+        row.code: row.name if row.is_enabled else f"{row.name}（已停用）"
+        for row in await workshop_service.list_all(db)
+    }
 
 
 async def get_equipment_by_id(

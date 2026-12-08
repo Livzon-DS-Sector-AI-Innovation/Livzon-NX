@@ -387,7 +387,7 @@ async def test_cost_report_grouping(
 
 
 async def test_purchase_suggestion_api_flow(
-    client: AsyncClient,
+    client: AsyncClient, legacy_client: AsyncClient,
     _equipment_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -408,7 +408,7 @@ async def test_purchase_suggestion_api_flow(
     await _equipment_session.flush()
 
     # 扫描
-    resp = await client.post(
+    resp = await legacy_client.post(
         "/api/v1/equipment/spare-parts/purchase-suggestions/scan"
     )
     assert resp.status_code == 200
@@ -425,7 +425,7 @@ async def test_purchase_suggestion_api_flow(
     sid = items[0]["id"]
 
     # 调整数量（非法值 → 422）
-    resp_bad = await client.put(
+    resp_bad = await legacy_client.put(
         f"/api/v1/equipment/spare-parts/purchase-suggestions/{sid}/qty",
         json={"suggest_qty": 0},
     )
@@ -440,7 +440,7 @@ async def test_purchase_suggestion_api_flow(
     monkeypatch.setattr(
         procurement_api, "create_equipment_purchase_request", _fake_create
     )
-    resp_submit = await client.post(
+    resp_submit = await legacy_client.post(
         "/api/v1/equipment/spare-parts/purchase-suggestions/submit",
         json={"suggestion_ids": [sid]},
     )
@@ -450,7 +450,7 @@ async def test_purchase_suggestion_api_flow(
     assert body["purchase_request_id"] == "pr-api-1"
 
     # 到货
-    resp_arrival = await client.post(
+    resp_arrival = await legacy_client.post(
         f"/api/v1/equipment/spare-parts/purchase-suggestions/{sid}/arrival",
         json={"arrived_qty": 10},
     )
@@ -459,12 +459,12 @@ async def test_purchase_suggestion_api_flow(
 
 
 async def test_cost_api_flow(
-    client: AsyncClient,
+    client: AsyncClient, legacy_client: AsyncClient,
     _equipment_session: AsyncSession,
     test_assignee: User,
 ) -> None:
     # 费率 CRUD
-    resp_create = await client.post(
+    resp_create = await legacy_client.post(
         "/api/v1/equipment/spare-parts/purchase-suggestions/labor-rates",
         json={
             "scope": "person",
@@ -480,7 +480,7 @@ async def test_cost_api_flow(
     )
     assert any(r["id"] == rate_id for r in resp_list.json()["data"])
 
-    resp_update = await client.put(
+    resp_update = await legacy_client.put(
         f"/api/v1/equipment/spare-parts/purchase-suggestions/labor-rates/{rate_id}",
         json={"hourly_rate": 60},
     )
@@ -555,59 +555,59 @@ async def test_consume_materials_decimal_price_regression(
 
 
 async def test_purchase_suggestion_api_error_branches(
-    client: AsyncClient,
+    legacy_client: AsyncClient,
     _equipment_session: AsyncSession,
 ) -> None:
     """错误分支：未登录写操作、非法参数、不存在资源均返回 4xx。"""
     import uuid as _uuid
 
     # 422：调整数量非法
-    resp = await client.put(
+    resp = await legacy_client.put(
         f"/api/v1/equipment/spare-parts/purchase-suggestions/{_uuid.uuid4()}/qty",
         json={"suggest_qty": 0},
     )
     assert resp.status_code == 422
 
     # 4xx：不存在的建议
-    resp = await client.post(
+    resp = await legacy_client.post(
         f"/api/v1/equipment/spare-parts/purchase-suggestions/{_uuid.uuid4()}/arrival",
         json={"arrived_qty": 1},
     )
     assert 400 <= resp.status_code < 500
 
-    resp = await client.post(
+    resp = await legacy_client.post(
         f"/api/v1/equipment/spare-parts/purchase-suggestions/{_uuid.uuid4()}/cancel"
     )
     assert 400 <= resp.status_code < 500
 
     # 422：到货数量非法
-    resp = await client.post(
+    resp = await legacy_client.post(
         f"/api/v1/equipment/spare-parts/purchase-suggestions/{_uuid.uuid4()}/arrival",
         json={"arrived_qty": 0},
     )
     assert resp.status_code == 422
 
     # 422：批量提交空列表
-    resp = await client.post(
+    resp = await legacy_client.post(
         "/api/v1/equipment/spare-parts/purchase-suggestions/submit",
         json={"suggestion_ids": []},
     )
     assert resp.status_code == 422
 
     # 4xx：费率不存在
-    resp = await client.put(
+    resp = await legacy_client.put(
         f"/api/v1/equipment/spare-parts/purchase-suggestions/labor-rates/{_uuid.uuid4()}",
         json={"hourly_rate": 50},
     )
     assert 400 <= resp.status_code < 500
 
-    resp = await client.delete(
+    resp = await legacy_client.delete(
         f"/api/v1/equipment/spare-parts/purchase-suggestions/labor-rates/{_uuid.uuid4()}"
     )
     assert 400 <= resp.status_code < 500
 
     # 4xx：外委费用补录工单不存在
-    resp = await client.put(
+    resp = await legacy_client.put(
         f"/api/v1/equipment/maintenance/work-orders/{_uuid.uuid4()}/external-cost",
         json={"external_cost": -1},
     )
@@ -615,7 +615,7 @@ async def test_purchase_suggestion_api_error_branches(
 
 
 async def test_transfer_and_events_api_branches(
-    client: AsyncClient,
+    client: AsyncClient, legacy_client: AsyncClient,
     _equipment_session: AsyncSession,
     test_reporter,
 ) -> None:
@@ -623,14 +623,14 @@ async def test_transfer_and_events_api_branches(
     import uuid as _uuid
 
     # 422：转派 body 缺字段
-    resp = await client.put(
+    resp = await legacy_client.put(
         f"/api/v1/equipment/maintenance/work-orders/{_uuid.uuid4()}/transfer",
         json={},
     )
     assert resp.status_code == 422
 
     # 4xx：工单不存在
-    resp = await client.put(
+    resp = await legacy_client.put(
         f"/api/v1/equipment/maintenance/work-orders/{_uuid.uuid4()}/transfer",
         json={"assignee_id": str(test_reporter.id)},
     )

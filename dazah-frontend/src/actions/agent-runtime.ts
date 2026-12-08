@@ -9,8 +9,7 @@ import type { components } from "@/types/generated/schema"
 type CreateRun = components["schemas"]["CreateRun"]
 type RunOut = components["schemas"]["RunOut"]
 type Decision = components["schemas"]["DecisionIn"]
-type Experience = components["schemas"]["ExperienceOut"]
-type ExperienceDecision = components["schemas"]["ExperienceDecision"]
+type Steering = components["schemas"]["SteeringIn"]
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
 async function requestRun(path: string, key: string, input?: object): Promise<RunOut> {
@@ -24,10 +23,29 @@ async function requestRun(path: string, key: string, input?: object): Promise<Ru
     cache: "no-store",
   })
   await requireActionResponse(response, {
-    409: { AGENT_CLAIM_LIMIT: "任务领取次数已达上限，请取消任务或查看执行记录。" },
+    409: {
+      AGENT_CLAIM_LIMIT: "任务领取次数已达上限，请取消任务或查看执行记录。",
+      AGENT_STEERING_KEY: "请求标识已使用，请刷新任务状态后再提交。",
+      AGENT_STEERING_UNAVAILABLE: "当前任务已无法接收补充指令。",
+      AGENT_STEERING_VERSION: "任务状态已变化，请刷新状态后再提交。",
+      AGENT_STEERING_PENDING: "上一条补充指令仍在等待处理。",
+    },
     429: { AGENT_OPEN_RUN_LIMIT: "活跃任务已达上限，请先处理或取消已有任务。" },
   })
   return response.json()
+}
+
+export async function steerAgentRun(runId: string, input: Steering, key: string) {
+  return serverActionResult("agent.steerRun", () => {
+    if (!uuid.test(runId) || !input || typeof input.text !== "string"
+      || !input.text.trim() || input.text.trim().length > 1000
+      || !Number.isSafeInteger(input.expected_version) || input.expected_version < 0) {
+      throw new UserFacingError("请输入有效的补充指令。")
+    }
+    return requestRun(`/${runId}/steering`, key, {
+      expected_version: input.expected_version, text: input.text.trim(),
+    })
+  })
 }
 
 export async function createAgentRun(input: CreateRun, key: string) {
@@ -55,37 +73,5 @@ export async function cancelAgentRun(runId: string, key: string) {
   return serverActionResult("agent.cancelRun", async () => {
     if (!uuid.test(runId)) throw new UserFacingError("无效的任务标识")
     return requestRun(`/${runId}/cancel`, key)
-  })
-}
-
-async function requestExperience(path: string, input: object): Promise<Experience> {
-  const headers = await getAuthHeaders()
-  if (!headers.Authorization && !headers.Cookie) throw new UserFacingError("请登录后操作")
-  const response = await fetch(`${getServerApiBaseUrl()}/api/v1/agent/experiences${path}`, {
-    method: "POST", headers, body: JSON.stringify(input), cache: "no-store",
-  })
-  await requireActionResponse(response, {
-    409: {
-      AGENT_EXPERIENCE_NOT_ELIGIBLE: "此任务没有可提取的已核验查询步骤，或来源授权已变化。",
-      AGENT_EXPERIENCE_REVISION: "经验状态已变化，请刷新后重试。",
-    },
-  })
-  return response.json()
-}
-
-export async function proposeAgentExperience(sourceRunId: string) {
-  return serverActionResult("agent.proposeExperience", async () => {
-    if (!uuid.test(sourceRunId)) throw new UserFacingError("无效的来源任务标识")
-    return requestExperience("", { source_run_id: sourceRunId })
-  })
-}
-
-export async function decideAgentExperience(sourceRunId: string, input: ExperienceDecision) {
-  return serverActionResult("agent.decideExperience", async () => {
-    if (!uuid.test(sourceRunId) || !input || !Number.isSafeInteger(input.revision)
-      || input.revision < 1 || !["approve", "withdraw"].includes(input.choice)) {
-      throw new UserFacingError("无效的经验审核操作")
-    }
-    return requestExperience(`/${sourceRunId}/decision`, input)
   })
 }

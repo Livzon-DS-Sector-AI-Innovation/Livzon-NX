@@ -66,7 +66,8 @@ async def test_personnel_role_conflict_and_batch_results(monkeypatch) -> None:
             ],
         }
 
-    response = app.openapi()["paths"][f"{prefix}/roles"]["post"]["responses"]["409"]
+    create_role = test_app.openapi()["paths"][f"{prefix}/roles"]["post"]
+    response = create_role["responses"]["409"]
     assert response["content"]["application/json"]["schema"] == {
         "$ref": "#/components/schemas/EquipmentRoleConflictResponse",
     }

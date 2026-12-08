@@ -1363,32 +1363,3 @@ async def delete_skill(
         db, skill_id=skill_id, current_user=current_user
     )
     return success_response(data={"ok": True})
-
-
-@router.post("/confirmations/{confirmation_id}/execute")
-async def execute_confirmation(
-    confirmation_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: RequiredUser = None,
-    settings: Settings = Depends(get_settings),
-):
-    raise HTTPException(410, "旧确认已归档，请在新版任务中重新发起。")
-
-
-@router.post("/confirmations/{confirmation_id}/cancel")
-async def cancel_confirmation(
-    confirmation_id: uuid.UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: RequiredUser = None,
-    settings: Settings = Depends(get_settings),
-):
-    confirmation = await AgentService(settings).cancel_confirmation(
-        db,
-        confirmation_id=confirmation_id,
-        current_user=current_user,
-    )
-    return success_response(
-        data=AgentService(settings)
-        ._confirmation_out(confirmation)
-        .model_dump(mode="json")
-    )

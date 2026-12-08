@@ -212,9 +212,6 @@ async def test_http_date_alignment_formula_only_history_and_stale_facts(
         assert Decimal(comparison["reported_value"]) == 999
         assert Decimal(comparison["difference"]) == 979
         assert cells[28]["provenance"]["reference"]["reported_value"] == "999"
-        trace = await client.get(f"/reporting/trace/{stale.id}")
-        assert trace.status_code == 200
-        assert Decimal(trace.json()["data"]["effective_value"]) == 10
         retired_key = "rule:retired_" + uuid4().hex
         db_session.add(
             EnergyUsageFact(
@@ -229,19 +226,11 @@ async def test_http_date_alignment_formula_only_history_and_stale_facts(
             )
         )
         await db_session.flush()
-        response = await client.get(
-            "/reporting",
-            params={
-                "start_date": "2028-02-29",
-                "end_date": "2028-02-29",
-                "metric_key": retired_key,
-            },
+        report = await service.report(
+            date(2028, 2, 29), date(2028, 2, 29), metric_key=retired_key
         )
-        assert response.status_code == 200
-        retired = response.json()["data"]["rows"][0]
-        assert (
-            retired["effective_value"] is None and retired["status"] == "unconfigured"
-        )
+        retired = report.rows[0]
+        assert retired.effective_value is None and retired.status == "unconfigured"
         response = await client.put(
             "/input-readings",
             json={
@@ -370,16 +359,11 @@ async def test_http_ratio_missing_zero_and_period_totals_are_distinct(db_session
             (4, 5, "not_applicable", None),
             (1, 2, "missing_dependency", None),
         ]:
-            response = await client.get(
-                "/reporting",
-                params={
-                    "start_date": f"2028-01-{start:02}",
-                    "end_date": f"2028-01-{end:02}",
-                    "metric_key": "rule:" + rule.definition.code,
-                },
+            result = await service.report(
+                date(2028, 1, start), date(2028, 1, end),
+                metric_key="rule:" + rule.definition.code,
             )
-            assert response.status_code == 200, response.text
-            report = response.json()["data"]
+            report = result.model_dump(mode="json")
             metric = report["period_metrics"][0]
             assert metric["status"] == status
             if value is None:

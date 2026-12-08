@@ -20,7 +20,7 @@ import {
   EditOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import ReactECharts from '@/components/shared/ThemedEChart'
+import ThemedSeriesChart from '@/components/shared/ThemedSeriesChart'
 import BoardNavBlocks from '@/components/production/board-nav-blocks'
 import ScheduleAnomalyLedger from '@/components/production/ScheduleAnomalyLedger'
 import BatchProgressBar from '@/components/production/batch-progress-bar'
@@ -36,7 +36,6 @@ import { useProductContextStore } from '@/stores/product-context'
 import { PRODUCTION_OVERVIEW_PRODUCT_CODES, PRODUCTION_SCHEDULING_SECTIONS } from '@/lib/production-overview-sections'
 import { useAuthStore } from '@/stores/auth'
 import {
-  hasProductionAnomalyProduct,
   hasProductionOverviewStage,
   PRODUCTION_PAGE_KEYS,
   hasProductionOverviewSection,
@@ -183,9 +182,10 @@ const STATUS_META: Record<string, { label: string; color: string }> = {
 export default function ProductionDashboard() {
   const { message } = App.useApp()
   const productionUser = useAuthStore((state) => state.user)
-  const { canOperate, canDelete } = useProductionPermissions(PRODUCTION_PAGE_KEYS.overview)
-  const { canOperate: canOperateAnomalies } = useProductionPermissions(
-    PRODUCTION_PAGE_KEYS.anomalies,
+  const { canOperate, canDelete, canExport } = useProductionPermissions(PRODUCTION_PAGE_KEYS.overview)
+  const visibleAnomalyProducts = useMemo(
+    () => PRODUCTION_SCHEDULING_SECTIONS.filter(({ key }) => hasProductionOverviewSection(productionUser, key)),
+    [productionUser],
   )
   // 工段数据权限：发酵模块挂发酵权限，提炼汇总挂提炼权限，收率需双权限；
   // 概览页授权用户按页面数据范围（production_fermentation/extraction/all）解析
@@ -1284,7 +1284,7 @@ export default function ProductionDashboard() {
             )}
             {/* 当前产线的计划外异常台账入口：屏幕居中弹出悬浮大卡片，
                 浮于页面之上就地查看/登记，不跳转页面 */}
-            {!isSummaryView && hasProductionAnomalyProduct(productionUser, productCode) && (
+            {!isSummaryView && visibleAnomalyProducts.some(({ key }) => key === productCode) && (
               <Button
                 size="small"
                 type="text"
@@ -1866,7 +1866,7 @@ export default function ProductionDashboard() {
                 }
               >
                 {trendOption ? (
-                  <ReactECharts option={trendOption} style={{ height: 270 }} />
+                  <ThemedSeriesChart option={trendOption} style={{ height: 270 }} />
                 ) : (
                   <Empty
                     description="暂无录入数据，请点击右上角「历史数据」录入批次产量"
@@ -2077,7 +2077,7 @@ export default function ProductionDashboard() {
           关闭即销毁内容，重开时重新拉取，避免看到的是上次打开时的旧列表 */}
       <Modal
         title={`${PRODUCT_NAMES[productCode] ?? PRODUCT_NAMES.FA}异常记录`}
-        open={anomalyOpen}
+        open={anomalyOpen && visibleAnomalyProducts.some(({ key }) => key === productCode)}
         onCancel={() => setAnomalyOpen(false)}
         footer={null}
         centered
@@ -2092,11 +2092,12 @@ export default function ProductionDashboard() {
           },
         }}
       >
-        <ScheduleAnomalyLedger
-          visibleProducts={PRODUCTION_SCHEDULING_SECTIONS}
-          canOperate={canOperateAnomalies}
+        {visibleAnomalyProducts.length > 0 && <ScheduleAnomalyLedger
+          visibleProducts={visibleAnomalyProducts}
+          canOperate={canOperate}
+          canExport={canExport}
           showHeader={false}
-        />
+        />}
       </Modal>
 
       {/* 生产线状态切换确认：确认按钮 5 秒倒计时后才可点，取消随时可点 */}

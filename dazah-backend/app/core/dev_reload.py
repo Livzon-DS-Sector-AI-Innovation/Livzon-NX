@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING
 import uvicorn
 from pydantic import TypeAdapter, ValidationError
 from watchfiles import PythonFilter, awatch
+from watchfiles._rust_notify import WatchfilesRustInternalError
 
 if TYPE_CHECKING:
     from fastapi import FastAPI
@@ -29,6 +30,7 @@ _WORKER_READY = b"R"
 _START_WORKER = b"S"
 _IMPORT_TIMEOUT = 120
 _SHUTDOWN_TIMEOUT = 30
+_WATCH_RETRY_DELAY = 2
 
 type ScheduleHistory = dict[str, dict[str, datetime]]
 _SCHEDULE_HISTORY: TypeAdapter[ScheduleHistory] = TypeAdapter(ScheduleHistory)
@@ -191,10 +193,23 @@ async def _reload_on_changes(changes: asyncio.Event, history_path: Path) -> None
 
 
 async def _watch_source(changes: asyncio.Event) -> None:
-    async for _ in awatch(
-        Path(__file__).resolve().parents[1], watch_filter=PythonFilter()
-    ):
-        changes.set()
+    source = Path(__file__).resolve().parents[1]
+    watch_filter = PythonFilter()
+    recovering = False
+    while True:
+        try:
+            async for updates in awatch(
+                source, watch_filter=watch_filter, yield_on_timeout=True
+            ):
+                # Reload once after recovery in case a save was missed.
+                if updates or recovering:
+                    changes.set()
+                recovering = False
+            return
+        except* WatchfilesRustInternalError:
+            logger.warning("Development source watcher failed and will retry")
+            recovering = True
+        await asyncio.sleep(_WATCH_RETRY_DELAY)
 
 
 async def _serve(history_path: Path) -> None:

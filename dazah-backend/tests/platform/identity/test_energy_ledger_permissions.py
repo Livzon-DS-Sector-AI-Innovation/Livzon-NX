@@ -3,6 +3,7 @@ from app.platform.identity.page_policy import (
     PAGE_DEFINITIONS,
     api_binding_for_route,
     get_page_definition,
+    page_api_catalog_issues,
 )
 
 
@@ -25,7 +26,7 @@ def test_native_energy_has_reviewed_page_permissions_without_department_scopes()
     entry = api_binding_for_route("PUT", "/api/v1/energy/input-readings")
     assert entry is not None and entry.permission == "operate"
     assert entry.scope_adapter == "not_applicable"
-    assert "energy:reports" not in entry.page_keys
+    assert entry.page_keys == ("energy:reports",)
     settings = api_binding_for_route("PUT", "/api/v1/energy/bot-config")
     assert settings is not None and settings.page_keys == ("energy:settings",)
     report = get_page_definition("energy:reports")
@@ -42,44 +43,104 @@ def test_native_energy_has_reviewed_page_permissions_without_department_scopes()
     assert not lifecycle_catalog_errors(pages, ledger)
 
 
-def test_merged_ledger_keeps_entry_and_query_permissions_separate() -> None:
-    entry = get_page_definition("energy:entry")
-    report = get_page_definition("energy:reports")
-    assert entry is not None and report is not None
-    assert entry.page_name == "原始数据填写"
-    assert report.page_name == "能源报表"
-    assert entry.route_path == "/energy/entry"
-    assert report.route_path == "/energy/reports"
-    write = api_binding_for_route("PUT", "/api/v1/energy/input-readings")
-    assert write is not None
-    assert "energy:entry" in write.page_keys
-    assert "energy:reports" not in write.page_keys
+def test_reports_own_reading_queries_and_operations() -> None:
+    for method, path, permission in (
+        ("GET", "/input-fields", "query"),
+        ("GET", "/input-readings", "query"),
+        ("PUT", "/input-readings", "operate"),
+        ("GET", "/input-number", "query"),
+        ("PUT", "/input-number", "operate"),
+        ("GET", "/ledger-history/reading/{entity_id}", "query"),
+    ):
+        binding = api_binding_for_route(method, f"/api/v1/energy{path}")
+        assert binding is not None and binding.permission == permission
+        assert binding.page_keys == ("energy:reports",)
 
 
 def test_entry_card_management_uses_only_energy_settings_permissions() -> None:
-    for method, path, permission in (
-        ("GET", "/entry-card-settings", "query"),
-        ("PUT", "/entry-card-settings", "operate"),
-        ("POST", "/entry-card-sends", "operate"),
+    settings = get_page_definition("energy:settings")
+    assert settings is not None
+    assert {action.key: action.name for action in settings.sensitive_actions} == {
+        "sync_config": "管理飞书配置和消息发送",
+        "bulk_import": "导入能源 Excel",
+    }
+    for method, path, permission, action in (
+        ("GET", "/bot-config", "query", None),
+        ("GET", "/entry-card-settings", "query", None),
+        ("GET", "/notification-runs", "query", None),
+        ("PUT", "/bot-config", "operate", "sync_config"),
+        ("PUT", "/entry-card-settings", "operate", "sync_config"),
+        ("POST", "/entry-card-sends", "operate", "sync_config"),
+        ("POST", "/notification-runs/{record_id}/retry", "operate", "sync_config"),
     ):
         binding = api_binding_for_route(method, f"/api/v1/energy{path}")
         assert binding is not None
         assert binding.page_keys == ("energy:settings",)
         assert binding.permission == permission
+        assert binding.sensitive_action == action
+
+
+def test_card_receipt_retry_accepts_reports_operators_and_configuration_operators() -> (
+    None
+):
+    listing = api_binding_for_route("GET", "/api/v1/energy/entry-card-receipts")
+    assert listing is not None and listing.page_keys == ("energy:reports",)
+    retry = api_binding_for_route(
+        "POST", "/api/v1/energy/entry-card-receipts/{record_id}/retry"
+    )
+    assert retry is not None and retry.permission == "operate"
+    assert retry.page_keys == ("energy:reports", "energy:settings")
+
+
+def test_review_permission_is_retired_and_import_keeps_settings_grant() -> None:
+    for method in ("GET", "PUT"):
+        assert api_binding_for_route(method, "/api/v1/energy/usage-reviews") is None
+
+    for path in (
+        "/imports/preview",
+        "/imports/{batch_id}/confirm",
+    ):
+        binding = api_binding_for_route("POST", f"/api/v1/energy{path}")
+        assert binding is not None
+        assert binding.page_keys == ("energy:settings",)
+        assert binding.permission == "operate"
+        assert binding.sensitive_action == "bulk_import"
 
 
 def test_removed_energy_pages_and_their_api_bindings() -> None:
     ledger = load_ledger()["pages"]
-    for key in ("analysis", "data-quality"):
+    for key in ("entry", "analysis", "data-quality"):
         page_key = f"energy:{key}"
         assert get_page_definition(page_key) is None
         assert ledger[page_key]["status"] == "retired"
         assert ledger[page_key]["route_path"] == f"/energy/{key}"
 
-    quality = api_binding_for_route("GET", "/api/v1/energy/data-quality")
-    assert quality is not None
-    assert quality.page_keys == ("energy:settings",)
-    assert quality.permission == "query"
-    export = api_binding_for_route("GET", "/api/v1/energy/reporting/export")
-    assert export is not None
-    assert export.page_keys == ("energy:reports",)
+    for method, path in (
+        ("GET", "/data-quality"),
+        ("GET", "/reporting"),
+        ("GET", "/reporting/metrics"),
+        ("GET", "/reporting/export"),
+        ("GET", "/reporting/trace/{fact_id}"),
+        ("GET", "/ledger-history/{kind}/{entity_id}"),
+        ("POST", "/imports/{batch_id}/prepare"),
+    ):
+        assert api_binding_for_route(method, f"/api/v1/energy{path}") is None
+
+
+def test_energy_catalog_contains_only_supported_actions_and_mounted_routes() -> None:
+    overview = get_page_definition("energy:ledger-overview")
+    assert overview is not None and overview.sensitive_actions == ()
+    binding = api_binding_for_route("GET", "/api/v1/energy/reporting/workbook/export")
+    assert binding is not None
+    assert binding.page_keys == ("energy:reports",)
+    assert binding.permission == "operate"
+    assert binding.sensitive_action == "sensitive_export"
+    assert page_api_catalog_issues("energy").messages() == []
+
+
+def test_monthly_workbook_changes_use_the_reports_operation_grant() -> None:
+    for method, route in (("POST", "datasets"), ("PUT", "workbook")):
+        binding = api_binding_for_route(method, f"/api/v1/energy/reporting/{route}")
+        assert binding is not None
+        assert binding.permission == "operate"
+        assert binding.page_keys == ("energy:reports",)

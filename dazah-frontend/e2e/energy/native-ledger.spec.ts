@@ -6,10 +6,10 @@ test.beforeEach(async ({ page }) => {
   page.on('dialog', dialog => dialog.accept())
 })
 
-test('original entry redirects to the editable report with undo and retained failures', async ({ context, page }) => {
+test('edits report readings with undo and retained failures', async ({ context, page, baseURL }) => {
   test.setTimeout(90_000)
-  await context.addCookies([{ name: 'auth_token', value: `energy-${randomUUID()}`, url: 'http://127.0.0.1:3200' }])
-  await page.goto('/energy/entry?date=2026-07-02&dataset=饮用水码', { waitUntil: 'domcontentloaded' })
+  await context.addCookies([{ name: 'auth_token', value: `energy-${randomUUID()}`, url: baseURL! }])
+  await page.goto('/energy/reports?year=2026&month=7&dataset=饮用水码', { waitUntil: 'domcontentloaded' })
   await expect(page).toHaveURL(/energy\/reports\?.*year=2026/)
   await expect(page.getByText('原始数据填写', { exact: true })).toHaveCount(0)
   const cell = page.locator('[data-grid-row="0"][data-grid-column="1"]')
@@ -30,16 +30,16 @@ test('original entry redirects to the editable report with undo and retained fai
   expect((await (await page.request.get('/api/v1/energy/e2e-state')).json()).data.task.items[0].value).toBe('110')
 })
 
-test('energy reports query all 21 worksheets with web filters and copy in both appearances', async ({ context, page }, testInfo) => {
+test('energy reports query all 21 worksheets with web filters and copy in both appearances', async ({ context, page, baseURL }, testInfo) => {
   test.setTimeout(120_000)
-  await context.addCookies([{ name: 'auth_token', value: `energy-${randomUUID()}`, url: 'http://127.0.0.1:3200' }])
+  await context.addCookies([{ name: 'auth_token', value: `energy-${randomUUID()}`, url: baseURL! }])
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
   await page.route('**/api/v1/energy/reporting/workbook?*', route => {
     const params = new URL(route.request().url()).searchParams
     return route.fulfill({ json: { code: 200, data: {
       year: Number(params.get('year')), month: Number(params.get('month')), dataset: params.get('dataset'),
-      available_count: 804, expected_count: 806,
+      available_count: 802, expected_count: 806,
       columns: [
         { key: 'water', label: '饮用水', unit: 'm³', value_kind: 'usage', quantity_kind: 'volume' },
         { key: 'power', label: '用电量', unit: 'kWh', value_kind: 'usage', quantity_kind: 'electricity' },
@@ -48,7 +48,11 @@ test('energy reports query all 21 worksheets with web filters and copy in both a
       rows: [
         { date: '2026-07-01', cells: { ...Object.fromEntries(Array.from({ length: 24 }, (_, index) => [`meter-${index}`, { value: String(7352 + index * 10000), status: 'complete' }])), water: { value: '0', status: 'complete', provenance: { formula: '1 × 日总量', calculation_policy: 'system' } }, power: { value: '12.5000', status: 'complete' } } },
         { date: '2026-07-02', cells: { ...Object.fromEntries(Array.from({ length: 24 }, (_, index) => [`meter-${index}`, { value: String(7780 + index * 10000), status: 'complete' }])), water: { value: null, status: 'missing_reading' }, power: { value: null, status: 'not_applicable' } } },
-        ...Array.from({ length: 29 }, (_, day) => ({ date: `2026-07-${String(day + 3).padStart(2, '0')}`, cells: { water: { value: String(7965 + day * 165), status: 'complete' }, power: { value: String(100005 + day * 211), status: 'complete' }, ...Object.fromEntries(Array.from({ length: 24 }, (_, index) => [`meter-${index}`, { value: String(7965 + day * 165 + index * 10000), status: 'complete' }])) } })),
+        ...Array.from({ length: 29 }, (_, day) => ({ date: `2026-07-${String(day + 3).padStart(2, '0')}`, cells: {
+          water: day === 0 ? { value: '-5', status: 'negative_usage' } : { value: String(7965 + day * 165), status: 'complete' },
+          power: day === 0 ? { value: null, status: 'abnormal_dependency' } : { value: String(100005 + day * 211), status: 'complete' },
+          ...Object.fromEntries(Array.from({ length: 24 }, (_, index) => [`meter-${index}`, { value: String(7965 + day * 165 + index * 10000), status: 'complete' }])),
+        } })),
       ],
     } } })
   })
@@ -91,20 +95,24 @@ test('energy reports query all 21 worksheets with web filters and copy in both a
       element.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData }))
       return clipboardData.getData('text/plain')
     })
-    expect(copied).toBe('0\t12.5\n待补数\t不适用')
+    expect(copied).toBe('0\t12.5\n\t不适用')
     await page.getByPlaceholder('开始日期', { exact: true }).click()
     await page.locator('.ant-picker-dropdown').filter({ visible: true }).getByTitle('2026-07-03', { exact: true }).first().click()
     await page.locator('.ant-picker-dropdown').filter({ visible: true }).getByTitle('2026-07-05', { exact: true }).first().click()
     await expect(page.locator('tr[data-row-key]')).toHaveCount(3)
     await expect(page.locator('tr[data-row-key]').first()).toHaveAttribute('data-row-key', '2026-07-03')
+    await expect(page.locator('[data-grid-row="0"][data-grid-column="1"]')).toHaveText('-5')
+    await expect(page.locator('[data-grid-row="0"][data-grid-column="2"]')).toBeEmpty()
+    await expect(page.getByText('来源存在异常', { exact: true })).toHaveCount(0)
     await page.getByRole('button', { name: '重置视图', exact: true }).click()
-    const comfortableRow = await page.locator('tr[data-row-key]').first().boundingBox()
-    await page.getByText('紧凑', { exact: true }).click()
     await expect(page.locator('.ant-table-small')).toBeVisible()
-    expect((await page.locator('tr[data-row-key]').first().boundingBox())?.height).toBeLessThan(comfortableRow?.height ?? 0)
-    await expect(page.getByRole('button', { name: '显示字段 26/26' })).toBeVisible()
+    await expect(page.locator('tr[data-row-key]')).toHaveCount(31)
+    await expect(page.getByRole('columnheader')).toHaveCount(27)
+    await expect(page.getByRole('button', { name: /显示字段/ })).toHaveCount(0)
+    await expect(page.getByRole('checkbox', { name: '仅看当前字段异常', exact: true })).toHaveCount(0)
+    await expect(page.getByLabel('表格密度', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: '下一组字段', exact: true })).toHaveCount(0)
-    const scrollArea = page.locator('.ant-table-content')
+    const scrollArea = page.locator('.ant-table-body')
     expect(await scrollArea.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
     await scrollArea.evaluate(element => { element.scrollLeft = element.scrollWidth })
     expect(await scrollArea.evaluate(element => element.scrollLeft)).toBeGreaterThan(0)
@@ -112,11 +120,9 @@ test('energy reports query all 21 worksheets with web filters and copy in both a
     await scrollArea.evaluate(element => { element.scrollLeft = 0 })
     await page.getByRole('textbox', { name: '搜索报表字段', exact: true }).fill('124车间')
     await expect(page.getByRole('columnheader')).toHaveCount(2)
-    await page.getByRole('checkbox', { name: '仅看当前字段异常', exact: true }).check()
-    await expect(page.getByText('当前筛选没有匹配的日期', { exact: true })).toBeVisible()
     await page.getByRole('button', { name: '重置视图', exact: true }).click()
     await page.getByRole('columnheader').filter({ hasText: '饮用水' }).click()
-    await expect(page.locator('tr[data-row-key]').first()).toHaveAttribute('data-row-key', '2026-07-01')
+    await expect(page.locator('tr[data-row-key]').first()).toHaveAttribute('data-row-key', '2026-07-03')
     await page.getByRole('button', { name: '重置视图', exact: true }).click()
     await page.screenshot({ path: testInfo.outputPath(`reports-${appearance}.png`), fullPage: true })
     await page.setViewportSize({ width: 390, height: 844 })

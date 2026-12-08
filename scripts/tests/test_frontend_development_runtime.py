@@ -44,6 +44,14 @@ def test_docker_frontend_uses_turbopack_development_command() -> None:
     assert 'CMD ["pnpm", "dev:webpack", "--hostname", "0.0.0.0", "--port", "3000"]' not in dockerfile
 
 
+def test_docker_frontend_installs_dependencies_as_the_runtime_user() -> None:
+    dockerfile = (ROOT / "Dockerfile.dev").read_text(encoding="utf-8")
+    frontend = dockerfile.split(" AS frontend", 1)[1]
+
+    assert frontend.index("chown node:node /app") < frontend.index("USER node")
+    assert frontend.index("USER node") < frontend.index("RUN pnpm install --frozen-lockfile")
+
+
 def test_native_launcher_preserves_frontend_cache_unless_reset_is_requested() -> None:
     script = (ROOT / "scripts/dev-native.ps1").read_text(encoding="utf-8")
 
@@ -51,21 +59,6 @@ def test_native_launcher_preserves_frontend_cache_unless_reset_is_requested() ->
     assert "if (-not $ResetCache)" in script
     assert "-ResetCache:$ResetFrontendCache" in script
     assert "Remove-Item -LiteralPath $DevDirectory -Recurse -Force" in script
-
-
-def test_docker_frontend_reconciles_named_dependency_volume_on_start() -> None:
-    compose = (ROOT / "compose.dev.yml").read_text(encoding="utf-8")
-
-    assert "pnpm install --frozen-lockfile --prefer-offline" in compose
-    assert "exec pnpm dev:webpack --hostname 0.0.0.0 --port 3000" in compose
-    assert "frontend_node_modules:/app/node_modules" in compose
-
-
-def test_docker_compose_uses_webpack_polling_for_host_source_changes() -> None:
-    compose = (ROOT / "compose.dev.yml").read_text(encoding="utf-8")
-    assert "WATCHPACK_POLLING: ${WATCHPACK_POLLING:-true}" in compose
-    assert "./dazah-frontend:/app" in compose
-    assert "exec pnpm dev --hostname" not in compose
 
 
 def _tool_environment() -> dict[str, str]:
@@ -79,8 +72,7 @@ def _tool_environment() -> dict[str, str]:
     }
 
 
-@pytest.mark.skipif(shutil.which("docker") is None, reason="Docker Compose unavailable")
-def test_rendered_dev_stack_cannot_start_an_implicit_migration(tmp_path):
+def _render_dev_services(tmp_path: Path, *compose_options: str) -> dict:
     env_file = tmp_path / "synthetic.env"
     env_file.write_text("", encoding="utf-8")
     env = _tool_environment()
@@ -88,19 +80,34 @@ def test_rendered_dev_stack_cannot_start_an_implicit_migration(tmp_path):
     env["DAZAH_ENV_FILE"] = str(env_file)
     result = subprocess.run([
         "docker", "compose", "--env-file", str(env_file), "-f",
-        str(ROOT / "compose.dev.yml"), "config", "--no-env-resolution",
+        str(ROOT / "compose.dev.yml"), *compose_options, "config", "--no-env-resolution",
         "--format", "json",
     ], cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, "Synthetic development Compose failed"
-    services = json.loads(result.stdout)["services"]
-    assert "migrate" not in services
-    result = subprocess.run([
-        "docker", "compose", "--env-file", str(env_file), "-f",
-        str(ROOT / "compose.dev.yml"), "--profile", "migration", "config",
-        "--no-env-resolution", "--format", "json",
-    ], cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
-    assert result.returncode == 0, "Synthetic migration Compose profile failed"
-    services = json.loads(result.stdout)["services"]
+    return json.loads(result.stdout)["services"]
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="Docker Compose unavailable")
+def test_rendered_dev_stack_syncs_frontend_source_without_a_host_bind_mount(tmp_path: Path):
+    frontend = _render_dev_services(tmp_path)["frontend"]
+    assert frontend.get("command") is None
+    assert {mount["target"] for mount in frontend["volumes"]} == {"/app/.next"}
+    assert all(mount["type"] == "volume" for mount in frontend["volumes"])
+    sync_rules = frontend["develop"]["watch"]
+    assert {Path(rule["path"]).name: rule["target"] for rule in sync_rules} == {
+        "src": "/app/src",
+        "public": "/app/public",
+        "next.config.ts": "/app/next.config.ts",
+        "postcss.config.mjs": "/app/postcss.config.mjs",
+        "tsconfig.json": "/app/tsconfig.json",
+    }
+    assert all(rule["action"] == "sync" and rule["initial_sync"] for rule in sync_rules)
+
+
+@pytest.mark.skipif(shutil.which("docker") is None, reason="Docker Compose unavailable")
+def test_rendered_dev_stack_cannot_start_an_implicit_migration(tmp_path: Path):
+    assert "migrate" not in _render_dev_services(tmp_path)
+    services = _render_dev_services(tmp_path, "--profile", "migration")
     migrate = services["migrate"]
     assert migrate["profiles"] == ["migration"]
     assert migrate["restart"] == "no"
@@ -119,7 +126,7 @@ def test_native_startup_has_no_unconfirmed_migration_branch() -> None:
     assert '@("rm", "--force", "migrate")' in script
 
 
-def _run_dev_launcher(tmp_path, *, migrate=False, approval=None,
+def _run_dev_launcher(tmp_path, *, migrate=False, approval=None, no_watch=False,
                       legacy="", pending=True):
     shell = shutil.which("pwsh")
     if shell is None:
@@ -138,7 +145,7 @@ def _run_dev_launcher(tmp_path, *, migrate=False, approval=None,
     env = _tool_environment()
     env.update(TEST_LAUNCHER=str(launcher), TEST_TRACE=str(trace),
                TEST_PLAN=json.dumps(plan), TEST_LEGACY=legacy,
-               TEST_APPROVAL=approval or "", TEST_MIGRATE=str(migrate))
+               TEST_APPROVAL=approval or "", TEST_MIGRATE=str(migrate), TEST_NO_WATCH=str(no_watch))
     # Only the OS shell and the launcher execute. Every Docker operation is
     # captured, including the stdin pipe, without any daemon or real env file.
     code = r'''
@@ -163,6 +170,7 @@ function global:docker {
 }
 $LaunchArguments = @{ NoBuild=$true }
 if ($env:TEST_MIGRATE -eq 'True') { $LaunchArguments.Migrate=$true }
+if ($env:TEST_NO_WATCH -eq 'True') { $LaunchArguments.NoWatch=$true }
 if ($env:TEST_APPROVAL) { $LaunchArguments.MigrationApproval=$env:TEST_APPROVAL }
 try { & $env:TEST_LAUNCHER @LaunchArguments } catch { exit 1 }
 '''
@@ -181,7 +189,16 @@ def test_default_launcher_removes_legacy_job_without_running_migrations(tmp_path
     assert ["rm", "legacy-migrate"] in calls
     assert not any("upgrade" in args or "run" in args for args in calls)
     assert any("up" in args for args in calls)
+    assert calls[-1][-3:] == ["watch", "--no-up", "frontend"]
     assert not any("--volumes" in args or "-v" in args for args in calls)
+
+
+def test_detached_launcher_does_not_start_a_watcher(tmp_path):
+    result, events, _ = _run_dev_launcher(tmp_path, no_watch=True)
+    assert result.returncode == 0, result.stderr
+    calls = [e["args"] for e in events if "args" in e]
+    assert calls[-1][-2:] == ["up", "-d"]
+    assert not any("watch" in args for args in calls)
 
 
 def test_running_legacy_migration_blocks_start_without_killing_it(tmp_path):
@@ -207,6 +224,7 @@ def test_confirmed_migration_uses_ephemeral_stdin_and_removes_its_container(tmp_
     phrase = "MIGRATE db:5432/development old reviewed"
     result, events, _ = _run_dev_launcher(tmp_path, migrate=True, approval=phrase)
     assert result.returncode == 0, result.stderr
+    assert not any("watch" in event.get("args", []) for event in events)
     call = next(event["args"] for event in events if "upgrade" in event.get("args", []))
     assert call[-6:] == ["run", "--rm", "--no-deps", "-T", "migrate", "upgrade"]
     assert "--rm" in call and "-T" in call and "--no-deps" in call

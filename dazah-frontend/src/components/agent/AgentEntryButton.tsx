@@ -1,12 +1,11 @@
 "use client"
 
-import { Button } from "antd"
+import { useEffect, useRef, useState } from "react"
+import { DownOutlined } from "@ant-design/icons"
+import { Button, Dropdown } from "antd"
+import { useAgentStore } from "@/stores/agent"
 
-interface AgentEntryButtonProps {
-  minimized?: boolean
-  loading?: boolean
-  onClick?: () => void
-}
+export const AGENT_PANEL_ID = "agent-assistant"
 
 export function AgentMark() {
   return (
@@ -22,31 +21,69 @@ export function AgentMark() {
   )
 }
 
-export function AgentEntryButton({
-  minimized = false,
-  loading = false,
-  onClick,
-}: AgentEntryButtonProps) {
+export function AgentEntryButton() {
+  const visible = useAgentStore((state) => state.open && !state.minimized)
+  const setOpen = useAgentStore((state) => state.setOpen)
+  const desktopEntry = useRef<HTMLSpanElement>(null)
+  const mobileEntry = useRef<HTMLSpanElement>(null)
+  const wasVisible = useRef(false)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const assistantIcon = <span className="agent-toolbar-mark" aria-hidden="true"><AgentMark /></span>
+
+  useEffect(() => {
+    if (wasVisible.current && !visible) {
+      const entry = mobileEntry.current?.getClientRects().length ? mobileEntry : desktopEntry
+      entry.current?.querySelector("button")?.focus()
+    }
+    wasVisible.current = visible
+  }, [visible])
+
+  function openAssistant() {
+    if (visible) document.getElementById(AGENT_PANEL_ID)?.focus()
+    else setOpen(true)
+  }
+
   return (
-    <Button
-      autoFocus={minimized}
-      aria-label={loading ? "正在加载中枢助手" : minimized ? "展开中枢助手" : "打开中枢助手"}
-      title={minimized ? "继续与 Livzon 助手对话" : "Livzon 智能助手"}
-      type="default"
-      loading={loading}
-      disabled={loading}
-      onClick={onClick}
-      className="agent-floating-entry-button"
-    >
-      <span className="agent-entry-copy">
-        <span className="agent-entry-eyebrow">LIVZON <span aria-hidden="true">·</span> AGENT</span>
-        <span className="agent-entry-label">{loading ? "正在加载" : minimized ? "继续对话" : "智能助手"}</span>
+    <>
+      <span ref={desktopEntry} className="hidden min-[701px]:inline-flex">
+        <Button
+          type="text"
+          className="agent-toolbar-entry"
+          icon={assistantIcon}
+          aria-expanded={visible}
+          aria-controls={visible ? AGENT_PANEL_ID : undefined}
+          onClick={openAssistant}
+        >
+          智能助手
+        </Button>
       </span>
-      {!loading && (
-        <span className="agent-entry-emblem" aria-hidden="true">
-          <AgentMark />
-        </span>
-      )}
-    </Button>
+      <span ref={mobileEntry} className="inline-flex min-[701px]:hidden">
+        <Dropdown
+          trigger={["click"]}
+          placement="bottomRight"
+          open={moreOpen}
+          onOpenChange={setMoreOpen}
+          autoFocus
+          menu={{
+            items: [{ key: "assistant", label: "智能助手", icon: assistantIcon }],
+            onClick: () => {
+              setMoreOpen(false)
+              openAssistant()
+            },
+          }}
+        >
+          <Button
+            type="text"
+            className="agent-toolbar-more"
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            icon={<DownOutlined aria-hidden="true" />}
+            iconPlacement="end"
+          >
+            更多工具
+          </Button>
+        </Dropdown>
+      </span>
+    </>
   )
 }

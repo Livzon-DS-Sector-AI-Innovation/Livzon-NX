@@ -3,8 +3,9 @@
 import uuid
 from datetime import date, datetime
 from enum import StrEnum
+from typing import Self
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, model_validator
 
 
 class BatchStatus(StrEnum):
@@ -198,6 +199,54 @@ class ProductionPlanResponse(ProductionPlanBase):
 
     class Config:
         from_attributes = True
+
+
+class ProductionPlanStatisticsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    date_from: date = Field(description="起始日期（包含）")
+    date_to: date = Field(description="结束日期（包含）")
+    product_name: str | None = Field(default=None, min_length=1, max_length=128)
+    workshop: str | None = Field(default=None, min_length=1, max_length=64)
+    group_by_month: bool = Field(default=False, description="按自然月拆分车间小计")
+    page: int = Field(default=1, ge=1)
+    page_size: int = Field(default=25, ge=1, le=30)
+
+    @model_validator(mode="after")
+    def validate_dates(self) -> Self:
+        if self.date_to < self.date_from:
+            raise ValueError("结束日期不能早于起始日期")
+        return self
+
+
+class ProductionPlanStatisticsGroup(BaseModel):
+    month: date | None
+    workshop: str | None
+    unit: str | None
+    plan_count: int = Field(ge=1)
+    planned_count: int = Field(ge=0)
+    actual_count: int = Field(ge=0)
+    planned_yield: FiniteFloat | None
+    actual_completion: FiniteFloat | None
+    completion_rate: FiniteFloat | None
+
+
+class ProductionPlanStatisticsPage(BaseModel):
+    page: int
+    page_size: int
+    total: int = Field(description="符合筛选条件的总分组数")
+    has_more: bool
+
+
+class ProductionPlanStatisticsOut(BaseModel):
+    date_from: date
+    date_to: date
+    product_name: str | None
+    workshop: str | None
+    group_by_month: bool
+    matching_plans: int = Field(description="整个查询范围内的生产计划记录数")
+    data: list[ProductionPlanStatisticsGroup]
+    meta: ProductionPlanStatisticsPage
 
 
 # ============ SalesPlanDetail Schemas ============

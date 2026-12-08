@@ -30,7 +30,9 @@ from app.core.llm import (
     LLMRateLimitError,
 )
 from app.core.response import error_response
+from app.modules.equipment.public_api import workshop_scope_options
 from app.platform.audit import AuditMiddleware
+from app.platform.identity.page_permissions import register_workshop_scope_options
 from app.platform.identity.page_policy import (
     collect_http_route_catalog,
     register_api_catalog_provider,
@@ -216,10 +218,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         InspectionFeishuMirrorSyncGenerator,
         SparePartHardwareSyncGenerator,
     )
-    from app.modules.energy.scheduler import (
-        EnergyEntryCollectionGenerator,
-        EnergyNotificationDeliveryGenerator,
-    )
+    from app.modules.energy.scheduler import EnergyCardWorker
     from app.modules.hr.scheduler import (
         ContractExpiryReminderGenerator,
         ContractSignReminderGenerator,
@@ -273,9 +272,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     scheduler_registry.register_generator(
         EquipmentMonthlyHealthReportGenerator()
     )
-    energy_notification_delivery = EnergyNotificationDeliveryGenerator()
-    scheduler_registry.register_generator(energy_notification_delivery)
-    scheduler_registry.register_generator(EnergyEntryCollectionGenerator())
     scheduler_registry.register_generator(WarehouseFeishuDailySyncGenerator())
     scheduler_registry.register_generator(WarehouseFeishuAnalysisGenerator())
     register_quality_read_mirror(scheduler_registry, settings, owner="api")
@@ -419,12 +415,20 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         asyncio.create_task(engine.run(), name=f"scheduler:{name}")
         for name, engine in scheduler_engines.items()
     ]
+    energy_cards = EnergyCardWorker()
+    energy_cards_task = asyncio.create_task(
+        energy_cards.run(), name="energy:entry-cards"
+    )
 
     async def drain_scheduler_engines() -> dict[str, dict[str, datetime]]:
+        energy_cards.stop()
         for engine in scheduler_engines.values():
             engine.stop()
         outcomes = await asyncio.gather(
-            *(asyncio.wait_for(task, timeout=10) for task in scheduler_engine_tasks),
+            *(
+                asyncio.wait_for(task, timeout=10)
+                for task in [*scheduler_engine_tasks, energy_cards_task]
+            ),
             return_exceptions=True,
         )
         for outcome in outcomes:
@@ -475,7 +479,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     # ── 停止统一调度引擎 ──
     await drain_scheduler_engines()
-    await energy_notification_delivery.aclose()
 
     # 停止设备模块 WebSocket
     if equipment_ws_task:
@@ -654,3 +657,4 @@ def _page_permission_api_catalog() -> list[tuple[str, str]]:
 
 
 register_api_catalog_provider(_page_permission_api_catalog)
+register_workshop_scope_options(workshop_scope_options)

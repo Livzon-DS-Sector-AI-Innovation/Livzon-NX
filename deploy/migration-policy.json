@@ -29,6 +29,13 @@
       "to_revision": "7e4db8c2a901",
       "backward_compatible": false,
       "review_reference": "docs/dazah-agent-runtime-cutover.md#首次切换"
+    },
+    {
+      "from_revision": "5782405bdc8b",
+      "to_revision": "4a78c37fb128",
+      "backward_compatible": false,
+      "forward_only": true,
+      "review_reference": "docs/runbooks/production-offline-deployment.md#2026-12-07-前向迁移"
     }
   ]
 }

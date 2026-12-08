@@ -339,6 +339,7 @@ async def list_contacts(context: ToolContext, data: ContactInput) -> dict[str, A
     name="hr.list_contact_departments",
     summary="统计飞书联系人中的部门总数并列出各部门联系人数量",
     input_model=ContactInput,
+    result_kind="statistics",
     page_keys=("hr:employee-management:feishu-contacts",),
     risk_level="low",
     sensitivity="restricted",

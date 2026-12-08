@@ -43,4 +43,56 @@ describe("assistant message presentation", () => {
     expect(html).toContain("12")
     expect(html).toContain("待确认，尚未执行。")
   })
+
+  it.each([false, true])("renders Chinese Markdown emphasis and nested lists (streaming: %s)", (streaming) => {
+    const content = [
+      "- **月累计：** 17,025,360",
+      "- **月末明显异常偏低：**10月29日显示为0。",
+      "  1. **峰值：**640,200",
+      "",
+      "**趋势判断：**整体维持在59万—64万/日。",
+    ].join("\n")
+    const html = renderToStaticMarkup(createElement(BusinessMessageContent, { content, streaming }))
+
+    expect(html).toContain("<li><strong>月累计：</strong> 17,025,360</li>")
+    expect(html).toContain("<li><strong>月末明显异常偏低：</strong>10月29日显示为0。")
+    expect(html).toContain("<li><strong>峰值：</strong>640,200</li>")
+    expect(html).toContain("<p><strong>趋势判断：</strong>整体维持在59万—64万/日。</p>")
+  })
+
+  it("preserves literal Markdown in code and renders emphasized details in business cards", () => {
+    const content = [
+      "行内代码 `**峰值：**640,200` 和转义的 \\*\\*峰值：\\*\\*640,200。",
+      "",
+      "```text",
+      "**峰值：**640,200",
+      "```",
+      "",
+      "| 项目 | 内容 |",
+      "| --- | --- |",
+      "| 状态 | **完成：**本月记录已汇总 |",
+      "| 明细 | **峰值：**640,200；日期为10月7日 |",
+    ].join("\n")
+    const html = renderToStaticMarkup(createElement(BusinessMessageContent, { content }))
+
+    expect(html).toContain("<code>**峰值：**640,200</code> 和转义的 **峰值：**640,200。")
+    expect(html).toContain('<pre><code class="language-text">**峰值：**640,200\n</code></pre>')
+    expect(html).toContain("<strong>完成：</strong>本月记录已汇总")
+    expect(html).toContain("<p><strong>峰值：</strong>640,200；日期为10月7日</p>")
+  })
+
+  it("keeps image descriptions as text without requesting remote media from agent replies", () => {
+    const content = [
+      "![报表缩略图](https://media.example.invalid/report.png)",
+      "",
+      "| 项目 | 说明 |",
+      "| --- | --- |",
+      "| 图表 | ![趋势示意](https://media.example.invalid/trend.png) |",
+    ].join("\n")
+    const html = renderToStaticMarkup(createElement(BusinessMessageContent, { content }))
+    expect(html).toContain("报表缩略图")
+    expect(html).toContain("趋势示意")
+    expect(html).not.toContain("media.example.invalid")
+    expect(html).not.toContain("<img")
+  })
 })

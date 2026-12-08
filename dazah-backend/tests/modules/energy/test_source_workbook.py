@@ -6,6 +6,12 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.modules.energy.ledger_source_policy import (
+    DAILY_USAGE_SHEET,
+    SOURCE_CATEGORIES,
+    USAGE_SHEETS,
+    WORKSHOP_SHEETS,
+)
 from app.modules.energy.ledger_source_workbook import SourceWorkbook
 
 
@@ -65,6 +71,31 @@ def test_daily_formula_composition_and_negative_results_are_preserved() -> None:
     assert book.result("201-2车间", "B2").value == Decimal(10)
     assert book.result("201-2车间", "B3").value == Decimal(-10)
     assert book.result("201-2车间", "B3").status == "complete"
+
+
+def test_monthly_source_report_displays_signed_formula_without_accepting_usage() -> (
+    None
+):
+    book = source(
+        (
+            DAILY_USAGE_SHEET,
+            [["日期", "锅炉产气量", "用量汇总"], ["7/1", "=2-7", "=B2+1"]],
+        ),
+        *[
+            (name, [["日期", "字段"], ["7/1", None]])
+            for name in (*SOURCE_CATEGORIES, *USAGE_SHEETS, *WORKSHOP_SHEETS)
+        ],
+    )
+    assert book.enable_report_calculation({})
+    day = date(2026, 7, 1)
+    original = book.cell_on(DAILY_USAGE_SHEET, 2, day)
+    assert original.status == "negative_usage" and original.value is None
+    reported = book.report_cell(DAILY_USAGE_SHEET, 2, day)
+    assert reported is not None
+    assert reported.value == reported.calculated_value == Decimal(-5)
+    assert reported.status == "negative_usage"
+    dependent = book.report_cell(DAILY_USAGE_SHEET, 3, day)
+    assert dependent is not None and dependent.value is None
 
 
 def test_full_precision_inputs_feed_conversion_and_do_not_use_cached_outputs() -> None:
@@ -169,7 +200,7 @@ async def test_all_21_source_tables_through_real_http_routes_and_export(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from io import BytesIO
-    from unittest.mock import AsyncMock
+    from unittest.mock import AsyncMock, Mock
 
     import openpyxl
     from fastapi import FastAPI
@@ -261,7 +292,9 @@ async def test_all_21_source_tables_through_real_http_routes_and_export(
     monkeypatch.setattr(EnergyWorkbookService, "load", load)
     api = FastAPI()
     api.include_router(ledger_api.router, prefix="/api/v1/energy")
-    api.dependency_overrides[ledger_api.ledger_service] = lambda: AsyncMock()
+    energy_service = AsyncMock()
+    energy_service.db.scalars.return_value = Mock(all=Mock(return_value=[]))
+    api.dependency_overrides[ledger_api.ledger_service] = lambda: energy_service
 
     @api.exception_handler(AppException)
     async def application_error(_request: object, exc: AppException):

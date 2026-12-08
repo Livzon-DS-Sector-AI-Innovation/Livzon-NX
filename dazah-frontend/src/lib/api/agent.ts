@@ -1,6 +1,8 @@
 "use client"
 
-import { enqueueAgentRun, followAgentRun, isRecord } from "./agentRuntime"
+import {
+  enqueueAgentRun, followAgentRun, isRecord, type AgentRun, type AgentRunDetail, type AgentSteeringStatus,
+} from "./agentRuntime"
 import type { components } from "@/types/generated/schema"
 
 export type AgentRole = "system" | "user" | "assistant" | "tool"
@@ -31,6 +33,22 @@ export interface AgentConfirmation {
 export type AgentSessionItem = components["schemas"]["AgentSessionItem"]
 export type AgentSessionPage = components["schemas"]["AgentSessionPage"]
 export type AgentSessionDetail = components["schemas"]["AgentSessionDetail"]
+export type AgentProgress = components["schemas"]["AgentProgress"]
+export type AgentRunProgress = components["schemas"]["AgentRunProgress"]
+export type AgentSessionRun = components["schemas"]["AgentSessionRun"]
+
+function readAgentProgress(value: unknown): AgentProgress | undefined {
+  if (!isRecord(value)) return
+  const { step_id, stage, text, status, sequence } = value
+  if (typeof step_id !== "string" || !/^[a-z0-9-]{1,80}$/.test(step_id)
+    || typeof text !== "string" || !text.trim() || text.length > 400) return
+  if (stage !== "plan" && stage !== "query" && stage !== "result" && stage !== "review") return
+  if (status == null && sequence == null) return { step_id, stage, text }
+  if (status !== "started" && status !== "completed" && status !== "failed") return
+  if (typeof sequence !== "number" || !Number.isSafeInteger(sequence) || sequence < 1) return
+  return { step_id, stage, text, status, sequence }
+}
+
 export interface LivzonTaskTrigger {
   id: string
   automation_id: string
@@ -148,16 +166,6 @@ export interface AgentChatData {
   tool_trace: Record<string, unknown>[]
 }
 
-export interface AgentConfirmationExecuteData {
-  confirmation: AgentConfirmation
-  result: {
-    ok: boolean
-    operation: string
-    data?: unknown
-    meta?: Record<string, unknown>
-  }
-}
-
 interface ApiEnvelope<T> {
   success?: boolean
   code?: number
@@ -205,35 +213,78 @@ export async function sendAgentMessage(input: {
   return reply
 }
 
+export type AgentReplyHandlers = {
+  onStart?: (data: { session_id?: string; run_id?: string }) => void
+  onDelta?: (text: string) => void
+  onReset?: () => void
+  onRunProgress?: (steps: AgentProgress[]) => void
+  onProgress?: (event: {
+    type: "thinking" | "capability_search" | "tool_call" | "tool_result" | "confirmation" | "delivery"
+    data: Record<string, unknown>
+  }) => void
+  onWaiting?: (run: AgentRunDetail) => void
+  onDone?: (data: AgentChatData) => void
+  onPing?: () => void
+  onSteeringStatus?: (status: AgentSteeringStatus) => void
+}
+
+const steeringStatusByEvent = new Map<string, AgentSteeringStatus>([
+  ["steering_opened", "available"],
+  ["steering_queued", "pending"],
+  ["steering_applied", "available"],
+  ["steering_closed", "unavailable"],
+])
+
 export async function streamAgentMessage(
-  input: {
-    session_id?: string | null
-    message: string
-    context?: Record<string, unknown>
-    attachments?: AgentAttachmentInput[]
-  },
-  handlers: {
-    onStart?: (data: { session_id?: string; run_id?: string }) => void
-    onDelta?: (text: string) => void
-    onReset?: () => void
-    onProgress?: (event: {
-      type: "thinking" | "capability_search" | "tool_call" | "tool_result" | "confirmation" | "delivery"
-      data: Record<string, unknown>
-    }) => void
-    onDone?: (data: AgentChatData) => void
-    onPing?: () => void
-  },
-  options: {
-    signal?: AbortSignal
-  } = {},
+  input: Parameters<typeof sendAgentMessage>[0],
+  handlers: AgentReplyHandlers,
+  options: { signal?: AbortSignal } = {},
 ): Promise<void> {
   const run = await enqueueAgentRun(input)
   handlers.onStart?.({ session_id: run.session_id, run_id: run.id })
+  return resumeAgentRun(run, handlers, options)
+}
+
+export async function resumeAgentRun(
+  run: Pick<AgentRun, "id">,
+  handlers: AgentReplyHandlers,
+  options: { signal?: AbortSignal; initialProgress?: AgentProgress[] } = {},
+): Promise<void> {
   options.signal?.throwIfAborted()
   let displayedText = ""
+  let steering: AgentSteeringStatus = "unavailable"
+  let progress = new Map(options.initialProgress?.map((step) => [step.step_id, step]))
   const result = await followAgentRun(run, {
     onPing: handlers.onPing,
+    onSteeringStatus: (status) => {
+      steering = status
+      handlers.onSteeringStatus?.(status)
+    },
+    onProgressSnapshot: (entries) => {
+      const canonical = new Map<string, AgentProgress>()
+      for (const entry of entries) {
+        const step = readAgentProgress(entry)
+        if (step && !canonical.has(step.step_id)) canonical.set(step.step_id, step)
+      }
+      for (const [id, step] of progress) {
+        const stored = canonical.get(id)
+        if (!stored || (step.sequence ?? 0) > (stored.sequence ?? 0)) {
+          canonical.set(id, step)
+        }
+      }
+      progress = canonical
+      handlers.onRunProgress?.([...progress.values()])
+    },
     onFrame: (type, data) => {
+      const nextSteering = steeringStatusByEvent.get(type)
+      if (nextSteering) {
+        steering = nextSteering
+        handlers.onSteeringStatus?.(steering)
+      } else if (type === "recovering") {
+        handlers.onSteeringStatus?.("unavailable")
+      } else if (type === "recovery_verified") {
+        handlers.onSteeringStatus?.(steering)
+      }
       // A new claim or a provider retry can replay generation from the checkpoint.
       if ((type === "thinking" || type === "recovering") && displayedText) {
         displayedText = ""
@@ -243,11 +294,23 @@ export async function streamAgentMessage(
         displayedText += data.text
         handlers.onDelta?.(data.text)
       }
+      if (type === "agent_progress") {
+        const step = readAgentProgress(data)
+        const previous = step && progress.get(step.step_id)
+        if (step && (!previous || (step.sequence ?? 0) > (previous.sequence ?? 0))) {
+          progress.set(step.step_id, step)
+          handlers.onRunProgress?.([...progress.values()])
+        }
+      }
       if (type === "thinking" || type === "tool_call" || type === "tool_result") {
         handlers.onProgress?.({ type, data })
       }
     },
   }, options.signal)
+  options.signal?.throwIfAborted()
+  if ((result.status === "waiting_input" || result.status === "waiting_confirmation") && result.interaction) {
+    handlers.onWaiting?.(result)
+  }
   const message = result.result?.message
   if (isRecord(message)
     && typeof message.content === "string" && message.role === "assistant") {
@@ -265,40 +328,20 @@ export async function streamAgentMessage(
     return
   }
   const summaries: Record<string, string> = {
-    waiting_input: "任务已暂停，请在任务列表选择下一步。",
+    waiting_input: "此次请求已暂停，请选择下一步。",
     waiting_confirmation: result.interaction?.kind === "business_write"
-      ? "业务操作需要确认，请在任务列表核对操作及参数。"
-      : "采购申请需要确认，请在任务列表核对。",
+      ? "请核对并确认本次业务操作。"
+      : "请核对并确认采购申请。",
     waiting_approval: "采购申请已提交，等待业务审批。",
     cancelled: "任务已取消。",
   }
   const summary = summaries[result.status]
-  if (!summary) throw new Error("任务未完成，请在任务列表查看状态。")
+  if (!summary) throw new Error("此次请求未完成，请查看对话中的执行过程。")
   handlers.onDone?.({
     session_id: result.session_id,
     message: { role: "assistant", content: summary },
     pending_confirmations: [], tool_trace: [],
   })
-}
-
-export async function executeAgentConfirmation(
-  confirmationId: string,
-): Promise<AgentConfirmationExecuteData> {
-  const response = await fetch(`/api/v1/agent/confirmations/${confirmationId}/execute`, {
-    method: "POST",
-    credentials: "include",
-  })
-  return readEnvelope<AgentConfirmationExecuteData>(response)
-}
-
-export async function cancelAgentConfirmation(
-  confirmationId: string,
-): Promise<AgentConfirmation> {
-  const response = await fetch(`/api/v1/agent/confirmations/${confirmationId}/cancel`, {
-    method: "POST",
-    credentials: "include",
-  })
-  return readEnvelope<AgentConfirmation>(response)
 }
 
 export async function fetchAgentSessions(

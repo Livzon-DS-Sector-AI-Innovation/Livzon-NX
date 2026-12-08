@@ -71,6 +71,7 @@ class ReplyContext:
     cache_state: Literal["hit", "built", "extended", "fallback"] | None = None
     references: list[str] = field(default_factory=list)
     verified_query_history: list[dict[str, JsonValue]] = field(default_factory=list)
+    page_context: dict[str, JsonValue] | None = None
 
     def prompt_fields(self) -> dict[str, object]:
         fields: dict[str, object] = {"recent_conversation": self.messages}
@@ -80,6 +81,8 @@ class ReplyContext:
             fields["earlier_exact_references"] = self.references
         if self.verified_query_history:
             fields["verified_query_history"] = self.verified_query_history
+        if self.page_context:
+            fields["current_page"] = self.page_context
         return fields
 
 

@@ -11,10 +11,10 @@ def _uid() -> str:
     return uuid.uuid4().hex[:6].upper()
 
 
-async def test_create_equipment_category(client: AsyncClient) -> Any:
+async def test_create_equipment_category(legacy_client: AsyncClient) -> Any:
     """测试创建设备分类"""
     code = f"RF-{_uid()}"
-    response = await client.post(
+    response = await legacy_client.post(
         "/api/v1/equipment/categories",
         json={
             "name": "反应釜",
@@ -29,14 +29,16 @@ async def test_create_equipment_category(client: AsyncClient) -> Any:
     assert data["data"]["code"] == code
 
 
-async def test_get_equipment_categories(client: AsyncClient) -> Any:
+async def test_get_equipment_categories(
+    client: AsyncClient, legacy_client: AsyncClient
+) -> Any:
     """测试获取设备分类列表"""
     uid = _uid()
-    await client.post(
+    await legacy_client.post(
         "/api/v1/equipment/categories",
         json={"name": "反应釜", "code": f"RF-{uid}"},
     )
-    await client.post(
+    await legacy_client.post(
         "/api/v1/equipment/categories",
         json={"name": "离心机", "code": f"LXJ-{uid}"},
     )
@@ -48,31 +50,31 @@ async def test_get_equipment_categories(client: AsyncClient) -> Any:
     assert len(data["data"]) >= 2
 
 
-async def test_get_equipment_category_by_id(client: AsyncClient) -> Any:
+async def test_get_equipment_category_by_id(legacy_client: AsyncClient) -> Any:
     """测试根据ID获取设备分类"""
     code = f"RF-{_uid()}"
-    create_response = await client.post(
+    create_response = await legacy_client.post(
         "/api/v1/equipment/categories",
         json={"name": "反应釜", "code": code},
     )
     category_id = create_response.json()["data"]["id"]
 
-    response = await client.get(f"/api/v1/equipment/categories/{category_id}")
+    response = await legacy_client.get(f"/api/v1/equipment/categories/{category_id}")
     assert response.status_code == 200
     data = response.json()
     assert data["data"]["name"] == "反应釜"
 
 
-async def test_update_equipment_category(client: AsyncClient) -> Any:
+async def test_update_equipment_category(legacy_client: AsyncClient) -> Any:
     """测试更新设备分类"""
     code = f"RF-{_uid()}"
-    create_response = await client.post(
+    create_response = await legacy_client.post(
         "/api/v1/equipment/categories",
         json={"name": "反应釜", "code": code},
     )
     category_id = create_response.json()["data"]["id"]
 
-    response = await client.put(
+    response = await legacy_client.put(
         f"/api/v1/equipment/categories/{category_id}",
         json={"name": "大型反应釜"},
     )
@@ -81,23 +83,23 @@ async def test_update_equipment_category(client: AsyncClient) -> Any:
     assert data["data"]["name"] == "大型反应釜"
 
 
-async def test_delete_equipment_category(client: AsyncClient) -> Any:
+async def test_delete_equipment_category(legacy_client: AsyncClient) -> Any:
     """测试删除设备分类"""
     code = f"RF-{_uid()}"
-    create_response = await client.post(
+    create_response = await legacy_client.post(
         "/api/v1/equipment/categories",
         json={"name": "反应釜", "code": code},
     )
     category_id = create_response.json()["data"]["id"]
 
-    response = await client.delete(f"/api/v1/equipment/categories/{category_id}")
+    response = await legacy_client.delete(f"/api/v1/equipment/categories/{category_id}")
     assert response.status_code == 200
 
 
-async def test_create_location(client: AsyncClient) -> Any:
+async def test_create_location(legacy_client: AsyncClient) -> Any:
     """测试创建位置"""
     code = f"WS-{_uid()}"
-    response = await client.post(
+    response = await legacy_client.post(
         "/api/v1/equipment/locations",
         json={
             "name": "一车间",
@@ -110,20 +112,20 @@ async def test_create_location(client: AsyncClient) -> Any:
     assert data["data"]["name"] == "一车间"
 
 
-async def test_create_equipment(client: AsyncClient) -> Any:
+async def test_create_equipment(client: AsyncClient, legacy_client: AsyncClient) -> Any:
     """测试创建设备"""
     uid = _uid()
     cat_code = f"RF-{uid}"
     loc_code = f"WS-{uid}"
 
     # 先创建分类和位置
-    category_response = await client.post(
+    category_response = await legacy_client.post(
         "/api/v1/equipment/categories",
         json={"name": "反应釜", "code": cat_code},
     )
     category_id = category_response.json()["data"]["id"]
 
-    location_response = await client.post(
+    location_response = await legacy_client.post(
         "/api/v1/equipment/locations",
         json={"name": "一车间", "code": loc_code},
     )
@@ -168,20 +170,20 @@ async def test_create_equipment(client: AsyncClient) -> Any:
     assert update_response.json()["data"]["arrival_date"] == "2024-06-20"
 
 
-async def test_get_equipments(client: AsyncClient) -> Any:
+async def test_get_equipments(client: AsyncClient, legacy_client: AsyncClient) -> Any:
     """测试获取设备列表"""
     uid = _uid()
     cat_code = f"RF-{uid}"
     loc_code = f"WS-{uid}"
 
     # 先创建分类和位置
-    category_response = await client.post(
+    category_response = await legacy_client.post(
         "/api/v1/equipment/categories",
         json={"name": "反应釜", "code": cat_code},
     )
     category_id = category_response.json()["data"]["id"]
 
-    location_response = await client.post(
+    location_response = await legacy_client.post(
         "/api/v1/equipment/locations",
         json={"name": "一车间", "code": loc_code},
     )

@@ -2,8 +2,8 @@
 
 按发生日期人工登记计划外的变化（延后/减批/补种/染菌/其他）：查询、登记、修改、作废与导出；
 另有按日期汇总（当天的排产安排、换表变动、异常登记与状态）的查询与导出。
-查询与导出需 query，登记/修改/作废需 operate；可从异常记录页或生产概览页调用，
-产品可见范围按页面授权校验（scope_adapter=production.plan）。
+异常记录和生产概览独立授权：查询需 query，登记/修改/作废需 operate，导出独立授权；
+可从异常记录页或生产概览页调用，产品可见范围按页面授权校验（scope_adapter=production.plan）。
 """
 from __future__ import annotations
 

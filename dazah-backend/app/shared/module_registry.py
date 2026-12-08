@@ -48,6 +48,7 @@ BUSINESS_MODULES: tuple[ModuleDefinition, ...] = (
         db_schema="safety",
         owner_hint="安全管理负责人",
         description="隐患、作业票、风险点、培训和安全检查数据入口。",
+        agent_tools_module="app.modules.safety.agent_tools",
     ),
     ModuleDefinition(
         code="environment",
@@ -99,6 +100,7 @@ BUSINESS_MODULES: tuple[ModuleDefinition, ...] = (
         db_schema="administration",
         owner_hint="行政负责人",
         description="行政事务、资产、后勤和公共服务事项数据入口。",
+        agent_tools_module="app.modules.administration.agent_tools",
     ),
     ModuleDefinition(
         code="hr",

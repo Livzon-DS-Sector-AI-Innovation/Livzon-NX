@@ -13,6 +13,9 @@ from app.platform.identity.data_scope import (
     current_page_key,
     current_page_visible_sections,
 )
+from app.platform.identity.equipment_api_contract import (
+    EQUIPMENT_DEPRECATED_ADMIN_ROUTES,
+)
 from app.platform.identity.impersonation import (
     authentication_token,
     decode_login,
@@ -125,14 +128,25 @@ def require_module_view(module_code: str) -> Callable[..., Awaitable[User]]:
         current_page_actor.set(None)
         current_page_key.set(None)
         current_page_visible_sections.set(None)
+        route_path = getattr(request.scope.get("route"), "path", "")
+        route_key = (request.method.upper(), route_path)
+        if (
+            module_code == "equipment"
+            and route_key in EQUIPMENT_DEPRECATED_ADMIN_ROUTES
+        ):
+            admin = await require_admin(user)
+            current_page_actor.set(admin)
+            return admin
         if getattr(user, "role", None) == "admin":
             current_page_actor.set(user)
             # Full authority does not remove the business page context: reviewed
             # handlers still need it for workflow/state and responsibility checks.
-            binding = api_binding_for_route(
-                request.method, getattr(request.scope.get("route"), "path", "")
-            )
+            binding = api_binding_for_route(request.method, route_path)
             if binding is not None:
+                if (binding.scope_adapter or "").startswith("equipment."):
+                    # These existing handlers do not consume page context.
+                    # Admin calls also originate from cross-module detail views.
+                    return user
                 key = request.headers.get("X-Dazah-Page-Key")
                 path = request.headers.get("X-Dazah-Page-Path")
                 if not key and path:
@@ -166,11 +180,12 @@ def require_module_view(module_code: str) -> Callable[..., Awaitable[User]]:
             page_key = page_key_for_route(page_path)
         if page_key:
             page_key = canonical_page_key(page_key)
-        route_path = getattr(request.scope.get("route"), "path", "")
         route_has_page_contract = any(
-            item.method == request.method.upper() and item.route_path == route_path
+            (item.method, item.route_path) == route_key
             for item in api_bindings_for_module(module_code)
         )
+        if module_code == "equipment" and not route_has_page_contract:
+            raise HTTPException(403, "当前接口尚未完成页面权限和数据范围登记")
         if (
             settings.effective_module_access_mode == "all"
             and not page_key
@@ -219,6 +234,17 @@ def require_module_view(module_code: str) -> Callable[..., Awaitable[User]]:
                 status.HTTP_403_FORBIDDEN,
                 f"未获授权在页面“{definition.page_name}”执行当前业务请求",
             )
+        if binding.scope_adapter.startswith("equipment.") and (
+            (
+                binding.scope_adapter != "equipment.workshop_registry"
+                and grant.data_scope.scope_type not in {"all", "not_applicable"}
+            )
+            or (
+                binding.scope_adapter == "equipment.workbench"
+                and grant.visible_sections is not None
+            )
+        ):
+            raise HTTPException(403, "当前设备接口不支持此授权的数据范围")
         if page_key == "production:overview" and grant.visible_sections is not None:
             # Shared production routes can accept a product even when their
             # original page binding predates overview section permissions.

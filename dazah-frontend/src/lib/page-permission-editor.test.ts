@@ -27,7 +27,7 @@ it('summarizes stored data scope without exposing raw department ids', () => {
   expect(pageScopeSummary('all', [], new Map(), 'production:overview')).toBe('全部生产数据')
   expect(pageScopeSummary('production_fermentation', [])).toBe('发酵数据')
   expect(pageScopeSummary('production_extraction', [])).toBe('提炼数据')
-  expect(pageScopeSummary('not_applicable', [])).toBe('待接入数据范围')
+  expect(pageScopeSummary('not_applicable', [])).toBe('不按部门划分')
 })
 
 it('rejects empty, stale and unsupported editable data scopes', () => {
@@ -98,6 +98,21 @@ it('previews scheduling product visibility as a restriction or expansion', () =>
   const changes = pageGrantChanges([page], { [pageKey]: all }, { [pageKey]: restricted }, new Map())
   expect(changes[0].before).toContain('可见项：全部')
   expect(changes[0].after).toContain('可见项：林可、霉酚酸')
+  expect(productionPageSections('production:anomalies')).toEqual(productionPageSections(pageKey))
+})
+
+it('distinguishes granting all workshops from granting every workshop currently listed', () => {
+  const pageKey = 'equipment:maintenance'
+  const options = { '201-1': '201一车间', '201-2': '201二车间' }
+  const current = { ...before, visibleSections: Object.keys(options) }
+  const all = { ...before, visibleSections: null }
+  expect(pageGrantChangeKind(all, current, pageKey, options)).toBe('restrict')
+  expect(pageGrantChangeKind(current, all, pageKey, options)).toBe('expand')
+  const page = { ...definition, page_key: pageKey, module_code: 'equipment', page_name: '设备检修',
+    workshop_scope_options: options }
+  const changes = pageGrantChanges([page], { [pageKey]: all }, { [pageKey]: current }, new Map())
+  expect(changes[0].before).toContain('全部车间')
+  expect(changes[0].after).toContain('指定车间：201一车间、201二车间')
 })
 
 it('removes dependent rights when query or access is unchecked', () => {

@@ -1,8 +1,8 @@
 """Energy-owned bot configuration and durable, bounded message delivery."""
 
 import hashlib
-from datetime import datetime, timedelta
-from urllib.parse import urlencode
+from collections.abc import Awaitable, Callable
+from datetime import UTC, date, datetime, timedelta
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import httpx
@@ -19,10 +19,33 @@ from app.modules.energy.ledger_models import (
 from app.modules.energy.ledger_schemas import BotDefinition, BotResponse, BotWrite
 from app.platform.identity.public_api import notification_recipient_for_user
 from app.platform.integrations.feishu.auth import FeishuAuth
-from app.platform.integrations.feishu.im import (
-    build_simple_card_content,
-    send_feishu_message,
-)
+from app.platform.integrations.feishu.im import send_feishu_message
+
+RETRYABLE_FEISHU_CODES = {99991400, 99991401, 99991663}
+FEISHU_SEND_ERRORS = {
+    230006: "飞书应用尚未启用机器人能力",
+    230013: "收件人不在飞书机器人的可用范围内",
+    230027: "飞书应用缺少发送消息所需权限",
+    230034: "飞书收件人标识无效，请检查人员绑定",
+    230035: "飞书应用缺少发送消息所需权限",
+    230099: "飞书拒绝卡片内容，请核对卡片格式",
+    99991672: "飞书应用缺少发送消息所需权限",
+}
+
+
+def _feishu_error_code(response: httpx.Response) -> int | None:
+    try:
+        body = response.json()
+    except ValueError:
+        return None
+    code = body.get("code") if isinstance(body, dict) else None
+    return code if type(code) is int else None
+
+
+def _send_rejection(code: int | None, status: int | None = None) -> str:
+    if code:
+        return f"{FEISHU_SEND_ERRORS.get(code, '飞书拒绝发送请求')}（错误码：{code}）"
+    return f"飞书拒绝发送请求（HTTP {status}）" if status else "飞书未接受消息"
 
 
 async def bot_config(db: AsyncSession) -> EnergyBotConfig | None:
@@ -64,7 +87,7 @@ async def save_bot(
     )
     current = await read_bot(db)
     if current.version != payload.version:
-        raise AppException(409, "机器人配置已被修改，请重新载入后保存")
+        raise AppException(409, "机器人配置已被修改，请刷新页面后重新编辑并保存")
     if (
         current.definition.app_id
         and current.definition.app_id != payload.definition.app_id
@@ -142,29 +165,46 @@ async def enqueue_reading_notification(
     await db.flush()
 
 
-async def deliver_notifications(db: AsyncSession, now: datetime) -> None:
-    from app.modules.energy.entry_card_schedule import ENTRY_CARD_KIND
-    from app.modules.energy.entry_cards import (
-        deliver_entry_card_receipts,
-        prepare_entry_card,
-    )
-
-    config = await bot_config(db)
-    if config is None or not BotDefinition.model_validate(config.definition).enabled:
-        return
-    definition = BotDefinition.model_validate(config.definition)
-    encrypted_secret = config.encrypted_secret or ""
+def _token_loader(
+    config: EnergyBotConfig, bot: BotDefinition
+) -> Callable[[], Awaitable[str]]:
     token: str | None = None
 
     async def get_token() -> str:
         nonlocal token
         if token is None:
             token = await FeishuAuth.get_tenant_access_token(
-                definition.app_id, decrypt_secret(encrypted_secret)
+                bot.app_id, decrypt_secret(config.encrypted_secret or "")
             )
         return token
 
-    await deliver_entry_card_receipts(db, definition, get_token)
+    return get_token
+
+
+async def deliver_notification_receipts(db: AsyncSession, now: datetime) -> bool:
+    from app.modules.energy.entry_cards import deliver_entry_card_receipts
+
+    config = await bot_config(db)
+    if config is None:
+        return False
+    bot = BotDefinition.model_validate(config.definition)
+    if not bot.enabled:
+        return False
+    return await deliver_entry_card_receipts(db, bot, _token_loader(config, bot), now)
+
+
+async def deliver_notifications(db: AsyncSession, now: datetime) -> bool:
+    from app.modules.energy.entry_card_schedule import ENTRY_CARD_KIND
+    from app.modules.energy.entry_cards import prepare_entry_card
+
+    config = await bot_config(db)
+    if config is None:
+        return False
+    definition = BotDefinition.model_validate(config.definition)
+    if not definition.enabled:
+        return False
+    get_token = _token_loader(config, definition)
+    batch_size = 30
     rows = (
         await db.scalars(
             select(EnergyNotificationRun)
@@ -177,8 +217,12 @@ async def deliver_notifications(db: AsyncSession, now: datetime) -> None:
                     | (EnergyNotificationRun.next_attempt_at <= now)
                 ),
             )
-            .order_by(EnergyNotificationRun.created_at)
-            .limit(30)
+            .order_by(
+                EnergyNotificationRun.created_at,
+                EnergyNotificationRun.task_id,
+                EnergyNotificationRun.definition["part_number"].as_integer(),
+            )
+            .limit(batch_size)
             .with_for_update(skip_locked=True)
         )
     ).all()
@@ -190,7 +234,10 @@ async def deliver_notifications(db: AsyncSession, now: datetime) -> None:
         recipient: tuple[str, str] | None
         if is_entry_card:
             try:
-                receive_id, content = await prepare_entry_card(db, run, definition)
+                prepared = await prepare_entry_card(db, run, definition)
+                if prepared is None:
+                    continue
+                receive_id, content = prepared
                 recipient = (receive_id, "user_id")
             except AppException as exc:
                 run.status, run.error, run.next_attempt_at = "failed", exc.message, None
@@ -209,11 +256,14 @@ async def deliver_notifications(db: AsyncSession, now: datetime) -> None:
         run.status = "sending"
         run.next_attempt_at = now + timedelta(minutes=5)
         await db.flush()
+        authenticating = True
         try:
+            auth_token = await get_token()
+            authenticating = False
             result = await send_feishu_message(
                 receive_id=recipient[0],
                 receive_id_type=recipient[1],
-                tenant_access_token=await get_token(),
+                tenant_access_token=auth_token,
                 msg_type="interactive",
                 content=content,
                 uuid=str(uuid5(NAMESPACE_URL, run.delivery_key)),
@@ -221,45 +271,61 @@ async def deliver_notifications(db: AsyncSession, now: datetime) -> None:
             message_id = result.message_id
             if result.ok and (message_id or not is_entry_card):
                 run.status, run.message_id, run.error = "sent", message_id, None
+                run.definition = {
+                    **run.definition,
+                    "sent_at": datetime.now(UTC).isoformat(),
+                }
             elif result.ok:
                 run.status, run.error = "failed", "飞书未返回填报卡片的消息标识"
             else:
-                run.error = f"飞书消息未成功，错误码：{result.code}"
+                code = result.code if type(result.code) is int else None
+                run.error = _send_rejection(code)
                 run.status = (
                     "retry"
-                    if run.attempts < 3
-                    and result.code in {99991400, 99991401, 99991663}
+                    if run.attempts < 3 and code in RETRYABLE_FEISHU_CODES
                     else "failed"
                 )
-        except (httpx.HTTPError, RuntimeError, ValueError, AppException) as exc:
-            run.error = "飞书网络或授权失败，请检查应用配置和连接后重试"
-            transient = isinstance(exc, httpx.TransportError) or (
-                isinstance(exc, httpx.HTTPStatusError)
-                and (exc.response.status_code == 429 or exc.response.status_code >= 500)
+        except httpx.HTTPStatusError as exc:
+            status = exc.response.status_code
+            code = _feishu_error_code(exc.response)
+            run.error = (
+                f"飞书应用鉴权失败（HTTP {status}），请检查应用配置"
+                if authenticating
+                else _send_rejection(code, status)
             )
+            transient = status == 429 or status >= 500 or code in RETRYABLE_FEISHU_CODES
             run.status = "retry" if run.attempts < 3 and transient else "failed"
+        except httpx.TransportError:
+            run.error = "无法连接飞书，请检查网络连接后重试"
+            run.status = "retry" if run.attempts < 3 else "failed"
+        except (httpx.HTTPError, RuntimeError, ValueError, AppException):
+            run.error = (
+                "飞书应用鉴权失败，请检查应用配置"
+                if authenticating
+                else "飞书消息发送结果异常，请核对发送状态"
+            )
+            run.status = "failed"
         run.next_attempt_at = (
             now + timedelta(minutes=2**run.attempts) if run.status == "retry" else None
         )
         await db.flush()
 
+    return len(rows) == batch_size
+
 
 def _submission_notice(run: EnergyNotificationRun, definition: BotDefinition) -> str:
-    return build_simple_card_content(
+    from app.modules.energy.entry_cards import energy_report_link, render_energy_card
+
+    dataset = str(run.definition["dataset"])
+    reading_date = str(run.definition["reading_date"])
+    return render_energy_card(
         title="能源原始数据已更新",
-        markdown=(
-            f"**{run.definition['dataset']}**\n"
-            f"数据日期：{run.definition['reading_date']}\n"
+        description=(
+            f"{dataset}\n"
+            f"数据日期：{reading_date}\n"
             f"本次提交：{run.definition['count']} 项"
         ),
-        button_text="查看原始数据",
-        button_url=definition.base_url.rstrip("/")
-        + "/energy/entry?"
-        + urlencode(
-            {
-                "date": str(run.definition["reading_date"]),
-                "dataset": str(run.definition["dataset"]),
-                "source": "feishu",
-            }
+        link=energy_report_link(
+            definition, dataset, date.fromisoformat(reading_date), open_entry=True
         ),
     )

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import AppException, DuplicateException, NotFoundException
 from app.modules.equipment import repository as repo
 from app.modules.equipment.models import Equipment, EquipmentCategory, Location
+from app.modules.equipment.page_scope import require_workshop
 from app.modules.equipment.schemas import (
     EquipmentCategoryCreate,
     EquipmentCategoryUpdate,
@@ -188,6 +189,7 @@ async def create_equipment(
     data: EquipmentCreate,
 ) -> Equipment:
     """创建设备"""
+    require_workshop(data.workshop_code)
     # 校验编号唯一性
     existing = await repo.get_equipment_by_no(db, data.equipment_no)
     if existing:
@@ -248,7 +250,8 @@ async def update_equipment(
     data: EquipmentUpdate,
 ) -> Equipment:
     """更新设备"""
-    await get_equipment_by_id(db, equipment_id)
+    equipment = await get_equipment_by_id(db, equipment_id)
+    require_workshop(equipment.workshop_code)
 
     if data.category_ids is not None:
         for cid in data.category_ids:
@@ -269,6 +272,7 @@ async def delete_equipment(
 ) -> bool:
     """删除设备"""
     equipment = await get_equipment_by_id(db, equipment_id)
+    require_workshop(equipment.workshop_code)
     equipment.is_deleted = True
     await db.flush()
     return True

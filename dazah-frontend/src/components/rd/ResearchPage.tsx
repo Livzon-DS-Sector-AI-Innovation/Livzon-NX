@@ -7,6 +7,7 @@ import { ProjectTable } from './ProjectTable'
 import { ProjectDrawer } from './ProjectDrawer'
 import { useResearchStore } from '@/stores/rd'
 import { fetchResearchProjects } from '@/lib/api/research'
+import { usePagePermissions } from '@/hooks/usePagePermissions'
 import { ResearchProject } from '@/types/rd'
 
 interface ResearchPageProps {
@@ -15,6 +16,7 @@ interface ResearchPageProps {
 }
 
 export function ResearchPage({ initialProjects, initialTotal }: ResearchPageProps) {
+  const { canOperate } = usePagePermissions('rd:projects')
   const {
     setProjects,
     setTotal,
@@ -60,12 +62,12 @@ export function ResearchPage({ initialProjects, initialTotal }: ResearchPageProp
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <h1 style={{ fontSize: 22, fontWeight: 600, margin: 0 }}>研发项目</h1>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => openDrawer()}>
+        {canOperate && <Button type="primary" icon={<PlusOutlined />} onClick={() => openDrawer()}>
           新建项目
-        </Button>
+        </Button>}
       </div>
       <ProjectTable loading={loading} onRefresh={loadData} />
-      <ProjectDrawer onRefresh={loadData} />
+      {canOperate && <ProjectDrawer onRefresh={loadData} />}
     </div>
   )
 }

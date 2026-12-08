@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { App as AntApp } from 'antd'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAuthStore } from '@/stores/auth'
 
 const api = vi.hoisted(() => ({
   fetchInspectionFeishuRecords: vi.fn(),
@@ -110,6 +111,7 @@ describe('FeishuInspectionPage', () => {
   let root: Root
 
   beforeEach(() => {
+    useAuthStore.getState().setUser({ id: 'equipment-admin', name: '设备管理员', role: 'admin' })
     api.fetchInspectionFeishuRecords.mockResolvedValue(
       paged([todayRecord, multiFailRecord, emptyAmRecord]),
     )
@@ -154,6 +156,7 @@ describe('FeishuInspectionPage', () => {
 
   afterEach(() => {
     act(() => root.unmount())
+    useAuthStore.getState().clearUser()
     container.remove()
     vi.clearAllMocks()
   })
@@ -220,6 +223,19 @@ describe('FeishuInspectionPage', () => {
       (syncCaption!.compareDocumentPosition(findButton('配置'))
         & Node.DOCUMENT_POSITION_PRECEDING),
     ).toBeTruthy()
+  })
+
+  it('allows a workshop operator to sync without changing Feishu settings', async () => {
+    useAuthStore.getState().setUser({
+      id: 'equipment-operator', name: '设备操作员', role: 'user',
+      page_permissions: [{ page_key: 'equipment:inspection', module_code: 'equipment',
+        permissions: ['access', 'query', 'operate'], sensitive_actions: ['sync_config'],
+        visible_sections: ['201-1'], data_scope: { scope_type: 'not_applicable' }, source: 'user' }],
+    })
+    await renderPage()
+    expect([...container.querySelectorAll('button')].some((button) => button.textContent === '配置')).toBe(false)
+    await act(async () => findButton('飞书同步').click())
+    expect(api.triggerInspectionFeishuSync).toHaveBeenCalledWith('201-1')
   })
 
   it('triggers a manual sync and refreshes the page data', async () => {

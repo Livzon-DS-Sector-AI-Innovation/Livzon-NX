@@ -1,4 +1,6 @@
 {
+  "/equipment/assets/[workshop]": "equipment:assets",
+  "/equipment/inspection/[workshop]": "equipment:inspection",
   "/hr/contract-approval-results": "hr:contracts:contract-approval-results",
   "/hr/departure": "hr:offboarding",
   "/hr/employee-fill": "hr:employee-management:profile",
@@ -60,6 +62,8 @@
   "/quality/deviations/[id]/ai": "quality:deviations:deviation-ledger",
   "/quality/deviations/new": "quality:deviations:deviation-ledger",
   "/quality/feishu-settings": "quality:quality-settings",
+  "/rd/pilot-workflow/[id]": "rd:pilot-workflow",
+  "/rd/pilot-workflow/new": "rd:pilot-workflow",
   "/registration/dossier-writer/[id]": "registration:dossier-writer",
   "/registration/knowledge/[id]": "registration:knowledge",
   "/registration/reference-standard": "registration:project:declaration-progress:international-planned-in-progress",
@@ -80,6 +84,7 @@
   "/safety/hazard": "safety:risk-hazard:hazard-inspection:hazard-inspection-ledger",
   "/safety/hazard-identification-legacy": "safety:risk-hazard:risk-grading:hazard-identification",
   "/safety/hazard-identification/[id]": "safety:risk-hazard:risk-grading:hazard-identification",
+  "/safety/hazard-identification/ledger": "safety:risk-hazard:risk-grading:hazard-ledger",
   "/safety/hazard-identification/ledger/[id]": "safety:risk-hazard:risk-grading:hazard-ledger",
   "/safety/hazard-identification/new": "safety:risk-hazard:risk-grading:hazard-identification",
   "/safety/hazard-legacy": "safety:risk-hazard:hazard-inspection:hazard-inspection-ledger",

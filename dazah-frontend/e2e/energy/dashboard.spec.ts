@@ -19,7 +19,7 @@ test('workbook distinguishes missing, not applicable and zero in both appearance
   for (const appearance of ['light', 'dark']) {
     await page.getByTitle(appearance === 'light' ? '浅色' : '深色', { exact: true }).click()
     await expect(page.locator('html')).toHaveAttribute('data-theme', appearance)
-    await expect(page.getByRole('row').filter({ hasText: '2028-01-01' }).locator('td').nth(1)).toHaveText('待补数')
+    await expect(page.getByRole('row').filter({ hasText: '2028-01-01' }).locator('td').nth(1)).toBeEmpty()
     await expect(page.getByRole('row').filter({ hasText: '2028-01-02' }).locator('td').nth(1)).toHaveText('不适用')
     const calculatedZero = page.getByRole('row').filter({ hasText: '2028-01-03' }).locator('td').nth(1)
     await expect(calculatedZero).toHaveText('0')
@@ -74,7 +74,7 @@ test('dashboard shows four chart views with no expanded details across periods a
   await expect(page.getByText('部分月份原表暂不可用')).toHaveCount(0)
   await page.getByRole('button', { name: /外供蒸汽占比/ }).click()
   await expect(page.getByText('外供蒸汽占比每日趋势', { exact: true })).toBeVisible()
-  await expect(page.getByText('本月占比', { exact: true })).toBeVisible()
+  await expect(page.getByText('月占比', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: /饮用水/ }).click()
   await expect(page.getByText('饮用水每日趋势', { exact: true })).toBeVisible()
   await page.getByText('日均', { exact: true }).first().click()

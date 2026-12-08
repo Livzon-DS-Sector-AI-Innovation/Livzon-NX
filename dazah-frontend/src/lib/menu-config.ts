@@ -47,11 +47,10 @@ export function getPermissionModuleName(moduleCode: string): string {
 
 /** 设备统一工作台聚合的功能模块授权 key（无 ?module= 进入时的深链校验用） */
 const EQUIPMENT_CONSOLE_MODULE_KEYS = [
+  "equipment:summary",
   "equipment:assets",
   "equipment:maintenance",
   "equipment:inspection",
-  "equipment:spare-parts",
-  "equipment:personnel",
 ] as const
 
 export const moduleMenus: ModuleMenu[] = [
@@ -143,8 +142,6 @@ export const moduleMenus: ModuleMenu[] = [
     // 每个功能模块各占一项；模块授权 key（equipment:inspection 等）仍是权限实体，
     // 模块入口按任一模块授权显示；旧 /equipment/<功能>[/<车间>] 路径重定向到统一工作台
     children: [
-      // 瘦身（2026-11）：仅保留现场在用的巡检 / 检修 / 台账；汇总/飞书配置/
-      // 车间管理等入口下线，后端能力原地保留，将来按需恢复。
       // 顺序与 lib/equipment-page-permissions 的 EQUIPMENT_MODULES 一致；
       // 切换功能入口时沿用当前车间（carryQuery）
       {
@@ -180,7 +177,7 @@ export const moduleMenus: ModuleMenu[] = [
     path: "/energy",
     children: [
       { key: "ledger-overview", label: "能源仪表盘", path: "/energy", feishuPageKey: "" },
-      { key: "reports", label: "能源报表", path: "/energy/reports", activePaths: ["/energy/entry"], feishuPageKey: "" },
+      { key: "reports", label: "能源报表", path: "/energy/reports", feishuPageKey: "" },
       { key: "settings", label: "配置管理", path: "/energy/settings", placement: "bottom", feishuPageKey: "" },
     ],
   },
@@ -343,15 +340,15 @@ export const moduleMenus: ModuleMenu[] = [
     icon: "beaker",
     path: "/rd",
     children: [
-      { key: "project-initiation", label: "立项（开发中）", path: "/rd/project-initiation" },
+      { key: "project-initiation", label: "立项（开发中）", path: "/rd/project-initiation", disabled: true },
       { key: "route-development", label: "打通路线", path: "/rd/route-development" },
       { key: "process-optimization", label: "工艺优化", path: "/rd/process-optimization" },
       { key: "pilot-workflow", label: "中试研究", path: "/rd/pilot-workflow" },
-      { key: "process-validation", label: "工艺验证（开发中）", path: "/rd/process-validation" },
-      { key: "registration-filing", label: "申报资料（开发中）", path: "/rd/registration-filing" },
-      { key: "projects", label: "研发项目（开发中）", path: "/rd/projects" },
-      { key: "experiments", label: "实验记录（开发中）", path: "/rd/experiments" },
-      { key: "reports", label: "研发报告（开发中）", path: "/rd/reports" },
+      { key: "process-validation", label: "工艺验证（开发中）", path: "/rd/process-validation", disabled: true },
+      { key: "registration-filing", label: "申报资料（开发中）", path: "/rd/registration-filing", disabled: true },
+      { key: "projects", label: "研发项目", path: "/rd/projects" },
+      { key: "experiments", label: "实验记录（开发中）", path: "/rd/experiments", disabled: true },
+      { key: "reports", label: "研发报告（开发中）", path: "/rd/reports", disabled: true },
       { key: "ich-analysis", label: "ICH Q3C/Q3D 杂质识别", path: "/rd/ich-analysis" },
     ],
   },
@@ -1055,10 +1052,6 @@ function filterPageChildren(
   allowedPageKeys: Set<string>,
 ): SubMenuItem[] {
   return items.flatMap((item): SubMenuItem[] => {
-    // Keep existing entry-only grants usable without granting report access.
-    if (parentKey === 'energy' && item.key === 'reports' && !allowedPageKeys.has('energy:reports') && allowedPageKeys.has('energy:entry')) {
-      return [{ ...item, key: 'entry', path: '/energy/entry', activePaths: [] }]
-    }
     const pageKey = `${parentKey}:${item.key}`
     const children = item.children
       ? filterPageChildren(item.children, pageKey, allowedPageKeys)
@@ -1137,7 +1130,7 @@ export function getPostLoginPath(user: ModuleLandingAccess, nextPath?: string | 
         ? grants.find((item) => item.page_key === `equipment:${target.searchParams.get('module')}`)
         : EQUIPMENT_CONSOLE_MODULE_KEYS
           .map((key) => grants.find((item) => item.page_key === key))
-          .find(Boolean))
+          .find((item) => item?.permissions?.includes('access') && item.permissions.includes('query')))
       : grants.find((item) => item.page_key === pageKey)
     if (!pageKey || !grant?.permissions?.includes('access') || !grant.permissions.includes('query')) return fallback
   }
@@ -1161,12 +1154,9 @@ function collectPageRoutes(
 // aliases. Directory nodes are not permission pages, so their entry route
 // must explicitly inherit a stable leaf page identity.
 const pageRouteAliases: Record<string, string> = {
-  "/energy/entry": "energy:entry",
   // 设备统一工作台根路径不是权限页：具体功能页授权按 ?module= 解析（见 proxy
   // 与 getPostLoginPath），根路径按任一功能模块授权放行（见 AppShell consoleAccess）
   "/equipment": "equipment:console",
-  // 汇总复用设备检修授权，不新增权限实体
-  "/equipment?module=summary": "equipment:maintenance",
   "/quality/deviations": "quality:deviations:deviation-ledger",
   "/quality/capas": "quality:capas:capa-ledger",
   "/quality/complaints": "quality:complaints:complaint-ledger",
@@ -1226,7 +1216,7 @@ export function getPageKeyByPath(pathname: string): string | undefined {
   const normalized = pathname.replace(/\/$/, "") || "/"
   if ([
     '/production/process', '/production/records', '/production/balance',
-    '/energy/analysis', '/energy/data-quality',
+    '/energy/analysis', '/energy/data-quality', '/energy/entry',
     '/energy/sources', '/energy/data', '/energy/sync-runs', '/energy/feishu-config',
   ].some(
     (path) => normalized === path || normalized.startsWith(`${path}/`),

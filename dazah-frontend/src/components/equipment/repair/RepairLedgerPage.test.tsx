@@ -3,6 +3,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAuthStore } from '@/stores/auth'
 import { App as AntApp } from 'antd'
 
 const api = vi.hoisted(() => ({
@@ -73,6 +74,7 @@ describe('RepairLedgerPage', () => {
   let root: Root
 
   beforeEach(() => {
+    useAuthStore.getState().setUser({ id: 'equipment-admin', name: '设备管理员', role: 'admin' })
     // happy-dom 没有 ResizeObserver，表格组件用它计算滚动高度
     globalThis.ResizeObserver =
       globalThis.ResizeObserver ||
@@ -121,6 +123,7 @@ describe('RepairLedgerPage', () => {
 
   afterEach(() => {
     act(() => root.unmount())
+    useAuthStore.getState().clearUser()
     container.remove()
     document.querySelectorAll('.ant-message').forEach((node) => node.remove())
   })
@@ -414,6 +417,19 @@ describe('RepairLedgerPage', () => {
     expect(container.textContent).toContain('所选时间范围内没有检修记录')
     await click(buttonNamed('去配置'))
     expect(lastDrawerProps()).toMatchObject({ open: true })
+  })
+
+  it('allows a workshop operator to sync without changing Feishu settings', async () => {
+    useAuthStore.getState().setUser({
+      id: 'equipment-operator', name: '设备操作员', role: 'user',
+      page_permissions: [{ page_key: 'equipment:maintenance', module_code: 'equipment',
+        permissions: ['access', 'query', 'operate'], sensitive_actions: ['sync_config'],
+        visible_sections: ['201-1'], data_scope: { scope_type: 'not_applicable' }, source: 'user' }],
+    })
+    await renderPage()
+    expect(buttonNamed('配置')).toBeUndefined()
+    await click(buttonNamed('飞书同步'))
+    expect(api.triggerRepairSync).toHaveBeenCalledWith('201-1')
   })
 
   it('syncs from Feishu on demand and reloads the data', async () => {

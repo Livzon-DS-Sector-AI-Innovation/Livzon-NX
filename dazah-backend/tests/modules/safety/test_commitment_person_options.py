@@ -75,3 +75,39 @@ async def test_person_options_endpoint_envelope(db_session: AsyncSession) -> Non
     assert [item["feishu_open_id"] for item in resp.data] == ["ou-zhang"]
     assert set(resp.data[0].keys()) == {"name", "department", "feishu_open_id"}
     assert resp.data[0]["name"] == f"{_MARK}张三"
+
+
+async def test_search_person_options_by_open_ids(db_session: AsyncSession) -> None:
+    """open_ids 传入时按 id 精确回查并忽略 keyword；未绑定/非在职不返回。"""
+    await _seed_users(db_session)
+
+    rows = await search_person_options(
+        db_session, keyword="无匹配关键字", open_ids=["ou-zhang", "ou-missing"]
+    )
+    assert [row["feishu_open_id"] for row in rows] == ["ou-zhang"]
+    assert rows[0]["name"] == f"{_MARK}张三"
+
+    assert await search_person_options(db_session, open_ids=["ou-none"]) == []
+
+
+async def test_person_options_endpoint_open_ids_parsing(
+    db_session: AsyncSession,
+) -> None:
+    """端点 open_ids 支持中英文逗号/空白分隔；disabled 人员不回查到。"""
+    await _seed_users(db_session)
+
+    resp = await search_workshop_person_options(
+        keyword="",
+        limit=50,
+        open_ids="ou-zhang，ou-zhao ou-x",
+        db=db_session,
+        current_user=None,
+    )
+    # ou-zhao 是 disabled 人员，只回查到在职且绑定飞书的 ou-zhang
+    assert [item["feishu_open_id"] for item in resp.data] == ["ou-zhang"]
+
+    resp_empty = await search_workshop_person_options(
+        keyword=_MARK, limit=50, open_ids="", db=db_session, current_user=None
+    )
+    # 空 open_ids 回退到 keyword 搜索分支
+    assert [item["feishu_open_id"] for item in resp_empty.data] == ["ou-zhang"]

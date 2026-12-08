@@ -40,6 +40,13 @@ YES_NO_OPTIONS = [
     {"label": "未确认", "value": "unknown"},
 ]
 
+# 部分题目并非所有车间都涉及（如无承包商作业、无重大危险源包保责任），
+# 提供「不涉及」选项，落库存 None（与未确认同为中性值）
+YES_NO_NA_OPTIONS = [
+    *YES_NO_OPTIONS,
+    {"label": "不涉及", "value": "na"},
+]
+
 _NUM_FIELDS: dict[int, list[tuple[str, str]]] = {
     1: [
         ("workshop_total", "生产车间总数"),
@@ -407,7 +414,8 @@ def build_step_card(
                              values.get("contractor_work"), YES_NO_OPTIONS),
             *_labeled_select("contractor_trained",
                              "承包商是否已培训及落实现场安全措施",
-                             values.get("contractor_trained"), YES_NO_OPTIONS),
+                             values.get("contractor_trained"),
+                             YES_NO_NA_OPTIONS),
         ]
     else:  # step == 4
         form_elements = [
@@ -417,13 +425,7 @@ def build_step_card(
             *_labeled_select("responsibility_implemented",
                              "重大危险源安全包保责任制是否落实",
                              values.get("responsibility_implemented"),
-                             YES_NO_OPTIONS),
-            _input("person_main", "主要负责人",
-                   default=str(values.get("person_main") or "")),
-            _input("person_tech", "技术负责人",
-                   default=str(values.get("person_tech") or "")),
-            _input("person_ops", "操作负责人",
-                   default=str(values.get("person_ops") or "")),
+                             YES_NO_NA_OPTIONS),
             _hr(),
             _md("**⚠️ 承诺确认**：我确认以上信息真实准确，当日装置、罐区、"
                 "仓库处于安全运行状态，安全风险得到有效管控。"),

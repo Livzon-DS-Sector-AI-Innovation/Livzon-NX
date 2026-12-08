@@ -22,7 +22,7 @@ type AnomalyView = 'daily' | 'ledger'
 
 export default function ProductionAnomaliesPage() {
   const user = useAuthStore((state) => state.user)
-  const { canQuery, canOperate } = useProductionPermissions(
+  const { canQuery, canOperate, canExport } = useProductionPermissions(
     PRODUCTION_PAGE_KEYS.anomalies,
   )
   const [view, setView] = useState<AnomalyView>('daily')
@@ -67,7 +67,9 @@ export default function ProductionAnomaliesPage() {
           {
             key: 'daily',
             label: '按日期汇总',
-            children: <ScheduleDailyTable canOperate={canOperate} />,
+            children: (
+              <ScheduleDailyTable canOperate={canOperate} canExport={canExport} />
+            ),
           },
           {
             key: 'ledger',
@@ -76,6 +78,7 @@ export default function ProductionAnomaliesPage() {
               <ScheduleAnomalyLedger
                 visibleProducts={visibleProducts}
                 canOperate={canOperate}
+                canExport={canExport}
               />
             ),
           },

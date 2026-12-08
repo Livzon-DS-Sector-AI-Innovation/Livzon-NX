@@ -9,7 +9,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.main import app
-from app.modules.energy.ledger_imports import inspect_xlsx
+from app.modules.energy.ledger_imports import (
+    inspect_xlsx,
+    prepare_import,
+    preview_import,
+)
+from app.modules.energy.ledger_service import EnergyLedgerService
 from app.modules.energy.ledger_template import extract_template, stable_code
 from app.platform.identity.deps import get_current_user
 from app.platform.identity.models import User
@@ -57,6 +62,54 @@ def test_empty_named_source_is_preserved_in_subtotal_dependencies() -> None:
         "point:" + stable_code("电量", 3),
     }
     assert any("待核设备" in issue and "无原始读数" in issue for issue in draft.issues)
+
+
+def test_october_filter_is_a_daily_counter_despite_its_label() -> None:
+    book = openpyxl.Workbook()
+    source = book.active
+    source.title = "饮用水码"
+    source.append(["日期", None, None, None, None, "202过滤(月底抄表)"])
+    source.append(["10/1", None, None, None, None, 100])
+    source.append(["10/2", None, None, None, None, 110])
+    usage = book.create_sheet("饮用水量")
+    usage.append(["日期", None, None, None, None, None, None, "202过滤(月底抄表)"])
+    usage.append(
+        ["10/1", None, None, None, None, None, None, "=饮用水码!F3-饮用水码!F2"]
+    )
+
+    draft = extract_template(preview(book))
+
+    assert draft.meters[0].frequency == "daily"
+    assert draft.rules[0].frequency == "daily"
+    assert draft.rules[0].terms[0].metric_key == "point:" + stable_code("饮用水码", 6)
+
+
+def test_reordered_steam_difference_terms_share_one_calculation() -> None:
+    book = openpyxl.Workbook()
+    steam = book.active
+    steam.title = "蒸汽码"
+    steam.append(["日期", "来汽", "锅炉", "分表1", "分表2"])
+    for day in range(1, 4):
+        steam.append([f"10/{day}", 100 * day, 60 * day, 20 * day, 30 * day])
+    usage = book.create_sheet("蒸汽量")
+    usage.append(["日期", "来汽", "锅炉", "分表1", "分表2", "差值"])
+    for row, difference in ((2, "=B2+C2-E2-D2"), (3, "=B3+C3-D3-E3")):
+        usage.append(
+            [
+                f"10/{row - 1}",
+                *(f"=蒸汽码!{c}{row + 1}-蒸汽码!{c}{row}" for c in "BCDE"),
+                difference,
+            ]
+        )
+
+    draft = extract_template(preview(book))
+
+    rule = next(rule for rule in draft.rules if rule.source_column == 6)
+    assert [(term.metric_key, term.coefficient) for term in rule.terms] == [
+        ("rule:" + stable_code("蒸汽量", column), coefficient)
+        for column, coefficient in ((2, 1), (3, 1), (5, -1), (4, -1))
+    ]
+    assert not any("计算组成变化" in issue for issue in draft.issues)
 
 
 def test_unnamed_output_keeps_source_identity_and_downstream_sum() -> None:
@@ -154,7 +207,7 @@ def test_manual_output_zero_is_reviewed_and_not_created_as_a_raw_meter() -> None
 
 
 @pytest.mark.asyncio
-async def test_real_preview_and_draft_routes_preserve_empty_source(
+async def test_excel_preview_and_offline_template_preserve_empty_source(
     db_session: AsyncSession,
 ) -> None:
     actor = User(
@@ -206,9 +259,12 @@ async def test_real_preview_and_draft_routes_preserve_empty_source(
             drafted = await client.post(
                 f"/api/v1/energy/imports/{batch['id']}/prepare"
             )
-            assert drafted.status_code == 200, drafted.text
-            assert len(drafted.json()["data"]["meters"]) == 2
-            assert len(drafted.json()["data"]["rules"][0]["terms"]) == 2
+            assert drafted.status_code == 404
+            service = EnergyLedgerService(db_session, actor)
+            source_batch = await preview_import(service, output.getvalue(), 2026)
+            draft = await prepare_import(service, source_batch.id)
+            assert len(draft.meters) == 2
+            assert len(draft.rules[0].terms) == 2
             invalid = await client.post(
                 "/api/v1/energy/imports/preview",
                 params={"year": 2026},

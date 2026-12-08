@@ -1,11 +1,22 @@
 """Validated contracts for native metering, entry, reporting and notifications."""
 
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import (
+    AliasChoices,
+    AliasPath,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    PrivateAttr,
+    model_validator,
+)
 
 from app.modules.energy.ledger_source_policy import manual_input_allowed
 
@@ -51,6 +62,7 @@ class MeterDefinition(LedgerSchema):
     warning_limit: PositiveAmount | None = None
     source_sheet: str = Field(default="", max_length=100)
     source_column: int | None = Field(default=None, ge=2, le=16384)
+    source_label_repeated: bool = False
     notes: str = Field(default="", max_length=2000)
 
     @model_validator(mode="after")
@@ -147,27 +159,11 @@ class RuleResponse(LedgerSchema):
     definition: RuleDefinition
 
 
-
-
-
-
-
-
-
-
 class ReadingException(LedgerSchema):
     kind: Literal["replacement", "reset", "rollover"]
     previous_final: PositiveAmount
     new_initial: PositiveAmount
     reason: str = Field(min_length=1, max_length=1000)
-
-
-
-
-
-
-
-
 
 
 class UsageRow(LedgerSchema):
@@ -233,16 +229,6 @@ class UsageReview(LedgerSchema):
             for period in self.periods
             if period.start_date <= day <= period.end_date
         ]
-
-
-class UsageReviewUpdate(LedgerSchema):
-    reviews: list[UsageReview] = Field(min_length=1, max_length=100)
-    reason: str = Field(default="Web 复核", max_length=1000)
-
-
-class UsageReviewResponse(UsageReview):
-    updated_at: datetime | None = None
-    updated_by: UUID | None = None
 
 
 class ReportBasisNode(LedgerSchema):
@@ -315,6 +301,8 @@ class ReportResponse(LedgerSchema):
 class WorkbookDataset(LedgerSchema):
     name: str
     kind: Literal["reading", "usage", "mixed"]
+    custom: bool | None = None
+    feishu_configured: bool | None = None
 
 
 class DirectReadingItem(LedgerSchema):
@@ -354,11 +342,11 @@ class DirectReadingWrite(LedgerSchema):
         return self
 
 
-class EnergyMetricOption(LedgerSchema):
-    metric_key: str
-    name: str
-    category: EnergyCategory
-    unit: str
+class EnergyApiResponse[ResponseData](BaseModel):
+    code: int = 200
+    message: str = "success"
+    data: ResponseData
+    meta: dict[str, object] | None = None
 
 
 class WorkbookColumn(LedgerSchema):
@@ -367,6 +355,7 @@ class WorkbookColumn(LedgerSchema):
     unit: str
     value_kind: Literal["reading", "usage"]
     quantity_kind: str
+    feishu_input: bool | None = None
 
 
 class WorkbookCell(LedgerSchema):
@@ -376,6 +365,7 @@ class WorkbookCell(LedgerSchema):
     trace_id: UUID | None = None
     reading_id: UUID | None = None
     provenance: dict[str, JsonValue] = Field(default_factory=dict)
+    edit_input: "WorkbookInput | None" = None
 
 
 class WorkbookDay(LedgerSchema):
@@ -391,12 +381,75 @@ class WorkbookReport(LedgerSchema):
     rows: list[WorkbookDay]
     available_count: int
     expected_count: int
+    numbers_only: bool = False
+    custom: bool | None = None
+    edit_version: int | None = None
+    _source_headers: list[str] = PrivateAttr(default_factory=list)
 
 
+class WorkbookPeriod(LedgerSchema):
+    year: int = Field(ge=2000, le=2100)
+    month: int = Field(ge=1, le=12)
 
 
+class WorkbookCreate(WorkbookPeriod):
+    name: str = Field(min_length=1, max_length=31)
 
 
+class WorkbookFieldEdit(LedgerSchema):
+    column: int = Field(ge=2, le=200)
+    label: str = Field(min_length=1, max_length=120, pattern=r"^[^\x00-\x1f]*$")
+    unit: str = Field(default="", max_length=30, pattern=r"^[^\x00-\x1f]*$")
+    feishu_input: bool = False
+    create: bool = False
+
+
+class WorkbookInput(LedgerSchema):
+    model_config = ConfigDict(str_strip_whitespace=False)
+
+    kind: Literal["number", "text", "formula", "blank"]
+    content: str = Field(
+        default="", max_length=2048, pattern=r"^[^\x00-\x08\x0b\x0c\x0e-\x1f]*$"
+    )
+
+    @model_validator(mode="after")
+    def validate_content(self) -> "WorkbookInput":
+        if self.kind == "number":
+            if not re.fullmatch(
+                r"[+-]?(?:\d{1,20}(?:\.\d{0,8})?|\.\d{1,8})", self.content
+            ):
+                raise ValueError("请输入最多 20 位整数和 8 位小数")
+        if self.kind == "formula" and (
+            not self.content.startswith("=") or not self.content[1:].strip()
+        ):
+            raise ValueError("公式必须以 = 开头并包含表达式")
+        if self.kind == "blank" and self.content:
+            raise ValueError("空白单元格不能包含值")
+        return self
+
+
+class WorkbookCellEdit(LedgerSchema):
+    day: int = Field(ge=1, le=31)
+    column: int = Field(ge=2, le=200)
+    input: WorkbookInput | None
+
+
+class WorkbookEdit(WorkbookPeriod):
+    dataset: str = Field(min_length=1, max_length=100)
+    version: int = Field(ge=0)
+    fields: list[WorkbookFieldEdit] = Field(default_factory=list, max_length=199)
+    cells: list[WorkbookCellEdit] = Field(default_factory=list, max_length=6200)
+    reason: str = Field(default="", max_length=1000)
+
+    @model_validator(mode="after")
+    def unique_targets(self) -> "WorkbookEdit":
+        if not self.fields and not self.cells:
+            raise ValueError("请至少修改一个字段或单元格")
+        if len({field.column for field in self.fields}) != len(self.fields):
+            raise ValueError("同一字段不能重复修改")
+        if len({(cell.day, cell.column) for cell in self.cells}) != len(self.cells):
+            raise ValueError("同一单元格不能重复修改")
+        return self
 
 
 class RevisionResponse(LedgerSchema):
@@ -412,7 +465,9 @@ class RevisionResponse(LedgerSchema):
 
 class BotDefinition(LedgerSchema):
     app_id: str = Field(default="", max_length=128)
-    base_url: str = Field(default="", max_length=500)
+    base_url: str = Field(
+        default="", max_length=500, description="可选的 HTTPS 网页跳转地址"
+    )
     enabled: bool = False
 
     @model_validator(mode="after")
@@ -429,8 +484,8 @@ class BotDefinition(LedgerSchema):
             or parsed.fragment
         ):
             raise ValueError("填写无账号、查询参数的 HTTPS 平台访问地址")
-        if self.enabled and (not self.app_id or not self.base_url):
-            raise ValueError("启用机器人前须配置应用和 HTTPS 地址")
+        if self.enabled and not self.app_id:
+            raise ValueError("启用机器人前须配置应用 App ID")
         return self
 
 
@@ -453,23 +508,52 @@ class NotificationResponse(LedgerSchema):
     message_id: str | None
     error: str | None
     next_attempt_at: datetime | None
+    sent_at: AwareDatetime | None = Field(
+        default=None,
+        validation_alias=AliasChoices("sent_at", AliasPath("definition", "sent_at")),
+    )
+    saved_at: AwareDatetime | None = Field(
+        default=None,
+        validation_alias=AliasChoices("saved_at", AliasPath("definition", "saved_at")),
+    )
     dataset: str | None = None
     reading_date: date | None = None
     recipient_name: str | None = None
     is_entry_card: bool = False
+    receipt_status: Literal["pending", "failed"] | None = None
+    part_number: int | None = Field(default=None, ge=1)
+    part_count: int | None = Field(default=None, ge=2)
 
 
-class EntryCardSchedule(LedgerSchema):
-    dataset: EntryDataset
+class EntryCardAssignment(LedgerSchema):
+    recipient_id: UUID
+    point_ids: list[UUID] = Field(min_length=1)
+
+
+class EntryCardRouting(LedgerSchema):
     recipient_id: UUID | None = None
-    send_time: Clock | None = None
-    previous_day: bool = False
+    assignments: list[EntryCardAssignment] = Field(default_factory=list)
 
     @model_validator(mode="after")
-    def require_recipient_for_schedule(self) -> "EntryCardSchedule":
-        if self.send_time and self.recipient_id is None:
-            raise ValueError("设置发送时间前请选择收件人")
+    def unique_assignments(self) -> "EntryCardRouting":
+        if self.recipient_id is not None and self.assignments:
+            raise ValueError("请选择整表发送或按字段分配")
+        if len({item.recipient_id for item in self.assignments}) != len(
+            self.assignments
+        ):
+            raise ValueError("同一收件人的字段应合并为一组")
+        point_ids = [
+            point_id for item in self.assignments for point_id in item.point_ids
+        ]
+        if len(set(point_ids)) != len(point_ids):
+            raise ValueError("同一字段只能分配给一位收件人")
         return self
+
+
+class EntryCardSchedule(EntryCardRouting):
+    dataset: EntryDataset
+    send_time: Clock | None = None
+    previous_day: bool = False
 
 
 class EntryCardSettingsWrite(LedgerSchema):
@@ -489,13 +573,29 @@ class EntryCardPerson(LedgerSchema):
     department: str
 
 
+class EntryCardFieldOption(LedgerSchema):
+    point_id: UUID
+    name: str
+    unit: str
+    column: int | None = None
+
+
 class EntryCardSettings(EntryCardSettingsWrite):
     people: list[EntryCardPerson]
+    field_options: dict[str, list[EntryCardFieldOption]] = Field(default_factory=dict)
 
 
-class EntryCardSend(LedgerSchema):
-    dataset: EntryDataset
+class EntryCardSend(EntryCardRouting):
+    dataset: str = Field(min_length=1, max_length=100)
     reading_date: date
+    recipient_id: UUID | None = Field(
+        default=None,
+        description="整表发送的收件人。收件人和字段分配均省略时，使用已保存的填报计划",
+    )
+
+
+class EntryCardSendResponse(NotificationResponse):
+    queued_count: int = Field(ge=1)
 
 
 class ImportMapping(LedgerSchema):
@@ -506,6 +606,21 @@ class ImportMapping(LedgerSchema):
 
 class ImportConfirm(LedgerSchema):
     mappings: list[ImportMapping] = Field(min_length=1, max_length=200)
+    reason: str = Field(min_length=1, max_length=1000)
+
+
+class WorkbookNumberWrite(LedgerSchema):
+    dataset: str = Field(min_length=1, max_length=100)
+    date: date
+    column: int = Field(ge=2, le=200)
+    version: int = Field(ge=0)
+    value: Decimal = Field(
+        allow_inf_nan=False, ge=Decimal("-1e308"), le=Decimal("1e308")
+    )
+    reason: str = Field(default="", max_length=1000)
+
+
+class NumberImportConfirm(LedgerSchema):
     reason: str = Field(min_length=1, max_length=1000)
 
 

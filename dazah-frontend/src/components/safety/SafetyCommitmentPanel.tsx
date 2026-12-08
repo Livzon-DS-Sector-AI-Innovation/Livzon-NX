@@ -240,6 +240,29 @@ export function SafetyCommitmentPanel({
     }
   }, [])
 
+  // 中文输入法组词期间 rc-select 不派发 onSearch（部分输入法组词结束后也不派发），
+  // 这里用原生 input 事件兜底：凡 antd Select 搜索框有输入一律驱动服务端搜索。
+  useEffect(() => {
+    let timer: number | undefined
+    const onInput = (event: Event) => {
+      const target = event.target as HTMLElement | null
+      if (
+        !target ||
+        !target.classList.contains('ant-select-input') ||
+        !(target instanceof HTMLInputElement)
+      ) {
+        return
+      }
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => void searchWsPersonnel(target.value), 300)
+    }
+    document.addEventListener('input', onInput, true)
+    return () => {
+      document.removeEventListener('input', onInput, true)
+      window.clearTimeout(timer)
+    }
+  }, [searchWsPersonnel])
+
   // ── 信息卡 ──
   const [cardEditingId, setCardEditingId] = useState<string | null>(null)
   const [cardDraft, setCardDraft] = useState({ title: '', content: '' })
@@ -1360,7 +1383,6 @@ export function SafetyCommitmentPanel({
                 style={{ width: '100%' }}
                 placeholder="搜索姓名选择填报负责人（已绑定飞书的人员）"
                 value={row.reporter_open_id || undefined}
-                onSearch={(keyword) => void searchWsPersonnel(keyword)}
                 onFocus={() => void searchWsPersonnel('')}
                 options={
                   row.reporter_open_id &&

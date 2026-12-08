@@ -320,16 +320,18 @@ def test_legacy_electricity_difference_keeps_negative_values_for_checks() -> Non
 
 @pytest.mark.asyncio
 async def test_workbook_marks_legacy_manual_total_as_a_configuration_conflict() -> None:
+    from app.modules.energy.ledger_numbers import NumberMonth
     from app.modules.energy.ledger_workbook import EnergyWorkbookService
 
     workbook = EnergyWorkbookService(SimpleNamespace())
     workbook.loaded = (2026, 7)
+    workbook.number_months[2026, 7] = NumberMonth(2026, 7, [])
     workbook.headers["电量"] = ["日期", "总计"]
     workbook.definitions["point:legacy_total"] = legacy_total()
     workbook.readings["point:legacy_total", date(2026, 7, 1)] = SimpleNamespace(
         value=Decimal(999)
     )
-    report = await workbook.report(2026, 7, "电量")
+    report = await workbook.base_report(2026, 7, "电量")
     assert report.rows[0].cells["2"].value is None
     assert report.rows[0].cells["2"].status == "configuration_conflict"
 

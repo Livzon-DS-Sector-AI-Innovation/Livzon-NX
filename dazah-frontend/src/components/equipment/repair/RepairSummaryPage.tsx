@@ -53,6 +53,7 @@ import {
 } from '@/lib/api/repair-ledger'
 import type { WorkshopSummary } from '@/types/equipment-workshops'
 import ThemedEChart from '@/components/shared/ThemedEChart'
+import { usePagePermissions } from '@/hooks/usePagePermissions'
 
 const C = {
   ink: 'var(--color-ink)',
@@ -335,6 +336,7 @@ export function RepairSummaryPage({ workshops: registry }: { workshops: readonly
     useState<RepairSummarySettings | null>(null)
   const [settingsReady, setSettingsReady] = useState(false)
   const [savingSettings, setSavingSettings] = useState(false)
+  const { canDelete, canExport, canSync } = usePagePermissions('equipment:summary')
 
   const dateFrom = customRange?.[0]
     ? customRange[0].format('YYYY-MM-DD')
@@ -930,31 +932,31 @@ export function RepairSummaryPage({ workshops: registry }: { workshops: readonly
           </div>
         </div>
         <div style={{ flex: 1 }} />
-        {summarySettings?.can_edit && (
-          <>
-            <Button
-              icon={<SaveOutlined />}
-              loading={savingSettings}
-              onClick={() => {
-                void handleSaveSettings()
-              }}
-            >
-              保存为默认
+        {summarySettings?.can_edit && canSync && (
+          <Button
+            icon={<SaveOutlined />}
+            loading={savingSettings}
+            onClick={() => {
+              void handleSaveSettings()
+            }}
+          >
+            保存为默认
+          </Button>
+        )}
+        {summarySettings?.can_edit && canDelete && (
+          <Popconfirm
+            title="恢复系统默认设置？"
+            description="排序、时间范围、车间筛选将恢复系统默认，影响所有用户。"
+            okText="恢复"
+            cancelText="取消"
+            onConfirm={() => {
+              void handleResetSettings()
+            }}
+          >
+            <Button icon={<UndoOutlined />} loading={savingSettings}>
+              恢复默认
             </Button>
-            <Popconfirm
-              title="恢复系统默认设置？"
-              description="排序、时间范围、车间筛选将恢复系统默认，影响所有用户。"
-              okText="恢复"
-              cancelText="取消"
-              onConfirm={() => {
-                void handleResetSettings()
-              }}
-            >
-              <Button icon={<UndoOutlined />} loading={savingSettings}>
-                恢复默认
-              </Button>
-            </Popconfirm>
-          </>
+          </Popconfirm>
         )}
         <Button
           icon={<ReloadOutlined />}
@@ -963,7 +965,7 @@ export function RepairSummaryPage({ workshops: registry }: { workshops: readonly
         >
           刷新
         </Button>
-        <Button
+        {canExport && <Button
           type="primary"
           icon={<DownloadOutlined />}
           loading={exporting}
@@ -973,7 +975,7 @@ export function RepairSummaryPage({ workshops: registry }: { workshops: readonly
           }}
         >
           导出
-        </Button>
+        </Button>}
       </div>
 
       {drillWorkshop && (

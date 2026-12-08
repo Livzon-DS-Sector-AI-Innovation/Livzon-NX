@@ -16,7 +16,11 @@ from app.main import app_exception_handler
 from app.modules.energy import ledger_api, ledger_notifications
 from app.modules.energy.ledger_entry import source_fields
 from app.modules.energy.ledger_imports import inspect_xlsx
-from app.modules.energy.ledger_models import EnergyImportBatch, EnergyReading
+from app.modules.energy.ledger_models import (
+    EnergyImportBatch,
+    EnergyReading,
+    EnergyWorkbookEdit,
+)
 from app.modules.energy.ledger_schemas import (
     MeterDefinition,
     MeterResponse,
@@ -61,6 +65,131 @@ def source_book(electricity=False):
     output = BytesIO()
     book.save(output)
     return SourceWorkbook.from_payload(inspect_xlsx(output.getvalue(), 2028))
+
+
+@pytest.mark.asyncio
+async def test_archived_workshop_results_follow_confirmed_sources(db_session):
+    first, second = date(2096, 10, 1), date(2096, 10, 2)
+    book = openpyxl.Workbook()
+    power = book.active
+    power.title = "电量"
+    power.append(["日期", "车间电表", "分摊电表"])
+    power.append([first, 10, 5])
+    power.append([second, 20, 6])
+    chilled = book.create_sheet("冰水量")
+    chilled.cell(1, 1, "日期")
+    for column, label in (
+        (4, "201一车间-5°"),
+        (5, "201二车间-5°"),
+        (12, "新北江提炼7°(夏季使用冰水、冬季使用循环水)"),
+        (18, "201-2车间7°(夏季使用冰水、冬季使用循环水)"),
+    ):
+        chilled.cell(1, column, label)
+    for row, day in enumerate((first, second), 2):
+        chilled.cell(row, 1, day)
+        for column, formula in ((4, "=900"), (5, "=800"), (12, "=90"), (18, "=25")):
+            chilled.cell(row, column, formula)
+    for sheet in (*SOURCE_CATEGORIES, *USAGE_SHEETS, *WORKSHOP_SHEETS, "日用量"):
+        if sheet not in book:
+            book.create_sheet(sheet).append(["日期", "字段"])
+    book["日用量"].append([first, "=电量!B2"])
+    for name, bad_formula in (
+        ("201-1车间", "=冰水量!D3"),
+        ("201-2车间", "=冰水量!E3"),
+    ):
+        target = book[name]
+        target.cell(1, 3, "电")
+        target.cell(1, 6, "7°冷水")
+        target.cell(3, 1, second)
+        target.cell(3, 3, "=电量!B2+电量!C2")
+        target.cell(3, 6, bad_formula)
+    archive = BytesIO()
+    book.save(archive)
+    payload = inspect_xlsx(archive.getvalue(), 2096)
+    numeric = {
+        "import_mode": "numbers",
+        "report_period": "2096-10",
+        "periods": ["2096-10"],
+        "sheets": [
+            {
+                "name": sheet,
+                "headers": headers,
+                "cells": [
+                    {"date": str(second), "column": column, "value": value}
+                    for column, value in cells
+                ],
+            }
+            for sheet, headers, cells in [
+                ("电量", ["日期", "车间电表", "分摊电表"], [(2, 30), (3, 6)]),
+                *(
+                    (name, ["日期", "", "电", "", "", "7°冷水"], [(3, 15), (6, 900)])
+                    for name in ("201-1车间", "201-2车间")
+                ),
+            ]
+        ],
+    }
+    for batch in (payload, numeric):
+        db_session.add(
+            EnergyImportBatch(
+                content_hash=uuid4().hex * 2, status="imported", payload=batch
+            )
+        )
+    await db_session.flush()
+    api = FastAPI()
+    api.include_router(ledger_api.router)
+    api.add_exception_handler(AppException, app_exception_handler)
+    api.dependency_overrides[ledger_api.ledger_service] = lambda: EnergyLedgerService(
+        db_session
+    )
+    async with AsyncClient(
+        transport=ASGITransport(app=api), base_url="http://test"
+    ) as client:
+        for dataset, expected, formula in (
+            ("201-1车间", 65, "=冰水量!L3-冰水量!R3"),
+            ("201-2车间", 25, "=冰水量!R3"),
+        ):
+            result = await client.get(
+                "/reporting/workbook",
+                params={"year": 2096, "month": 10, "dataset": dataset},
+            )
+            assert result.status_code == 200
+            cells = result.json()["data"]["rows"][1]["cells"]
+            assert Decimal(cells["3"]["value"]) == 36
+            assert cells["3"]["provenance"]["sources"][0]["original_cell"] == "B2"
+            assert cells["3"]["provenance"]["sources"][0]["cell"] == "B3"
+            assert Decimal(cells["6"]["value"]) == expected
+            assert cells["6"]["provenance"]["formula"] == formula
+            assert cells["6"]["provenance"]["original_formula"] in {
+                "=冰水量!D3",
+                "=冰水量!E3",
+            }
+            result = await client.put(
+                "/input-number",
+                json={
+                    "dataset": dataset,
+                    "date": str(second),
+                    "column": 6,
+                    "version": 0,
+                    "value": 9,
+                    "reason": "尝试覆盖计算列",
+                },
+            )
+            assert result.status_code == 422
+            assert result.json()["message"] == "车间报表计算字段请更正来源数据"
+        exported = await client.get(
+            "/reporting/workbook/export",
+            params={"year": 2096, "month": 10, "dataset": "201-1车间"},
+        )
+        assert exported.status_code == 200
+        exported_book = openpyxl.load_workbook(
+            BytesIO(exported.content), read_only=True
+        )
+        try:
+            assert exported_book["201-1车间"]["C3"].value == 36
+            assert exported_book["201-1车间"]["F3"].value == 65
+        finally:
+            exported_book.close()
+        assert numeric["sheets"][1]["cells"][1]["value"] == 900
 
 
 def test_next_day_input_drives_usage_and_keeps_missing_distinct_from_zero():
@@ -203,9 +332,11 @@ async def test_daily_report_calculates_workbook_with_submitted_inputs(monkeypatc
         model = statement.column_descriptions[0]["entity"]
         return Mock(
             all=Mock(
-                return_value={EnergyImportBatch: [batch], EnergyReading: readings}[
-                    model
-                ]
+                return_value={
+                    EnergyImportBatch: [batch],
+                    EnergyReading: readings,
+                    EnergyWorkbookEdit: [],
+                }[model]
             )
         )
 
@@ -225,9 +356,14 @@ async def test_daily_report_calculates_workbook_with_submitted_inputs(monkeypatc
     async with AsyncClient(
         transport=ASGITransport(app=api), base_url="http://test"
     ) as client:
-        catalog = (await client.get("/reporting/datasets")).json()["data"]
-        assert len(catalog) == 21
-        assert {"name": "日用量", "kind": "usage"} in catalog
+        catalog = (
+            await client.get("/reporting/datasets", params={"year": 2028, "month": 2})
+        ).json()["data"]
+        assert {item["name"]: item["kind"] for item in catalog} == {
+            "饮用水码": "reading",
+            "电量": "mixed",
+            "饮用水量": "usage",
+        }
 
         async def report(dataset):
             response = await client.get(

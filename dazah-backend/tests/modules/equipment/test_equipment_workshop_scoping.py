@@ -27,6 +27,7 @@ from app.modules.equipment.service import equipment_import
 from app.modules.equipment.service import personnel as personnel_service
 from app.modules.equipment.service import spare_part as spare_part_service
 from app.modules.equipment.service import work_order as work_order_service
+from app.platform.identity.data_scope import current_page_visible_sections
 from app.platform.identity.models import User
 
 
@@ -109,6 +110,35 @@ async def test_import_assigns_workshop(db_session: AsyncSession) -> None:
     equipment = await equipment_service.repo.get_equipment_by_no(db_session, no)
     assert equipment is not None
     assert equipment.workshop_code == "101-2"
+
+
+async def test_scoped_import_cannot_overwrite_another_workshop(
+    db_session: AsyncSession,
+) -> None:
+    category_id, location_id = await _seed_category_and_location(db_session)
+    outside = await _create_equipment(db_session, category_id, location_id, "201-1")
+    original_name = outside.name
+    workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.append(["设备编号", "设备名称", "安装地点"])
+    sheet.append([outside.equipment_no, "越范围更新", f"未登记位置{_uid()}"])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    token = current_page_visible_sections.set(["101-2"])
+    try:
+        result = await equipment_import.import_equipment_ledger(
+            db_session, buffer.getvalue(),
+            default_category_id=category_id, default_location_id=location_id,
+            workshop_code="101-2",
+        )
+    finally:
+        current_page_visible_sections.reset(token)
+    assert result["created"] == result["updated"] == result["locations_created"] == 0
+    assert len(result["failures"]) == 1
+    assert "与当前车间台账不匹配" in result["failures"][0]["reason"]
+    await db_session.refresh(outside)
+    assert (outside.name, outside.workshop_code) == (original_name, "201-1")
 
 
 # ---------- 维护（工单经设备派生车间） ----------

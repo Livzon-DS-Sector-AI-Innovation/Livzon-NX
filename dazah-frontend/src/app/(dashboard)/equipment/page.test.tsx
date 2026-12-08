@@ -130,6 +130,33 @@ describe('EquipmentConsolePage（设备工作台入口）', () => {
     expect(html).toContain('data-testid="assets-view" data-workshop="ab-12"')
   })
 
+  it('denies the summary when its grant explicitly allows no workshops', async () => {
+    auth.getCurrentSession.mockResolvedValue({
+      status: 'authenticated',
+      user: { id: 'restricted-user', role: 'user', page_permissions: [{
+        page_key: 'equipment:summary', module_code: 'equipment',
+        permissions: ['access', 'query'], visible_sections: [],
+      }] },
+    })
+    expect(await renderPage({ module: 'summary' })).toContain('data-denied="403"')
+    expect(registry.readEnabledEquipmentWorkshops).not.toHaveBeenCalled()
+  })
+
+  it('distinguishes an empty registry from enabled workshops outside the page grant', async () => {
+    auth.getCurrentSession.mockResolvedValue({
+      status: 'authenticated',
+      user: { id: 'restricted-user', role: 'user', page_permissions: [{
+        page_key: 'equipment:assets', module_code: 'equipment',
+        permissions: ['access', 'query'], visible_sections: ['201-3'],
+      }] },
+    })
+    registry.readEnabledEquipmentWorkshops.mockResolvedValueOnce({ status: 'ready', workshops: [] })
+    const empty = await renderPage({ module: 'assets', workshop: '201-3' })
+    expect(empty).toContain('暂无启用车间。')
+    expect(empty).not.toContain('data-testid="assets-view"')
+    expect(await renderPage({ module: 'assets' })).toContain('data-denied="403"')
+  })
+
   it('distinguishes an empty registry from a failed read and retains summary data during an outage', async () => {
     registry.readEnabledEquipmentWorkshops.mockResolvedValueOnce({ status: 'ready', workshops: [] })
     const empty = await renderPage({ workshop: '201-1', module: 'assets' })
@@ -161,13 +188,19 @@ describe('EquipmentConsolePage（设备工作台入口）', () => {
     expect(await redirectTarget(() => renderPage({}))).toBe('REDIRECT:/equipment?module=summary')
   })
 
-  it('lands users holding the repair grant on the summary and others on their first permitted module', async () => {
-    // 汇总复用「设备检修」授权：持有该授权即默认落到检修汇总
+  it('requires the summary grant for the summary and otherwise selects the first permitted module', async () => {
     auth.getCurrentSession.mockResolvedValue({ status: 'authenticated', user: grant('equipment:maintenance') })
-    expect(await redirectTarget(() => renderPage({}))).toBe('REDIRECT:/equipment?module=summary')
+    expect(await redirectTarget(() => renderPage({}))).toBe('REDIRECT:/equipment?module=maintenance')
 
     auth.getCurrentSession.mockResolvedValue({ status: 'authenticated', user: grant('equipment:inspection') })
     expect(await redirectTarget(() => renderPage({}))).toBe('REDIRECT:/equipment?module=inspection')
+  })
+
+  it('opens the summary by default for a user with only the summary grant', async () => {
+    auth.getCurrentSession.mockResolvedValue({
+      status: 'authenticated', user: grant('equipment:summary'),
+    })
+    expect(await redirectTarget(() => renderPage({}))).toBe('REDIRECT:/equipment?module=summary')
   })
 })
 

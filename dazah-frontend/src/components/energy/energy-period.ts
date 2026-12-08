@@ -1,9 +1,8 @@
 import dayjs from 'dayjs'
 
 export function resolveMonth(params: URLSearchParams) {
-  const legacy = params.get('start_date')?.match(/^(\d{4})-(\d{2})-\d{2}$/)
-  const year = Number(params.get('year') || legacy?.[1] || dayjs().year())
-  const month = Number(params.get('month') || legacy?.[2] || dayjs().month() + 1)
+  const year = Number(params.get('year') || dayjs().year())
+  const month = Number(params.get('month') || dayjs().month() + 1)
   return { year: Number.isInteger(year) && year >= 2000 && year <= 2100 ? year : dayjs().year(), month: Number.isInteger(month) && month >= 1 && month <= 12 ? month : dayjs().month() + 1 }
 }
 

@@ -7,8 +7,7 @@ describe('energy calendar month filters', () => {
     expect(monthPeriod(2024, 3).previousEnd).toBe('2024-02-29')
     expect(monthPeriod(2024, 2).yearEnd).toBe('2023-02-28')
   })
-  it('keeps old dated links usable while selecting the whole month', () => {
-    expect(resolveMonth(new URLSearchParams('start_date=2026-07-02'))).toEqual({ year: 2026, month: 7 })
+  it('reads the selected calendar month from year and month', () => {
     expect(resolveMonth(new URLSearchParams('year=2025&month=12'))).toEqual({ year: 2025, month: 12 })
   })
 })

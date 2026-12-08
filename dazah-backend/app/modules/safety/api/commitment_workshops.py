@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date as date_type
 from typing import Any
 
@@ -95,8 +96,14 @@ async def get_workshop_fills(
 async def search_workshop_person_options(
     keyword: str = Query(default=""),
     limit: int = Query(default=50, ge=1, le=200),
+    open_ids: str = Query(default="", max_length=6000),
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser | None = Depends(get_current_user),
 ) -> ApiResponseEnvelope[list[dict[str, Any]]]:
-    data = await search_person_options(db, keyword=keyword, limit=limit)
+    """open_ids 传逗号分隔 id 时按 id 精确回查姓名（设置页回显存量推送对象）。"""
+    raw_ids = open_ids if isinstance(open_ids, str) else ""
+    ids = [part for part in re.split(r"[,，\s]+", raw_ids) if part][:100]
+    data = await search_person_options(
+        db, keyword=keyword, limit=limit, open_ids=ids or None
+    )
     return ApiResponseEnvelope[list[dict[str, Any]]](data=data)

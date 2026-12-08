@@ -335,7 +335,9 @@ async def fetch_miao_detail(
                 client,
                 f"{config.base_url}/openapi/permits/{permit_id}",
                 api_key=config.api_key,
-                params={"includeSignature": "true"},
+                # rendered 整票全文（条文原文/勾选态/签字人）目前默认返回，
+                # 显式传防妙搭日后改默认值
+                params={"includeSignature": "true", "includeContent": "true"},
             )
     except MiaoSyncError as exc:
         logger.warning("妙搭详情拉取失败，回退缓存: %s", exc)

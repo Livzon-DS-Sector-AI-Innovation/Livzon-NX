@@ -5,13 +5,10 @@ from uuid import uuid4
 
 import openpyxl
 import pytest
-from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import get_db
 from app.core.exceptions import AppException
-from app.main import app
 from app.modules.energy.ledger_calculations import (
     Calculation,
     Observation,
@@ -32,7 +29,6 @@ from app.modules.energy.ledger_schemas import (
 )
 from app.modules.energy.ledger_service import EnergyLedgerService
 from app.modules.energy.ledger_template import extract_template
-from app.platform.identity.deps import get_current_user
 from app.platform.identity.models import User
 from tests.modules.energy.workbook_fixtures import seed_meter, seed_rule
 
@@ -40,7 +36,7 @@ DAY = date(2026, 7, 1)
 
 
 @pytest.mark.asyncio
-async def test_reporting_basis_through_http_uses_all_roots_before_pagination(
+async def test_reporting_basis_uses_all_roots_before_pagination(
     native_service: EnergyLedgerService,
 ) -> None:
     service = native_service
@@ -77,51 +73,20 @@ async def test_reporting_basis_through_http_uses_all_roots_before_pagination(
     await service.rebuild({DAY})
     await service.db.flush()
 
-    async def user() -> User:
-        assert service.actor is not None
-        return service.actor
-
-    async def database():
-        yield service.db
-
-    app.dependency_overrides[get_current_user] = user
-    app.dependency_overrides[get_db] = database
-    try:
-        async with AsyncClient(
-            transport=ASGITransport(app=app),
-            base_url="http://test",
-            headers={"X-Dazah-Page-Key": "energy:ledger-overview"},
-        ) as client:
-            response = await client.get(
-                "/api/v1/energy/reporting",
-                params={
-                    "start_date": str(DAY),
-                    "end_date": str(DAY + timedelta(days=2)),
-                    "report_scope": "plant",
-                    "include_basis": "true",
-                    "page_size": 1,
-                },
-            )
-            assert response.status_code == 200, response.text
-            basis = response.json()["data"]["totals"][0]["basis"]
-            assert basis["usage_date"] == str(DAY)
-            assert basis["nodes"][1]["source_column"] == "N"
-            assert Decimal(basis["nodes"][1]["value"]) == Decimal(12)
-            assert [
-                Decimal(value) for value in basis["nodes"][1]["reading_values"]
-            ] == [Decimal(100), Decimal(112)]
-            invalid = await client.get(
-                "/api/v1/energy/reporting",
-                params={
-                    "start_date": "2026-07-02",
-                    "end_date": "2026-07-01",
-                    "include_basis": "true",
-                },
-            )
-            assert invalid.status_code == 422
-    finally:
-        app.dependency_overrides.pop(get_current_user, None)
-        app.dependency_overrides.pop(get_db, None)
+    report = await service.report(
+        DAY, DAY + timedelta(days=2), report_scope="plant",
+        include_basis=True, page_size=1,
+    )
+    basis = report.totals[0].basis
+    assert basis is not None and basis.usage_date == DAY
+    assert basis.nodes[1].source_column == "N"
+    assert basis.nodes[1].value == Decimal(12)
+    assert [Decimal(value) for value in basis.nodes[1].reading_values if value] == [
+        Decimal(100), Decimal(112)
+    ]
+    with pytest.raises(AppException) as error:
+        await service.report(DAY + timedelta(days=1), DAY)
+    assert error.value.status_code == 422
 
 
 def test_historical_rule_can_preserve_a_not_yet_effective_dependency() -> None:

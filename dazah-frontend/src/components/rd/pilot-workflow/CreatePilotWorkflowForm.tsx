@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Form, Input, InputNumber, Select, Button, Card, Space, App } from 'antd'
 import { createPilotWorkflow } from '@/actions/rd'
+import { usePagePermissions } from '@/hooks/usePagePermissions'
 
 const EQUIPMENT_TYPES = [
   { value: '反应釜', label: '反应釜' },
@@ -13,6 +14,7 @@ const EQUIPMENT_TYPES = [
 ]
 
 export function CreatePilotWorkflowForm() {
+  const { canOperate } = usePagePermissions('rd:pilot-workflow')
   const router = useRouter()
   const { message } = App.useApp()
   const [loading, setLoading] = useState(false)
@@ -24,6 +26,7 @@ export function CreatePilotWorkflowForm() {
     equipment_type: string
     equipment_volume: number
   }) => {
+    if (!canOperate) return
     setLoading(true)
     try {
       const workflow = await createPilotWorkflow(values) as { id: string }
@@ -43,6 +46,7 @@ export function CreatePilotWorkflowForm() {
       <Card style={{ maxWidth: 600 }}>
         <Form
           form={form}
+          disabled={!canOperate}
           layout="vertical"
           onFinish={handleSubmit}
           initialValues={{ scale_up_ratio: 10, equipment_volume: 100 }}

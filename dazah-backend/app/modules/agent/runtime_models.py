@@ -10,6 +10,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.shared.base_model import BaseModel
 
+WAITING = frozenset({"waiting_input", "waiting_confirmation"})
+ACTIVE = frozenset({"running", "recovering"})
+BUSY = frozenset({"queued", *ACTIVE, *WAITING})
+
 
 class RuntimeRun(BaseModel):
     __tablename__ = "agent_runtime_runs"

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DAILY_USAGE_DATASET, QUALITY_LABELS, estimateUsage, formatAmount, ledgerRequest, reportQuery, resolveLedgerAction, workbookDatasetName } from './energy-ledger'
+import { DAILY_USAGE_DATASET, QUALITY_LABELS, fetchEnergyWorkbookExport, formatAmount, ledgerRequest, reportQuery, resolveLedgerAction, workbookDatasetName } from './energy-ledger'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -27,13 +27,6 @@ describe('energy entry precision and draft submissions', () => {
     await expect(resolveLedgerAction(Promise.resolve({ ok: false, message: '数据已被其他人修改，请刷新' }))).rejects.toThrow('数据已被其他人修改')
     expect(await resolveLedgerAction(Promise.resolve({ ok: true, data: 0 }))).toBe(0)
   })
-  it('estimates counter differences exactly and preserves large values', () => {
-    expect(estimateUsage('0.3', '0.1', '10', false)).toBe('2')
-    expect(estimateUsage('9007199254740993.1', '9007199254740993', '1', false)).toBe('0.1')
-    expect(estimateUsage('0', '0E-8', '1', false)).toBe('0')
-    expect(estimateUsage('9', '10', '1', false)).toBeUndefined()
-    expect(estimateUsage('12.5', null, '2', true)).toBe('25')
-  })
   it('distinguishes missing from zero and keeps significant digits', () => {
     expect(formatAmount(null)).toBe('—')
     expect(formatAmount('0E-8')).toBe('0')
@@ -54,5 +47,17 @@ describe('energy entry precision and draft submissions', () => {
   it('handles malformed successful responses as an energy service error', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('<html>upstream page</html>', { status: 200 })))
     await expect(ledgerRequest('/reporting')).rejects.toThrow('能源服务返回格式异常，请稍后重试')
+  })
+  it('downloads the selected workbook in report page context and rejects forbidden exports', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(new Response(new Uint8Array([80, 75]), {
+      headers: { 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+    })).mockResolvedValueOnce(new Response(null, { status: 403 }))
+    vi.stubGlobal('fetch', fetch)
+    const params = { year: 2026, month: 7, dataset: '电量' }
+    expect(new Uint8Array(await fetchEnergyWorkbookExport(params))).toEqual(new Uint8Array([80, 75]))
+    expect(fetch).toHaveBeenCalledWith('/api/v1/energy/reporting/workbook/export?year=2026&month=7&dataset=%E7%94%B5%E9%87%8F', {
+      headers: { 'X-Dazah-Page-Path': '/energy/reports' }, cache: 'no-store',
+    })
+    await expect(fetchEnergyWorkbookExport(params)).rejects.toThrow('权限')
   })
 })

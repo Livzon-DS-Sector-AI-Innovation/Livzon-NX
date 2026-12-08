@@ -32,6 +32,8 @@ test('模拟身份横幅在首屏和窄屏保持在顶部栏内', async ({ page,
       const restore = (await banner.getByRole('button', { name: '返回管理员身份' }).boundingBox())!
       const feedbackButton = (await feedback.boundingBox())!
       const view = `${hydrated ? '交互就绪后' : '首屏'} ${width}px`
+      const assistantEntry = header.getByRole('button', { name: width < 701 ? '更多工具' : '智能助手', exact: true })
+      await expect(assistantEntry).toBeInViewport({ ratio: 1 })
       expect(notice.y, `${view} 横幅顶部`).toBeGreaterThanOrEqual(toolbar.y)
       expect(notice.y + notice.height, `${view} 横幅底部`).toBeLessThanOrEqual(toolbar.y + toolbar.height)
       expect(notice.x, `${view} 横幅左侧`).toBeGreaterThanOrEqual(logo.x + logo.width)
@@ -219,7 +221,7 @@ test('模拟登录切换权限视角并在同一浏览器恢复管理员', async
   await expect.poll(textAlignmentOffset).toBeLessThanOrEqual(1)
   await expect(nav.getByRole('link', { name: '采购管理', exact: true })).toBeInViewport({ ratio: 1 })
   await expect(header.getByRole('button', { name: '问题反馈' })).toBeInViewport({ ratio: 1 })
-  await expect(header.getByRole('button', { name: '我的待办' })).toBeInViewport({ ratio: 1 })
+  await expect(header.getByRole('button', { name: '智能助手', exact: true })).toBeInViewport({ ratio: 1 })
   await expect(page.getByRole('heading', { name: '供应商管理' })).toBeInViewport({ ratio: 1 })
   await expect(restore).toBeInViewport()
   await page.emulateMedia({ reducedMotion: 'no-preference' })

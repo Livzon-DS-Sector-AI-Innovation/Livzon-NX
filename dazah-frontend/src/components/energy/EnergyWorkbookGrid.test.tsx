@@ -7,6 +7,7 @@ import type { WorkbookReport } from '@/lib/api/energy-ledger'
 import { EnergyWorkbookGrid } from './EnergyWorkbookGrid'
 
 const report: WorkbookReport = {
+  numbers_only: false,
   year: 2026, month: 7, dataset: '日总量', available_count: 3, expected_count: 4,
   columns: [
     { key: 'water', label: '饮用水', unit: 'm³', value_kind: 'usage', quantity_kind: 'volume' },
@@ -44,7 +45,7 @@ it.each([false, true])('selects rectangular ranges and copies plain values for E
   await key(cell(0, 1), 'ArrowRight', { shiftKey: true })
   await key(cell(0, 2), 'ArrowDown', { shiftKey: true })
   expect(node.querySelectorAll('[aria-selected="true"]')).toHaveLength(4)
-  expect(copy()).toHaveBeenCalledWith('text/plain', '0\t12.5\n待补数\t不适用')
+  expect(copy()).toHaveBeenCalledWith('text/plain', '0\t12.5\n\t不适用')
   expect(node.querySelector('input, textarea')).toBeNull()
   await key(cell(1, 2), 'Escape')
   expect(node.querySelectorAll('[aria-selected="true"]')).toHaveLength(1)
@@ -60,8 +61,23 @@ it.each([false, true])('shows original source results and recalculation differen
   expect(cell(0, 1).textContent).toContain('系统计算值：50000')
   expect(cell(0, 1).textContent).toContain('差异（原表－系统）：3,592')
   expect(cell(0, 2).textContent).toContain('0待核对')
-  expect(cell(0, 2).textContent).toContain('无法重算（来源存在异常）')
+  expect(cell(0, 2).textContent).toContain('系统计算值：无法重算')
+  expect(cell(0, 2).textContent).not.toContain('来源存在异常')
   expect(cell(0, 2).textContent).toContain('差异（原表－系统）：无法计算')
+})
+
+it.each([false, true])('renders signed amounts and leaves failed dependencies with no value empty (dark=%s)', async dark => {
+  const value: WorkbookReport = { ...report, rows: [
+    { date: '2026-07-01', cells: { water: { value: '-1234.5', status: 'negative_usage' }, power: { value: null, status: 'abnormal_dependency' } } },
+    { date: '2026-07-02', cells: { water: { value: '-2.75', status: 'complete' }, power: { value: '-8', status: 'abnormal_dependency' } } },
+  ] }
+  const node = await mount(dark, value)
+  expect([cell(0, 1), cell(0, 2), cell(1, 1), cell(1, 2)].map(element => element.textContent))
+    .toEqual(['-1,234.5', '', '-2.75', '-8'])
+  expect(node.querySelectorAll('.ant-tag')).toHaveLength(0)
+  await act(async () => cell(0, 0).focus())
+  await key(cell(0, 0), 'a', { ctrlKey: true })
+  expect(copy()).toHaveBeenCalledWith('text/plain', '2026-07-01\t-1234.5\t\n2026-07-02\t-2.75\t-8')
 })
 
 it('supports bounded arrows, tab, enter, home/end and select all', async () => {
@@ -77,7 +93,7 @@ it('supports bounded arrows, tab, enter, home/end and select all', async () => {
   await key(cell(0, 1), 'Enter')
   expect(document.activeElement).toBe(cell(1, 1))
   await key(cell(1, 1), 'a', { metaKey: true })
-  expect(copy()).toHaveBeenCalledWith('text/plain', '2026-07-01\t0\t12.5\n2026-07-02\t待补数\t不适用')
+  expect(copy()).toHaveBeenCalledWith('text/plain', '2026-07-01\t0\t12.5\n2026-07-02\t\t不适用')
   const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
   await act(async () => cell(1, 2).dispatchEvent(event))
   expect(event.defaultPrevented).toBe(false)
@@ -87,7 +103,7 @@ it('extends a reversed mouse range and drag selection', async () => {
   await mount()
   await act(async () => cell(1, 2).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })))
   await act(async () => cell(0, 1).dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, shiftKey: true })))
-  expect(copy()).toHaveBeenCalledWith('text/plain', '0\t12.5\n待补数\t不适用')
+  expect(copy()).toHaveBeenCalledWith('text/plain', '0\t12.5\n\t不适用')
   await act(async () => cell(0, 0).dispatchEvent(new MouseEvent('mouseover', { bubbles: true, buttons: 1 })))
   expect(document.querySelectorAll('[aria-selected="true"]')).toHaveLength(6)
 })

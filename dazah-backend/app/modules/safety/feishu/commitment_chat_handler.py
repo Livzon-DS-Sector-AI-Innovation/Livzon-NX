@@ -41,7 +41,16 @@ from app.modules.safety.service.safety_commitment import (
 
 logger = logging.getLogger(__name__)
 
-_FORM_TTL_SECONDS = 1800
+
+def _form_ttl_seconds() -> int:
+    """表单会话当天有效：到当日（东八区）次日零点过期，隔天从新卡重新发起。"""
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone(timedelta(hours=8)))
+    end_of_day = (now + timedelta(days=1)).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    return max(int((end_of_day - now).total_seconds()), 300)
 
 
 def _state_key(
@@ -121,7 +130,7 @@ async def _start_form(db: Any, open_id: str, report_date: str) -> dict[str, Any]
     await cache_set(
         _state_key(open_id, report_date),
         json.dumps(state, ensure_ascii=False),
-        ex=_FORM_TTL_SECONDS,
+        ex=_form_ttl_seconds(),
     )
     values = state.get("values")
     values = values if isinstance(values, dict) else {}
@@ -147,7 +156,7 @@ async def _start_ws_form(
     await cache_set(
         _state_key(open_id, report_date, MODULE_WORKSHOP, ws_name),
         json.dumps(state, ensure_ascii=False),
-        ex=_FORM_TTL_SECONDS,
+        ex=_form_ttl_seconds(),
     )
     values = state.get("values")
     values = values if isinstance(values, dict) else {}
@@ -171,7 +180,10 @@ async def _submit_ws_form(
     try:
         state = await _load_ws_state(open_id, report_date, ws_name)
         if state is None:
-            raise AppException(message="填报会话已过期，请从提醒卡重新发起")
+            raise AppException(
+                message=f"填报会话已过期（当天有效），"
+                f"请点本卡上方「填报 {ws_name}」按钮重新发起"
+            )
         values = merge_step_form_value(
             dict(state.get("values") or {}), TOTAL_STEPS, form_value
         )
@@ -294,8 +306,8 @@ async def _load_state(open_id: str, report_date: str) -> dict[str, Any] | None:
 
 
 def _to_enterprise_status(values: dict[str, Any]) -> dict[str, Any]:
-    """表单值 → enterprise_status JSONB（yes/no → True/False，unknown → None）。"""
-    tri = {"yes": True, "no": False}
+    """表单值 → enterprise_status JSONB（yes/no → True/False，unknown/na → None）。"""
+    tri = {"yes": True, "no": False, "na": None}  # na=不涉及
     special = values.get("special_work") or {}
 
     def _tri(key: str) -> bool | None:
@@ -344,7 +356,10 @@ async def _submit_form(
     try:
         state = await _load_state(open_id, report_date)
         if state is None:
-            raise AppException(message="填报会话已过期，请从提醒卡重新发起")
+            raise AppException(
+                message="填报会话已过期（当天有效），"
+                "请从提醒卡点「填报」按钮重新发起"
+            )
         values = merge_step_form_value(
             dict(state.get("values") or {}), TOTAL_STEPS, form_value
         )
@@ -460,7 +475,7 @@ async def _handle_ws_fast_action(
             await cache_set(
                 _state_key(open_id, report_date, MODULE_WORKSHOP, ws_name),
                 json.dumps(new_state, ensure_ascii=False),
-                ex=_FORM_TTL_SECONDS,
+                ex=_form_ttl_seconds(),
             )
             card = build_step_card(
                 report_date, next_step_no, values,
@@ -570,7 +585,7 @@ async def handle_commitment_card_action(
                 await cache_set(
                     _state_key(open_id, report_date),
                     json.dumps(new_state, ensure_ascii=False),
-                    ex=_FORM_TTL_SECONDS,
+                    ex=_form_ttl_seconds(),
                 )
                 card = build_step_card(report_date, next_step_no, values)
             return {**_raw_card_response(card), "toast": {"type": "success"}}

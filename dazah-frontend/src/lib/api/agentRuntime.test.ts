@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { streamAgentMessage } from "./agent"
-import { followAgentRun, getAgentRunOverview, listAgentExperiences, listAgentRuns } from "./agentRuntime"
+import { resumeAgentRun, streamAgentMessage } from "./agent"
+import { followAgentRun } from "./agentRuntime"
 
 vi.mock("@/actions/agent-runtime", () => ({
   createAgentRun: vi.fn(async () => ({
@@ -23,22 +23,6 @@ function completedReply() {
 
 describe("Web Agent durable stream", () => {
   afterEach(() => vi.unstubAllGlobals())
-
-  it("reads monitoring usage and filters the paginated task collection", async () => {
-    const request = vi.fn()
-      .mockResolvedValueOnce(Response.json({ usage: { open_runs: 2 }, limits: { open_runs: 13 } }))
-      .mockResolvedValueOnce(Response.json({ items: [], has_more: false }))
-    vi.stubGlobal("fetch", request)
-    const controller = new AbortController()
-    expect((await getAgentRunOverview(controller.signal)).usage.open_runs).toBe(2)
-    expect((await listAgentRuns("waiting_input", 1, controller.signal)).has_more).toBe(false)
-    expect(request).toHaveBeenNthCalledWith(1, "/api/v1/agent/runs/overview", {
-      cache: "no-store", signal: controller.signal,
-    })
-    expect(request).toHaveBeenNthCalledWith(2, "/api/v1/agent/runs?limit=20&offset=20&status=waiting_input", {
-      cache: "no-store", signal: controller.signal,
-    })
-  })
 
   it("restores persisted events after disconnect and emits one canonical reply", async () => {
     const fetchMock = vi.fn()
@@ -71,19 +55,95 @@ describe("Web Agent durable stream", () => {
     await expect(streamAgentMessage({ message: "测试" }, {})).rejects.toThrow("任务事件顺序无效")
   })
 
-  it("directs confirmed business writes to the task review panel", async () => {
+  it("rebuilds public progress in canonical order after a dropped connection", async () => {
+    const plan = { step_id: "plan-1", stage: "plan", text: "我会先核对供应商。" }
+    const result = { step_id: "result-1-1", stage: "result", text: "查询返回 1 条记录。" }
+    const request = vi.fn()
+      .mockResolvedValueOnce(new Response(event("agent_progress", 2, result)))
+      .mockResolvedValueOnce(Response.json({ status: "running", progress: [plan, result] }))
+      .mockResolvedValueOnce(new Response([
+        event("agent_progress", 3, result),
+        event("agent_progress", 4, { ...result, stage: "unrecognized" }),
+        event("text_delta", 5, { text: "你好" }),
+      ].join("")))
+      .mockResolvedValueOnce(completedReply())
+    vi.stubGlobal("fetch", request)
+    const onRunProgress = vi.fn()
+    const onDone = vi.fn()
+    await streamAgentMessage({ message: "核对供应商" }, { onRunProgress, onDone })
+    expect(onRunProgress.mock.calls).toEqual([[[result]], [[plan, result]]])
+    expect(request.mock.calls[2][1].headers["Last-Event-ID"]).toBe("2")
+    expect(onDone).toHaveBeenCalledOnce()
+  })
+
+  it("passes the current pending operation back to the conversation", async () => {
+    const pending = {
+      id: "run-1", session_id: "session-1", status: "waiting_confirmation",
+      interaction: { id: "preview", kind: "business_write", revision: 3, payload: {} },
+    }
     vi.stubGlobal("fetch", vi.fn()
       .mockResolvedValueOnce(new Response(event("waiting_confirmation", 1, {})))
-      .mockResolvedValueOnce(Response.json({
-        id: "run-1", session_id: "session-1", status: "waiting_confirmation",
-        interaction: { kind: "business_write" },
-      })))
+      .mockResolvedValueOnce(Response.json(pending)))
     const onDone = vi.fn()
-    await streamAgentMessage({ message: "创建一条模拟计划" }, { onDone })
+    const onWaiting = vi.fn()
+    await streamAgentMessage({ message: "创建一条模拟计划" }, { onDone, onWaiting })
+    expect(onWaiting).toHaveBeenCalledExactlyOnceWith(pending)
     expect(onDone).toHaveBeenCalledWith(expect.objectContaining({
       message: expect.objectContaining({
-        content: "业务操作需要确认，请在任务列表核对操作及参数。",
+        content: "请核对并确认本次业务操作。",
       }),
+    }))
+  })
+
+  it("merges step transitions without rolling restored states back on replay", async () => {
+    const started = { step_id: "query-1", stage: "query", text: "正在查询", status: "started", sequence: 1 } as const
+    const completed = { ...started, text: "已取得结果", status: "completed", sequence: 3 } as const
+    const next = { ...started, step_id: "review-1", stage: "review", sequence: 4 } as const
+    const failed = { ...next, text: "核对未完成", status: "failed", sequence: 5 } as const
+    const request = vi.fn()
+      .mockResolvedValueOnce(new Response(event("agent_progress", 1, started)))
+      .mockResolvedValueOnce(Response.json({ status: "running", progress: [started] }))
+      .mockResolvedValueOnce(new Response([
+        event("agent_progress", 3, completed),
+        event("agent_progress", 4, next),
+        event("agent_progress", 5, failed),
+      ].join("")))
+      .mockResolvedValueOnce(Response.json({
+        status: "completed", session_id: "session-1", progress: [completed, failed],
+        result: { message: { role: "assistant", content: "已汇总现有证据。" } },
+      }))
+    vi.stubGlobal("fetch", request)
+    const onRunProgress = vi.fn()
+    await resumeAgentRun({ id: "run-1" }, { onRunProgress }, {
+      initialProgress: [completed],
+    })
+    expect(onRunProgress.mock.calls).toEqual([
+      [[completed]], [[completed, next]], [[completed, failed]], [[completed, failed]],
+    ])
+  })
+
+  it("replays an existing run without enqueueing and skips steps already restored from history", async () => {
+    const plan = { step_id: "plan-1", stage: "plan", text: "准备核对供应商。" } as const
+    const result = { step_id: "result-1", stage: "result", text: "查到一条记录。" }
+    const request = vi.fn()
+      .mockResolvedValueOnce(new Response(event("agent_progress", 1, plan) + event("text_delta", 2, { text: "你" })))
+      .mockResolvedValueOnce(Response.json({ status: "running", progress: [plan] }))
+      .mockResolvedValueOnce(new Response(event("agent_progress", 3, result) + event("text_delta", 4, { text: "好" })))
+      .mockResolvedValueOnce(completedReply())
+    vi.stubGlobal("fetch", request)
+    const onStart = vi.fn()
+    const onDelta = vi.fn()
+    const onRunProgress = vi.fn()
+    const onDone = vi.fn()
+    await resumeAgentRun({ id: "run-1" }, {
+      onStart, onDelta, onRunProgress, onDone,
+    }, { initialProgress: [plan] })
+    expect(onStart).not.toHaveBeenCalled()
+    expect(onDelta.mock.calls).toEqual([["你"], ["好"]])
+    expect(onRunProgress.mock.calls).toEqual([[[plan]], [[plan, result]]])
+    expect(onDone).toHaveBeenCalledOnce()
+    expect(request).toHaveBeenNthCalledWith(3, "/api/v1/agent/runs/run-1/events", expect.objectContaining({
+      headers: { "Last-Event-ID": "2", Accept: "text/event-stream" },
     }))
   })
 
@@ -112,23 +172,6 @@ describe("Web Agent durable stream", () => {
       message: expect.objectContaining({ content: "你好" }),
     }))
   })
-})
-
-it("reads the requested experience page and handles a denied request", async () => {
-  const request = vi.fn()
-    .mockResolvedValueOnce(Response.json({ items: [], has_more: true }))
-    .mockResolvedValueOnce(new Response(null, { status: 403 }))
-  vi.stubGlobal("fetch", request)
-  try {
-    const signal = new AbortController().signal
-    await expect(listAgentExperiences(2, signal)).resolves.toEqual({ items: [], has_more: true })
-    expect(request).toHaveBeenCalledWith("/api/v1/agent/experiences?limit=20&offset=40", {
-      cache: "no-store", signal,
-    })
-    await expect(listAgentExperiences(3)).rejects.toThrow()
-  } finally {
-    vi.unstubAllGlobals()
-  }
 })
 
 const queuedRun = {

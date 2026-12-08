@@ -3,6 +3,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useAuthStore } from '@/stores/auth'
 import { App as AntApp } from 'antd'
 
 const storeMock = vi.hoisted(() => ({
@@ -93,6 +94,7 @@ describe('EquipmentTable ledger columns', () => {
   let root: Root
 
   beforeEach(() => {
+    useAuthStore.getState().setUser({ id: 'equipment-admin', name: '设备管理员', role: 'admin' })
     // happy-dom 没有 ResizeObserver，表格组件用它计算滚动高度
     globalThis.ResizeObserver =
       globalThis.ResizeObserver ||
@@ -108,6 +110,7 @@ describe('EquipmentTable ledger columns', () => {
 
   afterEach(() => {
     act(() => root.unmount())
+    useAuthStore.getState().clearUser()
     container.remove()
   })
 
@@ -210,6 +213,7 @@ describe('EquipmentTable 导入入口', () => {
   let root: Root
 
   beforeEach(() => {
+    useAuthStore.getState().setUser({ id: 'equipment-admin', name: '设备管理员', role: 'admin' })
     globalThis.ResizeObserver =
       globalThis.ResizeObserver ||
       class {
@@ -226,6 +230,7 @@ describe('EquipmentTable 导入入口', () => {
 
   afterEach(() => {
     act(() => root.unmount())
+    useAuthStore.getState().clearUser()
     container.remove()
   })
 
@@ -279,6 +284,33 @@ describe('EquipmentTable 导入入口', () => {
       onClose()
     })
     expect(archiveDrawerMock.lastProps?.open).toBe(false)
+  })
+
+  it('shows upload history to users with query permission without exposing import or create', () => {
+    useAuthStore.getState().setUser({
+      id: 'equipment-reader',
+      name: '设备查阅员',
+      role: 'user',
+      page_permissions: [{
+        page_key: 'equipment:assets',
+        module_code: 'equipment',
+        permissions: ['access', 'query'],
+        data_scope: { scope_type: 'not_applicable' },
+        source: 'role',
+      }],
+    })
+    act(() => {
+      root.render(
+        <AntApp>
+          <EquipmentTable {...ledgerProps()} onPageChange={() => {}} workshopCode="101-1" />
+        </AntApp>,
+      )
+    })
+    const actions = Array.from(container.querySelectorAll('button'))
+      .map((button) => button.textContent?.replace(/\s/g, ''))
+    expect(actions).toContain('上传历史')
+    expect(actions).not.toContain('导入')
+    expect(actions).not.toContain('新增')
   })
 
   it('opens the repair and edit drawers from the row actions, and the create drawer from the toolbar', async () => {

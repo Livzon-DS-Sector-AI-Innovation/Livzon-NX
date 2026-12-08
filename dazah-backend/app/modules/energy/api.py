@@ -1,8 +1,4 @@
-"""HTTP API for the native energy ledger.
-
-Archived Wiki snapshots remain available as history, but the former Feishu
-ingestion and mapping routes are intentionally no longer mounted.
-"""
+"""HTTP API for the native energy ledger."""
 
 from app.modules.energy.ledger_api import router as ledger_router
 from app.shared.module_api import create_module_router

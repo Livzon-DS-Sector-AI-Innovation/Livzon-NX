@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { createAgentRun, decideAgentExperience, decideAgentRun, proposeAgentExperience } from "./agent-runtime"
+import { createAgentRun, decideAgentRun, steerAgentRun } from "./agent-runtime"
 
 const { fetchMock, authHeaders } = vi.hoisted(() => ({
   fetchMock: vi.fn(),
@@ -37,24 +37,33 @@ describe("Agent runtime server actions", () => {
     }))
   })
 
-  it("requires authentication and a valid revision for experience writes", async () => {
+  it("submits a supplement only to the bound Run with a valid version and identity", async () => {
     authHeaders.mockResolvedValue({})
-    await expect(proposeAgentExperience(key)).resolves.toMatchObject({ ok: false })
-    await expect(decideAgentExperience(key, { choice: "approve", revision: 0 }))
-      .resolves.toMatchObject({ ok: false })
+    expect(await steerAgentRun(key, { expected_version: 2, text: "缩小查询范围" }, key)).toMatchObject({ ok: false })
+    authHeaders.mockResolvedValue({ Authorization: "Bearer synthetic" })
+    expect(await steerAgentRun(key, { expected_version: -1, text: "缩小查询范围" }, key)).toMatchObject({ ok: false })
     expect(fetchMock).not.toHaveBeenCalled()
+    fetchMock.mockResolvedValue(Response.json({ id: key, version: 3 }, { status: 202 }))
+    expect(await steerAgentRun(key, { expected_version: 2, text: " 只查一号车间 " }, key))
+      .toMatchObject({ ok: true, data: { version: 3 } })
+    expect(fetchMock).toHaveBeenCalledWith(`http://test-agent/api/v1/agent/runs/${key}/steering`, expect.objectContaining({
+      method: "POST",
+      headers: { Authorization: "Bearer synthetic", "Idempotency-Key": key },
+      body: JSON.stringify({ expected_version: 2, text: "只查一号车间" }),
+    }))
   })
 
-  it("submits only the experience decision and its bound revision", async () => {
+  it("forwards the current interaction, revision, and payload hash for an explicit confirmation", async () => {
     authHeaders.mockResolvedValue({ Authorization: "Bearer synthetic" })
-    fetchMock.mockResolvedValue(Response.json({ status: "withdrawn" }))
-    await expect(decideAgentExperience(key, { choice: "withdraw", revision: 9 }))
-      .resolves.toMatchObject({ ok: true, data: { status: "withdrawn" } })
+    fetchMock.mockResolvedValue(Response.json({ status: "queued" }))
+    const decision = { choice: "confirm", revision: 9, payload_hash: "a".repeat(64) } as const
+    await expect(decideAgentRun(key, key, decision, key))
+      .resolves.toMatchObject({ ok: true, data: { status: "queued" } })
     expect(fetchMock).toHaveBeenCalledWith(
-      `http://test-agent/api/v1/agent/experiences/${key}/decision`,
+      `http://test-agent/api/v1/agent/runs/${key}/interactions/${key}/decisions`,
       expect.objectContaining({
-        headers: { Authorization: "Bearer synthetic" },
-        body: JSON.stringify({ choice: "withdraw", revision: 9 }),
+        headers: { Authorization: "Bearer synthetic", "Idempotency-Key": key },
+        body: JSON.stringify(decision),
       }),
     )
   })

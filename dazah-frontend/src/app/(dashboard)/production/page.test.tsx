@@ -44,11 +44,13 @@ vi.mock('next/navigation', () => ({
 // 交互回调在测试中真实执行，仅靠 JSON 快照覆盖不到
 const chartCaptured = vi.hoisted(() => ({ options: [] as Array<Record<string, unknown>> }))
 
-vi.mock('echarts-for-react', async () => {
+vi.mock('echarts-for-react/lib/core', async () => {
   // 纯 JSON 快照式的 mock 校验不了 option 合法性（曾放过 markLine 非法
   // 数据项式：单对象 coord/coord2，浏览器端 ECharts 直接抛错白屏），
   // 故 mock 内用真实 echarts SSR 渲染一遍，非法 option 让测试直接失败
-  const echarts = await import('echarts')
+  const echarts = await import('echarts/core')
+  const { SVGRenderer } = await import('echarts/renderers')
+  echarts.use([SVGRenderer])
   const validateOption = (option: unknown) => {
     if (option == null) return
     const chart = echarts.init(null, null, {
@@ -1037,7 +1039,15 @@ describe('ProductionHomePage (fermentation board)', () => {
     expect(actions.setProductionLineStatus).not.toHaveBeenCalled()
   })
 
-  it('opens the floating anomaly ledger card above the page on click', async () => {
+  it.each([true, false])('opens the floating anomaly ledger and respects export permissions (admin=%s)', async (admin) => {
+    if (!admin) {
+      authStore.state.user.role = 'user'
+      authStore.state.user.permissions = []
+      authStore.state.user.page_permissions = [{
+        page_key: 'production:overview', permissions: ['access', 'query', 'operate'],
+        visible_sections: ['FA'], data_scope: { scope_type: 'all' },
+      }]
+    }
     await render()
     const entry = container.querySelector(
       '[data-testid="anomaly-ledger-entry"]',
@@ -1055,6 +1065,7 @@ describe('ProductionHomePage (fermentation board)', () => {
     const text = (container.textContent || '') + (document.body.textContent || '')
     expect(text).toContain('L-苯丙氨酸异常记录')
     expect(text).toContain('登记异常')
+    expect(Boolean(document.querySelector('[data-testid="anomaly-ledger-export"]'))).toBe(admin)
     expect(text).toContain('当前筛选无异常记录')
     // 按钮文案保持不变（收起靠关闭弹层，不切换文案）
     expect(entry.textContent).toContain('异常记录')

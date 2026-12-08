@@ -412,7 +412,7 @@ async def test_monthly_reference_stays_archived_while_calculation_uses_business_
 
 
 @pytest.mark.asyncio
-async def test_preview_http_reports_formula_errors_and_keeps_invalid_upload_4xx(
+async def test_preview_http_skips_formulas_without_values_and_rejects_invalid_upload(
     monkeypatch,
 ) -> None:
     from unittest.mock import AsyncMock
@@ -427,8 +427,8 @@ async def test_preview_http_reports_formula_errors_and_keeps_invalid_upload_4xx(
 
     book = openpyxl.Workbook()
     book.active.title = "日用量"
-    book.active.append(["日期", "占比"])
-    book.active.append(["10/1", "=1/0"])
+    book.active.append(["日期", "占比", "直接用量"])
+    book.active.append(["10/1", "=1/0", 23])
     service = AsyncMock()
     service.actor_id = None
     service.db.scalar.return_value = None
@@ -468,10 +468,11 @@ async def test_preview_http_reports_formula_errors_and_keeps_invalid_upload_4xx(
             },
         )
         assert response.status_code == 200
-        assert response.json()["data"]["payload"]["report_period"] == "2026-10"
-        assert response.json()["data"]["payload"]["formula_summary"]["errors"] == {
-            "zero_denominator": 1
-        }
+        payload = response.json()["data"]["payload"]
+        assert payload["import_mode"] == "numbers"
+        assert payload["periods"] == ["2026-10"]
+        assert payload["number_count"] == 1
+        assert "公式没有可读取的数值结果 1 项" in payload["warnings"]
         invalid = await client.post(
             "/imports/preview",
             params={"year": 2026},

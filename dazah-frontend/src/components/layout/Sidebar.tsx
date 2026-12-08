@@ -9,6 +9,7 @@ import type { ModuleMenu, SubMenuItem } from "@/lib/menu-config"
 import { LoadingOutlined, MenuFoldOutlined, MenuUnfoldOutlined, SettingOutlined } from "@ant-design/icons"
 import type { User } from "@/types/user"
 import { isSystemAdministrator } from "@/lib/administrator-role"
+import { requestSidebarNavigation } from "@/lib/sidebar-navigation"
 import { AppearanceMenu } from "./AppearanceMenu"
 
 type MenuItem = Required<MenuProps>['items'][number]
@@ -275,9 +276,11 @@ export function Sidebar({ user, modules }: SidebarProps) {
   }, [currentModule, moduleChildren, query])
   const navigateTo = (path: string) => {
     if (path === currentHref) return
-    setOpenKeys([])
-    setPendingNavigation({ fromHref: currentHref, targetHref: path })
-    router.push(path)
+    requestSidebarNavigation(() => {
+      setOpenKeys([])
+      setPendingNavigation({ fromHref: currentHref, targetHref: path })
+      router.push(path)
+    })
   }
   const prefetchPath = (path: string) => {
     router.prefetch(path)

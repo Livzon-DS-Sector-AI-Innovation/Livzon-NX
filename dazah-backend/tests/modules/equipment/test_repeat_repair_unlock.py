@@ -58,7 +58,9 @@ def _create_data(fault="又坏了"):
 
 
 def _patch_create(monkeypatch, equipment_status, execute_results):
-    equipment = SimpleNamespace(id=EQ_ID, status=equipment_status)
+    equipment = SimpleNamespace(
+        id=EQ_ID, status=equipment_status, workshop_code="201-1"
+    )
     monkeypatch.setattr(
         wo_svc.repo, "get_equipment_by_id", AsyncMock(return_value=equipment)
     )

@@ -1,19 +1,21 @@
 "use client"
 
 import { getUserErrorMessage } from '@/lib/user-error'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { cancelAgentRun } from "@/actions/agent-runtime"
-import { AgentRunCenter } from "./AgentRunCenter"
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { cancelAgentRun, steerAgentRun } from "@/actions/agent-runtime"
+import { AgentRunInteraction } from "./AgentRunInteraction"
 import {
   ArrowDownOutlined,
   ArrowLeftOutlined,
   CheckOutlined,
   CloseOutlined,
   CopyOutlined,
+  DownOutlined,
   FileExcelOutlined,
   FileImageOutlined,
   FileMarkdownOutlined,
   FilePdfOutlined,
+  FileSearchOutlined,
   FileTextOutlined,
   FileWordOutlined,
   FullscreenExitOutlined,
@@ -23,32 +25,36 @@ import {
   MinusOutlined,
   PaperClipOutlined,
   PlusOutlined,
+  SearchOutlined,
   SendOutlined,
+  SolutionOutlined,
   StopOutlined,
+  TabletOutlined,
 } from "@ant-design/icons"
-import { App, Button, Empty, Input, Skeleton, Tag, Tooltip } from "antd"
+import { App, Button, Empty, Input, Modal, Skeleton, Tag, Tooltip } from "antd"
 import type { TextAreaRef } from "antd/es/input/TextArea"
-import Alert from "@/components/shared/PlatformNotice"
+import PlatformNotice from "@/components/shared/PlatformNotice"
 import { BusinessMessageContent, stripLegacyAgentDetails } from "@/components/agent/BusinessMessageContent"
-import { AgentEntryButton, AgentMark } from "@/components/agent/AgentEntryButton"
+import { AGENT_PANEL_ID, AgentMark } from "@/components/agent/AgentEntryButton"
 import { AgentWelcome } from "./AgentWelcome"
 import { AgentClarification, readAgentClarification } from "./AgentClarification"
 import type { AgentArtifact } from "@/components/agent/AutomationArtifacts"
 import {
   archiveAgentSession,
-  cancelAgentConfirmation,
-  executeAgentConfirmation,
   fetchAgentSession,
   fetchAgentSessions,
+  resumeAgentRun,
   streamAgentMessage,
   type AgentAttachmentInput,
   type AgentChatData,
-  type AgentConfirmation,
-  type AgentConfirmationExecuteData,
   type AgentMessage,
+  type AgentProgress,
+  type AgentReplyHandlers,
+  type AgentRunProgress,
   type AgentSessionItem,
 } from "@/lib/api/agent"
 import { useAgentStore } from "@/stores/agent"
+import { getAgentRun, type AgentRunDetail, type AgentSteeringStatus } from "@/lib/api/agentRuntime"
 import { buildAgentPageHint } from "./pageContext"
 
 const ASSISTANT_EXIT_ANIMATION_MS = 180
@@ -88,27 +94,120 @@ type SelectedAttachment = AgentAttachmentInput & {
 
 type AttachmentDescriptor = Omit<SelectedAttachment, "data_base64">
 
+type ConversationProgress = AgentRunProgress & { initiallyOpen: boolean }
+
+const progressIcons = {
+  plan: SolutionOutlined,
+  query: SearchOutlined,
+  result: FileTextOutlined,
+  review: FileSearchOutlined,
+} satisfies Record<AgentProgress["stage"], typeof SearchOutlined>
+
+const progressStatusLabels = {
+  started: "进行中",
+  completed: "已完成",
+  failed: "失败",
+} satisfies Record<NonNullable<AgentProgress["status"]>, string>
+
+function latestProgressStep(steps: AgentProgress[]) {
+  return steps.reduce<AgentProgress | undefined>(
+    (latest, step) => (step.sequence ?? 0) >= (latest?.sequence ?? 0) ? step : latest,
+    undefined,
+  )
+}
+
+function replyIdFor(messageId: string) {
+  return `${messageId}-reply`
+}
+
+function AgentDisclosureContent({ children, expanded, id }: {
+  children: ReactNode
+  expanded: boolean
+  id?: string
+}) {
+  return (
+    <div id={id} className="agent-disclosure" data-expanded={expanded} aria-hidden={!expanded || undefined}>
+      <div className="agent-disclosure-content" inert={!expanded || undefined}>{children}</div>
+    </div>
+  )
+}
+
+function RunProgress({ run, active, hasReply }: {
+  run: ConversationProgress
+  active: boolean
+  hasReply: boolean
+}) {
+  const panelId = useId()
+  const [disclosure, setDisclosure] = useState<{ hasReply: boolean; open: boolean }>()
+  const open = disclosure?.hasReply === hasReply ? disclosure.open : !hasReply && run.initiallyOpen
+  const currentStep = active ? latestProgressStep(run.steps.filter((step) => step.status === "started")) : undefined
+  const preview = (currentStep ?? latestProgressStep(run.steps))?.text
+  const title = active ? "思考中" : "已思考"
+
+  return (
+    <div className="agent-run-progress" data-active={active || undefined}>
+      <button
+        type="button"
+        className="agent-progress-toggle"
+        aria-label={title}
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setDisclosure({ hasReply, open: !open })}
+      >
+        <DownOutlined className="agent-progress-chevron" aria-hidden="true" />
+        <span className="agent-progress-title">{title}</span>
+        {!open && active && preview && (
+          <>
+            <span className="agent-progress-preview" data-running={Boolean(currentStep) || undefined} title={preview}>{preview}</span>
+            {currentStep && <span className="agent-progress-pulse" aria-hidden="true" />}
+          </>
+        )}
+      </button>
+      <AgentDisclosureContent id={panelId} expanded={open}>
+        <ol className="agent-progress-steps" role="list">
+          {run.steps.map((step) => {
+            const status = step.status
+            const running = active && status === "started"
+            const current = step === currentStep
+            const label = status === "started" && !active ? "已开始" : status && progressStatusLabels[status]
+            const Icon = status === "completed" ? CheckOutlined
+              : status === "failed" ? CloseOutlined : progressIcons[step.stage]
+            return (
+              <li
+                key={step.step_id}
+                className="agent-progress-step"
+                data-status={status}
+                data-running={running || undefined}
+                aria-current={current ? "step" : undefined}
+              >
+                <span className="agent-progress-step-icon" aria-hidden="true">
+                  {running ? <span className="agent-progress-pulse" /> : <Icon />}
+                </span>
+                <span className="agent-progress-step-text">{step.text}</span>
+                {label && <span className="agent-progress-step-status">{label}</span>}
+              </li>
+            )
+          })}
+        </ol>
+      </AgentDisclosureContent>
+    </div>
+  )
+}
+
 type SubmittedMessage = {
   text: string
   attachments: SelectedAttachment[]
 }
 
-type InterruptedMessage = SubmittedMessage & { reason: "stopped" | "failed" }
+type InterruptedMessage = { input?: SubmittedMessage; reason: "stopped" | "failed" }
+type SteeringEditor = { runId: string; version: number; text: string; key: string }
 
-type ConfirmationAction = { id: string; kind: "execute" | "cancel" }
 
 const messageAuthors: Record<AgentMessage["role"], string> = {
   user: "你",
   assistant: "Livzon 助手",
   system: "系统",
   tool: "工具",
-}
-
-type AgentFileArtifact = {
-  kind: "file"
-  filename: string
-  content_type: string
-  base64: string
 }
 
 export function getAgentStreamTimeoutMs(
@@ -119,77 +218,8 @@ export function getAgentStreamTimeoutMs(
     : AGENT_STREAM_TIMEOUT_MS
 }
 
-function riskColor(risk: string) {
-  if (risk === "high") return "red"
-  if (risk === "low") return "green"
-  return "orange"
-}
-
-function humanizeConfirmationError(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error || "")
-  if (/Internal Server Error/i.test(message)) {
-    return "操作执行后返回结果失败，请刷新确认状态；如果仍未完成，请稍后重试。"
-  }
-  if (/confirmation has expired/i.test(message)) return "该确认已过期，请重新发起操作。"
-  if (/confirmation is not pending/i.test(message)) return "该操作已处理，无需重复确认。"
-  return message || "确认执行失败，请稍后重试。"
-}
-
-function confirmationExpiryLabel(expiresAt: string) {
-  const expiry = new Date(expiresAt)
-  if (Number.isNaN(expiry.getTime())) return "待确认"
-  return `有效至 ${expiry.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-  })}`
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null
-}
-
-function fileArtifactFromResult(data: unknown): AgentFileArtifact | null {
-  if (!isRecord(data) || !isRecord(data.artifact)) return null
-  const artifact = data.artifact
-  if (
-    artifact.kind !== "file" ||
-    typeof artifact.filename !== "string" ||
-    typeof artifact.content_type !== "string" ||
-    typeof artifact.base64 !== "string"
-  ) {
-    return null
-  }
-  return {
-    kind: "file",
-    filename: artifact.filename,
-    content_type: artifact.content_type,
-    base64: artifact.base64,
-  }
-}
-
-function confirmationFromRecord(confirmation: Record<string, unknown>): AgentConfirmation | null {
-  if (
-    typeof confirmation.id !== "string" ||
-    typeof confirmation.operation !== "string" ||
-    typeof confirmation.summary !== "string" ||
-    typeof confirmation.risk_level !== "string" ||
-    typeof confirmation.status !== "string" ||
-    typeof confirmation.expires_at !== "string"
-  ) {
-    return null
-  }
-  return {
-    id: confirmation.id,
-    operation: confirmation.operation,
-    summary: confirmation.summary,
-    risk_level: confirmation.risk_level,
-    status: confirmation.status,
-    expires_at: confirmation.expires_at,
-    request_payload: isRecord(confirmation.request_payload)
-      ? confirmation.request_payload
-      : undefined,
-  }
 }
 
 function formatFileSize(size: number) {
@@ -234,72 +264,9 @@ async function fileToBase64(file: File) {
   return window.btoa(binary)
 }
 
-function collectConfirmations(value: unknown): AgentConfirmation[] {
-  const confirmations: AgentConfirmation[] = []
-  const seen = new Set<string>()
-
-  function add(confirmation: AgentConfirmation) {
-    if (seen.has(confirmation.id)) return
-    seen.add(confirmation.id)
-    confirmations.push(confirmation)
-  }
-
-  function visit(item: unknown) {
-    if (typeof item === "string") {
-      try {
-        visit(JSON.parse(item) as unknown)
-      } catch {
-        return
-      }
-      return
-    }
-    if (Array.isArray(item)) {
-      for (const child of item) visit(child)
-      return
-    }
-    if (!isRecord(item)) return
-
-    const direct = confirmationFromRecord(item)
-    if (direct) add(direct)
-
-    for (const key of [
-      "confirmation",
-      "confirmations",
-      "pending_confirmation",
-      "pending_confirmations",
-      "data",
-      "result",
-      "meta",
-    ]) {
-      visit(item[key])
-    }
-  }
-
-  visit(value)
-  return confirmations
-}
-
-function downloadBase64File(artifact: AgentFileArtifact) {
-  const binary = window.atob(artifact.base64)
-  const bytes = new Uint8Array(binary.length)
-  for (let index = 0; index < binary.length; index += 1) {
-    bytes[index] = binary.charCodeAt(index)
-  }
-  const blob = new Blob([bytes], { type: artifact.content_type })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement("a")
-  link.href = url
-  link.download = artifact.filename
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  URL.revokeObjectURL(url)
-}
-
 function MessageBubble({
   message,
   streaming = false,
-  progressLabel,
   onCopyReply,
   onArtifactAction,
   onContinue,
@@ -307,7 +274,6 @@ function MessageBubble({
 }: {
   message: AgentMessage
   streaming?: boolean
-  progressLabel?: string | null
   onCopyReply: (content: string) => void
   onArtifactAction?: (artifact: AgentArtifact) => void
   onContinue?: (message: string) => void
@@ -366,7 +332,7 @@ function MessageBubble({
               )}
               <div className="whitespace-pre-wrap break-words">{message.content}</div>
             </div>
-          ) : (!streaming || message.content) && (
+          ) : (
             <>
               <BusinessMessageContent
                 content={clarification?.summary ?? message.content}
@@ -379,140 +345,19 @@ function MessageBubble({
               )}
             </>
           )}
-          {streaming && progressLabel && (
-            <div role="status" className="agent-reply-progress">
-              <LoadingOutlined aria-hidden="true" />
-              <span>{progressLabel}</span>
-            </div>
-          )}
         </div>
       </div>
     </article>
   )
 }
 
-function ConfirmationCard({
-  confirmation,
-  busy,
-  action,
-  onExecute,
-  onCancel,
-}: {
-  confirmation: AgentConfirmation
-  busy: boolean
-  action?: ConfirmationAction["kind"]
-  onExecute: (confirmation: AgentConfirmation) => void
-  onCancel: (confirmation: AgentConfirmation) => void
+export type AgentPageSource = { path: string; name: string }
+
+export function AgentFloatingAssistant({ page, sharePage = true, onSharePageChange }: {
+  page?: AgentPageSource
+  sharePage?: boolean
+  onSharePageChange?: (enabled: boolean) => void
 }) {
-  return (
-    <section aria-label="待确认操作" className="rounded-xl border border-[var(--color-border)] bg-[var(--color-canvas)] p-3">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="text-sm font-medium text-[var(--color-text-primary)]">
-            {confirmation.summary}
-          </div>
-        </div>
-        <div className="flex flex-col items-end gap-1">
-          <Tag color={riskColor(confirmation.risk_level)}>
-            {confirmation.risk_level === "high" ? "高风险" : confirmation.risk_level === "low" ? "低风险" : "中风险"}
-          </Tag>
-          <Tag color="warning">{confirmationExpiryLabel(confirmation.expires_at)}</Tag>
-        </div>
-      </div>
-      <div className="mt-3 rounded-lg bg-[var(--color-bg-secondary)] px-3 py-2.5 text-sm leading-6 text-[var(--color-text-secondary)]">
-        {confirmationNarrative(confirmation)}
-      </div>
-      <div className="mt-3 flex justify-end gap-2">
-        <Button
-          size="small"
-          icon={<StopOutlined aria-hidden="true" />}
-          disabled={busy && action !== "cancel"}
-          loading={action === "cancel"}
-          onClick={() => onCancel(confirmation)}
-        >
-          取消操作
-        </Button>
-        <Button
-          size="small"
-          type="primary"
-          icon={<CheckOutlined aria-hidden="true" />}
-          disabled={busy && action !== "execute"}
-          loading={action === "execute"}
-          onClick={() => onExecute(confirmation)}
-        >
-          确认执行
-        </Button>
-      </div>
-    </section>
-  )
-}
-
-function businessPayloadOf(confirmation: AgentConfirmation) {
-  const payload = confirmation.request_payload
-  if (!payload) return {}
-  if (isRecord(payload.body)) return payload.body
-  if (isRecord(payload.params)) return payload.params
-  return payload
-}
-
-function shortenedText(value: unknown, limit = 140) {
-  if (typeof value !== "string") return ""
-  const text = value.replace(/\s+/g, " ").trim()
-  return text.length > limit ? `${text.slice(0, limit)}…` : text
-}
-
-export function confirmationNarrative(confirmation: AgentConfirmation) {
-  const payload = businessPayloadOf(confirmation)
-  const recipientCount = Array.isArray(payload.recipient_user_ids)
-    ? payload.recipient_user_ids.length
-    : 0
-  const title = shortenedText(payload.title, 60)
-  const content = shortenedText(payload.markdown || payload.text)
-
-  if (payload.resource_domain === "feishu_native") {
-    const resource = shortenedText(payload.resource, 80) || "飞书资源"
-    const reason = shortenedText(payload.reason, 120)
-    const impactCount = typeof payload.impact_count === "number" ? payload.impact_count : 1
-    return `确认后将对${resource}执行“${confirmation.operation}”，预计影响 ${impactCount} 项${reason ? `；风险说明：${reason}` : ""}。操作使用应用 Bot 身份并保留审计记录。`
-  }
-
-  if (confirmation.operation === "identity.deliver_feishu_message") {
-    return `将向 ${recipientCount || 1} 位已同步飞书用户发送通知${title ? `《${title}》` : ""}${content ? `，内容：${content}` : ""}。`
-  }
-  if (confirmation.operation === "agent.run_automation") return "确认后将立即运行该自动化流程，并记录本次运行结果。"
-  if (confirmation.operation === "agent.create_automation") return "确认后将创建并启用不含时间触发的自动化流程。"
-  if (confirmation.operation === "agent.create_scheduled_task") return "确认后将按指定时间创建并启用定时任务。"
-  if (confirmation.operation === "agent.set_automation_enabled") {
-    return `确认后将${payload.enabled ? "启用" : "禁用"}该自动化流程。`
-  }
-  if (confirmation.operation === "agent.update_automation") return "确认后将保存该自动化流程的修改，并记录新版本。"
-  return "确认后系统将执行上述操作，并保留完整审计记录。"
-}
-
-export function confirmationExecutionFeedback(
-  confirmation: AgentConfirmation,
-  result: AgentConfirmationExecuteData["result"],
-) {
-  const resultData = isRecord(result.data) ? result.data : {}
-  const verification = isRecord(resultData.verification)
-    ? resultData.verification
-    : isRecord(result.meta?.verification)
-      ? result.meta.verification
-      : null
-  if (
-    resultData.status === "completed_unverified"
-    || resultData.status === "verification_failed"
-    || verification?.verified === false
-  ) {
-    return `回读验证未通过，系统未确认“${confirmation.summary}”已经落地。请先核对目标当前状态，避免重复写入。`
-  }
-  if (result.ok === false) {
-    return `执行失败：${confirmation.summary}。请检查权限、目标状态或稍后重试。`
-  }
-  return null
-}
-
-export function AgentFloatingAssistant() {
   const { message: toast, modal } = App.useApp()
   const scrollRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLElement>(null)
@@ -524,7 +369,7 @@ export function AgentFloatingAssistant() {
   const fileDragDepthRef = useRef(0)
   const activeStreamRef = useRef<{
     controller: AbortController
-    input: SubmittedMessage
+    input?: SubmittedMessage
     assistantMessageId: string
     runId?: string
     cancelRequested: boolean
@@ -536,7 +381,11 @@ export function AgentFloatingAssistant() {
   const closeTimerRef = useRef<number | null>(null)
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null)
   const [closing, setClosing] = useState(false)
-  const [runCenterOpen, setRunCenterOpen] = useState(false)
+  const [waitingRun, setWaitingRun] = useState<{ detail: AgentRunDetail; userMessageId: string } | null>(null)
+  const [steeringStatus, setSteeringStatus] = useState<AgentSteeringStatus>("unavailable")
+  const [steeringEditor, setSteeringEditor] = useState<SteeringEditor | null>(null)
+  const [steeringBusy, setSteeringBusy] = useState(false)
+  const [steeringError, setSteeringError] = useState("")
   const [historyOpen, setHistoryOpen] = useState(false)
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyError, setHistoryError] = useState<{ message: string; retryList: boolean } | null>(null)
@@ -546,9 +395,9 @@ export function AgentFloatingAssistant() {
   const [attachmentReading, setAttachmentReading] = useState(false)
   const [fileDragActive, setFileDragActive] = useState(false)
   const [progressLabel, setProgressLabel] = useState<string | null>(null)
+  const [runProgress, setRunProgress] = useState<Record<string, ConversationProgress>>({})
   const [interruptedMessage, setInterruptedMessage] = useState<InterruptedMessage | null>(null)
   const [showLatestButton, setShowLatestButton] = useState(false)
-  const [confirmationAction, setConfirmationAction] = useState<ConfirmationAction | null>(null)
   const pendingStreamDoneRef = useRef<{
     messageId: string
     result: AgentChatData
@@ -561,10 +410,8 @@ export function AgentFloatingAssistant() {
     sessionId,
     messages,
     draft,
-    pendingConfirmations,
     loading,
     error,
-    setOpen,
     setMinimized,
     setExpanded,
     setSessionId,
@@ -575,15 +422,23 @@ export function AgentFloatingAssistant() {
     appendMessageContent,
     updateMessage,
     removeMessage,
-    upsertConfirmation,
-    removeConfirmation,
-    setPendingConfirmations,
     loadConversation,
     startNewConversation,
   } = useAgentStore()
   const streaming = streamingMessageId !== null
+  const streamingReply = streaming ? messages.find((item) => item.id === streamingMessageId) : undefined
+  const streamingProgress = streamingReply ? Object.values(runProgress).find(
+    (run) => replyIdFor(run.message_id) === streamingMessageId,
+  ) : undefined
+  const latestStep = streamingProgress && latestProgressStep(streamingProgress.steps)
+  const replyStarted = Boolean(streamingReply?.content.trim())
+  const streamStatus = streamingReply && !waitingRun
+    ? replyStarted
+      ? "正在生成回复"
+      : latestStep?.text ?? progressLabel
+    : null
   const canStartNew = Boolean(sessionId || messages.length || draft.trim() || attachments.length || error)
-  const conversationEmpty = messages.length === 0 && pendingConfirmations.length === 0 && !loading && !error
+  const conversationEmpty = messages.length === 0 && !loading && !error
   const attachmentInputDisabled = loading || attachmentReading || attachments.length >= MAX_ATTACHMENT_COUNT
   const canDropAttachments = !historyOpen && !closing && !attachmentInputDisabled
 
@@ -609,6 +464,17 @@ export function AgentFloatingAssistant() {
     if (body) body.scrollTop = body.scrollHeight
   }
 
+  function scrollToLatestReply() {
+    const body = scrollRef.current
+    if (!body) return
+    body.focus({ preventScroll: true })
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      followLatestReply()
+      return
+    }
+    body.scrollTo({ top: body.scrollHeight, behavior: "smooth" })
+  }
+
   useLayoutEffect(() => {
     const body = scrollRef.current
     if (!open || minimized || historyOpen || !body) return
@@ -619,7 +485,7 @@ export function AgentFloatingAssistant() {
   useLayoutEffect(() => {
     const body = scrollRef.current
     if (body && scrollPositionRef.current.followsLatest) body.scrollTop = body.scrollHeight
-  }, [messages, pendingConfirmations, progressLabel, interruptedMessage, error, attachments, expanded])
+  }, [messages, progressLabel, runProgress, interruptedMessage, error, attachments, expanded])
 
   useEffect(() => {
     const body = scrollRef.current
@@ -644,7 +510,10 @@ export function AgentFloatingAssistant() {
     const pending = pendingStreamDoneRef.current
     if (!pending || streamBufferRef.current) return
     setSessionId(pending.result.session_id)
-    updateMessage(pending.messageId, pending.result.message)
+    updateMessage(pending.messageId, {
+      ...pending.result.message,
+      id: pending.result.message.id ?? pending.messageId,
+    })
     pending.resolve()
     pendingStreamDoneRef.current = null
   }
@@ -680,6 +549,7 @@ export function AgentFloatingAssistant() {
 
   useEffect(() => {
     return () => {
+      historyRequestRef.current += 1
       if (closeTimerRef.current !== null) {
         window.clearTimeout(closeTimerRef.current)
       }
@@ -687,32 +557,6 @@ export function AgentFloatingAssistant() {
       resetStreamBuffer(true)
     }
   }, [resetStreamBuffer])
-
-  useEffect(() => {
-    if (!open || !sessionId || loading) return
-    let cancelled = false
-    const refresh = async () => {
-      try {
-        const detail = await fetchAgentSession(sessionId)
-        if (!cancelled) setPendingConfirmations((detail.confirmations ?? []) as AgentConfirmation[])
-      } catch {
-        // Keep the current conversation usable during a transient refresh failure.
-      }
-    }
-    const intervalId = window.setInterval(() => void refresh(), 15000)
-    return () => {
-      cancelled = true
-      window.clearInterval(intervalId)
-    }
-  }, [loading, open, sessionId, setPendingConfirmations])
-
-  useEffect(() => {
-    const timeoutIds = pendingConfirmations.map((confirmation) => window.setTimeout(
-      () => removeConfirmation(confirmation.id),
-      Math.max(0, new Date(confirmation.expires_at).getTime() - Date.now()),
-    ))
-    return () => timeoutIds.forEach((timeoutId) => window.clearTimeout(timeoutId))
-  }, [pendingConfirmations, removeConfirmation])
 
   function hideAssistant() {
     if (closing) return
@@ -740,11 +584,72 @@ export function AgentFloatingAssistant() {
     if (stream.runId) void requestRunCancellation(stream.runId)
     activeStreamRef.current = null
     keepPartialReply(stream.assistantMessageId)
-    setInterruptedMessage({ ...stream.input, reason: "stopped" })
+    setInterruptedMessage({ input: stream.input, reason: "stopped" })
     setStreamingMessageId(null)
     setLoading(false)
     setProgressLabel(null)
     composerRef.current?.focus({ preventScroll: true })
+  }
+
+  async function refreshSteeringEditor(editor?: SteeringEditor) {
+    const stream = activeStreamRef.current
+    if (!stream?.runId || (editor && editor.runId !== stream.runId)) {
+      setSteeringError("任务已结束，无法提交补充指令。")
+      return
+    }
+    const runId = stream.runId
+    setSteeringBusy(true)
+    setSteeringError("")
+    try {
+      const run = await getAgentRun(runId, stream.controller.signal)
+      if (activeStreamRef.current !== stream) return
+      const status = run.steering_status ?? "unavailable"
+      setSteeringStatus(status)
+      if (status === "available") {
+        setSteeringEditor({
+          runId, version: run.version, text: editor?.text ?? "",
+          key: editor?.version === run.version ? editor.key : crypto.randomUUID(),
+        })
+      } else {
+        const message = status === "pending" ? "上一条补充指令仍在等待处理。" : "当前任务已无法接收补充指令。"
+        if (editor) setSteeringError(message)
+        else toast.info(message)
+      }
+    } catch (err) {
+      if (activeStreamRef.current === stream) {
+        const message = getUserErrorMessage(err instanceof Error ? err.message : undefined, "无法读取任务状态")
+        if (editor) setSteeringError(message)
+        else toast.error(message)
+      }
+    } finally {
+      setSteeringBusy(false)
+    }
+  }
+
+  async function submitSteering() {
+    const editor = steeringEditor
+    if (!editor || !editor.text.trim() || steeringBusy) return
+    if (activeStreamRef.current?.runId !== editor.runId) {
+      setSteeringError("任务已结束，无法提交补充指令。")
+      return
+    }
+    setSteeringBusy(true)
+    setSteeringError("")
+    try {
+      const result = await steerAgentRun(editor.runId, {
+        expected_version: editor.version, text: editor.text,
+      }, editor.key)
+      if (!result.ok) {
+        setSteeringError(result.message)
+        return
+      }
+      setSteeringEditor(null)
+      toast.success("补充指令已提交")
+    } catch {
+      setSteeringError("暂未确认提交结果，请用原指令重试。")
+    } finally {
+      setSteeringBusy(false)
+    }
   }
 
   async function requestRunCancellation(runId: string) {
@@ -752,7 +657,7 @@ export function AgentFloatingAssistant() {
       const result = await cancelAgentRun(runId, crypto.randomUUID())
       if (!result.ok) setError(result.message)
     } catch {
-      setError("无法确认任务是否取消，请在任务列表核对。")
+      setError("暂未确认停止结果。可重新打开此对话查看进展。")
     }
   }
 
@@ -766,8 +671,8 @@ export function AgentFloatingAssistant() {
   }
 
   function restoreInterruptedMessage() {
-    if (!interruptedMessage) return
-    const input = interruptedMessage
+    const input = interruptedMessage?.input
+    if (!input) return
     const restore = () => {
       setDraft(input.text)
       setAttachments(input.attachments)
@@ -865,9 +770,12 @@ export function AgentFloatingAssistant() {
     resetStreamBuffer(true)
     setStreamingMessageId(null)
     setInterruptedMessage(null)
+    setWaitingRun(null)
+    setSteeringEditor(null)
     setAttachments([])
     const previousSessionId = sessionId
     startNewConversation()
+    setRunProgress({})
     followLatestReply()
     closeHistory()
     window.requestAnimationFrame(() => {
@@ -896,30 +804,27 @@ export function AgentFloatingAssistant() {
     })
   }
 
-  async function submit(text?: string) {
+  async function submit(text?: string, source: "conversation" | "artifact" = "conversation") {
     const submittedAttachments = text === undefined ? attachments : []
     const input = { text: text ?? draft, attachments: submittedAttachments }
     const content = input.text.trim() || (submittedAttachments.length ? "请分析这些附件" : "")
-    if (!content || useAgentStore.getState().loading || attachmentReadInProgress.current) return
-    const abortController = new AbortController()
-    messageSequenceRef.current += 1
-    const assistantMessageId = `stream-${messageSequenceRef.current}`
-    const activeStream: NonNullable<typeof activeStreamRef.current> = {
-      controller: abortController, input, assistantMessageId, cancelRequested: false,
-    }
-    activeStreamRef.current = activeStream
-    followLatestReply()
-    setLoading(true)
-    setStreamingMessageId(assistantMessageId)
-    setProgressLabel("正在接收请求")
-    setInterruptedMessage(null)
-    setError(null)
+    if (!content || waitingRun || useAgentStore.getState().loading || attachmentReadInProgress.current) return
+    const sharingPage = sharePage && page
+    const pageRoot = sharingPage && source === "conversation" && window.location.pathname === sharingPage.path
+      ? document.querySelector<HTMLElement>("main[data-agent-page]") : null
+    const pageContext = sharingPage ? {
+      ...(pageRoot?.dataset.agentPage === sharingPage.path
+        ? buildAgentPageHint(window.location, pageRoot) : {}),
+      read_only: true,
+    } : undefined
     if (text === undefined) {
       setDraft("")
       setAttachments([])
     }
     composerRef.current?.focus({ preventScroll: true })
+    const userMessageId = `stream-${++messageSequenceRef.current}-user`
     addMessage({
+      id: userMessageId,
       role: "user",
       content,
       created_at: new Date().toISOString(),
@@ -932,32 +837,68 @@ export function AgentFloatingAssistant() {
         })),
       },
     })
+    await followReply(userMessageId, (handlers, signal) => streamAgentMessage({
+      session_id: sessionId,
+      message: content,
+      context: {
+        entry: "floating-assistant",
+        ...(pageContext && { page_context: pageContext }),
+      },
+      attachments: submittedAttachments.map((attachment) => ({
+        filename: attachment.filename,
+        content_type: attachment.content_type,
+        size: attachment.size,
+        data_base64: attachment.data_base64,
+      })),
+    }, handlers, { signal }), { input })
+  }
+
+  async function followReply(
+    userMessageId: string,
+    readReply: (handlers: AgentReplyHandlers, signal: AbortSignal) => Promise<void>,
+    { input, runId, initialProgress = [] }: {
+      input?: SubmittedMessage
+      runId?: string
+      initialProgress?: AgentProgress[]
+    },
+  ) {
+    const abortController = new AbortController()
+    const assistantMessageId = replyIdFor(userMessageId)
+    const activeStream: NonNullable<typeof activeStreamRef.current> = {
+      controller: abortController, input, assistantMessageId, runId, cancelRequested: false,
+    }
+    activeStreamRef.current = activeStream
+    followLatestReply()
+    setLoading(true)
+    setStreamingMessageId(assistantMessageId)
+    setProgressLabel(runId ? "正在接续任务" : "正在接收请求")
+    setInterruptedMessage(null)
+    setWaitingRun(null)
+    setSteeringStatus("unavailable")
+    setError(null)
     let hasReceivedContent = false
     let doneFlushPromise: Promise<void> | null = null
     let streamTimedOut = false
-    const streamTimeoutMs = getAgentStreamTimeoutMs(submittedAttachments)
-    const streamTimeoutId = window.setTimeout(() => {
+    const streamTimeoutMs = input ? getAgentStreamTimeoutMs(input.attachments) : DIRECT_VISION_STREAM_TIMEOUT_MS
+    const expireStream = () => {
       streamTimedOut = true
       abortController.abort()
-    }, streamTimeoutMs)
+    }
+    let streamTimeoutId = window.setTimeout(expireStream, streamTimeoutMs)
+    const seenSteps = new Map(initialProgress.map((step) => [step.step_id, step]))
+    function renewStreamTimeout() {
+      window.clearTimeout(streamTimeoutId)
+      streamTimeoutId = window.setTimeout(expireStream, streamTimeoutMs)
+    }
     resetStreamBuffer(true)
-    addMessage({ id: assistantMessageId, role: "assistant", content: "" })
+    const pendingReply = { id: assistantMessageId, role: "assistant" as const, content: "" }
+    if (useAgentStore.getState().messages.some((message) => message.id === assistantMessageId)) {
+      updateMessage(assistantMessageId, pendingReply)
+    } else {
+      addMessage(pendingReply)
+    }
     try {
-      await streamAgentMessage(
-        {
-          session_id: sessionId,
-          message: content,
-          context: {
-            entry: "floating-assistant",
-            page_context: buildAgentPageHint(window.location),
-          },
-          attachments: submittedAttachments.map((attachment) => ({
-            filename: attachment.filename,
-            content_type: attachment.content_type,
-            size: attachment.size,
-            data_base64: attachment.data_base64,
-          })),
-        },
+      await readReply(
         {
           onStart: (data) => {
             if (data.run_id) {
@@ -968,6 +909,7 @@ export function AgentFloatingAssistant() {
           },
           onDelta: (text) => {
             if (abortController.signal.aborted || !text) return
+            renewStreamTimeout()
             if (!hasReceivedContent) setProgressLabel("正在生成回复")
             hasReceivedContent = true
             streamBufferRef.current += text
@@ -978,6 +920,22 @@ export function AgentFloatingAssistant() {
             resetStreamBuffer()
             hasReceivedContent = false
             updateMessage(assistantMessageId, { id: assistantMessageId, role: "assistant", content: "" })
+          },
+          onRunProgress: (steps) => {
+            const runId = activeStream.runId
+            if (abortController.signal.aborted || !runId || !steps.length) return
+            if (steps.some((step) => {
+              const seen = seenSteps.get(step.step_id)
+              return !seen || seen.status !== step.status || seen.sequence !== step.sequence
+            })) {
+              for (const step of steps) seenSteps.set(step.step_id, step)
+              renewStreamTimeout()
+            }
+            setRunProgress((current) => ({
+              ...current, [userMessageId]: {
+                run_id: runId, message_id: userMessageId, steps, initiallyOpen: true,
+              },
+            }))
           },
           onProgress: ({ type, data }) => {
             if (abortController.signal.aborted) return
@@ -995,12 +953,15 @@ export function AgentFloatingAssistant() {
               setProgressLabel("正在投递结果")
             }
           },
+          onWaiting: (detail) => {
+            if (!abortController.signal.aborted) setWaitingRun({ detail, userMessageId })
+          },
+          onSteeringStatus: (status) => {
+            if (!abortController.signal.aborted) setSteeringStatus(status)
+          },
           onDone: (result) => {
             if (abortController.signal.aborted) return
             setProgressLabel(null)
-            for (const confirmation of collectConfirmations(result)) {
-              upsertConfirmation(confirmation)
-            }
             doneFlushPromise = new Promise((resolve) => {
               pendingStreamDoneRef.current = {
                 messageId: assistantMessageId,
@@ -1012,7 +973,7 @@ export function AgentFloatingAssistant() {
             })
           },
         },
-        { signal: abortController.signal },
+        abortController.signal,
       )
       if (doneFlushPromise) {
         await doneFlushPromise
@@ -1020,10 +981,13 @@ export function AgentFloatingAssistant() {
     } catch (err) {
       if (activeStreamRef.current?.controller !== abortController) return
       keepPartialReply(assistantMessageId)
-      setInterruptedMessage({ ...input, reason: "failed" })
+      setInterruptedMessage({ input, reason: "failed" })
       setError(streamTimedOut
-        ? `Livzon Agent 回复超过 ${Math.round(streamTimeoutMs / 1000)} 秒，已结束本次等待。`
-        : getUserErrorMessage(err instanceof Error ? err.message : "中枢助手请求失败", "中枢助手请求失败"))
+        ? `超过 ${Math.round(streamTimeoutMs / 1000)} 秒没有收到 Livzon Agent 新进展，已结束本次等待。`
+        : getUserErrorMessage(
+          err instanceof Error ? err.message : undefined,
+          runId ? "无法接续请求，请重新打开此对话。" : "中枢助手请求失败",
+        ))
     } finally {
       window.clearTimeout(streamTimeoutId)
       if (activeStreamRef.current?.controller === abortController) {
@@ -1035,79 +999,14 @@ export function AgentFloatingAssistant() {
     }
   }
 
-  function canActOnConfirmation(id: string) {
-    const state = useAgentStore.getState()
-    return !state.loading && state.pendingConfirmations.some(
-      (item) => item.id === id && new Date(item.expires_at).getTime() > Date.now(),
-    )
-  }
-
-  async function executeConfirmation(confirmation: AgentConfirmation) {
-    if (!canActOnConfirmation(confirmation.id)) return
-    setLoading(true)
-    setConfirmationAction({ id: confirmation.id, kind: "execute" })
-    setInterruptedMessage(null)
-    setError(null)
-    try {
-      const result = await executeAgentConfirmation(confirmation.id)
-      upsertConfirmation(result.confirmation)
-      const artifact = fileArtifactFromResult(result.result.data)
-      const nextConfirmations = collectConfirmations(result.result)
-      const nextPendingConfirmation = nextConfirmations.find(
-        (item) => item.status === "pending",
-      )
-      if (artifact) {
-        downloadBase64File(artifact)
-      }
-      for (const nextConfirmation of nextConfirmations) {
-        upsertConfirmation(nextConfirmation)
-      }
-      const executionFeedback = confirmationExecutionFeedback(
-        result.confirmation,
-        result.result,
-      )
-      addMessage({
-        role: "assistant",
-        content: executionFeedback
-          ?? (artifact
-          ? `已生成合同：${artifact.filename}，已开始下载。`
-          : nextPendingConfirmation
-            ? `已执行：${result.confirmation.summary}。自动化流程已暂停，等待确认：${nextPendingConfirmation.summary}`
-            : `已执行：${result.confirmation.summary}`),
-        metadata: { result: result.result },
-      })
-    } catch (err) {
-      setError(humanizeConfirmationError(err))
-    } finally {
-      setConfirmationAction(null)
-      setLoading(false)
-    }
-  }
-
-  async function cancelConfirmation(confirmation: AgentConfirmation) {
-    if (!canActOnConfirmation(confirmation.id)) return
-    setLoading(true)
-    setConfirmationAction({ id: confirmation.id, kind: "cancel" })
-    setInterruptedMessage(null)
-    setError(null)
-    try {
-      const result = await cancelAgentConfirmation(confirmation.id)
-      upsertConfirmation(result)
-      addMessage({ role: "assistant", content: `已取消：${result.summary}` })
-    } catch (err) {
-      setError(getUserErrorMessage(err instanceof Error ? err.message : "取消确认失败", "取消确认失败"))
-    } finally {
-      setConfirmationAction(null)
-      setLoading(false)
-    }
-  }
-
-  if (!open) {
-    return (
-      <AgentEntryButton
-        onClick={() => setOpen(true)}
-      />
-    )
+  function continueCurrentRun() {
+    if (!waitingRun || activeStreamRef.current) return
+    const { detail, userMessageId } = waitingRun
+    if (useAgentStore.getState().sessionId !== detail.session_id) return
+    const initialProgress = runProgress[userMessageId]?.steps
+    void followReply(userMessageId, (handlers, signal) => resumeAgentRun(
+      detail, handlers, { signal, initialProgress },
+    ), { runId: detail.id, initialProgress })
   }
 
   function closeHistory() {
@@ -1149,15 +1048,29 @@ export function AgentFloatingAssistant() {
     try {
       const detail = await fetchAgentSession(id)
       if (historyRequestRef.current !== request) return
+      const restoredMessages = (detail.messages ?? []) as AgentMessage[]
+      const activeRun = detail.active_run
+      const replySaved = activeRun && restoredMessages.some(
+        (message) => message.role === "assistant" && message.metadata?.run_id === activeRun.id,
+      )
+      const initialProgress = detail.run_progress?.find((run) => run.run_id === activeRun?.id)?.steps
       loadConversation({
         sessionId: detail.session.id,
-        messages: (detail.messages ?? []) as AgentMessage[],
-        confirmations: (detail.confirmations ?? []) as AgentConfirmation[],
+        messages: restoredMessages,
       })
+      setRunProgress(Object.fromEntries((detail.run_progress ?? []).map(
+        (run) => [run.message_id, { ...run, initiallyOpen: run.run_id === activeRun?.id && !replySaved }],
+      )))
       setInterruptedMessage(null)
+      setWaitingRun(null)
       setAttachments([])
       followLatestReply()
       returnToConversation()
+      if (activeRun && !replySaved) {
+        void followReply(activeRun.message_id, (handlers, signal) => resumeAgentRun(
+          activeRun, handlers, { signal, initialProgress },
+        ), { runId: activeRun.id, initialProgress })
+      }
     } catch (err) {
       if (historyRequestRef.current === request) {
         setHistoryError({
@@ -1182,20 +1095,14 @@ export function AgentFloatingAssistant() {
             : artifact.type === "audit_diff"
               ? `查看自动化 ${artifact.auditId} 的修改记录`
               : `查看确认项 ${artifact.confirmationId} 的参数和状态`
-    void submit(prompt)
+    void submit(prompt, "artifact")
   }
 
-  if (minimized) {
-    return (
-      <AgentEntryButton
-        minimized
-        onClick={() => setMinimized(false)}
-      />
-    )
-  }
+  if (!open || minimized) return null
 
   return (
     <section
+      id={AGENT_PANEL_ID}
       ref={panelRef}
       aria-label="Livzon助手"
       tabIndex={-1}
@@ -1256,7 +1163,6 @@ export function AgentFloatingAssistant() {
           </Button>
         </div>
         <div className="agent-window-actions">
-          <Button type="text" onClick={() => setRunCenterOpen(true)}>任务</Button>
           <Tooltip title={expanded ? "还原窗口" : "放大窗口"} trigger={["hover", "focus"]}>
             <Button
               className="agent-window-action agent-expand-action"
@@ -1272,7 +1178,44 @@ export function AgentFloatingAssistant() {
         </div>
       </header>
 
-      {runCenterOpen && <AgentRunCenter open onClose={() => setRunCenterOpen(false)} />}
+      {steeringEditor && (
+        <Modal
+          open
+          title="补充指令"
+          okText="提交补充"
+          cancelText="取消"
+          confirmLoading={steeringBusy}
+          okButtonProps={{ disabled: !steeringEditor.text.trim() }}
+          onCancel={() => { if (!steeringBusy) setSteeringEditor(null) }}
+          onOk={() => void submitSteering()}
+        >
+          <Input.TextArea
+            aria-label="补充指令"
+            autoSize={{ minRows: 3, maxRows: 6 }}
+            maxLength={1000}
+            placeholder="例如，只核对一号车间的数据"
+            disabled={steeringBusy}
+            value={steeringEditor.text}
+            onChange={(event) => setSteeringEditor({
+              ...steeringEditor, text: event.target.value, key: crypto.randomUUID(),
+            })}
+          />
+          {steeringError && (
+            <div className="mt-2">
+              <PlatformNotice
+                type="error"
+                showRulesLink={false}
+                title={steeringError}
+                action={(
+                  <Button type="link" loading={steeringBusy} onClick={() => void refreshSteeringEditor(steeringEditor)}>
+                    刷新任务状态
+                  </Button>
+                )}
+              />
+            </div>
+          )}
+        </Modal>
+      )}
       {historyOpen ? (
         <div className="agent-conversation-body">
           <div className="agent-history">
@@ -1322,6 +1265,7 @@ export function AgentFloatingAssistant() {
         </div>
       ) : null}
       <div className="agent-conversation-workspace" hidden={historyOpen}>
+        <span role="status" className="sr-only">{streamStatus}</span>
         <div
           ref={scrollRef}
           role="region"
@@ -1338,41 +1282,71 @@ export function AgentFloatingAssistant() {
             <div className="agent-transcript">
               {messages.map((message, index) => {
                 const isGenerating = streaming && message.id === streamingMessageId
-                return (
+                const progress = message.id ? runProgress[message.id] : undefined
+                const previous = messages[index - 1]
+                const next = messages[index + 1]
+                const replyFor = message.role === "assistant" && previous?.role === "user" ? previous.id : undefined
+                const key = replyFor ? replyIdFor(replyFor) : message.id ?? `${message.role}-${index}`
+                const preparing = isGenerating && !message.content.trim()
+                const showProgressLabel = preparing && !streamingProgress && !waitingRun && progressLabel
+                const bubble = !preparing && (
                   <MessageBubble
-                    key={message.id ?? `${message.role}-${index}`}
                     message={message}
                     streaming={isGenerating}
-                    progressLabel={isGenerating ? progressLabel : null}
                     onCopyReply={(content) => void copyReply(content)}
                     onArtifactAction={handleArtifactAction}
                     onContinue={index === messages.length - 1 ? (text) => void submit(text) : undefined}
                     busy={loading || attachmentReading}
                   />
                 )
+                if (message.role === "assistant") {
+                  return (
+                    <AgentDisclosureContent key={key} expanded={!preparing || Boolean(showProgressLabel)}>
+                      {bubble}
+                      {showProgressLabel && (
+                        <div className="agent-reply-progress" aria-hidden="true">
+                          <span className="agent-progress-pulse" />
+                          <span>{showProgressLabel}</span>
+                        </div>
+                      )}
+                    </AgentDisclosureContent>
+                  )
+                }
+                return (
+                  <Fragment key={key}>
+                    {bubble}
+                    {progress && (
+                      <RunProgress
+                        key={progress.run_id}
+                        run={progress}
+                        active={progress === streamingProgress && !replyStarted && !waitingRun}
+                        hasReply={next?.role === "assistant" && Boolean(next.content.trim())}
+                      />
+                    )}
+                  </Fragment>
+                )
               })}
-              {pendingConfirmations.map((confirmation) => (
-                <ConfirmationCard
-                  key={confirmation.id}
-                  confirmation={confirmation}
-                  busy={loading}
-                  action={confirmationAction?.id === confirmation.id ? confirmationAction.kind : undefined}
-                  onExecute={executeConfirmation}
-                  onCancel={cancelConfirmation}
+              {waitingRun && !loading && (
+                <AgentRunInteraction
+                  key={waitingRun.detail.interaction?.id}
+                  run={waitingRun.detail}
+                  onResolved={continueCurrentRun}
                 />
-              ))}
+              )}
               {interruptedMessage?.reason === "stopped" && (
                 <div className="agent-interrupted-reply">
                   <span role="status">已停止生成</span>
-                  <Button size="small" type="text" onClick={restoreInterruptedMessage}>恢复上次输入</Button>
+                  {interruptedMessage.input && (
+                    <Button size="small" type="text" onClick={restoreInterruptedMessage}>恢复上次输入</Button>
+                  )}
                 </div>
               )}
               {error && (
-                <Alert
+                <PlatformNotice
                   type="error"
                   showRulesLink={false}
                   title={error}
-                  action={interruptedMessage?.reason === "failed" && (
+                  action={interruptedMessage?.reason === "failed" && interruptedMessage.input && (
                     <Button size="small" onClick={restoreInterruptedMessage}>恢复上次输入</Button>
                   )}
                 />
@@ -1384,10 +1358,7 @@ export function AgentFloatingAssistant() {
           <div className="agent-latest-reply">
             <Button
               icon={<ArrowDownOutlined aria-hidden="true" />}
-              onClick={() => {
-                followLatestReply()
-                scrollRef.current?.focus({ preventScroll: true })
-              }}
+              onClick={scrollToLatestReply}
             >
               回到最新
             </Button>
@@ -1435,6 +1406,31 @@ export function AgentFloatingAssistant() {
           </ul>
         )}
         <div className="agent-composer">
+          {page && sharePage && (
+            <PlatformNotice
+              className="agent-page-sharing"
+              role="status"
+              type="info"
+              surface="custom"
+              showRulesLink={false}
+              title={<span className="agent-page-sharing-copy">
+                <span>正在共享{" "}</span>
+                <strong className="agent-page-sharing-name" title={page.name}>{page.name}</strong>
+                <span className="agent-page-sharing-mode">{" "}只读</span>
+              </span>}
+              action={<Button
+                className="agent-page-sharing-dismiss"
+                type="text"
+                size="small"
+                aria-label="停止共享当前页面"
+                icon={<CloseOutlined aria-hidden="true" />}
+                onClick={() => {
+                  onSharePageChange?.(false)
+                  composerRef.current?.focus({ preventScroll: true })
+                }}
+              />}
+            />
+          )}
           <Input.TextArea
             ref={composerRef}
             className="agent-composer-input"
@@ -1443,7 +1439,7 @@ export function AgentFloatingAssistant() {
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
             autoSize={{ minRows: 2, maxRows: 5 }}
-            placeholder="输入问题，或描述要办理的事项…"
+            placeholder={page && sharePage ? "询问当前页面的数据…" : "输入问题，或描述要办理的事项…"}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
                 event.preventDefault()
@@ -1463,6 +1459,19 @@ export function AgentFloatingAssistant() {
                 添加附件
               </Button>
             </Tooltip>
+            {page && !sharePage && (
+              <Button
+                className="agent-attach-button"
+                type="text"
+                icon={<TabletOutlined aria-hidden="true" />}
+                onClick={() => {
+                  onSharePageChange?.(true)
+                  composerRef.current?.focus({ preventScroll: true })
+                }}
+              >
+                共享当前页面
+              </Button>
+            )}
             <div className="agent-composer-actions">
               {!loading && (
                 <span className="agent-composer-hint" aria-hidden="true">
@@ -1470,15 +1479,20 @@ export function AgentFloatingAssistant() {
                 </span>
               )}
               {streaming ? (
-                <Button className="agent-stop-button" icon={<StopOutlined aria-hidden="true" />} onClick={stopStreaming}>
-                  停止生成
-                </Button>
+                <>
+                  {steeringStatus === "available" && (
+                    <Button loading={steeringBusy} onClick={() => void refreshSteeringEditor()}>补充指令</Button>
+                  )}
+                  <Button className="agent-stop-button" icon={<StopOutlined aria-hidden="true" />} onClick={stopStreaming}>
+                    停止生成
+                  </Button>
+                </>
               ) : (
                 <Button
                   className="agent-send-button"
                   type="primary"
                   icon={<SendOutlined aria-hidden="true" />}
-                  disabled={(!draft.trim() && attachments.length === 0) || loading || attachmentReading}
+                  disabled={(!draft.trim() && attachments.length === 0) || loading || attachmentReading || Boolean(waitingRun)}
                   onClick={() => submit()}
                 >
                   发送

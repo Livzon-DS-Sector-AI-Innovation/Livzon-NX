@@ -341,12 +341,17 @@ async def fills_progress(db: AsyncSession, report_date: date | str) -> dict[str,
 
 
 async def search_person_options(
-    db: AsyncSession, keyword: str = "", limit: int = 50
+    db: AsyncSession,
+    keyword: str = "",
+    limit: int = 50,
+    open_ids: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """全厂已绑定飞书的人员候选（车间填报人/安全部/签署人选人用）。
 
     与 identity/personnel 不同：这里按安全承诺页权限放行，直接返回
     open_id，避免普通账号因无 identity:read 拿不到联系人字段而搜不到人。
+    open_ids 传入时按 open_id 精确回查（设置页回显存量推送对象的姓名），
+    此时忽略 keyword。
     """
     from app.platform.identity.models import User
 
@@ -359,7 +364,9 @@ async def search_person_options(
         .order_by(User.name.asc())
         .limit(max(1, min(limit, 200)))
     )
-    if keyword.strip():
+    if open_ids:
+        stmt = stmt.where(User.feishu_open_id.in_(open_ids))
+    elif keyword.strip():
         stmt = stmt.where(User.name.ilike(f"%{keyword.strip()}%"))
     rows = (await db.execute(stmt)).all()
     return [

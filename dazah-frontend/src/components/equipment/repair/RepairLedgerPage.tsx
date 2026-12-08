@@ -5,7 +5,7 @@
 
 import { useEffect, useState, type Key } from 'react'
 import {
-  Alert, App, Avatar, Button, DatePicker, Descriptions, Empty, Input, Segmented, Select, Table, Tag, Tooltip,
+  App, Avatar, Button, DatePicker, Descriptions, Empty, Input, Segmented, Select, Table, Tag, Tooltip,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import {
@@ -26,6 +26,10 @@ import {
   type RepairSyncState,
 } from '@/lib/api/repair-ledger'
 import { RepairLedgerConfigDrawer } from './RepairLedgerConfigDrawer'
+import PlatformNotice from '@/components/shared/PlatformNotice'
+import { usePagePermissions } from '@/hooks/usePagePermissions'
+import { visibleEquipmentWorkshops } from '@/lib/equipment-page-permissions'
+import { useAuthStore } from '@/stores/auth'
 
 const C = {
   ink: 'var(--color-ink)', slate: 'var(--color-slate)', stone: 'var(--color-stone)',
@@ -240,6 +244,9 @@ export function RepairLedgerPage({
   const [syncing, setSyncing] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [configOpen, setConfigOpen] = useState(false)
+  const { canExport, canSync } = usePagePermissions('equipment:maintenance')
+  const user = useAuthStore((state) => state.user)
+  const canConfigure = canSync && visibleEquipmentWorkshops(user, 'equipment:maintenance') === null
   // 「详情」列展开的行（卡片式展开，替代默认的 + 号）
   const [expandedKeys, setExpandedKeys] = useState<readonly Key[]>([])
   // 手动同步后 +1，让三个数据 effect 重新拉取
@@ -369,7 +376,7 @@ export function RepairLedgerPage({
       <RepairLedgerConfigDrawer
         workshopCode={workshopCode}
         workshopLabel={workshopLabel}
-        open={configOpen}
+        open={canConfigure && configOpen}
         onClose={() => setConfigOpen(false)}
         onSaved={() => { void handleSync() }}
       />
@@ -407,7 +414,7 @@ export function RepairLedgerPage({
                 </>
               )}
             </span>
-            <div style={{ display: 'flex', gap: 8 }}>
+            {canSync && <div style={{ display: 'flex', gap: 8 }}>
               <Button
                 size="small"
                 icon={<SyncOutlined spin={syncing} />}
@@ -416,10 +423,10 @@ export function RepairLedgerPage({
               >
                 飞书同步
               </Button>
-              <Button size="small" icon={<SettingOutlined />} onClick={() => setConfigOpen(true)}>
+              {canConfigure && <Button size="small" icon={<SettingOutlined />} onClick={() => setConfigOpen(true)}>
                 配置
-              </Button>
-            </div>
+              </Button>}
+            </div>}
           </div>
 
           {/* 维修频次竖排榜单 */}
@@ -455,12 +462,12 @@ export function RepairLedgerPage({
         {/* 右栏：未配置提示 + 筛选行 + 记录表 */}
         <div className="flex min-w-0 flex-1 flex-col gap-3">
           {notConfigured && (
-            <Alert
+            <PlatformNotice
               type="info"
               showIcon
               title="本车间尚未连接检修表"
               description="车间在飞书多维表格登记维修记录后，把表格链接配置到这里，平台会自动同步并统计各设备的维修频次。"
-              action={(
+              action={canConfigure && (
                 <Button size="small" type="primary" onClick={() => setConfigOpen(true)}>
                   去配置
                 </Button>
@@ -537,14 +544,14 @@ export function RepairLedgerPage({
               }}
               onPressEnter={() => applyFilter(() => setKeyword(keywordInput.trim()))}
             />
-            <Button
+            {canExport && <Button
               size="small"
               icon={<DownloadOutlined />}
               loading={exporting}
               onClick={() => { void handleExport() }}
             >
               导出
-            </Button>
+            </Button>}
           </div>
 
           {/* 记录表：与左栏卡片同款的圆角容器 */}

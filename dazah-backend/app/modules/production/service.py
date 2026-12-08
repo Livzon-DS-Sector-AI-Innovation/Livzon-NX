@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import datetime
+from math import isfinite
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,6 +35,10 @@ from app.modules.production.schemas import (
     ProcessStepCreate,
     ProcessStepUpdate,
     ProductionPlanCreate,
+    ProductionPlanStatisticsGroup,
+    ProductionPlanStatisticsInput,
+    ProductionPlanStatisticsOut,
+    ProductionPlanStatisticsPage,
     ProductionPlanUpdate,
     ProductionRecordCreate,
     ProductionRecordUpdate,
@@ -205,6 +210,54 @@ class ProductionService:
         """按自然月汇总生产计划（按单位分组，KG 与批分开统计）。"""
         return await self.repo.get_plan_monthly_summary(
             date_from=date_from, date_to=date_to
+        )
+
+    async def get_plan_statistics(
+        self, filters: ProductionPlanStatisticsInput,
+    ) -> ProductionPlanStatisticsOut:
+        offset = (filters.page - 1) * filters.page_size
+        rows, total_groups, matching_plans = await self.repo.get_plan_statistics(
+            date_from=filters.date_from,
+            date_to=filters.date_to,
+            product_name=filters.product_name,
+            workshop=filters.workshop,
+            group_by_month=filters.group_by_month,
+            offset=offset,
+            limit=filters.page_size,
+        )
+        groups: list[ProductionPlanStatisticsGroup] = []
+        for row in rows:
+            values = dict(row)
+            for field in ("planned_yield", "actual_completion"):
+                quantity = row[field]
+                if row["unit"] is None or (
+                    quantity is not None and not isfinite(quantity)
+                ):
+                    values[field] = None
+            group = ProductionPlanStatisticsGroup.model_validate({
+                **values, "completion_rate": None,
+            })
+            if (
+                group.planned_yield and group.actual_completion is not None
+                and group.planned_count == group.actual_count == group.plan_count
+            ):
+                rate = group.actual_completion / group.planned_yield
+                group.completion_rate = round(rate, 4) if isfinite(rate) else None
+            groups.append(group)
+        return ProductionPlanStatisticsOut(
+            date_from=filters.date_from,
+            date_to=filters.date_to,
+            product_name=filters.product_name,
+            workshop=filters.workshop,
+            group_by_month=filters.group_by_month,
+            matching_plans=matching_plans,
+            data=groups,
+            meta=ProductionPlanStatisticsPage(
+                page=filters.page,
+                page_size=filters.page_size,
+                total=total_groups,
+                has_more=offset + len(groups) < total_groups,
+            ),
         )
 
     async def get_plan(self, plan_id: uuid.UUID) -> ProductionPlan | None:

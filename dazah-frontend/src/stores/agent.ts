@@ -1,7 +1,7 @@
 "use client"
 
 import { create } from "zustand"
-import type { AgentConfirmation, AgentMessage } from "@/lib/api/agent"
+import type { AgentMessage } from "@/lib/api/agent"
 
 interface AgentState {
   open: boolean
@@ -10,7 +10,6 @@ interface AgentState {
   sessionId: string | null
   messages: AgentMessage[]
   draft: string
-  pendingConfirmations: AgentConfirmation[]
   loading: boolean
   error: string | null
   setOpen: (open: boolean) => void
@@ -24,13 +23,9 @@ interface AgentState {
   appendMessageContent: (messageId: string, delta: string) => void
   updateMessage: (messageId: string, message: AgentMessage) => void
   removeMessage: (messageId: string) => void
-  setPendingConfirmations: (confirmations: AgentConfirmation[]) => void
-  upsertConfirmation: (confirmation: AgentConfirmation) => void
-  removeConfirmation: (confirmationId: string) => void
   loadConversation: (input: {
     sessionId: string
     messages: AgentMessage[]
-    confirmations: AgentConfirmation[]
   }) => void
   startNewConversation: () => void
 }
@@ -42,7 +37,6 @@ export const useAgentStore = create<AgentState>((set) => ({
   sessionId: null,
   messages: [],
   draft: "",
-  pendingConfirmations: [],
   loading: false,
   error: null,
   setOpen: (open) =>
@@ -76,42 +70,10 @@ export const useAgentStore = create<AgentState>((set) => ({
     set((state) => ({
       messages: state.messages.filter((message) => message.id !== messageId),
     })),
-  setPendingConfirmations: (confirmations) => set({
-    pendingConfirmations: confirmations.filter(
-      (item) => item.status === "pending" && new Date(item.expires_at).getTime() > Date.now(),
-    ),
-  }),
-  upsertConfirmation: (confirmation) =>
-    set((state) => {
-      if (confirmation.status !== "pending" || new Date(confirmation.expires_at).getTime() <= Date.now()) {
-        return {
-          pendingConfirmations: state.pendingConfirmations.filter(
-            (item) => item.id !== confirmation.id,
-          ),
-        }
-      }
-      const exists = state.pendingConfirmations.some((item) => item.id === confirmation.id)
-      return {
-        pendingConfirmations: exists
-          ? state.pendingConfirmations.map((item) =>
-              item.id === confirmation.id ? confirmation : item,
-            )
-          : [...state.pendingConfirmations, confirmation],
-      }
-    }),
-  removeConfirmation: (confirmationId) =>
-    set((state) => ({
-      pendingConfirmations: state.pendingConfirmations.filter(
-        (item) => item.id !== confirmationId,
-      ),
-    })),
-  loadConversation: ({ sessionId, messages, confirmations }) =>
+  loadConversation: ({ sessionId, messages }) =>
     set({
       sessionId,
       messages,
-      pendingConfirmations: confirmations.filter(
-        (item) => item.status === "pending" && new Date(item.expires_at).getTime() > Date.now(),
-      ),
       draft: "",
       loading: false,
       error: null,
@@ -121,7 +83,6 @@ export const useAgentStore = create<AgentState>((set) => ({
       sessionId: null,
       messages: [],
       draft: "",
-      pendingConfirmations: [],
       loading: false,
       error: null,
     }),

@@ -5,26 +5,33 @@ from typing import Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from pydantic import Field
+from pydantic import AwareDatetime, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
+from app.modules.energy.entry_card_signals import EntryCardStage, wake_entry_card_stage
+from app.modules.energy.entry_card_sources import entry_card_source
+from app.modules.energy.ledger_entry import source_fields
 from app.modules.energy.ledger_models import EnergyBotConfig, EnergyNotificationRun
 from app.modules.energy.ledger_notifications import bot_config
 from app.modules.energy.ledger_schemas import (
     BotDefinition,
     DirectReadingValue,
+    EntryCardFieldOption,
     EntryCardPerson,
+    EntryCardRouting,
     EntryCardSchedule,
     EntryCardSend,
     EntryCardSettings,
     EntryCardSettingsWrite,
-    EntryDataset,
     LedgerSchema,
 )
 from app.modules.energy.ledger_service import EnergyLedgerService
+from app.modules.energy.ledger_source_policy import SOURCE_CATEGORIES
+from app.modules.energy.ledger_workbook import EnergyWorkbookService
+from app.modules.energy.ledger_workbook_edits import sheet_key
 from app.platform.identity.models import User
 from app.platform.identity.public_api import (
     active_user_with_page_permission,
@@ -51,24 +58,41 @@ class EntryCardField(LedgerSchema):
 
 
 class EntryCardRun(LedgerSchema):
+    # Outbox history can contain retired storage keys that must never be sent again.
+    model_config = ConfigDict(extra="ignore")
+
     kind: Literal["entry_card"] = ENTRY_CARD_KIND
-    dataset: EntryDataset
+    dataset: str = Field(min_length=1, max_length=100)
+    workbook_mode: bool = Field(default=False, exclude_if=lambda value: not value)
     reading_date: date
     target: UUID
+    point_ids: list[UUID] | None = Field(
+        default=None, exclude_if=lambda ids: ids is None
+    )
     dispatch: Literal["manual", "daily"]
     app_id: str | None = None
     recipient_name: str | None = None
     feishu_user_id: str | None = None
+    part_number: int | None = Field(
+        default=None, ge=1, exclude_if=lambda number: number is None
+    )
+    part_count: int | None = Field(
+        default=None, ge=2, exclude_if=lambda count: count is None
+    )
     fields: dict[str, EntryCardField] = Field(default_factory=dict)
-    card_content: str | None = None
+    card_payload: str | None = None
     values: list[DirectReadingValue] = Field(default_factory=list)
+    sent_at: AwareDatetime | None = None
+    saved_at: AwareDatetime | None = None
     receipt_attempts: int = 0
     receipt_pending: bool = False
+    receipt_failed: bool = Field(default=False, exclude_if=lambda value: not value)
+    receipt_retries: int = Field(default=0, exclude_if=lambda value: not value)
 
 
 async def entry_actor(db: AsyncSession, user_id: UUID) -> User | None:
     user = await active_user_with_page_permission(
-        db, user_id, "energy:entry", "operate"
+        db, user_id, "energy:reports", "operate"
     )
     return user if user and user.feishu_user_id else None
 
@@ -88,9 +112,23 @@ def _stored(row: EnergyBotConfig | None) -> StoredEntryCardSettings:
     )
 
 
-async def read_entry_card_settings(db: AsyncSession) -> EntryCardSettings:
+async def read_entry_card_settings(
+    service: EnergyLedgerService, now: datetime
+) -> EntryCardSettings:
+    db = service.db
     settings = _stored(await _settings_row(db))
     people = await list_active_user_options(db, require_feishu_user_id=True)
+    dates: dict[str, date] = {
+        plan.dataset: _plan_date(plan, now) for plan in settings.schedules
+    }
+    workbook = EnergyWorkbookService(service)
+    meters = await source_fields(service)
+    fields: dict[str, list[EntryCardFieldOption]] = {}
+    for name in SOURCE_CATEGORIES:
+        day = dates.get(name, now.astimezone(SHANGHAI).date())
+        edits = await workbook.edits(day.year, day.month)
+        source = await entry_card_source(edits, name, meters)
+        fields[name] = list(source.options.values())
     return EntryCardSettings(
         version=settings.version,
         schedules=[
@@ -103,7 +141,46 @@ async def read_entry_card_settings(db: AsyncSession) -> EntryCardSettings:
             )
             for person in people
         ],
+        field_options=fields,
     )
+
+
+def _targets(routing: EntryCardRouting) -> list[tuple[UUID, list[UUID] | None]]:
+    if routing.recipient_id is not None:
+        return [(routing.recipient_id, None)]
+    return [(item.recipient_id, item.point_ids) for item in routing.assignments]
+
+
+async def _validate_fields(
+    service: EnergyLedgerService, dataset: str, routing: EntryCardRouting, day: date
+) -> None:
+    if not routing.assignments:
+        return
+    if dataset in SOURCE_CATEGORIES:
+        edits = await EnergyWorkbookService(service).edits(day.year, day.month)
+        source = await entry_card_source(
+            edits, dataset, await source_fields(service, dataset)
+        )
+        available = {item.point_id for item in source.options.values()}
+        selected = {point for item in routing.assignments for point in item.point_ids}
+        if selected <= available:
+            return
+    raise AppException(
+        422,
+        "所选字段不属于该原始数据表或已不可填报，请重新分配",
+        detail={"error_code": "ENERGY_ENTRY_CARD_FIELDS_INVALID"},
+    )
+
+
+async def _require_recipient(db: AsyncSession, user_id: UUID) -> User:
+    actor = await entry_actor(db, user_id)
+    if actor is None:
+        raise AppException(
+            422,
+            "收件人需绑定飞书用户 ID 并具有能源报表操作权限",
+            detail={"error_code": "ENERGY_ENTRY_CARD_RECIPIENT_INVALID"},
+        )
+    return actor
 
 
 async def save_entry_card_settings(
@@ -122,18 +199,16 @@ async def save_entry_card_settings(
     previous = {item.dataset: item for item in current.schedules}
     schedules: list[EntryCardPlan] = []
     for item in payload.schedules:
-        if item.recipient_id is None:
+        targets = _targets(item)
+        if not targets and item.send_time is None:
             continue
         saved = previous.get(item.dataset)
         if saved and saved.model_dump(exclude={"active_since"}) == item.model_dump():
             schedules.append(saved)
             continue
-        if await entry_actor(db, item.recipient_id) is None:
-            raise AppException(
-                422,
-                f"{item.dataset}收件人需绑定飞书用户 ID 并具有原始数据填写权限",
-                detail={"error_code": "ENERGY_ENTRY_CARD_RECIPIENT_INVALID"},
-            )
+        await _validate_fields(service, item.dataset, item, _plan_date(item, now))
+        for recipient_id, _ in targets:
+            await _require_recipient(db, recipient_id)
         schedules.append(EntryCardPlan(**item.model_dump(), active_since=now))
     updated = StoredEntryCardSettings(version=current.version + 1, schedules=schedules)
     if row is None:
@@ -147,39 +222,53 @@ async def save_entry_card_settings(
         "entry_card_schedule", row, updated.version, row.definition, "更新飞书填报计划"
     )
     await db.flush()
-    return await read_entry_card_settings(db)
+    return await read_entry_card_settings(service, now)
 
 
-def due_entry_card(plan: EntryCardPlan, now: datetime) -> EntryCardRun | None:
-    if not (plan.send_time and plan.recipient_id):
-        return None
+def _plan_date(plan: EntryCardSchedule, now: datetime) -> date:
+    return now.astimezone(SHANGHAI).date() - timedelta(days=int(plan.previous_day))
+
+
+def due_entry_cards(plan: EntryCardPlan, now: datetime) -> list[EntryCardRun]:
+    if not plan.send_time:
+        return []
     local_now = now.astimezone(SHANGHAI)
     due_at = datetime.combine(
         local_now.date(), time.fromisoformat(plan.send_time), SHANGHAI
     )
     if not plan.active_since <= due_at <= local_now:
-        return None
-    return EntryCardRun(
-        dataset=plan.dataset,
-        reading_date=local_now.date() - timedelta(days=int(plan.previous_day)),
-        target=plan.recipient_id,
-        dispatch="daily",
-    )
+        return []
+    return [
+        EntryCardRun(
+            dataset=plan.dataset,
+            reading_date=_plan_date(plan, now),
+            target=recipient_id,
+            point_ids=point_ids,
+            dispatch="daily",
+        )
+        for recipient_id, point_ids in _targets(plan)
+    ]
 
 
 async def queue_daily_entry_cards(db: AsyncSession, now: datetime) -> None:
     config = await bot_config(db)
     if not config or not BotDefinition.model_validate(config.definition).enabled:
         return
+    scheduled_day = now.astimezone(SHANGHAI).date()
     for plan in _stored(await _settings_row(db)).schedules:
-        run = due_entry_card(plan, now)
-        if run:
-            await _enqueue(db, run, scheduled_day=now.astimezone(SHANGHAI).date())
+        runs = due_entry_cards(plan, now)
+        if not runs:
+            continue
+        # Keep the historical daily key as the transaction's claim for the whole table.
+        key = f"entry-card:{scheduled_day}:{plan.dataset}"
+        if await _enqueue(db, runs[0], delivery_key=key) is not None:
+            for run in runs[1:]:
+                await _enqueue(db, run, delivery_key=f"{key}:{run.target}")
 
 
-async def queue_manual_entry_card(
+async def queue_manual_entry_cards(
     service: EnergyLedgerService, payload: EntryCardSend, now: datetime
-) -> EnergyNotificationRun:
+) -> list[EnergyNotificationRun]:
     db = service.db
     if payload.reading_date > now.astimezone(SHANGHAI).date():
         raise AppException(
@@ -194,55 +283,66 @@ async def queue_manual_entry_card(
             "请先启用能源飞书机器人",
             detail={"error_code": "ENERGY_ENTRY_CARD_BOT_DISABLED"},
         )
-    plan = next(
-        (
-            item
-            for item in _stored(await _settings_row(db)).schedules
-            if item.dataset == payload.dataset
-        ),
-        None,
-    )
-    actor = (
-        await entry_actor(db, plan.recipient_id) if plan and plan.recipient_id else None
-    )
-    if not actor:
+    routing: EntryCardRouting = payload
+    if not _targets(payload):
+        plans = _stored(await _settings_row(db)).schedules
+        routing = next(
+            (item for item in plans if item.dataset == payload.dataset), payload
+        )
+    targets = _targets(routing)
+    if not targets:
         raise AppException(
             422,
-            "请保存具有原始数据填写权限的飞书收件人",
+            "收件人需绑定飞书用户 ID 并具有能源报表操作权限",
             detail={"error_code": "ENERGY_ENTRY_CARD_RECIPIENT_INVALID"},
         )
-    data = EntryCardRun(
-        dataset=payload.dataset,
-        reading_date=payload.reading_date,
-        target=actor.id,
-        dispatch="manual",
-        recipient_name=actor.name,
-    )
-    row = await _enqueue(db, data, manager_id=service.actor_id)
-    if row is None:
-        raise AppException(409, "填报卡片已加入发送队列")
-    return row
+    await _validate_fields(service, payload.dataset, routing, payload.reading_date)
+    recipients = [
+        (await _require_recipient(db, recipient_id), point_ids)
+        for recipient_id, point_ids in targets
+    ]
+    if payload.dataset not in SOURCE_CATEGORIES:
+        day = payload.reading_date
+        edits = await EnergyWorkbookService(service).edits(day.year, day.month)
+        if not edits.feishu_configured(sheet_key(payload.dataset)):
+            raise AppException(
+                422,
+                "该月报表没有配置飞书填报字段",
+                detail={
+                    "error_code": "ENERGY_ENTRY_CARD_WORKBOOK_FIELDS_MISSING",
+                },
+            )
+    rows: list[EnergyNotificationRun] = []
+    for actor, point_ids in recipients:
+        data = EntryCardRun(
+            dataset=payload.dataset,
+            reading_date=payload.reading_date,
+            target=actor.id,
+            point_ids=point_ids,
+            dispatch="manual",
+            recipient_name=actor.name,
+        )
+        row = await _enqueue(db, data, manager_id=service.actor_id)
+        if row is None:
+            raise AppException(409, "填报卡片已加入发送队列")
+        rows.append(row)
+    return rows
 
 
 async def _enqueue(
     db: AsyncSession,
     data: EntryCardRun,
     *,
-    scheduled_day: date | None = None,
+    delivery_key: str | None = None,
     manager_id: UUID | None = None,
 ) -> EnergyNotificationRun | None:
     row_id = uuid4()
-    key = (
-        f"entry-card:{scheduled_day}:{data.dataset}"
-        if scheduled_day
-        else f"entry-card:manual:{row_id}"
-    )
     statement = (
         insert(EnergyNotificationRun)
         .values(
             id=row_id,
             task_id=row_id,
-            delivery_key=key,
+            delivery_key=delivery_key or f"entry-card:manual:{row_id}",
             status="pending",
             attempts=0,
             definition=data.model_dump(mode="json"),
@@ -253,4 +353,7 @@ async def _enqueue(
         .returning(EnergyNotificationRun)
     )
     row = await db.scalar(statement)
-    return row if isinstance(row, EnergyNotificationRun) else None
+    if isinstance(row, EnergyNotificationRun):
+        await wake_entry_card_stage(db, EntryCardStage.SEND)
+        return row
+    return None

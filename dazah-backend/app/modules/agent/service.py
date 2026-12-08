@@ -4,7 +4,7 @@ import binascii
 import logging
 import re
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -33,10 +33,10 @@ from .models import (
     AgentSession,
     AgentSkill,
     AgentWorkflow,
-    AgentWorkflowRun,
 )
 from .page_context import resolve_page_context
 from .repository import AgentRepository
+from .runtime_progress import get_session_active_run, list_run_progress
 from .schemas import (
     AgentChatRequest,
     AgentChatResponse,
@@ -53,9 +53,7 @@ from .schemas import (
     AgentSkillUpdate,
     AgentToolExecuteRequest,
     AgentToolExecuteResponse,
-    AgentTrustedSubject,
     AgentWorkflowCreate,
-    AgentWorkflowRunOut,
     AgentWorkflowUpdate,
 )
 from .tool_registration import ensure_agent_tools_registered
@@ -857,6 +855,10 @@ class AgentService:
             session_id=session.id,
             user_id=current_user.id,
         )
+        # Read the run first so concurrent completion appears in history or via the run.
+        active_run = await get_session_active_run(
+            db, current_user, session_id=session.id,
+        )
         messages = await self.repo.list_all_messages(db, session_id=session.id)
         confirmations = await self.repo.list_session_confirmations(
             db, session_id=session.id
@@ -884,6 +886,11 @@ class AgentService:
                 if item.role in {"system", "user", "assistant", "tool"}
             ],
             confirmations=[self._confirmation_out(item) for item in confirmations],
+            run_progress=(
+                await list_run_progress(db, current_user, session_id=session.id)
+                if messages else []
+            ),
+            active_run=active_run,
         )
 
     async def archive_session(
@@ -967,127 +974,6 @@ class AgentService:
             request=request,
             agent_service=self,
         )
-
-    async def execute_confirmation(
-        self,
-        db: AsyncSession,
-        *,
-        confirmation_id: uuid.UUID,
-        current_user: User,
-    ) -> tuple[AgentConfirmation, AgentToolExecuteResponse | None]:
-        confirmation = await self.repo.get_confirmation_for_update(db, confirmation_id)
-        if confirmation is None:
-            raise HTTPException(
-                status.HTTP_404_NOT_FOUND, "Agent confirmation not found"
-            )
-        if confirmation.user_id and confirmation.user_id != current_user.id:
-            raise HTTPException(
-                status.HTTP_403_FORBIDDEN,
-                "Agent confirmation does not belong to current user",
-            )
-        if confirmation.status != "pending":
-            raise HTTPException(
-                status.HTTP_409_CONFLICT, "Agent confirmation is not pending"
-            )
-        if confirmation.expires_at <= datetime.now(UTC):
-            confirmation = await self.repo.expire_confirmation(
-                db,
-                confirmation,
-                user_id=current_user.id,
-            )
-            return confirmation, None
-
-        if confirmation.request_payload.get("resource_domain") == "feishu_native":
-            raise HTTPException(410, "旧飞书确认已归档")
-        payload = confirmation.request_payload
-        request = AgentToolExecuteRequest.model_validate(payload)
-        request = self._normalize_tool_request(request)
-        validation_error = self._tool_request_validation_error(request)
-        if validation_error:
-            raise HTTPException(status.HTTP_400_BAD_REQUEST, validation_error)
-        confirmation.request_payload = request.model_dump(mode="json")
-        try:
-            result = await self.tool_executor.execute_confirmed(
-                db,
-                request=request,
-                current_user=current_user,
-                confirmation=confirmation,
-                agent_service=self,
-            )
-        except HTTPException as exc:
-            if exc.status_code == status.HTTP_403_FORBIDDEN:
-                confirmation.status = "cancelled"
-                confirmation.updated_by = current_user.id
-                await db.flush()
-            raise
-
-        workflow_context = request.execution_context
-        workflow_run_id = self._uuid_or_none(workflow_context.get("workflow_run_id"))
-        if workflow_run_id:
-            workflow_data = await self._continue_workflow_after_step_confirmation(
-                db,
-                run_id=workflow_run_id,
-                user_id=current_user.id,
-                step_result=result.model_dump(mode="json"),
-            )
-            result.meta["workflow_run"] = workflow_data
-        confirmation = await self.repo.execute_confirmation(
-            db,
-            confirmation,
-            result_payload=result.model_dump(mode="json"),
-            user_id=current_user.id,
-        )
-        await self.repo.add_message(
-            db,
-            session_id=confirmation.session_id,
-            role="assistant",
-            content=f"已执行确认操作：{confirmation.summary}",
-            metadata={
-                "confirmation_id": str(confirmation.id),
-                "result": result.model_dump(mode="json"),
-            },
-            user_id=current_user.id,
-        ) if confirmation.session_id else None
-        return confirmation, result
-
-    async def cancel_confirmation(
-        self,
-        db: AsyncSession,
-        *,
-        confirmation_id: uuid.UUID,
-        current_user: User,
-    ) -> AgentConfirmation:
-        confirmation = await self.repo.get_confirmation_for_update(db, confirmation_id)
-        if confirmation is None:
-            raise HTTPException(
-                status.HTTP_404_NOT_FOUND, "Agent confirmation not found"
-            )
-        if confirmation.user_id and confirmation.user_id != current_user.id:
-            raise HTTPException(
-                status.HTTP_403_FORBIDDEN,
-                "Agent confirmation does not belong to current user",
-            )
-        if confirmation.status != "pending":
-            raise HTTPException(
-                status.HTTP_409_CONFLICT, "Agent confirmation is not pending"
-            )
-        if confirmation.request_payload.get("resource_domain") == "feishu_native":
-            raise HTTPException(410, "旧飞书确认已归档")
-        confirmation = await self.repo.cancel_confirmation(
-            db,
-            confirmation,
-            user_id=current_user.id,
-        )
-        if confirmation.session_id:
-            await self.repo.add_message(
-                db,
-                session_id=confirmation.session_id,
-                role="assistant",
-                content=f"已取消确认操作：{confirmation.summary}",
-                metadata={"confirmation_id": str(confirmation.id)},
-                user_id=current_user.id,
-            )
-        return confirmation
 
     async def _create_workflow_from_request(
         self,
@@ -1233,219 +1119,6 @@ class AgentService:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Agent workflow not found")
         return workflow
 
-    async def _start_workflow_run(
-        self,
-        db: AsyncSession,
-        *,
-        workflow: AgentWorkflow,
-        user_id: uuid.UUID | None,
-        session_id: uuid.UUID | None,
-    ) -> dict[str, Any]:
-        if workflow.status != "enabled":
-            raise HTTPException(
-                status.HTTP_400_BAD_REQUEST, "Agent workflow is disabled"
-            )
-        run = await self.repo.create_workflow_run(
-            db, workflow=workflow, user_id=user_id, session_id=session_id
-        )
-        return await self._continue_workflow_run(db, run=run, workflow=workflow)
-
-    async def _continue_workflow_after_step_confirmation(
-        self,
-        db: AsyncSession,
-        *,
-        run_id: uuid.UUID,
-        user_id: uuid.UUID | None,
-        step_result: dict[str, Any],
-    ) -> dict[str, Any]:
-        run = await self.repo.get_workflow_run(db, run_id, user_id=user_id)
-        if run is None:
-            return {"status": "missing", "run_id": str(run_id)}
-        workflow = await self.repo.get_workflow(db, run.workflow_id, user_id=user_id)
-        if workflow is None:
-            return {"status": "missing_workflow", "run_id": str(run_id)}
-        step_index = run.current_step
-        run.step_results = [
-            *list(run.step_results or []),
-            {
-                "step_index": step_index,
-                "status": "succeeded",
-                "result": step_result,
-                "completed_at": datetime.now(UTC).isoformat(),
-            },
-        ]
-        run.current_step = step_index + 1
-        run.status = "running"
-        await db.flush()
-        return await self._continue_workflow_run(db, run=run, workflow=workflow)
-
-    async def _continue_workflow_run(
-        self,
-        db: AsyncSession,
-        *,
-        run: AgentWorkflowRun,
-        workflow: AgentWorkflow,
-    ) -> dict[str, Any]:
-        steps = list(run.steps_snapshot or [])
-        while run.current_step < len(steps):
-            step_index = run.current_step
-            step = steps[step_index]
-            operation = str(step.get("operation") or "")
-            spec = tool_registry.get(operation)
-            if (
-                spec is None
-                or operation.startswith("agent.")
-                or spec.human_decision_required
-                or not spec.workflow_allowed
-            ):
-                run.status = "failed"
-                run.error_message = (
-                    f"Workflow step operation is not allowed: {operation}"
-                )
-                run.finished_at = datetime.now(UTC)
-                await self._sync_workflow_last_run(workflow, run)
-                await db.flush()
-                run = await self._refetch_workflow_run(db, run)
-                return {"run": self._workflow_run_out(run).model_dump(mode="json")}
-            acting_user = await db.get(User, run.user_id) if run.user_id else None
-            if acting_user is None:
-                run.status = "failed"
-                run.error_message = "Workflow owner is unavailable"
-                run.finished_at = datetime.now(UTC)
-                await self._sync_workflow_last_run(workflow, run)
-                await db.flush()
-                run = await self._refetch_workflow_run(db, run)
-                return {"run": self._workflow_run_out(run).model_dump(mode="json")}
-            try:
-                await self.access_scope_service.require_tool_access(
-                    db,
-                    user=acting_user,
-                    tool_name=spec.name,
-                    module=spec.module,
-                    for_workflow=True,
-                )
-            except HTTPException as exc:
-                run.status = "failed"
-                run.error_message = str(exc.detail)
-                run.finished_at = datetime.now(UTC)
-                await self._sync_workflow_last_run(workflow, run)
-                await db.flush()
-                run = await self._refetch_workflow_run(db, run)
-                return {"run": self._workflow_run_out(run).model_dump(mode="json")}
-            if spec.write:
-                summary = f"工作流「{workflow.name}」：{step.get('title') or operation}"
-                execution_context = {
-                    "workflow_id": str(workflow.id),
-                    "workflow_run_id": str(run.id),
-                    "workflow_step_index": step_index,
-                }
-                confirmation = await self.repo.create_confirmation(
-                    db,
-                    session_id=run.session_id,
-                    user_id=run.user_id,
-                    operation=operation,
-                    summary=summary,
-                    risk_level=spec.risk_level,
-                    request_payload=AgentToolExecuteRequest(
-                        operation=operation,
-                        params=step.get("params") or {},
-                        body=step.get("body"),
-                        subject=AgentTrustedSubject(
-                            tenant_id=acting_user.tenant_key or "default",
-                            user_id=acting_user.id,
-                            display_name=acting_user.name,
-                            source="automation",
-                        ),
-                        session_id=run.session_id,
-                        execution_context=execution_context,
-                        reason=summary,
-                    ).model_dump(mode="json"),
-                    expires_at=datetime.now(UTC)
-                    + timedelta(
-                        seconds=getattr(
-                            self.settings,
-                            "AGENT_WRITE_CONFIRM_TTL_SECONDS",
-                            300,
-                        )
-                    ),
-                )
-                run.status = "waiting_confirmation"
-                run.step_results = [
-                    *list(run.step_results or []),
-                    {
-                        "step_index": step_index,
-                        "status": "waiting_confirmation",
-                        "operation": operation,
-                        "confirmation_id": str(confirmation.id),
-                        "created_at": datetime.now(UTC).isoformat(),
-                    },
-                ]
-                await self._sync_workflow_last_run(workflow, run)
-                await db.flush()
-                run = await self._refetch_workflow_run(db, run)
-                return {
-                    "run": self._workflow_run_out(run).model_dump(mode="json"),
-                    "pending_confirmation": self._confirmation_out(
-                        confirmation
-                    ).model_dump(mode="json"),
-                }
-            try:
-                result = await self.tool_executor.execute(
-                    db,
-                    request=AgentToolExecuteRequest(
-                        operation=operation,
-                        params=step.get("params") or {},
-                        body=step.get("body"),
-                        subject=AgentTrustedSubject(
-                            tenant_id=acting_user.tenant_key or "default",
-                            user_id=acting_user.id,
-                            display_name=acting_user.name,
-                            source="automation",
-                        ),
-                        session_id=run.session_id,
-                        execution_context={
-                            "workflow_id": str(workflow.id),
-                            "workflow_run_id": str(run.id),
-                            "workflow_step_index": step_index,
-                        },
-                        reason=str(step.get("title") or operation),
-                    ),
-                    agent_service=self,
-                )
-            except Exception as exc:
-                run.status = "failed"
-                run.error_message = str(exc)
-                run.finished_at = datetime.now(UTC)
-                await self._sync_workflow_last_run(workflow, run)
-                await db.flush()
-                run = await self._refetch_workflow_run(db, run)
-                return {"run": self._workflow_run_out(run).model_dump(mode="json")}
-            run.step_results = [
-                *list(run.step_results or []),
-                {
-                    "step_index": step_index,
-                    "status": "succeeded",
-                    "operation": operation,
-                    "result": result.model_dump(mode="json"),
-                    "completed_at": datetime.now(UTC).isoformat(),
-                },
-            ]
-            run.current_step = step_index + 1
-            await db.flush()
-        run.status = "succeeded"
-        run.finished_at = datetime.now(UTC)
-        await self._sync_workflow_last_run(workflow, run)
-        await db.flush()
-        run = await self._refetch_workflow_run(db, run)
-        return {"run": self._workflow_run_out(run).model_dump(mode="json")}
-
-    async def _sync_workflow_last_run(
-        self, workflow: AgentWorkflow, run: AgentWorkflowRun
-    ) -> None:
-        workflow.last_run_id = run.id
-        workflow.last_run_status = run.status
-        workflow.last_run_at = datetime.now(UTC)
-
     async def _refetch_workflow(
         self, db: AsyncSession, workflow: AgentWorkflow
     ) -> AgentWorkflow:
@@ -1456,21 +1129,6 @@ class AgentService:
             .where(
                 AgentWorkflow.id == workflow.id,
                 AgentWorkflow.is_deleted.is_(False),
-            )
-            .execution_options(populate_existing=True)
-        )
-        return result.scalar_one()
-
-    async def _refetch_workflow_run(
-        self, db: AsyncSession, run: AgentWorkflowRun
-    ) -> AgentWorkflowRun:
-        if not hasattr(db, "execute"):
-            return run
-        result = await db.execute(
-            select(AgentWorkflowRun)
-            .where(
-                AgentWorkflowRun.id == run.id,
-                AgentWorkflowRun.is_deleted.is_(False),
             )
             .execution_options(populate_existing=True)
         )
@@ -2062,24 +1720,6 @@ class AgentService:
             version=skill.version,
             created_at=skill.created_at,
             updated_at=skill.updated_at,
-        )
-
-    @staticmethod
-    def _workflow_run_out(run: AgentWorkflowRun) -> AgentWorkflowRunOut:
-        return AgentWorkflowRunOut(
-            id=run.id,
-            workflow_id=run.workflow_id,
-            user_id=run.user_id,
-            session_id=run.session_id,
-            status=run.status,
-            current_step=run.current_step,
-            steps_snapshot=run.steps_snapshot or [],
-            step_results=run.step_results or [],
-            error_message=run.error_message,
-            started_at=run.started_at,
-            finished_at=run.finished_at,
-            created_at=run.created_at,
-            updated_at=run.updated_at,
         )
 
     def _confirmation_out(

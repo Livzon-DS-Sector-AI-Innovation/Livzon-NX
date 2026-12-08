@@ -1,5 +1,6 @@
 param(
   [switch]$NoBuild,
+  [switch]$NoWatch,
   # Review and explicitly authorize a one-shot development migration.
   [switch]$Migrate,
   # For an already authorized non-interactive invocation; never persisted.
@@ -76,13 +77,17 @@ try {
     return
   }
   Invoke-DevCompose -Arguments (@("up", "-d") + $buildArg)
+
+  Write-Host ""
+  Write-Host "Dazah root development stack requested."
+  Write-Host "Frontend: http://localhost:3000"
+  Write-Host "Backend:  http://localhost:8000/docs"
+  Write-Host "MinIO:    http://localhost:9001"
+  if (-not $NoWatch) {
+    Write-Host "Watching frontend source. Press Ctrl+C to stop watching and leave containers running."
+    Invoke-DevCompose -Arguments @("watch", "--no-up", "frontend")
+  }
 }
 finally {
   Pop-Location
 }
-
-Write-Host ""
-Write-Host "Dazah root development stack requested."
-Write-Host "Frontend: http://localhost:3000"
-Write-Host "Backend:  http://localhost:8000/docs"
-Write-Host "MinIO:    http://localhost:9001"

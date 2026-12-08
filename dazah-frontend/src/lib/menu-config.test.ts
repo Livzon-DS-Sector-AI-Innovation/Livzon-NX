@@ -73,23 +73,10 @@ describe('page permission menu boundary', () => {
     expect(getAuthorizedPageMenus(['energy'], grants)).toEqual([])
     for (const path of paths) expect(getPageKeyByPath(path)).toBeUndefined()
   })
-  it('merges energy entry and reports into one ledger while preserving separate grants', () => {
-    const grant = (key: string) => ({ page_key: `energy:${key}`, module_code: 'energy', permissions: ['access' as const, 'query' as const] })
-    const both = getAuthorizedPageMenus(['energy'], [grant('entry'), grant('reports')])[0].children
-    expect(both).toHaveLength(1)
-    expect(both[0]).toMatchObject({ label: '能源报表', path: '/energy/reports', activePaths: ['/energy/entry'] })
-    const entryOnly = getAuthorizedPageMenus(['energy'], [grant('entry')])[0].children
-    expect(entryOnly).toHaveLength(1)
-    expect(entryOnly[0]).toMatchObject({ key: 'entry', label: '能源报表', path: '/energy/entry', activePaths: [] })
-    expect(getPageKeyByPath('/energy/entry')).toBe('energy:entry')
-    expect(getPageKeyByPath('/energy/reports')).toBe('energy:reports')
-    expect(getAuthorizedPageMenus(['energy'], [grant('reports')])[0].children).toHaveLength(1)
-  })
-
   it('does not expose retired energy screens in navigation or inherit another page grant', () => {
     const energy = moduleMenus.find(menu => menu.moduleCode === 'energy')
     expect(energy?.children.map(item => item.path)).toEqual(['/energy', '/energy/reports', '/energy/settings'])
-    for (const path of ['/energy/analysis', '/energy/data-quality']) {
+    for (const path of ['/energy/entry', '/energy/analysis', '/energy/data-quality']) {
       expect(getPageKeyByPath(path)).toBeUndefined()
     }
   })
@@ -199,12 +186,12 @@ describe('page permission menu boundary', () => {
       role: 'user',
       module_codes: ['quality', 'administration', 'research'],
       page_permissions: [{
-        page_key: 'rd:project-initiation',
+        page_key: 'rd:projects',
         module_code: 'research',
         permissions: ['access'],
       }],
       page_permission_rollouts: {},
-    })).toBe('/rd/project-initiation')
+    })).toBe('/rd/projects')
   })
 
   it('keeps the first platform module as the administrator landing page', () => {
@@ -212,10 +199,10 @@ describe('page permission menu boundary', () => {
   })
 
   it('preserves permitted task links and rejects unauthorized post-login targets', () => {
-    const user = { role: 'user', page_permissions: [{ page_key: 'energy:entry', module_code: 'energy', permissions: ['access' as const, 'query' as const] }] }
-    const target = '/energy/entry?task=task-1&source=feishu'
+    const user = { role: 'user', page_permissions: [{ page_key: 'energy:reports', module_code: 'energy', permissions: ['access' as const, 'query' as const] }] }
+    const target = '/energy/reports?year=2026&month=7&reading_date=2026-07-01&dataset=%E7%94%B5%E9%87%8F'
     expect(getPostLoginPath(user, target)).toBe(target)
-    expect(getPostLoginPath(user, '/energy/settings')).toBe('/energy/entry')
+    expect(getPostLoginPath(user, '/energy/settings')).toBe('/energy/reports')
     expect(getPostLoginPath({ role: 'admin' }, target)).toBe(target)
   })
 
@@ -449,7 +436,7 @@ describe('equipment menu structure', () => {
     ['/equipment', 'equipment:console'],
     ['/equipment?module=inspection', 'equipment:inspection'],
     ['/equipment?module=maintenance', 'equipment:maintenance'],
-    ['/equipment?module=summary', 'equipment:maintenance'],
+    ['/equipment?module=summary', 'equipment:summary'],
     ['/equipment?module=assets', 'equipment:assets'],
     // 旧功能页与旧车间子路径仍按原功能页 key 解析（路由层重定向到工作台）
     ['/equipment/assets', 'equipment:assets'],
@@ -503,8 +490,7 @@ describe('equipment menu structure', () => {
     })).toBe('/equipment?module=inspection')
   })
 
-  it('lands users holding the repair grant on the summary entry first', () => {
-    // 汇总排菜单第一并复用设备检修授权：登录后落到工作台时与工作台默认落地一致
+  it('prioritizes the summary only when the user holds its page grant', () => {
     const user: Parameters<typeof getFirstAuthorizedModulePath>[0] = {
       role: 'user',
       page_permissions: [
@@ -512,7 +498,14 @@ describe('equipment menu structure', () => {
         { page_key: 'equipment:inspection', module_code: 'equipment', permissions: ['access', 'query'] },
       ],
     }
-    expect(getFirstAuthorizedModulePath(user)).toBe('/equipment?module=summary')
+    expect(getFirstAuthorizedModulePath(user)).toBe('/equipment?module=inspection')
+    expect(getFirstAuthorizedModulePath({
+      ...user,
+      page_permissions: [
+        ...(user.page_permissions ?? []),
+        { page_key: 'equipment:summary', module_code: 'equipment', permissions: ['access', 'query'] },
+      ],
+    })).toBe('/equipment?module=summary')
   })
 
   it('lets a user who only holds the ledger grant see and enter the ledger module', () => {
@@ -531,6 +524,23 @@ describe('equipment menu structure', () => {
     expect(getPostLoginPath(user, '/equipment?workshop=101-1&module=assets')).toBe('/equipment?workshop=101-1&module=assets')
     expect(getPostLoginPath(user, '/equipment?workshop=101-1&module=inspection')).toBe('/equipment?module=assets')
     expect(getPostLoginPath(user, '/equipment?workshop=101-1')).toBe('/equipment?workshop=101-1')
+  })
+
+  it('lists and restores the repair summary only for its own grant', () => {
+    const target = '/equipment?module=summary'
+    const summaryUser: Parameters<typeof getFirstAuthorizedModulePath>[0] = {
+      role: 'user',
+      page_permissions: [
+        { page_key: 'equipment:summary', module_code: 'equipment', permissions: ['access', 'query'] },
+      ],
+    }
+    const equipment = getAuthorizedPageMenus([], summaryUser.page_permissions).find((menu) => menu.key === 'equipment')
+    expect(equipment?.children.map((item) => item.key)).toEqual(['summary'])
+    expect(getPostLoginPath(summaryUser, target)).toBe(target)
+    expect(getPostLoginPath({ role: 'user', page_permissions: [
+      { page_key: 'equipment:summary', module_code: 'equipment', permissions: [] },
+      { page_key: 'equipment:maintenance', module_code: 'equipment', permissions: ['access', 'query'] },
+    ] }, '/equipment?workshop=101-1')).toBe('/equipment?workshop=101-1')
   })
 })
 

@@ -831,7 +831,7 @@ def _record_conditions(
     conditions: list[Any] = [RepairRecord.is_deleted == False]  # noqa: E712
     if workshop:
         conditions.append(RepairRecord.workshop_code == workshop)
-    if workshops:
+    if workshops is not None:
         conditions.append(RepairRecord.workshop_code.in_(workshops))
     if date_from is not None:
         conditions.append(RepairRecord.repaired_at >= date_from)
@@ -951,7 +951,9 @@ async def frequency(
     ]
 
 
-async def distinct_results(db: AsyncSession, workshop: str | None) -> list[str]:
+async def distinct_results(
+    db: AsyncSession, workshop: str | None, *, workshops: list[str] | None = None
+) -> list[str]:
     """维修后状态去重列表（筛选用）。"""
     conditions = [
         RepairRecord.is_deleted == False,  # noqa: E712
@@ -959,6 +961,8 @@ async def distinct_results(db: AsyncSession, workshop: str | None) -> list[str]:
     ]
     if workshop:
         conditions.append(RepairRecord.workshop_code == workshop)
+    if workshops is not None:
+        conditions.append(RepairRecord.workshop_code.in_(workshops))
     rows = (
         (
             await db.execute(
@@ -975,7 +979,7 @@ async def distinct_results(db: AsyncSession, workshop: str | None) -> list[str]:
 
 
 async def filter_options(
-    db: AsyncSession, workshop: str | None
+    db: AsyncSession, workshop: str | None, *, workshops: list[str] | None = None
 ) -> dict[str, list[str]]:
     """筛选下拉的去重选项：维修人员 / 故障描述 / 设备名称。
 
@@ -985,6 +989,8 @@ async def filter_options(
     conditions = [RepairRecord.is_deleted == False]  # noqa: E712
     if workshop:
         conditions.append(RepairRecord.workshop_code == workshop)
+    if workshops is not None:
+        conditions.append(RepairRecord.workshop_code.in_(workshops))
 
     person_rows = (
         await db.execute(
@@ -1523,14 +1529,16 @@ async def get_summary_settings(db: AsyncSession) -> dict[str, Any]:
 async def can_edit_summary_settings(
     db: AsyncSession, user: User | None
 ) -> bool:
-    """保存默认设置需要设备检修页的 operate 授权（管理员由权限服务放行）。"""
+    """修改检修汇总默认设置需要检修汇总页的操作授权。"""
     if user is None:
         return False
+    if user.role == "admin":
+        return True
     from app.platform.identity.page_permissions import PagePermissionService
 
     grants = await PagePermissionService().effective_grants(db, user=user)
     return any(
-        grant.page_key == "equipment:maintenance"
+        grant.page_key == "equipment:summary"
         and "operate" in grant.permissions
         for grant in grants
     )

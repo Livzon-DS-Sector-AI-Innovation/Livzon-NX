@@ -8,18 +8,19 @@ import { serverApiUrl } from '@/lib/server-api'
 import { UserFacingError } from '@/lib/user-error'
 import {
   ledgerRequest, EnergyLedgerRequestError, type LedgerActionResult,
-  type BotWrite, type Bot, type Notification, type ImportPreview, type ImportConfirm,
-  type TemplateDraft, type DirectReadingWrite, type DirectReading,
-  type UsageReviewResponse, type UsageReviewUpdate,
-  type EntryCardSettings, type EntryCardSettingsWrite, type EntryCardSend,
+  type BotWrite, type Bot, type Notification, type ImportPreview, type NumberImportConfirm,
+  type DirectReadingWrite, type DirectReading,
+  type EntryCardSettings, type EntryCardSettingsWrite, type EntryCardSend, type EntryCardSendResponse,
+  type WorkbookCell, type WorkbookNumberWrite,
+  type WorkbookCreate, type WorkbookDataset, type WorkbookEdit, type WorkbookReport,
 } from '@/lib/api/energy-ledger'
 
 async function write<T>(path: string, payload: unknown, method = 'POST') {
   return actionResult(async () => {
     const headers = await getAuthHeaders()
-    // Imports and reviews use the settings grant, not report grants.
-    if (path.startsWith('/imports/') || path.startsWith('/usage-reviews')) headers['X-Dazah-Page-Path'] = '/energy/settings'
-    if (path === '/input-readings') headers['X-Dazah-Page-Path'] = '/energy/entry'
+    // Workbook imports require the energy settings grant.
+    if (path.startsWith('/imports/')) headers['X-Dazah-Page-Path'] = '/energy/settings'
+    if (path === '/input-readings' || path === '/input-number') headers['X-Dazah-Page-Path'] = '/energy/reports'
     const result = await ledgerRequest<T>(path, { method, body: JSON.stringify(payload) }, headers)
     revalidatePath('/energy', 'layout')
     return result
@@ -39,26 +40,37 @@ export async function retryLedgerNotification(id: string) {
 
 const entryCardErrors = {
   409: {
-    ENERGY_ENTRY_CARD_SETTINGS_CHANGED: '填报计划已被修改，请重新载入后保存',
+    ENERGY_ENTRY_CARD_SETTINGS_CHANGED: '填报计划已被修改，请刷新页面后重新编辑并保存',
     ENERGY_ENTRY_CARD_BOT_DISABLED: '请先启用能源飞书机器人',
+    ENERGY_ENTRY_CARD_RECEIPT_NOT_RETRYABLE: '卡片更新状态已变化，请刷新后重试',
+    ENERGY_ENTRY_CARD_RECEIPT_BOT_UNAVAILABLE: '原飞书机器人已停用或更换，无法更新原卡片',
   },
   422: {
     ENERGY_ENTRY_CARD_RECIPIENT_INVALID: '收件人需绑定飞书用户 ID 并具有原始数据填写权限',
+    ENERGY_ENTRY_CARD_FIELDS_INVALID: '所选字段不属于该原始数据表或已不可填报，请重新分配',
     ENERGY_ENTRY_CARD_DATE_IN_FUTURE: '填报日期不能晚于今天',
+    ENERGY_ENTRY_CARD_WORKBOOK_FIELDS_MISSING: '所选月份的报表没有配置飞书填报字段',
   },
 }
 
 const entryDataset = z.enum(['饮用水码', '冰水码', '蒸汽码', '循环水码', '空气码', '电量'])
+const entryAssignments = z.array(z.strictObject({ recipient_id: z.uuid(), point_ids: z.array(z.uuid()).min(1) })).optional()
 const entrySettingsPayload = z.strictObject({
   version: z.number().int().nonnegative(),
   schedules: z.array(z.strictObject({
     dataset: entryDataset,
     recipient_id: z.uuid().nullish(),
+    assignments: entryAssignments,
     send_time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/).nullish(),
     previous_day: z.boolean().optional(),
   })).max(6),
 })
-const entrySendPayload = z.strictObject({ dataset: entryDataset, reading_date: z.iso.date() })
+const entrySendPayload = z.strictObject({
+  dataset: z.string().trim().min(1).max(100),
+  reading_date: z.iso.date(),
+  recipient_id: z.uuid().nullish(),
+  assignments: entryAssignments,
+})
 
 async function mutateEntryCards<T>(
   path: '/entry-card-settings' | '/entry-card-sends',
@@ -70,7 +82,7 @@ async function mutateEntryCards<T>(
     if (!headers.Authorization) throw new ActionRequestError(401, '请先登录')
     const schema = path === '/entry-card-settings' ? entrySettingsPayload : entrySendPayload
     const parsed = schema.safeParse(payload)
-    if (!parsed.success) throw new UserFacingError('请核对填报表、收件人和日期时间')
+    if (!parsed.success) throw new UserFacingError('请核对填报表、收件人、分配字段和日期时间')
     headers['X-Dazah-Page-Path'] = '/energy/settings'
     const response = await fetch(serverApiUrl(`/api/v1/energy${path}`), {
       method, headers, body: JSON.stringify(parsed.data), cache: 'no-store',
@@ -86,8 +98,26 @@ export async function saveEnergyEntryCardSettings(payload: EntryCardSettingsWrit
 }
 
 export async function sendEnergyEntryCard(payload: EntryCardSend) {
-  return mutateEntryCards<Notification>('/entry-card-sends', 'POST', payload)
+  return mutateEntryCards<EntryCardSendResponse>('/entry-card-sends', 'POST', payload)
 }
+
+export async function retryEnergyEntryCardReceipt(id: string, page: 'reports' | 'settings') {
+  return serverActionResult('重试更新飞书卡片', async () => {
+    const record = z.uuid().safeParse(id)
+    if (!record.success) throw new UserFacingError('填报卡片编号无效')
+    if (page !== 'reports' && page !== 'settings') throw new UserFacingError('当前页面不支持重试填报回执')
+    const headers = await getAuthHeaders()
+    if (!headers.Authorization) throw new ActionRequestError(401, '请先登录')
+    headers['X-Dazah-Page-Path'] = `/energy/${page}`
+    const response = await fetch(serverApiUrl(`/api/v1/energy/entry-card-receipts/${record.data}/retry`), {
+      method: 'POST', headers, cache: 'no-store',
+    })
+    await requireActionResponse(response, entryCardErrors)
+    const envelope: { data: Notification } = await response.json()
+    return envelope.data
+  })
+}
+
 export async function previewLedgerImport(formData: FormData) {
   const headers = await getAuthHeaders()
   headers['X-Dazah-Page-Path'] = '/energy/settings'
@@ -100,15 +130,68 @@ export async function previewLedgerImport(formData: FormData) {
   }
   return actionResult(() => ledgerRequest<ImportPreview>(`/imports/preview?${query}`, { method: 'POST', body: formData }, headers))
 }
-export async function confirmLedgerImport(id: string, payload: ImportConfirm) {
+export async function confirmLedgerImport(id: string) {
+  const payload: NumberImportConfirm = { reason: '通过能源报表导入 Excel' }
   return write<ImportPreview>(`/imports/${encodeURIComponent(id)}/confirm`, payload)
 }
-export async function prepareLedgerImport(id: string) {
-  return write<TemplateDraft>(`/imports/${encodeURIComponent(id)}/prepare`, {})
-}
-export async function saveUsageReviews(payload: UsageReviewUpdate) {
-  return write<UsageReviewResponse[]>('/usage-reviews', payload, 'PUT')
+export async function saveWorkbookNumber(payload: WorkbookNumberWrite) {
+  return write<WorkbookCell>('/input-number', payload, 'PUT')
 }
 export async function saveDirectReadings(payload: DirectReadingWrite) {
   return write<DirectReading>('/input-readings', payload, 'PUT')
+}
+
+const workbookPeriod = { year: z.number().int().min(2000).max(2100), month: z.number().int().min(1).max(12) }
+const workbookColumn = z.number().int().min(2).max(200)
+const workbookCreate = z.strictObject({ ...workbookPeriod, name: z.string().trim().min(1).max(31) })
+const workbookSave = z.strictObject({
+  ...workbookPeriod,
+  dataset: z.string().trim().min(1).max(100),
+  version: z.number().int().nonnegative(),
+  reason: z.string().trim().max(1000).optional(),
+  fields: z.array(z.strictObject({
+    column: workbookColumn, label: z.string().trim().min(1).max(120),
+    unit: z.string().trim().max(30).optional(), feishu_input: z.boolean().optional(), create: z.boolean().optional(),
+  })).max(199).optional(),
+  cells: z.array(z.strictObject({
+    day: z.number().int().min(1).max(31), column: workbookColumn,
+    input: z.strictObject({ kind: z.enum(['number', 'text', 'formula', 'blank']), content: z.string().max(2048).optional() }).nullable(),
+  })).max(6200).optional(),
+})
+
+const workbookErrors = {
+  409: {
+    ENERGY_WORKBOOK_NAME_EXISTS: '本月已有同名报表',
+    ENERGY_WORKBOOK_STALE: '报表已被修改，当前草稿已保留。请关闭编辑并重新打开后核对。',
+    ENERGY_WORKBOOK_FIELD: '字段位置已被修改，请核对最新报表',
+    ENERGY_WORKBOOK_LIMIT: '本月报表已达到容量上限',
+  },
+  422: {
+    ENERGY_WORKBOOK_NAME: '请使用有效的 Excel 工作表名称',
+    ENERGY_WORKBOOK_CELL: '单元格超出本月日期或字段范围',
+  },
+}
+
+async function mutateWorkbook<T>(path: string, method: 'POST' | 'PUT', schema: z.ZodType, payload: unknown) {
+  return serverActionResult(path, async () => {
+    const headers = await getAuthHeaders()
+    if (!headers.Authorization) throw new ActionRequestError(401, '请先登录')
+    const parsed = schema.safeParse(payload)
+    if (!parsed.success) throw new UserFacingError('请核对报表名称、字段和单元格内容')
+    headers['X-Dazah-Page-Path'] = '/energy/reports'
+    const response = await fetch(serverApiUrl(`/api/v1/energy${path}`), {
+      method, headers, body: JSON.stringify(parsed.data), cache: 'no-store',
+    })
+    await requireActionResponse(response, workbookErrors)
+    const envelope: { data: T } = await response.json()
+    return envelope.data
+  })
+}
+
+export async function createEnergyWorkbook(payload: WorkbookCreate) {
+  return mutateWorkbook<WorkbookDataset>('/reporting/datasets', 'POST', workbookCreate, payload)
+}
+
+export async function saveEnergyWorkbook(payload: WorkbookEdit) {
+  return mutateWorkbook<WorkbookReport>('/reporting/workbook', 'PUT', workbookSave, payload)
 }
