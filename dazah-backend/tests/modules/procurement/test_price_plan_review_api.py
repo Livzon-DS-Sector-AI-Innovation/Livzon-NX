@@ -20,7 +20,10 @@ def build_workbook() -> bytes:
     worksheet = workbook.active
     worksheet.title = "五金"
     worksheet.append(["物料编码", "物料名称", "规格型号", "单位"])
+    # 阀门行：预审进结果
     worksheet.append(["51012345", "不锈钢球阀", "Q11F DN25 PN16 RF 304 HG", "个"])
+    # 普通五金行：预审范围外，不进结果
+    worksheet.append(["", "六角螺栓", "M16x60 304", "个"])
     buffer = BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()
@@ -67,8 +70,10 @@ async def test_preview_returns_row_conclusions(review_client):
     body = response.json()
     assert body["code"] == 200
     rows = body["data"]["rows"]
+    # 两行数据只返回阀门行；普通五金行（六角螺栓）被预审范围过滤
     assert len(rows) == 1
     assert rows[0]["material_code"] == "51012345"
+    assert rows[0]["material_name"] == "不锈钢球阀"
     # 编码不在库 → 不再提示编码问题，直接按分类审核结论
     assert rows[0]["conclusion"] == "ok"
     assert rows[0]["issues"] == []
