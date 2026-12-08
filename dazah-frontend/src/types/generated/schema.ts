@@ -9352,7 +9352,7 @@ export interface paths {
         put?: never;
         /**
          * 下载申购单预审回填表
-         * @description 按与预审相同的规则重新审核后在副本上追加「预审结论」「缺项提示」两列，Excel 来源在原表副本回填，飞书表格来源生成新表；格式与合并单元格不动。
+         * @description 按与预审相同的规则（仅阀门与法兰行）重新审核后在副本上追加「预审结论」「缺项提示」两列，其余行结论留空；Excel 来源在原表副本回填，飞书表格来源生成新表；格式与合并单元格不动。
          */
         post: operations["download_plan_review_records_api_v1_procurement_material_prices_plan_review_download_post"];
         delete?: never;
@@ -9372,7 +9372,7 @@ export interface paths {
         put?: never;
         /**
          * 申购单预审
-         * @description 上传五金申购单 Excel 或粘贴飞书电子表格链接，按采购标准逐行审核（编码核对、阀门/法兰必填要素、仪表品牌型号、普通五金规格），返回逐行结论与缺项提示。只读不写库。
+         * @description 上传五金申购单 Excel 或粘贴飞书电子表格链接，仅对阀门与法兰行按采购标准逐行审核（阀门需公称压力/DN/执行标准，法兰需类型/DN/压力/密封面/材质/执行标准），其余物料行不进结果。返回逐行结论与缺项提示。只读不写库。
          */
         post: operations["preview_plan_review_records_api_v1_procurement_material_prices_plan_review_preview_post"];
         delete?: never;
@@ -56069,6 +56069,13 @@ export interface components {
             planned_end?: string | null;
             /** Planned Start */
             planned_start?: string | null;
+            /**
+             * Rendered
+             * @description 妙搭整票全文（rendered.measureSections 含条文原文/勾选态/签字人）
+             */
+            rendered?: {
+                [key: string]: unknown;
+            };
             /** Risk Selected */
             risk_selected?: number[];
             /** Status */
