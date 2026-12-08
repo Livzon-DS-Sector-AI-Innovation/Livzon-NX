@@ -515,6 +515,8 @@ export interface ScheduleMergeReport {
   /** 本次以新文件修正了历史 */
   corrected?: boolean
   warning?: string
+  /** 与上一版相比的排产变动处数（减批 / 加批 / 调整）；首次上传或比对失败时为空 */
+  plan_changes?: number
 }
 
 // ============ 排产校验（当前仅 FA） ============
@@ -812,6 +814,10 @@ export interface FermentationBoard {
   extract_finished_inbound_kg?: number | null
   tanks: BoardTank[]
   recent: BoardRecentBatch[]
+  /** 批次实时状态（一个批号一行，从种子到放罐）；未接入批次时间线或无发酵权限时为空 */
+  batches?: BoardBatch[]
+  /** 该产品是否已接入批次时间线；false 时批次为空，看板退回按罐展示 */
+  batch_timeline?: boolean
   /** 已录入实际产量的最近 12 批（按批次顺序升序），outputs 单位 kg；
    * avg_yield_kg 为后端口径的平均单产（DR 含中试产量摊入正式批），缺省时前端按柱子自算；
    * avg_yield_kg_excl_pilot 为不含中试产量的大罐批均值（仅 DR 提供，口径切换用） */
@@ -839,6 +845,62 @@ export interface FermentationBoard {
   extraction: BoardExtraction | null
   alerts: BoardAlert[]
   maintenance: BoardMaintenance[]
+}
+
+/** 批次实时状态里的一步（接种 / 进罐 / 倒罐 / 放罐）：罐号与时刻 */
+export interface BoardBatchStep {
+  tank_no?: string | null
+  /** 排产时刻；排产表只给日期的为 YYYY-MM-DD */
+  plan_at: string | null
+  /** 实际时刻（已确认移种 / 已录放罐）；null 表示未录入或还没到 */
+  actual_at?: string | null
+}
+
+export type BoardBatchStage = 'seed' | 'seed2' | 'ferment' | 'turn' | 'dump'
+
+/** 看板「批次实时状态」的一行：一个在途批号从种子到放罐 */
+export interface BoardBatch {
+  batch_no: string
+  /** 两批一组的组号；相邻且组号相同的行，相同内容的列合并居中（美伐他汀） */
+  group_id: string | null
+  /** 该批经过的阶段（按顺序） */
+  steps: BoardBatchStage[]
+  /** 现在走到的阶段；null 表示还没开始（今天晚些时候才接种） */
+  stage: BoardBatchStage | null
+  /** 登记了「弃种」：该批标红、批号划掉 */
+  abandoned: boolean
+  abandon_reason: string | null
+  /** 该批其他的异常登记（最近两条） */
+  anomalies: {
+    anomaly_type: ScheduleAnomalyType
+    type_label: string
+    reason: string
+  }[]
+  seed: BoardBatchStep | null
+  /** 二级种子（三级发酵的产品才有） */
+  seed2: BoardBatchStep | null
+  ferment: BoardBatchStep | null
+  /** 倒罐：两批并罐后继续发酵（他汀才有） */
+  turn: BoardBatchStep | null
+  dump: BoardBatchStep | null
+  /** 已培养时长（小时）：发酵阶段从进发酵罐起算，种子阶段从进当前种子罐起算；还没接种为 null */
+  cultured_hours: number | null
+  /** 计划总周期（小时）：排产进发酵罐到排产放罐 */
+  cycle_hours: number | null
+  /** 该批所在罐的检修标注 */
+  maintenance: { tank_no: string; note: string } | null
+  /** 检修操作对着的罐（发酵罐 / 倒罐后的罐 / 放罐罐） */
+  action_tank_no: string | null
+  /** 该罐当前的罐状态行 */
+  tank: BoardTank | null
+  /** 确认移种要提交的批号（两批一组为复合批号）；不可确认时为 null */
+  confirm_batch_no: string | null
+  /** 操作按钮是否可用（后端按阶段和罐状态判定；权限与是否当前周期由前端再收一道） */
+  actions: {
+    confirm_inoculation: boolean
+    mark_maintenance: boolean
+    release_maintenance: boolean
+  }
 }
 
 /** FL 氟苯尼考批次（工序流转口径）；产量类字段无提炼权限时不下发 */
@@ -907,20 +969,26 @@ export interface FlBoard {
 
 // ============ 排产异常记录 ============
 
-/** 排产计划外异常类型 */
+/** 排产计划外异常类型；abandoned（弃种）会让看板把该批标红、批号划掉 */
 export type ScheduleAnomalyType =
   | 'delayed'
   | 'reduced'
   | 'reseeded'
   | 'contamination'
+  | 'abandoned'
   | 'other'
 
-/** 排产异常记录（人工登记计划外变化） */
+/** 异常所在阶段（选填）：种子 / 发酵 / 倒罐 / 放罐 */
+export type ScheduleAnomalyStage = 'seed' | 'ferment' | 'turn' | 'dump'
+
+/** 排产异常记录（按发生日期人工登记计划外变化；批号、罐号、阶段选填） */
 export interface ScheduleAnomalyRecord {
   id: string
   product_code: string
-  batch_no: string
+  batch_no?: string | null
   tank_no?: string | null
+  stage?: ScheduleAnomalyStage | null
+  stage_label?: string | null
   anomaly_type: ScheduleAnomalyType
   anomaly_type_label: string
   /** 异常发生日期（YYYY-MM-DD） */
@@ -928,17 +996,163 @@ export interface ScheduleAnomalyRecord {
   reason: string
   remark?: string | null
   created_by_name?: string | null
+  updated_by_name?: string | null
+  /** 作废时间；非空表示该记录已作废（保留在台账里，不再参与说明排产变动） */
+  voided_at?: string | null
+  void_reason?: string | null
   created_at?: string | null
   updated_at?: string | null
 }
 
-/** 排产异常登记入参 */
+/** 排产异常登记入参（登记与修改共用；产品由 action 按当前上下文带入） */
 export interface ScheduleAnomalyInput {
   product_code: string
-  batch_no: string
+  /** 批号（选填）：可写复合批号或只写编号，如 MV-26009/010、26314 */
+  batch_no?: string | null
   tank_no?: string | null
+  stage?: ScheduleAnomalyStage | null
   anomaly_type: ScheduleAnomalyType
   event_date: string
   reason: string
   remark?: string | null
+  /** 来源备注标识：从待确认的减批备注登记时带上，该备注即算已确认 */
+  note_key?: string | null
+}
+
+/** 排产异常修改入参：产品不可改，其余字段整体替换 */
+export type ScheduleAnomalyUpdateInput = Omit<
+  ScheduleAnomalyInput,
+  'product_code' | 'note_key'
+>
+
+// ============ 排产按日期汇总 ============
+
+/** 排产阶段（安排与变动共用）：seed2 为三级发酵的二级种子 */
+export type SchedulePlanStage = 'seed' | 'seed2' | 'ferment' | 'turn' | 'dump'
+
+/** 换表时的一处安排变动：removed 减批 / added 加批 / moved 调整时间或罐号 */
+export type ScheduleChangeKind = 'removed' | 'added' | 'moved'
+
+/** 按日期汇总里的一条安排；change_kind 非空表示这条安排有变动 */
+export interface ScheduleDailyEvent {
+  stage: SchedulePlanStage
+  stage_label: string
+  batch_no: string
+  tank_no?: string | null
+  /** 安排时刻 HH:MM；排产表只给日期时为空 */
+  planned_time?: string | null
+  change_kind?: ScheduleChangeKind | null
+  change_label?: string | null
+  /** 从哪天挪来（MM-DD HH:MM） */
+  moved_from?: string | null
+  actual_inoculated_at?: string | null
+  actual_dumped_at?: string | null
+  /** 进发酵罐的安排日已过，却没有实际记录（和"还没到时间"区分开） */
+  actual_missing?: boolean
+  yield_kg?: number | null
+}
+
+/** 按日期汇总里的一条排产变动 */
+export interface ScheduleDailyChange {
+  id: string
+  event_date: string
+  stage: SchedulePlanStage
+  stage_label: string
+  batch_no: string
+  tank_no?: string | null
+  change_kind: ScheduleChangeKind
+  change_label: string
+  new_tank_no?: string | null
+  old_at?: string | null
+  new_at?: string | null
+  /** 已被异常登记说明 */
+  explained: boolean
+  /** 先减后又加回，排产等于没变 */
+  restored: boolean
+  /** 排产员标记了不用处理：仍在汇总里留痕，但不再提示补录 */
+  dismissed?: boolean
+  /** 产生该变动的换表时间 */
+  recorded_at?: string | null
+  /** 换表人 */
+  recorded_by_name?: string | null
+}
+
+/** 一天一行：当天的排产安排、变动、异常登记与状态 */
+export interface ScheduleDailyDay {
+  /** YYYY-MM-DD */
+  date: string
+  status: 'pending' | 'explained' | 'registered' | 'normal' | 'blank'
+  status_label: string
+  events: ScheduleDailyEvent[]
+  changes: ScheduleDailyChange[]
+  anomalies: ScheduleAnomalyRecord[]
+}
+
+export interface ScheduleDailySummaryInfo {
+  status_counts: Record<string, number>
+  pending_days: number
+  change_count: number
+  anomaly_count: number
+}
+
+/** 排产按日期汇总的响应 */
+export interface ScheduleDailyOverview {
+  product_code: string
+  date_from: string
+  date_to: string
+  /** 当前排产（最新存档）的换表时间 */
+  plan_uploaded_at?: string | null
+  days: ScheduleDailyDay[]
+  summary: ScheduleDailySummaryInfo
+}
+
+// ============ 排产待处理事项 ============
+
+/** 一条待确认的减批备注（落在某一天）：读自最新排产表的「备注」行，是草稿，要人确认 */
+export interface ScheduleTodoDraft {
+  /** 备注标识：登记 / 忽略都按它记，同一条备注只提示一次 */
+  note_key: string
+  /** 备注原文（已去掉序号） */
+  text: string
+  /** 备注里读出的日期；读不出为空，由登记人选 */
+  event_date: string | null
+  tank_no: string | null
+  stage: ScheduleAnomalyStage | null
+  stage_label: string | null
+  /** 这一天减了几批；分不清时为空 */
+  cut_count: number | null
+  /** pending 待确认 / dismissed 已忽略 */
+  status: 'pending' | 'dismissed'
+  status_label: string
+}
+
+/** 一处待处理的排产变动：还没登记原因、也没标记不用处理 */
+export interface ScheduleTodoChange extends ScheduleDailyChange {
+  /** 同一天同一批合计几处变动（只列最新一处） */
+  repeat: number
+  /** 换表人姓名；自动同步进来的表显示「自动同步」 */
+  source_label: string
+}
+
+/** 一批安排了进发酵罐、日子过完却没有实际记录也没登记原因 */
+export interface ScheduleTodoMissing {
+  /** YYYY-MM-DD */
+  event_date: string
+  batch_no: string
+  tank_no: string | null
+  /** 安排时刻 HH:MM；排产表只给日期时为空 */
+  planned_time: string | null
+}
+
+export interface ScheduleTodos {
+  product_code: string
+  drafts: ScheduleTodoDraft[]
+  changes: ScheduleTodoChange[]
+  missing: ScheduleTodoMissing[]
+  summary: {
+    draft_count: number
+    dismissed_draft_count: number
+    change_count: number
+    missing_count: number
+  }
 }

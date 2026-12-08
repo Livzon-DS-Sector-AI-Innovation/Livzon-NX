@@ -304,6 +304,43 @@ describe('SchedulingPage archive flow', () => {
     expect(text).toContain('Excel 解析失败：bad')
   })
 
+  const uploadWithPlanChanges = (planChanges: number) => ({
+    ...UPLOAD_RESULT,
+    data: {
+      ...UPLOAD_RESULT.data,
+      merge: { recognized: true, plan_changes: planChanges },
+    },
+  })
+
+  it('mentions plan changes after archiving a new sheet (a prompt, not a modal)', async () => {
+    actions.uploadScheduleExcel.mockResolvedValue(uploadWithPlanChanges(3))
+    await render()
+
+    await act(async () => {
+      fakeUpload.trigger?.(new File(['fake'], 'plan.xlsx'))
+      await new Promise((r) => setTimeout(r, 60))
+    })
+    const text = (container.textContent || '') + (document.body.textContent || '')
+    expect(text).toContain('已存档：9月排产.xlsx')
+    expect(text).toContain('与上一版相比有 3 处排产变动')
+    expect(text).toContain('异常记录 → 按日期汇总')
+    // 只提一句去哪处理：不弹窗打断上传
+    expect(document.querySelector('.ant-modal-wrap:not([style*="display: none"])')).toBeNull()
+  })
+
+  it('stays quiet when the new sheet changes nothing', async () => {
+    actions.uploadScheduleExcel.mockResolvedValue(uploadWithPlanChanges(0))
+    await render()
+
+    await act(async () => {
+      fakeUpload.trigger?.(new File(['fake'], 'same.xlsx'))
+      await new Promise((r) => setTimeout(r, 60))
+    })
+    const text = (container.textContent || '') + (document.body.textContent || '')
+    expect(text).toContain('已存档：9月排产.xlsx')
+    expect(text).not.toContain('处排产变动')
+  })
+
   const UPLOAD_WITH_HISTORY_CHANGES = {
     ...UPLOAD_RESULT,
     data: {
