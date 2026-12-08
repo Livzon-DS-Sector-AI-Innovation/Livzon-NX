@@ -90423,7 +90423,7 @@
         "type": "object"
       },
       "ScheduleAnomalyBody": {
-        "description": "排产异常记录写入体（空值/空白由服务层统一校验并转业务 400）。",
+        "description": "排产异常登记体。\n\n以发生日期为主，批号、罐号、阶段选填；空白值由服务层校验并转业务 400。",
         "properties": {
           "anomaly_type": {
             "description": "异常类型",
@@ -90433,16 +90433,36 @@
             "type": "string"
           },
           "batch_no": {
-            "description": "批号",
-            "maxLength": 64,
-            "title": "Batch No",
-            "type": "string"
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "批号（选填）",
+            "title": "Batch No"
           },
           "event_date": {
             "description": "异常发生日期",
             "format": "date",
             "title": "Event Date",
             "type": "string"
+          },
+          "note_key": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "来源备注标识：从待确认的减批备注登记时带上，该备注即算已确认",
+            "title": "Note Key"
           },
           "product_code": {
             "default": "FA",
@@ -90470,6 +90490,19 @@
             "description": "备注（选填）",
             "title": "Remark"
           },
+          "stage": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "阶段（选填）：seed/ferment/turn/dump",
+            "title": "Stage"
+          },
           "tank_no": {
             "anyOf": [
               {
@@ -90485,12 +90518,111 @@
           }
         },
         "required": [
-          "batch_no",
           "anomaly_type",
           "event_date",
           "reason"
         ],
         "title": "ScheduleAnomalyBody",
+        "type": "object"
+      },
+      "ScheduleAnomalyUpdateBody": {
+        "description": "排产异常修改体：产品不可改，其余字段整体替换。",
+        "properties": {
+          "anomaly_type": {
+            "description": "异常类型",
+            "maxLength": 24,
+            "minLength": 1,
+            "title": "Anomaly Type",
+            "type": "string"
+          },
+          "batch_no": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "批号（选填）",
+            "title": "Batch No"
+          },
+          "event_date": {
+            "description": "异常发生日期",
+            "format": "date",
+            "title": "Event Date",
+            "type": "string"
+          },
+          "reason": {
+            "description": "原因（必填）",
+            "maxLength": 255,
+            "title": "Reason",
+            "type": "string"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "maxLength": 255,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "备注（选填）",
+            "title": "Remark"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "maxLength": 16,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "阶段（选填）：seed/ferment/turn/dump",
+            "title": "Stage"
+          },
+          "tank_no": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "罐号（选填）",
+            "title": "Tank No"
+          }
+        },
+        "required": [
+          "anomaly_type",
+          "event_date",
+          "reason"
+        ],
+        "title": "ScheduleAnomalyUpdateBody",
+        "type": "object"
+      },
+      "ScheduleAnomalyVoidBody": {
+        "description": "排产异常作废体：必须填写作废原因。",
+        "properties": {
+          "void_reason": {
+            "description": "作废原因（必填）",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Void Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "void_reason"
+        ],
+        "title": "ScheduleAnomalyVoidBody",
         "type": "object"
       },
       "ScheduleConstraintBody": {
@@ -90632,6 +90764,38 @@
           }
         },
         "title": "ScheduleDraftBody",
+        "type": "object"
+      },
+      "ScheduleNoteDismissBody": {
+        "description": "忽略一条减批备注：标识与原文都来自待处理事项列表。",
+        "properties": {
+          "note_key": {
+            "description": "备注标识",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Note Key",
+            "type": "string"
+          },
+          "product_code": {
+            "default": "FA",
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Product Code",
+            "type": "string"
+          },
+          "text": {
+            "description": "备注原文",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "note_key",
+          "text"
+        ],
+        "title": "ScheduleNoteDismissBody",
         "type": "object"
       },
       "ScheduledTaskCreate": {
@@ -188866,6 +189030,18 @@
             }
           },
           {
+            "description": "是否包含已作废记录",
+            "in": "query",
+            "name": "include_voided",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "是否包含已作废记录",
+              "title": "Include Voided",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "cookie",
             "name": "auth_token",
             "required": false,
@@ -188969,6 +189145,181 @@
         ]
       }
     },
+    "/api/v1/production/schedule-anomalies/daily": {
+      "get": {
+        "description": "一天一行：当天的排产安排、换表变动、异常登记与状态（待补录等）。",
+        "operationId": "daily_schedule_anomalies_api_v1_production_schedule_anomalies_daily_get",
+        "parameters": [
+          {
+            "description": "产品代码",
+            "in": "query",
+            "name": "product",
+            "required": false,
+            "schema": {
+              "default": "FA",
+              "description": "产品代码",
+              "maxLength": 32,
+              "minLength": 1,
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "description": "汇总开始日期（含）",
+            "in": "query",
+            "name": "date_from",
+            "required": true,
+            "schema": {
+              "description": "汇总开始日期（含）",
+              "format": "date",
+              "title": "Date From",
+              "type": "string"
+            }
+          },
+          {
+            "description": "汇总结束日期（含）",
+            "in": "query",
+            "name": "date_to",
+            "required": true,
+            "schema": {
+              "description": "汇总结束日期（含）",
+              "format": "date",
+              "title": "Date To",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Daily Schedule Anomalies Api V1 Production Schedule Anomalies Daily Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "按日期汇总排产安排、变动与异常",
+        "tags": [
+          "生产管理",
+          "生产管理 - 排产异常记录"
+        ]
+      }
+    },
+    "/api/v1/production/schedule-anomalies/daily/export": {
+      "get": {
+        "operationId": "export_daily_schedule_anomalies_api_v1_production_schedule_anomalies_daily_export_get",
+        "parameters": [
+          {
+            "description": "产品代码",
+            "in": "query",
+            "name": "product",
+            "required": false,
+            "schema": {
+              "default": "FA",
+              "description": "产品代码",
+              "maxLength": 32,
+              "minLength": 1,
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "description": "汇总开始日期（含）",
+            "in": "query",
+            "name": "date_from",
+            "required": true,
+            "schema": {
+              "description": "汇总开始日期（含）",
+              "format": "date",
+              "title": "Date From",
+              "type": "string"
+            }
+          },
+          {
+            "description": "汇总结束日期（含）",
+            "in": "query",
+            "name": "date_to",
+            "required": true,
+            "schema": {
+              "description": "汇总结束日期（含）",
+              "format": "date",
+              "title": "Date To",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "导出排产按日期汇总 Excel",
+        "tags": [
+          "生产管理",
+          "生产管理 - 排产异常记录"
+        ]
+      }
+    },
     "/api/v1/production/schedule-anomalies/export": {
       "get": {
         "operationId": "export_schedule_anomalies_api_v1_production_schedule_anomalies_export_get",
@@ -189064,6 +189415,18 @@
             }
           },
           {
+            "description": "是否包含已作废记录",
+            "in": "query",
+            "name": "include_voided",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "是否包含已作废记录",
+              "title": "Include Voided",
+              "type": "boolean"
+            }
+          },
+          {
             "in": "cookie",
             "name": "auth_token",
             "required": false,
@@ -189101,6 +189464,147 @@
           }
         },
         "summary": "导出排产异常记录 Excel",
+        "tags": [
+          "生产管理",
+          "生产管理 - 排产异常记录"
+        ]
+      }
+    },
+    "/api/v1/production/schedule-anomalies/{anomaly_id}": {
+      "patch": {
+        "operationId": "update_schedule_anomaly_api_v1_production_schedule_anomalies__anomaly_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "anomaly_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Anomaly Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleAnomalyUpdateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Update Schedule Anomaly Api V1 Production Schedule Anomalies  Anomaly Id  Patch"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "修改排产异常",
+        "tags": [
+          "生产管理",
+          "生产管理 - 排产异常记录"
+        ]
+      }
+    },
+    "/api/v1/production/schedule-anomalies/{anomaly_id}/void": {
+      "post": {
+        "description": "作废保留记录与作废原因，不做物理删除；已作废记录不能重复作废。",
+        "operationId": "void_schedule_anomaly_api_v1_production_schedule_anomalies__anomaly_id__void_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "anomaly_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Anomaly Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleAnomalyVoidBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Void Schedule Anomaly Api V1 Production Schedule Anomalies  Anomaly Id  Void Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "作废排产异常",
         "tags": [
           "生产管理",
           "生产管理 - 排产异常记录"
@@ -190002,6 +190506,354 @@
         "tags": [
           "生产管理",
           "生产管理 - 排产计划存档"
+        ]
+      }
+    },
+    "/api/v1/production/schedule-todos": {
+      "get": {
+        "description": "当前产品的待确认减批备注、待补录原因的排产变动、待补录的进罐。",
+        "operationId": "list_schedule_todos_api_v1_production_schedule_todos_get",
+        "parameters": [
+          {
+            "description": "产品代码",
+            "in": "query",
+            "name": "product",
+            "required": false,
+            "schema": {
+              "default": "FA",
+              "description": "产品代码",
+              "maxLength": 32,
+              "minLength": 1,
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response List Schedule Todos Api V1 Production Schedule Todos Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "排产待处理事项（备注 / 变动 / 进罐）",
+        "tags": [
+          "生产管理",
+          "生产管理 - 排产待处理事项"
+        ]
+      }
+    },
+    "/api/v1/production/schedule-todos/changes/{change_id}/dismiss": {
+      "post": {
+        "description": "标记后这处变动不再提示补录原因；排产记录与变动记录都原样保留。",
+        "operationId": "dismiss_schedule_change_api_v1_production_schedule_todos_changes__change_id__dismiss_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Change Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "产品代码",
+            "in": "query",
+            "name": "product",
+            "required": false,
+            "schema": {
+              "default": "FA",
+              "description": "产品代码",
+              "maxLength": 32,
+              "minLength": 1,
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Dismiss Schedule Change Api V1 Production Schedule Todos Changes  Change Id  Dismiss Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "把一处排产变动标记为不用处理",
+        "tags": [
+          "生产管理",
+          "生产管理 - 排产待处理事项"
+        ]
+      }
+    },
+    "/api/v1/production/schedule-todos/changes/{change_id}/restore": {
+      "post": {
+        "operationId": "restore_schedule_change_api_v1_production_schedule_todos_changes__change_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Change Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "产品代码",
+            "in": "query",
+            "name": "product",
+            "required": false,
+            "schema": {
+              "default": "FA",
+              "description": "产品代码",
+              "maxLength": 32,
+              "minLength": 1,
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Restore Schedule Change Api V1 Production Schedule Todos Changes  Change Id  Restore Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "撤销「不用处理」标记",
+        "tags": [
+          "生产管理",
+          "生产管理 - 排产待处理事项"
+        ]
+      }
+    },
+    "/api/v1/production/schedule-todos/notes/dismiss": {
+      "post": {
+        "description": "忽略后同一条备注不再出现在待确认里；可从已忽略列表恢复。",
+        "operationId": "dismiss_schedule_note_api_v1_production_schedule_todos_notes_dismiss_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScheduleNoteDismissBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Dismiss Schedule Note Api V1 Production Schedule Todos Notes Dismiss Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "忽略一条减批备注",
+        "tags": [
+          "生产管理",
+          "生产管理 - 排产待处理事项"
+        ]
+      }
+    },
+    "/api/v1/production/schedule-todos/notes/{note_key}/restore": {
+      "post": {
+        "operationId": "restore_schedule_note_api_v1_production_schedule_todos_notes__note_key__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "note_key",
+            "required": true,
+            "schema": {
+              "title": "Note Key",
+              "type": "string"
+            }
+          },
+          {
+            "description": "产品代码",
+            "in": "query",
+            "name": "product",
+            "required": false,
+            "schema": {
+              "default": "FA",
+              "description": "产品代码",
+              "maxLength": 32,
+              "minLength": 1,
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Restore Schedule Note Api V1 Production Schedule Todos Notes  Note Key  Restore Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "把忽略的备注放回待确认",
+        "tags": [
+          "生产管理",
+          "生产管理 - 排产待处理事项"
         ]
       }
     },

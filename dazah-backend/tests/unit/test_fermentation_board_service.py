@@ -1381,6 +1381,37 @@ def test_find_mp_period_block_boundaries() -> None:
     assert aug["end"] == date(2026, 8, 26)
 
 
+def test_mp_timeline_pairs_composite_batches_with_their_own_fermenters() -> None:
+    """霉酚酸复合批号与复合罐号按位置配对（与 DR、他汀同一规则）。
+
+    排产表把 26246/47 写在同一列：一个种子罐接了两批，分别移进 A304、A311；
+    放罐罐同样按位置。不能把两批都记在第一台罐上。
+    """
+    rows = _mp_rows()
+    sep = next(i for i, row in enumerate(rows) if row[:1] == ["2026年09月MC放罐计划"])
+    rows[sep + 2][12] = "26256/57"
+    rows[sep + 3][12] = "A102"
+    rows[sep + 8][14] = "26256/57"
+    rows[sep + 9][14] = "A304/311"
+    rows[sep + 11][22] = "26256/57"
+    rows[sep + 12][22] = "A304/311"
+
+    timeline = board._mp_batch_timeline(rows)
+    assert timeline["MC-26256"]["ferm_tank"] == "A304"
+    assert timeline["MC-26257"]["ferm_tank"] == "A311"
+    assert timeline["MC-26256"]["dump_tank"] == "A304"
+    assert timeline["MC-26257"]["dump_tank"] == "A311"
+    assert timeline["MC-26256"]["inoculate"] == timeline["MC-26257"]["inoculate"]
+    assert timeline["MC-26256"]["inoculate"] == datetime(2026, 9, 14, 14, 0)
+
+    # 罐状态表：A304、A311 各显示自己那一批
+    payload = board.build_mp_board(rows, [], datetime(2026, 9, 16, 12, 0), product="MC")
+    assert payload is not None
+    by_tank = {tank["tank_no"]: tank["batch_no"] for tank in payload["tanks"]}
+    assert by_tank["A304"] == "MC-26256"
+    assert by_tank["A311"] == "MC-26257"
+
+
 def test_build_mp_board_tank_states_and_kpis() -> None:
     rows = _mp_rows()
     now = datetime(2026, 9, 15, 12, 0)

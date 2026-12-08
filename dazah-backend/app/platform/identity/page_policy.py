@@ -3806,9 +3806,57 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         anomalies_page + overview,
         scope_adapter="production.plan",
     )
+    # 按日期汇总（当天的安排 / 换表变动 / 异常登记）：只读，与列表同权限口径
+    add(
+        "GET",
+        "/schedule-anomalies/daily",
+        anomalies_page + overview,
+        scope_adapter="production.plan",
+    )
+    add(
+        "GET",
+        "/schedule-anomalies/daily/export",
+        anomalies_page + overview,
+        scope_adapter="production.plan",
+    )
+    # 登记/修改/作废都要求 operate；作废保留记录与原因，不做物理删除
     add(
         "POST",
         "/schedule-anomalies",
+        anomalies_page + overview,
+        "operate",
+        scope_adapter="production.plan",
+    )
+    add(
+        "PATCH",
+        "/schedule-anomalies/{anomaly_id}",
+        anomalies_page + overview,
+        "operate",
+        scope_adapter="production.plan",
+    )
+    add(
+        "POST",
+        "/schedule-anomalies/{anomaly_id}/void",
+        anomalies_page + overview,
+        "operate",
+        scope_adapter="production.plan",
+    )
+    # 排产待处理事项（待确认的减批备注 / 待补录原因的变动 / 待补录的进罐）：
+    # 与异常记录同权限口径，看板播报里的提示也走这里
+    add(
+        "GET",
+        "/schedule-todos",
+        anomalies_page + overview,
+        scope_adapter="production.plan",
+    )
+    add_many(
+        "POST",
+        (
+            "/schedule-todos/notes/dismiss",
+            "/schedule-todos/notes/{note_key}/restore",
+            "/schedule-todos/changes/{change_id}/dismiss",
+            "/schedule-todos/changes/{change_id}/restore",
+        ),
         anomalies_page + overview,
         "operate",
         scope_adapter="production.plan",
