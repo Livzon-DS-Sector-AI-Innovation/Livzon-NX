@@ -974,29 +974,55 @@ class MaterialPriceRepository:
             filters.append(model.data_year == data_year)
 
         unit = func.btrim(model.unit)
-        grouped = (
+        # 历史价推荐口径：单价统计只取该物料近 3 年（最新年度-2 起），
+        # 批次/供应商计数与异常标记保留全历史
+        base = (
             select(
                 model.material_code.label("material_code"),
-                func.max(model.material_name).label("material_name"),
+                model.material_name.label("material_name"),
                 unit.label("unit"),
-                func.max(model.cost_category).label("cost_category"),
+                model.cost_category.label("cost_category"),
+                model.sub_inventory.label("sub_inventory"),
+                model.supplier_name.label("supplier_name"),
+                model.unit_price.label("unit_price"),
+                model.price_flag.label("price_flag"),
+                model.data_year.label("data_year"),
+                func.max(model.data_year)
+                .over(partition_by=[model.material_code, unit])
+                .label("group_latest_year"),
+            )
+            .where(*filters)
+            .subquery()
+        )
+        recent = base.c.group_latest_year - base.c.data_year <= 2
+        grouped = (
+            select(
+                base.c.material_code.label("material_code"),
+                func.max(base.c.material_name).label("material_name"),
+                base.c.unit.label("unit"),
+                func.max(base.c.cost_category).label("cost_category"),
                 func.string_agg(
-                    func.distinct(model.sub_inventory),
+                    func.distinct(base.c.sub_inventory),
                     "、",
                 ).label("sub_inventory"),
                 func.count().label("batch_count"),
-                func.count(func.distinct(model.supplier_name)).label("supplier_count"),
-                func.max(model.data_year).label("latest_year"),
-                case((unit != "", func.min(model.unit_price))).label("min_price"),
-                case((unit != "", func.max(model.unit_price))).label("max_price"),
-                case((unit != "", func.avg(model.unit_price))).label("avg_price"),
+                func.count(func.distinct(base.c.supplier_name)).label("supplier_count"),
+                func.max(base.c.data_year).label("latest_year"),
+                case(
+                    (base.c.unit != "", func.min(base.c.unit_price).filter(recent))
+                ).label("min_price"),
+                case(
+                    (base.c.unit != "", func.max(base.c.unit_price).filter(recent))
+                ).label("max_price"),
+                case(
+                    (base.c.unit != "", func.avg(base.c.unit_price).filter(recent))
+                ).label("avg_price"),
                 func.coalesce(
-                    func.bool_or(model.price_flag == "suspicious"),
+                    func.bool_or(base.c.price_flag == "suspicious"),
                     False,
                 ).label("has_suspicious"),
             )
-            .where(*filters)
-            .group_by(model.material_code, unit)
+            .group_by(base.c.material_code, base.c.unit)
             .subquery()
         )
         total = await self.session.scalar(select(func.count()).select_from(grouped))
@@ -1064,42 +1090,44 @@ class MaterialPriceRepository:
     async def latest_prices_by_unit(
         self, codes: set[str]
     ) -> dict[str, dict[str, HistoricalUnitPrice]]:
-        """每个物料和单位在该单位最近一个有价年度的均价。"""
+        """补价推荐价：每个物料和单位近 3 年（最新年度-2 起）的最高价（不含税原值）。"""
         if not codes:
             return {}
         model = MaterialPriceRecord
         unit = func.btrim(model.unit)
-        yearly = (
+        base = (
             select(
                 model.material_code.label("material_code"),
-                model.data_year.label("data_year"),
-                func.max(model.material_name).label("material_name"),
+                model.material_name.label("material_name"),
                 unit.label("unit"),
-                func.avg(model.unit_price).label("avg_price"),
+                model.unit_price.label("unit_price"),
+                model.data_year.label("data_year"),
+                func.max(model.data_year)
+                .over(partition_by=[model.material_code, unit])
+                .label("group_latest_year"),
             )
             .where(
                 model.material_code.in_(codes),
                 model.is_deleted.is_(False),
                 model.unit_price > 0,
             )
-            .group_by(model.material_code, unit, model.data_year)
             .subquery()
         )
         statement = (
             select(
-                yearly.c.material_code,
-                yearly.c.material_name,
-                yearly.c.unit,
-                yearly.c.avg_price,
+                base.c.material_code,
+                base.c.unit,
+                func.max(base.c.unit_price).label("max_price"),
+                func.max(base.c.material_name).label("material_name"),
             )
-            .distinct(yearly.c.material_code, yearly.c.unit)
-            .order_by(yearly.c.material_code, yearly.c.unit, yearly.c.data_year.desc())
+            .where(base.c.group_latest_year - base.c.data_year <= 2)
+            .group_by(base.c.material_code, base.c.unit)
         )
         result = await self.session.execute(statement)
         by_code: dict[str, dict[str, HistoricalUnitPrice]] = defaultdict(dict)
         for row in result.all():
             by_code[row.material_code][row.unit] = HistoricalUnitPrice(
-                material_name=row.material_name, unit_price=row.avg_price
+                material_name=row.material_name, unit_price=row.max_price
             )
         return dict(by_code)
 

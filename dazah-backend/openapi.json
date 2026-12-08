@@ -17013,6 +17013,39 @@
         "title": "Body_extract_exam_document_text_api_v1_hr_ai_exam_extract_text_post",
         "type": "object"
       },
+      "Body_fill_and_review_material_price_table_api_v1_procurement_material_prices_fill_review_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "待补价并预审的表格",
+            "title": "File",
+            "type": "string"
+          },
+          "mapping": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "预览返回的列映射 JSON",
+            "title": "Mapping"
+          },
+          "only_blank": {
+            "default": true,
+            "description": "仅填充空白单价单元格",
+            "title": "Only Blank",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_fill_and_review_material_price_table_api_v1_procurement_material_prices_fill_review_post",
+        "type": "object"
+      },
       "Body_fill_material_price_table_api_v1_procurement_material_prices_fill_post": {
         "properties": {
           "file": {
@@ -156352,6 +156385,86 @@
           }
         },
         "summary": "下载表格补价结果",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
+    "/api/v1/procurement/material-prices/fill-review": {
+      "post": {
+        "description": "在原表副本上一次完成两件事：按预览确认的列映射回填同单位单价，并按采购标准对阀门与法兰行追加「缺项/问题」一列（有缺项才写内容，底色区分通过/缺项），返回单个 xlsx/xlsm 文件（另附「匹配说明」工作表）。",
+        "operationId": "fill_and_review_material_price_table_api_v1_procurement_material_prices_fill_review_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_fill_and_review_material_price_table_api_v1_procurement_material_prices_fill_review_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.ms-excel.sheet.macroEnabled.12": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "补价+预审回填工作簿",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "X-Filled-Count": {
+                "schema": {
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "生成补价+预审合并回填表",
         "tags": [
           "采购管理"
         ]

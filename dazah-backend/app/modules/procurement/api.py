@@ -1238,6 +1238,83 @@ async def fill_material_price_table(
 
 
 @router.post(
+    "/material-prices/fill-review",
+    summary="生成补价+预审合并回填表",
+    description=(
+        "在原表副本上一次完成两件事：按预览确认的列映射回填同单位单价，"
+        "并按采购标准对阀门与法兰行追加「缺项/问题」一列（有缺项才写内容，"
+        "底色区分通过/缺项），返回单个 xlsx/xlsm 文件（另附「匹配说明」工作表）。"
+    ),
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "description": "补价+预审回填工作簿",
+            "content": {
+                item.media_type: {"schema": {"type": "string", "format": "binary"}}
+                for item in PriceWorkbookFormat
+            },
+            "headers": {
+                "Content-Disposition": {"schema": {"type": "string"}},
+                "X-Filled-Count": {"schema": {"type": "integer", "minimum": 0}},
+            },
+        },
+    },
+)
+async def fill_and_review_material_price_table(
+    admin: AdminUser,
+    file: UploadFile = File(..., description="待补价并预审的表格"),
+    mapping: str | None = Form(None, description="预览返回的列映射 JSON"),
+    only_blank: bool = Form(True, description="仅填充空白单价单元格"),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    file_bytes, filename, workbook_format = await _read_fill_file(file)
+    parsed = _fill_mapping(mapping)
+    if parsed is None or parsed.workbook_digest is None:
+        raise AppException(status_code=422, message="请先预览并确认列映射后再下载")
+    resolved = await preview_fill(db, file_bytes, mapping=parsed)
+    if resolved.mapping_issue:
+        raise AppException(status_code=422, message=resolved.mapping_issue)
+    content, written = fill_workbook(
+        file_bytes,
+        mapping=resolved.mapping,
+        matches=resolved.matches,
+        only_blank=only_blank,
+        workbook_format=workbook_format,
+    )
+    try:
+        result = await preview_plan_review(db, content=file_bytes, file_name=filename)
+        content = fill_plan_review_workbook(
+            content, result=result, include_conclusion=False
+        )
+    except ProcurementOperationError as exc:
+        raise exc.as_http_error() from exc
+
+    await record_audit_log(
+        db,
+        action="procurement_plan_reviewed",
+        user_id=admin.id,
+        resource_type="procurement_material_price",
+        extra={
+            "file_name": filename,
+            "filled_cells": written,
+            "total_rows": len(result.rows),
+            "counts": result.counts,
+        },
+    )
+    await db.commit()
+    output_name = f"补价预审_{Path(filename).stem}{workbook_format.extension}"
+    encoded_filename = quote(output_name, safe="")
+    return StreamingResponse(
+        iter([content]),
+        media_type=workbook_format.media_type,
+        headers={
+            "Content-Disposition": f"attachment; filename*=utf-8''{encoded_filename}",
+            "X-Filled-Count": str(written),
+        },
+    )
+
+
+@router.post(
     "/material-prices/history-import/preview",
     summary="预览历史价格导入",
     description=(
