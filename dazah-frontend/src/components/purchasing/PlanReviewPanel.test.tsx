@@ -30,10 +30,10 @@ const previewOk = {
         {
           row_number: 2,
           material_code: '51019228',
-          material_name: '机封,109-18',
-          spec: '109-18',
-          unit: '套',
-          category: 'plain',
+          material_name: '不锈钢球阀',
+          spec: 'Q11F DN25 PN16 RF 304 HG',
+          unit: '个',
+          category: 'valve',
           conclusion: 'skip',
           issues: [],
           suggestion: '',
@@ -47,8 +47,8 @@ const previewOk = {
           unit: '',
           category: 'valve',
           conclusion: 'warn',
-          issues: ['阀门型号（必须含数字的型号代码）'],
-          suggestion: '阀门型号（必须含数字的型号代码）',
+          issues: ['公称压力 PN（也可写 MPa/公斤）'],
+          suggestion: '公称压力 PN（也可写 MPa/公斤）',
           notes: [],
         },
       ],
@@ -170,7 +170,7 @@ describe('PlanReviewPanel', () => {
     render()
     const text = container.textContent ?? ''
     expect(text).toContain('飞书电子表格链接')
-    expect(text).toContain('四道关')
+    expect(text).toContain('仅审核阀门与法兰')
     expect(text).toContain('预审回填.xlsx')
     expect(actions.previewPlanReview).not.toHaveBeenCalled()
   })
@@ -188,7 +188,7 @@ describe('PlanReviewPanel', () => {
     expect(text).toContain('缺项')
     expect(text).toContain('51019228')
     expect(text).toContain('通过 1 · 需补 1 · 不通过 0')
-    expect(text).toContain('阀门型号（必须含数字的型号代码）')
+    expect(text).toContain('公称压力 PN（也可写 MPa/公斤）')
   })
 
   it('renders result table without the removed suspected-code column', async () => {

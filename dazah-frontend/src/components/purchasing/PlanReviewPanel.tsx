@@ -171,7 +171,7 @@ export function PlanReviewPanel() {
     <div className="space-y-4">
       <ul className="m-0 list-none space-y-1 rounded-[12px] border border-[var(--color-hairline)] bg-[var(--color-surface-soft)] px-4 py-3 text-[13px] text-[var(--color-stone)]">
         <li>支持 .xlsx / .xls 文件或飞书电子表格链接（应用需加为该表协作者）</li>
-        <li>逐行按四道关审核：阀门 8 要素、法兰 6 要素、仪表品牌+型号、普通五金规格+单位；阀门法兰不论有无编码一律按新标准审核</li>
+        <li>仅审核阀门与法兰行，其余物料行不预审、结论留空：阀门需公称压力+DN+执行标准；法兰需类型/DN/压力/密封面/材质/执行标准（WN/SO 只收 20# 锻钢或 A105）；阀门法兰不论有无编码一律按新标准审核</li>
         <li>结论颜色：绿色=通过可直接下单/询价，黄色=缺项待补（附照抄补法），红色=退回重报</li>
         <li>下载的回填表在原表副本上追加结论两列，文件名为「原表名-预审回填.xlsx」</li>
       </ul>

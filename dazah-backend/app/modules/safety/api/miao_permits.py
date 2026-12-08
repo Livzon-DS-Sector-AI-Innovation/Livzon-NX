@@ -162,6 +162,11 @@ def _to_detail(
         ],
         measure_signs=measure_signs,
         logs=[item for item in (data.get("logs") or []) if isinstance(item, dict)],
+        rendered=(
+            data["rendered"]
+            if isinstance(data.get("rendered"), dict)
+            else {}
+        ),
         detail_fetched_at=row.detail_fetched_at,
     )
 

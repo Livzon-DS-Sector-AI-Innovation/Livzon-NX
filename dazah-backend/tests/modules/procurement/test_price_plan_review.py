@@ -1,10 +1,9 @@
-"""申购单预审规则：分类、四道关必填项、编码核对与重码预防。"""
+"""申购单预审规则：仅审阀门与法兰、三要素/六要素、编码核对。"""
 
 import asyncio
 
 from app.modules.procurement import price_plan_review as review
 from app.modules.procurement.price_plan_review import (
-    CONCLUSION_BAD,
     CONCLUSION_OK,
     CONCLUSION_SKIP,
     CONCLUSION_WARN,
@@ -60,27 +59,43 @@ def test_classify_categories():
 
 
 def test_valve_missing_items_are_listed():
+    """阀门只查三要素：无 PN 无标准 → 只报这两项。"""
     row = _row("", "气动球阀", "DN50", "", "")
     assert row.conclusion == CONCLUSION_WARN
     joined = "；".join(row.issues)
-    assert "型号" in joined
     assert "公称压力" in joined
-    assert "密封面" in joined
-    assert "阀体材质" in joined
     assert "执行标准" in joined
-    assert "计量单位" in joined
-    # 类型与 DN 已给出，不再提示
+    # 型号/密封面/材质/单位不再作为缺项
+    assert "型号" not in joined
+    assert "密封面" not in joined
+    assert "阀体材质" not in joined
+    assert "计量单位" not in joined
+    # DN 已给出，不再提示
     assert "DN" not in joined
 
 
+def test_valve_three_elements_pass():
+    """用户口径：阀门只要有 DN+PN+执行标准即通过，其余要素不缺项。"""
+    row = _row("", "闸阀", "DN50 PN16 GB", "台", "")
+    assert row.issues == []
+    assert row.conclusion == CONCLUSION_OK
+
+
 def test_valve_existing_code_still_audited_against_new_standard():
-    """阀门/法兰不受编码豁免：编码在库也必须按新标准审核。"""
+    """阀门/法兰不受编码豁免：编码在库也必须按要素审核。"""
     row = _row("51012345", "不锈钢球阀", "DN25", "个", "")
     assert row.category == "valve"
     assert row.conclusion == CONCLUSION_WARN
     joined = "；".join(row.issues)
-    assert "密封面" in joined
+    assert "公称压力" in joined
     assert "执行标准" in joined
+
+
+def test_valve_with_catalog_code_and_full_elements_skips():
+    """阀门要素齐全且编码在库 → 通过（有编码在库）直接下单。"""
+    row = _row("51012345", "不锈钢球阀", "Q11F DN25 PN16 RF 304 HG", "个", "")
+    assert row.conclusion == CONCLUSION_SKIP
+    assert row.issues == []
 
 
 def test_valve_jb_standard_rejected_and_model_pressure_inferred():
@@ -100,31 +115,19 @@ def test_flange_wn_q235b_rejected_but_pl_allowed():
     assert row_pl.conclusion == CONCLUSION_OK
 
 
-def test_instrument_requires_model_and_brand_note():
-    row = _row("", "压力变送器", "量程 0.1-3M 防爆", "台", "")
-    assert row.conclusion == CONCLUSION_WARN
-    assert any("型号" in issue for issue in row.issues)
-    assert any("品牌" in note for note in row.notes)
-
-
-def test_plain_bare_word_is_insufficient_spec():
-    row = _row("", "螺丝", "", "盒", "")
-    assert row.conclusion == CONCLUSION_WARN
-    assert any("规格型号" in issue for issue in row.issues)
-    assert not any("计量单位" in issue for issue in row.issues)
-
-
-def test_plain_with_code_in_catalog_skips_spec_audit():
-    """普通五金有编码且在库 → 直接通过，不再校验规格。"""
-    row = _row("51012345", "随便写的名称", "", "", "")
-    assert row.conclusion == CONCLUSION_SKIP
+def test_flange_full_elements_in_spec_pass():
+    """用户口径：名称只写"不锈钢法兰"，要素全在规格列也通过。"""
+    row = _row("", "不锈钢法兰", "PL DN125 PN16 RF 304 GB", "片", "")
     assert row.issues == []
+    assert row.conclusion == CONCLUSION_OK
 
 
-def test_row_without_name_is_rejected():
-    row = _row("51012345", "", "DN25", "", "")
-    assert row.conclusion == CONCLUSION_BAD
-    assert any("无物料名称" in issue for issue in row.issues)
+def test_non_valve_flange_rows_are_excluded():
+    """仅审阀门与法兰：仪表/普通五金/无名称行返回 None，不进结果。"""
+    assert _row("", "压力变送器", "量程 0.1-3M 防爆", "台", "") is None
+    assert _row("", "螺丝", "", "盒", "") is None
+    assert _row("51012345", "随便写的名称", "", "", "") is None
+    assert _row("51012345", "", "DN25", "", "") is None
 
 
 def test_fullwidth_note_not_raised():
@@ -141,24 +144,15 @@ def test_counts_property():
         rows=[
             _row("51012345", "不锈钢球阀", "Q11F DN25 PN16 RF 304 HG", "个", ""),
             _row("", "气动球阀", "DN50", "", ""),
-            _row("51012345", "随便写的名称", "", "", ""),
         ],
         skipped_rows=0,
     )
     assert result.counts == {
-        "skip": 2,
+        "skip": 1,
         "ok": 0,
         "warn": 1,
         "bad": 0,
     }
-
-
-
-def test_levenshtein_distance():
-    from app.modules.procurement.price_plan_review import _levenshtein
-    assert _levenshtein('51012345', '51012345') == 0
-    assert _levenshtein('51012345', '51012354') == 2
-    assert _levenshtein('', 'abc') == 3
 
 
 def test_extract_model_ignores_standard_words():
@@ -199,8 +193,9 @@ def test_review_grid_and_build_workbook():
             sheet_name='S1',
         )
     )
-    assert len(result.rows) == 2
-    assert result.counts['warn'] == 2
+    # 仅阀门行进结果；"随便写的名称"（普通五金）不预审
+    assert len(result.rows) == 1
+    assert result.counts['warn'] == 1
 
     filled = review.build_grid_review_workbook(grid, result=result)
     workbook = load_workbook(BytesIO(filled))
@@ -208,6 +203,7 @@ def test_review_grid_and_build_workbook():
     assert worksheet.cell(row=1, column=5).value == '预审结论'
     assert worksheet.cell(row=1, column=6).value == '缺项提示'
     assert worksheet.cell(row=2, column=5).value == '需补项'
+    assert worksheet.cell(row=3, column=5).value is None
 
 
 def test_fill_plan_review_workbook_appends_two_columns():
@@ -237,14 +233,14 @@ def test_fill_plan_review_workbook_appends_two_columns():
     assert out.cell(row=1, column=3).value == '预审结论'
     assert out.cell(row=1, column=4).value == '缺项提示'
     assert out.cell(row=2, column=3).value == '通过（有编码在库）'
-    # 结论列按绿/黄/红填色（skip 同为通过绿）
+    # 结论列按绿/黄填色（skip 同为通过绿）
     fill = out.cell(row=2, column=3).fill
     assert fill.fill_type == 'solid'
     assert str(fill.start_color.rgb).endswith('C6EFCE')
 
 
 def test_fill_plan_review_workbook_conclusion_colors():
-    """结论列颜色：绿=通过、黄=需补、红=不通过。"""
+    """结论列颜色：绿=通过、黄=需补；预审范围外的行结论留空不填色。"""
     from io import BytesIO
 
     from openpyxl import Workbook
@@ -263,17 +259,18 @@ def test_fill_plan_review_workbook_conclusion_colors():
         sheet_name='五金',
         header_row=1,
         rows=[
-            # skip：编码在库 → 绿
+            # skip：阀门要素齐全且编码在库 → 绿
             _review_row(
                 2, '51012345', '不锈钢球阀', 'Q11F DN25 PN16 RF 304 HG', '个', '',
                 _catalog(),
             ),
-            # warn：普通五金缺规格 → 黄
-            _review_row(3, '', '挂锁', '', '把', '', _catalog()),
-            # bad：整行无名称 → 红
-            _review_row(4, '51012345', '', '', '', '', _catalog()),
-            # ok：普通五金规格齐全 → 绿
-            _review_row(5, '', '双头螺栓', 'M16x60 304', '根', '', _catalog()),
+            # warn：阀门缺 PN 与执行标准 → 黄
+            _review_row(3, '', '气动球阀', 'DN50', '台', '', _catalog()),
+            # ok：法兰要素齐全、无编码 → 绿
+            _review_row(
+                5, '', '不锈钢法兰', 'PL DN80 PN16 RF 304 HG', '片', '', _catalog(),
+            ),
+            # 第 4 行（预审范围外）不进结果 → 结论列留空
         ],
         skipped_rows=0,
     )
@@ -283,10 +280,14 @@ def test_fill_plan_review_workbook_conclusion_colors():
     def fill_color(row: int) -> str:
         return str(out.cell(row=row, column=3).fill.start_color.rgb)
 
+    assert out.cell(row=2, column=3).value == '通过（有编码在库）'
     assert out.cell(row=2, column=3).fill.fill_type == 'solid'
     assert fill_color(2).endswith('C6EFCE')  # skip → 绿
+    assert out.cell(row=3, column=3).value == '需补项'
     assert fill_color(3).endswith('FFEB9C')  # warn → 黄
-    assert fill_color(4).endswith('FFC7CE')  # bad → 红
+    assert out.cell(row=4, column=3).value is None
+    assert out.cell(row=4, column=3).fill.fill_type is None
+    assert out.cell(row=5, column=3).value == '通过（必填项齐全）'
     assert fill_color(5).endswith('C6EFCE')  # ok → 绿
 
 

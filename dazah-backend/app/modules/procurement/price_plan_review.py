@@ -1,12 +1,14 @@
-"""申购单预审：按五金采购标准逐行审核申报明细。
+"""申购单预审：仅对阀门与法兰行按五金采购标准逐行审核。
 
-审核顺序（阀门/法兰不受"编码在库直接通过"豁免——会议纪要 2026-10-13：
-后续阀门法兰申报必须严格按新指定标准执行）：
-1. 分类判定（阀门 / 法兰本体 / 仪表专用件 / 普通五金）
-2. 阀门：类型/型号/DN/PN/密封面/材质/执行标准/单位 8 项必填
-3. 法兰：类型/DN/压力/密封面/材质/执行标准 6 项必填；WN/SO 仅 20# 锻钢或 A105
-4. 仪表：品牌+型号；普通五金：规格可询价 + 计量单位
-5. 编码核对：在库直接通过（阀门/法兰除外）；不在库做疑似编码提示；无编码做重码预防
+其余物料行（仪表、普通五金、整行无名称等）不进预审结果，回填表结论列留空。
+
+审核要点（阀门/法兰不受"编码在库直接通过"豁免——会议纪要 2026-10-13）：
+1. 分类判定（阀门 / 法兰本体），分类不出的行不预审
+2. 阀门三要素：公称压力（PN 直取/MPa 折算/型号后缀推断）、公称通径、执行标准
+   （HG/GB，JB 已停采）；型号、密封面、材质、计量单位不作为缺项
+3. 法兰六要素+单位：类型/DN/压力/密封面/材质/执行标准；WN/SO 锻制法兰只收
+   20# 锻钢或 A105（Q235B 仅 PL 板式平焊）
+4. 编码核对：在库=通过（skip），无编码但要素齐全=可询价（ok）
 
 只依据申报文本做存在性检查，缺什么提示什么，不代编内容（文档原则：话要能照抄）。
 """
@@ -17,7 +19,6 @@ import io
 import re
 from copy import copy
 from dataclasses import dataclass, field
-from difflib import SequenceMatcher
 from typing import Any
 
 from openpyxl import Workbook, load_workbook
@@ -33,14 +34,11 @@ from app.modules.procurement.models import MaterialCatalogRecord
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
 MAX_SHEET_ROWS = 5000
-MAX_NAME_CANDIDATES = 400
-NAME_MATCH_THRESHOLD = 0.62
-CODE_EDIT_DISTANCE_LIMIT = 2
 
 CONCLUSION_SKIP = "skip"  # 有编码且在库，直接下单
 CONCLUSION_OK = "ok"  # 无编码但必填项齐全
 CONCLUSION_WARN = "warn"  # 缺必填项 / 需核对
-CONCLUSION_BAD = "bad"  # 整行无名称、编码无效且无法反查
+CONCLUSION_BAD = "bad"  # 预审范围外不再产生；保留以兼容历史结论值
 
 CONCLUSION_LABELS = {
     CONCLUSION_SKIP: "通过（有编码在库）",
@@ -104,18 +102,12 @@ MATERIAL_PATTERN = re.compile(
 )
 DRIVE_PATTERN = re.compile(r"气动|电动|液动")
 FULLWIDTH_PATTERN = re.compile(r"[－—　（）｛｝［］：；“”‘’、，]")
-BRAND_PATTERN = re.compile(
-    r"E\+H|恩德斯豪斯|罗斯蒙特|艾默生|西门子|川仪|重庆川仪|横河|ABB|丹纳赫|哈希"
-    r"|梅特勒|托利多|天康|上仪|麦克|维萨拉|德威尔|科氏|图尔克|倍加福| ifm",
-    re.IGNORECASE,
-)
-# 无任何尺寸/型号/材质的裸词，判规格不足
-NUDE_SPEC_WORDS = re.compile(
-    r"^(螺丝|螺栓|螺母|阀门|法兰|弯头|接头|轴承|皮带|垫片|法兰盖)$"
-)
 
 # 型号后缀到 PN 的推断（GB/T 32808：-25 即 PN25）
 PRESSURE_INFER_PATTERN = re.compile(r"-(10|16|25|40|63|100)(?=[A-Z]{0,2}$)")
+
+# 仅这两类行参与预审；其余分类返回 None，不进结果
+REVIEW_CATEGORIES = frozenset({"valve", "flange"})
 
 
 def _unrecognized(message: str) -> ProcurementOperationError:
@@ -132,10 +124,6 @@ class CatalogEntry:
     description: str
     rule_model: str
     unit: str
-
-    @property
-    def searchable(self) -> str:
-        return f"{self.description}{self.rule_model}"
 
 
 @dataclass
@@ -170,60 +158,10 @@ class PlanReviewResult:
 
 
 class _CatalogIndex:
-    """编码库内存索引：精确编码、模糊名称检索。"""
+    """编码库内存索引：编码精确比对在库与否。"""
 
     def __init__(self, entries: list[CatalogEntry]) -> None:
         self.by_code = {entry.code: entry for entry in entries}
-        self.entries = entries
-
-    def nearest_by_name(
-        self, name: str, spec: str
-    ) -> tuple[CatalogEntry, float] | None:
-        text = f"{name}{spec}".strip()
-        if not text:
-            return None
-        best: tuple[float, CatalogEntry] | None = None
-        for entry in self.entries:
-            score = SequenceMatcher(
-                None, text.casefold(), entry.searchable.casefold()
-            ).ratio()
-            if best is None or score > best[0]:
-                best = (score, entry)
-        if best is None or best[0] < NAME_MATCH_THRESHOLD:
-            return None
-        return best[1], best[0]
-
-    def nearest_by_code(self, code: str) -> CatalogEntry | None:
-        best: tuple[int, CatalogEntry] | None = None
-        for entry in self.entries:
-            distance = _levenshtein(code, entry.code)
-            if best is None or distance < best[0]:
-                best = (distance, entry)
-        if best is None or best[0] > CODE_EDIT_DISTANCE_LIMIT:
-            return None
-        return best[1]
-
-
-def _levenshtein(left: str, right: str) -> int:
-    if left == right:
-        return 0
-    if not left:
-        return len(right)
-    if not right:
-        return len(left)
-    previous = list(range(len(right) + 1))
-    for i, lchar in enumerate(left, start=1):
-        current = [i]
-        for j, rchar in enumerate(right, start=1):
-            current.append(
-                min(
-                    previous[j] + 1,
-                    current[j - 1] + 1,
-                    previous[j - 1] + (lchar != rchar),
-                )
-            )
-        previous = current
-    return previous[-1]
 
 
 def _cell_text(worksheet: Worksheet, row: int, column: int | None) -> str:
@@ -333,40 +271,28 @@ def _infer_pressure(model: str) -> str:
     return ""
 
 
-def _review_valve(
-    name: str, spec: str, unit: str, issues: list[str], notes: list[str]
-) -> None:
+def _review_valve(name: str, spec: str, issues: list[str], notes: list[str]) -> None:
+    """阀门三要素：公称压力（PN 直取/MPa 折算/型号后缀推断）、公称通径、执行标准。
+
+    型号、密封面、材质、计量单位不作为缺项（用户口径：有 DN+PN+执行标准即可）。
+    """
     text = f"{name} {spec}"
-    model = _extract_model(text)
-    if not model:
-        issues.append("阀门型号（必须含数字的型号代码，HG/GB/RF 不能顶替型号）")
-    pressure = ""
-    pn = PN_PATTERN.search(text)
+    has_pn = PN_PATTERN.search(text) is not None
     mpa = MPA_PATTERN.search(text)
-    if pn:
-        pressure = pn.group(0).upper()
-    elif mpa:
-        pressure = mpa.group(0)
-        notes.append(f"压力按 {pressure} 折算 PN 记录")
-    else:
-        inferred = _infer_pressure(model)
+    if not has_pn and mpa:
+        notes.append(f"压力按 {mpa.group(0)} 折算 PN 记录")
+    elif not has_pn:
+        inferred = _infer_pressure(_extract_model(text))
         if inferred:
-            pressure = inferred.split("（")[0]
             notes.append(f"压力 {inferred}")
         else:
             issues.append("公称压力 PN（也可写 MPa/公斤）")
     if not DN_PATTERN.search(text):
         issues.append("公称通径 DN（如 DN50）")
-    if not SEALING_PATTERN.search(text):
-        issues.append("密封面形式（RF/FF/MFM/RJ）")
-    if not MATERIAL_PATTERN.search(text):
-        issues.append("阀体材质（碳钢/304/316L/WCB/衬氟等）")
     if JB_PATTERN.search(text):
         issues.append("执行标准写了 JB：机械部标准已停采，请改 HG/GB")
     elif not STANDARD_PATTERN.search(text):
         issues.append("执行标准（HG/GB，非标须注明）")
-    if not unit:
-        issues.append("计量单位")
 
 
 def _review_flange(
@@ -403,36 +329,6 @@ def _review_flange(
         issues.append("计量单位")
 
 
-def _review_instrument(
-    name: str, spec: str, issues: list[str], notes: list[str]
-) -> None:
-    text = f"{name} {spec}"
-    if not _extract_model(text):
-        issues.append("型号（必须写具体型号，规格描述替代不了型号）")
-    if not BRAND_PATTERN.search(text):
-        notes.append("请确认品牌是否已写明（仪表需品牌+型号才能确定采购对象）")
-
-
-def _review_plain(
-    name: str, spec: str, unit: str, issues: list[str]
-) -> None:
-    text = f"{name} {spec}".strip()
-    bare = NUDE_SPEC_WORDS.sub("", text).strip()
-    has_content = bool(
-        bare
-        and (
-            DN_PATTERN.search(text)
-            or MATERIAL_PATTERN.search(text)
-            or _extract_model(text)
-            or re.search(r"[0-9]", text)
-        )
-    )
-    if not has_content:
-        issues.append("规格型号（尺寸/型号/材质任一项，需能看出买什么）")
-    if not unit:
-        issues.append("计量单位")
-
-
 def _review_row(
     row_number: int,
     code: str,
@@ -441,41 +337,23 @@ def _review_row(
     unit: str,
     quantity: str,
     catalog: _CatalogIndex,
-) -> ReviewRowResult:
+) -> ReviewRowResult | None:
+    """仅审阀门与法兰；其余物料行（含整行无名称）返回 None，不进结果。"""
+    if not name:
+        return None
     category = _classify(name, spec)
+    if category not in REVIEW_CATEGORIES:
+        return None
+
     issues: list[str] = []
     notes: list[str] = []
-
-    if not name:
-        conclusion = CONCLUSION_BAD
-        issues.append("整行无物料名称，请补名称+规格后再报")
-        return ReviewRowResult(
-            row_number=row_number,
-            material_code=code,
-            material_name=name,
-            spec=spec,
-            unit=unit,
-            category=category,
-            conclusion=conclusion,
-            issues=issues,
-            suggestion="；".join(issues),
-            notes=notes,
-        )
+    # 阀门/法兰不受"编码在库直接通过"豁免，一律按新标准审核。
+    if category == "valve":
+        _review_valve(name, spec, issues, notes)
+    else:
+        _review_flange(name, spec, unit, issues, notes)
 
     code_in_catalog = bool(code) and code in catalog.by_code
-    # 阀门/法兰不受"编码在库直接通过"豁免；其余物料编码在库即不再校验规格。
-    needs_standard_review = category in {"valve", "flange"} or not code_in_catalog
-
-    if needs_standard_review:
-        if category == "valve":
-            _review_valve(name, spec, unit, issues, notes)
-        elif category == "flange":
-            _review_flange(name, spec, unit, issues, notes)
-        elif category == "instrument":
-            _review_instrument(name, spec, issues, notes)
-        else:
-            _review_plain(name, spec, unit, issues)
-
     if issues:
         conclusion = CONCLUSION_WARN
     elif code_in_catalog:
@@ -547,9 +425,9 @@ async def preview_plan_review(
         if not code and not name:
             skipped += 1
             continue
-        rows.append(
-            _review_row(row, code, name, spec, unit, quantity, catalog)
-        )
+        row_result = _review_row(row, code, name, spec, unit, quantity, catalog)
+        if row_result is not None:
+            rows.append(row_result)
     return PlanReviewResult(
         file_name=file_name,
         sheet_name=worksheet.title,
@@ -659,17 +537,17 @@ async def preview_plan_review_grid(
         if not code and not name:
             skipped += 1
             continue
-        rows.append(
-            _review_row(
-                index + 1,
-                code,
-                name,
-                cell("spec"),
-                cell("unit"),
-                cell("quantity"),
-                catalog,
-            )
+        row_result = _review_row(
+            index + 1,
+            code,
+            name,
+            cell("spec"),
+            cell("unit"),
+            cell("quantity"),
+            catalog,
         )
+        if row_result is not None:
+            rows.append(row_result)
     result = PlanReviewResult(
         file_name=file_name,
         sheet_name=sheet_name,
