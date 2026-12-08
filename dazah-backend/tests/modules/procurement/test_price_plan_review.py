@@ -58,6 +58,25 @@ def test_classify_categories():
     assert _classify("六角螺栓", "M16x60 304") == "plain"
 
 
+def test_user_reported_accessory_rows_are_not_reviewed():
+    """2026-12 真机反馈：读完整条描述，但"带/配…"配件分句不参与身份判定。"""
+    # 261：法兰式软管是"法兰式"接口形式，不是法兰本体
+    assert _classify("法兰式不锈钢钢丝编织软管,DN50/1米", "DN50/1米") == "plain"
+    assert _row("", "法兰式不锈钢钢丝编织软管,DN50/1米", "DN50/1米", "个", "") is None
+    # 398：球阀垫是检修垫
+    assert _classify("球阀垫,33*12*7", "33*12*7") == "plain"
+    assert _row("", "球阀垫,33*12*7", "33*12*7", "个", "") is None
+    # 436：真实描述整条带"带排污阀门"，随桶配件不是买的阀
+    assert _classify("塑料吨桶,1T/带排污阀门", "1T/带排污阀门、带外框") == "plain"
+    assert _row("", "塑料吨桶,1T/带排污阀门", "1T/带排污阀门、带外框", "个", "") is None
+    # 真阀门不受配件分句影响：闸阀带电磁阀仍是阀
+    assert _classify("闸阀", "DN50 PN16 带电磁阀") == "valve"
+    # 带颈对焊法兰本体不受影响
+    assert _classify("带颈对焊法兰", "WN DN80 PN16 HG") == "flange"
+    # "法兰安装"属于安装方式，不是法兰本体
+    assert _classify("法兰安装用螺栓", "M16x60") == "plain"
+
+
 def test_valve_missing_items_are_listed():
     """阀门只查三要素：无 PN 无标准 → 只报这两项。"""
     row = _row("", "气动球阀", "DN50", "", "")
@@ -120,6 +139,30 @@ def test_flange_full_elements_in_spec_pass():
     row = _row("", "不锈钢法兰", "PL DN125 PN16 RF 304 GB", "片", "")
     assert row.issues == []
     assert row.conclusion == CONCLUSION_OK
+
+
+def test_national_standard_marker_satisfies_standard():
+    """「国标」视同 GB 执行标准，不再报缺项。"""
+    row = _row("", "碳钢涡轮蝶阀、DN500", "D41H-16C/DN500/PN16国标", "台", "")
+    assert row.issues == []
+    assert row.conclusion == CONCLUSION_OK
+
+
+def test_chinese_descriptions_equal_abbreviations():
+    """中文描述与缩写等价：直径/通径=DN、公称压力=PN、凸面=RF、不锈钢=材质。"""
+    row = _row("", "球阀", "直径25 公称压力16 国标", "台", "")
+    assert row.issues == []
+    assert row.conclusion == CONCLUSION_OK
+    flange = _row("", "不锈钢法兰", "PL 通径80 公称压力16 凸面 锻钢 国标", "片", "")
+    assert flange.issues == []
+    assert flange.conclusion == CONCLUSION_OK
+
+
+def test_flange_gasket_is_not_flange():
+    """法兰垫（片）是配套件不是法兰本体：不按法兰审核、不进结果。"""
+    assert _classify("四氟法兰垫", "DN100（大内径）") == "plain"
+    assert _row("", "四氟法兰垫", "DN100（大内径）", "个", "") is None
+    assert _row("", "四氟法兰垫片", "DN200", "个", "") is None
 
 
 def test_non_valve_flange_rows_are_excluded():
@@ -289,6 +332,47 @@ def test_fill_plan_review_workbook_conclusion_colors():
     assert out.cell(row=4, column=3).fill.fill_type is None
     assert out.cell(row=5, column=3).value == '通过（必填项齐全）'
     assert fill_color(5).endswith('C6EFCE')  # ok → 绿
+
+
+def test_fill_plan_review_workbook_single_issue_column():
+    """合并下载口径：只追加「缺项/问题」一列，通过行留空但保留结论底色。"""
+    from io import BytesIO
+
+    from openpyxl import Workbook
+    wb = Workbook()
+    ws = wb.active
+    ws.title = '五金'
+    ws.append(['物料编码', '物料名称'])
+    ws.append(['51012345', '不锈钢球阀'])
+    buffer = BytesIO()
+    wb.save(buffer)
+    content = buffer.getvalue()
+
+    result = review.PlanReviewResult(
+        file_name='x.xlsx',
+        sheet_name='五金',
+        header_row=1,
+        rows=[
+            _review_row(
+                2, '51012345', '不锈钢球阀', 'Q11F DN25 PN16 RF 304 HG', '个', '',
+                _catalog(),
+            ),
+            _review_row(3, '', '气动球阀', 'DN50', '台', '', _catalog()),
+        ],
+        skipped_rows=0,
+    )
+    filled = review.fill_plan_review_workbook(
+        content, result=result, include_conclusion=False
+    )
+    out = load_workbook_review(BytesIO(filled))
+    assert out.cell(row=1, column=3).value == '缺项/问题'
+    assert out.max_column == 3
+    # 通过行：缺项留空、绿色底
+    assert out.cell(row=2, column=3).value in (None, '')
+    assert str(out.cell(row=2, column=3).fill.start_color.rgb).endswith('C6EFCE')
+    # 缺项行：写缺项内容、黄色底
+    assert '公称压力' in (out.cell(row=3, column=3).value or '')
+    assert str(out.cell(row=3, column=3).fill.start_color.rgb).endswith('FFEB9C')
 
 
 def load_workbook_review(buffer):

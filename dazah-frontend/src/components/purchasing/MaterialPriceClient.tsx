@@ -25,8 +25,7 @@ import {
   fetchMaterialPriceDetail,
   fetchMaterialPrices,
 } from '@/lib/api/purchasing'
-import { MaterialPriceFillPanel } from './MaterialPriceFillPanel'
-import { PlanReviewPanel } from './PlanReviewPanel'
+import { MaterialPriceFillReviewPanel } from './MaterialPriceFillReviewPanel'
 import type {
   MaterialPriceBatch,
   MaterialPriceDetail,
@@ -69,7 +68,7 @@ type MaterialPriceClientProps = {
   initialTotal?: number
 }
 
-type MaterialPriceMode = 'query' | 'fill' | 'review'
+type MaterialPriceMode = 'query' | 'fill'
 
 const unitColumn = {
   title: '单位',
@@ -222,14 +221,14 @@ export function MaterialPriceClient({
       width: 100,
     },
     {
-      title: '含税均价',
-      dataIndex: 'avg_price',
-      key: 'avg_price',
-      width: 110,
+      title: '含税最高价（近3年）',
+      dataIndex: 'max_price',
+      key: 'max_price',
+      width: 150,
       align: 'right',
       render: (value, record) => (
         <Space size={4}>
-          <span>{formatPrice(value)}</span>
+          <span className="font-medium">{formatPrice(value)}</span>
           {record.has_suspicious && (
             <Tooltip title="历史批次中存在单位换算或录入异常的价格">
               <InfoCircleOutlined className="text-[var(--color-warning)]" />
@@ -239,7 +238,7 @@ export function MaterialPriceClient({
       ),
     },
     {
-      title: '含税价格区间',
+      title: '含税价格区间（近3年）',
       key: 'price_range',
       width: 150,
       align: 'right',
@@ -443,8 +442,7 @@ export function MaterialPriceClient({
           }}
           options={[
             { label: '价格查询', value: 'query' },
-            { label: '表格补价', value: 'fill' },
-            { label: '申购单预审', value: 'review' },
+            { label: '补价+预审', value: 'fill' },
           ]}
         />
         {mode === 'query' && (
@@ -458,8 +456,7 @@ export function MaterialPriceClient({
         )}
       </div>
 
-      {mode === 'fill' && <MaterialPriceFillPanel />}
-      {mode === 'review' && <PlanReviewPanel />}
+      {mode === 'fill' && <MaterialPriceFillReviewPanel />}
 
       {mode === 'query' && (
         <section className="rounded-[12px] border border-[var(--color-hairline)] bg-[var(--color-canvas)]">

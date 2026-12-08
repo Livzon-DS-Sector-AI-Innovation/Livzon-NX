@@ -337,6 +337,51 @@ export async function generateMaterialPriceFill(
   }
 }
 
+export type FillReviewDownload =
+  | { ok: true; filename: string; contentType: string; base64: string; filledCount: number }
+  | { ok: false; message: string }
+
+export async function downloadFillReview(
+  formData: FormData,
+): Promise<FillReviewDownload> {
+  const headers = await procurementHeaders()
+  const response = await fetch(
+    `${API_BASE}/api/v1/procurement/material-prices/fill-review`,
+    {
+      method: 'POST',
+      headers,
+      body: formData,
+      cache: 'no-store',
+    },
+  )
+
+  if (!response.ok) {
+    let message = '生成失败'
+    try {
+      const errorBody = await response.json()
+      message = errorBody.detail || errorBody.message || message
+    } catch {
+      message = `${message}: ${response.status} ${response.statusText}`
+    }
+    return { ok: false, message }
+  }
+
+  const filename =
+    parseDownloadFilename(response.headers.get('content-disposition')) ||
+    '补价预审结果.xlsx'
+  const filledCount = Number(response.headers.get('x-filled-count') || 0)
+  const contentType = response.headers.get('content-type') || 'application/octet-stream'
+  const arrayBuffer = await response.arrayBuffer()
+
+  return {
+    ok: true,
+    filename,
+    contentType,
+    base64: Buffer.from(arrayBuffer).toString('base64'),
+    filledCount: Number.isFinite(filledCount) ? filledCount : 0,
+  }
+}
+
 const hardwarePlanMessages: BusinessErrorMessages = {
   422: {
     PROCUREMENT_IMPORT_TABLE_INVALID: '无法读取五金计划表格，请确认为有效的 xlsx 或 xls 文件',
