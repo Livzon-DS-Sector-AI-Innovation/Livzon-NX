@@ -123,3 +123,76 @@ async def test_download_returns_filled_workbook(review_client, monkeypatch):
     assert response.headers.get("x-review-total") == "1"
     from urllib.parse import unquote
     assert "预审回填" in unquote(response.headers.get("content-disposition", ""))
+
+
+@pytest.mark.anyio
+async def test_fill_review_combined_returns_single_workbook(review_client, monkeypatch):
+    """合并下载：单价回填与预审结论落在同一个工作簿，只回一个文件。"""
+    import hashlib
+    import json
+
+    from openpyxl import load_workbook
+
+    from app.modules.procurement import price_table_fill
+
+    async def empty_live_prices(db, *, material_codes=None, keyword=None, limit=None):
+        return []
+
+    # fake db 没有 warehouse 快照表；补价的实时半边直接留空
+    monkeypatch.setattr(price_table_fill, "list_live_prices", empty_live_prices)
+
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "五金"
+    worksheet.append(["物料编码", "物料名称", "规格型号", "单位", "单价"])
+    worksheet.append(["51012345", "不锈钢球阀", "Q11F DN25 PN16 HG", "个", None])
+    buffer = BytesIO()
+    workbook.save(buffer)
+    content = buffer.getvalue()
+
+    mapping = {
+        "sheet_name": "五金",
+        "header_row": 1,
+        "code_column": 1,
+        "name_column": 2,
+        "unit_column": 4,
+        "price_column": 5,
+        "workbook_digest": hashlib.sha256(content).hexdigest(),
+    }
+    async with review_client as client:
+        response = await client.post(
+            "/api/v1/procurement/material-prices/fill-review",
+            files={"file": ("申购单.xlsx", content)},
+            data={"mapping": json.dumps(mapping), "only_blank": "true"},
+        )
+    assert response.status_code == 200
+    assert "spreadsheetml" in response.headers.get("content-type", "")
+    from urllib.parse import unquote
+
+    assert "补价预审_" in unquote(response.headers.get("content-disposition", ""))
+
+    # 空编码库下无价可填；只追加「缺项/问题」单列（页面口径，无结论列）
+    out = load_workbook(BytesIO(response.content))
+    sheet = out["五金"]
+    assert sheet.cell(row=1, column=6).value == "缺项/问题"
+    assert sheet.cell(row=1, column=7).value is None
+    # 该行为要素齐全的阀门 → 通过：缺项留空、绿色底
+    assert sheet.cell(row=2, column=6).value in (None, "")
+    assert str(sheet.cell(row=2, column=6).fill.start_color.rgb).endswith("C6EFCE")
+    assert "匹配说明" in out.sheetnames
+
+
+@pytest.mark.anyio
+async def test_fill_review_requires_preview_mapping(review_client):
+    workbook = Workbook()
+    workbook.active.title = "五金"
+    workbook.active.append(["物料编码", "物料名称"])
+    buffer = BytesIO()
+    workbook.save(buffer)
+
+    async with review_client as client:
+        response = await client.post(
+            "/api/v1/procurement/material-prices/fill-review",
+            files={"file": ("申购单.xlsx", buffer.getvalue())},
+        )
+    assert response.status_code == 422

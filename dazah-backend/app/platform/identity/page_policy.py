@@ -1381,6 +1381,13 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
         ),
         (
             "POST",
+            "/material-prices/fill-review",
+            ("purchasing:material-price",),
+            "operate",
+            None,
+        ),
+        (
+            "POST",
             "/hardware-plan/check",
             ("purchasing:material-price",),
             "query",

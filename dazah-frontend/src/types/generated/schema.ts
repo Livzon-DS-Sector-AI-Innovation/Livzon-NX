@@ -9281,6 +9281,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/procurement/material-prices/fill-review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 生成补价+预审合并回填表
+         * @description 在原表副本上一次完成两件事：按预览确认的列映射回填同单位单价，并按采购标准对阀门与法兰行追加「缺项/问题」一列（有缺项才写内容，底色区分通过/缺项），返回单个 xlsx/xlsm 文件（另附「匹配说明」工作表）。
+         */
+        post: operations["fill_and_review_material_price_table_api_v1_procurement_material_prices_fill_review_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/procurement/material-prices/fill/preview": {
         parameters: {
             query?: never;
@@ -37603,6 +37623,25 @@ export interface components {
         Body_extract_exam_document_text_api_v1_hr_ai_exam_extract_text_post: {
             /** File */
             file: string;
+        };
+        /** Body_fill_and_review_material_price_table_api_v1_procurement_material_prices_fill_review_post */
+        Body_fill_and_review_material_price_table_api_v1_procurement_material_prices_fill_review_post: {
+            /**
+             * File
+             * @description 待补价并预审的表格
+             */
+            file: string;
+            /**
+             * Mapping
+             * @description 预览返回的列映射 JSON
+             */
+            mapping?: string | null;
+            /**
+             * Only Blank
+             * @description 仅填充空白单价单元格
+             * @default true
+             */
+            only_blank: boolean;
         };
         /** Body_fill_material_price_table_api_v1_procurement_material_prices_fill_post */
         Body_fill_material_price_table_api_v1_procurement_material_prices_fill_post: {
@@ -97850,6 +97889,44 @@ export interface operations {
         };
         responses: {
             /** @description 补价工作簿 */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    "X-Filled-Count"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.ms-excel.sheet.macroEnabled.12": string;
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": string;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    fill_and_review_material_price_table_api_v1_procurement_material_prices_fill_review_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_fill_and_review_material_price_table_api_v1_procurement_material_prices_fill_review_post"];
+            };
+        };
+        responses: {
+            /** @description 补价+预审回填工作簿 */
             200: {
                 headers: {
                     "Content-Disposition"?: string;

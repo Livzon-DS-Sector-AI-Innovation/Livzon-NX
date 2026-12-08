@@ -71,14 +71,18 @@ VALVE_TYPE_PATTERN = re.compile(
     r"球阀|闸阀|截止阀|止回阀|蝶阀|隔膜阀|呼吸阀|疏水阀|调节阀|旋塞阀"
     r"|减压阀|安全阀|电磁阀|角阀|底阀|针阀|排污阀|柱塞阀"
 )
-# 含"阀"但不是阀门本体的配件词
-VALVE_PART_PATTERN = re.compile(r"阀座|阀芯|阀杆|阀体|阀片|阀板|阀盖")
+# 含"阀"但不是阀门本体的配件词（垫 = 球阀垫/阀门垫等检修垫）
+VALVE_PART_PATTERN = re.compile(r"阀座|阀芯|阀杆|阀体|阀片|阀板|阀盖|阀.{0,2}垫")
 
 FLANGE_TYPE_PATTERN = re.compile(
     r"WN|SO|PL|BL|带颈对焊|带颈平焊|板式平焊|法兰盖|对焊法兰|平焊法兰",
     re.IGNORECASE,
 )
 FLANGE_WORD = re.compile(r"法兰")
+# 法兰垫/垫片是法兰的配套件，不是法兰本体（用户口径：买的是法兰垫不是法兰）
+FLANGE_GASKET_PATTERN = re.compile(r"法兰垫")
+# "法兰式"只是接口形式（如法兰式软管/接头），不是法兰本体
+FLANGE_MOUNTED_PATTERN = re.compile(r"法兰式|法兰接头")
 FLANGE_INSTALL_PATTERN = re.compile(r"法兰(安装|连接|接口|面)")
 
 INSTRUMENT_PATTERN = re.compile(
@@ -88,16 +92,21 @@ INSTRUMENT_PATTERN = re.compile(
 
 # ---- 必填项提取 ----
 
-DN_PATTERN = re.compile(r"DN\s*[0-9]{1,3}", re.IGNORECASE)
-PN_PATTERN = re.compile(r"PN\s*[0-9]{1,3}", re.IGNORECASE)
+# 中文描述与缩写等价：DN=直径/通径、PN=公称压力、GB=国标（依次类推）
+DN_PATTERN = re.compile(r"(?:DN|直径|通径)\s*[0-9]{1,3}", re.IGNORECASE)
+PN_PATTERN = re.compile(r"(?:PN|公称压力)\s*[0-9]{1,3}", re.IGNORECASE)
 MPA_PATTERN = re.compile(r"[0-9]+(\.[0-9]+)?\s*(MPa|兆帕|公斤)", re.IGNORECASE)
-SEALING_PATTERN = re.compile(r"\b(RF|FF|MFM|RJ)\b", re.IGNORECASE)
-STANDARD_PATTERN = re.compile(r"\b(HG|GB)(/T)?\b", re.IGNORECASE)
+# 密封面中文写法：RF 突面/凸面、FF 平面、MFM 凹凸面、RJ 槽面/环接
+SEALING_PATTERN = re.compile(
+    r"\b(RF|FF|MFM|RJ)\b|突面|凸面|平面|凹凸面|槽面|环接", re.IGNORECASE
+)
+# 「国标」是 GB 的中文习惯写法，视同已标注执行标准
+STANDARD_PATTERN = re.compile(r"\b(HG|GB)(/T)?\b|国标", re.IGNORECASE)
 JB_PATTERN = re.compile(r"\bJB\b", re.IGNORECASE)
 MODEL_TOKEN_PATTERN = re.compile(r"\b[A-Z]{1,4}[0-9][0-9A-Z]*(?:-[0-9]{1,4}[A-Z]*)?\b")
 MATERIAL_PATTERN = re.compile(
     r"20#|A105|Q235B|WCB|碳钢|304|316|316L|球墨铸铁|衬氟|衬四氟|铬13|Cr13"
-    r"|双相钢|合金钢|铜|铝|钛",
+    r"|双相钢|合金钢|铜|铝|钛|不锈钢|铸钢|铸铁|锻钢|镀锌",
     re.IGNORECASE,
 )
 DRIVE_PATTERN = re.compile(r"气动|电动|液动")
@@ -236,15 +245,48 @@ def _find_header(worksheet: Worksheet) -> tuple[int, dict[str, int]]:
     return best_row, headers
 
 
+# 物料身份判定时视为"配件分句"的前缀：带排污阀门 / 配法兰 / 含垫片 等。
+# "带颈对焊/带颈平焊法兰"是法兰类型名，"带颈"不算配件。
+_ACCESSORY_SEGMENT_PREFIXES = ("配", "含", "附")
+_IDENTITY_SEGMENT_SPLIT = re.compile(r"[，,、；;：:/＋+]")
+
+
+def _is_accessory_segment(segment: str) -> bool:
+    if segment.startswith(_ACCESSORY_SEGMENT_PREFIXES):
+        return True
+    return segment.startswith("带") and not segment.startswith("带颈")
+
+
+def _strip_accessory_segments(text: str) -> str:
+    """读完整条物料描述，但丢弃"带/配/含/附…"开头的配件分句。
+
+    例：塑料吨桶,1T/带排污阀门 → 塑料吨桶 1T（排污阀门是随桶配件，不是买的阀）。
+    """
+    kept = [
+        segment
+        for segment in (part.strip() for part in _IDENTITY_SEGMENT_SPLIT.split(text))
+        if segment and not _is_accessory_segment(segment)
+    ]
+    return " ".join(kept)
+
+
 def _classify(name: str, spec: str) -> str:
-    text = f"{name} {spec}"
-    if VALVE_TYPE_PATTERN.search(text) and not VALVE_PART_PATTERN.search(text):
+    """读完整条物料描述判定身份；剔除配件分句后再看阀/法兰字样。"""
+    identity_text = _strip_accessory_segments(f"{name} {spec}")
+    if VALVE_TYPE_PATTERN.search(identity_text) and not VALVE_PART_PATTERN.search(
+        identity_text
+    ):
         return "valve"
-    if FLANGE_WORD.search(text) and FLANGE_TYPE_PATTERN.search(text):
+    if FLANGE_GASKET_PATTERN.search(identity_text) or FLANGE_MOUNTED_PATTERN.search(
+        identity_text
+    ):
+        # 法兰垫（片）/法兰式接头等是配套件，不按法兰本体审核
+        return "plain"
+    if FLANGE_WORD.search(identity_text) and not FLANGE_INSTALL_PATTERN.search(
+        identity_text
+    ):
         return "flange"
-    if FLANGE_WORD.search(text) and not FLANGE_INSTALL_PATTERN.search(text):
-        return "flange"
-    if INSTRUMENT_PATTERN.search(text):
+    if INSTRUMENT_PATTERN.search(identity_text):
         return "instrument"
     return "plain"
 
@@ -286,13 +328,13 @@ def _review_valve(name: str, spec: str, issues: list[str], notes: list[str]) -> 
         if inferred:
             notes.append(f"压力 {inferred}")
         else:
-            issues.append("公称压力 PN（也可写 MPa/公斤）")
+            issues.append("公称压力 PN（如 PN16/公称压力16/1.6MPa）")
     if not DN_PATTERN.search(text):
-        issues.append("公称通径 DN（如 DN50）")
+        issues.append("公称通径 DN（如 DN50/直径50）")
     if JB_PATTERN.search(text):
         issues.append("执行标准写了 JB：机械部标准已停采，请改 HG/GB")
     elif not STANDARD_PATTERN.search(text):
-        issues.append("执行标准（HG/GB，非标须注明）")
+        issues.append("执行标准（HG/GB/国标，非标须注明）")
 
 
 def _review_flange(
@@ -301,20 +343,20 @@ def _review_flange(
     text = f"{name} {spec}"
     flange_type = FLANGE_TYPE_PATTERN.search(text)
     if not flange_type:
-        issues.append("法兰类型（WN/SO/PL/BL）")
+        issues.append("法兰类型（WN/SO/PL/BL/带颈对焊等）")
     if not DN_PATTERN.search(text):
-        issues.append("公称通径 DN（如 DN80）")
+        issues.append("公称通径 DN（如 DN80/直径80）")
     if not PN_PATTERN.search(text) and not MPA_PATTERN.search(text):
-        issues.append("压力等级 PN")
+        issues.append("压力等级 PN（如 PN16/公称压力16）")
     if not SEALING_PATTERN.search(text):
-        issues.append("密封面形式（RF/FF）")
+        issues.append("密封面形式（RF/FF/平面/凸面等）")
     material = MATERIAL_PATTERN.search(text)
     if not material:
-        issues.append("材质（20#/304/316L/Q235B）")
+        issues.append("材质（20#/304/316L/Q235B/不锈钢等）")
     if JB_PATTERN.search(text):
         issues.append("执行标准写了 JB：机械部标准已停采，请改 HG/GB")
     elif not STANDARD_PATTERN.search(text):
-        issues.append("执行标准（HG/GB）")
+        issues.append("执行标准（HG/GB/国标）")
     # 材质匹配硬规定：WN/SO 锻制法兰只收 20# 锻钢/A105，Q235B 仅用于 PL 板式平焊。
     if flange_type and material:
         kind = flange_type.group(0).upper()
@@ -441,12 +483,21 @@ def fill_plan_review_workbook(
     content: bytes,
     *,
     result: PlanReviewResult,
+    include_conclusion: bool = True,
 ) -> bytes:
-    """在原表副本上追加「预审结论」「缺项提示」两列并返回字节流。"""
+    """在原表副本上追加预审结果列并返回字节流。
+
+    include_conclusion=True 写「预审结论」「缺项提示」两列（独立预审下载）；
+    False 只写「缺项/问题」一列（补价+预审合并下载，页面口径：只留缺项），
+    结论仍以单元格底色区分（绿=通过、黄=缺项、红=退回）。
+    """
+    titles: tuple[str, ...] = (
+        REVIEW_RESULT_COLUMNS if include_conclusion else ("缺项/问题",)
+    )
     workbook = load_workbook(io.BytesIO(content))
     worksheet = workbook[result.sheet_name]
     anchor_column = (worksheet.max_column or 1) + 1
-    for offset, title in enumerate(REVIEW_RESULT_COLUMNS):
+    for offset, title in enumerate(titles):
         cell = worksheet.cell(row=result.header_row, column=anchor_column + offset)
         cell.value = title
         neighbor = worksheet.cell(row=result.header_row, column=anchor_column - 1)
@@ -455,21 +506,23 @@ def fill_plan_review_workbook(
     for row_number, row_result in by_row.items():
         label = CONCLUSION_LABELS[row_result.conclusion]
         detail = row_result.suggestion or "；".join(row_result.notes)
-        conclusion_cell = worksheet.cell(
-            row=row_number, column=anchor_column
-        )
-        conclusion_cell.value = label
-        hint_cell = worksheet.cell(row=row_number, column=anchor_column + 1)
-        hint_cell.value = detail or (
+        hint_text = detail or (
             "；".join(row_result.notes) if row_result.notes else ""
         )
         neighbor = worksheet.cell(row=row_number, column=anchor_column - 1)
-        for target in (conclusion_cell, hint_cell):
-            setattr(target, "_style", copy(getattr(neighbor, "_style")))
-        conclusion_cell.fill = PatternFill(
-            fill_type="solid",
-            fgColor=CONCLUSION_FILL_COLORS[row_result.conclusion],
-        )
+        conclusion_cell = worksheet.cell(row=row_number, column=anchor_column)
+        color = CONCLUSION_FILL_COLORS[row_result.conclusion]
+        if include_conclusion:
+            conclusion_cell.value = label
+            hint_cell = worksheet.cell(row=row_number, column=anchor_column + 1)
+            hint_cell.value = hint_text
+            for target in (conclusion_cell, hint_cell):
+                setattr(target, "_style", copy(getattr(neighbor, "_style")))
+            conclusion_cell.fill = PatternFill(fill_type="solid", fgColor=color)
+        else:
+            conclusion_cell.value = hint_text
+            setattr(conclusion_cell, "_style", copy(getattr(neighbor, "_style")))
+            conclusion_cell.fill = PatternFill(fill_type="solid", fgColor=color)
     buffer = io.BytesIO()
     workbook.save(buffer)
     return buffer.getvalue()

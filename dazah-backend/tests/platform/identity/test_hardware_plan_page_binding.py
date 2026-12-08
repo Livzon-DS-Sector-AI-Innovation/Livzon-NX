@@ -82,3 +82,14 @@ def test_plan_review_endpoints_are_bound_to_material_price_page() -> None:
         assert binding.page_keys == ("purchasing:material-price",)
         assert binding.permission == "operate"
         assert binding.sensitive_action is None
+
+
+def test_fill_review_combined_endpoint_is_bound_to_material_price_page() -> None:
+    """补价+预审合并下载写文件：绑物料价格计划查询页 operate，不挂敏感动作。"""
+    binding = api_binding_for_route(
+        "POST", "/api/v1/procurement/material-prices/fill-review"
+    )
+    assert binding is not None
+    assert binding.page_keys == ("purchasing:material-price",)
+    assert binding.permission == "operate"
+    assert binding.sensitive_action is None
