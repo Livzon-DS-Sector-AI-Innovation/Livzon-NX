@@ -202,6 +202,38 @@ async def test_detail_merges_miao_payload(
             "formData": {"content": "动火作业补焊", "handover.date": "2026-12-03"},
             "riskSelected": [4, 8],
             "measures": {"processRisk": [0, 2]},
+            "rendered": {
+                "title": "动火安全作业票",
+                "measureSections": [
+                    {
+                        "title": "工艺风险防范",
+                        "items": [
+                            {
+                                "order": 1,
+                                "text": (
+                                    "断开与动火设备相连接的所有管线："
+                                    "设备隔断（拆除管道） 2 处"
+                                ),
+                                "checked": True,
+                                "signs": [],
+                            },
+                            {
+                                "order": 7,
+                                "text": "工艺技术人员确认条件签字： 年 月 日 时 分",
+                                "checked": True,
+                                "signs": [
+                                    {
+                                        "signerName": "王某",
+                                        "cert": None,
+                                        "signedAt": "2026-12-03 10:41",
+                                    }
+                                ],
+                            },
+                        ],
+                    }
+                ],
+            },
+            "renderedText": "# 动火安全作业票\n\n全文略",
             "gasRecords": [{"representativeGas": "可燃气体"}],
             "measureSigns": [
                 {
@@ -251,6 +283,15 @@ async def test_detail_merges_miao_payload(
     assert data["measure_signs"][0]["signer_name"] == "王某"
     assert data["measure_signs"][0]["signature_url"].startswith("data:image/png")
     assert data["steps"][0]["signature_url"].startswith("data:image/png")
+    # rendered 整票全文透传（条文原文/勾选态/签字人）
+    assert data["rendered"]["title"] == "动火安全作业票"
+    assert data["rendered"]["measureSections"][0]["title"] == "工艺风险防范"
+    assert data["rendered"]["measureSections"][0]["items"][0]["checked"] is True
+    item_text = data["rendered"]["measureSections"][0]["items"][0]["text"]
+    assert "设备隔断（拆除管道） 2 处" in item_text
+    assert data["rendered"]["measureSections"][0]["items"][1]["signs"][0][
+        "signerName"
+    ] == "王某"
 
     # 不存在 → 404
     missing = await api_client.get(f"/api/v1/safety/work-permits/{uuid4()}")
