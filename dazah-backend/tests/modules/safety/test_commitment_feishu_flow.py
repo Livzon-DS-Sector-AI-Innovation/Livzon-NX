@@ -227,8 +227,8 @@ def test_build_reminder_and_receipt_cards() -> None:
     assert "锅炉" in receipt["header"]["title"]["content"]
 
 
-def test_build_multi_ws_and_safety_summary_cards() -> None:
-    """一人多车间合并卡：已填/待填逐车间；汇总卡已确认时不带确认按钮。"""
+def test_build_multi_ws_reminder_card() -> None:
+    """一人多车间合并卡：已填/待填逐车间展示。"""
     multi = forms.build_multi_ws_reminder_card(
         "2026-11-09",
         "张三",
@@ -241,20 +241,87 @@ def test_build_multi_ws_and_safety_summary_cards() -> None:
     assert "锅炉 已提交" in text
     assert "动力部 待填报" in text
 
-    confirmed = forms.build_safety_summary_card(
-        "2026-11-09", "汇总内容", True, "平台 2026-11-09", "https://x",
-        commitment_text="今日郑重承诺。",
-    )
-    confirmed_text = json.dumps(confirmed, ensure_ascii=False)
-    assert "已确认（平台 2026-11-09）" in confirmed_text
-    assert "确认并推送签署" not in confirmed_text
-    # 汇总草稿卡带全厂承诺正文
-    assert "今日郑重承诺。" in confirmed_text
 
-    confirmable = forms.build_safety_summary_card(
-        "2026-11-09", "汇总内容", False, "", "https://x"
+def test_safety_form_card_same_structure_no_person_inputs() -> None:
+    """安全部汇总表单卡与车间卡同结构：含「不涉及」选项、无三责任人输入框。"""
+    values = forms.initial_values(
+        {
+            "workshop_total": 14,
+            "hazard_rectified": True,
+            "contractor_trained": None,
+        }
     )
-    assert "确认并推送签署" in json.dumps(confirmable, ensure_ascii=False)
+    step3 = forms.build_step_card("2026-12-09", 3, values)
+    text3 = json.dumps(step3, ensure_ascii=False)
+    assert "承包商是否已培训及落实现场安全措施" in text3
+    assert '"na"' in text3 and "不涉及" in text3
+    assert "（当前：是）" in text3  # 聚合布尔 true 预填为 yes
+
+    step4 = forms.build_step_card("2026-12-09", 4, values)
+    text4 = json.dumps(step4, ensure_ascii=False)
+    # 与车间卡一致：第④步不出现三责任人输入框
+    for label in ("主要负责人", "技术负责人", "操作负责人"):
+        assert label not in text4
+    assert "承诺确认" in text4
+    assert '"value": "na"' in text4 or '"na"' in text4
+
+
+async def test_start_safety_form_card_prefills_aggregate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """安全部汇总表单卡：预填聚合值入状态机（与手动发起同 key）。"""
+    from app.modules.safety.feishu import commitment_chat_handler as h
+
+    async def _bound(db: Any, oid: str) -> Any:
+        return SimpleNamespace(id="u-1", name="安全部", feishu_open_id=oid)
+
+    monkeypatch.setattr(h, "_ensure_bound_user", _bound)
+    store: dict[str, str] = {}
+
+    async def _get(key: str) -> str | None:
+        return store.get(key)
+
+    async def _set(key: str, payload: str, ex: int = 0) -> None:
+        store[key] = payload
+
+    monkeypatch.setattr(h, "cache_get", _get)
+    monkeypatch.setattr(h, "cache_set", _set)
+
+    aggregate = {
+        "workshop_total": 14,
+        "workshop_running": 6,
+        "workshop_stopped": 5,
+        "workshop_maintenance": 3,
+        "special_work_total": 4,
+        "special_work": {"hot_work_level1": 2, "height_work": 2},
+        "hazard_count": 3,
+        "hazard_rectified": True,
+        "hazard_temp_measures": False,
+        "contractor_work": True,
+        "contractor_trained": None,
+        "major_hazard_safe": True,
+        "responsibility_implemented": None,
+        "person_main": "",
+    }
+    card = await h.start_safety_form_card(
+        object(), "ou-safety-1", "2026-12-09", aggregate
+    )
+    assert "安全承诺填报 2026-12-09" in card["header"]["title"]["content"]
+    key = next(iter(store.keys()))
+    assert key == "commitment_form:ou-safety-1:2026-12-09"
+    state = json.loads(store[key])
+    assert state["step"] == 1
+    values = state["values"]
+    assert values["workshop_total"] == 14
+    assert values["special_work"]["hot_work_level1"] == 2
+    # 布尔聚合值转为表单选项值（None → unknown 不预选）
+    assert values["hazard_rectified"] == "yes"
+    assert values["hazard_temp_measures"] == "no"
+    assert values["contractor_trained"] == "unknown"
+    assert values["responsibility_implemented"] == "unknown"
+    # 卡片第①步预填数字
+    text = json.dumps(card, ensure_ascii=False)
+    assert '"14"' in text
 
 
 def test_build_workshop_fills_summary_card() -> None:
@@ -575,6 +642,8 @@ async def test_push_remind_cards_skips_filled(
 async def test_push_summary_to_safety(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from app.modules.safety.feishu import commitment_chat_handler as _handler
+
     sent_open: list[str] = []
 
     async def _fake_send_raw_card(open_id: str, card: dict) -> str | None:
@@ -582,6 +651,16 @@ async def test_push_summary_to_safety(
         return "om-sum"
 
     monkeypatch.setattr(commitment_notify, "send_raw_card", _fake_send_raw_card)
+
+    async def _bound(db: Any, oid: str) -> Any:
+        return SimpleNamespace(id="u-1", name="安全部", feishu_open_id=oid)
+
+    monkeypatch.setattr(_handler, "_ensure_bound_user", _bound)
+
+    async def _cache_set(key: str, payload: str, ex: int = 0) -> None:
+        return None
+
+    monkeypatch.setattr(_handler, "cache_set", _cache_set)
     monkeypatch.setattr(
         "app.core.config.get_settings",
         lambda: SimpleNamespace(
@@ -601,9 +680,15 @@ async def test_push_summary_to_safety(
         "app.modules.safety.service.commitment_notify.get_commitment_settings",
         _fake_settings,
     )
+    aggregate = {
+        "workshop_total": 14,
+        "workshop_running": 6,
+        "hazard_count": 3,
+        "hazard_rectified": True,
+    }
     item = {
         "report_date": "2026-11-09",
-        "enterprise_status": {},
+        "enterprise_status": aggregate,
         "commitment_text": "今日郑重承诺。",
         "workshop_summary": [
             {
@@ -626,7 +711,7 @@ async def test_push_summary_to_safety(
     sent, failed = await commitment_notify.push_summary_to_safety(
         db_session, item
     )
-    # 每人 2 条：①各车间填报内容汇总 ②全厂安全承诺汇总草稿
+    # 每人 2 条：①各车间填报内容汇总 ②可编辑全厂汇总表单卡（预填聚合值）
     assert (sent, failed) == (4, 0)
     assert sent_open == ["ou-safety-1", "ou-safety-1", "ou-safety-2", "ou-safety-2"]
 

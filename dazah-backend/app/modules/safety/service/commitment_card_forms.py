@@ -255,7 +255,12 @@ def initial_values(enterprise_status: dict[str, Any] | None) -> dict[str, Any]:
             "person_ops",
         ):
             current = enterprise_status.get(key)
-            if current is not None and current != "":
+            if current is None or current == "":
+                continue
+            if isinstance(current, bool):
+                # 库存布尔状态 → 表单选项值（下拉框才能回显当前选择）
+                values[key] = "yes" if current else "no"
+            else:
                 values[key] = current
     return values
 
@@ -524,9 +529,9 @@ def build_reminder_card(
 
 def build_receipt_card(
     report_date: str, status: str, publisher_hint: str,
-    *, ws_name: str = "", next_ws: str = "",
+    *, ws_name: str = "", next_ws: str = "", restart: bool = False,
 ) -> dict[str, Any]:
-    """填报完成回执卡。"""
+    """填报完成回执卡；restart=True 时附「重新填报」入口（全厂汇总填报用）。"""
     title = (
         f"企业状态填报回执 · {ws_name} · {report_date}"
         if ws_name
@@ -538,6 +543,14 @@ def build_receipt_card(
         _md(publisher_hint),
         _md("如需修改可在网页端编辑；感谢您的填报。"),
     ]
+    if restart:
+        body.append(
+            _btn(
+                "重新填报",
+                {"act": "start_form", "date": report_date},
+                type_="primary",
+            )
+        )
     if next_ws:
         body.append(
             _btn(
@@ -551,7 +564,14 @@ def build_receipt_card(
 
 
 def _yes_no_label(value: Any) -> str:
-    return {"yes": "是", "no": "否"}.get(str(value or "").strip(), "未确认")
+    text = str(value if value is not None else "").strip().lower()
+    if text in ("yes", "true"):
+        return "是"
+    if text in ("no", "false"):
+        return "否"
+    if text == "na":
+        return "不涉及"
+    return "未确认"
 
 
 def build_announcement_markdown(item: dict[str, Any]) -> str:
@@ -690,57 +710,6 @@ def build_workshop_fills_summary_card(
         body.append(_hr())
     body.append(_md(f"**已提交车间**：{submitted} 个"))
     return _card(f"各车间填报内容汇总 · {report_date}", body, template="blue")
-
-
-def build_safety_summary_card(
-    report_date: str,
-    summary_markdown: str,
-    confirmed: bool,
-    confirmed_label: str = "",
-    page_url: str = "",
-    commitment_text: str = "",
-) -> dict[str, Any]:
-    """安全部汇总确认卡：全厂安全承诺草稿，未确认时提供确认按钮。"""
-    body: list[dict[str, Any]] = [
-        _md(summary_markdown),
-        _hr(),
-    ]
-    if commitment_text.strip():
-        body.append(_md(commitment_text.strip()))
-        body.append(_hr())
-    if confirmed:
-        body.append(_md(f"✅ 已确认（{confirmed_label}），已推送签署人"))
-    else:
-        body.append(_md("以上为各车间数据自动汇总的草稿，可在网页端修改后再确认推送。"))
-        body.append(
-            _btn(
-                "确认并推送签署",
-                {"act": "safety_confirm", "date": report_date},
-                module="commitment_safety",
-                type_="primary",
-            )
-        )
-    if page_url:
-        body.append(
-            {
-                "tag": "button",
-                "text": {"tag": "plain_text", "content": "网页端修改"},
-                "type": "default",
-                "url": page_url,
-            }
-        )
-    return _card(
-        f"全厂安全承诺（汇总草稿） · {report_date}", body, template="blue"
-    )
-
-
-def build_confirm_receipt_card(report_date: str, status: str) -> dict[str, Any]:
-    """安全部确认结果卡。"""
-    return _card(
-        f"安全部确认 · {report_date}",
-        [_md(status)],
-        template="green",
-    )
 
 
 def build_signature_card(

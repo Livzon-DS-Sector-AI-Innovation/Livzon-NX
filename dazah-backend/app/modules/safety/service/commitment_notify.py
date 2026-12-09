@@ -1,9 +1,10 @@
 """安全承诺飞书推送：车间填报卡、汇总通知安全部与签署卡。
 
 流程：推送时间到 → 各车间填报人收「企业状态填报卡」（一人多车间合并
-一条）→ 全部填齐自动汇总 → 到汇总时间把汇总卡推安全部人员 → 安全部
-飞书卡片/平台页面确认（先到生效）→ 签署人收签署卡手写签名，全部签完
-公告生效。飞书未配置或推送失败只记日志，不影响业务事务；推送目标与
+一条）→ 全部填齐自动汇总 → 到汇总时间推安全部 2 条消息（各车间内容
+汇总 + 预填聚合值的可编辑表单卡）→ 安全部在卡内修改提交，提交即确认
+（平台页面确认先到则失效）→ 签署人收签署卡手写签名，全部签完公告生效。
+飞书未配置或推送失败只记日志，不影响业务事务；推送目标与
 开关来自 safety.feishu_app_settings（commitment_* 字段）。
 """
 
@@ -153,11 +154,13 @@ async def push_summary_to_safety(
     """到汇总推送时间后，推 2 条消息给安全部人员（按人去重）：
 
     ① 各车间填报内容汇总（逐车间当天提交的数据）；
-    ② 全厂安全承诺汇总草稿（含确认按钮，确认后推送签署人）。
+    ② 与车间填报卡同结构的可编辑分步表单（预填全厂聚合值，
+    安全部直接在卡内修改提交；提交即确认并推送签署人）。
     """
+    from app.modules.safety.feishu.commitment_chat_handler import (
+        start_safety_form_card,
+    )
     from app.modules.safety.service.commitment_card_forms import (
-        build_announcement_markdown,
-        build_safety_summary_card,
         build_workshop_fills_summary_card,
     )
 
@@ -172,28 +175,29 @@ async def push_summary_to_safety(
     if not user_ids:
         logger.info("安全部人员未配置（commitment_safety_user_ids 为空），跳过汇总推送")
         return 0, 0
-    confirmed = bool(item.get("safety_confirmed_at"))
-    source = str(item.get("safety_confirm_source") or "")
-    label = {"feishu": "飞书确认", "web": "平台确认"}.get(source, "")
     report_date = str(item.get("report_date") or "")
     card_fills = build_workshop_fills_summary_card(
         report_date, item.get("workshop_summary") or []
     )
-    card_commitment = build_safety_summary_card(
-        report_date,
-        build_announcement_markdown(item),
-        confirmed,
-        f"{label} {report_date}",
-        _page_url(),
-        commitment_text=str(item.get("commitment_text") or ""),
-    )
     sent = failed = 0
     for oid in user_ids:
-        for card in (card_fills, card_commitment):
-            if await send_raw_card(oid, card):
+        if await send_raw_card(oid, card_fills):
+            sent += 1
+        else:
+            failed += 1
+        try:
+            card_form = await start_safety_form_card(
+                db, oid, report_date, item.get("enterprise_status") or {}
+            )
+            if await send_raw_card(oid, card_form):
                 sent += 1
             else:
                 failed += 1
+        except Exception:
+            failed += 1
+            logger.exception(
+                "安全部汇总表单卡推送失败: date=%s open_id=%s", report_date, oid
+            )
     logger.info(
         "汇总推送安全部: date=%s 人=%s 卡=%s 成功=%s 失败=%s",
         item.get("report_date"), len(user_ids), 2, sent, failed,
