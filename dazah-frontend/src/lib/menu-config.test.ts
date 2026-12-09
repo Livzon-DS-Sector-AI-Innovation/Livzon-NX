@@ -65,6 +65,12 @@ describe('page permission menu boundary', () => {
     expect(moduleMenus.find(menu => menu.moduleCode === 'energy')?.children.find(item => item.path === '/energy')?.label).toBe('能源仪表盘')
     expect(getPageKeyByPath('/energy')).toBe('energy:ledger-overview')
   })
+  it('shows production history at the existing authorized route', () => {
+    const path = '/production/anomalies'
+    const page = moduleMenus.find(menu => menu.moduleCode === 'production')?.children.find(item => item.path === path)
+    expect(page?.label).toBe('历史记录')
+    expect(getPageKeyByPath(path)).toBe('production:anomalies')
+  })
   it('removes energy historical pages even when a user still has their old grants', () => {
     const paths = ['/energy/sources', '/energy/data', '/energy/sync-runs', '/energy/feishu-config', '/energy/sources/sheet-1']
     const grants = ['sources', 'data', 'sync-runs', 'feishu-config'].map(key => ({

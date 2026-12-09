@@ -1,7 +1,7 @@
 'use client'
 
 import type { ReactNode } from 'react'
-import { Button, Card, Collapse, Popconfirm, Space, Tag, Typography } from 'antd'
+import { Button, Collapse, Popconfirm, Space, Tag, Typography } from 'antd'
 import dayjs from 'dayjs'
 import type {
   ScheduleAnomalyStage,
@@ -142,12 +142,7 @@ export default function ScheduleTodoPanel({
   }
 
   return (
-    <Card
-      size="small"
-      title="待处理事项"
-      data-testid="schedule-todo-panel"
-      styles={{ body: { paddingTop: 0, paddingBottom: 8 } }}
-    >
+    <div data-testid="schedule-todo-panel">
       <Section title="待确认的备注" count={pendingDrafts.length}>
         {pendingDrafts.map((draft) => (
           <TodoRow
@@ -383,7 +378,7 @@ export default function ScheduleTodoPanel({
           ]}
         />
       )}
-    </Card>
+    </div>
   )
 }
 

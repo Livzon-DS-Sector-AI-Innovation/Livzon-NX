@@ -415,6 +415,8 @@ def test_daily_workbook_lists_plan_changes_and_anomalies() -> None:
         "实际进罐",
         "排产变动",
         "异常登记",
+        "实际放罐及产量",
+        "进罐待补录",
     ]
     row = [cell.value for cell in next(sheet.iter_rows(min_row=2, max_row=2))]
     assert row[0] == "2026-12-05"

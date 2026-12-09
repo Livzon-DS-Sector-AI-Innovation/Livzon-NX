@@ -324,7 +324,7 @@ function SchedulingContent({ productCode, hideCodes }: {
     const changed = merge?.plan_changes ?? 0
     if (changed > 0) {
       message.info(
-        `与上一版相比有 ${changed} 处排产变动：要补录原因的，请到「异常记录 → 按日期汇总」处理`,
+        `与上一版相比有 ${changed} 处排产变动：要补录原因的，请到「历史记录 → 按日期汇总」处理`,
         TIP_SECONDS * 2,
       )
     }

@@ -20,14 +20,17 @@ import uuid
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.production import schedule_notes
 from app.modules.production.fermentation_batch_actual_models import (
     FermentationBatchActual,
 )
-from app.modules.production.fermentation_board_service import load_latest_archive
+from app.modules.production.fermentation_board_service import (
+    _dr_split_batch,
+    load_latest_archive,
+)
 from app.modules.production.schedule_anomaly_models import ScheduleAnomalyRecord
 from app.modules.production.schedule_anomaly_service import (
     ANOMALY_STAGE_LABELS,
@@ -379,11 +382,24 @@ async def _recorded_batches(
         .where(
             FermentationBatchActual.product_code == product_code,
             FermentationBatchActual.is_deleted.is_(False),
-            FermentationBatchActual.batch_no.in_(batch_numbers),
+            or_(
+                FermentationBatchActual.batch_no.in_(batch_numbers),
+                FermentationBatchActual.batch_no.contains("/"),
+            ),
+            or_(
+                FermentationBatchActual.inoculated_at.is_not(None),
+                FermentationBatchActual.dumped_at.is_not(None),
+                FermentationBatchActual.dump_date.is_not(None),
+                FermentationBatchActual.yield_kg.is_not(None),
+            ),
         )
         .distinct()
     )
-    return set(rows.scalars().all())
+    return {
+        member
+        for batch in rows.scalars()
+        for member in [batch, *_dr_split_batch(batch)]
+    }
 
 
 def change_alert_text(items: list[dict[str, Any]]) -> str | None:

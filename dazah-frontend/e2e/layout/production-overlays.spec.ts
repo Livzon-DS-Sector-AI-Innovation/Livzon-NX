@@ -52,7 +52,7 @@ for (const width of [1280, 768, 390, 320]) {
 
       await visit('')
       await page.getByText('L-苯丙氨酸', { exact: true }).click()
-      await page.getByRole('button', { name: /历史数据/ }).click()
+      await page.getByRole('button', { name: /批次产量/ }).click()
       await fits(page.locator('.ant-drawer-content-wrapper'), 'actual-history-drawer')
       await cancelConfirmation(page.getByRole('button', { name: /^删\s*除$/ }), 'actual-delete')
 
