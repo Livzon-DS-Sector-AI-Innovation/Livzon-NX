@@ -16,13 +16,13 @@ def _script() -> ScriptDirectory:
 
 
 def test_commitment_announce_migration_chains_single_head():
-    """b3e9f1a5c7d2 接在 4a78c37fb128 之后，且迁移链保持单 head。"""
+    """b3e9f1a5c7d2 接在合并点 f2c7a9e4b1d8 之后，且迁移链保持单 head。"""
     script = _script()
     heads = script.get_heads()
     assert len(heads) == 1, f"迁移必须保持单 head，当前: {heads}"
     revision = script.get_revision(REVISION)
     assert revision is not None
-    assert revision.down_revision == "4a78c37fb128"
+    assert revision.down_revision == "f2c7a9e4b1d8"
 
 
 def test_commitment_announce_migration_changes():
