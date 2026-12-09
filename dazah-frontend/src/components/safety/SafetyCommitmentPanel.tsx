@@ -1272,6 +1272,44 @@ export function SafetyCommitmentPanel({
                 </div>
               </AutoScrollBox>
             )}
+            {/* 公告落款：承诺人（主要负责人）手写签名 + 当天日期 */}
+            {!commitmentEditing &&
+              sigStatus &&
+              sigStatus.signers.length > 0 &&
+              (() => {
+                const main =
+                  sigStatus.signers.find((s) =>
+                    (s.role || '').includes('主要负责人'),
+                  ) || sigStatus.signers[0]
+                return (
+                  <div
+                    style={{ marginTop: 16 }}
+                    data-testid="commitment-signature-block"
+                  >
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      承诺人（主要负责人）：{main.name || '—'}
+                    </Typography.Text>
+                    <div>
+                      {main.signed ? (
+                        <img
+                          src={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}&signer=${encodeURIComponent(main.open_id)}`}
+                          alt="承诺人签名"
+                          style={{ maxHeight: 60, marginTop: 4 }}
+                          onError={(e) => {
+                            ;(e.target as HTMLImageElement).style.display =
+                              'none'
+                          }}
+                        />
+                      ) : (
+                        <Tag style={{ marginTop: 4 }}>待签署</Tag>
+                      )}
+                    </div>
+                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                      承诺日期：{viewDate}
+                    </Typography.Text>
+                  </div>
+                )
+              })()}
           </Card>
         </>
       )}
