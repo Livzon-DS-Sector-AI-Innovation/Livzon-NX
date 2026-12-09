@@ -147,35 +147,18 @@ async def push_remind_cards(
     return sent, failed
 
 
-def _summary_markdown(item: dict[str, Any]) -> str:
-    es = item.get("enterprise_status") or {}
-    workshops = item.get("workshop_summary") or []
-    lines = [f"**承诺日期**：{item.get('report_date', '')}"]
-    lines.append(
-        f"**生产车间**：共 {es.get('workshop_total', 0)} 个，运行 "
-        f"{es.get('workshop_running', 0)} 个，停产 {es.get('workshop_stopped', 0)} 个，"
-        f"检修 {es.get('workshop_maintenance', 0)} 个"
-    )
-    sw = es.get("special_work") or {}
-    lines.append(
-        f"**当日特殊危险作业**：{es.get('special_work_total', 0)} 处"
-        f"（一级动火 {sw.get('hot_work_level1', 0)}、登高 {sw.get('height_work', 0)}、"
-        f"受限空间 {sw.get('confined_space', 0)}）"
-    )
-    lines.append(f"**一般安全生产隐患**：{es.get('hazard_count', 0)} 条")
-    if workshops:
-        lines.append(f"**已填报车间**：{len(workshops)} 个 — " + "、".join(
-            str(w.get("workshop_name") or "") for w in workshops
-        ))
-    return "\n".join(lines)
-
-
 async def push_summary_to_safety(
     db: AsyncSession, item: dict[str, Any]
 ) -> tuple[int, int]:
-    """到汇总推送时间后，把汇总内容推给安全部人员（按人去重）。"""
+    """到汇总推送时间后，推 2 条消息给安全部人员（按人去重）：
+
+    ① 各车间填报内容汇总（逐车间当天提交的数据）；
+    ② 全厂安全承诺汇总草稿（含确认按钮，确认后推送签署人）。
+    """
     from app.modules.safety.service.commitment_card_forms import (
+        build_announcement_markdown,
         build_safety_summary_card,
+        build_workshop_fills_summary_card,
     )
 
     settings = await get_commitment_settings(db)
@@ -192,22 +175,28 @@ async def push_summary_to_safety(
     confirmed = bool(item.get("safety_confirmed_at"))
     source = str(item.get("safety_confirm_source") or "")
     label = {"feishu": "飞书确认", "web": "平台确认"}.get(source, "")
-    card = build_safety_summary_card(
-        str(item.get("report_date") or ""),
-        _summary_markdown(item),
+    report_date = str(item.get("report_date") or "")
+    card_fills = build_workshop_fills_summary_card(
+        report_date, item.get("workshop_summary") or []
+    )
+    card_commitment = build_safety_summary_card(
+        report_date,
+        build_announcement_markdown(item),
         confirmed,
-        f"{label} {item.get('report_date', '')}",
+        f"{label} {report_date}",
         _page_url(),
+        commitment_text=str(item.get("commitment_text") or ""),
     )
     sent = failed = 0
     for oid in user_ids:
-        if await send_raw_card(oid, card):
-            sent += 1
-        else:
-            failed += 1
+        for card in (card_fills, card_commitment):
+            if await send_raw_card(oid, card):
+                sent += 1
+            else:
+                failed += 1
     logger.info(
-        "汇总推送安全部: date=%s 人=%s 成功=%s 失败=%s",
-        item.get("report_date"), len(user_ids), sent, failed,
+        "汇总推送安全部: date=%s 人=%s 卡=%s 成功=%s 失败=%s",
+        item.get("report_date"), len(user_ids), 2, sent, failed,
     )
     return sent, failed
 

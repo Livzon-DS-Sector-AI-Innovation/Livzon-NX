@@ -629,22 +629,86 @@ def build_multi_ws_reminder_card(
     )
 
 
+def _ws_tri_label(value: Any) -> str:
+    """车间填报原始选项值 → 展示文案（na=不涉及，其余中性值=未确认）。"""
+    return {"yes": "是", "no": "否", "na": "不涉及"}.get(
+        str(value or "").strip(), "未确认"
+    )
+
+
+def build_workshop_fills_summary_card(
+    report_date: str, rows: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """各车间填报内容汇总卡：逐车间展示当天提交的企业状态数据。"""
+    body: list[dict[str, Any]] = [
+        _md(f"**填报日期**：{report_date}"),
+        _hr(),
+    ]
+    submitted = 0
+    for row in rows:
+        name = str(row.get("workshop_name") or "")
+        fields = row.get("fields") if isinstance(row.get("fields"), dict) else {}
+        if not fields:
+            body.append(_md(f"⬜ **{name}** 未填报"))
+            continue
+        submitted += 1
+        filler = str(row.get("filled_by_name") or "") or "—"
+        sw = fields.get("special_work") or {}
+        body.append(
+            _md(
+                f"**{name}**（{filler}）：运行 "
+                f"{fields.get('workshop_running', 0)}/{fields.get('workshop_total', 0)}"
+                f"，停产 {fields.get('workshop_stopped', 0)}，检修 "
+                f"{fields.get('workshop_maintenance', 0)}"
+            )
+        )
+        body.append(
+            _md(
+                f"特殊作业 {fields.get('special_work_total', 0)} 处"
+                f"（一级动火 {sw.get('hot_work_level1', 0)}、登高 "
+                f"{sw.get('height_work', 0)}、受限空间 "
+                f"{sw.get('confined_space', 0)}）"
+            )
+        )
+        body.append(
+            _md(
+                f"隐患 {fields.get('hazard_count', 0)} 条（整改："
+                f"{_ws_tri_label(fields.get('hazard_rectified'))}）· "
+                f"承包商作业 {_ws_tri_label(fields.get('contractor_work'))}· "
+                f"培训 {_ws_tri_label(fields.get('contractor_trained'))}"
+            )
+        )
+        body.append(
+            _md(
+                f"重大危险源状态 {_ws_tri_label(fields.get('major_hazard_safe'))} · "
+                f"包保责任制 {_ws_tri_label(fields.get('responsibility_implemented'))}"
+            )
+        )
+        body.append(_hr())
+    body.append(_md(f"**已提交车间**：{submitted} 个"))
+    return _card(f"各车间填报内容汇总 · {report_date}", body, template="blue")
+
+
 def build_safety_summary_card(
     report_date: str,
     summary_markdown: str,
     confirmed: bool,
     confirmed_label: str = "",
     page_url: str = "",
+    commitment_text: str = "",
 ) -> dict[str, Any]:
-    """安全部汇总确认卡：未确认时提供「确认并推送签署」按钮。"""
+    """安全部汇总确认卡：全厂安全承诺草稿，未确认时提供确认按钮。"""
     body: list[dict[str, Any]] = [
         _md(summary_markdown),
         _hr(),
     ]
+    if commitment_text.strip():
+        body.append(_md(commitment_text.strip()))
+        body.append(_hr())
     if confirmed:
         body.append(_md(f"✅ 已确认（{confirmed_label}），已推送签署人"))
     else:
-        body.append(_md("请核对各车间填报内容，确认后推送签署人。"))
+        body.append(_md("以上为各车间数据自动汇总的草稿，可在网页端修改后再确认推送。"))
         body.append(
             _btn(
                 "确认并推送签署",
@@ -657,13 +721,13 @@ def build_safety_summary_card(
         body.append(
             {
                 "tag": "button",
-                "text": {"tag": "plain_text", "content": "网页端查看"},
+                "text": {"tag": "plain_text", "content": "网页端修改"},
                 "type": "default",
                 "url": page_url,
             }
         )
     return _card(
-        f"安全部确认 · 企业状态汇总 · {report_date}", body, template="blue"
+        f"全厂安全承诺（汇总草稿） · {report_date}", body, template="blue"
     )
 
 

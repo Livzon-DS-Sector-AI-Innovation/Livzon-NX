@@ -210,17 +210,103 @@ async def save_workshop_fill(
     return fill
 
 
-def _merge_latest(fills: list[SafetyCommitmentWorkshopFill]) -> dict[str, Any]:
-    """汇总草稿：以最近提交的车间填报为基线（各车间填全厂口径全套）。"""
-    ordered = sorted(
-        fills, key=lambda row: row.filled_at or datetime.min.replace(tzinfo=UTC)
-    )
-    baseline: dict[str, Any] = {}
-    for row in ordered:
+# 全厂汇总：数字类字段按各车间填报求和
+_AGG_SUM_KEYS = (
+    "workshop_total",
+    "workshop_running",
+    "workshop_stopped",
+    "workshop_maintenance",
+    "trial_production_count",
+    "startup_count",
+    "shutdown_count",
+    "special_work_total",
+    "hazard_count",
+)
+_AGG_SPECIAL_WORK_KEYS = (
+    "hot_work_level1",
+    "hot_work_level2",
+    "height_work",
+    "confined_space",
+    "other",
+)
+# 状态类字段从严汇总：任一车间「否」→全厂「否」，全部「是」→「是」
+_AGG_STRICT_KEYS = (
+    "hazard_rectified",
+    "hazard_temp_measures",
+    "major_hazard_safe",
+    "responsibility_implemented",
+)
+
+
+def _aggregate_fills(
+    fills: list[SafetyCommitmentWorkshopFill],
+) -> dict[str, Any]:
+    """各车间填报数据 → 全厂汇总 enterprise_status。
+
+    数字类（车间/装置/特殊作业/隐患条数）按各车间填报求和；状态类从严
+    （任一车间「否」→全厂「否」，全部「是」→「是」，未填/不涉及→None）；
+    承包商作业任一车间有即全厂「有」，培训仅在今日确有承包商作业的车间中
+    从严；人员三责任人由安全部在网页端填写，车间填报不涉及。
+    """
+    totals = {key: 0 for key in _AGG_SUM_KEYS}
+    special_work = {key: 0 for key in _AGG_SPECIAL_WORK_KEYS}
+    tri_values: dict[str, list[bool]] = {key: [] for key in _AGG_STRICT_KEYS}
+    contractor_any = False
+    contractor_trainings: list[bool] = []
+
+    for row in fills:
         fields = row.fields if isinstance(row.fields, dict) else {}
-        if fields:
-            baseline = fields
-    return baseline
+        if not fields:
+            continue
+        for key in _AGG_SUM_KEYS:
+            totals[key] += max(int(fields.get(key) or 0), 0)
+        for key in _AGG_SPECIAL_WORK_KEYS:
+            special_work[key] += max(int(fields.get(key) or 0), 0)
+        if str(fields.get("contractor_work") or "") == "yes":
+            contractor_any = True
+            # 培训统计只纳入今日确有承包商作业的车间（无/不涉及的车间跳过）
+            trained = str(fields.get("contractor_trained") or "")
+            if trained:
+                contractor_trainings.append(trained == "yes")
+        for key in _AGG_STRICT_KEYS:
+            raw = str(fields.get(key) or "")
+            if raw == "yes":
+                tri_values[key].append(True)
+            elif raw == "no":
+                tri_values[key].append(False)
+
+    def _strict(values: list[bool]) -> bool | None:
+        if not values:
+            return None
+        return False if False in values else True
+
+    contractor_trained: bool | None = None
+    if contractor_any and contractor_trainings:
+        contractor_trained = False if False in contractor_trainings else True
+
+    return {
+        "workshop_total": totals["workshop_total"],
+        "workshop_running": totals["workshop_running"],
+        "workshop_stopped": totals["workshop_stopped"],
+        "workshop_maintenance": totals["workshop_maintenance"],
+        "trial_production_count": totals["trial_production_count"],
+        "startup_count": totals["startup_count"],
+        "shutdown_count": totals["shutdown_count"],
+        "special_work_total": totals["special_work_total"],
+        "special_work": dict(special_work),
+        "hazard_count": totals["hazard_count"],
+        "hazard_rectified": _strict(tri_values["hazard_rectified"]),
+        "hazard_temp_measures": _strict(tri_values["hazard_temp_measures"]),
+        "contractor_work": contractor_any,
+        "contractor_trained": contractor_trained,
+        "major_hazard_safe": _strict(tri_values["major_hazard_safe"]),
+        "responsibility_implemented": _strict(
+            tri_values["responsibility_implemented"]
+        ),
+        "person_main": "",
+        "person_tech": "",
+        "person_ops": "",
+    }
 
 
 def _summary_snapshot(
@@ -264,7 +350,7 @@ async def summarize_if_complete(
     if report.workshop_summary:
         return False, report
     report.workshop_summary = _summary_snapshot(fills)
-    report.enterprise_status = _merge_latest(fills)
+    report.enterprise_status = _aggregate_fills(fills)
     report.fill_source = "feishu_summary"
     try:
         await record_audit_log(

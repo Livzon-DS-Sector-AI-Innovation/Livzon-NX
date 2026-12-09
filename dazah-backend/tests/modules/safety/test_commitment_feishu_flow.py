@@ -242,16 +242,58 @@ def test_build_multi_ws_and_safety_summary_cards() -> None:
     assert "动力部 待填报" in text
 
     confirmed = forms.build_safety_summary_card(
-        "2026-11-09", "汇总内容", True, "平台 2026-11-09", "https://x"
+        "2026-11-09", "汇总内容", True, "平台 2026-11-09", "https://x",
+        commitment_text="今日郑重承诺。",
     )
     confirmed_text = json.dumps(confirmed, ensure_ascii=False)
     assert "已确认（平台 2026-11-09）" in confirmed_text
     assert "确认并推送签署" not in confirmed_text
+    # 汇总草稿卡带全厂承诺正文
+    assert "今日郑重承诺。" in confirmed_text
 
     confirmable = forms.build_safety_summary_card(
         "2026-11-09", "汇总内容", False, "", "https://x"
     )
     assert "确认并推送签署" in json.dumps(confirmable, ensure_ascii=False)
+
+
+def test_build_workshop_fills_summary_card() -> None:
+    """各车间填报内容汇总卡：逐车间展示提交数据，未填车间单独提示。"""
+    card = forms.build_workshop_fills_summary_card(
+        "2026-12-09",
+        [
+            {
+                "workshop_name": "锅炉",
+                "filled_by_name": "张三",
+                "fields": {
+                    "workshop_total": 6,
+                    "workshop_running": 5,
+                    "workshop_stopped": 1,
+                    "workshop_maintenance": 0,
+                    "special_work_total": 2,
+                    "special_work": {"hot_work_level1": 1},
+                    "hazard_count": 1,
+                    "hazard_rectified": "yes",
+                    "contractor_work": "no",
+                    "contractor_trained": "na",
+                    "major_hazard_safe": "yes",
+                    "responsibility_implemented": "na",
+                },
+            },
+            {"workshop_name": "动力部"},
+        ],
+    )
+    assert card["header"]["title"]["content"] == "各车间填报内容汇总 · 2026-12-09"
+    text = json.dumps(card, ensure_ascii=False)
+    assert "运行 5/6" in text
+    assert "特殊作业 2 处" in text
+    assert "隐患 1 条（整改：是）" in text
+    assert "承包商作业 否" in text
+    assert "培训 不涉及" in text
+    assert "重大危险源状态 是" in text
+    assert "包保责任制 不涉及" in text
+    assert "动力部" in text and "未填报" in text
+    assert "已提交车间" in text and "1 个" in text
 
 
 def test_build_signature_card_reuse_button() -> None:
@@ -333,18 +375,34 @@ async def test_summarize_incomplete_and_complete(
             chat_json=AsyncMock(side_effect=LLMConfigError("未配置"))
         ),
     )
-    fields = {"workshop_total": 12, "person_main": "王总"}
+    fields = {"workshop_total": 1, "workshop_running": 1}
     for idx, cfg in enumerate(configs):
         await ws_service.save_workshop_fill(
             db_session, date.today(), cfg.workshop_name,
-            {**fields, "hazard_count": idx},
+            {
+                **fields,
+                "special_work_total": idx + 1,
+                "special_work": {"hot_work_level1": idx},
+                "hazard_count": idx,
+                "hazard_rectified": "yes" if idx % 2 == 0 else "no",
+                "contractor_work": "yes" if idx == 0 else "no",
+                "contractor_trained": "yes" if idx == 0 else "na",
+            },
             filled_by_name="负责人", filled_by_open_id=f"ou-{idx}",
         )
     summarized, report = await ws_service.summarize_if_complete(
         db_session, date.today()
     )
     assert summarized is True and report is not None
-    assert report.enterprise_status["workshop_total"] == 12
+    # 数字类 = 各车间求和；人员不取车间填报（安全部网页填写）
+    assert report.enterprise_status["workshop_total"] == len(configs)
+    assert report.enterprise_status["special_work_total"] == sum(
+        idx + 1 for idx in range(len(configs))
+    )
+    assert report.enterprise_status["contractor_work"] is True
+    assert report.enterprise_status["contractor_trained"] is True
+    assert report.enterprise_status["hazard_rectified"] is False
+    assert report.enterprise_status["person_main"] == ""
     assert len(report.workshop_summary) == len(configs)
     assert report.fill_source == "feishu_summary"
 
@@ -512,13 +570,31 @@ async def test_push_summary_to_safety(
     item = {
         "report_date": "2026-11-09",
         "enterprise_status": {},
-        "workshop_summary": [{"workshop_name": "锅炉"}],
+        "commitment_text": "今日郑重承诺。",
+        "workshop_summary": [
+            {
+                "workshop_name": "锅炉",
+                "filled_by_name": "张三",
+                "fields": {
+                    "workshop_total": 6,
+                    "workshop_running": 5,
+                    "special_work_total": 1,
+                    "hazard_count": 2,
+                    "hazard_rectified": "yes",
+                    "contractor_work": "no",
+                    "contractor_trained": "na",
+                    "major_hazard_safe": "yes",
+                    "responsibility_implemented": "yes",
+                },
+            }
+        ],
     }
     sent, failed = await commitment_notify.push_summary_to_safety(
         db_session, item
     )
-    assert (sent, failed) == (2, 0)
-    assert sent_open == ["ou-safety-1", "ou-safety-2"]
+    # 每人 2 条：①各车间填报内容汇总 ②全厂安全承诺汇总草稿
+    assert (sent, failed) == (4, 0)
+    assert sent_open == ["ou-safety-1", "ou-safety-1", "ou-safety-2", "ou-safety-2"]
 
     # 未配置安全部人员 → 跳过推送
     settings.commitment_safety_user_ids = []
