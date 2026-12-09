@@ -381,5 +381,11 @@ async def test_export_lists_all_matching_rows_without_pagination(
         "标记人",
         "标记时间",
     ]
-    first = [cell.value for cell in next(sheet.iter_rows(min_row=2, max_row=2))]
-    assert first[1] == "种子"
+    # 发生日期、登记时间都相同的记录之间不约定先后（与列表同口径）：
+    # 按批号找到那一行，再看阶段是否单独成列
+    by_batch = {
+        row[2]: row for row in sheet.iter_rows(min_row=2, values_only=True)
+    }
+    assert set(by_batch) == {"FA26314", "FA26315", "FA27001"}
+    assert by_batch["FA26314"][1] == "种子"
+    assert by_batch["FA26315"][1] is None
