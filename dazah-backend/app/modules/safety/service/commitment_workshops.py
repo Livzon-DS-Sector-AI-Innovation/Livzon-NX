@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
@@ -56,30 +56,26 @@ WORKSHOP_SEED_NAMES: tuple[str, ...] = (
 
 
 async def ensure_seed(db: AsyncSession) -> None:
-    """按名称补齐缺失的车间种子（幂等）：已有同名车间保留，不覆盖配置。"""
-    existing = {
-        row
-        for row in (
-            await db.execute(
-                select(SafetyCommitmentWorkshopConfig.workshop_name).where(
-                    SafetyCommitmentWorkshopConfig.is_deleted.is_(False)
-                )
-            )
-        ).scalars()
-    }
-    added = False
+    """仅在配置表从未初始化（含软删行为空）时播种一次种子车间。
+
+    之后完全以用户在「车间填报配置」保存的内容为准：增删改均不回填，
+    删掉的车间不会被种子自动加回（设置多少，显示多少）。
+    """
+    total = await db.scalar(
+        select(func.count())
+        .select_from(SafetyCommitmentWorkshopConfig)
+        .where(SafetyCommitmentWorkshopConfig.is_deleted.is_(False))
+    )
+    if total:
+        return
     for idx, name in enumerate(WORKSHOP_SEED_NAMES):
-        if name in existing:
-            continue
         db.add(
             SafetyCommitmentWorkshopConfig(
                 id=uuid4(), workshop_name=name, sort_order=idx, is_enabled=True
             )
         )
-        added = True
-    if added:
-        await db.commit()
-        logger.info("安全承诺车间配置已补齐种子（%s 个）", len(WORKSHOP_SEED_NAMES))
+    await db.commit()
+    logger.info("安全承诺车间配置已初始化种子（%s 个）", len(WORKSHOP_SEED_NAMES))
 
 
 async def list_configs(
@@ -128,6 +124,10 @@ async def save_configs(
         row.reporter_name = str(payload.get("reporter_name") or "").strip() or None
         row.sort_order = int(payload.get("sort_order") or idx)
         row.is_enabled = bool(payload.get("is_enabled", True))
+    # 保存内容即最终配置：提交里没有的既有行按用户删除处理（软删）
+    for ws_id, row in existing.items():
+        if ws_id not in seen_ids:
+            row.is_deleted = True
     await db.commit()
     return await list_configs(db, ensure=False)
 

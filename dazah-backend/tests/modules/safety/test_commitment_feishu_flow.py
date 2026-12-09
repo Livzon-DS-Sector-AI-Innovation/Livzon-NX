@@ -364,6 +364,48 @@ async def test_missing_workshops(db_session: AsyncSession) -> None:
     assert configs[0].workshop_name not in {c.workshop_name for c in missing}
 
 
+async def test_ensure_seed_only_once_and_save_deletes_missing(
+    db_session: AsyncSession,
+) -> None:
+    """种子只在空表播种一次；保存缺失的行按用户删除软删，不再回填。"""
+    configs = await ws_service.list_configs(db_session, ensure=True)
+    assert len(configs) == len(WORKSHOP_SEED_NAMES)
+
+    # 用户删除一个车间（软删）→ 不会按名称补回
+    from sqlalchemy import text
+
+    target = configs[0].workshop_name
+    await db_session.execute(
+        text(
+            "update safety.safety_commitment_workshop_configs "
+            "set is_deleted = true where workshop_name = :name"
+        ),
+        {"name": target},
+    )
+    await db_session.commit()
+    configs = await ws_service.list_configs(db_session, ensure=True)
+    assert len(configs) == len(WORKSHOP_SEED_NAMES) - 1
+    assert all(c.workshop_name != target for c in configs)
+
+    # 保存配置：提交里缺失的既有行按用户删除软删
+    keep = configs[0]
+    saved = await ws_service.save_configs(
+        db_session,
+        [
+            {
+                "id": str(keep.id),
+                "workshop_name": keep.workshop_name,
+                "reporter_open_id": keep.reporter_open_id,
+                "reporter_name": keep.reporter_name,
+                "sort_order": keep.sort_order,
+                "is_enabled": keep.is_enabled,
+            }
+        ],
+    )
+    assert len(saved) == 1
+    assert saved[0].workshop_name == keep.workshop_name
+
+
 # ── 推送 ──
 
 
