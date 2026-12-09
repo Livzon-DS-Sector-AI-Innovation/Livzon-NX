@@ -1069,11 +1069,50 @@ export function SafetyCommitmentPanel({
             <div style={{ margin: '16px 0 8px', fontWeight: 600 }}>
               重大危险源安全包保责任人
             </div>
-            <Row gutter={[16, 16]}>
-              {personField('主要负责人', 'person_main')}
-              {personField('技术负责人', 'person_tech')}
-              {personField('操作负责人', 'person_ops')}
-            </Row>
+            {sigStatus && sigStatus.total > 0 ? (
+              <>
+                <Space wrap style={{ marginBottom: 12 }}>
+                  <Tag color={sigStatus.all_signed ? 'green' : 'orange'}>
+                    签署进度 {sigStatus.signed_count}/{sigStatus.total}
+                    {sigStatus.all_signed ? ' · 公告已生效' : ' · 待其余签署人'}
+                  </Tag>
+                </Space>
+                <Row gutter={[16, 16]} data-testid="signature-progress">
+                  {sigStatus.signers.map((signer) => (
+                    <Col span={8} key={signer.open_id}>
+                      <Typography.Text
+                        type="secondary"
+                        style={{ fontSize: 12 }}
+                      >
+                        {signer.role}
+                      </Typography.Text>
+                      <div style={{ fontWeight: 600 }}>
+                        {signer.name || '—'}
+                      </div>
+                      {signer.signed ? (
+                        <img
+                          src={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}&signer=${encodeURIComponent(signer.open_id)}`}
+                          alt={`${signer.role}签名`}
+                          style={{ maxHeight: 60, marginTop: 4 }}
+                          onError={(e) => {
+                            ;(e.target as HTMLImageElement).style.display =
+                              'none'
+                          }}
+                        />
+                      ) : (
+                        <Tag style={{ marginTop: 4 }}>未签署</Tag>
+                      )}
+                    </Col>
+                  ))}
+                </Row>
+              </>
+            ) : (
+              <Row gutter={[16, 16]}>
+                {personField('主要负责人', 'person_main')}
+                {personField('技术负责人', 'person_tech')}
+                {personField('操作负责人', 'person_ops')}
+              </Row>
+            )}
           </Card>
 
           {/* ── 信息卡：一行两卡，等宽等高 ── */}
@@ -1210,58 +1249,16 @@ export function SafetyCommitmentPanel({
                 {formatCnDateTime(report.published_at)} 发布
               </Typography.Paragraph>
             )}
-            <div style={{ marginBottom: 8 }}>
-              {sigStatus && sigStatus.total > 0 && (
-                <Space wrap style={{ marginBottom: 8 }}>
-                  <Tag color={sigStatus.all_signed ? 'green' : 'orange'}>
-                    签署进度 {sigStatus.signed_count}/{sigStatus.total}
-                    {sigStatus.all_signed ? ' · 公告已生效' : ' · 待其余签署人'}
-                  </Tag>
-                </Space>
-              )}
-              {sigStatus && sigStatus.total > 0 && (
-                <div
-                  style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}
-                  data-testid="signature-progress"
+            <Space wrap style={{ marginTop: 8 }}>
+              <Button size="small">
+                <a
+                  href={`/api/v1/safety/safety-commitments/${report.id}/download`}
+                  style={{ textDecoration: 'none', color: 'inherit' }}
                 >
-                  {sigStatus.signers.map((signer) => (
-                    <div key={signer.open_id} style={{ textAlign: 'center' }}>
-                      <Typography.Text
-                        type="secondary"
-                        style={{ fontSize: 12 }}
-                      >
-                        {signer.role} · {signer.name || '—'}
-                      </Typography.Text>
-                      <div>
-                        {signer.signed ? (
-                          <img
-                            src={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}&signer=${encodeURIComponent(signer.open_id)}`}
-                            alt={`${signer.role}签名`}
-                            style={{ maxHeight: 70 }}
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).style.display =
-                                'none'
-                            }}
-                          />
-                        ) : (
-                          <Tag>未签署</Tag>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <Space wrap style={{ marginTop: 8 }}>
-                <Button size="small">
-                  <a
-                    href={`/api/v1/safety/safety-commitments/${report.id}/download`}
-                    style={{ textDecoration: 'none', color: 'inherit' }}
-                  >
-                    下载承诺公告（PDF）
-                  </a>
-                </Button>
-              </Space>
-            </div>
+                  下载承诺公告（PDF）
+                </a>
+              </Button>
+            </Space>
             {commitmentEditing ? (
               <Input.TextArea
                 rows={10}

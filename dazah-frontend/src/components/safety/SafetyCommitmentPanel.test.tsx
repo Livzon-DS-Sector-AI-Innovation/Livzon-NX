@@ -283,7 +283,8 @@ describe('SafetyCommitmentPanel', () => {
     expect(text).toContain('安全风险研判')
     expect(text).toContain('当日有一处动火作业')
     expect(text).toContain('企业安全承诺')
-    expect(text).toContain('秦刚')
+    // 包保责任人区块渲染签署人（人名+签名），不再读表单 person 字段
+    expect(text).toContain('王总')
     // 两个信息卡区块并排一行（各占一半等宽等高），
     // 区块内信息卡纵向堆叠，溢出由播报式滚动展示。
     const row = document.querySelector(
@@ -1210,7 +1211,7 @@ describe('SafetyCommitmentPanel 车间配置行内编辑', () => {
     expect(payload[0].reporter_open_id).toBe('ou-a')
   })
 
-  it('渲染签署进度（已签显示签名图，未签显示占位）', async () => {
+  it('渲染签署进度（包保责任人区块：人名+签名图/未签署占位）', async () => {
     await renderPanel()
     const progress = document.querySelector(
       '[data-testid="signature-progress"]',
@@ -1218,8 +1219,12 @@ describe('SafetyCommitmentPanel 车间配置行内编辑', () => {
     expect(progress).not.toBeNull()
     const text = document.body.textContent ?? ''
     expect(text).toContain('签署进度 1/2')
-    expect(text).toContain('主要负责人 · 王总')
-    expect(text).toContain('技术负责人 · 李总')
+    // 角色与人名分开渲染（签署进度移入包保责任人区块）
+    expect(text).toContain('主要负责人')
+    expect(text).toContain('王总')
+    expect(text).toContain('技术负责人')
+    expect(text).toContain('李总')
+    expect(text).toContain('未签署')
   })
 
   it('签署状态接口失败时清空签署进度（不崩）', async () => {
