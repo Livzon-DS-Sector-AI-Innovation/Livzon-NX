@@ -580,6 +580,24 @@ def _yes_no_label(value: Any) -> str:
     return "未确认"
 
 
+def build_announcement_effective_card(
+    report_date: str,
+    summary_markdown: str,
+    signed_count: int,
+    total: int,
+) -> dict[str, Any]:
+    """公告生效卡：全部签署人签完（公告生效）后推送给公告接收人。"""
+    body = [
+        _md(f"**承诺日期**：{report_date}"),
+        _hr(),
+        _md(summary_markdown),
+        _hr(),
+        _md(f"✅ 签署进度 {signed_count}/{total} · 公告已生效"),
+        _md("当日企业安全承诺公告已由包保责任人完成签署，正式生效。"),
+    ]
+    return _card(f"企业安全承诺公告（已生效） · {report_date}", body, template="green")
+
+
 def build_announcement_markdown(item: dict[str, Any]) -> str:
     """把日报渲染为公告摘要 markdown（汇总卡/签署卡共用）。"""
     status = item.get("enterprise_status") or {}

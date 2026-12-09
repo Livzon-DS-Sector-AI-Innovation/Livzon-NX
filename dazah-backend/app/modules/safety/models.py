@@ -2880,6 +2880,12 @@ class SafetyFeishuAppSettings(BaseModel):
         default=list,
         comment="承诺签署人列表（包保三责任人 [{role,name,open_id}]，3 人都要手写签）",
     )
+    commitment_announce_user_ids: Mapped[list[Any] | None] = mapped_column(
+        JSON,
+        nullable=True,
+        default=list,
+        comment="承诺公告生效后推送接收人 open_id 列表（个人 DM）",
+    )
     commitment_remind_interval_minutes: Mapped[int | None] = mapped_column(
         Integer,
         nullable=True,

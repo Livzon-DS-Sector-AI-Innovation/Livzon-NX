@@ -205,6 +205,67 @@ async def push_summary_to_safety(
     return sent, failed
 
 
+async def push_announcement_if_effective(
+    db: AsyncSession, report_date: str
+) -> bool:
+    """全部签署人签完（公告生效）后，向公告接收人推当日生效公告卡。
+
+    每人一条 DM；当天只推一次（Redis 防重），未配置接收人时不推。
+    返回是否实际触发推送。
+    """
+    from app.core.redis import cache_get, cache_set
+    from app.modules.safety.service.commitment_card_forms import (
+        build_announcement_effective_card,
+        build_announcement_markdown,
+    )
+    from app.modules.safety.service.commitment_signatures import (
+        signature_status,
+    )
+    from app.modules.safety.service.safety_commitment import (
+        get_report_by_date,
+    )
+
+    key = f"commitment_announce_pushed:{report_date}"
+    if await cache_get(key):
+        return False
+    status = await signature_status(db, report_date)
+    if not status.get("all_signed"):
+        return False
+    settings = await get_commitment_settings(db)
+    if settings is None:
+        return False
+    user_ids: list[str] = []
+    for uid in settings.commitment_announce_user_ids or []:
+        text = str(uid or "").strip()
+        if text and text not in user_ids:
+            user_ids.append(text)
+    if not user_ids:
+        logger.info(
+            "承诺公告接收人未配置（commitment_announce_user_ids 为空），"
+            "跳过公告生效推送"
+        )
+        return False
+    item = await get_report_by_date(db, report_date)
+    card = build_announcement_effective_card(
+        report_date,
+        build_announcement_markdown(item),
+        int(status.get("signed_count") or 0),
+        int(status.get("total") or 0),
+    )
+    sent = failed = 0
+    for oid in user_ids:
+        if await send_raw_card(oid, card):
+            sent += 1
+        else:
+            failed += 1
+    await cache_set(key, "1", ex=2 * 60 * 60)
+    logger.info(
+        "承诺公告生效推送: date=%s 人=%s 成功=%s 失败=%s",
+        report_date, len(user_ids), sent, failed,
+    )
+    return sent > 0
+
+
 async def confirm_safety(
     db: AsyncSession,
     report_id: Any,
