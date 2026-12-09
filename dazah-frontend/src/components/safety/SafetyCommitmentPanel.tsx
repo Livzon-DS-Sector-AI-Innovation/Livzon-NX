@@ -1281,11 +1281,13 @@ export function SafetyCommitmentPanel({
                 onChange={(e) => setCommitmentDraft(e.target.value)}
               />
             ) : (
-              <AutoScrollBox height={200}>
-                <div style={{ whiteSpace: 'pre-wrap', lineHeight: 1.9, fontSize: 13 }}>
-                  {report.commitment_text || '尚未填写承诺正文，点击「编辑」填写。'}
-                </div>
-              </AutoScrollBox>
+              // 正文完整展开，随页面滚动（不做卡内固定高度独立滚动，
+              // 保证正文与承诺人落款一起连续阅读）
+              <div
+                style={{ whiteSpace: 'pre-wrap', lineHeight: 1.9, fontSize: 13 }}
+              >
+                {report.commitment_text || '尚未填写承诺正文，点击「编辑」填写。'}
+              </div>
             )}
             {/* 公告落款：承诺人（主要负责人）手写签名 + 当天日期 */}
             {!commitmentEditing &&
