@@ -630,10 +630,13 @@ def build_multi_ws_reminder_card(
 
 
 def _ws_tri_label(value: Any) -> str:
-    """车间填报原始选项值 → 展示文案（na=不涉及，其余中性值=未确认）。"""
-    return {"yes": "是", "no": "否", "na": "不涉及"}.get(
-        str(value or "").strip(), "未确认"
-    )
+    """车间填报状态值 → 展示文案（兼容 yes/no/na 字符串与 true/false 布尔）。"""
+    text = str(value if value is not None else "").strip().lower()
+    return {
+        "yes": "是", "true": "是",
+        "no": "否", "false": "否",
+        "na": "不涉及",
+    }.get(text, "未确认")
 
 
 def build_workshop_fills_summary_card(
