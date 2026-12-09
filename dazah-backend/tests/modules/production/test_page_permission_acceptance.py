@@ -255,10 +255,44 @@ async def test_anomaly_routes_enforce_product_and_export_grants(monkeypatch, pag
     record = SimpleNamespace(id=uuid4())
     create = AsyncMock(return_value=record)
     session.refresh = AsyncMock()
+    # 登记接口的返回要过响应结构校验，序列化结果得是一条字段齐全的记录
+    # （可选字段显式给 None）；接口还会带上登记人、修改人名字，这里用不到
+    created_item = {
+        **dict.fromkeys(anomaly.ScheduleAnomalyItem.model_fields),
+        "id": str(record.id),
+        "product_code": "FA",
+        "anomaly_type": "other",
+        "anomaly_type_label": "其他",
+        "event_date": "2026-01-01",
+        "reason": "权限验证",
+        "created_at": "2026-01-01T08:00:00+08:00",
+        "updated_at": "2026-01-01T08:00:00+08:00",
+    }
+    # 按日期汇总：只要路由层的权限判定，汇总内容给一份空的
+    daily = AsyncMock(
+        return_value={
+            "product_code": "FA",
+            "date_from": "2026-01-01",
+            "date_to": "2026-01-31",
+            "plan_uploaded_at": None,
+            "days": [],
+            "summary": {
+                "status_counts": {},
+                "pending_days": 0,
+                "change_count": 0,
+                "anomaly_count": 0,
+            },
+        }
+    )
+    monkeypatch.setattr(
+        anomaly.schedule_daily_service, "build_daily_summary", daily
+    )
     monkeypatch.setattr(service, "list_anomalies", list_rows)
     monkeypatch.setattr(service, "list_anomalies_for_export", export_rows)
     monkeypatch.setattr(service, "create_anomaly", create)
-    monkeypatch.setattr(service, "serialize_anomaly", lambda row: {"id": str(row.id)})
+    monkeypatch.setattr(
+        service, "serialize_anomaly", lambda row, **_: dict(created_item)
+    )
     headers = {"X-Dazah-Page-Key": page_key}
     base = "/api/v1/production/schedule-anomalies"
     body = {"batch_no": "FA-1", "anomaly_type": "其他",
@@ -280,9 +314,8 @@ async def test_anomaly_routes_enforce_product_and_export_grants(monkeypatch, pag
         created = await client.post(
             base, headers=headers, json={**body, "product_code": "FA"}
         )
-        assert (created.status_code, created.json()["data"]) == (
-            200, {"id": str(record.id)}
-        )
+        assert created.status_code == 200
+        assert created.json()["data"] == created_item
         assert create.await_args.kwargs["product_code"] == "FA"
 
         export_path = f"{base}/export"
@@ -291,6 +324,16 @@ async def test_anomaly_routes_enforce_product_and_export_grants(monkeypatch, pag
         )
         assert denied.status_code == 403
         assert "高风险" in denied.json()["detail"]
+        # 按日期汇总的导出同样是导出授权：没授权时进不到汇总逻辑
+        daily_range = {"date_from": "2026-01-01", "date_to": "2026-01-31"}
+        daily_params = {**daily_range, "product": "FA"}
+        daily_path = f"{base}/daily"
+        denied = await client.get(
+            f"{daily_path}/export", headers=headers, params=daily_params
+        )
+        assert denied.status_code == 403
+        assert "高风险" in denied.json()["detail"]
+        daily.assert_not_awaited()
         grant = (await PagePermissionService().effective_grants(None, user=None))[0]
         grant.sensitive_actions = ["sensitive_export"]
         denied = await client.get(
@@ -304,6 +347,25 @@ async def test_anomaly_routes_enforce_product_and_export_grants(monkeypatch, pag
         assert exported.status_code == 200
         assert exported.content.startswith(b"PK")
         assert export_rows.await_args.kwargs["product_code"] == "FA"
+
+        # 有了导出授权，按日期汇总的导出仍只放行可见产品；读取汇总只要 query
+        hidden = {**daily_range, "product": "LN"}
+        denied = await client.get(
+            f"{daily_path}/export", headers=headers, params=hidden
+        )
+        assert denied.status_code == 403
+        daily.assert_not_awaited()
+        exported = await client.get(
+            f"{daily_path}/export", headers=headers, params=daily_params
+        )
+        assert exported.status_code == 200
+        assert exported.content.startswith(b"PK")
+        assert daily.await_args.kwargs["product_code"] == "FA"
+        denied = await client.get(daily_path, headers=headers, params=hidden)
+        assert denied.status_code == 403
+        daily.assert_awaited_once()
+        summary = await client.get(daily_path, headers=headers, params=daily_params)
+        assert (summary.status_code, summary.json()["data"]["days"]) == (200, [])
 
 
 @pytest.mark.asyncio

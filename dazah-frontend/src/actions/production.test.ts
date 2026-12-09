@@ -11,6 +11,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/auth', () => ({ getAuthHeaders: mocks.getAuthHeaders }))
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 
+import type {
+  ScheduleAnomalyInput,
+  ScheduleAnomalyUpdateInput,
+} from '@/types/production'
 import { BatchStatus, OperationType, ProcessSpecStatus } from '@/types/production'
 import {
   getBatches,
@@ -78,6 +82,16 @@ import {
   getScheduleFeishuSyncConfig,
   listScheduleFeishuSyncSheets,
   saveScheduleFeishuSyncConfig,
+  getScheduleAnomalies,
+  createScheduleAnomaly,
+  updateScheduleAnomaly,
+  voidScheduleAnomaly,
+  getScheduleDailySummary,
+  getScheduleTodos,
+  dismissScheduleNote,
+  restoreScheduleNote,
+  dismissScheduleChange,
+  restoreScheduleChange,
 } from './production'
 
 const API_BASE = process.env.API_BASE_URL || 'http://localhost:8000'
@@ -961,5 +975,155 @@ describe('production actions', () => {
     const [url, init] = fetchMock.mock.calls[0] ?? []
     expect(String(url)).toContain('/feishu-sync/config')
     expect(JSON.parse(String(init?.body)).app_secret).toBe('')
+  })
+})
+
+describe('schedule anomaly, daily summary and to-do actions', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.clearAllMocks()
+  })
+
+  function stubFetch() {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ code: 200, message: 'success', data: { id: 'a1' } }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+
+  it('lists schedule anomalies with every filter and does not revalidate', async () => {
+    const fetchMock = stubFetch()
+
+    await expect(
+      getScheduleAnomalies({
+        product: 'FA',
+        page: 2,
+        page_size: 50,
+        batch_no: 'FA26314',
+        anomaly_type: 'reduced',
+        date_from: '2026-11-01',
+        date_to: '2026-11-30',
+        include_voided: true,
+      }),
+    ).resolves.toMatchObject({ code: 200 })
+    const [url, init] = fetchMock.mock.calls[0] ?? []
+    expect(url).toBe(
+      `${API_BASE}/api/v1/production/schedule-anomalies?product=FA&page=2&page_size=50&batch_no=FA26314&anomaly_type=reduced&date_from=2026-11-01&date_to=2026-11-30&include_voided=true`,
+    )
+    expect(((init?.headers ?? {}) as Record<string, string>).Authorization).toBe(
+      'Bearer test-token',
+    )
+    expect(mocks.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('leaves the filters that were not set out of the anomaly list request', async () => {
+    const fetchMock = stubFetch()
+
+    await getScheduleAnomalies({ product: 'DR' })
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      `${API_BASE}/api/v1/production/schedule-anomalies?product=DR`,
+    )
+  })
+
+  it('creates, updates and voids a schedule anomaly, revalidating the page each time', async () => {
+    const fetchMock = stubFetch()
+
+    const input: ScheduleAnomalyInput = {
+      product_code: 'FA',
+      event_date: '2026-12-05',
+      anomaly_type: 'reduced',
+      reason: '303A异常，5号减一批',
+    }
+    await expect(createScheduleAnomaly(input)).resolves.toMatchObject({ code: 200 })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE}/api/v1/production/schedule-anomalies`,
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }),
+    )
+
+    const patch: ScheduleAnomalyUpdateInput = {
+      event_date: '2026-12-05',
+      anomaly_type: 'reduced',
+      reason: '改过的原因',
+    }
+    await expect(updateScheduleAnomaly('a1', patch)).resolves.toMatchObject({ code: 200 })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE}/api/v1/production/schedule-anomalies/a1`,
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify(patch) }),
+    )
+
+    await expect(voidScheduleAnomaly('a1', '登记重复')).resolves.toMatchObject({
+      code: 200,
+    })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE}/api/v1/production/schedule-anomalies/a1/void`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ void_reason: '登记重复' }),
+      }),
+    )
+    expect(mocks.revalidatePath).toHaveBeenCalledTimes(3)
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/production/anomalies')
+  })
+
+  it('fetches the daily summary for a product and date range', async () => {
+    const fetchMock = stubFetch()
+
+    await expect(
+      getScheduleDailySummary({
+        product: 'FA',
+        date_from: '2026-12-01',
+        date_to: '2026-12-31',
+      }),
+    ).resolves.toMatchObject({ code: 200 })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      `${API_BASE}/api/v1/production/schedule-anomalies/daily?product=FA&date_from=2026-12-01&date_to=2026-12-31`,
+    )
+    expect(mocks.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('lists the to-do items of a product', async () => {
+    const fetchMock = stubFetch()
+
+    await expect(getScheduleTodos('FA')).resolves.toMatchObject({ code: 200 })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      `${API_BASE}/api/v1/production/schedule-todos?product=FA`,
+    )
+  })
+
+  it('dismisses and restores a note, then dismisses and restores a change', async () => {
+    const fetchMock = stubFetch()
+
+    await expect(
+      dismissScheduleNote({ product: 'FA', note_key: '9f2c', text: '303A异常' }),
+    ).resolves.toMatchObject({ code: 200 })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE}/api/v1/production/schedule-todos/notes/dismiss`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ product_code: 'FA', note_key: '9f2c', text: '303A异常' }),
+      }),
+    )
+
+    await expect(restoreScheduleNote('FA', '9f2c')).resolves.toMatchObject({ code: 200 })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE}/api/v1/production/schedule-todos/notes/9f2c/restore?product=FA`,
+      expect.objectContaining({ method: 'POST' }),
+    )
+
+    await expect(dismissScheduleChange('FA', 'c-7')).resolves.toMatchObject({ code: 200 })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE}/api/v1/production/schedule-todos/changes/c-7/dismiss?product=FA`,
+      expect.objectContaining({ method: 'POST' }),
+    )
+
+    await expect(restoreScheduleChange('FA', 'c-7')).resolves.toMatchObject({ code: 200 })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE}/api/v1/production/schedule-todos/changes/c-7/restore?product=FA`,
+      expect.objectContaining({ method: 'POST' }),
+    )
+    // 四个写操作各刷新一次页面
+    expect(mocks.revalidatePath).toHaveBeenCalledTimes(4)
   })
 })
