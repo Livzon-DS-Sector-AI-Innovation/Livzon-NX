@@ -1091,6 +1091,7 @@ export function SafetyCommitmentPanel({
                       </div>
                       {signer.signed ? (
                         <div>
+                          {/* eslint-disable-next-line @next/next/no-img-element -- 签名图数据接口返回 PNG，无需 next/image 优化 */}
                           <img
                             src={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}&signer=${encodeURIComponent(signer.open_id)}`}
                             alt={`${signer.role}签名`}
@@ -1314,6 +1315,7 @@ export function SafetyCommitmentPanel({
                     <div>
                       {main.signed ? (
                         <div>
+                          {/* eslint-disable-next-line @next/next/no-img-element -- 签名图数据接口返回 PNG，无需 next/image 优化 */}
                           <img
                             src={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}&signer=${encodeURIComponent(main.open_id)}`}
                             alt="承诺人签名"
