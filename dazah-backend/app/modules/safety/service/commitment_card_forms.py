@@ -67,6 +67,10 @@ _NUM_FIELDS: dict[int, list[tuple[str, str]]] = {
     ],
 }
 
+# 车间填报卡不显示总数输入格：单个车间填不出全厂数，总数由聚合派生
+# （生产车间总数=运行+停产+检修相加；特殊作业总数=五类子项相加）
+WS_DERIVED_TOTAL_FIELDS = {"workshop_total", "special_work_total"}
+
 
 def cm_submit_name(
     act: str, report_date: str, step: int, module: str = MODULE_REPORT,
@@ -362,6 +366,8 @@ def build_step_card(
     if step in _NUM_FIELDS:
         form_elements: list[dict[str, Any]] = []
         for name, label in _NUM_FIELDS[step]:
+            if module == MODULE_WORKSHOP and name in WS_DERIVED_TOTAL_FIELDS:
+                continue
             form_elements.append(
                 _input(name, label, default=_num_display(_get_path(values, name)))
             )
@@ -677,17 +683,24 @@ def build_workshop_fills_summary_card(
         submitted += 1
         filler = str(row.get("filled_by_name") or "") or "—"
         sw = fields.get("special_work") or {}
+        sw_total = sum(
+            max(int(sw.get(key) or 0), 0)
+            for key in (
+                "hot_work_level1", "hot_work_level2", "height_work",
+                "confined_space", "other",
+            )
+        )
         body.append(
             _md(
                 f"**{name}**（{filler}）：运行 "
-                f"{fields.get('workshop_running', 0)}/{fields.get('workshop_total', 0)}"
+                f"{fields.get('workshop_running', 0)}"
                 f"，停产 {fields.get('workshop_stopped', 0)}，检修 "
                 f"{fields.get('workshop_maintenance', 0)}"
             )
         )
         body.append(
             _md(
-                f"特殊作业 {fields.get('special_work_total', 0)} 处"
+                f"特殊作业 {sw_total} 处"
                 f"（一级动火 {sw.get('hot_work_level1', 0)}、登高 "
                 f"{sw.get('height_work', 0)}、受限空间 "
                 f"{sw.get('confined_space', 0)}）"

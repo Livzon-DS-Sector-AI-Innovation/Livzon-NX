@@ -212,14 +212,12 @@ async def save_workshop_fill(
 
 # 全厂汇总：数字类字段按各车间填报求和
 _AGG_SUM_KEYS = (
-    "workshop_total",
     "workshop_running",
     "workshop_stopped",
     "workshop_maintenance",
     "trial_production_count",
     "startup_count",
     "shutdown_count",
-    # special_work_total 单独处理：总数格为 0 时按子项求和兜底
     "hazard_count",
 )
 _AGG_SPECIAL_WORK_KEYS = (
@@ -243,10 +241,13 @@ def _aggregate_fills(
 ) -> dict[str, Any]:
     """各车间填报数据 → 全厂汇总 enterprise_status。
 
-    数字类（车间/装置/特殊作业/隐患条数）按各车间填报求和；状态类从严
-    （任一车间「否」→全厂「否」，全部「是」→「是」，未填/不涉及→None）；
-    承包商作业任一车间有即全厂「有」，培训仅在今日确有承包商作业的车间中
-    从严；人员三责任人由安全部在网页端填写，车间填报不涉及。
+    明细数字（运行/停产/检修车间、装置数、特殊作业子项、隐患条数）按各
+    车间填报求和；「生产车间总数」与「特殊危险作业总数」是派生值：总数
+    = 运行+停产+检修相加、特殊作业总数 = 五类子项相加，不取各车间填的
+    总数格（车间填不出全厂数）。状态类从严（任一车间「否」→全厂「否」，
+    全部「是」→「是」，未填/不涉及→None）；承包商作业任一车间有即全厂
+    「有」，培训仅在今日确有承包商作业的车间中从严；人员三责任人由安全
+    部填写，车间填报不涉及。
     """
     totals = {key: 0 for key in _AGG_SUM_KEYS}
     totals["special_work_total"] = 0
@@ -273,14 +274,11 @@ def _aggregate_fills(
 
         for key in _AGG_SUM_KEYS:
             totals[key] += max(int(fields.get(key) or 0), 0)
-        # 特殊作业子项嵌套在 special_work 字典下；总数格为 0 时按子项求和兜底
+        # 特殊作业子项嵌套在 special_work 字典下；总数 = 子项相加（派生）
         row_sw = fields.get("special_work")
         row_sw = row_sw if isinstance(row_sw, dict) else {}
-        row_sw_total = sum(
+        totals["special_work_total"] += sum(
             max(int(row_sw.get(key) or 0), 0) for key in _AGG_SPECIAL_WORK_KEYS
-        )
-        totals["special_work_total"] += max(
-            int(fields.get("special_work_total") or 0), row_sw_total
         )
         for key in _AGG_SPECIAL_WORK_KEYS:
             special_work[key] += max(int(row_sw.get(key) or 0), 0)
@@ -305,7 +303,12 @@ def _aggregate_fills(
         contractor_trained = False if False in contractor_trainings else True
 
     return {
-        "workshop_total": totals["workshop_total"],
+        # 生产车间总数 = 运行+停产+检修相加（派生值，不取各车间填的总数格）
+        "workshop_total": (
+            totals["workshop_running"]
+            + totals["workshop_stopped"]
+            + totals["workshop_maintenance"]
+        ),
         "workshop_running": totals["workshop_running"],
         "workshop_stopped": totals["workshop_stopped"],
         "workshop_maintenance": totals["workshop_maintenance"],

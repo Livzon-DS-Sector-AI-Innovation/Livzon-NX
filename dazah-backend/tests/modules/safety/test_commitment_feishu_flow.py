@@ -352,8 +352,9 @@ def test_build_workshop_fills_summary_card() -> None:
     )
     assert card["header"]["title"]["content"] == "各车间填报内容汇总 · 2026-12-09"
     text = json.dumps(card, ensure_ascii=False)
-    assert "运行 5/6" in text
-    assert "特殊作业 2 处" in text
+    assert "运行 5" in text
+    assert "/6" not in text  # 不再展示各车间填的总数格
+    assert "特殊作业 1 处" in text
     assert "隐患 1 条（整改：是）" in text
     assert "承包商作业 否" in text
     assert "培训 不涉及" in text
@@ -461,10 +462,11 @@ async def test_summarize_incomplete_and_complete(
         db_session, date.today()
     )
     assert summarized is True and report is not None
-    # 数字类 = 各车间求和；人员不取车间填报（安全部网页填写）
+    # 生产车间总数 = 运行+停产+检修派生相加（每车间 running=1 → 共 N 个）；
+    # 特殊作业总数 = 子项相加（不取各车间填的总数格）
     assert report.enterprise_status["workshop_total"] == len(configs)
     assert report.enterprise_status["special_work_total"] == sum(
-        idx + 1 for idx in range(len(configs))
+        idx for idx in range(len(configs))
     )
     assert report.enterprise_status["contractor_work"] is True
     assert report.enterprise_status["contractor_trained"] is True
@@ -495,6 +497,7 @@ async def test_aggregate_fills_normalizes_bool_and_na() -> None:
         SimpleNamespace(
             fields={
                 "workshop_total": 2,
+                "workshop_running": 2,
                 "contractor_work": True,
                 "contractor_trained": False,
                 "hazard_rectified": True,
@@ -504,6 +507,7 @@ async def test_aggregate_fills_normalizes_bool_and_na() -> None:
         SimpleNamespace(
             fields={
                 "workshop_total": 3,
+                "workshop_stopped": 1,
                 "contractor_work": False,
                 "contractor_trained": "na",
                 "hazard_rectified": "no",
@@ -511,7 +515,8 @@ async def test_aggregate_fills_normalizes_bool_and_na() -> None:
         ),
     ]
     status = ws_service._aggregate_fills(rows)
-    assert status["workshop_total"] == 5
+    # 总数是派生值：运行+停产+检修相加（2+1），不取各车间填的总数格
+    assert status["workshop_total"] == 3
     assert status["contractor_work"] is True
     assert status["contractor_trained"] is False
     assert status["hazard_rectified"] is False
