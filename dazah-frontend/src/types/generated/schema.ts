@@ -13891,6 +13891,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/production/schedule-anomalies/daily": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 按日期汇总排产安排、变动与异常
+         * @description 一天一行：当天的排产安排、换表变动、异常登记与状态（待补录等）。
+         */
+        get: operations["daily_schedule_anomalies_api_v1_production_schedule_anomalies_daily_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/schedule-anomalies/daily/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 导出排产按日期汇总 Excel */
+        get: operations["export_daily_schedule_anomalies_api_v1_production_schedule_anomalies_daily_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/production/schedule-anomalies/export": {
         parameters: {
             query?: never;
@@ -13902,6 +13939,43 @@ export interface paths {
         get: operations["export_schedule_anomalies_api_v1_production_schedule_anomalies_export_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/schedule-anomalies/{anomaly_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 修改排产异常 */
+        patch: operations["update_schedule_anomaly_api_v1_production_schedule_anomalies__anomaly_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/production/schedule-anomalies/{anomaly_id}/void": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 作废排产异常
+         * @description 作废保留记录与作废原因，不做物理删除；已作废记录不能重复作废。
+         */
+        post: operations["void_schedule_anomaly_api_v1_production_schedule_anomalies__anomaly_id__void_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14076,6 +14150,100 @@ export interface paths {
         get: operations["get_schedule_validation_report_api_v1_production_schedule_excel__archive_id__validation_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/schedule-todos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 排产待处理事项（备注 / 变动 / 进罐）
+         * @description 当前产品的待确认减批备注、待补录原因的排产变动、待补录的进罐。
+         */
+        get: operations["list_schedule_todos_api_v1_production_schedule_todos_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/schedule-todos/changes/{change_id}/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 把一处排产变动标记为不用处理
+         * @description 标记后这处变动不再提示补录原因；排产记录与变动记录都原样保留。
+         */
+        post: operations["dismiss_schedule_change_api_v1_production_schedule_todos_changes__change_id__dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/schedule-todos/changes/{change_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 撤销「不用处理」标记 */
+        post: operations["restore_schedule_change_api_v1_production_schedule_todos_changes__change_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/schedule-todos/notes/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 忽略一条减批备注
+         * @description 忽略后同一条备注不再出现在待确认里；可从已忽略列表恢复。
+         */
+        post: operations["dismiss_schedule_note_api_v1_production_schedule_todos_notes_dismiss_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/schedule-todos/notes/{note_key}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 把忽略的备注放回待确认 */
+        post: operations["restore_schedule_note_api_v1_production_schedule_todos_notes__note_key__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -67140,7 +67308,9 @@ export interface components {
         };
         /**
          * ScheduleAnomalyBody
-         * @description 排产异常记录写入体（空值/空白由服务层统一校验并转业务 400）。
+         * @description 排产异常登记体。
+         *
+         *     以发生日期为主，批号、罐号、阶段选填；空白值由服务层校验并转业务 400。
          */
         ScheduleAnomalyBody: {
             /**
@@ -67150,15 +67320,20 @@ export interface components {
             anomaly_type: string;
             /**
              * Batch No
-             * @description 批号
+             * @description 批号（选填）
              */
-            batch_no: string;
+            batch_no?: string | null;
             /**
              * Event Date
              * Format: date
              * @description 异常发生日期
              */
             event_date: string;
+            /**
+             * Note Key
+             * @description 来源备注标识：从待确认的减批备注登记时带上，该备注即算已确认
+             */
+            note_key?: string | null;
             /**
              * Product Code
              * @default FA
@@ -67175,10 +67350,68 @@ export interface components {
              */
             remark?: string | null;
             /**
+             * Stage
+             * @description 阶段（选填）：seed/ferment/turn/dump
+             */
+            stage?: string | null;
+            /**
              * Tank No
              * @description 罐号（选填）
              */
             tank_no?: string | null;
+        };
+        /**
+         * ScheduleAnomalyUpdateBody
+         * @description 排产异常修改体：产品不可改，其余字段整体替换。
+         */
+        ScheduleAnomalyUpdateBody: {
+            /**
+             * Anomaly Type
+             * @description 异常类型
+             */
+            anomaly_type: string;
+            /**
+             * Batch No
+             * @description 批号（选填）
+             */
+            batch_no?: string | null;
+            /**
+             * Event Date
+             * Format: date
+             * @description 异常发生日期
+             */
+            event_date: string;
+            /**
+             * Reason
+             * @description 原因（必填）
+             */
+            reason: string;
+            /**
+             * Remark
+             * @description 备注（选填）
+             */
+            remark?: string | null;
+            /**
+             * Stage
+             * @description 阶段（选填）：seed/ferment/turn/dump
+             */
+            stage?: string | null;
+            /**
+             * Tank No
+             * @description 罐号（选填）
+             */
+            tank_no?: string | null;
+        };
+        /**
+         * ScheduleAnomalyVoidBody
+         * @description 排产异常作废体：必须填写作废原因。
+         */
+        ScheduleAnomalyVoidBody: {
+            /**
+             * Void Reason
+             * @description 作废原因（必填）
+             */
+            void_reason: string;
         };
         /**
          * ScheduleConstraintBody
@@ -67241,6 +67474,27 @@ export interface components {
              * @description 罐占用窗口（检修/停用，不接新批）
              */
             tank_blocks?: components["schemas"]["TankBlockBody"][];
+        };
+        /**
+         * ScheduleNoteDismissBody
+         * @description 忽略一条减批备注：标识与原文都来自待处理事项列表。
+         */
+        ScheduleNoteDismissBody: {
+            /**
+             * Note Key
+             * @description 备注标识
+             */
+            note_key: string;
+            /**
+             * Product Code
+             * @default FA
+             */
+            product_code: string;
+            /**
+             * Text
+             * @description 备注原文
+             */
+            text: string;
         };
         /**
          * ScheduledTaskCreate
@@ -109761,6 +110015,8 @@ export interface operations {
                 date_from?: string | null;
                 /** @description 发生日期止（含） */
                 date_to?: string | null;
+                /** @description 是否包含已作废记录 */
+                include_voided?: boolean;
             };
             header?: never;
             path?: never;
@@ -109825,6 +110081,82 @@ export interface operations {
             };
         };
     };
+    daily_schedule_anomalies_api_v1_production_schedule_anomalies_daily_get: {
+        parameters: {
+            query: {
+                /** @description 产品代码 */
+                product?: string;
+                /** @description 汇总开始日期（含） */
+                date_from: string;
+                /** @description 汇总结束日期（含） */
+                date_to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_daily_schedule_anomalies_api_v1_production_schedule_anomalies_daily_export_get: {
+        parameters: {
+            query: {
+                /** @description 产品代码 */
+                product?: string;
+                /** @description 汇总开始日期（含） */
+                date_from: string;
+                /** @description 汇总结束日期（含） */
+                date_to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     export_schedule_anomalies_api_v1_production_schedule_anomalies_export_get: {
         parameters: {
             query?: {
@@ -109838,6 +110170,8 @@ export interface operations {
                 date_from?: string | null;
                 /** @description 发生日期止（含） */
                 date_to?: string | null;
+                /** @description 是否包含已作废记录 */
+                include_voided?: boolean;
             };
             header?: never;
             path?: never;
@@ -109846,6 +110180,80 @@ export interface operations {
             };
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_schedule_anomaly_api_v1_production_schedule_anomalies__anomaly_id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                anomaly_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleAnomalyUpdateBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    void_schedule_anomaly_api_v1_production_schedule_anomalies__anomaly_id__void_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                anomaly_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleAnomalyVoidBody"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -110321,6 +110729,183 @@ export interface operations {
             header?: never;
             path: {
                 archive_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_schedule_todos_api_v1_production_schedule_todos_get: {
+        parameters: {
+            query?: {
+                /** @description 产品代码 */
+                product?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_schedule_change_api_v1_production_schedule_todos_changes__change_id__dismiss_post: {
+        parameters: {
+            query?: {
+                /** @description 产品代码 */
+                product?: string;
+            };
+            header?: never;
+            path: {
+                change_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_schedule_change_api_v1_production_schedule_todos_changes__change_id__restore_post: {
+        parameters: {
+            query?: {
+                /** @description 产品代码 */
+                product?: string;
+            };
+            header?: never;
+            path: {
+                change_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dismiss_schedule_note_api_v1_production_schedule_todos_notes_dismiss_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScheduleNoteDismissBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_schedule_note_api_v1_production_schedule_todos_notes__note_key__restore_post: {
+        parameters: {
+            query?: {
+                /** @description 产品代码 */
+                product?: string;
+            };
+            header?: never;
+            path: {
+                note_key: string;
             };
             cookie?: {
                 auth_token?: string | null;

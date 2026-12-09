@@ -319,6 +319,17 @@ function SchedulingContent({ productCode, hideCodes }: {
     }
   }, [constraintDraft, message, productCode])
 
+  // 换表后排产有变动：只提一句去哪处理，不弹窗打断（自动同步进来的表不经过这里）
+  const notifyPlanChanges = (merge: ScheduleMergeReport | undefined) => {
+    const changed = merge?.plan_changes ?? 0
+    if (changed > 0) {
+      message.info(
+        `与上一版相比有 ${changed} 处排产变动：要补录原因的，请到「异常记录 → 按日期汇总」处理`,
+        TIP_SECONDS * 2,
+      )
+    }
+  }
+
   const handleUpload = async (file: File) => {
     if (!canBulkImport) return false
     if (file.size > SCHEDULE_UPLOAD_MAX_BYTES) {
@@ -346,6 +357,7 @@ function SchedulingContent({ productCode, hideCodes }: {
         if (merge?.warning) {
           message.warning(merge.warning, TIP_SECONDS)
         }
+        notifyPlanChanges(merge)
         const changes = merge?.discarded_changes ?? []
         if (changes.length > 0 && !merge?.corrected) {
           if (canFixHistory) {
@@ -393,6 +405,7 @@ function SchedulingContent({ productCode, hideCodes }: {
         setMergeReport(null)
         setActive(res.data)
         await reloadList()
+        notifyPlanChanges(res.data.merge)
       } else {
         message.error(res.message || '历史修正失败', TIP_SECONDS)
       }

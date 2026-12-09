@@ -18,10 +18,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.response import success_response
 from app.modules.production import fermentation_board_service as board
+from app.modules.production import (
+    schedule_anomaly_service,
+    schedule_batch_board,
+    schedule_planned_events,
+    schedule_todo_service,
+)
 from app.modules.production.overview_visibility import (
     overview_visible_sections,
     require_overview_section,
 )
+from app.modules.production.schedule_excel_models import ScheduleExcelArchive
 from app.platform.audit.service import record_audit_log
 from app.platform.identity.data_scope import (
     current_page_actor,
@@ -145,6 +152,83 @@ class MonthCapacityBody(BaseModel):
     )
 
 
+async def _append_todo_alerts(
+    db: AsyncSession,
+    payload: dict[str, Any],
+    *,
+    product: str,
+    today: date,
+    archive: ScheduleExcelArchive,
+) -> None:
+    """看板播报里的待处理提示：换表后没补录原因的变动、日子过了没记录也没登记的进罐。
+
+    处理完（登记原因 / 标记不用处理 / 补录进罐）自动消失；板上原本没有别的
+    播报时，"运行正常"的兜底文案让位给提示。
+    """
+    changes = await schedule_todo_service.list_open_changes(
+        db, product_code=product, today=today
+    )
+    missing = await schedule_todo_service.list_missing_inoculations(
+        db, product_code=product, today=today, archive=archive
+    )
+    texts = [
+        text
+        for text in (
+            schedule_todo_service.change_alert_text(changes),
+            schedule_todo_service.missing_alert_text(missing),
+        )
+        if text
+    ]
+    if not texts:
+        return
+    alerts = payload.setdefault("alerts", [])
+    alerts[:] = [alert for alert in alerts if alert.get("text") != board.NO_ALERT_TEXT]
+    alerts.extend({"level": "warn", "text": text} for text in texts)
+
+
+async def _batch_timeline_block(
+    db: AsyncSession,
+    *,
+    product: str,
+    rows: list[list[Any]],
+    block: dict[str, Any],
+    maintenance: list[dict[str, Any]],
+    tanks: list[dict[str, Any]],
+    actuals: list[dict[str, Any]],
+    now: datetime,
+) -> dict[str, Any]:
+    """「批次实时状态」数据：一个批号一行，从种子到放罐。
+
+    罐状态、KPI、产量录入仍走原有管线，这里只读地另算一份；产品还没有
+    批次时间线（排产解析未接入）时 batch_timeline=False、batches 为空，
+    前端退回按罐展示。
+    """
+    plan = schedule_planned_events.planned_events(product, rows)
+    # 没有排产安排，或产品还没定义阶段顺序（如林可、色氨酸）：不给批次时间线
+    if not plan.events or not schedule_batch_board.supports(product):
+        return {"batches": [], "batch_timeline": False}
+    # 异常登记多取前后两个月：在途批次可能跨扎帐周期
+    span = schedule_batch_board.MAX_ACTIVE
+    anomalies = await schedule_anomaly_service.list_anomalies_for_export(
+        db,
+        product_code=product,
+        date_from=block["start"] - span,
+        date_to=block["end"] + span,
+    )
+    return {
+        "batch_timeline": True,
+        "batches": schedule_batch_board.build_batch_rows(
+            product_code=product,
+            events=plan.events,
+            actuals=actuals,
+            anomalies=[item.record for item in anomalies],
+            maintenance=maintenance,
+            tanks=tanks,
+            now=now,
+        ),
+    }
+
+
 @router.get("/fermentation-board", summary="发酵车间实时看板（计划驱动，可按周期回看）")
 async def get_fermentation_board(
     db: AsyncSession = Depends(get_db),
@@ -177,6 +261,8 @@ async def get_fermentation_board(
             "dumped_batches": [],
             "extraction": None,
             "extraction_ledger": [],
+            "batches": [],
+            "batch_timeline": False,
         }
         if unified_covers:
             uncovered_payload["period"] = {
@@ -251,6 +337,22 @@ async def get_fermentation_board(
             message="排产表未覆盖当前日期，请上传当前扎帐周期的排产 Excel",
         )
     payload["is_current_period"] = is_current
+    if has_ferm:
+        payload.update(
+            await _batch_timeline_block(
+                db,
+                product=product,
+                rows=archive.rows,
+                block=block,
+                maintenance=maintenance,
+                tanks=payload.get("tanks") or [],
+                actuals=[board.serialize_batch_actual(item) for item in actuals],
+                now=as_of,
+            )
+        )
+    else:
+        payload["batches"] = []
+        payload["batch_timeline"] = False
     setting = await board.get_month_setting(db, block["start"], product)
     payload["month_planned_capacity_kg"] = (
         setting.planned_capacity_kg if setting else None
@@ -274,6 +376,11 @@ async def get_fermentation_board(
     )
     if schedule_alert:
         payload.setdefault("alerts", []).append(schedule_alert)
+    # 排产留痕三期的提示：只看当前周期（历史回看不提示），处理完自动消失
+    if is_current:
+        await _append_todo_alerts(
+            db, payload, product=product, today=now.date(), archive=archive
+        )
     # 「提炼已出成品」以成品日报为唯一数据源：合计/天数/实时收率按日报覆盖
     if has_extract:
         daily_quantities = await board.sum_extraction_daily_reports(

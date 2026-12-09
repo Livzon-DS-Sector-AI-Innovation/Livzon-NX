@@ -1,11 +1,14 @@
 """排产异常记录 API。
 
-人工登记计划外异常（延后/减批/补种/染菌/其他）的列表与新增。
-异常记录和生产概览独立授权。列表需要查询权限，登记需要操作权限，导出独立授权。
+按发生日期人工登记计划外的变化（延后/减批/补种/染菌/其他）：查询、登记、修改、作废与导出；
+另有按日期汇总（当天的排产安排、换表变动、异常登记与状态）的查询与导出。
+异常记录和生产概览独立授权：查询需 query，登记/修改/作废需 operate，导出独立授权；
+可从异常记录页或生产概览页调用，产品可见范围按页面授权校验（scope_adapter=production.plan）。
 """
 from __future__ import annotations
 
-from datetime import date
+import uuid
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from urllib.parse import quote
 
@@ -16,8 +19,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.response import paginated_response, success_response
-from app.modules.production import schedule_anomaly_service
-from app.modules.production.schedule_anomaly_service import AnomalyValidationError
+from app.modules.production import schedule_anomaly_service, schedule_daily_service
+from app.modules.production.schedule_anomaly_models import ScheduleAnomalyRecord
+from app.modules.production.schedule_anomaly_service import (
+    AnomalyStateError,
+    AnomalyValidationError,
+)
 from app.platform.identity.data_scope import current_page_visible_sections
 from app.platform.identity.deps import CurrentUser
 from app.shared.module_api import create_module_router
@@ -25,23 +32,185 @@ from app.shared.module_registry import MODULES_BY_CODE
 
 router = create_module_router(MODULES_BY_CODE["production"])
 
+_BEIJING_TZ = timezone(timedelta(hours=8))
+
+
+def _beijing_today() -> date:
+    """ "今天"按北京时间算：汇总据此判断哪些安排日已经过去。"""
+    return datetime.now(_BEIJING_TZ).date()
+
 
 class ScheduleAnomalyBody(BaseModel):
-    """排产异常记录写入体（空值/空白由服务层统一校验并转业务 400）。"""
+    """排产异常登记体。
+
+    以发生日期为主，批号、罐号、阶段选填；空白值由服务层校验并转业务 400。
+    """
 
     product_code: str = Field("FA", min_length=1, max_length=32)
-    batch_no: str = Field(..., max_length=64, description="批号")
+    batch_no: str | None = Field(None, max_length=64, description="批号（选填）")
     tank_no: str | None = Field(None, max_length=64, description="罐号（选填）")
+    stage: str | None = Field(
+        None, max_length=16, description="阶段（选填）：seed/ferment/turn/dump"
+    )
+    anomaly_type: str = Field(..., min_length=1, max_length=24, description="异常类型")
+    event_date: date = Field(..., description="异常发生日期")
+    reason: str = Field(..., max_length=255, description="原因（必填）")
+    remark: str | None = Field(None, max_length=255, description="备注（选填）")
+    note_key: str | None = Field(
+        None,
+        max_length=64,
+        description="来源备注标识：从待确认的减批备注登记时带上，该备注即算已确认",
+    )
+
+
+class ScheduleAnomalyUpdateBody(BaseModel):
+    """排产异常修改体：产品不可改，其余字段整体替换。"""
+
+    batch_no: str | None = Field(None, max_length=64, description="批号（选填）")
+    tank_no: str | None = Field(None, max_length=64, description="罐号（选填）")
+    stage: str | None = Field(
+        None, max_length=16, description="阶段（选填）：seed/ferment/turn/dump"
+    )
     anomaly_type: str = Field(..., min_length=1, max_length=24, description="异常类型")
     event_date: date = Field(..., description="异常发生日期")
     reason: str = Field(..., max_length=255, description="原因（必填）")
     remark: str | None = Field(None, max_length=255, description="备注（选填）")
 
 
+class ScheduleAnomalyVoidBody(BaseModel):
+    """排产异常作废体：必须填写作废原因。"""
+
+    void_reason: str = Field(
+        ..., min_length=1, max_length=255, description="作废原因（必填）"
+    )
+
+
+class ScheduleAnomalyItem(BaseModel):
+    """排产异常记录的响应结构（统一响应 data 的业务 payload）。"""
+
+    id: str
+    product_code: str
+    batch_no: str | None
+    tank_no: str | None
+    stage: str | None
+    stage_label: str | None
+    anomaly_type: str
+    anomaly_type_label: str
+    event_date: str | None
+    reason: str
+    remark: str | None
+    created_by_name: str | None
+    updated_by_name: str | None
+    voided_at: str | None
+    void_reason: str | None
+    created_at: str | None
+    updated_at: str | None
+
+
+class ScheduleDailyEvent(BaseModel):
+    """按日期汇总里的一条安排；change_kind 非空表示这条安排有变动。"""
+
+    stage: str
+    stage_label: str
+    batch_no: str
+    tank_no: str | None
+    planned_time: str | None = Field(None, description="安排时刻 HH:MM；只有日期时为空")
+    change_kind: str | None = Field(
+        None, description="added（新加）/moved（当天调整）/removed（已取消）/null"
+    )
+    change_label: str | None
+    moved_from: str | None = Field(None, description="从哪天挪来（MM-DD HH:MM）")
+    actual_inoculated_at: str | None
+    actual_dumped_at: str | None
+    actual_missing: bool = Field(
+        False, description="进发酵罐的安排日已过，却没有实际记录"
+    )
+    yield_kg: float | None
+
+
+class ScheduleDailyChange(BaseModel):
+    """按日期汇总里的一条排产变动。"""
+
+    id: str
+    event_date: str
+    stage: str
+    stage_label: str
+    batch_no: str
+    tank_no: str | None
+    change_kind: str
+    change_label: str
+    new_tank_no: str | None
+    old_at: str | None
+    new_at: str | None
+    explained: bool = Field(False, description="已被异常登记说明")
+    restored: bool = Field(False, description="先减后又加回，排产等于没变")
+    dismissed: bool = Field(False, description="排产员标记了不用处理，不再提示补录")
+    recorded_at: str | None = Field(None, description="产生该变动的换表时间")
+    recorded_by_name: str | None = Field(None, description="换表人")
+
+
+class ScheduleDailyDay(BaseModel):
+    """一天一行：日期、状态、安排、变动、异常登记。"""
+
+    date: str
+    status: str
+    status_label: str
+    events: list[ScheduleDailyEvent]
+    changes: list[ScheduleDailyChange]
+    anomalies: list[ScheduleAnomalyItem]
+
+
+class ScheduleDailySummary(BaseModel):
+    status_counts: dict[str, int]
+    pending_days: int
+    change_count: int
+    anomaly_count: int
+
+
+class ScheduleDailyPayload(BaseModel):
+    """按日期汇总的响应结构。"""
+
+    product_code: str
+    date_from: str
+    date_to: str
+    plan_uploaded_at: str | None = Field(
+        None, description="当前排产（最新存档）的换表时间"
+    )
+    days: list[ScheduleDailyDay]
+    summary: ScheduleDailySummary
+
+
 def _require_visible_product(product_code: str) -> None:
+    """页面授权限定了可见产品时，只能读写这些产品的异常记录。"""
     sections = current_page_visible_sections.get()
     if sections is not None and product_code not in sections:
-        raise HTTPException(403, "未获授权访问该产品的排产异常记录")
+        raise HTTPException(403, "未获授权访问该产品的异常记录")
+
+
+def _item(
+    record: ScheduleAnomalyRecord,
+    *,
+    created_by_name: str | None = None,
+    updated_by_name: str | None = None,
+) -> ScheduleAnomalyItem:
+    return ScheduleAnomalyItem.model_validate(
+        schedule_anomaly_service.serialize_anomaly(
+            record,
+            created_by_name=created_by_name,
+            updated_by_name=updated_by_name,
+        )
+    )
+
+
+async def _load_visible_anomaly(
+    db: AsyncSession, anomaly_id: uuid.UUID
+) -> ScheduleAnomalyRecord:
+    """取未删除的异常记录，并按页面授权校验其产品可见范围。"""
+    record = await schedule_anomaly_service.get_anomaly(db, anomaly_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="异常记录不存在")
+    _require_visible_product(record.product_code)
+    return record
 
 
 @router.get("/schedule-anomalies", summary="排产异常记录列表")
@@ -56,6 +225,7 @@ async def list_schedule_anomalies(
     ),
     date_from: date | None = Query(None, description="发生日期起（含）"),
     date_to: date | None = Query(None, description="发生日期止（含）"),
+    include_voided: bool = Query(False, description="是否包含已作废记录"),
 ) -> Any:
     _require_visible_product(product)
     if anomaly_type and anomaly_type not in schedule_anomaly_service.ANOMALY_TYPES:
@@ -67,13 +237,18 @@ async def list_schedule_anomalies(
         anomaly_type=anomaly_type,
         date_from=date_from,
         date_to=date_to,
+        include_voided=include_voided,
         page=page,
         page_size=page_size,
     )
     return paginated_response(
         [
-            schedule_anomaly_service.serialize_anomaly(record, created_by_name=name)
-            for record, name in items
+            _item(
+                row.record,
+                created_by_name=row.created_by_name,
+                updated_by_name=row.updated_by_name,
+            ).model_dump()
+            for row in items
         ],
         page=page,
         page_size=page_size,
@@ -91,6 +266,7 @@ async def export_schedule_anomalies(
     ),
     date_from: date | None = Query(None, description="发生日期起（含）"),
     date_to: date | None = Query(None, description="发生日期止（含）"),
+    include_voided: bool = Query(False, description="是否包含已作废记录"),
 ) -> Response:
     _require_visible_product(product)
     if anomaly_type and anomaly_type not in schedule_anomaly_service.ANOMALY_TYPES:
@@ -102,6 +278,7 @@ async def export_schedule_anomalies(
         anomaly_type=anomaly_type,
         date_from=date_from,
         date_to=date_to,
+        include_voided=include_voided,
     )
     content = schedule_anomaly_service.build_anomalies_workbook(rows)
     filename = f"排产异常记录_{product}_{date.today().strftime('%Y%m%d')}.xlsx"
@@ -113,6 +290,65 @@ async def export_schedule_anomalies(
             "Content-Disposition": (
                 f"attachment; filename*=UTF-8''{quote(filename)}"
             )
+        },
+    )
+
+
+def _check_daily_range(product: str, date_from: date, date_to: date) -> None:
+    """按日期汇总的入参检查：产品可见范围、日期先后与跨度上限。"""
+    _require_visible_product(product)
+    if date_from > date_to:
+        raise HTTPException(status_code=400, detail="开始日期不能晚于结束日期")
+    if (date_to - date_from).days + 1 > schedule_daily_service.MAX_RANGE_DAYS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"一次最多查询 {schedule_daily_service.MAX_RANGE_DAYS} 天",
+        )
+
+
+@router.get("/schedule-anomalies/daily", summary="按日期汇总排产安排、变动与异常")
+async def daily_schedule_anomalies(
+    db: AsyncSession = Depends(get_db),
+    product: str = Query("FA", min_length=1, max_length=32, description="产品代码"),
+    date_from: date = Query(..., description="汇总开始日期（含）"),
+    date_to: date = Query(..., description="汇总结束日期（含）"),
+) -> Any:
+    """一天一行：当天的排产安排、换表变动、异常登记与状态（待补录等）。"""
+    _check_daily_range(product, date_from, date_to)
+    summary = await schedule_daily_service.build_daily_summary(
+        db,
+        product_code=product,
+        date_from=date_from,
+        date_to=date_to,
+        today=_beijing_today(),
+    )
+    return success_response(
+        data=ScheduleDailyPayload.model_validate(summary).model_dump()
+    )
+
+
+@router.get("/schedule-anomalies/daily/export", summary="导出排产按日期汇总 Excel")
+async def export_daily_schedule_anomalies(
+    db: AsyncSession = Depends(get_db),
+    product: str = Query("FA", min_length=1, max_length=32, description="产品代码"),
+    date_from: date = Query(..., description="汇总开始日期（含）"),
+    date_to: date = Query(..., description="汇总结束日期（含）"),
+) -> Response:
+    _check_daily_range(product, date_from, date_to)
+    summary = await schedule_daily_service.build_daily_summary(
+        db,
+        product_code=product,
+        date_from=date_from,
+        date_to=date_to,
+        today=_beijing_today(),
+    )
+    content = schedule_daily_service.build_daily_workbook(summary["days"])
+    filename = f"排产按日期汇总_{product}_{date_from:%Y%m%d}_{date_to:%Y%m%d}.xlsx"
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"
         },
     )
 
@@ -129,11 +365,13 @@ async def create_schedule_anomaly(
             db,
             product_code=body.product_code,
             batch_no=body.batch_no,
+            tank_no=body.tank_no,
+            stage=body.stage,
             anomaly_type=body.anomaly_type,
             event_date=body.event_date,
             reason=body.reason,
-            tank_no=body.tank_no,
             remark=body.remark,
+            note_key=body.note_key,
             created_by=current_user.id if current_user else None,
         )
     except AnomalyValidationError as exc:
@@ -141,6 +379,77 @@ async def create_schedule_anomaly(
     await db.commit()
     await db.refresh(record)
     return success_response(
-        data=schedule_anomaly_service.serialize_anomaly(record),
+        data=_item(record).model_dump(),
         message="异常已登记",
+    )
+
+
+@router.patch("/schedule-anomalies/{anomaly_id}", summary="修改排产异常")
+async def update_schedule_anomaly(
+    anomaly_id: uuid.UUID,
+    body: ScheduleAnomalyUpdateBody,
+    db: AsyncSession = Depends(get_db),
+    current_user: CurrentUser = None,
+) -> Any:
+    record = await _load_visible_anomaly(db, anomaly_id)
+    try:
+        record = await schedule_anomaly_service.update_anomaly(
+            db,
+            record,
+            batch_no=body.batch_no,
+            tank_no=body.tank_no,
+            stage=body.stage,
+            anomaly_type=body.anomaly_type,
+            event_date=body.event_date,
+            reason=body.reason,
+            remark=body.remark,
+            updated_by=current_user.id if current_user else None,
+        )
+    except AnomalyValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except AnomalyStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.commit()
+    await db.refresh(record)
+    named = await schedule_anomaly_service.load_anomaly_names(db, record)
+    return success_response(
+        data=_item(
+            record,
+            created_by_name=named.created_by_name,
+            updated_by_name=named.updated_by_name,
+        ).model_dump(),
+        message="异常已更新",
+    )
+
+
+@router.post("/schedule-anomalies/{anomaly_id}/void", summary="作废排产异常")
+async def void_schedule_anomaly(
+    anomaly_id: uuid.UUID,
+    body: ScheduleAnomalyVoidBody,
+    db: AsyncSession = Depends(get_db),
+    current_user: CurrentUser = None,
+) -> Any:
+    """作废保留记录与作废原因，不做物理删除；已作废记录不能重复作废。"""
+    record = await _load_visible_anomaly(db, anomaly_id)
+    try:
+        record = await schedule_anomaly_service.void_anomaly(
+            db,
+            record,
+            void_reason=body.void_reason,
+            updated_by=current_user.id if current_user else None,
+        )
+    except AnomalyValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except AnomalyStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    await db.commit()
+    await db.refresh(record)
+    named = await schedule_anomaly_service.load_anomaly_names(db, record)
+    return success_response(
+        data=_item(
+            record,
+            created_by_name=named.created_by_name,
+            updated_by_name=named.updated_by_name,
+        ).model_dump(),
+        message="异常已作废",
     )

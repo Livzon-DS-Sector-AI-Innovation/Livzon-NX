@@ -60,6 +60,10 @@ const nextConfig: NextConfig = {
 
   // 生产构建不输出浏览器 source map，避免源码与内部路径随 .map 泄露。
   productionBrowserSourceMaps: false,
+  // exceljs 只在浏览器里导出 xlsx（种子排产视图点击后动态引入）。它的间接依赖
+  // unzipper 在服务端入口里直接 require 没有安装的 '@aws-sdk/client-s3'，
+  // 打包服务端代码时会因此失败；交给 Node 运行时加载，不进服务端包。
+  serverExternalPackages: ['exceljs'],
   typescript: singleHostBuild ? { tsconfigPath: 'tsconfig.build.json' } : undefined,
   webpack: singleHostBuild
     ? (config) => {

@@ -1,11 +1,11 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   App,
   Button,
+  Checkbox,
   DatePicker,
-  Form,
   Input,
   Modal,
   Select,
@@ -20,33 +20,27 @@ import type { ColumnsType } from 'antd/es/table'
 import type { Dayjs } from 'dayjs'
 import dayjs from 'dayjs'
 import {
-  createScheduleAnomaly,
   getScheduleAnomalies,
+  voidScheduleAnomaly,
 } from '@/actions/production'
 import type {
   ApiResponse,
-  ScheduleAnomalyInput,
   ScheduleAnomalyRecord,
   ScheduleAnomalyType,
 } from '@/types/production'
 import { useProductContextStore } from '@/stores/product-context'
+import ScheduleAnomalyFormModal, {
+  ANOMALY_TYPE_OPTIONS,
+} from './ScheduleAnomalyFormModal'
 
 const { Text } = Typography
-const { TextArea } = Input
-
-const ANOMALY_TYPE_OPTIONS: { value: ScheduleAnomalyType; label: string }[] = [
-  { value: 'delayed', label: '延后' },
-  { value: 'reduced', label: '减批' },
-  { value: 'reseeded', label: '补种' },
-  { value: 'contamination', label: '染菌' },
-  { value: 'other', label: '其他' },
-]
 
 const ANOMALY_TYPE_COLORS: Record<ScheduleAnomalyType, string> = {
   delayed: 'orange',
   reduced: 'red',
   reseeded: 'cyan',
   contamination: 'volcano',
+  abandoned: 'magenta',
   other: 'default',
 }
 
@@ -54,99 +48,25 @@ interface TableRow extends ScheduleAnomalyRecord {
   key: string
 }
 
-const tableColumns: ColumnsType<TableRow> = [
-  {
-    title: '类型',
-    dataIndex: 'anomaly_type',
-    key: 'anomaly_type',
-    width: 90,
-    render: (value: ScheduleAnomalyType, row) => (
-      <Tag color={ANOMALY_TYPE_COLORS[value] ?? 'default'} style={{ marginRight: 0 }}>
-        {row.anomaly_type_label}
-      </Tag>
-    ),
-  },
-  { title: '批号', dataIndex: 'batch_no', key: 'batch_no', width: 120 },
-  {
-    title: '罐号',
-    dataIndex: 'tank_no',
-    key: 'tank_no',
-    width: 90,
-    render: (v?: string | null) => v || '—',
-  },
-  {
-    title: '发生日期',
-    dataIndex: 'event_date',
-    key: 'event_date',
-    width: 110,
-    render: (v?: string | null) => (v ? v.slice(5) : '—'),
-  },
-  {
-    title: '原因',
-    dataIndex: 'reason',
-    key: 'reason',
-    ellipsis: { showTitle: false },
-    render: (v: string) =>
-      v ? (
-        <Tooltip title={v} placement="topLeft">
-          {v}
-        </Tooltip>
-      ) : (
-        '—'
-      ),
-  },
-  {
-    title: '备注',
-    dataIndex: 'remark',
-    key: 'remark',
-    ellipsis: { showTitle: false },
-    render: (v?: string | null) =>
-      v ? (
-        <Tooltip title={v} placement="topLeft">
-          {v}
-        </Tooltip>
-      ) : (
-        '—'
-      ),
-  },
-  {
-    title: '标记人',
-    dataIndex: 'created_by_name',
-    key: 'created_by_name',
-    width: 110,
-    render: (v?: string | null) => v || '—',
-  },
-  {
-    title: '标记时间',
-    dataIndex: 'created_at',
-    key: 'created_at',
-    width: 150,
-    render: (v?: string | null) => (v ? dayjs(v).format('MM-DD HH:mm') : '—'),
-  },
-]
-
-interface AnomalyFormValues {
-  batch_no: string
-  tank_no?: string
-  anomaly_type: ScheduleAnomalyType
-  event_date: Dayjs
-  reason: string
-  remark?: string
-}
-
 /** 列表请求使用的筛选条件；未显式传入时取当前输入框里的条件 */
 interface AnomalyListFilter {
   batchNo: string
   type: ScheduleAnomalyType | undefined
   range: [Dayjs | null, Dayjs | null] | null
+  includeVoided: boolean
 }
 
-const EMPTY_LIST_FILTER: AnomalyListFilter = { batchNo: '', type: undefined, range: null }
+const EMPTY_LIST_FILTER: AnomalyListFilter = {
+  batchNo: '',
+  type: undefined,
+  range: null,
+  includeVoided: false,
+}
 
 /**
- * 排产异常台账：登记计划外的延后/减批/补种/染菌等异常并按条件查询。
- * 当前产品由页面级产品导航（BoardNavBlocks）决定。
- * showHeader=false 时隐藏标题行，供概览页展开大卡片等嵌入场景复用。
+ * 排产异常台账：按发生日期登记计划外的延后/减批/补种/染菌等异常，可修改、作废，
+ * 并按条件查询。当前产品由页面级产品导航（BoardNavBlocks）决定。
+ * showHeader=false 时隐藏标题行，供概览页悬浮卡片等嵌入场景复用。
  */
 export default function ScheduleAnomalyLedger({
   visibleProducts,
@@ -179,10 +99,13 @@ export default function ScheduleAnomalyLedger({
   const [filterBatchNo, setFilterBatchNo] = useState('')
   const [filterType, setFilterType] = useState<ScheduleAnomalyType | undefined>()
   const [filterRange, setFilterRange] = useState<[Dayjs | null, Dayjs | null] | null>(null)
+  const [includeVoided, setIncludeVoided] = useState(false)
 
-  const [modalOpen, setModalOpen] = useState(false)
-  const [submitting, setSubmitting] = useState(false)
-  const [form] = Form.useForm<AnomalyFormValues>()
+  const [registerOpen, setRegisterOpen] = useState(false)
+  const [editing, setEditing] = useState<TableRow | null>(null)
+  const [voidTarget, setVoidTarget] = useState<TableRow | null>(null)
+  const [voidReason, setVoidReason] = useState('')
+  const [voiding, setVoiding] = useState(false)
 
   const loadRows = useCallback(
     async (
@@ -190,7 +113,12 @@ export default function ScheduleAnomalyLedger({
       targetSize: number,
       product: string,
       // 重置时状态更新是异步的，必须显式传入空筛选，否则会带着旧条件请求
-      filter: AnomalyListFilter = { batchNo: filterBatchNo, type: filterType, range: filterRange },
+      filter: AnomalyListFilter = {
+        batchNo: filterBatchNo,
+        type: filterType,
+        range: filterRange,
+        includeVoided,
+      },
     ): Promise<ApiResponse<ScheduleAnomalyRecord[]> | null> => {
       setLoading(true)
       setLoadError(null)
@@ -203,6 +131,7 @@ export default function ScheduleAnomalyLedger({
           anomaly_type: filter.type,
           date_from: filter.range?.[0]?.format('YYYY-MM-DD') || undefined,
           date_to: filter.range?.[1]?.format('YYYY-MM-DD') || undefined,
+          include_voided: filter.includeVoided,
         })
         if (response.code !== 200) {
           setLoadError(response.message || '加载失败，请重试')
@@ -218,7 +147,7 @@ export default function ScheduleAnomalyLedger({
         setLoading(false)
       }
     },
-    [filterBatchNo, filterRange, filterType],
+    [filterBatchNo, filterRange, filterType, includeVoided],
   )
 
   useEffect(() => {
@@ -233,6 +162,25 @@ export default function ScheduleAnomalyLedger({
     void loadRows(1, pageSize, productCode)
   }
 
+  const handleReset = () => {
+    setFilterBatchNo('')
+    setFilterType(undefined)
+    setFilterRange(null)
+    setIncludeVoided(false)
+    void loadRows(1, pageSize, productCode, EMPTY_LIST_FILTER)
+  }
+
+  // 勾选"含已作废"立即按新口径重新拉取
+  const handleIncludeVoidedChange = (checked: boolean) => {
+    setIncludeVoided(checked)
+    void loadRows(1, pageSize, productCode, {
+      batchNo: filterBatchNo,
+      type: filterType,
+      range: filterRange,
+      includeVoided: checked,
+    })
+  }
+
   // 导出与列表同筛选口径；相对路径经前端代理下载（带会话 Cookie）
   const exportUrl = () => {
     const params = new URLSearchParams()
@@ -241,41 +189,160 @@ export default function ScheduleAnomalyLedger({
     if (filterType) params.set('anomaly_type', filterType)
     if (filterRange?.[0]) params.set('date_from', filterRange[0].format('YYYY-MM-DD'))
     if (filterRange?.[1]) params.set('date_to', filterRange[1].format('YYYY-MM-DD'))
+    if (includeVoided) params.set('include_voided', 'true')
     return `/api/v1/production/schedule-anomalies/export?${params.toString()}`
   }
 
-  const handleReset = () => {
-    setFilterBatchNo('')
-    setFilterType(undefined)
-    setFilterRange(null)
-    void loadRows(1, pageSize, productCode, EMPTY_LIST_FILTER)
+  const closeVoid = () => {
+    setVoidTarget(null)
+    setVoidReason('')
   }
 
-  const handleSubmit = async (values: AnomalyFormValues) => {
-    setSubmitting(true)
+  const handleVoid = async () => {
+    if (!voidTarget) return
+    setVoiding(true)
     try {
-      const input: ScheduleAnomalyInput = {
-        product_code: productCode,
-        batch_no: values.batch_no.trim(),
-        tank_no: values.tank_no?.trim() || null,
-        anomaly_type: values.anomaly_type,
-        event_date: values.event_date.format('YYYY-MM-DD'),
-        reason: values.reason.trim(),
-        remark: values.remark?.trim() || null,
-      }
-      const response = await createScheduleAnomaly(input)
+      const response = await voidScheduleAnomaly(voidTarget.id, voidReason.trim())
       if (response.code !== 200) {
-        message.error(response.message || '登记失败，请重试')
+        message.error(response.message || '作废失败，请重试')
         return
       }
-      message.success('异常已登记')
-      setModalOpen(false)
-      form.resetFields()
+      message.success('异常已作废')
+      closeVoid()
       await loadRows(page, pageSize, productCode)
     } finally {
-      setSubmitting(false)
+      setVoiding(false)
     }
   }
+
+  const tableColumns = useMemo<ColumnsType<TableRow>>(() => {
+    const columns: ColumnsType<TableRow> = [
+      {
+        title: '类型',
+        dataIndex: 'anomaly_type',
+        key: 'anomaly_type',
+        width: 90,
+        render: (value: ScheduleAnomalyType, row) => (
+          <Space size={4}>
+            <Tag color={ANOMALY_TYPE_COLORS[value] ?? 'default'} style={{ marginRight: 0 }}>
+              {row.anomaly_type_label}
+            </Tag>
+            {row.voided_at && (
+              <Tooltip
+                title={`作废原因：${row.void_reason || '—'}${
+                  row.updated_by_name ? `（${row.updated_by_name} ${dayjs(row.voided_at).format('MM-DD HH:mm')}）` : ''
+                }`}
+              >
+                <Tag style={{ marginRight: 0 }}>已作废</Tag>
+              </Tooltip>
+            )}
+          </Space>
+        ),
+      },
+      {
+        title: '阶段',
+        dataIndex: 'stage_label',
+        key: 'stage_label',
+        width: 72,
+        render: (v?: string | null) => v || '—',
+      },
+      {
+        title: '批号',
+        dataIndex: 'batch_no',
+        key: 'batch_no',
+        width: 130,
+        render: (v?: string | null) => v || '—',
+      },
+      {
+        title: '罐号',
+        dataIndex: 'tank_no',
+        key: 'tank_no',
+        width: 90,
+        render: (v?: string | null) => v || '—',
+      },
+      {
+        title: '发生日期',
+        dataIndex: 'event_date',
+        key: 'event_date',
+        width: 100,
+        render: (v?: string | null) => v || '—',
+      },
+      {
+        title: '原因',
+        dataIndex: 'reason',
+        key: 'reason',
+        ellipsis: { showTitle: false },
+        render: (v: string) =>
+          v ? (
+            <Tooltip title={v} placement="topLeft">
+              {v}
+            </Tooltip>
+          ) : (
+            '—'
+          ),
+      },
+      {
+        title: '备注',
+        dataIndex: 'remark',
+        key: 'remark',
+        ellipsis: { showTitle: false },
+        render: (v?: string | null) =>
+          v ? (
+            <Tooltip title={v} placement="topLeft">
+              {v}
+            </Tooltip>
+          ) : (
+            '—'
+          ),
+      },
+      {
+        title: '登记人',
+        dataIndex: 'created_by_name',
+        key: 'created_by_name',
+        width: 100,
+        render: (v?: string | null) => v || '—',
+      },
+      {
+        title: '登记时间',
+        dataIndex: 'created_at',
+        key: 'created_at',
+        width: 130,
+        render: (v?: string | null) => (v ? dayjs(v).format('YYYY-MM-DD HH:mm') : '—'),
+      },
+      {
+        title: '最后修改',
+        dataIndex: 'updated_at',
+        key: 'updated_at',
+        width: 170,
+        render: (v: string | null | undefined, row) => {
+          if (!v || v === row.created_at) return '—'
+          return `${row.updated_by_name || '—'} ${dayjs(v).format('MM-DD HH:mm')}`
+        },
+      },
+    ]
+    if (canOperate) {
+      columns.push({
+        title: '操作',
+        key: 'actions',
+        width: 120,
+        fixed: 'right',
+        render: (_: unknown, row) =>
+          row.voided_at ? (
+            '—'
+          ) : (
+            <Space size={0}>
+              <Button type="link" size="small" onClick={() => setEditing(row)}>
+                修改
+              </Button>
+              <Button type="link" size="small" danger onClick={() => setVoidTarget(row)}>
+                作废
+              </Button>
+            </Space>
+          ),
+      })
+    }
+    return columns
+  }, [canOperate])
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -307,10 +374,16 @@ export default function ScheduleAnomalyLedger({
           value={filterRange}
           onChange={(range) => setFilterRange(range)}
         />
+        <Checkbox
+          checked={includeVoided}
+          onChange={(event) => handleIncludeVoidedChange(event.target.checked)}
+        >
+          含已作废
+        </Checkbox>
         <Button onClick={handleQuery}>查询</Button>
         <Button onClick={handleReset}>重置</Button>
         {canOperate && (
-          <Button type="primary" onClick={() => setModalOpen(true)}>
+          <Button type="primary" onClick={() => setRegisterOpen(true)}>
             登记异常
           </Button>
         )}
@@ -329,6 +402,7 @@ export default function ScheduleAnomalyLedger({
         rowKey="key"
         dataSource={rows}
         columns={tableColumns}
+        scroll={{ x: 'max-content' }}
         pagination={{
           current: page,
           pageSize,
@@ -348,62 +422,51 @@ export default function ScheduleAnomalyLedger({
         }}
       />
 
+      <ScheduleAnomalyFormModal
+        productCode={productCode}
+        open={registerOpen}
+        onCancel={() => setRegisterOpen(false)}
+        onSaved={async () => {
+          setRegisterOpen(false)
+          await loadRows(page, pageSize, productCode)
+        }}
+      />
+      <ScheduleAnomalyFormModal
+        productCode={productCode}
+        record={editing}
+        open={editing !== null}
+        onCancel={() => setEditing(null)}
+        onSaved={async () => {
+          setEditing(null)
+          await loadRows(page, pageSize, productCode)
+        }}
+      />
+
+      {/* 作废是高风险操作：说明对象与影响，并要求填写作废原因 */}
       <Modal
-        title="登记异常"
-        open={modalOpen}
-        onCancel={() => setModalOpen(false)}
-        onOk={() => form.submit()}
-        confirmLoading={submitting}
-        okText="登记"
+        title="作废异常"
+        open={voidTarget !== null}
+        onCancel={closeVoid}
+        onOk={handleVoid}
+        okText="确认作废"
+        okButtonProps={{ danger: true, disabled: !voidReason.trim() }}
+        confirmLoading={voiding}
         destroyOnHidden
       >
-        <Form
-          form={form}
-          layout="vertical"
-          onFinish={handleSubmit}
-          initialValues={{ event_date: dayjs() }}
-        >
-          <Form.Item
-            name="batch_no"
-            label="批号"
-            rules={[
-              { required: true, message: '请输入批号' },
-              { max: 64, message: '批号不能超过 64 个字符' },
-            ]}
-          >
-            <Input placeholder="如 FA26314" />
-          </Form.Item>
-          <Form.Item name="tank_no" label="罐号（选填）">
-            <Input placeholder="如 302A" />
-          </Form.Item>
-          <Form.Item
-            name="anomaly_type"
-            label="异常类型"
-            rules={[{ required: true, message: '请选择异常类型' }]}
-          >
-            <Select options={ANOMALY_TYPE_OPTIONS} placeholder="请选择" />
-          </Form.Item>
-          <Form.Item
-            name="event_date"
-            label="发生日期"
-            rules={[{ required: true, message: '请选择发生日期' }]}
-          >
-            <DatePicker style={{ width: '100%' }} />
-          </Form.Item>
-          <Form.Item
-            name="reason"
-            label="原因"
-            rules={[
-              { required: true, message: '请填写原因' },
-              { max: 255, message: '原因不能超过 255 个字符' },
-            ]}
-          >
-            <TextArea rows={2} placeholder="为什么出现这个异常" />
-          </Form.Item>
-          <Form.Item name="remark" label="备注（选填）">
-            <TextArea rows={2} placeholder="补充说明" />
-          </Form.Item>
-        </Form>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <Text>
+            将作废 {voidTarget?.event_date} 的「{voidTarget?.anomaly_type_label}」异常记录
+            {voidTarget?.batch_no ? `（批号 ${voidTarget.batch_no}）` : ''}。作废后它不再用来说明
+            排产变动，也不再出现在默认列表里；记录本身和作废原因会保留，不能恢复。
+          </Text>
+          <Input.TextArea
+            rows={2}
+            maxLength={255}
+            value={voidReason}
+            onChange={(event) => setVoidReason(event.target.value)}
+            placeholder="作废原因（必填），如：登记重复"
+          />
+        </div>
       </Modal>
     </div>
   )

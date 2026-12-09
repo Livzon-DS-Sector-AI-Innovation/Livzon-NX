@@ -19,11 +19,14 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from httpx import AsyncClient
 
+import app.modules.production.fermentation_board_api as board_api
 import app.platform.identity.rbac as identity_rbac
 from app.main import app
 from app.modules.production import fermentation_board_service as board
+from app.modules.production import schedule_anomaly_service, schedule_todo_service
 from app.platform.identity.deps import get_current_user
 from app.platform.identity.models import User
+from tests.unit.test_fermentation_board_service import _mini_rows
 
 API = "/api/v1/production"
 
@@ -63,6 +66,20 @@ def mock_db_service(monkeypatch: Any) -> None:
         board,
         "get_warehouse_finished_inbound_kg",
         AsyncMock(return_value=None),
+    )
+    monkeypatch.setattr(
+        schedule_anomaly_service,
+        "list_anomalies_for_export",
+        AsyncMock(return_value=[]),
+    )
+    # 看板播报里的待处理提示（换表变动 / 漏录进罐）：默认没有待处理事项
+    monkeypatch.setattr(
+        schedule_todo_service, "list_open_changes", AsyncMock(return_value=[])
+    )
+    monkeypatch.setattr(
+        schedule_todo_service,
+        "list_missing_inoculations",
+        AsyncMock(return_value=[]),
     )
 
 
@@ -174,6 +191,9 @@ async def test_board_builds_payload_from_latest_archive(
     assert data["kpis"]["month_planned"] == 31
     assert data["tanks"][0]["tank_no"] == "302A"
     assert "is_current_period" in data
+    # 存档没有可解析的安排：批次时间线未接入，前端退回按罐展示
+    assert data["batch_timeline"] is False
+    assert data["batches"] == []
 
 
 @pytest.mark.anyio
@@ -1082,6 +1102,102 @@ async def test_board_no_schedule_alert_when_next_period_covered(
 
 
 @pytest.mark.anyio
+async def test_board_appends_todo_alerts_for_current_period(
+    auth_client: AsyncClient,
+    mock_db_service: None,
+    monkeypatch: Any,
+) -> None:
+    """当前周期：换表后没补录原因的变动、漏录的进罐各播一条，处理完自然消失。"""
+    today = datetime.now().date()
+    _patch_period(monkeypatch, today - timedelta(days=5), today + timedelta(days=20))
+    # 板上原本只有"运行正常"的兜底文案：有待处理提示时让位
+    monkeypatch.setattr(
+        board, "build_board", MagicMock(return_value=_full_board_payload())
+    )
+    monkeypatch.setattr(
+        schedule_todo_service,
+        "list_open_changes",
+        AsyncMock(
+            return_value=[
+                {
+                    "event_date": today.isoformat(),
+                    "batch_no": "FA26314",
+                    "recorded_at": f"{today.isoformat()}T01:30:00",
+                    "recorded_by_name": "秦佳豪",
+                    "repeat": 2,
+                }
+            ]
+        ),
+    )
+    monkeypatch.setattr(
+        schedule_todo_service,
+        "list_missing_inoculations",
+        AsyncMock(
+            return_value=[
+                {"event_date": today.isoformat(), "batch_no": "FA26315"},
+                {"event_date": today.isoformat(), "batch_no": "FA26316"},
+            ]
+        ),
+    )
+
+    response = await auth_client.get(f"{API}/fermentation-board")
+
+    assert response.status_code == 200
+    alerts = response.json()["data"]["alerts"]
+    day = f"{today:%m-%d}"
+    assert [a["text"] for a in alerts] == [
+        f"【换表】{day} 共 2 处排产变动待补录原因（秦佳豪 {day} 01:30 换的表）",
+        f"【待补录】{day} 安排进罐的 FA26315、FA26316 没有进罐记录，也没登记原因",
+    ]
+    assert all(a["level"] == "warn" for a in alerts)
+    # 最新存档由看板端点复用，不重复查库
+    archive = schedule_todo_service.list_missing_inoculations.await_args.kwargs[
+        "archive"
+    ]
+    assert archive is board.load_archive_covering.return_value
+
+
+@pytest.mark.anyio
+async def test_board_keeps_fallback_text_when_nothing_is_open(
+    auth_client: AsyncClient,
+    mock_db_service: None,
+    monkeypatch: Any,
+) -> None:
+    """没有待处理事项时播报原样不变。"""
+    today = datetime.now().date()
+    _patch_period(monkeypatch, today - timedelta(days=5), today + timedelta(days=20))
+    monkeypatch.setattr(
+        board, "build_board", MagicMock(return_value=_full_board_payload())
+    )
+
+    response = await auth_client.get(f"{API}/fermentation-board")
+
+    assert response.json()["data"]["alerts"] == [
+        {"level": "info", "text": board.NO_ALERT_TEXT}
+    ]
+
+
+@pytest.mark.anyio
+async def test_board_historical_view_has_no_todo_alerts(
+    auth_client: AsyncClient,
+    mock_db_service: None,
+    monkeypatch: Any,
+) -> None:
+    """历史回看不提示待处理事项（提示只针对正在过的这个周期）。"""
+    _patch_period(monkeypatch, date(2026, 4, 27), date(2026, 5, 26))
+    monkeypatch.setattr(
+        board, "build_board", MagicMock(return_value=_full_board_payload())
+    )
+
+    response = await auth_client.get(f"{API}/fermentation-board?date=2026-05-10")
+
+    assert response.status_code == 200
+    assert response.json()["data"]["is_current_period"] is False
+    schedule_todo_service.list_open_changes.assert_not_awaited()
+    schedule_todo_service.list_missing_inoculations.assert_not_awaited()
+
+
+@pytest.mark.anyio
 async def test_production_summary_endpoint_returns_payload(
     auth_client: AsyncClient,
     mock_db_service: None,
@@ -1365,3 +1481,119 @@ async def test_upsert_yield_entry_with_dumped_at(
     data = res.json()["data"]
     assert data["dumped_at"] == "2026-09-09T10:05:00"
     assert data["yield_kg"] == 100.0
+
+
+class _FixedClock(datetime):
+    """把看板接口的"现在"定在排产样例的周期内（2026-08-28 12:00，北京时间）。"""
+
+    @classmethod
+    def now(cls, tz: Any = None) -> _FixedClock:
+        return cls(2026, 8, 28, 12, 0, tzinfo=tz)
+
+
+@pytest.mark.anyio
+async def test_board_carries_batch_timeline_rows(
+    auth_client: AsyncClient,
+    mock_db_service: None,
+    monkeypatch: Any,
+) -> None:
+    """批次实时状态：按排产样例算出在途批次，挂上该批发酵罐的罐状态行。
+
+    罐状态、KPI 仍由原管线产出，不受影响。
+    """
+    monkeypatch.setattr(board_api, "datetime", _FixedClock)
+    monkeypatch.setattr(
+        board,
+        "load_archive_covering",
+        AsyncMock(return_value=SimpleNamespace(rows=_mini_rows())),
+    )
+
+    response = await auth_client.get(f"{API}/fermentation-board")
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["batch_timeline"] is True
+    # FA-S2 / FA-S3 要到 8-29、8-30 才接种，不在途；FA-PREV 只有放罐、没有批次起点
+    assert [row["batch_no"] for row in data["batches"]] == [
+        "FA-S0",
+        "FA-M0",
+        "FA-S1",
+        "FA-M1",
+    ]
+    assert [row["stage"] for row in data["batches"]] == ["seed", "ferment", None, None]
+    running = data["batches"][1]
+    assert running["ferment"]["tank_no"] == "302A"
+    # 302A 当前就在跑这一批：罐状态行原样挂上，供操作按钮沿用其条件
+    assert running["tank"]["status"] == "running"
+    assert running["tank"]["batch_no"] == "FA-M0"
+    assert running["cultured_hours"] == 15.0
+    # 罐状态与 KPI 仍是原管线的产出
+    assert [tank["tank_no"] for tank in data["tanks"]] == ["302A", "303A", "304A"]
+    assert data["tanks"][0]["batch_no"] == "FA-M0"
+    assert data["kpis"]["month_planned"] == 2
+    # 异常登记按当前周期前后各放宽两个月查询
+    call = schedule_anomaly_service.list_anomalies_for_export.await_args
+    assert call.kwargs["product_code"] == "FA"
+    assert call.kwargs["date_from"] == date(2026, 6, 28)
+    assert call.kwargs["date_to"] == date(2026, 11, 25)
+
+
+@pytest.mark.anyio
+async def test_board_keeps_tank_view_for_product_without_stage_order(
+    auth_client: AsyncClient,
+    mock_db_service: None,
+    monkeypatch: Any,
+) -> None:
+    """产品还没定义批次阶段顺序：即使排产解析出了安排事件，也不给批次时间线。
+
+    前端据此继续按罐展示，不会出现"批次表为空、罐状态又看不到"。
+    """
+    monkeypatch.setattr(board_api, "datetime", _FixedClock)
+    monkeypatch.setattr(
+        board,
+        "load_archive_covering",
+        AsyncMock(return_value=SimpleNamespace(rows=_mini_rows())),
+    )
+    # 模拟"排产解析先接入、阶段顺序后补"：让 TY 也解析出安排事件
+    fa_plan = board_api.schedule_planned_events.planned_events("FA", _mini_rows())
+    monkeypatch.setattr(
+        board_api.schedule_planned_events,
+        "planned_events",
+        lambda product_code, rows: fa_plan,
+    )
+
+    response = await auth_client.get(
+        f"{API}/fermentation-board", params={"product": "TY"}
+    )
+
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["batch_timeline"] is False
+    assert data["batches"] == []
+    # 罐状态照常给出
+    assert [tank["tank_no"] for tank in data["tanks"]] == ["302A", "303A", "304A"]
+
+
+@pytest.mark.anyio
+async def test_board_hides_batch_timeline_without_fermentation_permission(
+    auth_client: AsyncClient,
+    mock_db_service: None,
+    monkeypatch: Any,
+    stage_perms,
+) -> None:
+    """只看提炼的岗位：按批号数据与罐状态一样不出接口。"""
+    monkeypatch.setattr(board_api, "datetime", _FixedClock)
+    monkeypatch.setattr(
+        board,
+        "load_archive_covering",
+        AsyncMock(return_value=SimpleNamespace(rows=_mini_rows())),
+    )
+    stage_perms(["production:extraction-yield"])
+
+    response = await auth_client.get(f"{API}/fermentation-board")
+
+    data = response.json()["data"]
+    assert data["tanks"] == []
+    assert data["batches"] == []
+    assert data["batch_timeline"] is False
+    schedule_anomaly_service.list_anomalies_for_export.assert_not_awaited()

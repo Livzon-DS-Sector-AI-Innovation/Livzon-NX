@@ -34,6 +34,9 @@ import type {
   ScheduleDraftRecord,
   ScheduleAnomalyInput,
   ScheduleAnomalyRecord,
+  ScheduleAnomalyUpdateInput,
+  ScheduleDailyOverview,
+  ScheduleTodos,
   FermentationBatchActual,
   FermentationBatchActualFormData,
   ProductionSummary,
@@ -895,6 +898,8 @@ export interface ScheduleAnomalyQueryParams {
   anomaly_type?: string
   date_from?: string
   date_to?: string
+  /** 是否包含已作废记录（默认不含） */
+  include_voided?: boolean
 }
 
 export async function getScheduleAnomalies(params: ScheduleAnomalyQueryParams) {
@@ -906,6 +911,7 @@ export async function getScheduleAnomalies(params: ScheduleAnomalyQueryParams) {
   if (params.anomaly_type) searchParams.set('anomaly_type', params.anomaly_type)
   if (params.date_from) searchParams.set('date_from', params.date_from)
   if (params.date_to) searchParams.set('date_to', params.date_to)
+  if (params.include_voided) searchParams.set('include_voided', 'true')
   return fetchApi<ScheduleAnomalyRecord[]>(
     `/api/v1/production/schedule-anomalies?${searchParams.toString()}`,
   )
@@ -919,6 +925,118 @@ export async function createScheduleAnomaly(data: ScheduleAnomalyInput) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     },
+  )
+  revalidatePath('/production/anomalies')
+  return response
+}
+
+/** 修改异常登记：产品不可改，其余字段整体替换 */
+export async function updateScheduleAnomaly(
+  id: string,
+  data: ScheduleAnomalyUpdateInput,
+) {
+  const response = await fetchApi<ScheduleAnomalyRecord>(
+    `/api/v1/production/schedule-anomalies/${id}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    },
+  )
+  revalidatePath('/production/anomalies')
+  return response
+}
+
+/** 作废异常登记：保留记录与作废原因，不做物理删除 */
+export async function voidScheduleAnomaly(id: string, voidReason: string) {
+  const response = await fetchApi<ScheduleAnomalyRecord>(
+    `/api/v1/production/schedule-anomalies/${id}/void`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ void_reason: voidReason }),
+    },
+  )
+  revalidatePath('/production/anomalies')
+  return response
+}
+
+// ============ 排产按日期汇总 ============
+
+export interface ScheduleDailyQueryParams {
+  product: string
+  /** YYYY-MM-DD */
+  date_from: string
+  /** YYYY-MM-DD（与开始日期跨度不超过 92 天） */
+  date_to: string
+}
+
+export async function getScheduleDailySummary(params: ScheduleDailyQueryParams) {
+  const searchParams = new URLSearchParams()
+  searchParams.set('product', params.product)
+  searchParams.set('date_from', params.date_from)
+  searchParams.set('date_to', params.date_to)
+  return fetchApi<ScheduleDailyOverview>(
+    `/api/v1/production/schedule-anomalies/daily?${searchParams.toString()}`,
+  )
+}
+
+// ============ 排产待处理事项 ============
+
+/** 当前产品的待确认减批备注、待补录原因的变动、待补录的进罐（处理过的不再返回） */
+export async function getScheduleTodos(product: string) {
+  return fetchApi<ScheduleTodos>(
+    `/api/v1/production/schedule-todos?product=${encodeURIComponent(product)}`,
+  )
+}
+
+/** 忽略一条减批备注：同一条备注不再出现在待确认里（可以从已忽略里恢复） */
+export async function dismissScheduleNote(input: {
+  product: string
+  note_key: string
+  text: string
+}) {
+  const response = await fetchApi<null>(
+    '/api/v1/production/schedule-todos/notes/dismiss',
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        product_code: input.product,
+        note_key: input.note_key,
+        text: input.text,
+      }),
+    },
+  )
+  revalidatePath('/production/anomalies')
+  return response
+}
+
+/** 把忽略掉的备注放回待确认 */
+export async function restoreScheduleNote(product: string, noteKey: string) {
+  const response = await fetchApi<null>(
+    `/api/v1/production/schedule-todos/notes/${noteKey}/restore?product=${encodeURIComponent(product)}`,
+    { method: 'POST' },
+  )
+  revalidatePath('/production/anomalies')
+  return response
+}
+
+/** 把一处排产变动标记为不用处理：变动照常留痕，只是不再提示补录原因 */
+export async function dismissScheduleChange(product: string, changeId: string) {
+  const response = await fetchApi<null>(
+    `/api/v1/production/schedule-todos/changes/${changeId}/dismiss?product=${encodeURIComponent(product)}`,
+    { method: 'POST' },
+  )
+  revalidatePath('/production/anomalies')
+  return response
+}
+
+/** 撤销「不用处理」标记：这处变动重新进入待处理 */
+export async function restoreScheduleChange(product: string, changeId: string) {
+  const response = await fetchApi<null>(
+    `/api/v1/production/schedule-todos/changes/${changeId}/restore?product=${encodeURIComponent(product)}`,
+    { method: 'POST' },
   )
   revalidatePath('/production/anomalies')
   return response

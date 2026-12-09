@@ -28,6 +28,9 @@ const actions = vi.hoisted(() => ({
   saveProductionBoardPreferences: vi.fn(),
   getScheduleAnomalies: vi.fn(),
   createScheduleAnomaly: vi.fn(),
+  updateScheduleAnomaly: vi.fn(),
+  voidScheduleAnomaly: vi.fn(),
+  getScheduleDailySummary: vi.fn(),
 }))
 
 vi.mock('@/actions/production', () => actions)
@@ -92,6 +95,7 @@ vi.mock('@/stores/auth', () => authStore)
 
 import ProductionHomePage from './page'
 import { useProductContextStore } from '@/stores/product-context'
+import type { BoardBatch, BoardTank } from '@/types/production'
 
 const BOARD = {
   now: '2026-09-08T12:00:00',
@@ -190,6 +194,45 @@ const BOARD = {
     { level: 'info', text: '待接种批次 FA26235 今日 20:00 进种子罐（202A）' },
   ],
   maintenance: [],
+}
+
+function batchTank(tank_no: string, batch_no: string | null, status: BoardTank['status'] = 'running'): BoardTank {
+  return {
+    tank_no,
+    status,
+    batch_no,
+    inoculate_at: null,
+    cultured_hours: null,
+    cycle_hours: null,
+    dump_at: null,
+    note: null,
+  }
+}
+
+/** 看板按批号（批次实时状态）：后端给出时间线数据时的一个在途批 */
+function boardBatch(overrides: Partial<BoardBatch> = {}): BoardBatch {
+  return {
+    batch_no: 'FA26234',
+    group_id: null,
+    steps: ['seed', 'ferment', 'dump'],
+    stage: 'ferment',
+    abandoned: false,
+    abandon_reason: null,
+    anomalies: [],
+    seed: { tank_no: '201A', plan_at: '2026-09-06T21:00:00', actual_at: null },
+    seed2: null,
+    ferment: { tank_no: '302A', plan_at: '2026-09-06T21:00:00', actual_at: null },
+    turn: null,
+    dump: { tank_no: '302A', plan_at: '2026-09-09T10:00:00', actual_at: null },
+    cultured_hours: 39,
+    cycle_hours: 72,
+    maintenance: null,
+    action_tank_no: '302A',
+    tank: batchTank('302A', 'FA26234'),
+    confirm_batch_no: 'FA26234',
+    actions: { confirm_inoculation: true, mark_maintenance: true, release_maintenance: false },
+    ...overrides,
+  }
 }
 
 describe('ProductionHomePage (fermentation board)', () => {
@@ -1026,6 +1069,54 @@ describe('ProductionHomePage (fermentation board)', () => {
     expect(text).toContain('当前筛选无异常记录')
     // 按钮文案保持不变（收起靠关闭弹层，不切换文案）
     expect(entry.textContent).toContain('异常记录')
+  })
+
+  it('re-fetches the anomaly ledger each time the floating card is reopened', async () => {
+    // 回归：悬浮卡关闭后内容一直留着，重开看到的是上次打开时的旧列表
+    await render()
+    const entry = container.querySelector(
+      '[data-testid="anomaly-ledger-entry"]',
+    ) as HTMLElement
+    await act(async () => {
+      entry.click()
+      await new Promise((r) => setTimeout(r, 300))
+    })
+    expect(actions.getScheduleAnomalies).toHaveBeenCalled()
+    const card = Array.from(document.querySelectorAll('.ant-modal')).find((modal) =>
+      modal.textContent?.includes('异常记录'),
+    ) as HTMLElement | undefined
+    expect(card).toBeTruthy()
+    await act(async () => {
+      ;(card!.querySelector('.ant-modal-close') as HTMLElement).click()
+      await new Promise((r) => setTimeout(r, 150))
+    })
+    // happy-dom 不触发动画结束事件，且关闭动画靠定时器推进、耗时随页面大小浮动：
+    // 分步等到动画进入"进行中"，再手动补发结束事件，关闭流程才走得完（内容被销毁）
+    const leaving = () => document.querySelectorAll('.ant-modal.ant-zoom-leave-active')
+    for (let attempt = 0; attempt < 10 && leaving().length === 0; attempt += 1) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 100))
+      })
+    }
+    await act(async () => {
+      leaving().forEach((node) => {
+        node.dispatchEvent(new Event('animationend'))
+        node.dispatchEvent(new Event('transitionend'))
+      })
+      await new Promise((r) => setTimeout(r, 300))
+    })
+    // 关闭后内容已销毁（不再残留上次的台账）
+    expect((document.body.textContent || '').includes('登记异常')).toBe(false)
+
+    actions.getScheduleAnomalies.mockClear()
+    await act(async () => {
+      entry.click()
+      await new Promise((r) => setTimeout(r, 300))
+    })
+    // 重开时重新拉取当前产线的异常记录
+    expect(actions.getScheduleAnomalies).toHaveBeenCalledWith(
+      expect.objectContaining({ product: 'FA', page: 1, page_size: 20 }),
+    )
   })
 
   it('keeps the selected month independent per product tab', async () => {
@@ -2591,5 +2682,187 @@ describe('ProductionHomePage (fermentation board)', () => {
   it('does not render actual-time marks when no actual times recorded', async () => {
     await render()
     expect(container.querySelector('[data-testid="actual-time-mark"]')).toBe(null)
+  })
+
+  // ---- 批次实时状态：后端给出时间线数据时，罐状态表换成一行一个批号 ----
+
+  function boardWithBatches(batches: BoardBatch[], extra: Record<string, unknown> = {}) {
+    actions.getFermentationBoard.mockResolvedValue({
+      code: 200,
+      message: 'success',
+      data: { ...BOARD, batch_timeline: true, batches, ...extra },
+    })
+  }
+
+  it('replaces the tank table with the batch timeline and keeps the other cards', async () => {
+    boardWithBatches([
+      boardBatch({ batch_no: 'FA26235', stage: 'seed', cultured_hours: 16 }),
+      boardBatch(),
+    ])
+    await render()
+    const text = (container.textContent || '') + (document.body.textContent || '')
+    expect(text).toContain('批次实时状态')
+    expect(text).not.toContain('发酵罐实时状态')
+    expect(container.querySelector('[data-testid="batch-status-table"]')).toBeTruthy()
+    expect(text).toContain('FA26235')
+    expect(text).toContain('FA26234')
+    // 行尾是两个不带文字的小图标按钮（悬浮才显示功能名）
+    const rowButtons = container.querySelectorAll('[data-testid="batch-status-table"] button')
+    expect(rowButtons).toHaveLength(4)
+    expect([...rowButtons].every((b) => b.textContent === '')).toBe(true)
+    // 其他卡片不受影响
+    expect(text).toContain('本月计划批次')
+    expect(text).toContain('单批产量')
+    expect(text).toContain('最近完成批次')
+  })
+
+  it('falls back to the tank table when the board has no batch timeline', async () => {
+    actions.getFermentationBoard.mockResolvedValue({
+      code: 200,
+      message: 'success',
+      data: { ...BOARD, batch_timeline: false, batches: [] },
+    })
+    await render()
+    const text = (container.textContent || '') + (document.body.textContent || '')
+    expect(text).toContain('发酵罐实时状态')
+    expect(text).not.toContain('批次实时状态')
+    expect(container.querySelector('[data-testid="batch-status-table"]')).toBe(null)
+  })
+
+  it('confirms inoculation from a batch row with the composite batch number', async () => {
+    actions.upsertFermentationBatchActual.mockResolvedValue({
+      code: 200,
+      message: 'success',
+      data: null,
+    })
+    const pair = {
+      group_id: 'g0',
+      steps: ['seed', 'ferment', 'turn', 'dump'] as BoardBatch['steps'],
+      seed: { tank_no: '201A', plan_at: '2026-09-06T11:00:00', actual_at: null },
+      turn: { tank_no: '301A', plan_at: '2026-09-10T23:00:00', actual_at: null },
+      dump: { tank_no: '301A', plan_at: '2026-09-13T20:00:00', actual_at: null },
+      confirm_batch_no: 'MV-26087/088',
+    }
+    boardWithBatches([
+      boardBatch({
+        ...pair,
+        batch_no: 'MV-26087',
+        ferment: { tank_no: '304B', plan_at: '2026-09-07T16:00:00', actual_at: null },
+        action_tank_no: '304B',
+        tank: batchTank('304B', 'MV-26087'),
+      }),
+      boardBatch({
+        ...pair,
+        batch_no: 'MV-26088',
+        ferment: { tank_no: '306B', plan_at: '2026-09-07T16:00:00', actual_at: null },
+        action_tank_no: '306B',
+        tank: batchTank('306B', 'MV-26088'),
+      }),
+    ])
+    await render()
+    const confirmBtns = container.querySelectorAll<HTMLButtonElement>(
+      '[data-testid="batch-confirm-inoculation"]',
+    )
+    expect(confirmBtns).toHaveLength(2)
+    await act(async () => {
+      confirmBtns[0]!.click()
+      await new Promise((r) => setTimeout(r, 120))
+    })
+    const bodyText = document.body.textContent || ''
+    expect(bodyText).toContain('确认移种：304B')
+    // 两批一组提交的是复合批号
+    expect(bodyText).toContain('批次号：MV-26087/088')
+    expect(bodyText).toContain('排产移种时间：09-07 16:00')
+    await act(async () => {
+      modalOkBtn().click()
+      await new Promise((r) => setTimeout(r, 200))
+    })
+    expect(actions.upsertFermentationBatchActual).toHaveBeenCalledTimes(1)
+    const [payload, product] = actions.upsertFermentationBatchActual.mock.calls[0]
+    expect(payload).toEqual({
+      batch_no: 'MV-26087/088',
+      inoculated_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00$/),
+    })
+    expect(product).toBe('FA')
+    expect(actions.getFermentationBoard).toHaveBeenCalledTimes(2)
+    expect(document.body.textContent || '').toContain('304B 已记录实际移种时刻')
+  })
+
+  it('marks the tank of a batch row under maintenance and refreshes', async () => {
+    actions.markTankMaintenance.mockResolvedValue({ code: 200, message: 'success', data: null })
+    boardWithBatches([boardBatch()])
+    await render()
+    const markBtn = container.querySelector<HTMLButtonElement>('[data-testid="batch-maintenance"]')!
+    expect(markBtn.getAttribute('aria-label')).toBe('标记检修：302A')
+    await act(async () => {
+      markBtn.click()
+      await new Promise((r) => setTimeout(r, 120))
+    })
+    expect(document.body.textContent || '').toContain('标记检修：302A')
+    const reasonInput = Array.from(document.body.querySelectorAll('input')).find(
+      (i) => (i as HTMLInputElement).placeholder?.includes('检修原因'),
+    ) as HTMLInputElement | undefined
+    expect(reasonInput).toBeTruthy()
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')?.set
+      setter?.call(reasonInput!, '滤芯更换')
+      reasonInput!.dispatchEvent(new Event('input', { bubbles: true }))
+      await new Promise((r) => setTimeout(r, 80))
+    })
+    await act(async () => {
+      modalOkBtn().click()
+      await new Promise((r) => setTimeout(r, 200))
+    })
+    expect(actions.markTankMaintenance).toHaveBeenCalledWith('302A', '滤芯更换', null)
+    expect(actions.getFermentationBoard).toHaveBeenCalledTimes(2)
+    expect(document.body.textContent || '').toContain('302A 已标记检修')
+  })
+
+  it('releases maintenance from the batch row for the tank it now sits in', async () => {
+    boardWithBatches(
+      [
+        boardBatch({
+          batch_no: 'MV-26087',
+          stage: 'turn',
+          action_tank_no: '301A',
+          tank: batchTank('301A', 'MV-26087/088', 'maintenance'),
+          maintenance: { tank_no: '301A', note: '检修：更换轴封' },
+          confirm_batch_no: null,
+          actions: { confirm_inoculation: false, mark_maintenance: false, release_maintenance: true },
+        }),
+      ],
+      {
+        maintenance: [
+          { id: 'm-9', tank_no: '301A', reason: '更换轴封', started_at: '2026-09-07T08:00:00' },
+        ],
+      },
+    )
+    actions.removeTankMaintenance.mockResolvedValue({ code: 200, message: 'success', data: null })
+    await render()
+    const releaseBtn = container.querySelector<HTMLButtonElement>('[data-testid="batch-maintenance"]')!
+    expect(releaseBtn.getAttribute('aria-label')).toBe('解除检修：301A')
+    expect(releaseBtn.disabled).toBe(false)
+    // 倒罐后不再提供确认移种
+    expect(container.querySelector<HTMLButtonElement>('[data-testid="batch-confirm-inoculation"]')!.disabled).toBe(true)
+    await act(async () => {
+      releaseBtn.click()
+      await new Promise((r) => setTimeout(r, 200))
+    })
+    expect(actions.removeTankMaintenance).toHaveBeenCalledWith('m-9')
+    expect(actions.getFermentationBoard).toHaveBeenCalledTimes(2)
+    expect(document.body.textContent || '').toContain('301A 已解除检修')
+  })
+
+  it('keeps batch row actions read-only for a historical period', async () => {
+    boardWithBatches([boardBatch()], { is_current_period: false })
+    await render()
+    const confirmBtn = container.querySelector<HTMLButtonElement>('[data-testid="batch-confirm-inoculation"]')!
+    const maintenanceBtn = container.querySelector<HTMLButtonElement>('[data-testid="batch-maintenance"]')!
+    expect(confirmBtn.disabled).toBe(true)
+    expect(maintenanceBtn.disabled).toBe(true)
+    confirmBtn.click()
+    maintenanceBtn.click()
+    expect(document.body.textContent || '').not.toContain('确认移种：302A')
+    expect(actions.markTankMaintenance).not.toHaveBeenCalled()
   })
 })
