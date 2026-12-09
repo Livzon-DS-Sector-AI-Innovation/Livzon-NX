@@ -582,20 +582,27 @@ def _yes_no_label(value: Any) -> str:
 
 def build_announcement_effective_card(
     report_date: str,
-    summary_markdown: str,
+    commitment_text: str,
     signed_count: int,
     total: int,
 ) -> dict[str, Any]:
-    """公告生效卡：全部签署人签完（公告生效）后推送给公告接收人。"""
+    """公告生效卡：全部签署人签完（公告生效）后推送给公告接收人。
+
+    内容只放承诺正文（与网页「企业安全承诺」卡一致），不放企业状态
+    统计与 AI 研判。
+    """
     body = [
         _md(f"**承诺日期**：{report_date}"),
         _hr(),
-        _md(summary_markdown),
-        _hr(),
-        _md(f"✅ 签署进度 {signed_count}/{total} · 公告已生效"),
-        _md("当日企业安全承诺公告已由包保责任人完成签署，正式生效。"),
     ]
-    return _card(f"企业安全承诺公告（已生效） · {report_date}", body, template="green")
+    if commitment_text.strip():
+        body.append(_md(commitment_text.strip()))
+        body.append(_hr())
+    body.append(_md(f"✅ 签署进度 {signed_count}/{total} · 公告已生效"))
+    body.append(_md("当日企业安全承诺公告已由包保责任人完成签署，正式生效。"))
+    return _card(
+        f"企业安全承诺公告（已生效） · {report_date}", body, template="green"
+    )
 
 
 def build_announcement_markdown(item: dict[str, Any]) -> str:

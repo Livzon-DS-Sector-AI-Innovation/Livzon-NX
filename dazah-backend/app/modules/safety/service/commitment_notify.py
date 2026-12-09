@@ -216,7 +216,6 @@ async def push_announcement_if_effective(
     from app.core.redis import cache_get, cache_set
     from app.modules.safety.service.commitment_card_forms import (
         build_announcement_effective_card,
-        build_announcement_markdown,
     )
     from app.modules.safety.service.commitment_signatures import (
         signature_status,
@@ -246,9 +245,10 @@ async def push_announcement_if_effective(
         )
         return False
     item = await get_report_by_date(db, report_date)
+    # 公告卡只放承诺正文（不放企业状态统计与 AI 研判）
     card = build_announcement_effective_card(
         report_date,
-        build_announcement_markdown(item),
+        str(item.get("commitment_text") or ""),
         int(status.get("signed_count") or 0),
         int(status.get("total") or 0),
     )

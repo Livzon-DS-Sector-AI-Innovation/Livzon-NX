@@ -52,6 +52,7 @@ def _patch_env(
             "id": str(uuid4()),
             "report_date": "2026-12-09",
             "enterprise_status": {"workshop_total": 6},
+            "commitment_text": "今日本公司郑重向全体员工作出安全承诺。",
             "publisher_name": "张起智",
         }
 
@@ -129,7 +130,7 @@ async def test_skips_without_recipients(
 
 
 async def test_effective_card_content() -> None:
-    """生效公告卡含日期、公告摘要与签署进度。"""
+    """生效公告卡只放承诺正文+签署进度（不含企业状态统计/AI 研判）。"""
     import json
 
     from app.modules.safety.service.commitment_card_forms import (
@@ -138,14 +139,18 @@ async def test_effective_card_content() -> None:
 
     card = build_announcement_effective_card(
         "2026-12-09",
-        "**承诺日期**：2026-12-09\n**生产车间**：共 6 个",
+        "今日本公司郑重向全体员工作出安全承诺：\n一、当日所有生产装置"
+        "、罐区、仓库均处于安全运行状态，各类安全风险得到有效管控；",
         3,
         3,
     )
     text = json.dumps(card, ensure_ascii=False)
     assert "企业安全承诺公告（已生效） · 2026-12-09" in text
     assert "签署进度 3/3 · 公告已生效" in text
-    assert "生产车间" in text
+    assert "郑重向全体员工作出安全承诺" in text
+    # 不放企业状态统计与 AI 研判
+    assert "生产车间" not in text
+    assert "AI 风险研判" not in text
 
 
 async def test_signature_status_shape_compat() -> None:
