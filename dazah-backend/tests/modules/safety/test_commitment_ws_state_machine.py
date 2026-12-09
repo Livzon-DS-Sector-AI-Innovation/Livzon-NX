@@ -233,3 +233,135 @@ class TestWsStateMachine:
 
         user = await h._ensure_bound_user(_DB(_user()), "ou-f")
         assert user.name == "填报人甲"
+
+
+class TestSafetyFormStateMachine:
+    async def test_start_safety_form_card_prefills(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        store: dict[str, str] = {}
+        _patch_cache(monkeypatch, store)
+
+        async def _bound(db: Any, oid: str) -> Any:
+            return _user("安全部")
+
+        monkeypatch.setattr(h, "_ensure_bound_user", _bound)
+        aggregate = {
+            "workshop_total": 14,
+            "workshop_running": 6,
+            "hazard_rectified": True,
+            "hazard_temp_measures": False,
+            "contractor_trained": None,
+        }
+        card = await h.start_safety_form_card(
+            object(), "ou-safety-1", "2026-12-09", aggregate
+        )
+        assert "安全承诺填报 2026-12-09" in card["header"]["title"]["content"]
+        key = next(iter(store.keys()))
+        assert key == "commitment_form:ou-safety-1:2026-12-09"
+        state = json.loads(store[key])
+        assert state["step"] == 1
+        # 聚合布尔 → 表单选项值；None → unknown（不预选）
+        assert state["values"]["workshop_total"] == 14
+        assert state["values"]["hazard_rectified"] == "yes"
+        assert state["values"]["hazard_temp_measures"] == "no"
+        assert state["values"]["contractor_trained"] == "unknown"
+
+    async def test_submit_form_confirms_and_pushes_signers(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """全厂汇总提交即确认：落库 → confirm_safety → 回执带重新填报。"""
+        from contextlib import asynccontextmanager
+
+        state = {
+            "date": "2026-12-09",
+            "values": {
+                "commitment_confirm": "yes",
+                "workshop_total": 14,
+                "hazard_rectified": "yes",
+            },
+        }
+        store = {"k": json.dumps(state, ensure_ascii=False)}
+        _patch_cache(monkeypatch, store)
+        monkeypatch.setattr(h, "_state_key", lambda *a, **kw: "k")
+
+        patched: list[tuple[str, Any]] = []
+
+        async def _patch_msg(event: Any, card: Any) -> None:
+            patched.append(("ok", card))
+
+        monkeypatch.setattr(h, "_patch_open_message", _patch_msg)
+
+        @asynccontextmanager
+        async def _factory():
+            yield _DB()
+
+        monkeypatch.setattr(h, "async_session_factory", _factory)
+
+        async def _bound(db: Any, oid: str) -> Any:
+            return _user("安全部")
+
+        monkeypatch.setattr(h, "_ensure_bound_user", _bound)
+
+        from types import SimpleNamespace
+
+        import app.modules.safety.service.commitment_notify as notify_mod
+
+        report = SimpleNamespace(id="r-1", status="draft")
+
+        async def _save(db: Any, date: str, status: Any) -> Any:
+            return report
+
+        monkeypatch.setattr(h, "save_enterprise_status_from_feishu", _save)
+
+        confirmed: list[tuple[Any, str, str, str]] = []
+
+        async def _confirm(
+            db: Any, report_id: Any, open_id: str, source: str
+        ) -> tuple[bool, str]:
+            confirmed.append((report_id, open_id, source, ""))
+            return True, ""
+
+        monkeypatch.setattr(notify_mod, "confirm_safety", _confirm)
+
+        event: dict[str, Any] = {"action": {"form_value": {}}}
+        await h._submit_form("ou-safety-1", event, {"date": "2026-12-09"})
+        assert [k for k, _ in patched] == ["ok"]
+        # 提交即确认：confirm_safety 以 feishu 来源调用
+        assert confirmed == [("r-1", "ou-safety-1", "feishu", "")]
+        receipt = json.dumps(patched[0][1], ensure_ascii=False)
+        assert "已提交并确认" in receipt
+        assert "签署卡已推送包保责任人" in receipt
+        assert "重新填报" in receipt
+        assert "k" not in store  # 状态清除
+
+        # 已被平台先确认 → 本次仅更新数据，不重复推签署
+        store["k"] = json.dumps(state, ensure_ascii=False)
+        patched.clear()
+        confirmed.clear()
+
+        async def _confirm_late(
+            db: Any, report_id: Any, open_id: str, source: str
+        ) -> tuple[bool, str]:
+            return False, "已由平台确认，无需重复操作"
+
+        monkeypatch.setattr(notify_mod, "confirm_safety", _confirm_late)
+        await h._submit_form("ou-safety-1", event, {"date": "2026-12-09"})
+        receipt = json.dumps(patched[0][1], ensure_ascii=False)
+        assert "已提交更新" in receipt
+        assert "已由平台确认" in receipt
+
+    async def test_submit_form_expired_hint(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        replied: list[str] = []
+
+        async def _reply(open_id: str, text: str) -> None:
+            replied.append(text)
+
+        monkeypatch.setattr(h, "_reply_error", _reply)
+        _patch_cache(monkeypatch, {})
+        event: dict[str, Any] = {"action": {"form_value": {}}}
+        await h._submit_form("ou-f", event, {"date": "2026-12-09"})
+        assert replied and "填报会话已过期" in replied[0]
+        assert "重新发起" in replied[0]

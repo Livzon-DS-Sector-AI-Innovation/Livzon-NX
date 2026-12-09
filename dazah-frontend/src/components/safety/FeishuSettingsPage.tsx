@@ -112,6 +112,8 @@ export default function FeishuSettingsPage({
     commitment_user_ids: initialSettings?.commitment_user_ids ?? [],
     commitment_safety_user_ids:
       initialSettings?.commitment_safety_user_ids ?? [],
+    commitment_announce_user_ids:
+      initialSettings?.commitment_announce_user_ids ?? [],
     commitment_summary_push_time:
       initialSettings?.commitment_summary_push_time || '14:00',
     commitment_signers:
@@ -350,6 +352,7 @@ export default function FeishuSettingsPage({
       commitment_push_time: form.commitment_push_time,
       commitment_user_ids: form.commitment_user_ids,
       commitment_safety_user_ids: form.commitment_safety_user_ids,
+      commitment_announce_user_ids: form.commitment_announce_user_ids,
       commitment_summary_push_time: form.commitment_summary_push_time,
       commitment_signers: form.commitment_signers,
       commitment_remind_interval_minutes:
@@ -1061,6 +1064,28 @@ export default function FeishuSettingsPage({
               }
             />
           </Space.Compact>
+          <Space orientation="vertical" size={4} style={{ display: 'flex' }}>
+            <Typography.Text>
+              公告推送人员（全部签署完成公告生效后，推送当日生效公告）
+            </Typography.Text>
+            <Select
+              mode="tags"
+              showSearch
+              filterOption={false}
+              style={{ width: '100%' }}
+              placeholder="搜索姓名选择公告推送人员（可多选）"
+              value={form.commitment_announce_user_ids}
+              onFocus={() => void searchPersonnel('')}
+              options={personOptions}
+              onChange={(values) =>
+                setForm((current) => ({
+                  ...current,
+                  commitment_announce_user_ids: values as string[],
+                }))
+              }
+              notFoundContent="无匹配人员"
+            />
+          </Space>
           <Space orientation="vertical" size={6} style={{ display: 'flex' }}>
             <Typography.Text>
               承诺签署人（包保三责任人，发布后 3 人都要手写签名，全部签完公告才生效）

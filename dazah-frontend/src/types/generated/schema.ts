@@ -66380,6 +66380,8 @@ export interface components {
             cert_expiry_notify_milestones?: number[];
             /** Cert Expiry Notify User Ids */
             cert_expiry_notify_user_ids?: string[];
+            /** Commitment Announce User Ids */
+            commitment_announce_user_ids?: string[];
             /**
              * Commitment Notify Enabled
              * @default false
@@ -72643,6 +72645,8 @@ export interface components {
             cert_expiry_notify_milestones?: number[];
             /** Cert Expiry Notify User Ids */
             cert_expiry_notify_user_ids?: string[];
+            /** Commitment Announce User Ids */
+            commitment_announce_user_ids?: string[];
             /**
              * Commitment Notify Enabled
              * @default false

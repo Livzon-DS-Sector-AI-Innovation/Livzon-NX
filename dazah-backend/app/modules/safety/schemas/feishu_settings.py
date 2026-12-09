@@ -44,6 +44,7 @@ class SafetyFeishuAppSettingsDetail(BaseModel):
     commitment_user_ids: list[str] = Field(default_factory=list)
     commitment_signers: list[dict[str, str]] = Field(default_factory=list)
     commitment_safety_user_ids: list[str] = Field(default_factory=list)
+    commitment_announce_user_ids: list[str] = Field(default_factory=list)
     commitment_summary_push_time: str = "14:00"
     commitment_remind_interval_minutes: int = 30
     # 妙搭作业票对接（只读同步）
@@ -105,6 +106,7 @@ class UpdateSafetyFeishuAppSettingsRequest(BaseModel):
     commitment_user_ids: list[str] = Field(default_factory=list)
     commitment_signers: list[dict[str, str]] = Field(default_factory=list)
     commitment_safety_user_ids: list[str] = Field(default_factory=list)
+    commitment_announce_user_ids: list[str] = Field(default_factory=list)
     commitment_summary_push_time: str = Field(default="14:00", max_length=5)
     commitment_remind_interval_minutes: int = Field(default=30, ge=5, le=720)
     # 妙搭作业票对接（只读同步）：Key 留空或传回掩码表示不修改

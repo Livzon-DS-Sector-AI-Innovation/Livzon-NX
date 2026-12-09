@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
@@ -56,30 +56,26 @@ WORKSHOP_SEED_NAMES: tuple[str, ...] = (
 
 
 async def ensure_seed(db: AsyncSession) -> None:
-    """按名称补齐缺失的车间种子（幂等）：已有同名车间保留，不覆盖配置。"""
-    existing = {
-        row
-        for row in (
-            await db.execute(
-                select(SafetyCommitmentWorkshopConfig.workshop_name).where(
-                    SafetyCommitmentWorkshopConfig.is_deleted.is_(False)
-                )
-            )
-        ).scalars()
-    }
-    added = False
+    """仅在配置表从未初始化（含软删行为空）时播种一次种子车间。
+
+    之后完全以用户在「车间填报配置」保存的内容为准：增删改均不回填，
+    删掉的车间不会被种子自动加回（设置多少，显示多少）。
+    """
+    total = await db.scalar(
+        select(func.count())
+        .select_from(SafetyCommitmentWorkshopConfig)
+        .where(SafetyCommitmentWorkshopConfig.is_deleted.is_(False))
+    )
+    if total:
+        return
     for idx, name in enumerate(WORKSHOP_SEED_NAMES):
-        if name in existing:
-            continue
         db.add(
             SafetyCommitmentWorkshopConfig(
                 id=uuid4(), workshop_name=name, sort_order=idx, is_enabled=True
             )
         )
-        added = True
-    if added:
-        await db.commit()
-        logger.info("安全承诺车间配置已补齐种子（%s 个）", len(WORKSHOP_SEED_NAMES))
+    await db.commit()
+    logger.info("安全承诺车间配置已初始化种子（%s 个）", len(WORKSHOP_SEED_NAMES))
 
 
 async def list_configs(
@@ -128,6 +124,10 @@ async def save_configs(
         row.reporter_name = str(payload.get("reporter_name") or "").strip() or None
         row.sort_order = int(payload.get("sort_order") or idx)
         row.is_enabled = bool(payload.get("is_enabled", True))
+    # 保存内容即最终配置：提交里没有的既有行按用户删除处理（软删）
+    for ws_id, row in existing.items():
+        if ws_id not in seen_ids:
+            row.is_deleted = True
     await db.commit()
     return await list_configs(db, ensure=False)
 
@@ -210,17 +210,126 @@ async def save_workshop_fill(
     return fill
 
 
-def _merge_latest(fills: list[SafetyCommitmentWorkshopFill]) -> dict[str, Any]:
-    """汇总草稿：以最近提交的车间填报为基线（各车间填全厂口径全套）。"""
-    ordered = sorted(
-        fills, key=lambda row: row.filled_at or datetime.min.replace(tzinfo=UTC)
-    )
-    baseline: dict[str, Any] = {}
-    for row in ordered:
+# 全厂汇总：数字类字段按各车间填报求和
+_AGG_SUM_KEYS = (
+    "workshop_running",
+    "workshop_stopped",
+    "workshop_maintenance",
+    "trial_production_count",
+    "startup_count",
+    "shutdown_count",
+    "hazard_count",
+)
+_AGG_SPECIAL_WORK_KEYS = (
+    "hot_work_level1",
+    "hot_work_level2",
+    "height_work",
+    "confined_space",
+    "other",
+)
+# 状态类字段从严汇总：任一车间「否」→全厂「否」，全部「是」→「是」
+_AGG_STRICT_KEYS = (
+    "hazard_rectified",
+    "hazard_temp_measures",
+    "major_hazard_safe",
+    "responsibility_implemented",
+)
+
+
+def _aggregate_fills(
+    fills: list[SafetyCommitmentWorkshopFill],
+) -> dict[str, Any]:
+    """各车间填报数据 → 全厂汇总 enterprise_status。
+
+    明细数字（运行/停产/检修车间、装置数、特殊作业子项、隐患条数）按各
+    车间填报求和；「生产车间总数」与「特殊危险作业总数」是派生值：总数
+    = 运行+停产+检修相加、特殊作业总数 = 五类子项相加，不取各车间填的
+    总数格（车间填不出全厂数）。状态类从严（任一车间「否」→全厂「否」，
+    全部「是」→「是」，未填/不涉及→None）；承包商作业任一车间有即全厂
+    「有」，培训仅在今日确有承包商作业的车间中从严；人员三责任人由安全
+    部填写，车间填报不涉及。
+    """
+    totals = {key: 0 for key in _AGG_SUM_KEYS}
+    totals["special_work_total"] = 0
+    special_work = {key: 0 for key in _AGG_SPECIAL_WORK_KEYS}
+    tri_values: dict[str, list[bool]] = {key: [] for key in _AGG_STRICT_KEYS}
+    contractor_any = False
+    contractor_trainings: list[bool] = []
+
+    for row in fills:
         fields = row.fields if isinstance(row.fields, dict) else {}
-        if fields:
-            baseline = fields
-    return baseline
+        if not fields:
+            continue
+
+        def _norm_tri(value: Any) -> str:
+            """兼容两种存储形态：表单字符串 yes/no/na 与企业状态布尔。"""
+            text = str(value if value is not None else "").strip().lower()
+            if text in ("yes", "true"):
+                return "yes"
+            if text in ("no", "false"):
+                return "no"
+            if text == "na":
+                return "na"
+            return "unknown"
+
+        for key in _AGG_SUM_KEYS:
+            totals[key] += max(int(fields.get(key) or 0), 0)
+        # 特殊作业子项嵌套在 special_work 字典下；总数 = 子项相加（派生）
+        row_sw = fields.get("special_work")
+        row_sw = row_sw if isinstance(row_sw, dict) else {}
+        totals["special_work_total"] += sum(
+            max(int(row_sw.get(key) or 0), 0) for key in _AGG_SPECIAL_WORK_KEYS
+        )
+        for key in _AGG_SPECIAL_WORK_KEYS:
+            special_work[key] += max(int(row_sw.get(key) or 0), 0)
+        if _norm_tri(fields.get("contractor_work")) == "yes":
+            contractor_any = True
+            # 培训统计只纳入今日确有承包商作业的车间（无/不涉及的车间跳过）
+            trained = _norm_tri(fields.get("contractor_trained"))
+            if trained in ("yes", "no"):
+                contractor_trainings.append(trained == "yes")
+        for key in _AGG_STRICT_KEYS:
+            raw = _norm_tri(fields.get(key))
+            if raw in ("yes", "no"):
+                tri_values[key].append(raw == "yes")
+
+    def _strict(values: list[bool]) -> bool | None:
+        if not values:
+            return None
+        return False if False in values else True
+
+    contractor_trained: bool | None = None
+    if contractor_any and contractor_trainings:
+        contractor_trained = False if False in contractor_trainings else True
+
+    return {
+        # 生产车间总数 = 运行+停产+检修相加（派生值，不取各车间填的总数格）
+        "workshop_total": (
+            totals["workshop_running"]
+            + totals["workshop_stopped"]
+            + totals["workshop_maintenance"]
+        ),
+        "workshop_running": totals["workshop_running"],
+        "workshop_stopped": totals["workshop_stopped"],
+        "workshop_maintenance": totals["workshop_maintenance"],
+        "trial_production_count": totals["trial_production_count"],
+        "startup_count": totals["startup_count"],
+        "shutdown_count": totals["shutdown_count"],
+        "special_work_total": totals["special_work_total"],
+        "special_work": dict(special_work),
+        "hazard_count": totals["hazard_count"],
+        "hazard_rectified": _strict(tri_values["hazard_rectified"]),
+        "hazard_temp_measures": _strict(tri_values["hazard_temp_measures"]),
+        "contractor_work": contractor_any,
+        "contractor_trained": contractor_trained,
+        "major_hazard_safe": _strict(tri_values["major_hazard_safe"]),
+        "responsibility_implemented": _strict(
+            tri_values["responsibility_implemented"]
+        ),
+        "person_main": "",
+        "person_tech": "",
+        "person_ops": "",
+    }
 
 
 def _summary_snapshot(
@@ -264,7 +373,7 @@ async def summarize_if_complete(
     if report.workshop_summary:
         return False, report
     report.workshop_summary = _summary_snapshot(fills)
-    report.enterprise_status = _merge_latest(fills)
+    report.enterprise_status = _aggregate_fills(fills)
     report.fill_source = "feishu_summary"
     try:
         await record_audit_log(

@@ -181,3 +181,24 @@ export type SignatureStatus = {
   total: number
   all_signed: boolean
 }
+
+// 正文模板占位：承诺人（主要负责人）：____ / 承诺日期：2026-11-09
+// （占位字符不含换行，避免替换后吞掉行分隔）
+const SIGNER_PLACEHOLDER_RE =
+  /(承诺人（主要负责人）[:：][ \t]*)[＿_＊*．.、]*/u
+const DATE_PLACEHOLDER_RE =
+  /(承诺日期[:：][ \t]*)\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}日?/u
+
+/** 渲染承诺正文：把占位承诺人与旧承诺日期替换为当前真值（仅展示层，存储不动）。 */
+export function renderCommitmentText(
+  text: string | null | undefined,
+  publisherName: string | null | undefined,
+  reportDate: string,
+): string {
+  if (!text) return ''
+  let result = text
+  const name = (publisherName ?? '').trim()
+  if (name) result = result.replace(SIGNER_PLACEHOLDER_RE, `$1${name}`)
+  if (reportDate) result = result.replace(DATE_PLACEHOLDER_RE, `$1${reportDate}`)
+  return result
+}

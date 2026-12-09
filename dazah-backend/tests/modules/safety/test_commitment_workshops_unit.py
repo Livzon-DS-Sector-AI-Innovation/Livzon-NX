@@ -207,6 +207,27 @@ class TestCommitmentChatHandlerPure:
                 assert "技术负责人" not in text
                 assert "操作负责人" not in text
 
+    def test_ws_card_hides_derived_totals(self) -> None:
+        """车间卡不显示总数输入格（填不出全厂数）；安全部汇总卡保留。"""
+        from app.modules.safety.feishu import commitment_chat_handler as h
+
+        values = h.initial_values(None)
+        for step in (1, 2):
+            ws_card = h.build_step_card(
+                "2026-12-09", step, values,
+                module=h.MODULE_WORKSHOP, ws_name="201一车间",
+            )
+            text = json.dumps(ws_card, ensure_ascii=False)
+            assert "生产车间总数" not in text
+            assert "特殊危险作业总数" not in text
+
+            safety_card = h.build_step_card("2026-12-09", step, values)
+            safety_text = json.dumps(safety_card, ensure_ascii=False)
+            if step == 1:
+                assert "生产车间总数" in safety_text
+            else:
+                assert "特殊危险作业总数" in safety_text
+
 
 class TestCommitmentScheduledGenerator:
     """承诺填报推送生成器：非生产跳过/未启用跳过/启用执行。"""
