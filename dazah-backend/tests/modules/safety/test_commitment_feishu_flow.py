@@ -422,6 +422,40 @@ async def test_missing_workshops(db_session: AsyncSession) -> None:
     assert configs[0].workshop_name not in {c.workshop_name for c in missing}
 
 
+async def test_aggregate_fills_normalizes_bool_and_na() -> None:
+    """聚合兼容布尔/字符串两种状态值；承包商培训只统计确有承包商的车间。"""
+    rows = [
+        SimpleNamespace(
+            fields={
+                "workshop_total": 2,
+                "contractor_work": True,
+                "contractor_trained": False,
+                "hazard_rectified": True,
+                "responsibility_implemented": True,
+            }
+        ),
+        SimpleNamespace(
+            fields={
+                "workshop_total": 3,
+                "contractor_work": False,
+                "contractor_trained": "na",
+                "hazard_rectified": "no",
+            }
+        ),
+    ]
+    status = ws_service._aggregate_fills(rows)
+    assert status["workshop_total"] == 5
+    assert status["contractor_work"] is True
+    assert status["contractor_trained"] is False
+    assert status["hazard_rectified"] is False
+    assert status["responsibility_implemented"] is True
+
+    rows_na = [SimpleNamespace(fields={"contractor_work": "no"})]
+    na_status = ws_service._aggregate_fills(rows_na)
+    assert na_status["contractor_work"] is False
+    assert na_status["contractor_trained"] is None
+
+
 async def test_ensure_seed_only_once_and_save_deletes_missing(
     db_session: AsyncSession,
 ) -> None:

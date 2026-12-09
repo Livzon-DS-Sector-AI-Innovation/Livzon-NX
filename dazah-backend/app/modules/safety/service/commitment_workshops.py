@@ -219,7 +219,7 @@ _AGG_SUM_KEYS = (
     "trial_production_count",
     "startup_count",
     "shutdown_count",
-    "special_work_total",
+    # special_work_total 单独处理：总数格为 0 时按子项求和兜底
     "hazard_count",
 )
 _AGG_SPECIAL_WORK_KEYS = (
@@ -249,6 +249,7 @@ def _aggregate_fills(
     从严；人员三责任人由安全部在网页端填写，车间填报不涉及。
     """
     totals = {key: 0 for key in _AGG_SUM_KEYS}
+    totals["special_work_total"] = 0
     special_work = {key: 0 for key in _AGG_SPECIAL_WORK_KEYS}
     tri_values: dict[str, list[bool]] = {key: [] for key in _AGG_STRICT_KEYS}
     contractor_any = False
@@ -258,22 +259,41 @@ def _aggregate_fills(
         fields = row.fields if isinstance(row.fields, dict) else {}
         if not fields:
             continue
+
+        def _norm_tri(value: Any) -> str:
+            """兼容两种存储形态：表单字符串 yes/no/na 与企业状态布尔。"""
+            text = str(value if value is not None else "").strip().lower()
+            if text in ("yes", "true"):
+                return "yes"
+            if text in ("no", "false"):
+                return "no"
+            if text == "na":
+                return "na"
+            return "unknown"
+
         for key in _AGG_SUM_KEYS:
             totals[key] += max(int(fields.get(key) or 0), 0)
+        # 特殊作业子项嵌套在 special_work 字典下；总数格为 0 时按子项求和兜底
+        row_sw = fields.get("special_work")
+        row_sw = row_sw if isinstance(row_sw, dict) else {}
+        row_sw_total = sum(
+            max(int(row_sw.get(key) or 0), 0) for key in _AGG_SPECIAL_WORK_KEYS
+        )
+        totals["special_work_total"] += max(
+            int(fields.get("special_work_total") or 0), row_sw_total
+        )
         for key in _AGG_SPECIAL_WORK_KEYS:
-            special_work[key] += max(int(fields.get(key) or 0), 0)
-        if str(fields.get("contractor_work") or "") == "yes":
+            special_work[key] += max(int(row_sw.get(key) or 0), 0)
+        if _norm_tri(fields.get("contractor_work")) == "yes":
             contractor_any = True
             # 培训统计只纳入今日确有承包商作业的车间（无/不涉及的车间跳过）
-            trained = str(fields.get("contractor_trained") or "")
-            if trained:
+            trained = _norm_tri(fields.get("contractor_trained"))
+            if trained in ("yes", "no"):
                 contractor_trainings.append(trained == "yes")
         for key in _AGG_STRICT_KEYS:
-            raw = str(fields.get(key) or "")
-            if raw == "yes":
-                tri_values[key].append(True)
-            elif raw == "no":
-                tri_values[key].append(False)
+            raw = _norm_tri(fields.get(key))
+            if raw in ("yes", "no"):
+                tri_values[key].append(raw == "yes")
 
     def _strict(values: list[bool]) -> bool | None:
         if not values:
