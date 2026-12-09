@@ -1090,15 +1090,30 @@ export function SafetyCommitmentPanel({
                         {signer.name || '—'}
                       </div>
                       {signer.signed ? (
-                        <img
-                          src={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}&signer=${encodeURIComponent(signer.open_id)}`}
-                          alt={`${signer.role}签名`}
-                          style={{ maxHeight: 60, marginTop: 4 }}
-                          onError={(e) => {
-                            ;(e.target as HTMLImageElement).style.display =
-                              'none'
-                          }}
-                        />
+                        <div>
+                          <img
+                            src={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}&signer=${encodeURIComponent(signer.open_id)}`}
+                            alt={`${signer.role}签名`}
+                            style={{
+                              maxHeight: 60,
+                              marginTop: 4,
+                              // 签名 PNG 为透明底黑线，暗色主题下需白底衬托
+                              background: '#fff',
+                              padding: '2px 8px',
+                              borderRadius: 4,
+                            }}
+                            onError={(e) => {
+                              ;(e.target as HTMLImageElement).style.display =
+                                'none'
+                            }}
+                          />
+                          <Typography.Text
+                            type="secondary"
+                            style={{ fontSize: 11, display: 'block' }}
+                          >
+                            ✍️ 手写签名
+                          </Typography.Text>
+                        </div>
                       ) : (
                         <Tag style={{ marginTop: 4 }}>未签署</Tag>
                       )}
@@ -1291,15 +1306,29 @@ export function SafetyCommitmentPanel({
                     </Typography.Text>
                     <div>
                       {main.signed ? (
-                        <img
-                          src={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}&signer=${encodeURIComponent(main.open_id)}`}
-                          alt="承诺人签名"
-                          style={{ maxHeight: 60, marginTop: 4 }}
-                          onError={(e) => {
-                            ;(e.target as HTMLImageElement).style.display =
-                              'none'
-                          }}
-                        />
+                        <div>
+                          <img
+                            src={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}&signer=${encodeURIComponent(main.open_id)}`}
+                            alt="承诺人签名"
+                            style={{
+                              maxHeight: 60,
+                              marginTop: 4,
+                              background: '#fff',
+                              padding: '2px 8px',
+                              borderRadius: 4,
+                            }}
+                            onError={(e) => {
+                              ;(e.target as HTMLImageElement).style.display =
+                                'none'
+                            }}
+                          />
+                          <Typography.Text
+                            type="secondary"
+                            style={{ fontSize: 11, display: 'block' }}
+                          >
+                            ✍️ 手写签名
+                          </Typography.Text>
+                        </div>
                       ) : (
                         <Tag style={{ marginTop: 4 }}>待签署</Tag>
                       )}
