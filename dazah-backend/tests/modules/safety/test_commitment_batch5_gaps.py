@@ -171,21 +171,22 @@ class TestHandleCommitmentCardAction:
         await asyncio.sleep(0.05)
         assert ran and ran[0][0] == "ou"
 
-    async def test_dispatch_safety_confirm_schedules_task(
+    async def test_dispatch_report_submit_schedules_task(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """全厂汇总提交走重动作 _submit_form（提交即确认推签署人）。"""
         from app.modules.safety.feishu import commitment_chat_handler as h
 
         ran: list[Any] = []
 
-        async def _confirm(open_id: str, event: Any, value: Any) -> None:
+        async def _submit(open_id: str, event: Any, value: Any) -> None:
             ran.append((open_id, value))
 
-        monkeypatch.setattr(h, "_process_safety_confirm", _confirm)
+        monkeypatch.setattr(h, "_submit_form", _submit)
         value = json.dumps(
             {
-                "module": "commitment_safety",
-                "act": "safety_confirm",
+                "module": "commitment",
+                "act": "submit",
                 "date": "2026-11-14",
             }
         )
@@ -196,61 +197,8 @@ class TestHandleCommitmentCardAction:
             }
         )
         assert resp is not None
-        assert "确认中" in str(resp)
+        assert "提交中" in str(resp)
         import asyncio
 
         await asyncio.sleep(0.05)
         assert ran and ran[0][0] == "ou-safety"
-
-    async def test_process_safety_confirm_patches_receipt(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from contextlib import asynccontextmanager
-
-        from app.modules.safety.feishu import commitment_chat_handler as h
-
-        results = [
-            (True, ""),
-            (False, "已由平台确认，无需重复操作"),
-        ]
-
-        async def _confirm(
-            db: Any,
-            report_id: Any,
-            open_id: str,
-            source: str,
-            *,
-            publisher_name: str = "",
-        ) -> tuple[bool, str]:
-            return results.pop(0)
-
-        async def _get_report(db: Any, date: str) -> dict[str, Any]:
-            return {"id": "r-1", "report_date": date}
-
-        cards: list[dict[str, Any]] = []
-
-        async def _patch(event: Any, card: dict[str, Any]) -> None:
-            cards.append(card)
-
-        @asynccontextmanager
-        async def _factory() -> Any:
-            yield object()
-
-        monkeypatch.setattr(
-            "app.modules.safety.service.commitment_notify.confirm_safety",
-            _confirm,
-        )
-        monkeypatch.setattr(
-            "app.modules.safety.service.safety_commitment.get_report_by_date",
-            _get_report,
-        )
-        monkeypatch.setattr(h, "_patch_open_message", _patch)
-        monkeypatch.setattr(h, "async_session_factory", _factory)
-
-        # 成功：回执说明已确认、签署卡已推
-        await h._process_safety_confirm("ou-safety", {}, {"date": "2026-11-14"})
-        # 失败：回执带未确认原因（另一入口已确认）
-        await h._process_safety_confirm("ou-safety", {}, {"date": "2026-11-14"})
-        text = json.dumps(cards, ensure_ascii=False)
-        assert "已确认，签署卡已推送签署人" in text
-        assert "未确认：已由平台确认" in text

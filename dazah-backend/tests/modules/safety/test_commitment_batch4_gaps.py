@@ -193,10 +193,25 @@ class TestCommitmentEndpoints:
         monkeypatch.setattr(sig, "list_by_date", _by_date)
         monkeypatch.setattr(sig, "read_signature_image", lambda key: _png_bytes())
 
-        async def _render(
-            report: Any, pairs: list[tuple[str, Any]]
-        ) -> bytes:
-            assert pairs and pairs[0][0] == "王总"
+        async def _settings_ok(_db: Any) -> Any:
+            return SimpleNamespace(
+                commitment_signers=[
+                    {
+                        "role": "主要负责人",
+                        "name": "王总",
+                        "open_id": "ou-s1",
+                    },
+                ],
+            )
+
+        monkeypatch.setattr(
+            "app.modules.safety.service.commitment_notify.get_commitment_settings",
+            _settings_ok,
+        )
+
+        async def _render(report: Any, png: bytes | None) -> bytes:
+            # 主要负责人（王总）签名图进入 PDF 落款
+            assert png == _png_bytes()
             return b"%PDF-1.7 commitment"
 
         monkeypatch.setattr(api_mod, "_render_commitment_pdf", _render)

@@ -1,9 +1,10 @@
 """安全承诺飞书推送：车间填报卡、汇总通知安全部与签署卡。
 
 流程：推送时间到 → 各车间填报人收「企业状态填报卡」（一人多车间合并
-一条）→ 全部填齐自动汇总 → 到汇总时间把汇总卡推安全部人员 → 安全部
-飞书卡片/平台页面确认（先到生效）→ 签署人收签署卡手写签名，全部签完
-公告生效。飞书未配置或推送失败只记日志，不影响业务事务；推送目标与
+一条）→ 全部填齐自动汇总 → 到汇总时间推安全部 2 条消息（各车间内容
+汇总 + 预填聚合值的可编辑表单卡）→ 安全部在卡内修改提交，提交即确认
+（平台页面确认先到则失效）→ 签署人收签署卡手写签名，全部签完公告生效。
+飞书未配置或推送失败只记日志，不影响业务事务；推送目标与
 开关来自 safety.feishu_app_settings（commitment_* 字段）。
 """
 
@@ -147,35 +148,20 @@ async def push_remind_cards(
     return sent, failed
 
 
-def _summary_markdown(item: dict[str, Any]) -> str:
-    es = item.get("enterprise_status") or {}
-    workshops = item.get("workshop_summary") or []
-    lines = [f"**承诺日期**：{item.get('report_date', '')}"]
-    lines.append(
-        f"**生产车间**：共 {es.get('workshop_total', 0)} 个，运行 "
-        f"{es.get('workshop_running', 0)} 个，停产 {es.get('workshop_stopped', 0)} 个，"
-        f"检修 {es.get('workshop_maintenance', 0)} 个"
-    )
-    sw = es.get("special_work") or {}
-    lines.append(
-        f"**当日特殊危险作业**：{es.get('special_work_total', 0)} 处"
-        f"（一级动火 {sw.get('hot_work_level1', 0)}、登高 {sw.get('height_work', 0)}、"
-        f"受限空间 {sw.get('confined_space', 0)}）"
-    )
-    lines.append(f"**一般安全生产隐患**：{es.get('hazard_count', 0)} 条")
-    if workshops:
-        lines.append(f"**已填报车间**：{len(workshops)} 个 — " + "、".join(
-            str(w.get("workshop_name") or "") for w in workshops
-        ))
-    return "\n".join(lines)
-
-
 async def push_summary_to_safety(
     db: AsyncSession, item: dict[str, Any]
 ) -> tuple[int, int]:
-    """到汇总推送时间后，把汇总内容推给安全部人员（按人去重）。"""
+    """到汇总推送时间后，推 2 条消息给安全部人员（按人去重）：
+
+    ① 各车间填报内容汇总（逐车间当天提交的数据）；
+    ② 与车间填报卡同结构的可编辑分步表单（预填全厂聚合值，
+    安全部直接在卡内修改提交；提交即确认并推送签署人）。
+    """
+    from app.modules.safety.feishu.commitment_chat_handler import (
+        start_safety_form_card,
+    )
     from app.modules.safety.service.commitment_card_forms import (
-        build_safety_summary_card,
+        build_workshop_fills_summary_card,
     )
 
     settings = await get_commitment_settings(db)
@@ -189,15 +175,91 @@ async def push_summary_to_safety(
     if not user_ids:
         logger.info("安全部人员未配置（commitment_safety_user_ids 为空），跳过汇总推送")
         return 0, 0
-    confirmed = bool(item.get("safety_confirmed_at"))
-    source = str(item.get("safety_confirm_source") or "")
-    label = {"feishu": "飞书确认", "web": "平台确认"}.get(source, "")
-    card = build_safety_summary_card(
-        str(item.get("report_date") or ""),
-        _summary_markdown(item),
-        confirmed,
-        f"{label} {item.get('report_date', '')}",
-        _page_url(),
+    report_date = str(item.get("report_date") or "")
+    card_fills = build_workshop_fills_summary_card(
+        report_date, item.get("workshop_summary") or []
+    )
+    sent = failed = 0
+    for oid in user_ids:
+        if await send_raw_card(oid, card_fills):
+            sent += 1
+        else:
+            failed += 1
+        try:
+            card_form = await start_safety_form_card(
+                db, oid, report_date, item.get("enterprise_status") or {}
+            )
+            if await send_raw_card(oid, card_form):
+                sent += 1
+            else:
+                failed += 1
+        except Exception:
+            failed += 1
+            logger.exception(
+                "安全部汇总表单卡推送失败: date=%s open_id=%s", report_date, oid
+            )
+    logger.info(
+        "汇总推送安全部: date=%s 人=%s 卡=%s 成功=%s 失败=%s",
+        item.get("report_date"), len(user_ids), 2, sent, failed,
+    )
+    return sent, failed
+
+
+async def push_announcement_if_effective(
+    db: AsyncSession, report_date: str
+) -> bool:
+    """全部签署人签完（公告生效）后，向公告接收人推当日生效公告卡。
+
+    每人一条 DM；当天只推一次（Redis 防重），未配置接收人时不推。
+    返回是否实际触发推送。
+    """
+    from app.core.redis import cache_get, cache_set
+    from app.modules.safety.service.commitment_card_forms import (
+        build_announcement_effective_card,
+        render_commitment_text,
+    )
+    from app.modules.safety.service.commitment_signatures import (
+        signature_status,
+    )
+    from app.modules.safety.service.safety_commitment import (
+        get_report_by_date,
+    )
+
+    key = f"commitment_announce_pushed:{report_date}"
+    if await cache_get(key):
+        return False
+    status = await signature_status(db, report_date)
+    if not status.get("all_signed"):
+        return False
+    settings = await get_commitment_settings(db)
+    if settings is None:
+        return False
+    user_ids: list[str] = []
+    for uid in settings.commitment_announce_user_ids or []:
+        text = str(uid or "").strip()
+        if text and text not in user_ids:
+            user_ids.append(text)
+    if not user_ids:
+        logger.info(
+            "承诺公告接收人未配置（commitment_announce_user_ids 为空），"
+            "跳过公告生效推送"
+        )
+        return False
+    item = await get_report_by_date(db, report_date)
+    # 公告卡只放承诺正文（占位承诺人/日期替换为当前真值），
+    # 不放企业状态统计与 AI 研判
+    card = build_announcement_effective_card(
+        report_date,
+        str(
+            render_commitment_text(
+                item.get("commitment_text"),
+                item.get("publisher_name"),
+                report_date,
+            )
+            or ""
+        ),
+        int(status.get("signed_count") or 0),
+        int(status.get("total") or 0),
     )
     sent = failed = 0
     for oid in user_ids:
@@ -205,11 +267,12 @@ async def push_summary_to_safety(
             sent += 1
         else:
             failed += 1
+    await cache_set(key, "1", ex=2 * 60 * 60)
     logger.info(
-        "汇总推送安全部: date=%s 人=%s 成功=%s 失败=%s",
-        item.get("report_date"), len(user_ids), sent, failed,
+        "承诺公告生效推送: date=%s 人=%s 成功=%s 失败=%s",
+        report_date, len(user_ids), sent, failed,
     )
-    return sent, failed
+    return sent > 0
 
 
 async def confirm_safety(

@@ -20,6 +20,7 @@ form_submit 回调不回传 value，动作编码进按钮 name：
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 MODULE_REPORT = "commitment"
@@ -66,6 +67,10 @@ _NUM_FIELDS: dict[int, list[tuple[str, str]]] = {
         ("special_work.other", "其他危险作业"),
     ],
 }
+
+# 车间填报卡不显示总数输入格：单个车间填不出全厂数，总数由聚合派生
+# （生产车间总数=运行+停产+检修相加；特殊作业总数=五类子项相加）
+WS_DERIVED_TOTAL_FIELDS = {"workshop_total", "special_work_total"}
 
 
 def cm_submit_name(
@@ -255,7 +260,12 @@ def initial_values(enterprise_status: dict[str, Any] | None) -> dict[str, Any]:
             "person_ops",
         ):
             current = enterprise_status.get(key)
-            if current is not None and current != "":
+            if current is None or current == "":
+                continue
+            if isinstance(current, bool):
+                # 库存布尔状态 → 表单选项值（下拉框才能回显当前选择）
+                values[key] = "yes" if current else "no"
+            else:
                 values[key] = current
     return values
 
@@ -357,6 +367,8 @@ def build_step_card(
     if step in _NUM_FIELDS:
         form_elements: list[dict[str, Any]] = []
         for name, label in _NUM_FIELDS[step]:
+            if module == MODULE_WORKSHOP and name in WS_DERIVED_TOTAL_FIELDS:
+                continue
             form_elements.append(
                 _input(name, label, default=_num_display(_get_path(values, name)))
             )
@@ -524,9 +536,9 @@ def build_reminder_card(
 
 def build_receipt_card(
     report_date: str, status: str, publisher_hint: str,
-    *, ws_name: str = "", next_ws: str = "",
+    *, ws_name: str = "", next_ws: str = "", restart: bool = False,
 ) -> dict[str, Any]:
-    """填报完成回执卡。"""
+    """填报完成回执卡；restart=True 时附「重新填报」入口（全厂汇总填报用）。"""
     title = (
         f"企业状态填报回执 · {ws_name} · {report_date}"
         if ws_name
@@ -538,6 +550,14 @@ def build_receipt_card(
         _md(publisher_hint),
         _md("如需修改可在网页端编辑；感谢您的填报。"),
     ]
+    if restart:
+        body.append(
+            _btn(
+                "重新填报",
+                {"act": "start_form", "date": report_date},
+                type_="primary",
+            )
+        )
     if next_ws:
         body.append(
             _btn(
@@ -551,7 +571,70 @@ def build_receipt_card(
 
 
 def _yes_no_label(value: Any) -> str:
-    return {"yes": "是", "no": "否"}.get(str(value or "").strip(), "未确认")
+    text = str(value if value is not None else "").strip().lower()
+    if text in ("yes", "true"):
+        return "是"
+    if text in ("no", "false"):
+        return "否"
+    if text == "na":
+        return "不涉及"
+    return "未确认"
+
+
+# 正文模板占位：承诺人（主要负责人）：____ / 承诺日期：2026-11-09
+# （占位字符不含换行，避免替换后吞掉行分隔）
+_COMMITMENT_SIGNER_PLACEHOLDER_RE = re.compile(
+    r"(承诺人（主要负责人）[:：][ \t]*)[＿_＊*．.、]*"
+)
+_COMMITMENT_DATE_PLACEHOLDER_RE = re.compile(
+    r"(承诺日期[:：][ \t]*)\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}日?"
+)
+
+
+def render_commitment_text(
+    text: str | None, publisher_name: str | None, report_date: Any
+) -> str | None:
+    """渲染承诺正文：把模板占位（承诺人 ____ / 旧承诺日期）替换为
+    当前承诺人姓名与当天日期；无占位时原样返回，存储不动。"""
+    if not text:
+        return text
+    result = text
+    name = str(publisher_name or "").strip()
+    if name:
+        result = _COMMITMENT_SIGNER_PLACEHOLDER_RE.sub(
+            rf"\g<1>{name}", result
+        )
+    date_text = str(report_date or "").strip()
+    if date_text:
+        result = _COMMITMENT_DATE_PLACEHOLDER_RE.sub(
+            rf"\g<1>{date_text}", result
+        )
+    return result
+
+
+def build_announcement_effective_card(
+    report_date: str,
+    commitment_text: str,
+    signed_count: int,
+    total: int,
+) -> dict[str, Any]:
+    """公告生效卡：全部签署人签完（公告生效）后推送给公告接收人。
+
+    内容只放承诺正文（与网页「企业安全承诺」卡一致），不放企业状态
+    统计与 AI 研判。
+    """
+    body = [
+        _md(f"**承诺日期**：{report_date}"),
+        _hr(),
+    ]
+    if commitment_text.strip():
+        body.append(_md(commitment_text.strip()))
+        body.append(_hr())
+    body.append(_md(f"✅ 签署进度 {signed_count}/{total} · 公告已生效"))
+    body.append(_md("当日企业安全承诺公告已由包保责任人完成签署，正式生效。"))
+    return _card(
+        f"企业安全承诺公告（已生效） · {report_date}", body, template="green"
+    )
 
 
 def build_announcement_markdown(item: dict[str, Any]) -> str:
@@ -629,51 +712,74 @@ def build_multi_ws_reminder_card(
     )
 
 
-def build_safety_summary_card(
-    report_date: str,
-    summary_markdown: str,
-    confirmed: bool,
-    confirmed_label: str = "",
-    page_url: str = "",
+def _ws_tri_label(value: Any) -> str:
+    """车间填报状态值 → 展示文案（兼容 yes/no/na 字符串与 true/false 布尔）。"""
+    text = str(value if value is not None else "").strip().lower()
+    return {
+        "yes": "是", "true": "是",
+        "no": "否", "false": "否",
+        "na": "不涉及",
+    }.get(text, "未确认")
+
+
+def build_workshop_fills_summary_card(
+    report_date: str, rows: list[dict[str, Any]]
 ) -> dict[str, Any]:
-    """安全部汇总确认卡：未确认时提供「确认并推送签署」按钮。"""
+    """各车间填报内容汇总卡：逐车间展示当天提交的企业状态数据。"""
     body: list[dict[str, Any]] = [
-        _md(summary_markdown),
+        _md(f"**填报日期**：{report_date}"),
         _hr(),
     ]
-    if confirmed:
-        body.append(_md(f"✅ 已确认（{confirmed_label}），已推送签署人"))
-    else:
-        body.append(_md("请核对各车间填报内容，确认后推送签署人。"))
-        body.append(
-            _btn(
-                "确认并推送签署",
-                {"act": "safety_confirm", "date": report_date},
-                module="commitment_safety",
-                type_="primary",
+    submitted = 0
+    for row in rows:
+        name = str(row.get("workshop_name") or "")
+        fields = row.get("fields") if isinstance(row.get("fields"), dict) else {}
+        if not fields:
+            body.append(_md(f"⬜ **{name}** 未填报"))
+            continue
+        submitted += 1
+        filler = str(row.get("filled_by_name") or "") or "—"
+        sw = fields.get("special_work") or {}
+        sw_total = sum(
+            max(int(sw.get(key) or 0), 0)
+            for key in (
+                "hot_work_level1", "hot_work_level2", "height_work",
+                "confined_space", "other",
             )
         )
-    if page_url:
         body.append(
-            {
-                "tag": "button",
-                "text": {"tag": "plain_text", "content": "网页端查看"},
-                "type": "default",
-                "url": page_url,
-            }
+            _md(
+                f"**{name}**（{filler}）：运行 "
+                f"{fields.get('workshop_running', 0)}"
+                f"，停产 {fields.get('workshop_stopped', 0)}，检修 "
+                f"{fields.get('workshop_maintenance', 0)}"
+            )
         )
-    return _card(
-        f"安全部确认 · 企业状态汇总 · {report_date}", body, template="blue"
-    )
-
-
-def build_confirm_receipt_card(report_date: str, status: str) -> dict[str, Any]:
-    """安全部确认结果卡。"""
-    return _card(
-        f"安全部确认 · {report_date}",
-        [_md(status)],
-        template="green",
-    )
+        body.append(
+            _md(
+                f"特殊作业 {sw_total} 处"
+                f"（一级动火 {sw.get('hot_work_level1', 0)}、登高 "
+                f"{sw.get('height_work', 0)}、受限空间 "
+                f"{sw.get('confined_space', 0)}）"
+            )
+        )
+        body.append(
+            _md(
+                f"隐患 {fields.get('hazard_count', 0)} 条（整改："
+                f"{_ws_tri_label(fields.get('hazard_rectified'))}）· "
+                f"承包商作业 {_ws_tri_label(fields.get('contractor_work'))}· "
+                f"培训 {_ws_tri_label(fields.get('contractor_trained'))}"
+            )
+        )
+        body.append(
+            _md(
+                f"重大危险源状态 {_ws_tri_label(fields.get('major_hazard_safe'))} · "
+                f"包保责任制 {_ws_tri_label(fields.get('responsibility_implemented'))}"
+            )
+        )
+        body.append(_hr())
+    body.append(_md(f"**已提交车间**：{submitted} 个"))
+    return _card(f"各车间填报内容汇总 · {report_date}", body, template="blue")
 
 
 def build_signature_card(

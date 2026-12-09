@@ -107,12 +107,41 @@ def store_signature_image(png_bytes: bytes) -> str | None:
     return image_key
 
 
+def _flatten_white_background(png: bytes) -> bytes:
+    """透明底签名合成白底。
+
+    签名板 canvas 导出为透明底黑线 PNG：暗色主题/浏览器强制变暗的渲染
+    环境下黑线不可见。合成白底后任何主题下都是白底黑线（网页与 PDF
+    共用本函数，落库的原始文件保持不变）。
+    """
+    import io
+
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(png)) as img:
+            needs_flatten = img.mode in ("RGBA", "LA") or (
+                img.mode == "P" and "transparency" in img.info
+            )
+            if not needs_flatten:
+                return png
+            rgba = img.convert("RGBA")
+            white = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+            white.alpha_composite(rgba)
+            buf = io.BytesIO()
+            white.convert("RGB").save(buf, format="PNG")
+            return buf.getvalue()
+    except Exception:
+        logger.exception("签名图白底合成失败，返回原图")
+        return png
+
+
 def read_signature_image(image_key: str) -> bytes | None:
     try:
         pair = read_object("safety", image_key)
         if not pair:
             return None
-        return pair[0]
+        return _flatten_white_background(pair[0])
     except Exception:
         logger.exception("读取承诺签名图失败: %s", image_key)
         return None

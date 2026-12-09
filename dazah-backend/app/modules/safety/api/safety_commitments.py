@@ -214,12 +214,36 @@ async def download_commitment(
     if report is None or report.is_deleted:
         raise NotFoundException("安全承诺日报")
     signatures = await list_by_date(db, report.report_date)
-    signature_pairs = []
-    for row in signatures:
-        png = read_signature_image(row.image_key)
-        if png:
-            signature_pairs.append((row.signer_name or row.signer_open_id, png))
-    pdf_bytes = await _render_commitment_pdf(report, signature_pairs)
+    from app.modules.safety.service.commitment_notify import (
+        get_commitment_settings,
+    )
+    from app.modules.safety.service.commitment_signatures import (
+        resolve_signers,
+    )
+
+    # 主要负责人（承诺人）的手写签名插入正文落款
+    signers = resolve_signers(await get_commitment_settings(db))
+    main_signer = next(
+        (
+            s
+            for s in signers
+            if "主要负责人" in s["role"]
+        ),
+        signers[0] if signers else None,
+    )
+    main_signature_png: bytes | None = None
+    if main_signer is not None:
+        main_row = next(
+            (
+                row
+                for row in signatures
+                if row.signer_open_id == main_signer["open_id"]
+            ),
+            None,
+        )
+        if main_row is not None:
+            main_signature_png = read_signature_image(main_row.image_key)
+    pdf_bytes = await _render_commitment_pdf(report, main_signature_png)
     filename = f"企业安全承诺公告_{report.report_date.isoformat()}.pdf"
     return Response(
         content=pdf_bytes,
@@ -235,53 +259,36 @@ async def download_commitment(
 
 def _commitment_pdf_html(
     report: SafetyCommitmentReport,
-    signature_pairs: list[tuple[str, bytes]],
+    main_signature_png: bytes | None,
 ) -> str:
-    """承诺公告 A4 HTML（正文/企业状态摘要/全部签署人签名 base64 嵌入）。"""
+    """承诺公告 A4 HTML：标题/日期/承诺正文 + 承诺人落款与手写签名。
+
+    只放承诺正文（与网页「企业安全承诺」卡一致），不带企业状态表、
+    AI 风险研判与签署进度文字；签名图插在承诺人行之下、日期行之上。
+    """
     import base64
 
-    es = report.enterprise_status or {}
-    sw = es.get("special_work") or {}
-    sig_html = ""
-    if signature_pairs:
-        cells = []
-        for name, png in signature_pairs:
-            b64 = base64.b64encode(png).decode("ascii")
-            cells.append(
-                f'<div class="sig-item"><img src="data:image/png;base64,{b64}" '
-                f'alt="signature"/><div class="sig-name">{name}</div></div>'
-            )
-        status_label = "已签署" if signature_pairs else "待签署"
-        sig_html = (
-            '<div class="sig">'
-            f'<div class="sig-row">{"".join(cells)}</div>'
-            f'<div class="sig-name">签署进度：{status_label}'
-            f"（{len(signature_pairs)} 人已完成手写签名）</div></div>"
-        )
-    rows = [
-        ("生产车间", f"共 {es.get('workshop_total', 0)} 个，运行 "
-         f"{es.get('workshop_running', 0)}，停产 {es.get('workshop_stopped', 0)}，"
-         f"检修 {es.get('workshop_maintenance', 0)}"),
-        ("试产/开车/停车", f"{es.get('trial_production_count', 0)} / "
-         f"{es.get('startup_count', 0)} / {es.get('shutdown_count', 0)}"),
-        ("当日特殊危险作业", f"{es.get('special_work_total', 0)} 处"
-         f"（一级动火 {sw.get('hot_work_level1', 0)}、二级动火 "
-         f"{sw.get('hot_work_level2', 0)}、登高 {sw.get('height_work', 0)}、"
-         f"受限空间 {sw.get('confined_space', 0)}、其他 {sw.get('other', 0)}）"),
-        ("一般安全生产隐患", f"{es.get('hazard_count', 0)} 条，整改情况："
-         f"{'已整改' if es.get('hazard_rectified') else '未确认/未整改'}"),
-        ("承包商作业", f"{'有' if es.get('contractor_work') else '无'}；培训落实："
-         f"{'是' if es.get('contractor_trained') else '未确认'}"),
-        ("重大危险源安全状态", "是" if es.get('major_hazard_safe') else "未确认"),
-        ("包保责任制落实", "是" if es.get('responsibility_implemented') else "未确认"),
-        ("包保责任人", f"主要负责人 {es.get('person_main') or '—'} / "
-         f"技术负责人 {es.get('person_tech') or '—'} / "
-         f"操作负责人 {es.get('person_ops') or '—'}"),
-    ]
-    rows_html = "".join(
-        f"<tr><th>{label}</th><td>{value}</td></tr>" for label, value in rows
+    from app.modules.safety.service.commitment_card_forms import (
+        render_commitment_text,
     )
-    body = (report.commitment_text or "").strip().replace("<", "&lt;")
+
+    body = (
+        render_commitment_text(
+            (report.commitment_text or "").strip(),
+            report.publisher_name,
+            report.report_date,
+        )
+        or ""
+    ).replace("<", "&lt;")
+    # 正文里的承诺人/日期行剥离，落款由模板统一渲染（签名插中间）
+    body_lines = [
+        line
+        for line in body.splitlines()
+        if not line.strip().startswith(("承诺人（主要负责人）", "承诺日期"))
+    ]
+    body_text = "\n".join(body_lines).strip()
+    publisher_name = (report.publisher_name or "").strip()
+    status_label = "已签署" if main_signature_png else "待签署"
     published = ""
     if report.published_at:
         published = (
@@ -289,12 +296,13 @@ def _commitment_pdf_html(
             f"{report.published_at.strftime('%Y-%m-%d %H:%M')} · "
             f"状态：{status_label}</div>"
         )
-    risk = report.risk_assessment or {}
-    risk_html = ""
-    if risk:
-        risk_html = (
-            f'<div class="section-title">AI 风险研判（辅助参考）</div>'
-            f"<div>{risk.get('risk_level', '')} — {risk.get('summary', '')}</div>"
+    sign_img = ""
+    if main_signature_png:
+        b64 = base64.b64encode(main_signature_png).decode("ascii")
+        sign_img = (
+            '<div class="sig-inline">'
+            f'<img src="data:image/png;base64,{b64}" alt="signature"/>'
+            "</div>"
         )
     return f"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <style>
@@ -305,26 +313,18 @@ h1 {{ text-align: center; font-size: 19px; margin: 2px 0 4px; letter-spacing: 2p
 .meta {{ text-align: center; color: #666; font-size: 10px; margin-bottom: 8px; }}
 .body-text {{ white-space: pre-wrap; line-height: 1.9; margin: 10px 0;
              font-size: 12px; }}
-table {{ width: 100%; border-collapse: collapse; margin: 8px 0; }}
-th, td {{ border: 1px solid #999; padding: 5px 8px; text-align: left;
-         vertical-align: top; }}
-th {{ background: #f0f0f0; width: 34%; font-weight: bold; }}
-.section-title {{ font-weight: bold; margin: 10px 0 4px; }}
-.sig {{ margin-top: 18px; }}
-.sig-row {{ display: flex; gap: 10mm; justify-content: flex-end; }}
-.sig-item {{ text-align: center; }}
-.sig-item img {{ height: 26mm; }}
-.sig-name {{ font-size: 10px; color: #555; margin-top: 2px; }}
+.commit-line {{ font-size: 12px; line-height: 1.9; }}
+.sig-inline {{ margin: 2px 0 2px; }}
+.sig-inline img {{ height: 22mm; }}
 </style></head><body>
 <h1>企业安全承诺公告</h1>
 <div class="meta">承诺日期：{report.report_date.isoformat()}</div>
 {published}
 <div class="section-title">安全承诺</div>
-<div class="body-text">{body}</div>
-<div class="section-title">当日企业状态</div>
-<table>{rows_html}</table>
-{risk_html}
-{sig_html}
+<div class="body-text">{body_text}</div>
+<div class="commit-line">承诺人（主要负责人）：{publisher_name or '—'}</div>
+{sign_img}
+<div class="commit-line">承诺日期：{report.report_date.isoformat()}</div>
 </body></html>"""
 
 
@@ -434,12 +434,12 @@ async def delete_commitment_card(
 
 async def _render_commitment_pdf(
     report: SafetyCommitmentReport,
-    signature_pairs: list[tuple[str, bytes]],
+    main_signature_png: bytes | None,
 ) -> bytes | None:
     """承诺公告 PDF（playwright chromium 渲染，容器内含 CJK 字体）。"""
     from playwright.async_api import async_playwright
 
-    html = _commitment_pdf_html(report, signature_pairs)
+    html = _commitment_pdf_html(report, main_signature_png)
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(headless=True)
         try:

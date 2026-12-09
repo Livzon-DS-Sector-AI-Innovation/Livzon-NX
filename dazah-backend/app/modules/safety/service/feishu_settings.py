@@ -169,6 +169,9 @@ def _build_detail(
         commitment_safety_user_ids=list(
             model.commitment_safety_user_ids or []
         ),
+        commitment_announce_user_ids=list(
+            model.commitment_announce_user_ids or []
+        ),
         commitment_summary_push_time=(
             model.commitment_summary_push_time or "14:00"
         ),
@@ -263,6 +266,9 @@ async def update_safety_feishu_app_settings(
                 ),
                 commitment_safety_user_ids=list(
                     data.commitment_safety_user_ids or []
+                ),
+                commitment_announce_user_ids=list(
+                    data.commitment_announce_user_ids or []
                 ),
                 commitment_summary_push_time=(
                     _clean_optional(data.commitment_summary_push_time) or "14:00"
@@ -368,6 +374,10 @@ async def update_safety_feishu_app_settings(
             if "commitment_safety_user_ids" in data.model_fields_set:
                 model.commitment_safety_user_ids = list(
                     data.commitment_safety_user_ids or []
+                )
+            if "commitment_announce_user_ids" in data.model_fields_set:
+                model.commitment_announce_user_ids = list(
+                    data.commitment_announce_user_ids or []
                 )
             if "commitment_summary_push_time" in data.model_fields_set:
                 model.commitment_summary_push_time = (

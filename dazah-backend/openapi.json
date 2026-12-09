@@ -86435,6 +86435,13 @@
             "title": "Cert Expiry Notify User Ids",
             "type": "array"
           },
+          "commitment_announce_user_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Commitment Announce User Ids",
+            "type": "array"
+          },
           "commitment_notify_enabled": {
             "default": false,
             "title": "Commitment Notify Enabled",
@@ -104335,6 +104342,13 @@
               "type": "string"
             },
             "title": "Cert Expiry Notify User Ids",
+            "type": "array"
+          },
+          "commitment_announce_user_ids": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Commitment Announce User Ids",
             "type": "array"
           },
           "commitment_notify_enabled": {
