@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   App,
   Button,
@@ -73,12 +73,18 @@ export default function ScheduleAnomalyLedger({
   canOperate,
   canExport,
   showHeader = true,
+  externalRegistration = false,
+  refreshVersion = 0,
+  onChanged,
 }: {
   /** 当前用户可见的产品（页面已按权限过滤） */
   visibleProducts: ReadonlyArray<{ key: string; label: string }>
   canOperate: boolean
   canExport: boolean
   /** 是否渲染组件自带标题行（嵌入卡片场景由外部卡片提供标题） */
+  externalRegistration?: boolean
+  refreshVersion?: number
+  onChanged?: () => Promise<void>
   showHeader?: boolean
 }) {
   const { message } = App.useApp()
@@ -89,6 +95,8 @@ export default function ScheduleAnomalyLedger({
     ''
 
   const [rows, setRows] = useState<TableRow[]>([])
+  const requestId = useRef(0)
+  const [applied, setApplied] = useState<AnomalyListFilter>(EMPTY_LIST_FILTER)
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(20)
@@ -120,6 +128,7 @@ export default function ScheduleAnomalyLedger({
         includeVoided,
       },
     ): Promise<ApiResponse<ScheduleAnomalyRecord[]> | null> => {
+      const id = ++requestId.current
       setLoading(true)
       setLoadError(null)
       try {
@@ -133,18 +142,23 @@ export default function ScheduleAnomalyLedger({
           date_to: filter.range?.[1]?.format('YYYY-MM-DD') || undefined,
           include_voided: filter.includeVoided,
         })
+        if (id !== requestId.current) return null
         if (response.code !== 200) {
           setLoadError(response.message || '加载失败，请重试')
           return response
         }
+        setApplied(filter)
         setRows(response.data.map((item) => ({ ...item, key: item.id })))
         setTotal(response.meta?.total ?? response.data.length)
         setPage(targetPage)
         setPageSize(targetSize)
         setLoaded(true)
         return response
+      } catch {
+        if (id === requestId.current) setLoadError('加载失败，请重新查询')
+        return null
       } finally {
-        setLoading(false)
+        if (id === requestId.current) setLoading(false)
       }
     },
     [filterBatchNo, filterRange, filterType, includeVoided],
@@ -153,10 +167,10 @@ export default function ScheduleAnomalyLedger({
   useEffect(() => {
     if (!productCode) return
     // 推迟到微任务，避免 effect 内同步 setState 触发级联渲染
-    void Promise.resolve().then(() => loadRows(1, pageSize, productCode))
+    void Promise.resolve().then(() => loadRows(1, pageSize, productCode, applied))
     // 初始加载与产品切换时拉取；筛选条件只在点击查询时生效
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [productCode])
+  }, [productCode, refreshVersion])
 
   const handleQuery = () => {
     void loadRows(1, pageSize, productCode)
@@ -185,11 +199,11 @@ export default function ScheduleAnomalyLedger({
   const exportUrl = () => {
     const params = new URLSearchParams()
     params.set('product', productCode)
-    if (filterBatchNo.trim()) params.set('batch_no', filterBatchNo.trim())
-    if (filterType) params.set('anomaly_type', filterType)
-    if (filterRange?.[0]) params.set('date_from', filterRange[0].format('YYYY-MM-DD'))
-    if (filterRange?.[1]) params.set('date_to', filterRange[1].format('YYYY-MM-DD'))
-    if (includeVoided) params.set('include_voided', 'true')
+    if (applied.batchNo.trim()) params.set('batch_no', applied.batchNo.trim())
+    if (applied.type) params.set('anomaly_type', applied.type)
+    if (applied.range?.[0]) params.set('date_from', applied.range[0].format('YYYY-MM-DD'))
+    if (applied.range?.[1]) params.set('date_to', applied.range[1].format('YYYY-MM-DD'))
+    if (applied.includeVoided) params.set('include_voided', 'true')
     return `/api/v1/production/schedule-anomalies/export?${params.toString()}`
   }
 
@@ -209,7 +223,8 @@ export default function ScheduleAnomalyLedger({
       }
       message.success('异常已作废')
       closeVoid()
-      await loadRows(page, pageSize, productCode)
+      await onChanged?.()
+      await loadRows(page, pageSize, productCode, applied)
     } finally {
       setVoiding(false)
     }
@@ -341,15 +356,15 @@ export default function ScheduleAnomalyLedger({
           ),
       })
     }
-    return columns
-  }, [canOperate])
+    return showHeader ? columns.filter(c => !['remark', 'created_by_name', 'created_at', 'updated_at'].includes(String(c.key))) : columns
+  }, [canOperate, showHeader])
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       {showHeader && (
         <Text strong style={{ fontSize: 16 }}>
           {visibleProducts.find((item) => item.key === productCode)?.label ?? ''}
-          异常记录
+          异常台账
         </Text>
       )}
 
@@ -382,7 +397,7 @@ export default function ScheduleAnomalyLedger({
         </Checkbox>
         <Button onClick={handleQuery}>查询</Button>
         <Button onClick={handleReset}>重置</Button>
-        {canOperate && (
+        {canOperate && !externalRegistration && (
           <Button type="primary" onClick={() => setRegisterOpen(true)}>
             登记异常
           </Button>
@@ -402,6 +417,17 @@ export default function ScheduleAnomalyLedger({
         rowKey="key"
         dataSource={rows}
         columns={tableColumns}
+        expandable={showHeader ? {
+          columnTitle: '登记信息',
+          columnWidth: 84,
+          expandedRowRender: row => <Space wrap size={24}>
+            <Text>登记人　{row.created_by_name || '—'}</Text>
+            <Text>登记时间　{row.created_at ? dayjs(row.created_at).format('YYYY-MM-DD HH:mm') : '—'}</Text>
+            <Text>最后修改　{row.updated_by_name || ''} {row.updated_at && row.updated_at !== row.created_at ? dayjs(row.updated_at).format('YYYY-MM-DD HH:mm') : '—'}</Text>
+            <Text>备注　{row.remark || '—'}</Text>
+            {row.voided_at && <Text>作废原因　{row.void_reason}</Text>}
+          </Space>,
+        } : undefined}
         scroll={{ x: 'max-content' }}
         pagination={{
           current: page,
@@ -410,7 +436,7 @@ export default function ScheduleAnomalyLedger({
           showSizeChanger: true,
           showTotal: (count: number) => `共 ${count} 条`,
           onChange: (nextPage: number, nextSize: number) => {
-            void loadRows(nextPage, nextSize, productCode)
+            void loadRows(nextPage, nextSize, productCode, applied)
           },
         }}
         locale={{
@@ -428,7 +454,7 @@ export default function ScheduleAnomalyLedger({
         onCancel={() => setRegisterOpen(false)}
         onSaved={async () => {
           setRegisterOpen(false)
-          await loadRows(page, pageSize, productCode)
+          await loadRows(page, pageSize, productCode, applied)
         }}
       />
       <ScheduleAnomalyFormModal
@@ -438,7 +464,8 @@ export default function ScheduleAnomalyLedger({
         onCancel={() => setEditing(null)}
         onSaved={async () => {
           setEditing(null)
-          await loadRows(page, pageSize, productCode)
+          await onChanged?.()
+          await loadRows(page, pageSize, productCode, applied)
         }}
       />
 

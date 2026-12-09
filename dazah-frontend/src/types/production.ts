@@ -1078,7 +1078,12 @@ export interface ScheduleDailyChange {
 }
 
 /** 一天一行：当天的排产安排、变动、异常登记与状态 */
+export type ScheduleTrackingBatch = components['schemas']['ScheduleTrackingBatch']
+export type ScheduleActualEvent = components['schemas']['ScheduleActualEvent']
+
 export interface ScheduleDailyDay {
+  actuals: ScheduleActualEvent[]
+  missing: ScheduleTodoMissing[]
   /** YYYY-MM-DD */
   date: string
   status: 'pending' | 'explained' | 'registered' | 'normal' | 'blank'
@@ -1097,6 +1102,7 @@ export interface ScheduleDailySummaryInfo {
 
 /** 排产按日期汇总的响应 */
 export interface ScheduleDailyOverview {
+  batches: ScheduleTrackingBatch[]
   product_code: string
   date_from: string
   date_to: string

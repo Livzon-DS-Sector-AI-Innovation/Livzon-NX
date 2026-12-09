@@ -183,7 +183,7 @@
       },
       {
         "key": "anomalies",
-        "name": "异常记录",
+        "name": "历史记录",
         "path": "/production/anomalies",
         "icon": null,
         "permission_code": null,

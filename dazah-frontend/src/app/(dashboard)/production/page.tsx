@@ -539,10 +539,10 @@ export default function ProductionDashboard() {
       if (res.code === 200) {
         setActuals(res.data || [])
       } else {
-        message.error(res.message || '历史数据加载失败')
+        message.error(res.message || '批次产量加载失败')
       }
     } catch {
-      message.error('历史数据加载失败')
+      message.error('批次产量加载失败')
     } finally {
       setActualsLoading(false)
     }
@@ -1291,7 +1291,7 @@ export default function ProductionDashboard() {
                 data-testid="anomaly-ledger-entry"
                 onClick={() => setAnomalyOpen(true)}
               >
-                异常记录
+                异常台账
               </Button>
             )}
             {!isSummaryView && (
@@ -1376,7 +1376,7 @@ export default function ProductionDashboard() {
                     icon={<DatabaseOutlined />}
                     onClick={() => void openActuals()}
                   >
-                    历史数据
+                    批次产量
                   </Button>
                 )}
                 <Button
@@ -1869,7 +1869,7 @@ export default function ProductionDashboard() {
                   <ThemedSeriesChart option={trendOption} style={{ height: 270 }} />
                 ) : (
                   <Empty
-                    description="暂无录入数据，请点击右上角「历史数据」录入批次产量"
+                    description="暂无产量记录，可在右上角「批次产量」中录入"
                     style={{ padding: '70px 0' }}
                   />
                 )}
@@ -1957,7 +1957,7 @@ export default function ProductionDashboard() {
 
       {/* 历史数据抽屉：批次实际产量 */}
       <Drawer
-        title="批次产量历史数据"
+        title="批次产量"
         size={640}
         open={actualsOpen}
         onClose={() => setActualsOpen(false)}
@@ -2076,7 +2076,7 @@ export default function ProductionDashboard() {
       {/* 产线异常悬浮卡：屏幕居中、浮于页面之上，就地查看/登记当前产线的计划外异常。
           关闭即销毁内容，重开时重新拉取，避免看到的是上次打开时的旧列表 */}
       <Modal
-        title={`${PRODUCT_NAMES[productCode] ?? PRODUCT_NAMES.FA}异常记录`}
+        title={`${PRODUCT_NAMES[productCode] ?? PRODUCT_NAMES.FA}异常台账`}
         open={anomalyOpen && visibleAnomalyProducts.some(({ key }) => key === productCode)}
         onCancel={() => setAnomalyOpen(false)}
         footer={null}

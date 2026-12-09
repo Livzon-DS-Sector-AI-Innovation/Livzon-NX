@@ -276,3 +276,128 @@ async def test_daily_summary_without_any_archive_is_all_blank(
     assert {day["status"] for day in summary["days"]} == {"blank"}
     assert summary["plan_uploaded_at"] is None
     assert len(summary["days"]) == 17
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("tank_history", [False, True])
+async def test_unbounded_history_reads_periods_only_present_in_old_archives(
+    db_session: AsyncSession,
+    clean_data: None,
+    tank_history: bool,
+) -> None:
+    april = _dr_schedule_rows(["", "B403", "", "", ""])
+    may = _dr_schedule_rows(["", "B404", "", "", ""])
+    may[0][0] = "102车间2026年05月份多拉计划（05.05）"
+    for title, rows in [("四月", april), ("五月", may)]:
+        db_session.add(
+            ScheduleExcelArchive(
+                product_code=PRODUCT,
+                file_name=f"{FILE_PREFIX}{title}.xlsx",
+                original_path=title,
+                sheet_name=title,
+                rows=rows,
+            )
+        )
+        await db_session.commit()
+    history = await schedule_daily_service.build_daily_summary(
+        db_session,
+        product_code=PRODUCT,
+        date_from=None,
+        date_to=None,
+        tank_history=tank_history,
+        today=date(2027, 1, 1),
+    )
+    assert _day(history, "2026-04-05")["events"][0]["tank_no"] == "B403"
+    assert _day(history, "2026-05-05")["events"][0]["tank_no"] == "B404"
+
+
+@pytest.mark.anyio
+async def test_batch_output_follows_batch_across_range_and_counts_records(
+    db_session: AsyncSession, clean_data: None
+) -> None:
+    await _archive(db_session, _dr_schedule_rows(["", "B403", "", "", ""]), "产量")
+    await _archive(db_session, _cancelled_dump_rows(), "换罐", fix=True)
+    for reason in ("换罐检修", "延后进罐"):
+        await _register(
+            db_session,
+            anomaly_type="other",
+            event_date=date(2026, 4, 6),
+            reason=reason,
+            batch_no=BATCH,
+        )
+    await fermentation_board_service.upsert_batch_actual(
+        db_session,
+        product_code=PRODUCT,
+        batch_no=BATCH,
+        dump_date=date(2026, 4, 19),
+        yield_kg=0,
+        provided_fields={"dump_date", "yield_kg"},
+    )
+    summary = await schedule_daily_service.build_daily_summary(
+        db_session,
+        product_code=PRODUCT,
+        date_from=date(2026, 4, 5),
+        date_to=date(2026, 4, 5),
+        today=DATE_TO,
+    )
+    row = next(row for row in summary["batches"] if row["batch_no"] == BATCH)
+    assert row["dumped_at"] == "2026-04-19"
+    assert row["yield_kg"] == 0
+    assert summary["days"][0]["changes"][0]["explained"]
+    assert (await _summary(db_session))["summary"]["anomaly_count"] == 2
+
+    saved = await fermentation_board_service.upsert_batch_actual(
+        db_session,
+        product_code=PRODUCT,
+        batch_no=BATCH,
+        yield_kg=125.5,
+        provided_fields={"yield_kg"},
+    )
+    updated = await _summary(db_session)
+    assert (
+        next(r for r in updated["batches"] if r["batch_no"] == BATCH)["yield_kg"]
+        == 125.5
+    )
+    assert _day(updated, "2026-04-19")["actuals"][0]["yield_kg"] == 125.5
+    hidden = await schedule_daily_service.build_daily_summary(
+        db_session,
+        product_code=PRODUCT,
+        date_from=DATE_FROM,
+        date_to=DATE_TO,
+        today=DATE_TO,
+        include_actuals=False,
+    )
+    assert all(
+        b["yield_kg"] is None and b["dumped_at"] is None for b in hidden["batches"]
+    )
+    assert not any(d["actuals"] for d in hidden["days"])
+
+    # 不填日期时，换罐前后的罐号都能查到该批的完整产量和异常。
+    for tank in ("B403", "B404"):
+        history = await schedule_daily_service.build_daily_summary(
+            db_session,
+            product_code=PRODUCT,
+            date_from=None,
+            date_to=None,
+            today=date(2027, 1, 1),
+            tank_history=True,
+        )
+        schedule_daily_service.schedule_tracking.filter_tracking(
+            history,
+            [],
+            tank_no=tank,
+            batch_no="",
+            only_pending=False,
+            hide_blank=False,
+        )
+        tracked = next(r for r in history["batches"] if r["batch_no"] == BATCH)
+        assert tracked["yield_kg"] == 125.5
+        assert len(tracked["anomalies"]) == 2
+        assert _day(history, "2026-04-19")["actuals"][0]["batch_no"] == BATCH
+
+    await fermentation_board_service.delete_batch_actual(db_session, saved)
+    deleted = await _summary(db_session)
+    assert (
+        next(r for r in deleted["batches"] if r["batch_no"] == BATCH)["yield_kg"]
+        is None
+    )

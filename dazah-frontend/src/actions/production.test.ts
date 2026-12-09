@@ -1075,12 +1075,29 @@ describe('schedule anomaly, daily summary and to-do actions', () => {
         product: 'FA',
         date_from: '2026-12-01',
         date_to: '2026-12-31',
+        batch_no: 'MV-26087/088', only_pending: true, hide_blank: true,
       }),
     ).resolves.toMatchObject({ code: 200 })
     expect(fetchMock.mock.calls[0]?.[0]).toBe(
-      `${API_BASE}/api/v1/production/schedule-anomalies/daily?product=FA&date_from=2026-12-01&date_to=2026-12-31`,
+      `${API_BASE}/api/v1/production/schedule-anomalies/daily?product=FA&date_from=2026-12-01&date_to=2026-12-31&batch_no=MV-26087%2F088&only_pending=true&hide_blank=true`,
     )
     expect(mocks.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('searches tank history without sending a date range', async () => {
+    const fetchMock = stubFetch()
+    await getScheduleDailySummary({ product: 'MC', tank_no: 'A304' })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      `${API_BASE}/api/v1/production/schedule-anomalies/daily?product=MC&tank_no=A304`,
+    )
+  })
+
+  it('sends separate seed and fermentation tank filters', async () => {
+    const fetchMock = stubFetch()
+    await getScheduleDailySummary({ product: 'FA', seed_tank_no: '201A', ferment_tank_no: '304A' })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      `${API_BASE}/api/v1/production/schedule-anomalies/daily?product=FA&seed_tank_no=201A&ferment_tank_no=304A`,
+    )
   })
 
   it('lists the to-do items of a product', async () => {

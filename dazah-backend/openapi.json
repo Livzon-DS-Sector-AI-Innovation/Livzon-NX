@@ -10465,6 +10465,40 @@
         "title": "ApiResponseEnvelope[SafetyTargetStatsResponse]",
         "type": "object"
       },
+      "ApiResponseEnvelope_ScheduleDailyPayload_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ScheduleDailyPayload"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[ScheduleDailyPayload]",
+        "type": "object"
+      },
       "ApiResponseEnvelope_SpecialWorkCertificateListResponse_": {
         "properties": {
           "code": {
@@ -88715,6 +88749,45 @@
         "title": "SalesPlanDetailUpdate",
         "type": "object"
       },
+      "ScheduleActualEvent": {
+        "properties": {
+          "at": {
+            "title": "At",
+            "type": "string"
+          },
+          "batch_no": {
+            "title": "Batch No",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "ferment",
+              "dump"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "yield_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Kg"
+          }
+        },
+        "required": [
+          "batch_no",
+          "stage",
+          "at",
+          "yield_kg"
+        ],
+        "title": "ScheduleActualEvent",
+        "type": "object"
+      },
       "ScheduleAnomalyBody": {
         "description": "排产异常登记体。\n\n以发生日期为主，批号、罐号、阶段选填；空白值由服务层校验并转业务 400。",
         "properties": {
@@ -88816,6 +88889,184 @@
           "reason"
         ],
         "title": "ScheduleAnomalyBody",
+        "type": "object"
+      },
+      "ScheduleAnomalyItem": {
+        "description": "排产异常记录的响应结构（统一响应 data 的业务 payload）。",
+        "properties": {
+          "anomaly_type": {
+            "title": "Anomaly Type",
+            "type": "string"
+          },
+          "anomaly_type_label": {
+            "title": "Anomaly Type Label",
+            "type": "string"
+          },
+          "batch_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch No"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "created_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By Name"
+          },
+          "event_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Event Date"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "product_code": {
+            "title": "Product Code",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remark"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          },
+          "stage_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage Label"
+          },
+          "tank_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tank No"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By Name"
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          }
+        },
+        "required": [
+          "id",
+          "product_code",
+          "batch_no",
+          "tank_no",
+          "stage",
+          "stage_label",
+          "anomaly_type",
+          "anomaly_type_label",
+          "event_date",
+          "reason",
+          "remark",
+          "created_by_name",
+          "updated_by_name",
+          "voided_at",
+          "void_reason",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "ScheduleAnomalyItem",
         "type": "object"
       },
       "ScheduleAnomalyUpdateBody": {
@@ -88995,6 +89246,417 @@
         "title": "ScheduleConstraintBody",
         "type": "object"
       },
+      "ScheduleDailyChange": {
+        "description": "按日期汇总里的一条排产变动。",
+        "properties": {
+          "batch_no": {
+            "title": "Batch No",
+            "type": "string"
+          },
+          "change_kind": {
+            "title": "Change Kind",
+            "type": "string"
+          },
+          "change_label": {
+            "title": "Change Label",
+            "type": "string"
+          },
+          "dismissed": {
+            "default": false,
+            "description": "排产员标记了不用处理，不再提示补录",
+            "title": "Dismissed",
+            "type": "boolean"
+          },
+          "event_date": {
+            "title": "Event Date",
+            "type": "string"
+          },
+          "explained": {
+            "default": false,
+            "description": "已被异常登记说明",
+            "title": "Explained",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "new_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New At"
+          },
+          "new_tank_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Tank No"
+          },
+          "old_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old At"
+          },
+          "recorded_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "产生该变动的换表时间",
+            "title": "Recorded At"
+          },
+          "recorded_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "换表人",
+            "title": "Recorded By Name"
+          },
+          "restored": {
+            "default": false,
+            "description": "先减后又加回，排产等于没变",
+            "title": "Restored",
+            "type": "boolean"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "stage_label": {
+            "title": "Stage Label",
+            "type": "string"
+          },
+          "tank_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tank No"
+          }
+        },
+        "required": [
+          "id",
+          "event_date",
+          "stage",
+          "stage_label",
+          "batch_no",
+          "tank_no",
+          "change_kind",
+          "change_label",
+          "new_tank_no",
+          "old_at",
+          "new_at"
+        ],
+        "title": "ScheduleDailyChange",
+        "type": "object"
+      },
+      "ScheduleDailyDay": {
+        "description": "一天一行：日期、状态、安排、变动、异常登记。",
+        "properties": {
+          "actuals": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleActualEvent"
+            },
+            "title": "Actuals",
+            "type": "array"
+          },
+          "anomalies": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleAnomalyItem"
+            },
+            "title": "Anomalies",
+            "type": "array"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleDailyChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleDailyEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleTodoMissing"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "status_label": {
+            "title": "Status Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "date",
+          "status",
+          "status_label",
+          "actuals",
+          "missing",
+          "events",
+          "changes",
+          "anomalies"
+        ],
+        "title": "ScheduleDailyDay",
+        "type": "object"
+      },
+      "ScheduleDailyEvent": {
+        "description": "按日期汇总里的一条安排；change_kind 非空表示这条安排有变动。",
+        "properties": {
+          "actual_dumped_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Dumped At"
+          },
+          "actual_inoculated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Inoculated At"
+          },
+          "actual_missing": {
+            "default": false,
+            "description": "进发酵罐的安排日已过，却没有实际记录",
+            "title": "Actual Missing",
+            "type": "boolean"
+          },
+          "batch_no": {
+            "title": "Batch No",
+            "type": "string"
+          },
+          "change_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "added（新加）/moved（当天调整）/removed（已取消）/null",
+            "title": "Change Kind"
+          },
+          "change_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Label"
+          },
+          "moved_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "从哪天挪来（MM-DD HH:MM）",
+            "title": "Moved From"
+          },
+          "planned_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "安排时刻 HH:MM；只有日期时为空",
+            "title": "Planned Time"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "stage_label": {
+            "title": "Stage Label",
+            "type": "string"
+          },
+          "tank_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tank No"
+          },
+          "yield_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Kg"
+          }
+        },
+        "required": [
+          "stage",
+          "stage_label",
+          "batch_no",
+          "tank_no",
+          "change_label",
+          "actual_inoculated_at",
+          "actual_dumped_at",
+          "yield_kg"
+        ],
+        "title": "ScheduleDailyEvent",
+        "type": "object"
+      },
+      "ScheduleDailyPayload": {
+        "description": "按日期汇总的响应结构。",
+        "properties": {
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleTrackingBatch"
+            },
+            "title": "Batches",
+            "type": "array"
+          },
+          "date_from": {
+            "title": "Date From",
+            "type": "string"
+          },
+          "date_to": {
+            "title": "Date To",
+            "type": "string"
+          },
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleDailyDay"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "plan_uploaded_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "当前排产（最新存档）的换表时间",
+            "title": "Plan Uploaded At"
+          },
+          "product_code": {
+            "title": "Product Code",
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ScheduleDailySummary"
+          }
+        },
+        "required": [
+          "product_code",
+          "date_from",
+          "date_to",
+          "batches",
+          "days",
+          "summary"
+        ],
+        "title": "ScheduleDailyPayload",
+        "type": "object"
+      },
+      "ScheduleDailySummary": {
+        "properties": {
+          "anomaly_count": {
+            "title": "Anomaly Count",
+            "type": "integer"
+          },
+          "change_count": {
+            "title": "Change Count",
+            "type": "integer"
+          },
+          "pending_days": {
+            "title": "Pending Days",
+            "type": "integer"
+          },
+          "status_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Status Counts",
+            "type": "object"
+          }
+        },
+        "required": [
+          "status_counts",
+          "pending_days",
+          "change_count",
+          "anomaly_count"
+        ],
+        "title": "ScheduleDailySummary",
+        "type": "object"
+      },
       "ScheduleDraftBody": {
         "description": "草稿生成参数；周期缺省为今天之后的下一个扎帐周期。",
         "properties": {
@@ -89089,6 +89751,197 @@
           "text"
         ],
         "title": "ScheduleNoteDismissBody",
+        "type": "object"
+      },
+      "ScheduleTodoMissing": {
+        "description": "一批安排了进发酵罐、日子过完却没有实际记录也没登记原因的批次。",
+        "properties": {
+          "batch_no": {
+            "title": "Batch No",
+            "type": "string"
+          },
+          "event_date": {
+            "title": "Event Date",
+            "type": "string"
+          },
+          "planned_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Time"
+          },
+          "tank_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tank No"
+          }
+        },
+        "required": [
+          "event_date",
+          "batch_no",
+          "tank_no",
+          "planned_time"
+        ],
+        "title": "ScheduleTodoMissing",
+        "type": "object"
+      },
+      "ScheduleTrackingBatch": {
+        "properties": {
+          "anomalies": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleAnomalyItem"
+            },
+            "title": "Anomalies",
+            "type": "array"
+          },
+          "batch_no": {
+            "title": "Batch No",
+            "type": "string"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleDailyChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "dumped_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dumped At"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleTrackingStep"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "inoculated_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inoculated At"
+          },
+          "members": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleTodoMissing"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "yield_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Kg"
+          }
+        },
+        "required": [
+          "batch_no",
+          "members",
+          "events",
+          "inoculated_at",
+          "dumped_at",
+          "yield_kg",
+          "changes",
+          "anomalies",
+          "missing"
+        ],
+        "title": "ScheduleTrackingBatch",
+        "type": "object"
+      },
+      "ScheduleTrackingStep": {
+        "properties": {
+          "batch_no": {
+            "title": "Batch No",
+            "type": "string"
+          },
+          "date": {
+            "title": "Date",
+            "type": "string"
+          },
+          "planned_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Time"
+          },
+          "stage": {
+            "enum": [
+              "seed",
+              "seed2",
+              "ferment",
+              "turn",
+              "dump"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "stage_label": {
+            "title": "Stage Label",
+            "type": "string"
+          },
+          "tank_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tank No"
+          }
+        },
+        "required": [
+          "stage",
+          "stage_label",
+          "batch_no",
+          "date",
+          "planned_time",
+          "tank_no"
+        ],
+        "title": "ScheduleTrackingStep",
         "type": "object"
       },
       "ScheduledTaskCreate": {
@@ -180726,17 +181579,14 @@
     },
     "/api/v1/production/schedule-anomalies/daily": {
       "get": {
-        "description": "一天一行：当天的排产安排、换表变动、异常登记与状态（待补录等）。",
         "operationId": "daily_schedule_anomalies_api_v1_production_schedule_anomalies_daily_get",
         "parameters": [
           {
-            "description": "产品代码",
             "in": "query",
             "name": "product",
             "required": false,
             "schema": {
               "default": "FA",
-              "description": "产品代码",
               "maxLength": 32,
               "minLength": 1,
               "title": "Product",
@@ -180744,27 +181594,107 @@
             }
           },
           {
-            "description": "汇总开始日期（含）",
             "in": "query",
             "name": "date_from",
-            "required": true,
+            "required": false,
             "schema": {
-              "description": "汇总开始日期（含）",
-              "format": "date",
-              "title": "Date From",
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batch_no",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 64,
+              "title": "Batch No",
               "type": "string"
             }
           },
           {
-            "description": "汇总结束日期（含）",
+            "description": "按完整罐号筛选；单查罐号可不填日期",
             "in": "query",
-            "name": "date_to",
-            "required": true,
+            "name": "tank_no",
+            "required": false,
             "schema": {
-              "description": "汇总结束日期（含）",
-              "format": "date",
-              "title": "Date To",
+              "default": "",
+              "description": "按完整罐号筛选；单查罐号可不填日期",
+              "maxLength": 64,
+              "title": "Tank No",
               "type": "string"
+            }
+          },
+          {
+            "description": "一级或二级种子罐号",
+            "in": "query",
+            "name": "seed_tank_no",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "一级或二级种子罐号",
+              "maxLength": 64,
+              "title": "Seed Tank No",
+              "type": "string"
+            }
+          },
+          {
+            "description": "发酵、倒罐或放罐罐号",
+            "in": "query",
+            "name": "ferment_tank_no",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "发酵、倒罐或放罐罐号",
+              "maxLength": 64,
+              "title": "Ferment Tank No",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "only_pending",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Only Pending",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "hide_blank",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Hide Blank",
+              "type": "boolean"
             }
           },
           {
@@ -180789,7 +181719,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "title": "Response Daily Schedule Anomalies Api V1 Production Schedule Anomalies Daily Get"
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_ScheduleDailyPayload_"
                 }
               }
             },
@@ -180806,7 +181736,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "按日期汇总排产安排、变动与异常",
+        "summary": "批次跟踪与按日期汇总",
         "tags": [
           "生产管理",
           "生产管理 - 排产异常记录"
@@ -180818,13 +181748,25 @@
         "operationId": "export_daily_schedule_anomalies_api_v1_production_schedule_anomalies_daily_export_get",
         "parameters": [
           {
-            "description": "产品代码",
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "default": "daily",
+              "enum": [
+                "daily",
+                "batch"
+              ],
+              "title": "View",
+              "type": "string"
+            }
+          },
+          {
             "in": "query",
             "name": "product",
             "required": false,
             "schema": {
               "default": "FA",
-              "description": "产品代码",
               "maxLength": 32,
               "minLength": 1,
               "title": "Product",
@@ -180832,27 +181774,107 @@
             }
           },
           {
-            "description": "汇总开始日期（含）",
             "in": "query",
             "name": "date_from",
-            "required": true,
+            "required": false,
             "schema": {
-              "description": "汇总开始日期（含）",
-              "format": "date",
-              "title": "Date From",
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "date_to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Date To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batch_no",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 64,
+              "title": "Batch No",
               "type": "string"
             }
           },
           {
-            "description": "汇总结束日期（含）",
+            "description": "按完整罐号筛选；单查罐号可不填日期",
             "in": "query",
-            "name": "date_to",
-            "required": true,
+            "name": "tank_no",
+            "required": false,
             "schema": {
-              "description": "汇总结束日期（含）",
-              "format": "date",
-              "title": "Date To",
+              "default": "",
+              "description": "按完整罐号筛选；单查罐号可不填日期",
+              "maxLength": 64,
+              "title": "Tank No",
               "type": "string"
+            }
+          },
+          {
+            "description": "一级或二级种子罐号",
+            "in": "query",
+            "name": "seed_tank_no",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "一级或二级种子罐号",
+              "maxLength": 64,
+              "title": "Seed Tank No",
+              "type": "string"
+            }
+          },
+          {
+            "description": "发酵、倒罐或放罐罐号",
+            "in": "query",
+            "name": "ferment_tank_no",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "发酵、倒罐或放罐罐号",
+              "maxLength": 64,
+              "title": "Ferment Tank No",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "only_pending",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Only Pending",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "hide_blank",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Hide Blank",
+              "type": "boolean"
             }
           },
           {
@@ -180892,7 +181914,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "导出排产按日期汇总 Excel",
+        "summary": "导出批次跟踪或按日期汇总 Excel",
         "tags": [
           "生产管理",
           "生产管理 - 排产异常记录"

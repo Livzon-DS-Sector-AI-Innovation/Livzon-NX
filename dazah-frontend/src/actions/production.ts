@@ -964,18 +964,30 @@ export async function voidScheduleAnomaly(id: string, voidReason: string) {
 // ============ 排产按日期汇总 ============
 
 export interface ScheduleDailyQueryParams {
+  batch_no?: string
+  tank_no?: string
+  seed_tank_no?: string
+  ferment_tank_no?: string
+  only_pending?: boolean
+  hide_blank?: boolean
   product: string
   /** YYYY-MM-DD */
-  date_from: string
-  /** YYYY-MM-DD（与开始日期跨度不超过 92 天） */
-  date_to: string
+  date_from?: string
+  /** YYYY-MM-DD，起止日期都省略时查询全部历史 */
+  date_to?: string
 }
 
 export async function getScheduleDailySummary(params: ScheduleDailyQueryParams) {
   const searchParams = new URLSearchParams()
   searchParams.set('product', params.product)
-  searchParams.set('date_from', params.date_from)
-  searchParams.set('date_to', params.date_to)
+  if (params.date_from) searchParams.set('date_from', params.date_from)
+  if (params.date_to) searchParams.set('date_to', params.date_to)
+  if (params.batch_no) searchParams.set('batch_no', params.batch_no)
+  if (params.tank_no) searchParams.set('tank_no', params.tank_no)
+  if (params.seed_tank_no) searchParams.set('seed_tank_no', params.seed_tank_no)
+  if (params.ferment_tank_no) searchParams.set('ferment_tank_no', params.ferment_tank_no)
+  if (params.only_pending) searchParams.set('only_pending', 'true')
+  if (params.hide_blank) searchParams.set('hide_blank', 'true')
   return fetchApi<ScheduleDailyOverview>(
     `/api/v1/production/schedule-anomalies/daily?${searchParams.toString()}`,
   )
