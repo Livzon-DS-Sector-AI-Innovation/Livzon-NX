@@ -219,7 +219,20 @@ async def download_commitment(
         png = read_signature_image(row.image_key)
         if png:
             signature_pairs.append((row.signer_name or row.signer_open_id, png))
-    pdf_bytes = await _render_commitment_pdf(report, signature_pairs)
+    from app.modules.safety.service.commitment_notify import (
+        get_commitment_settings,
+    )
+    from app.modules.safety.service.commitment_signatures import (
+        resolve_signers,
+    )
+
+    signers = resolve_signers(await get_commitment_settings(db))
+    signers_label = " / ".join(
+        f"{s['role']} {s['name']}".strip() for s in signers
+    )
+    pdf_bytes = await _render_commitment_pdf(
+        report, signature_pairs, signers_label
+    )
     filename = f"企业安全承诺公告_{report.report_date.isoformat()}.pdf"
     return Response(
         content=pdf_bytes,
@@ -236,6 +249,7 @@ async def download_commitment(
 def _commitment_pdf_html(
     report: SafetyCommitmentReport,
     signature_pairs: list[tuple[str, bytes]],
+    signers_label: str = "",
 ) -> str:
     """承诺公告 A4 HTML（正文/企业状态摘要/全部签署人签名 base64 嵌入）。"""
     import base64
@@ -274,14 +288,23 @@ def _commitment_pdf_html(
          f"{'是' if es.get('contractor_trained') else '未确认'}"),
         ("重大危险源安全状态", "是" if es.get('major_hazard_safe') else "未确认"),
         ("包保责任制落实", "是" if es.get('responsibility_implemented') else "未确认"),
-        ("包保责任人", f"主要负责人 {es.get('person_main') or '—'} / "
-         f"技术负责人 {es.get('person_tech') or '—'} / "
-         f"操作负责人 {es.get('person_ops') or '—'}"),
+        ("包保责任人", signers_label or "—"),
     ]
     rows_html = "".join(
         f"<tr><th>{label}</th><td>{value}</td></tr>" for label, value in rows
     )
-    body = (report.commitment_text or "").strip().replace("<", "&lt;")
+    from app.modules.safety.service.commitment_card_forms import (
+        render_commitment_text,
+    )
+
+    body = (
+        render_commitment_text(
+            (report.commitment_text or "").strip(),
+            report.publisher_name,
+            report.report_date,
+        )
+        or ""
+    ).replace("<", "&lt;")
     published = ""
     if report.published_at:
         published = (
@@ -435,11 +458,12 @@ async def delete_commitment_card(
 async def _render_commitment_pdf(
     report: SafetyCommitmentReport,
     signature_pairs: list[tuple[str, bytes]],
+    signers_label: str = "",
 ) -> bytes | None:
     """承诺公告 PDF（playwright chromium 渲染，容器内含 CJK 字体）。"""
     from playwright.async_api import async_playwright
 
-    html = _commitment_pdf_html(report, signature_pairs)
+    html = _commitment_pdf_html(report, signature_pairs, signers_label)
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(headless=True)
         try:

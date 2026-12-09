@@ -41,7 +41,7 @@ import {
 import dayjs from 'dayjs'
 import PlatformNotice from '@/components/shared/PlatformNotice'
 import { usePagePermissions } from '@/hooks/usePagePermissions'
-import { SAFETY_COMMITMENT_PAGE_KEY, formatCnDateTime, todayStr, type CommitmentCardType, type EnterpriseStatus, type SafetyCommitmentCard, type SafetyCommitmentReport, type SignatureStatus, type WorkshopConfig, type WorkshopFillsProgress } from '@/lib/safety-commitment'
+import { SAFETY_COMMITMENT_PAGE_KEY, formatCnDateTime, renderCommitmentText, todayStr, type CommitmentCardType, type EnterpriseStatus, type SafetyCommitmentCard, type SafetyCommitmentReport, type SignatureStatus, type WorkshopConfig, type WorkshopFillsProgress } from '@/lib/safety-commitment'
 import {
   createCommitmentCard,
   deleteCommitmentCard,
@@ -1282,11 +1282,16 @@ export function SafetyCommitmentPanel({
               />
             ) : (
               // 正文完整展开，随页面滚动（不做卡内固定高度独立滚动，
-              // 保证正文与承诺人落款一起连续阅读）
+              // 保证正文与承诺人落款一起连续阅读）；占位承诺人/日期
+              // 替换为当前真值
               <div
                 style={{ whiteSpace: 'pre-wrap', lineHeight: 1.9, fontSize: 13 }}
               >
-                {report.commitment_text || '尚未填写承诺正文，点击「编辑」填写。'}
+                {renderCommitmentText(
+                  report.commitment_text,
+                  report.publisher_name,
+                  viewDate,
+                ) || '尚未填写承诺正文，点击「编辑」填写。'}
               </div>
             )}
             {/* 公告落款：承诺人（主要负责人）手写签名 + 当天日期 */}

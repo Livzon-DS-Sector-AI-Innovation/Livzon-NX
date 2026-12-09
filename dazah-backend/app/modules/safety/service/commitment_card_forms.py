@@ -20,6 +20,7 @@ form_submit 回调不回传 value，动作编码进按钮 name：
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 MODULE_REPORT = "commitment"
@@ -578,6 +579,37 @@ def _yes_no_label(value: Any) -> str:
     if text == "na":
         return "不涉及"
     return "未确认"
+
+
+# 正文模板占位：承诺人（主要负责人）：____ / 承诺日期：2026-11-09
+# （占位字符不含换行，避免替换后吞掉行分隔）
+_COMMITMENT_SIGNER_PLACEHOLDER_RE = re.compile(
+    r"(承诺人（主要负责人）[:：][ \t]*)[＿_＊*．.、]*"
+)
+_COMMITMENT_DATE_PLACEHOLDER_RE = re.compile(
+    r"(承诺日期[:：][ \t]*)\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}日?"
+)
+
+
+def render_commitment_text(
+    text: str | None, publisher_name: str | None, report_date: Any
+) -> str | None:
+    """渲染承诺正文：把模板占位（承诺人 ____ / 旧承诺日期）替换为
+    当前承诺人姓名与当天日期；无占位时原样返回，存储不动。"""
+    if not text:
+        return text
+    result = text
+    name = str(publisher_name or "").strip()
+    if name:
+        result = _COMMITMENT_SIGNER_PLACEHOLDER_RE.sub(
+            rf"\g<1>{name}", result
+        )
+    date_text = str(report_date or "").strip()
+    if date_text:
+        result = _COMMITMENT_DATE_PLACEHOLDER_RE.sub(
+            rf"\g<1>{date_text}", result
+        )
+    return result
 
 
 def build_announcement_effective_card(
