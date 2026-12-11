@@ -3,13 +3,120 @@
 from __future__ import annotations
 
 import io
+from datetime import date
+from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from app.modules.safety.api.safety_commitments import safety_commitments_router
+from app.modules.safety.api.safety_commitments import (
+    _commitment_pdf_html,
+    safety_commitments_router,
+)
+
+
+def _pdf_report() -> Any:
+    return SimpleNamespace(
+        id=uuid4(),
+        report_date=date(2026, 12, 9),
+        is_deleted=False,
+        enterprise_status={
+            "workshop_total": 6,
+            "workshop_running": 6,
+            "workshop_stopped": 0,
+            "workshop_maintenance": 0,
+            "trial_production_count": 0,
+            "startup_count": 0,
+            "shutdown_count": 0,
+            "special_work_total": 14,
+            "special_work": {
+                "hot_work_level1": 4,
+                "hot_work_level2": 5,
+                "height_work": 3,
+                "confined_space": 2,
+                "other": 0,
+            },
+            "hazard_count": 0,
+            "hazard_rectified": True,
+            "contractor_work": True,
+            "contractor_trained": True,
+            "major_hazard_safe": True,
+            "responsibility_implemented": True,
+        },
+        commitment_text=(
+            "今日本公司郑重向全体员工作出安全承诺：\n"
+            "承诺人（主要负责人）：____\n"
+            "承诺日期：2026-11-09"
+        ),
+        publisher_name="张起智",
+        published_at=None,
+        risk_assessment={"risk_level": "中", "summary": "研判摘要"},
+    )
+
+
+def test_commitment_pdf_html_layout() -> None:
+    """PDF 双段式布局：状态网格 19 项 + 风险框 + 正文占位替换 + 落款顺序。"""
+    html = _commitment_pdf_html(
+        _pdf_report(), b"png", "主要负责人 张起智 / 技术负责人 张起智"
+    )
+    assert "生产企业状态" in html
+    assert "企业承诺" in html
+    for label in (
+        "生产车间总数",
+        "运行车间数",
+        "停产车间数",
+        "检修车间数",
+        "试生产装置数",
+        "开车装置数",
+        "停车装置数",
+        "特殊危险作业总数",
+        "一级动火作业",
+        "二级动火作业",
+        "登高作业",
+        "受限空间作业",
+        "其他危险作业",
+        "一般安全生产隐患",
+        "隐患是否整改",
+        "是否有承包商作业",
+        "承包商培训及措施落实",
+        "重大危险源安全状态",
+        "包保责任制落实",
+    ):
+        assert label in html
+    assert ">14 处<" in html
+    assert "中" in html and "风险等级" in html
+    # 正文占位替换；原占位行剥离
+    assert "今日本公司郑重向全体员工作出安全承诺" in html
+    assert "____" not in html
+    assert "2026-11-09" not in html
+    assert "包保责任人：主要负责人 张起智" in html
+    # 落款顺序：承诺人 → 签名图 → 日期
+    i_person = html.rfind("主要负责人：张起智")
+    i_img = html.find('class="sig-inline">', i_person)
+    i_date = html.rfind("承诺日期：2026-12-09")
+    assert i_person < i_img < i_date
+
+
+def test_commitment_pdf_html_fallbacks() -> None:
+    """无签名/无研判/空正文/发布时间的兜底渲染。"""
+    report = _pdf_report()
+    report.commitment_text = ""
+    report.risk_assessment = {}
+    report.published_at = date(2026, 12, 9)
+    html = _commitment_pdf_html(report, None, "")
+    assert "未研判" in html
+    assert "sig-inline'>" not in html
+    assert "发布时间：2026-12-09" in html
+    assert "状态：待签署" in html
+    assert "主要负责人：张起智" in html
+
+    # 承诺人为空 → 落款兜底显示 —
+    report.publisher_name = ""
+    html_empty = _commitment_pdf_html(report, None, "")
+    assert "主要负责人：—" in html_empty
 
 
 def _png_bytes() -> bytes:
