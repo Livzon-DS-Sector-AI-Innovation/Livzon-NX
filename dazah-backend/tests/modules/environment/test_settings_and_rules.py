@@ -123,7 +123,7 @@ async def test_mismatched_model_text_falls_back_to_the_rule(
         }
 
     monkeypatch.setattr(
-        "app.modules.environment.monitoring_analysis.llm_client.chat_json", wrong
+        "app.core.llm.client.LLMClient.chat_json", wrong
     )
     assert await explain_hit(hit) == "规则结论"
 
@@ -265,7 +265,7 @@ async def test_chart_explanation_keeps_the_rule_when_the_model_changes_the_point
         }
 
     monkeypatch.setattr(
-        "app.modules.environment.monitoring_analysis.llm_client.chat_json", wrong
+        "app.core.llm.client.LLMClient.chat_json", wrong
     )
     assert (await explain_chart_findings(findings, "40164001201528"))[0][
         "text"
