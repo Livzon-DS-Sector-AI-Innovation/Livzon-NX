@@ -223,6 +223,9 @@ async def download_commitment(
 
     # 主要负责人（承诺人）的手写签名插入正文落款
     signers = resolve_signers(await get_commitment_settings(db))
+    signers_label = " / ".join(
+        f"{s['role']} {s['name']}".strip() for s in signers
+    )
     main_signer = next(
         (
             s
@@ -243,7 +246,9 @@ async def download_commitment(
         )
         if main_row is not None:
             main_signature_png = read_signature_image(main_row.image_key)
-    pdf_bytes = await _render_commitment_pdf(report, main_signature_png)
+    pdf_bytes = await _render_commitment_pdf(
+        report, main_signature_png, signers_label
+    )
     filename = f"企业安全承诺公告_{report.report_date.isoformat()}.pdf"
     return Response(
         content=pdf_bytes,
@@ -260,16 +265,58 @@ async def download_commitment(
 def _commitment_pdf_html(
     report: SafetyCommitmentReport,
     main_signature_png: bytes | None,
+    signers_label: str = "",
 ) -> str:
-    """承诺公告 A4 HTML：标题/日期/承诺正文 + 承诺人落款与手写签名。
+    """承诺公告 A4 HTML：生产企业状态网格（含风险等级框）+ 企业承诺区。
 
-    只放承诺正文（与网页「企业安全承诺」卡一致），不带企业状态表、
-    AI 风险研判与签署进度文字；签名图插在承诺人行之下、日期行之上。
+    参照危化品风险监测预警平台的公告样式：上半为当日企业状态逐项
+    （车间/装置/特殊作业/隐患/承包商/重大危险源，用平台实际拥有的
+    字段）与 AI 风险等级框；下半为企业承诺正文、包保责任人公示、
+    主要负责人手写签名与日期。正文模板占位替换为当前真值。
     """
     import base64
 
     from app.modules.safety.service.commitment_card_forms import (
         render_commitment_text,
+    )
+
+    es = report.enterprise_status or {}
+    sw = es.get("special_work") or {}
+
+    def _tri(value: Any) -> str:
+        return "是" if value else "未确认"
+
+    status_items = [
+        ("生产车间总数", f"{es.get('workshop_total', 0)} 个"),
+        ("运行车间数", f"{es.get('workshop_running', 0)} 个"),
+        ("停产车间数", f"{es.get('workshop_stopped', 0)} 个"),
+        ("检修车间数", f"{es.get('workshop_maintenance', 0)} 个"),
+        ("试生产装置数", f"{es.get('trial_production_count', 0)} 个"),
+        ("开车装置数", f"{es.get('startup_count', 0)} 个"),
+        ("停车装置数", f"{es.get('shutdown_count', 0)} 个"),
+        ("特殊危险作业总数", f"{es.get('special_work_total', 0)} 处"),
+        ("一级动火作业", f"{sw.get('hot_work_level1', 0)} 处"),
+        ("二级动火作业", f"{sw.get('hot_work_level2', 0)} 处"),
+        ("登高作业", f"{sw.get('height_work', 0)} 处"),
+        ("受限空间作业", f"{sw.get('confined_space', 0)} 处"),
+        ("其他危险作业", f"{sw.get('other', 0)} 处"),
+        ("一般安全生产隐患", f"{es.get('hazard_count', 0)} 条"),
+        ("隐患是否整改", _tri(es.get("hazard_rectified"))),
+        ("是否有承包商作业", "有" if es.get("contractor_work") else "无"),
+        ("承包商培训及措施落实", _tri(es.get("contractor_trained"))),
+        ("重大危险源安全状态", _tri(es.get("major_hazard_safe"))),
+        ("包保责任制落实", _tri(es.get("responsibility_implemented"))),
+    ]
+    items_html = "".join(
+        f'<div class="st-item"><span class="st-label">{label}：</span>'
+        f'<span class="st-value">{value}</span></div>'
+        for label, value in status_items
+    )
+    risk = report.risk_assessment or {}
+    risk_level = str(risk.get("risk_level") or "").strip() or "未研判"
+    risk_box = (
+        '<div class="risk-box"><div class="risk-caption">风险等级</div>'
+        f'<div class="risk-level">{risk_level}</div></div>'
     )
 
     body = (
@@ -304,6 +351,11 @@ def _commitment_pdf_html(
             f'<img src="data:image/png;base64,{b64}" alt="signature"/>'
             "</div>"
         )
+    duty_line = (
+        f'<div class="duty-line">包保责任人：{signers_label}</div>'
+        if signers_label
+        else ""
+    )
     return f"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <style>
 @page {{ size: A4; margin: 14mm 12mm; }}
@@ -311,20 +363,42 @@ body {{ font-family: "Noto Sans SC", "SimSun", sans-serif; font-size: 11px;
        color: #111; }}
 h1 {{ text-align: center; font-size: 19px; margin: 2px 0 4px; letter-spacing: 2px; }}
 .meta {{ text-align: center; color: #666; font-size: 10px; margin-bottom: 8px; }}
+.section-title {{ text-align: center; font-weight: bold; font-size: 14px;
+                 margin: 12px 0 8px; border-bottom: 1px solid #999;
+                 padding-bottom: 4px; }}
+.status-wrap {{ display: flex; gap: 6mm; align-items: stretch; }}
+.status-grid {{ flex: 1; display: grid; grid-template-columns: repeat(3, 1fr);
+               gap: 5px 8px; align-content: start; }}
+.st-item {{ font-size: 11px; line-height: 1.5; }}
+.st-label {{ color: #333; }}
+.st-value {{ font-weight: bold; }}
+.risk-box {{ width: 42mm; border: 1.5px solid #444; display: flex;
+            flex-direction: column; justify-content: center; align-items: center;
+            padding: 8mm 4mm; }}
+.risk-caption {{ font-size: 10px; color: #555; margin-bottom: 3mm; }}
+.risk-level {{ font-size: 22px; font-weight: bold; letter-spacing: 2px; }}
 .body-text {{ white-space: pre-wrap; line-height: 1.9; margin: 10px 0;
              font-size: 12px; }}
+.duty-line {{ font-size: 11px; color: #333; margin: 6px 0; }}
 .commit-line {{ font-size: 12px; line-height: 1.9; }}
-.sig-inline {{ margin: 2px 0 2px; }}
+.right {{ text-align: right; }}
+.sig-inline {{ text-align: right; margin: 2px 0 2px; }}
 .sig-inline img {{ height: 22mm; }}
 </style></head><body>
 <h1>企业安全承诺公告</h1>
 <div class="meta">承诺日期：{report.report_date.isoformat()}</div>
 {published}
-<div class="section-title">安全承诺</div>
+<div class="section-title">生产企业状态</div>
+<div class="status-wrap">
+  <div class="status-grid">{items_html}</div>
+  {risk_box}
+</div>
+<div class="section-title">企业承诺</div>
 <div class="body-text">{body_text}</div>
-<div class="commit-line">承诺人（主要负责人）：{publisher_name or '—'}</div>
+{duty_line}
+<div class="commit-line right">主要负责人：{publisher_name or '—'}</div>
 {sign_img}
-<div class="commit-line">承诺日期：{report.report_date.isoformat()}</div>
+<div class="commit-line right">承诺日期：{report.report_date.isoformat()}</div>
 </body></html>"""
 
 
@@ -435,11 +509,14 @@ async def delete_commitment_card(
 async def _render_commitment_pdf(
     report: SafetyCommitmentReport,
     main_signature_png: bytes | None,
+    signers_label: str = "",
 ) -> bytes | None:
     """承诺公告 PDF（playwright chromium 渲染，容器内含 CJK 字体）。"""
     from playwright.async_api import async_playwright
 
-    html = _commitment_pdf_html(report, main_signature_png)
+    html = _commitment_pdf_html(
+        report, main_signature_png, signers_label
+    )
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(headless=True)
         try:

@@ -209,9 +209,12 @@ class TestCommitmentEndpoints:
             _settings_ok,
         )
 
-        async def _render(report: Any, png: bytes | None) -> bytes:
-            # 主要负责人（王总）签名图进入 PDF 落款
+        async def _render(
+            report: Any, png: bytes | None, signers_label: str = ""
+        ) -> bytes:
+            # 主要负责人（王总）签名图进入 PDF 落款；签署人名单用于公示
             assert png == _png_bytes()
+            assert "王总" in signers_label
             return b"%PDF-1.7 commitment"
 
         monkeypatch.setattr(api_mod, "_render_commitment_pdf", _render)
