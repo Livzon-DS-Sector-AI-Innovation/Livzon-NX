@@ -54,11 +54,13 @@ def _summary() -> dict[str, Any]:
         "date_from": "2026-12-01",
         "date_to": "2026-12-07",
         "plan_uploaded_at": "2026-12-01T08:00:00+00:00",
+        "batches": [],
         "days": [
             {
                 "date": "2026-12-01",
                 "status": "pending",
                 "status_label": "待补录",
+                "actuals": [],
                 "events": [
                     {
                         "stage": "ferment",
@@ -135,6 +137,11 @@ def _summary() -> dict[str, Any]:
 @pytest.fixture
 def no_real_db(monkeypatch: Any) -> None:
     """HTTP 层不触碰数据库：mock get_db 与汇总服务。"""
+    monkeypatch.setattr(
+        anomaly_api.schedule_todo_service,
+        "list_missing_inoculations",
+        AsyncMock(return_value=[]),
+    )
     service = anomaly_api.schedule_daily_service
 
     async def _override_get_db() -> AsyncIterator[AsyncSession]:
@@ -210,6 +217,31 @@ async def test_daily_rejects_reversed_or_too_long_range(
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("query", ["", "&batch_no=26246"])
+async def test_daily_without_dates_or_tanks(
+    auth_client: AsyncClient, no_real_db: None, query: str
+) -> None:
+    response = await auth_client.get(f"{API_PREFIX}?product=MC{query}")
+    assert response.status_code == 200
+    call = anomaly_api.schedule_daily_service.build_daily_summary.await_args
+    assert call.kwargs["product_code"] == "MC"
+    assert call.kwargs["date_from"] is None and call.kwargs["date_to"] is None
+
+
+@pytest.mark.anyio
+async def test_tank_only_query_includes_unassigned_anomaly(
+    auth_client: AsyncClient, no_real_db: None
+) -> None:
+    result = await auth_client.get(f"{API_PREFIX}?product=FA&tank_no=303a")
+    assert result.status_code == 200
+    day = result.json()["data"]["days"][0]
+    assert day["anomalies"][0]["tank_no"] == "303A"
+    assert day["status"] == "registered"
+    call = anomaly_api.schedule_daily_service.build_daily_summary.await_args
+    assert call.kwargs["tank_history"] and call.kwargs["date_from"] is None
+
+
+@pytest.mark.anyio
 async def test_daily_requires_both_dates(
     auth_client: AsyncClient, no_real_db: None
 ) -> None:
@@ -252,3 +284,36 @@ async def test_daily_export_streams_xlsx(
     )
     assert "20261201_20261207" in response.headers["content-disposition"]
     assert anomaly_api.schedule_daily_service.build_daily_summary.await_count == 1
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("scope", "products", "allowed"),
+    [
+        ("all", ["FA"], True),
+        ("production_fermentation", None, True),
+        ("production_extraction", ["FA"], False),
+        ("all", ["MC"], False),
+    ],
+)
+async def test_actuals_follow_product_and_stage_permissions(
+    scope: str,
+    products: list[str] | None,
+    allowed: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    grant = SimpleNamespace(
+        page_key="production:overview",
+        permissions=["query"],
+        visible_sections=products,
+        data_scope=SimpleNamespace(scope_type=scope),
+    )
+    monkeypatch.setattr(
+        anomaly_api.PagePermissionService,
+        "effective_grants",
+        AsyncMock(return_value=[grant]),
+    )
+    assert (
+        await anomaly_api._can_read_batch_actuals(AsyncMock(), User(role="user"), "FA")
+        is allowed
+    )

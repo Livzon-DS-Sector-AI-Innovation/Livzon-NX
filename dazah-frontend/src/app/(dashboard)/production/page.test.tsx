@@ -388,9 +388,9 @@ describe('ProductionHomePage (fermentation board)', () => {
     // 右侧计划产能：未设置显示 --，有设置显示 kg
     expect(text).toContain('本月计划产能')
     expect(container.textContent || '').toContain('--')
-    // 顶部保留历史数据入口
+    // 顶部按业务名称打开批次产量
     const historyBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('历史数据'),
+      b.textContent?.trim() === '批次产量',
     )
     expect(historyBtn).toBeTruthy()
   })
@@ -399,7 +399,7 @@ describe('ProductionHomePage (fermentation board)', () => {
     await render()
     const text = (container.textContent || '') + (document.body.textContent || '')
     expect(text).toContain('单批产量')
-    expect(text).toContain('暂无录入数据，请点击右上角「历史数据」录入批次产量')
+    expect(text).toContain('暂无产量记录，可在右上角「批次产量」中录入')
   })
 
   it('opens the history drawer and lists batch actuals', async () => {
@@ -439,14 +439,14 @@ describe('ProductionHomePage (fermentation board)', () => {
     })
     await render()
     const historyBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('历史数据'),
+      b.textContent?.trim() === '批次产量',
     ) as HTMLElement
     await act(async () => {
       historyBtn.click()
       await new Promise((r) => setTimeout(r, 120))
     })
     const drawerText = document.body.textContent || ''
-    expect(drawerText).toContain('批次产量历史数据')
+    expect(document.querySelector('.ant-drawer-title')?.textContent).toBe('批次产量')
     expect(drawerText).toContain('FA26231')
     // 抽屉表含罐号列
     expect(drawerText).toContain('罐号')
@@ -532,7 +532,7 @@ describe('ProductionHomePage (fermentation board)', () => {
     })
     await render()
     const historyBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('历史数据'),
+      b.textContent?.trim() === '批次产量',
     ) as HTMLElement
     await act(async () => {
       historyBtn.click()
@@ -754,7 +754,7 @@ describe('ProductionHomePage (fermentation board)', () => {
     expect(actions.getFlBoard).toHaveBeenCalledTimes(1)
     // FL 无发酵产量历史入口
     const historyBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('历史数据'),
+      b.textContent?.trim() === '批次产量',
     )
     expect(historyBtn).toBeFalsy()
   })
@@ -1053,7 +1053,7 @@ describe('ProductionHomePage (fermentation board)', () => {
       '[data-testid="anomaly-ledger-entry"]',
     ) as HTMLElement
     expect(entry).toBeTruthy()
-    expect(entry.textContent).toContain('异常记录')
+    expect(entry.textContent).toBe('异常台账')
     await act(async () => {
       entry.click()
       await new Promise((r) => setTimeout(r, 300))
@@ -1063,12 +1063,12 @@ describe('ProductionHomePage (fermentation board)', () => {
       expect.objectContaining({ product: 'FA', page: 1, page_size: 20 }),
     )
     const text = (container.textContent || '') + (document.body.textContent || '')
-    expect(text).toContain('L-苯丙氨酸异常记录')
+    expect(text).toContain('L-苯丙氨酸异常台账')
     expect(text).toContain('登记异常')
     expect(Boolean(document.querySelector('[data-testid="anomaly-ledger-export"]'))).toBe(admin)
     expect(text).toContain('当前筛选无异常记录')
     // 按钮文案保持不变（收起靠关闭弹层，不切换文案）
-    expect(entry.textContent).toContain('异常记录')
+    expect(entry.textContent).toBe('异常台账')
   })
 
   it('re-fetches the anomaly ledger each time the floating card is reopened', async () => {
@@ -1083,7 +1083,7 @@ describe('ProductionHomePage (fermentation board)', () => {
     })
     expect(actions.getScheduleAnomalies).toHaveBeenCalled()
     const card = Array.from(document.querySelectorAll('.ant-modal')).find((modal) =>
-      modal.textContent?.includes('异常记录'),
+      modal.textContent?.includes('异常台账'),
     ) as HTMLElement | undefined
     expect(card).toBeTruthy()
     await act(async () => {
@@ -1446,7 +1446,7 @@ describe('ProductionHomePage (fermentation board)', () => {
 
   async function openHistoryDrawer() {
     const historyBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('历史数据'),
+      b.textContent?.trim() === '批次产量',
     ) as HTMLElement
     await act(async () => {
       historyBtn.click()
@@ -1629,7 +1629,7 @@ describe('ProductionHomePage (fermentation board)', () => {
       .mockRejectedValueOnce(new Error('network down'))
     await render()
     const historyBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('历史数据'),
+      b.textContent?.trim() === '批次产量',
     ) as HTMLElement
     await act(async () => {
       historyBtn.click()
@@ -1642,7 +1642,7 @@ describe('ProductionHomePage (fermentation board)', () => {
       historyBtn.click()
       await new Promise((r) => setTimeout(r, 120))
     })
-    expect(document.body.textContent || '').toContain('历史数据加载失败')
+    expect(document.body.textContent || '').toContain('批次产量加载失败')
     expect(actions.getFermentationBatchActuals).toHaveBeenCalledTimes(2)
   })
 

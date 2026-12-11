@@ -268,13 +268,14 @@ async def test_anomaly_routes_enforce_product_and_export_grants(monkeypatch, pag
         "created_at": "2026-01-01T08:00:00+08:00",
         "updated_at": "2026-01-01T08:00:00+08:00",
     }
-    # 按日期汇总：只要路由层的权限判定，汇总内容给一份空的
+    # 用空汇总验证路由权限，保持批次跟踪和日期汇总所需的字段。
     daily = AsyncMock(
         return_value={
             "product_code": "FA",
             "date_from": "2026-01-01",
             "date_to": "2026-01-31",
             "plan_uploaded_at": None,
+            "batches": [],
             "days": [],
             "summary": {
                 "status_counts": {},
@@ -366,6 +367,7 @@ async def test_anomaly_routes_enforce_product_and_export_grants(monkeypatch, pag
         daily.assert_awaited_once()
         summary = await client.get(daily_path, headers=headers, params=daily_params)
         assert (summary.status_code, summary.json()["data"]["days"]) == (200, [])
+        assert summary.json()["data"]["batches"] == []
 
 
 @pytest.mark.asyncio

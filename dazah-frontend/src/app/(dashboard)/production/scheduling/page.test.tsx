@@ -323,7 +323,7 @@ describe('SchedulingPage archive flow', () => {
     const text = (container.textContent || '') + (document.body.textContent || '')
     expect(text).toContain('已存档：9月排产.xlsx')
     expect(text).toContain('与上一版相比有 3 处排产变动')
-    expect(text).toContain('异常记录 → 按日期汇总')
+    expect(text).toContain('历史记录 → 按日期汇总')
     // 只提一句去哪处理：不弹窗打断上传
     expect(document.querySelector('.ant-modal-wrap:not([style*="display: none"])')).toBeNull()
   })

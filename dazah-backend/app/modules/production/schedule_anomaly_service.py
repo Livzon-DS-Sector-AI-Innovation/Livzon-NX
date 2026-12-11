@@ -216,6 +216,7 @@ async def list_anomalies_for_export(
     date_from: date | None = None,
     date_to: date | None = None,
     include_voided: bool = False,
+    limit: int | None = EXPORT_ROW_LIMIT,
 ) -> list[AnomalyRow]:
     """导出用：与列表同筛选，不分页，按导出上限截断。"""
     conditions = _anomaly_filter_conditions(
@@ -231,7 +232,7 @@ async def list_anomalies_for_export(
             _ordered_query()
             .where(*conditions)
             .order_by(*_ORDER_BY)
-            .limit(EXPORT_ROW_LIMIT)
+            .limit(limit)
         )
     ).all()
     return _to_rows(rows)

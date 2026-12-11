@@ -13898,10 +13898,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * 按日期汇总排产安排、变动与异常
-         * @description 一天一行：当天的排产安排、换表变动、异常登记与状态（待补录等）。
-         */
+        /** 批次跟踪与按日期汇总 */
         get: operations["daily_schedule_anomalies_api_v1_production_schedule_anomalies_daily_get"];
         put?: never;
         post?: never;
@@ -13918,7 +13915,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 导出排产按日期汇总 Excel */
+        /** 导出批次跟踪或按日期汇总 Excel */
         get: operations["export_daily_schedule_anomalies_api_v1_production_schedule_anomalies_daily_export_get"];
         put?: never;
         post?: never;
@@ -34439,6 +34436,24 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["SafetyTargetStatsResponse"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[ScheduleDailyPayload] */
+        ApiResponseEnvelope_ScheduleDailyPayload_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["ScheduleDailyPayload"];
             /**
              * Message
              * @default success
@@ -67308,6 +67323,20 @@ export interface components {
             /** Unit */
             unit?: string | null;
         };
+        /** ScheduleActualEvent */
+        ScheduleActualEvent: {
+            /** At */
+            at: string;
+            /** Batch No */
+            batch_no: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "ferment" | "dump";
+            /** Yield Kg */
+            yield_kg: number | null;
+        };
         /**
          * ScheduleAnomalyBody
          * @description 排产异常登记体。
@@ -67361,6 +67390,46 @@ export interface components {
              * @description 罐号（选填）
              */
             tank_no?: string | null;
+        };
+        /**
+         * ScheduleAnomalyItem
+         * @description 排产异常记录的响应结构（统一响应 data 的业务 payload）。
+         */
+        ScheduleAnomalyItem: {
+            /** Anomaly Type */
+            anomaly_type: string;
+            /** Anomaly Type Label */
+            anomaly_type_label: string;
+            /** Batch No */
+            batch_no: string | null;
+            /** Created At */
+            created_at: string | null;
+            /** Created By Name */
+            created_by_name: string | null;
+            /** Event Date */
+            event_date: string | null;
+            /** Id */
+            id: string;
+            /** Product Code */
+            product_code: string;
+            /** Reason */
+            reason: string;
+            /** Remark */
+            remark: string | null;
+            /** Stage */
+            stage: string | null;
+            /** Stage Label */
+            stage_label: string | null;
+            /** Tank No */
+            tank_no: string | null;
+            /** Updated At */
+            updated_at: string | null;
+            /** Updated By Name */
+            updated_by_name: string | null;
+            /** Void Reason */
+            void_reason: string | null;
+            /** Voided At */
+            voided_at: string | null;
         };
         /**
          * ScheduleAnomalyUpdateBody
@@ -67447,6 +67516,162 @@ export interface components {
             turnaround_hours?: number | null;
         };
         /**
+         * ScheduleDailyChange
+         * @description 按日期汇总里的一条排产变动。
+         */
+        ScheduleDailyChange: {
+            /** Batch No */
+            batch_no: string;
+            /** Change Kind */
+            change_kind: string;
+            /** Change Label */
+            change_label: string;
+            /**
+             * Dismissed
+             * @description 排产员标记了不用处理，不再提示补录
+             * @default false
+             */
+            dismissed: boolean;
+            /** Event Date */
+            event_date: string;
+            /**
+             * Explained
+             * @description 已被异常登记说明
+             * @default false
+             */
+            explained: boolean;
+            /** Id */
+            id: string;
+            /** New At */
+            new_at: string | null;
+            /** New Tank No */
+            new_tank_no: string | null;
+            /** Old At */
+            old_at: string | null;
+            /**
+             * Recorded At
+             * @description 产生该变动的换表时间
+             */
+            recorded_at?: string | null;
+            /**
+             * Recorded By Name
+             * @description 换表人
+             */
+            recorded_by_name?: string | null;
+            /**
+             * Restored
+             * @description 先减后又加回，排产等于没变
+             * @default false
+             */
+            restored: boolean;
+            /** Stage */
+            stage: string;
+            /** Stage Label */
+            stage_label: string;
+            /** Tank No */
+            tank_no: string | null;
+        };
+        /**
+         * ScheduleDailyDay
+         * @description 一天一行：日期、状态、安排、变动、异常登记。
+         */
+        ScheduleDailyDay: {
+            /** Actuals */
+            actuals: components["schemas"]["ScheduleActualEvent"][];
+            /** Anomalies */
+            anomalies: components["schemas"]["ScheduleAnomalyItem"][];
+            /** Changes */
+            changes: components["schemas"]["ScheduleDailyChange"][];
+            /** Date */
+            date: string;
+            /** Events */
+            events: components["schemas"]["ScheduleDailyEvent"][];
+            /** Missing */
+            missing: components["schemas"]["ScheduleTodoMissing"][];
+            /** Status */
+            status: string;
+            /** Status Label */
+            status_label: string;
+        };
+        /**
+         * ScheduleDailyEvent
+         * @description 按日期汇总里的一条安排；change_kind 非空表示这条安排有变动。
+         */
+        ScheduleDailyEvent: {
+            /** Actual Dumped At */
+            actual_dumped_at: string | null;
+            /** Actual Inoculated At */
+            actual_inoculated_at: string | null;
+            /**
+             * Actual Missing
+             * @description 进发酵罐的安排日已过，却没有实际记录
+             * @default false
+             */
+            actual_missing: boolean;
+            /** Batch No */
+            batch_no: string;
+            /**
+             * Change Kind
+             * @description added（新加）/moved（当天调整）/removed（已取消）/null
+             */
+            change_kind?: string | null;
+            /** Change Label */
+            change_label: string | null;
+            /**
+             * Moved From
+             * @description 从哪天挪来（MM-DD HH:MM）
+             */
+            moved_from?: string | null;
+            /**
+             * Planned Time
+             * @description 安排时刻 HH:MM；只有日期时为空
+             */
+            planned_time?: string | null;
+            /** Stage */
+            stage: string;
+            /** Stage Label */
+            stage_label: string;
+            /** Tank No */
+            tank_no: string | null;
+            /** Yield Kg */
+            yield_kg: number | null;
+        };
+        /**
+         * ScheduleDailyPayload
+         * @description 按日期汇总的响应结构。
+         */
+        ScheduleDailyPayload: {
+            /** Batches */
+            batches: components["schemas"]["ScheduleTrackingBatch"][];
+            /** Date From */
+            date_from: string;
+            /** Date To */
+            date_to: string;
+            /** Days */
+            days: components["schemas"]["ScheduleDailyDay"][];
+            /**
+             * Plan Uploaded At
+             * @description 当前排产（最新存档）的换表时间
+             */
+            plan_uploaded_at?: string | null;
+            /** Product Code */
+            product_code: string;
+            summary: components["schemas"]["ScheduleDailySummary"];
+        };
+        /** ScheduleDailySummary */
+        ScheduleDailySummary: {
+            /** Anomaly Count */
+            anomaly_count: number;
+            /** Change Count */
+            change_count: number;
+            /** Pending Days */
+            pending_days: number;
+            /** Status Counts */
+            status_counts: {
+                [key: string]: number;
+            };
+        };
+        /**
          * ScheduleDraftBody
          * @description 草稿生成参数；周期缺省为今天之后的下一个扎帐周期。
          */
@@ -67497,6 +67722,59 @@ export interface components {
              * @description 备注原文
              */
             text: string;
+        };
+        /**
+         * ScheduleTodoMissing
+         * @description 一批安排了进发酵罐、日子过完却没有实际记录也没登记原因的批次。
+         */
+        ScheduleTodoMissing: {
+            /** Batch No */
+            batch_no: string;
+            /** Event Date */
+            event_date: string;
+            /** Planned Time */
+            planned_time: string | null;
+            /** Tank No */
+            tank_no: string | null;
+        };
+        /** ScheduleTrackingBatch */
+        ScheduleTrackingBatch: {
+            /** Anomalies */
+            anomalies: components["schemas"]["ScheduleAnomalyItem"][];
+            /** Batch No */
+            batch_no: string;
+            /** Changes */
+            changes: components["schemas"]["ScheduleDailyChange"][];
+            /** Dumped At */
+            dumped_at: string | null;
+            /** Events */
+            events: components["schemas"]["ScheduleTrackingStep"][];
+            /** Inoculated At */
+            inoculated_at: string | null;
+            /** Members */
+            members: string[];
+            /** Missing */
+            missing: components["schemas"]["ScheduleTodoMissing"][];
+            /** Yield Kg */
+            yield_kg: number | null;
+        };
+        /** ScheduleTrackingStep */
+        ScheduleTrackingStep: {
+            /** Batch No */
+            batch_no: string;
+            /** Date */
+            date: string;
+            /** Planned Time */
+            planned_time: string | null;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "seed" | "seed2" | "ferment" | "turn" | "dump";
+            /** Stage Label */
+            stage_label: string;
+            /** Tank No */
+            tank_no: string | null;
         };
         /**
          * ScheduledTaskCreate
@@ -110087,13 +110365,19 @@ export interface operations {
     };
     daily_schedule_anomalies_api_v1_production_schedule_anomalies_daily_get: {
         parameters: {
-            query: {
-                /** @description 产品代码 */
+            query?: {
                 product?: string;
-                /** @description 汇总开始日期（含） */
-                date_from: string;
-                /** @description 汇总结束日期（含） */
-                date_to: string;
+                date_from?: string | null;
+                date_to?: string | null;
+                batch_no?: string;
+                /** @description 按完整罐号筛选；单查罐号可不填日期 */
+                tank_no?: string;
+                /** @description 一级或二级种子罐号 */
+                seed_tank_no?: string;
+                /** @description 发酵、倒罐或放罐罐号 */
+                ferment_tank_no?: string;
+                only_pending?: boolean;
+                hide_blank?: boolean;
             };
             header?: never;
             path?: never;
@@ -110109,7 +110393,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ApiResponseEnvelope_ScheduleDailyPayload_"];
                 };
             };
             /** @description Validation Error */
@@ -110125,13 +110409,20 @@ export interface operations {
     };
     export_daily_schedule_anomalies_api_v1_production_schedule_anomalies_daily_export_get: {
         parameters: {
-            query: {
-                /** @description 产品代码 */
+            query?: {
+                view?: "daily" | "batch";
                 product?: string;
-                /** @description 汇总开始日期（含） */
-                date_from: string;
-                /** @description 汇总结束日期（含） */
-                date_to: string;
+                date_from?: string | null;
+                date_to?: string | null;
+                batch_no?: string;
+                /** @description 按完整罐号筛选；单查罐号可不填日期 */
+                tank_no?: string;
+                /** @description 一级或二级种子罐号 */
+                seed_tank_no?: string;
+                /** @description 发酵、倒罐或放罐罐号 */
+                ferment_tank_no?: string;
+                only_pending?: boolean;
+                hide_blank?: boolean;
             };
             header?: never;
             path?: never;

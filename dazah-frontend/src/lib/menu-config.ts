@@ -114,7 +114,7 @@ export const moduleMenus: ModuleMenu[] = [
       },
       {
         key: "anomalies",
-        label: "异常记录",
+        label: "历史记录",
         path: "/production/anomalies",
       },
       {

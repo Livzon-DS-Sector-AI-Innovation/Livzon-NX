@@ -20,17 +20,19 @@ from __future__ import annotations
 
 import io
 from collections.abc import Sequence
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, time
 from typing import Any
 
 import openpyxl
-from sqlalchemy import select
+from openpyxl.utils import get_column_letter
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.production import (
     fermentation_board_service,
     schedule_anomaly_service,
     schedule_change_service,
+    schedule_tracking,
 )
 from app.modules.production.fermentation_batch_actual_models import (
     FermentationBatchActual,
@@ -44,12 +46,14 @@ from app.modules.production.schedule_change_service import (
     PlanChange,
     to_plan_change,
 )
+from app.modules.production.schedule_excel_models import ScheduleExcelArchive
 from app.modules.production.schedule_planned_events import (
     FERMENT,
     SEED,
     SEED_SECONDARY,
     STAGE_LABELS,
     PlannedEvent,
+    ProductPlan,
     batch_matches,
     planned_events,
 )
@@ -147,18 +151,31 @@ def _parse_at(value: str | None) -> datetime | None:
 
 
 async def _load_actuals(
-    session: AsyncSession, *, product_code: str, batch_numbers: set[str]
+    session: AsyncSession,
+    *,
+    product_code: str,
+    batch_numbers: set[str],
+    date_from: date,
+    date_to: date,
 ) -> dict[str, FermentationBatchActual]:
     """按批号取实际生产记录（实际移种 / 放罐时刻），供汇总表对照安排。"""
-    if not batch_numbers:
-        return {}
-    rows = await session.execute(
-        select(FermentationBatchActual).where(
-            FermentationBatchActual.product_code == product_code,
-            FermentationBatchActual.is_deleted.is_(False),
-            FermentationBatchActual.batch_no.in_(batch_numbers),
-        )
+    start = datetime.combine(date_from, time.min)
+    end = datetime.combine(date_to, time.max)
+    statement = select(FermentationBatchActual).where(
+        FermentationBatchActual.product_code == product_code,
+        FermentationBatchActual.is_deleted.is_(False),
     )
+    if date_from != date.min or date_to != date.max:
+        statement = statement.where(
+            or_(
+                FermentationBatchActual.batch_no.in_(batch_numbers),
+                FermentationBatchActual.batch_no.contains("/"),
+                FermentationBatchActual.dump_date.between(date_from, date_to),
+                FermentationBatchActual.inoculated_at.between(start, end),
+                FermentationBatchActual.dumped_at.between(start, end),
+            )
+        )
+    rows = await session.execute(statement)
     actuals: dict[str, FermentationBatchActual] = {}
     for actual in rows.scalars():
         # 同批号优先取有实际移种时刻的那条
@@ -210,6 +227,7 @@ def _plan_item(
             and day < today
             and not inoculated_at
             and not dumped_at
+            and not (actual and (actual.dump_date or actual.yield_kg is not None))
         ),
         "yield_kg": actual.yield_kg if is_ferment and actual else None,
     }
@@ -319,31 +337,79 @@ def build_day(
     }
 
 
+async def _historical_plan(
+    session: AsyncSession, product_code: str
+) -> tuple[ProductPlan, datetime | None]:
+    """每个日期以最后一个覆盖该日的存档为准，空白安排也会覆盖旧版。"""
+    archives = await session.stream(
+        select(ScheduleExcelArchive.created_at, ScheduleExcelArchive.rows)
+        .where(
+            ScheduleExcelArchive.product_code == product_code,
+            ScheduleExcelArchive.is_deleted.is_(False),
+        )
+        .order_by(
+            ScheduleExcelArchive.created_at.desc(), ScheduleExcelArchive.id.desc()
+        )
+        .execution_options(yield_per=1)
+    )
+    covered: set[date] = set()
+    events: list[PlannedEvent] = []
+    latest = None
+    try:
+        async for created_at, rows in archives:
+            if latest is None:
+                latest = created_at
+            parsed = planned_events(product_code, rows)
+            events.extend(e for e in parsed.events if e.planned_date not in covered)
+            covered.update(parsed.covered_dates)
+            covered.update(e.planned_date for e in parsed.events)
+    finally:
+        await archives.close()
+    return ProductPlan(tuple(events), frozenset(covered)), latest
+
+
 async def build_daily_summary(
     session: AsyncSession,
     *,
     product_code: str,
-    date_from: date,
-    date_to: date,
+    date_from: date | None,
+    date_to: date | None,
     today: date,
+    include_actuals: bool = True,
+    tank_history: bool = False,
 ) -> dict[str, Any]:
-    """组装按日期汇总；调用方须保证 date_from <= date_to 且跨度不超过上限。
+    """按日期范围逐日展示，不限日期或查罐号时合并历史存档中有记录的日期。
 
     today 为"今天"（调用方按业务时区给出），决定哪些安排日算已经过去。
     """
-    archive = await fermentation_board_service.load_latest_archive(
-        session, product_code=product_code
-    )
-    plan = planned_events(product_code, archive.rows if archive else [])
+    if (date_from is None) != (date_to is None):
+        raise ValueError("开始和结束日期必须同时填写或同时省略")
+    all_dates = date_from is None and date_to is None
+    use_archives = all_dates or tank_history
+    if use_archives:
+        plan, uploaded_at = await _historical_plan(session, product_code)
+    else:
+        archive = await fermentation_board_service.load_latest_archive(
+            session, product_code=product_code
+        )
+        plan = planned_events(product_code, archive.rows if archive else [])
+        uploaded_at = archive.created_at if archive else None
+    date_from = date_from or date.min
+    date_to = date_to or date.max
     change_rows = await schedule_change_service.list_changes(
         session, product_code=product_code, date_from=date_from, date_to=date_to
     )
-    # 异常多取前 7 天：登记日期可能早于被解释的变动日期
+    # 异常登记可能早于或晚于被解释的变动日期。
     anomaly_rows = await schedule_anomaly_service.list_anomalies_for_export(
         session,
         product_code=product_code,
-        date_from=date_from - timedelta(days=BATCH_MATCH_WINDOW_DAYS),
-        date_to=date_to,
+        date_from=date.fromordinal(
+            max(1, date_from.toordinal() - BATCH_MATCH_WINDOW_DAYS)
+        ),
+        date_to=date.fromordinal(
+            min(date.max.toordinal(), date_to.toordinal() + BATCH_MATCH_WINDOW_DAYS)
+        ),
+        limit=None if use_archives else schedule_anomaly_service.EXPORT_ROW_LIMIT,
     )
     anomalies = [anomaly_row.record for anomaly_row in anomaly_rows]
     restored = find_restored(change_rows)
@@ -351,16 +417,21 @@ async def build_daily_summary(
     events_by_date: dict[date, list[PlannedEvent]] = {}
     for event in plan.events:
         events_by_date.setdefault(event.planned_date, []).append(event)
-    actuals = await _load_actuals(
-        session,
-        product_code=product_code,
-        batch_numbers={
-            event.batch_no
-            for event in plan.events
-            if date_from <= event.planned_date <= date_to
-        }
-        | {change_row.event.batch_no for change_row in change_rows},
-    )
+    actuals: dict[str, FermentationBatchActual] = {}
+    if include_actuals:
+        actuals = await _load_actuals(
+            session,
+            product_code=product_code,
+            date_from=date_from,
+            date_to=date_to,
+            batch_numbers={
+                event.batch_no
+                for event in plan.events
+                if date_from <= event.planned_date <= date_to
+            }
+            | {change_row.event.batch_no for change_row in change_rows}
+            | {a.batch_no for a in anomalies if a.batch_no},
+        )
 
     changes_by_date: dict[date, list[dict[str, Any]]] = {}
     # "挪到新日期"的原安排时刻：新日期那行据此标出从哪天挪来
@@ -394,31 +465,58 @@ async def build_daily_summary(
             anomaly_row
         )
 
+    actual_by_member = {
+        member: actual
+        for number, actual in actuals.items()
+        for member in fermentation_board_service._dr_split_batch(number)
+    }
+    actual_by_member.update(actuals)
     days: list[dict[str, Any]] = []
-    counts: dict[str, int] = dict.fromkeys(STATUS_LABELS, 0)
-    day = date_from
-    while day <= date_to:
+    if use_archives:
+        recorded = set(events_by_date) | set(changes_by_date) | set(anomalies_by_date)
+        for actual in actuals.values():
+            if actual.inoculated_at:
+                recorded.add(actual.inoculated_at.date())
+            if actual.dumped_at:
+                recorded.add(actual.dumped_at.date())
+            elif actual.dump_date:
+                recorded.add(actual.dump_date)
+        dates = sorted(d for d in recorded if date_from <= d <= date_to)
+        if all_dates:
+            date_from, date_to = (dates[0], dates[-1]) if dates else (today, today)
+    else:
+        dates = [
+            date.fromordinal(d)
+            for d in range(date_from.toordinal(), date_to.toordinal() + 1)
+        ]
+    for day in dates:
         payload = build_day(
             day,
             events=events_by_date.get(day, []),
             changes=changes_by_date.get(day, []),
             anomalies=anomalies_by_date.get(day, []),
-            actuals=actuals,
+            actuals=actual_by_member,
             moved_in=moved_in,
             today=today,
         )
-        counts[payload["status"]] += 1
+        if not include_actuals:
+            for item in payload["events"]:
+                item["actual_missing"] = False
         days.append(payload)
-        day += timedelta(days=1)
-    in_range = sum(1 for day in days if day["anomalies"])
+    batches = schedule_tracking.build_tracking(
+        days, plan.events, actuals, date_from=date_from, date_to=date_to
+    )
+    counts: dict[str, int] = dict.fromkeys(STATUS_LABELS, 0)
+    for item in days:
+        counts[item["status"]] += 1
+    in_range = sum(len(item["anomalies"]) for item in days)
     return {
         "product_code": product_code,
         "date_from": date_from.isoformat(),
         "date_to": date_to.isoformat(),
-        "plan_uploaded_at": (
-            archive.created_at.isoformat() if archive and archive.created_at else None
-        ),
+        "plan_uploaded_at": uploaded_at.isoformat() if uploaded_at else None,
         "days": days,
+        "batches": batches,
         "summary": {
             "status_counts": counts,
             "pending_days": counts[STATUS_PENDING],
@@ -463,6 +561,8 @@ def _describe_change(change: dict[str, Any]) -> str:
         old_at = _format_at(_parse_at(change.get("old_at")))
         new_at = _format_at(_parse_at(change.get("new_at")))
         text += f"：{old_at} → {new_at}"
+        if change.get("new_tank_no"):
+            text += f"（{change['new_tank_no']}）"
     if change.get("restored"):
         text += "（已恢复）"
     elif change.get("dismissed"):
@@ -493,13 +593,28 @@ def build_daily_workbook(days: Sequence[dict[str, Any]]) -> bytes:
     sheet = workbook.active
     assert sheet is not None  # 新建工作簿必含默认工作表
     sheet.title = "排产按日期汇总"
-    sheet.append(["日期", "状态", "排产安排", "实际进罐", "排产变动", "异常登记"])
+    sheet.append(
+        [
+            "日期",
+            "状态",
+            "排产安排",
+            "实际进罐",
+            "排产变动",
+            "异常登记",
+            "实际放罐及产量",
+            "进罐待补录",
+        ]
+    )
     for day in days:
         actual_lines = [
             text
             for item in day["events"]
             if item["stage"] == FERMENT and (text := _describe_actual(item))
         ]
+        if "actuals" in day:
+            actual_lines = [
+                _actual_line(a) for a in day["actuals"] if a["stage"] == FERMENT
+            ]
         sheet.append(
             [
                 day["date"],
@@ -508,6 +623,12 @@ def build_daily_workbook(days: Sequence[dict[str, Any]]) -> bytes:
                 "\n".join(actual_lines),
                 "\n".join(_describe_change(change) for change in day["changes"]),
                 "\n".join(_describe_anomaly(item) for item in day["anomalies"]),
+                "\n".join(
+                    _actual_line(a)
+                    for a in day.get("actuals", [])
+                    if a["stage"] == "dump"
+                ),
+                "\n".join(m["batch_no"] for m in day.get("missing", [])),
             ]
         )
     for column, width in (
@@ -521,4 +642,61 @@ def build_daily_workbook(days: Sequence[dict[str, Any]]) -> bytes:
         sheet.column_dimensions[column].width = width
     buffer = io.BytesIO()
     workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def _actual_line(actual: dict[str, Any]) -> str:
+    amount = actual.get("yield_kg")
+    return f"{actual['batch_no']} {actual['at'].replace('T', ' ')}" + (
+        f" · {amount:g} kg" if amount is not None else ""
+    )
+
+
+def build_batch_workbook(rows: Sequence[dict[str, Any]], *, has_turn: bool) -> bytes:
+    book = openpyxl.Workbook()
+    sheet = book.active
+    assert sheet is not None
+    stages = [("种子", ("seed", "seed2")), ("发酵", ("ferment",))]
+    if has_turn:
+        stages.append(("倒罐", ("turn",)))
+    stages.append(("放罐", ("dump",)))
+    sheet.title = "按批次跟踪"
+    sheet.append(
+        [
+            "批号",
+            *(label for label, _ in stages),
+            "实际进罐",
+            "实际放罐",
+            "放罐产量（kg）",
+            "排产变动",
+            "异常登记",
+            "进罐待补录",
+        ]
+    )
+    for row in rows:
+        cells = [
+            "\n".join(
+                f"{e['batch_no']} {e['stage_label']} {e['date']} "
+                f"{e['planned_time'] or ''} {e['tank_no'] or ''}".strip()
+                for e in row["events"]
+                if e["stage"] in keys
+            )
+            for _, keys in stages
+        ]
+        sheet.append(
+            [
+                row["batch_no"],
+                *cells,
+                row["inoculated_at"],
+                row["dumped_at"],
+                row["yield_kg"],
+                "\n".join(map(_describe_change, row["changes"])),
+                "\n".join(map(_describe_anomaly, row["anomalies"])),
+                "\n".join(m["event_date"] for m in row["missing"]),
+            ]
+        )
+    for col in range(1, sheet.max_column + 1):
+        sheet.column_dimensions[get_column_letter(col)].width = 24
+    buffer = io.BytesIO()
+    book.save(buffer)
     return buffer.getvalue()
