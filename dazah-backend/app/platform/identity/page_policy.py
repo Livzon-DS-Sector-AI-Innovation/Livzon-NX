@@ -37,13 +37,14 @@ PAGE_VISIBLE_SECTIONS = {
     "production:overview": PRODUCTION_OVERVIEW_VISIBLE_SECTIONS,
     "production:plan:scheduling": PRODUCTION_OVERVIEW_VISIBLE_SECTIONS
     - {"FL", "sales_plan"},
-    "production:anomalies": PRODUCTION_OVERVIEW_VISIBLE_SECTIONS
-    - {"FL", "sales_plan"},
+    "production:anomalies": PRODUCTION_OVERVIEW_VISIBLE_SECTIONS - {"FL", "sales_plan"},
 }
 EQUIPMENT_WORKSHOP_SCOPE_PAGES = frozenset(
     {
-        "equipment:summary", "equipment:inspection",
-        "equipment:maintenance", "equipment:assets",
+        "equipment:summary",
+        "equipment:inspection",
+        "equipment:maintenance",
+        "equipment:assets",
     }
 )
 PAGE_SCOPE_TYPES = frozenset(
@@ -356,7 +357,8 @@ def collect_http_route_catalog(
 def _api_prefixes(module_code: str) -> tuple[str, ...]:
     if module_code == "registration":
         return (
-            "/api/v1/registration", "/api/v1/dossier-writer",
+            "/api/v1/registration",
+            "/api/v1/dossier-writer",
             *REGISTRATION_TRACKER_API_PREFIXES,
         )
     return (f"/api/v1/{module_code}",)
@@ -6307,43 +6309,84 @@ def _regulatory_tracker_api_bindings() -> tuple[PageApiBinding, ...]:
         ("GET", "/sync-jobs", ledger_page, "query", None),
         ("GET", "/regulatory-documents/sync/status", ledger_page, "query", None),
         (
-            "GET", "/regulatory-documents/notification-status", ledger_page,
-            "query", None,
+            "GET",
+            "/regulatory-documents/notification-status",
+            ledger_page,
+            "query",
+            None,
         ),
         ("PATCH", "/regulatory-documents/{doc_id}/read", ledger_page, "operate", None),
         (
-            "POST", "/regulatory-documents/{doc_id}/analyze", ledger_page,
-            "operate", None,
+            "POST",
+            "/regulatory-documents/{doc_id}/analyze",
+            ledger_page,
+            "operate",
+            None,
         ),
         (
-            "GET", "/regulatory-documents/{doc_id}/analysis-jobs/{job_id}", ledger_page,
-            "operate", None,
+            "GET",
+            "/regulatory-documents/{doc_id}/analysis-jobs/{job_id}",
+            ledger_page,
+            "operate",
+            None,
         ),
         ("POST", "/regulatory-documents/sync", ledger_page, "operate", "sync_config"),
         (
-            "POST", "/regulatory-documents/analyze", ledger_page,
-            "operate", "sync_config",
+            "POST",
+            "/regulatory-documents/analyze",
+            ledger_page,
+            "operate",
+            "sync_config",
         ),
         (
-            "GET", "/regulatory-documents/analysis-jobs/{job_id}", ledger_page,
-            "operate", "sync_config",
+            "GET",
+            "/regulatory-documents/analysis-jobs/{job_id}",
+            ledger_page,
+            "operate",
+            "sync_config",
         ),
         (
-            "POST", "/regulatory-documents/backfill-summaries", ledger_page,
-            "operate", "sync_config",
+            "POST",
+            "/regulatory-documents/backfill-summaries",
+            ledger_page,
+            "operate",
+            "sync_config",
         ),
         (
-            "GET", "/regulatory-documents/backfill-summaries/{job_id}", ledger_page,
-            "operate", "sync_config",
+            "GET",
+            "/regulatory-documents/backfill-summaries/{job_id}",
+            ledger_page,
+            "operate",
+            "sync_config",
         ),
-        ("GET", "/regulatory-documents/notification-settings", settings_page,
-         "query", None),
-        ("GET", "/regulatory-documents/notification-recipients", settings_page,
-         "query", None),
-        ("PUT", "/regulatory-documents/notification-settings", settings_page,
-         "operate", "sync_config"),
-        ("POST", "/regulatory-documents/notification-settings/test", settings_page,
-         "operate", "sync_config"),
+        (
+            "GET",
+            "/regulatory-documents/notification-settings",
+            settings_page,
+            "query",
+            None,
+        ),
+        (
+            "GET",
+            "/regulatory-documents/notification-recipients",
+            settings_page,
+            "query",
+            None,
+        ),
+        (
+            "PUT",
+            "/regulatory-documents/notification-settings",
+            settings_page,
+            "operate",
+            "sync_config",
+        ),
+        (
+            "POST",
+            "/regulatory-documents/notification-settings/test",
+            settings_page,
+            "operate",
+            "sync_config",
+        ),
     )
     return tuple(
         PageApiBinding(
@@ -7928,6 +7971,7 @@ def _research_api_bindings() -> tuple[PageApiBinding, ...]:
         ],
     )
 
+
 PAGE_API_BINDINGS += _research_api_bindings()
 
 
@@ -8038,7 +8082,10 @@ def _equipment_workbench_bindings() -> tuple[PageApiBinding, ...]:
     ]
     # These shared reference reads contain no workshop-owned business records.
     references = {
-        "/categories", "/locations", "/departments", "/equipments/import-template",
+        "/categories",
+        "/locations",
+        "/departments",
+        "/equipments/import-template",
         "/maintenance/failure-codes/symptoms",
         "/maintenance/staff/all-users",
     }
@@ -8058,8 +8105,14 @@ def _equipment_workbench_bindings() -> tuple[PageApiBinding, ...]:
     }
     for pages, reads, operations in workbench_pages:
         rules.extend(
-            ("GET", path, pages, "query", None,
-             "equipment.reference" if path in references else "equipment.workshop")
+            (
+                "GET",
+                path,
+                pages,
+                "query",
+                None,
+                "equipment.reference" if path in references else "equipment.workshop",
+            )
             for path in reads
         )
         for method, path, action in operations:
@@ -8192,12 +8245,20 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
             "not_applicable",
         ),
         (
-            "POST", "/reporting/datasets", ("energy:reports",),
-            "operate", None, "not_applicable",
+            "POST",
+            "/reporting/datasets",
+            ("energy:reports",),
+            "operate",
+            None,
+            "not_applicable",
         ),
         (
-            "PUT", "/reporting/workbook", ("energy:reports",),
-            "operate", None, "not_applicable",
+            "PUT",
+            "/reporting/workbook",
+            ("energy:reports",),
+            "operate",
+            None,
+            "not_applicable",
         ),
         (
             "GET",

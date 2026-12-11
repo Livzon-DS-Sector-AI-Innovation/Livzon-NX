@@ -40,7 +40,12 @@ def upgrade() -> None:
         sa.Column("updated_by", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("is_deleted", sa.Boolean(), nullable=False, server_default="false"),
         sa.Column("app_token", sa.String(100), nullable=False, server_default=""),
-        sa.Column("tables", postgresql.JSONB(), nullable=False, server_default=sa.text("'[]'::jsonb")),
+        sa.Column(
+            "tables",
+            postgresql.JSONB(),
+            nullable=False,
+            server_default=sa.text("'[]'::jsonb"),
+        ),
         sa.Column("last_tested_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("last_test_status", sa.String(16), nullable=False, server_default=""),
         sa.Column("last_test_error", sa.String(200), nullable=False, server_default=""),

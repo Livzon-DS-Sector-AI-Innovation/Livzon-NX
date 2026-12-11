@@ -27,7 +27,9 @@ def upgrade() -> None:
         nullable=True,
         schema="environment",
     )
-    op.execute("DROP INDEX IF EXISTS environment.uq_environment_monitoring_recipients_active")
+    op.execute(
+        "DROP INDEX IF EXISTS environment.uq_environment_monitoring_recipients_active"
+    )
     op.execute(
         """
         CREATE UNIQUE INDEX uq_environment_monitoring_recipients_active
@@ -38,7 +40,9 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("DROP INDEX IF EXISTS environment.uq_environment_monitoring_recipients_active")
+    op.execute(
+        "DROP INDEX IF EXISTS environment.uq_environment_monitoring_recipients_active"
+    )
     op.execute(
         """
         CREATE UNIQUE INDEX uq_environment_monitoring_recipients_active

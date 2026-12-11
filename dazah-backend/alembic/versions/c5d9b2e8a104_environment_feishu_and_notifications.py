@@ -59,7 +59,9 @@ def upgrade() -> None:
         sa.Column("last_tested_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("last_test_status", sa.String(16), nullable=False, server_default=""),
         sa.Column("last_test_error", sa.String(200), nullable=False, server_default=""),
-        sa.Column("anomaly_ratio", sa.Numeric(6, 2), nullable=False, server_default="1.5"),
+        sa.Column(
+            "anomaly_ratio", sa.Numeric(6, 2), nullable=False, server_default="1.5"
+        ),
         sa.Column("trend_points", sa.Integer(), nullable=False, server_default="3"),
         schema="environment",
     )

@@ -28,6 +28,7 @@ from app.modules.safety.template_export import (
     quick_export,
 )
 
+
 async def shared_feishu_credentials(db: AsyncSession) -> tuple[str, str] | None:
     """环保等模块与安全共用的飞书应用凭证。调用方只接收明文，不读安全模块的表。"""
     from app.modules.safety.service.feishu_settings import (

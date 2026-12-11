@@ -304,11 +304,11 @@ class Settings(BaseSettings):
         ):
             raise ValueError("An Agent model route cannot repeat a candidate")
         return routes
+
     AGENT_USER_MEMORY_MODE: Literal["auto", "explicit_only", "disabled"] = "auto"
     AGENT_USER_MEMORY_NOTICE_VERSION: int = 1
     LIVZON_FEISHU_ALLOWED_GROUPS: str = ""
     AGENT_WRITE_CONFIRM_TTL_SECONDS: int = 300
-
 
     # API
     API_V1_PREFIX: str = "/api/v1"
@@ -316,7 +316,8 @@ class Settings(BaseSettings):
     @property
     def agent_procurement_write_enabled(self) -> bool:
         if (
-            self.is_production or not self.AGENT_PROCUREMENT_PILOT
+            self.is_production
+            or not self.AGENT_PROCUREMENT_PILOT
             or not self.TEST_DATABASE_URL
         ):
             return False
@@ -407,9 +408,7 @@ class Settings(BaseSettings):
             and self.effective_local_login_mode == "enabled"
             and not self.ALLOW_PRODUCTION_LOCAL_LOGIN
         ):
-            missing.append(
-                "ALLOW_PRODUCTION_LOCAL_LOGIN（生产启用本地登录需显式允许）"
-            )
+            missing.append("ALLOW_PRODUCTION_LOCAL_LOGIN（生产启用本地登录需显式允许）")
         if self.is_production and not self.ENCRYPTION_KEY:
             missing.append("ENCRYPTION_KEY")
         if self.is_production and not self.LLM_ENCRYPTION_KEY:

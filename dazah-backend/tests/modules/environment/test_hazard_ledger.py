@@ -84,29 +84,41 @@ def test_cells_become_display_text_without_file_tokens() -> None:
 
 
 def test_photos_and_people_keep_structure_without_download_urls() -> None:
-    photos = present_cell([
-        {"name": "整改前.jpg", "file_token": "boxcnPhoto", "url": "https://secret.example/file"},
-    ])
+    photos = present_cell(
+        [
+            {
+                "name": "整改前.jpg",
+                "file_token": "boxcnPhoto",
+                "url": "https://secret.example/file",
+            },
+        ]
+    )
     assert photos == [{"name": "整改前.jpg", "index": "0"}]
     assert "boxcnPhoto" not in str(photos)
     assert "secret.example" not in str(photos)
-    people = present_cell([
-        {"id": "ou_1", "name": "施阳", "avatar_url": "https://cdn.example/a"},
-    ])
+    people = present_cell(
+        [
+            {"id": "ou_1", "name": "施阳", "avatar_url": "https://cdn.example/a"},
+        ]
+    )
     assert people == [{"name": "施阳", "avatar_url": "https://cdn.example/a"}]
     published = publish_cell("rec1", "tblDaily", "整改前照片", photos)
-    assert published == [{
-        "name": "整改前.jpg",
-        "content_url": (
-            "/api/v1/environment/hazards/records/rec1/attachments/content"
-            "?table_id=tblDaily&field=%E6%95%B4%E6%94%B9%E5%89%8D%E7%85%A7%E7%89%87&index=0"
-        ),
-    }]
+    assert published == [
+        {
+            "name": "整改前.jpg",
+            "content_url": (
+                "/api/v1/environment/hazards/records/rec1/attachments/content"
+                "?table_id=tblDaily&field=%E6%95%B4%E6%94%B9%E5%89%8D%E7%85%A7%E7%89%87&index=0"
+            ),
+        }
+    ]
     assert "boxcnPhoto" not in str(published)
     published_people = publish_cell("rec1", "tblDaily", "责任人", people)
     assert published_people == [{"name": "施阳", "avatar_url": "https://cdn.example/a"}]
     assert "ou_1" not in str(published_people)
-    raw = [{"file_token": "boxcnPhoto", "name": "a.jpg", "url": "https://files.example/a"}]
+    raw = [
+        {"file_token": "boxcnPhoto", "name": "a.jpg", "url": "https://files.example/a"}
+    ]
     assert attachment_at(raw, 1) is None
     found = attachment_at(raw, 0)
     assert found is not None
@@ -288,9 +300,7 @@ class _ScriptedClient:
 async def test_fallback_never_sends_the_token_off_feishu() -> None:
     from app.modules.environment.hazard_ledger import _download_fallback
 
-    exchange = (
-        b'{"data":{"tmp_download_urls":[{"tmp_download_url":"https://cdn.example/file"}]}}'
-    )
+    exchange = b'{"data":{"tmp_download_urls":[{"tmp_download_url":"https://cdn.example/file"}]}}'
     client = _ScriptedClient([(200, exchange), (200, b"\xff\xd8\xff")])
     body = await _download_fallback(
         client,  # type: ignore[arg-type]

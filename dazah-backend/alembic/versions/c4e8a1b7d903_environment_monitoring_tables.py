@@ -58,14 +58,18 @@ def upgrade() -> None:
         sa.Column("mn", sa.String(32), nullable=False),
         sa.Column("name", sa.String(100), nullable=False),
         sa.Column("pollute_type", sa.String(16), nullable=False, server_default=""),
-        sa.Column("pollute_type_name", sa.String(16), nullable=False, server_default=""),
+        sa.Column(
+            "pollute_type_name", sa.String(16), nullable=False, server_default=""
+        ),
         sa.Column("oper_state", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("oper_state_name", sa.String(16), nullable=False, server_default=""),
         sa.Column("is_online", sa.Boolean(), nullable=False, server_default="false"),
         sa.Column("latest_data_time", sa.DateTime(timezone=True), nullable=True),
         sa.Column("last_sync_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("last_failure_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column("last_failure_reason", sa.String(200), nullable=False, server_default=""),
+        sa.Column(
+            "last_failure_reason", sa.String(200), nullable=False, server_default=""
+        ),
         schema="environment",
     )
     op.execute(
@@ -99,9 +103,7 @@ def upgrade() -> None:
         sa.Column("factor_code", sa.String(32), nullable=False),
         sa.Column("value", sa.Numeric(18, 6), nullable=True),
         sa.Column("flag", sa.String(8), nullable=False, server_default=""),
-        sa.ForeignKeyConstraint(
-            ["station_id"], ["environment.monitoring_stations.id"]
-        ),
+        sa.ForeignKeyConstraint(["station_id"], ["environment.monitoring_stations.id"]),
         schema="environment",
     )
     op.execute(

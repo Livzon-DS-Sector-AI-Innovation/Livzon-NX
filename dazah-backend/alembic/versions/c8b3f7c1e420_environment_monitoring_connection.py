@@ -22,12 +22,16 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.add_column(
         "feishu_app_settings",
-        sa.Column("monitoring_base_url", sa.String(200), nullable=False, server_default=""),
+        sa.Column(
+            "monitoring_base_url", sa.String(200), nullable=False, server_default=""
+        ),
         schema="environment",
     )
     op.add_column(
         "feishu_app_settings",
-        sa.Column("monitoring_login", sa.String(100), nullable=False, server_default=""),
+        sa.Column(
+            "monitoring_login", sa.String(100), nullable=False, server_default=""
+        ),
         schema="environment",
     )
     op.add_column(
@@ -43,6 +47,8 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_column("feishu_app_settings", "monitoring_password_md5", schema="environment")
+    op.drop_column(
+        "feishu_app_settings", "monitoring_password_md5", schema="environment"
+    )
     op.drop_column("feishu_app_settings", "monitoring_login", schema="environment")
     op.drop_column("feishu_app_settings", "monitoring_base_url", schema="environment")

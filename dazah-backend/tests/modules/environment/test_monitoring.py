@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from datetime import datetime, timedelta
-from zoneinfo import ZoneInfo
 from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import httpx
 import pytest
@@ -20,7 +20,9 @@ from app.modules.environment.monitoring_service import MonitoringService
 from app.platform.identity.deps import get_current_user
 
 
-def _factor(code: str, name: str, unit: str, value: float, flag: str = "N") -> dict[str, Any]:
+def _factor(
+    code: str, name: str, unit: str, value: float, flag: str = "N"
+) -> dict[str, Any]:
     return {"code": code, "name": name, "unit": unit, "value": value, "flag": flag}
 
 
@@ -66,7 +68,9 @@ class FakeClient:
         return self.pages.get((mn, data_type, page), []), self.online
 
 
-def _service(pages: dict[tuple[str, int, int], list[dict[str, Any]]]) -> MonitoringService:
+def _service(
+    pages: dict[tuple[str, int, int], list[dict[str, Any]]],
+) -> MonitoringService:
     return MonitoringService(FakeClient(pages))  # type: ignore[arg-type]
 
 
@@ -198,7 +202,9 @@ async def test_string_factor_values_from_the_platform_are_kept() -> None:
     assert result.rows[0].values["a00000"].value == 25.165
 
 
-def test_login_timeout_and_missing_configuration(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_login_timeout_and_missing_configuration(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         raise httpx.TimeoutException("slow", request=request)
 
@@ -239,7 +245,9 @@ def isolate_maintenance(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_monitoring_routes_return_validated_payload(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_monitoring_routes_return_validated_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     async def stations(_db: object = None) -> list[Any]:
         from app.modules.environment.monitoring_schemas import MonitoringStationOut
 
