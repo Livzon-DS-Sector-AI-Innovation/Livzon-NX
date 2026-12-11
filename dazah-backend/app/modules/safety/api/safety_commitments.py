@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date as date_type
+from datetime import timedelta, timezone
 from typing import Any
 from urllib.parse import quote
 from uuid import UUID
@@ -28,6 +29,8 @@ from app.modules.safety.schemas.safety_commitment import (
 from app.modules.safety.service import safety_commitment as commitment_service
 from app.modules.safety.service import safety_commitment_risk
 from app.shared.schemas import ApiResponseEnvelope
+
+_CN_TZ = timezone(timedelta(hours=8))
 
 safety_commitments_router = APIRouter()
 
@@ -267,12 +270,13 @@ def _commitment_pdf_html(
     main_signature_png: bytes | None,
     signers_label: str = "",
 ) -> str:
-    """承诺公告 A4 HTML：生产企业状态网格（含风险等级框）+ 企业承诺区。
+    """承诺公告 A4 横板 HTML：照抄风险预警平台公告样式。
 
-    参照危化品风险监测预警平台的公告样式：上半为当日企业状态逐项
-    （车间/装置/特殊作业/隐患/承包商/重大危险源，用平台实际拥有的
-    字段）与 AI 风险等级框；下半为企业承诺正文、包保责任人公示、
-    主要负责人手写签名与日期。正文模板占位替换为当前真值。
+    上半「生产企业状态」：装置/试生产期 + 特殊作业（仅用车间填报
+    汇总里实际存在的字段：一级/二级动火、高处、受限空间）+ 承包商
+    作业 + 右侧风险等级框；下半「企业承诺」：正文（占位替换后）+
+    主要负责人手写签名 + 时间戳。数据一律取自车间填报汇总，不关联
+    其他台账。
     """
     import base64
 
@@ -282,35 +286,28 @@ def _commitment_pdf_html(
 
     es = report.enterprise_status or {}
     sw = es.get("special_work") or {}
+    trial = es.get("trial_production_count", 0)
 
-    def _tri(value: Any) -> str:
-        return "是" if value else "未确认"
-
-    status_items = [
-        ("生产车间总数", f"{es.get('workshop_total', 0)} 个"),
-        ("运行车间数", f"{es.get('workshop_running', 0)} 个"),
-        ("停产车间数", f"{es.get('workshop_stopped', 0)} 个"),
-        ("检修车间数", f"{es.get('workshop_maintenance', 0)} 个"),
-        ("试生产装置数", f"{es.get('trial_production_count', 0)} 个"),
-        ("开车装置数", f"{es.get('startup_count', 0)} 个"),
-        ("停车装置数", f"{es.get('shutdown_count', 0)} 个"),
-        ("特殊危险作业总数", f"{es.get('special_work_total', 0)} 处"),
-        ("一级动火作业", f"{sw.get('hot_work_level1', 0)} 处"),
-        ("二级动火作业", f"{sw.get('hot_work_level2', 0)} 处"),
-        ("登高作业", f"{sw.get('height_work', 0)} 处"),
-        ("受限空间作业", f"{sw.get('confined_space', 0)} 处"),
-        ("其他危险作业", f"{sw.get('other', 0)} 处"),
-        ("一般安全生产隐患", f"{es.get('hazard_count', 0)} 条"),
-        ("隐患是否整改", _tri(es.get("hazard_rectified"))),
-        ("是否有承包商作业", "有" if es.get("contractor_work") else "无"),
-        ("承包商培训及措施落实", _tri(es.get("contractor_trained"))),
-        ("重大危险源安全状态", _tri(es.get("major_hazard_safe"))),
-        ("包保责任制落实", _tri(es.get("responsibility_implemented"))),
+    status_rows: list[tuple[str, str]] = [
+        ("生产装置总数", f"{es.get('workshop_total', 0)}套"),
+        ("正在运行装置套数", f"{es.get('workshop_running', 0)}套"),
+        ("已停产装置套数", f"{es.get('workshop_stopped', 0)}套"),
+        ("正在开车装置套数", f"{es.get('startup_count', 0)}套"),
+        ("正在停车装置套数", f"{es.get('shutdown_count', 0)}套"),
+        ("企业是否处于试生产期", "是" if trial else "否"),
+        ("一级动火作业", f"{sw.get('hot_work_level1', 0)}处"),
+        ("二级动火作业", f"{sw.get('hot_work_level2', 0)}处"),
+        ("高处作业", f"{sw.get('height_work', 0)}处"),
+        ("进入受限空间作业", f"{sw.get('confined_space', 0)}处"),
+        (
+            "是否有承包商作业",
+            "是" if es.get("contractor_work") else "否",
+        ),
     ]
     items_html = "".join(
         f'<div class="st-item"><span class="st-label">{label}：</span>'
         f'<span class="st-value">{value}</span></div>'
-        for label, value in status_items
+        for label, value in status_rows
     )
     risk = report.risk_assessment or {}
     risk_level = str(risk.get("risk_level") or "").strip() or "未研判"
@@ -327,7 +324,6 @@ def _commitment_pdf_html(
         )
         or ""
     ).replace("<", "&lt;")
-    # 正文里的承诺人/日期行剥离，落款由模板统一渲染（签名插中间）
     body_lines = [
         line
         for line in body.splitlines()
@@ -340,8 +336,15 @@ def _commitment_pdf_html(
     if report.published_at:
         published = (
             f'<div class="meta">发布时间：'
-            f"{report.published_at.strftime('%Y-%m-%d %H:%M')} · "
-            f"状态：{status_label}</div>"
+            f"{report.published_at.astimezone(_CN_TZ).strftime('%Y-%m-%d %H:%M:%S')}"
+            f" · 状态：{status_label}</div>"
+        )
+    stamp = ""
+    if report.published_at:
+        stamp = (
+            '<div class="commit-line right">'
+            f"{report.published_at.astimezone(_CN_TZ).strftime('%Y-%m-%d %H:%M:%S')}"
+            "</div>"
         )
     sign_img = ""
     if main_signature_png:
@@ -351,39 +354,33 @@ def _commitment_pdf_html(
             f'<img src="data:image/png;base64,{b64}" alt="signature"/>'
             "</div>"
         )
-    duty_line = (
-        f'<div class="duty-line">包保责任人：{signers_label}</div>'
-        if signers_label
-        else ""
-    )
     return f"""<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <style>
-@page {{ size: A4; margin: 14mm 12mm; }}
+@page {{ size: A4 landscape; margin: 10mm 12mm; }}
 body {{ font-family: "Noto Sans SC", "SimSun", sans-serif; font-size: 11px;
        color: #111; }}
-h1 {{ text-align: center; font-size: 19px; margin: 2px 0 4px; letter-spacing: 2px; }}
-.meta {{ text-align: center; color: #666; font-size: 10px; margin-bottom: 8px; }}
-.section-title {{ text-align: center; font-weight: bold; font-size: 14px;
-                 margin: 12px 0 8px; border-bottom: 1px solid #999;
+h1 {{ text-align: center; font-size: 20px; margin: 2px 0 4px; letter-spacing: 2px; }}
+.meta {{ text-align: center; color: #666; font-size: 10px; margin-bottom: 6px; }}
+.section-title {{ text-align: center; font-weight: bold; font-size: 15px;
+                 margin: 10px 0 8px; border-bottom: 1px solid #999;
                  padding-bottom: 4px; }}
-.status-wrap {{ display: flex; gap: 6mm; align-items: stretch; }}
+.status-wrap {{ display: flex; gap: 8mm; align-items: stretch; }}
 .status-grid {{ flex: 1; display: grid; grid-template-columns: repeat(3, 1fr);
-               gap: 5px 8px; align-content: start; }}
-.st-item {{ font-size: 11px; line-height: 1.5; }}
+               gap: 8px 12px; align-content: start; }}
+.st-item {{ font-size: 12px; line-height: 1.6; }}
 .st-label {{ color: #333; }}
 .st-value {{ font-weight: bold; }}
-.risk-box {{ width: 42mm; border: 1.5px solid #444; display: flex;
+.risk-box {{ width: 46mm; border: 1.5px solid #444; display: flex;
             flex-direction: column; justify-content: center; align-items: center;
-            padding: 8mm 4mm; }}
+            padding: 10mm 4mm; }}
 .risk-caption {{ font-size: 10px; color: #555; margin-bottom: 3mm; }}
-.risk-level {{ font-size: 22px; font-weight: bold; letter-spacing: 2px; }}
-.body-text {{ white-space: pre-wrap; line-height: 1.9; margin: 10px 0;
+.risk-level {{ font-size: 26px; font-weight: bold; letter-spacing: 2px; }}
+.body-text {{ white-space: pre-wrap; line-height: 2; margin: 10px 0;
              font-size: 12px; }}
-.duty-line {{ font-size: 11px; color: #333; margin: 6px 0; }}
 .commit-line {{ font-size: 12px; line-height: 1.9; }}
 .right {{ text-align: right; }}
 .sig-inline {{ text-align: right; margin: 2px 0 2px; }}
-.sig-inline img {{ height: 22mm; }}
+.sig-inline img {{ height: 20mm; }}
 </style></head><body>
 <h1>企业安全承诺公告</h1>
 <div class="meta">承诺日期：{report.report_date.isoformat()}</div>
@@ -395,10 +392,9 @@ h1 {{ text-align: center; font-size: 19px; margin: 2px 0 4px; letter-spacing: 2p
 </div>
 <div class="section-title">企业承诺</div>
 <div class="body-text">{body_text}</div>
-{duty_line}
 <div class="commit-line right">主要负责人：{publisher_name or '—'}</div>
 {sign_img}
-<div class="commit-line right">承诺日期：{report.report_date.isoformat()}</div>
+{stamp}
 </body></html>"""
 
 

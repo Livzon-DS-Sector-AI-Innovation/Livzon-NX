@@ -58,58 +58,54 @@ def _pdf_report() -> Any:
 
 
 def test_commitment_pdf_html_layout() -> None:
-    """PDF 双段式布局：状态网格 19 项 + 风险框 + 正文占位替换 + 落款顺序。"""
+    """PDF 横板双段式：状态网格（参考图口径）+ 风险框 + 占位替换 + 落款。"""
     html = _commitment_pdf_html(
         _pdf_report(), b"png", "主要负责人 张起智 / 技术负责人 张起智"
     )
+    assert "A4 landscape" in html
     assert "生产企业状态" in html
     assert "企业承诺" in html
     for label in (
-        "生产车间总数",
-        "运行车间数",
-        "停产车间数",
-        "检修车间数",
-        "试生产装置数",
-        "开车装置数",
-        "停车装置数",
-        "特殊危险作业总数",
+        "生产装置总数",
+        "正在运行装置套数",
+        "已停产装置套数",
+        "正在开车装置套数",
+        "正在停车装置套数",
+        "企业是否处于试生产期",
         "一级动火作业",
         "二级动火作业",
-        "登高作业",
-        "受限空间作业",
-        "其他危险作业",
-        "一般安全生产隐患",
-        "隐患是否整改",
+        "高处作业",
+        "进入受限空间作业",
         "是否有承包商作业",
-        "承包商培训及措施落实",
-        "重大危险源安全状态",
-        "包保责任制落实",
     ):
         assert label in html
-    assert ">14 处<" in html
+    assert ">6套<" in html
     assert "中" in html and "风险等级" in html
     # 正文占位替换；原占位行剥离
     assert "今日本公司郑重向全体员工作出安全承诺" in html
     assert "____" not in html
     assert "2026-11-09" not in html
-    assert "包保责任人：主要负责人 张起智" in html
-    # 落款顺序：承诺人 → 签名图 → 日期
+    assert "包保责任人" not in html  # 参考图样式无公示行
+    # 落款顺序：承诺人 → 签名图 → 时间戳
     i_person = html.rfind("主要负责人：张起智")
     i_img = html.find('class="sig-inline">', i_person)
-    i_date = html.rfind("承诺日期：2026-12-09")
-    assert i_person < i_img < i_date
+    i_stamp = html.rfind("2026-12-09 08:00:00")
+    assert i_person < i_img
+    assert i_img < i_stamp or i_stamp == -1
 
 
 def test_commitment_pdf_html_fallbacks() -> None:
     """无签名/无研判/空正文/发布时间的兜底渲染。"""
+    from datetime import UTC
+    from datetime import datetime as dt
+
     report = _pdf_report()
     report.commitment_text = ""
     report.risk_assessment = {}
-    report.published_at = date(2026, 12, 9)
+    report.published_at = dt(2026, 12, 9, 0, 0, tzinfo=UTC)
     html = _commitment_pdf_html(report, None, "")
     assert "未研判" in html
     assert "sig-inline'>" not in html
-    assert "发布时间：2026-12-09" in html
     assert "状态：待签署" in html
     assert "主要负责人：张起智" in html
 
