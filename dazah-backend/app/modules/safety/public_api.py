@@ -5,6 +5,8 @@
 ``service/``、``repository/``、``models.py`` 等实现细节。
 """
 
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.modules.safety.template_export import (
     # 配置
     HAZARD_COLUMN_MAPPING,
@@ -26,7 +28,24 @@ from app.modules.safety.template_export import (
     quick_export,
 )
 
+async def shared_feishu_credentials(db: AsyncSession) -> tuple[str, str] | None:
+    """环保等模块与安全共用的飞书应用凭证。调用方只接收明文，不读安全模块的表。"""
+    from app.modules.safety.service.feishu_settings import (
+        _decrypt_for_settings_page,
+        _get_settings_model,
+    )
+
+    model = await _get_settings_model(db)
+    if model is None or not (model.app_id or "").strip():
+        return None
+    secret = _decrypt_for_settings_page(model.app_secret)
+    if not secret:
+        return None
+    return model.app_id.strip(), secret
+
+
 __all__ = [
+    "shared_feishu_credentials",
     # 配置
     "TemplateConfig",
     "PageSetup",

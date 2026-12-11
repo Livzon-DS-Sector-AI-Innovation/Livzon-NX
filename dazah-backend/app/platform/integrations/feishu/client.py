@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 
 from app.platform.integrations.base import IntegrationClient
-from app.platform.integrations.feishu.auth import FeishuAuth
+from app.platform.integrations.feishu.auth import FeishuAuth, open_feishu_client
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +75,7 @@ class FeishuClient(IntegrationClient):
         max_retries = _MAX_RETRIES if retry else 0
         for attempt in range(max_retries + 1):
             try:
-                async with httpx.AsyncClient(base_url=self.base_url) as client:
+                async with open_feishu_client(base_url=self.base_url) as client:
                     resp = await client.request(
                         method,
                         path,

@@ -932,6 +932,13 @@ def _walk_pages(
                 scopes = ("not_applicable",)
             if page_key == "energy:settings":
                 scopes = ("not_applicable",)
+            if page_key in {
+                "environment:home",
+                "environment:monitoring",
+                "environment:hazards",
+                "environment:settings",
+            }:
+                scopes = ("all",)
             if page_key in LEGACY_DEPARTMENT_SCOPE_PAGES or (
                 page_key.startswith("equipment:workshop-")
                 and raw_key.startswith(("maintenance-", "inspection-"))
@@ -8227,6 +8234,117 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
 
 
 PAGE_API_BINDINGS += _energy_ledger_bindings()
+
+
+def _environment_monitoring_bindings() -> tuple[PageApiBinding, ...]:
+    home = ("environment:home",)
+    monitoring = ("environment:monitoring",)
+    hazards = ("environment:hazards",)
+    settings = ("environment:settings",)
+    return _module_api_bindings(
+        "environment",
+        [
+            ("GET", "/", home, "query", None, "not_applicable"),
+            (
+                "GET",
+                "/monitoring/stations",
+                monitoring,
+                "query",
+                None,
+                "not_applicable",
+            ),
+            (
+                "GET",
+                "/monitoring/readings",
+                monitoring,
+                "query",
+                None,
+                "not_applicable",
+            ),
+            (
+                "GET",
+                "/monitoring/trend",
+                monitoring,
+                "query",
+                None,
+                "not_applicable",
+            ),
+            (
+                "POST",
+                "/monitoring/backfill",
+                monitoring,
+                "operate",
+                None,
+                "not_applicable",
+            ),
+            ("GET", "/settings", settings, "query", None, "not_applicable"),
+            ("PUT", "/settings", settings, "operate", "sync_config", "not_applicable"),
+            (
+                "POST",
+                "/settings/test",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
+            (
+                "POST",
+                "/settings/pull",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
+            ("GET", "/settings/pull", settings, "query", None, "not_applicable"),
+            ("GET", "/settings/users", settings, "query", None, "not_applicable"),
+            ("GET", "/hazards/config", settings, "query", None, "not_applicable"),
+            (
+                "PUT",
+                "/hazards/config",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
+            (
+                "POST",
+                "/hazards/resolve",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
+            (
+                "POST",
+                "/hazards/test",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
+            ("GET", "/hazards/tabs", hazards, "query", None, "not_applicable"),
+            ("GET", "/hazards/records", hazards, "query", None, "not_applicable"),
+            (
+                "GET",
+                "/hazards/records/{record_id}/attachments/content",
+                hazards,
+                "query",
+                None,
+                "not_applicable",
+            ),
+            (
+                "GET",
+                "/hazards/records/{record_id}/attachments/thumbnail",
+                hazards,
+                "query",
+                None,
+                "not_applicable",
+            ),
+        ],
+    )
+
+
+PAGE_API_BINDINGS += _environment_monitoring_bindings()
 
 
 # ── 8 大特殊作业票（新版作业票）+ 特种作业证件 ──

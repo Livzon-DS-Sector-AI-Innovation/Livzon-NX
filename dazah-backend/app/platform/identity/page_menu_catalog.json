@@ -2532,5 +2532,51 @@
         "children": null
       }
     ]
+  },
+  {
+    "key": "environment",
+    "name": "环保管理",
+    "path": "/environment",
+    "icon": "beaker",
+    "permission_code": null,
+    "disabled": false,
+    "children": [
+      {
+        "key": "home",
+        "name": "环保管理首页",
+        "path": "/environment",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "monitoring",
+        "name": "污染源自动监控",
+        "path": "/environment/monitoring",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "hazards",
+        "name": "环保隐患",
+        "path": "/environment/hazards",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
+        "key": "settings",
+        "name": "环保设置",
+        "path": "/environment/settings",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      }
+    ]
   }
 ]

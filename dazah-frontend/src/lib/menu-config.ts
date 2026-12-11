@@ -181,6 +181,19 @@ export const moduleMenus: ModuleMenu[] = [
       { key: "settings", label: "配置管理", path: "/energy/settings", placement: "bottom", feishuPageKey: "" },
     ],
   },
+  {
+    key: "environment",
+    moduleCode: "environment",
+    label: "环保管理",
+    icon: "beaker",
+    path: "/environment",
+    children: [
+      { key: "home", label: "环保管理首页", path: "/environment" },
+      { key: "monitoring", label: "污染源自动监控", path: "/environment/monitoring" },
+      { key: "hazards", label: "环保隐患", path: "/environment/hazards" },
+      { key: "settings", label: "环保设置", path: "/environment/settings", placement: "bottom" },
+    ],
+  },
 
   // ═══════════════════════════════════════════════════════
   // 安全管理模块 — 按化工安全生产管理体系分级

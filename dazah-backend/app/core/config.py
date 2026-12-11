@@ -82,6 +82,7 @@ class Settings(BaseSettings):
 
     # Feishu / Lark — platform app shared by SSO, org sync, IM and common Bitable.
     FEISHU_APP_ID: str = ""
+    FEISHU_HTTPS_PROXY: str = ""
     FEISHU_APP_SECRET: str = ""
     FEISHU_REDIRECT_URI: str = ""
     FEISHU_SCOPES: str = (
@@ -242,6 +243,11 @@ class Settings(BaseSettings):
     # Regulatory Tracker — 定时同步
     DAILY_SYNC_CRON: str = "0 2 * * *"
     CRAWLER_HEADLESS: bool = True
+
+    # 污染源自动监控（环保模块）。口令是第三方平台的 MD5，不写进代码。
+    ENVIRONMENT_MONITORING_BASE_URL: str = ""
+    ENVIRONMENT_MONITORING_LOGIN: str = ""
+    ENVIRONMENT_MONITORING_PASSWORD_MD5: str = ""
     CRAWLER_BROWSERS_PATH: str = ""  # 空字符串 = Playwright 默认路径
     CDE_GUIDELINE_URL: str = (
         "https://www.cde.org.cn/zdyz/listpage/9cd8db3b7530c6fa0c86485e563f93c7"
