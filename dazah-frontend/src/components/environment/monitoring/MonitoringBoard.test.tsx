@@ -218,4 +218,16 @@ describe('MonitoringBoard', () => {
     expect(host.textContent).toContain('加载失败')
     expect(host.textContent).not.toContain('该时间范围内没有数据')
   })
+
+  it('keeps the station list when the latest reading fails', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/stations')) return jsonResponse(stations)
+      return Promise.resolve(new Response('', { status: 502 }))
+    }))
+    await act(async () => { root.render(<MonitoringBoard />) })
+    await act(async () => { await Promise.resolve() })
+    expect(host.textContent).toContain('热动站烟气检测数据')
+    expect(host.textContent).toContain('服务暂时不可用，请稍后重试')
+  })
 })

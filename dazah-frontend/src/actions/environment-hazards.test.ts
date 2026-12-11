@@ -7,7 +7,11 @@ vi.mock('@/lib/server-api', () => ({
   serverApiUrl: (path: string) => `http://backend${path}`,
 }))
 
-import { resolveEnvironmentHazardLedger } from './environment-hazards'
+import {
+  resolveEnvironmentHazardLedger,
+  saveEnvironmentHazardLedger,
+  testEnvironmentHazardLedger,
+} from './environment-hazards'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -36,4 +40,30 @@ it('resolves a hazard ledger with the settings page key', async () => {
   )
   const body = JSON.parse(String(fetchMock.mock.calls[0][1].body))
   expect(body.url).toBe('https://example.feishu.cn/base/abc')
+})
+
+it('keeps a table id as the name when the catalog omits one', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({
+    data: { app_token: '', tables: [{ table_id: 'tblOnly' }, { skipped: true }] },
+  }), { status: 200 })))
+  const result = await resolveEnvironmentHazardLedger('https://example.feishu.cn/base/abc')
+  expect(result.ok).toBe(true)
+  if (result.ok) expect(result.data.tables).toEqual([{ table_id: 'tblOnly', table_name: 'tblOnly' }])
+})
+
+it('saves and tests a hazard ledger, and hides a broken response', async () => {
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      data: { tables: [{ table_id: 'tbl', tab_name: '每日' }, { table_id: '' }] },
+    }), { status: 200 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ data: { success: false, message: '字段读取失败' } }), { status: 200 }))
+    .mockResolvedValueOnce(new Response('not-json', { status: 200 })))
+  const saved = await saveEnvironmentHazardLedger({ app_token: 'app', tables: [] })
+  expect(saved.ok).toBe(true)
+  if (saved.ok) expect(saved.data.tables[0]?.tab_name).toBe('每日')
+  const tested = await testEnvironmentHazardLedger()
+  expect(tested.ok).toBe(true)
+  if (tested.ok) expect(tested.data.success).toBe(false)
+  const broken = await testEnvironmentHazardLedger()
+  expect(broken.ok).toBe(false)
 })

@@ -7,7 +7,7 @@ vi.mock('@/lib/server-api', () => ({
   serverApiUrl: (path: string) => `http://backend${path}`,
 }))
 
-import { saveEnvironmentSettings } from './environment-settings'
+import { saveEnvironmentSettings, startEnvironmentPull, testEnvironmentSettings } from './environment-settings'
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -40,4 +40,19 @@ it('saves environment settings with the settings page key and does not log the s
   )
   expect(error).not.toHaveBeenCalled()
   error.mockRestore()
+})
+
+it('reports a failed settings test and a started pull', async () => {
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ message: '口令不对' }), { status: 422 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      data: { status: 'running', done: 0, total: 4, message: '', error: '' },
+    }), { status: 200 }))
+    .mockResolvedValueOnce(new Response('not-json', { status: 200 })))
+  await expect(testEnvironmentSettings()).resolves.toBe('口令不对')
+  const started = await startEnvironmentPull()
+  expect(started.ok).toBe(true)
+  if (started.ok) expect(started.progress.total).toBe(4)
+  const broken = await startEnvironmentPull()
+  expect(broken).toEqual({ ok: false, message: '拉取未能开始' })
 })
