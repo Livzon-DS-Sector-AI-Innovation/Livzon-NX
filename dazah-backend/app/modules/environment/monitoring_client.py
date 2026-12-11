@@ -56,9 +56,9 @@ class MonitoringClient:
                 status_code=502, message="污染源监控平台连接失败"
             ) from exc
         payload = _json_object(response)
-        token = ((payload.get("data") or {}) if isinstance(payload.get("data"), dict) else {}).get(
-            "access_token"
-        )
+        token = (
+            (payload.get("data") or {}) if isinstance(payload.get("data"), dict) else {}
+        ).get("access_token")
         if response.status_code != 200 or not isinstance(token, str) or not token:
             raise AppException(status_code=502, message="污染源监控平台登录失败")
         return token
@@ -68,7 +68,9 @@ class MonitoringClient:
         data = payload.get("data")
         rows = data.get("rows") if isinstance(data, dict) else None
         if not isinstance(rows, list):
-            raise AppException(status_code=502, message="污染源监控平台返回的站点数据无效")
+            raise AppException(
+                status_code=502, message="污染源监控平台返回的站点数据无效"
+            )
         return [row for row in rows if isinstance(row, dict)]
 
     async def history_page(
@@ -98,13 +100,21 @@ class MonitoringClient:
         if isinstance(data, dict) and isinstance(data.get("data"), dict):
             data = data["data"]
         if not isinstance(data, dict):
-            raise AppException(status_code=502, message="污染源监控平台返回的监测数据无效")
+            raise AppException(
+                status_code=502, message="污染源监控平台返回的监测数据无效"
+            )
         rows = data.get("dataList") or []
         if not isinstance(rows, list):
-            raise AppException(status_code=502, message="污染源监控平台返回的监测数据无效")
-        return [row for row in rows if isinstance(row, dict)], bool(data.get("isOnline"))
+            raise AppException(
+                status_code=502, message="污染源监控平台返回的监测数据无效"
+            )
+        return [row for row in rows if isinstance(row, dict)], bool(
+            data.get("isOnline")
+        )
 
-    async def _post(self, path: str, body: dict[str, Any], token: str) -> dict[str, Any]:
+    async def _post(
+        self, path: str, body: dict[str, Any], token: str
+    ) -> dict[str, Any]:
         try:
             async with self._client(QUERY_TIMEOUT) as client:
                 response = await client.post(
@@ -127,7 +137,9 @@ def _json_object(response: httpx.Response) -> dict[str, Any]:
     try:
         payload = response.json()
     except ValueError as exc:
-        raise AppException(status_code=502, message="污染源监控平台返回的数据无效") from exc
+        raise AppException(
+            status_code=502, message="污染源监控平台返回的数据无效"
+        ) from exc
     if not isinstance(payload, dict):
         raise AppException(status_code=502, message="污染源监控平台返回的数据无效")
     return payload

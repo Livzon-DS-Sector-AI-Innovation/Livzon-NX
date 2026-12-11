@@ -38,7 +38,9 @@ def public_test_failure_message(exc: Exception) -> str:
     return PUBLIC_TEST_FAILURE
 
 
-def require_sendable_recipient(*, user_id: UUID | None = None, open_id: str, name: str) -> None:
+def require_sendable_recipient(
+    *, user_id: UUID | None = None, open_id: str, name: str
+) -> None:
     del user_id
     if not open_id.strip() or not name.strip():
         raise AppException(status_code=422, message="责任人必须来自飞书通讯录")
@@ -48,23 +50,35 @@ async def read_settings(session: AsyncSession) -> dict[str, object]:
     model = await _settings_row(session)
     secret = _plain_secret(model)
     recipients = (
-        await session.execute(
-            select(MonitoringRecipient).where(MonitoringRecipient.is_deleted.is_(False))
+        (
+            await session.execute(
+                select(MonitoringRecipient).where(
+                    MonitoringRecipient.is_deleted.is_(False)
+                )
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     password = _plain_monitor_password(model)
     stations = (
-        await session.execute(
-            select(MonitoringStation).where(MonitoringStation.is_deleted.is_(False))
+        (
+            await session.execute(
+                select(MonitoringStation).where(MonitoringStation.is_deleted.is_(False))
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     return {
         "monitoring_base_url": model.monitoring_base_url if model else "",
         "monitoring_login": model.monitoring_login if model else "",
         "monitoring_password_masked": mask_api_key(password) if password else "",
         "app_id": model.app_id if model else "",
         "app_secret_masked": mask_api_key(secret) if secret else "",
-        "last_tested_at": model.last_tested_at.isoformat() if model and model.last_tested_at else None,
+        "last_tested_at": model.last_tested_at.isoformat()
+        if model and model.last_tested_at
+        else None,
         "last_test_status": model.last_test_status if model else "",
         "last_test_error": model.last_test_error if model else "",
         "anomaly_ratio": float(model.anomaly_ratio) if model else 1.5,
@@ -108,7 +122,12 @@ async def monitoring_connection(session: AsyncSession) -> tuple[str, str, str] |
     """平台地址、账号和 MD5 口令。未在设置页保存时返回空，由调用方使用环境变量。"""
     model = await _settings_row(session)
     password = _plain_monitor_password(model)
-    if model is None or not model.monitoring_base_url.strip() or not model.monitoring_login.strip() or not password:
+    if (
+        model is None
+        or not model.monitoring_base_url.strip()
+        or not model.monitoring_login.strip()
+        or not password
+    ):
         return None
     return model.monitoring_base_url.strip(), model.monitoring_login.strip(), password
 
@@ -126,7 +145,9 @@ async def save_settings(
     recipients: list[dict[str, str]],
 ) -> dict[str, object]:
     if anomaly_ratio <= 1 or trend_points < 2:
-        raise AppException(status_code=422, message="异常倍数须大于 1，连续点数至少为 2")
+        raise AppException(
+            status_code=422, message="异常倍数须大于 1，连续点数至少为 2"
+        )
     model = await _settings_row(session)
     if model is None:
         model = EnvironmentFeishuSettings(app_id=app_id.strip())
@@ -194,12 +215,20 @@ async def search_users(session: AsyncSession, keyword: str) -> list[dict[str, st
     return listed
 
 
-async def _replace_recipients(session: AsyncSession, recipients: list[dict[str, str]]) -> None:
+async def _replace_recipients(
+    session: AsyncSession, recipients: list[dict[str, str]]
+) -> None:
     existing = (
-        await session.execute(
-            select(MonitoringRecipient).where(MonitoringRecipient.is_deleted.is_(False))
+        (
+            await session.execute(
+                select(MonitoringRecipient).where(
+                    MonitoringRecipient.is_deleted.is_(False)
+                )
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     for item in existing:
         item.is_deleted = True
     for raw in recipients:
@@ -207,13 +236,17 @@ async def _replace_recipients(session: AsyncSession, recipients: list[dict[str, 
         name = raw.get("display_name", "").strip()
         require_sendable_recipient(open_id=open_id, name=name)
         user = (
-            await session.execute(
-                select(User).where(
-                    User.feishu_open_id == open_id,
-                    User.is_deleted.is_(False),
+            (
+                await session.execute(
+                    select(User).where(
+                        User.feishu_open_id == open_id,
+                        User.is_deleted.is_(False),
+                    )
                 )
             )
-        ).scalars().first()
+            .scalars()
+            .first()
+        )
         session.add(
             MonitoringRecipient(
                 station_mn=raw.get("station_mn", "").strip(),
@@ -229,13 +262,16 @@ async def _cache_directory(session: AsyncSession, people: list[dict[str, str]]) 
 
     await session.execute(text("DELETE FROM environment.feishu_directory"))
     for person in people:
-        open_id = str(person.get("open_id") or person.get("feishu_open_id") or "").strip()
+        open_id = str(
+            person.get("open_id") or person.get("feishu_open_id") or ""
+        ).strip()
         name = str(person.get("name") or person.get("display_name") or "").strip()
         if not open_id or not name:
             continue
         await session.execute(
             text(
-                "INSERT INTO environment.feishu_directory (feishu_open_id, display_name) "
+                "INSERT INTO environment.feishu_directory "
+                "(feishu_open_id, display_name) "
                 "VALUES (:open_id, :name)"
             ),
             {"open_id": open_id, "name": name},
@@ -248,7 +284,10 @@ async def _cached_directory(session: AsyncSession) -> list[dict[str, str]]:
 
     rows = (
         await session.execute(
-            text("SELECT feishu_open_id, display_name FROM environment.feishu_directory ORDER BY display_name")
+            text(
+                "SELECT feishu_open_id, display_name "
+                "FROM environment.feishu_directory ORDER BY display_name"
+            )
         )
     ).all()
     return [{"open_id": row[0], "name": row[1]} for row in rows]
@@ -256,12 +295,16 @@ async def _cached_directory(session: AsyncSession) -> list[dict[str, str]]:
 
 async def _settings_row(session: AsyncSession) -> EnvironmentFeishuSettings | None:
     return (
-        await session.execute(
-            select(EnvironmentFeishuSettings).where(
-                EnvironmentFeishuSettings.is_deleted.is_(False)
+        (
+            await session.execute(
+                select(EnvironmentFeishuSettings).where(
+                    EnvironmentFeishuSettings.is_deleted.is_(False)
+                )
             )
         )
-    ).scalars().first()
+        .scalars()
+        .first()
+    )
 
 
 def _replacement_password(incoming: str, current_md5: str) -> str | None:

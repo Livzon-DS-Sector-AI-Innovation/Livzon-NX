@@ -7,7 +7,7 @@ from sqlalchemy import Date, DateTime, ForeignKey, Index, Integer, Numeric, Stri
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from app.shared.base_model import BaseModel
+from app.shared.base_model import Base, BaseModel
 
 
 class MonitoringStation(BaseModel):
@@ -27,7 +27,9 @@ class MonitoringStation(BaseModel):
     mn: Mapped[str] = mapped_column(String(32), nullable=False)
     name: Mapped[str] = mapped_column(String(100), nullable=False)
     pollute_type: Mapped[str] = mapped_column(String(16), nullable=False, default="")
-    pollute_type_name: Mapped[str] = mapped_column(String(16), nullable=False, default="")
+    pollute_type_name: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=""
+    )
     oper_state: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     oper_state_name: Mapped[str] = mapped_column(String(16), nullable=False, default="")
     is_online: Mapped[bool] = mapped_column(nullable=False, default=False)
@@ -40,7 +42,9 @@ class MonitoringStation(BaseModel):
     last_failure_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    last_failure_reason: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    last_failure_reason: Mapped[str] = mapped_column(
+        String(200), nullable=False, default=""
+    )
 
 
 class MonitoringFactorDef(BaseModel):
@@ -100,19 +104,33 @@ class EnvironmentFeishuSettings(BaseModel):
     last_tested_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    last_test_status: Mapped[str] = mapped_column(String(16), nullable=False, default="")
-    last_test_error: Mapped[str] = mapped_column(String(200), nullable=False, default="")
-    anomaly_ratio: Mapped[float] = mapped_column(Numeric(6, 2), nullable=False, default=1.5)
+    last_test_status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=""
+    )
+    last_test_error: Mapped[str] = mapped_column(
+        String(200), nullable=False, default=""
+    )
+    anomaly_ratio: Mapped[float] = mapped_column(
+        Numeric(6, 2), nullable=False, default=1.5
+    )
     trend_points: Mapped[int] = mapped_column(Integer, nullable=False, default=3)
-    monitoring_base_url: Mapped[str] = mapped_column(String(200), nullable=False, default="")
-    monitoring_login: Mapped[str] = mapped_column(String(100), nullable=False, default="")
-    monitoring_password_md5: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    monitoring_base_url: Mapped[str] = mapped_column(
+        String(200), nullable=False, default=""
+    )
+    monitoring_login: Mapped[str] = mapped_column(
+        String(100), nullable=False, default=""
+    )
+    monitoring_password_md5: Mapped[str] = mapped_column(
+        String(500), nullable=False, default=""
+    )
     pull_status: Mapped[str] = mapped_column(String(16), nullable=False, default="")
     pull_done: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     pull_total: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     pull_message: Mapped[str] = mapped_column(String(200), nullable=False, default="")
     pull_error: Mapped[str] = mapped_column(String(200), nullable=False, default="")
-    pull_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    pull_heartbeat_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
 
 class MonitoringRecipient(BaseModel):
@@ -193,3 +211,13 @@ class HazardLedgerConfig(BaseModel):
     last_test_error: Mapped[str] = mapped_column(
         String(200), nullable=False, default=""
     )
+
+
+class FeishuDirectoryEntry(Base):
+    """环保设置缓存的飞书通讯录。主键是 open_id，不走通用审计列。"""
+
+    __tablename__ = "feishu_directory"
+    __table_args__ = {"schema": "environment"}
+
+    feishu_open_id: Mapped[str] = mapped_column(String(128), primary_key=True)
+    display_name: Mapped[str] = mapped_column(String(100), nullable=False)

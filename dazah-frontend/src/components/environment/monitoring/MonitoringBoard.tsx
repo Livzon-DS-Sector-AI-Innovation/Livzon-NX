@@ -78,7 +78,7 @@ export function MonitoringBoard() {
       })
       setLatest(await readJson<Readings>(response))
     } catch (error) {
-      setStationError(error instanceof Error ? error.message : '监测数据加载失败')
+      setStationError(getUserErrorMessage(error, '监测数据加载失败'))
     } finally {
       setLoadingLatest(false)
     }
@@ -100,7 +100,7 @@ export function MonitoringBoard() {
         setSelectedMn(first)
         if (first) await loadLatest(first)
       } catch (error) {
-        if (!cancelled) setStationError(error instanceof Error ? error.message : '站点加载失败')
+        if (!cancelled) setStationError(getUserErrorMessage(error, '站点加载失败'))
       } finally {
         if (!cancelled) setLoadingStations(false)
       }

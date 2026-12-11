@@ -25,7 +25,9 @@ DISCHARGE_LIMITS: dict[str, DischargeLimit] = {
 }
 
 
-def breach_text(code: str, value: float, *, station_name: str, factor_name: str) -> str | None:
+def breach_text(
+    code: str, value: float, *, station_name: str, factor_name: str
+) -> str | None:
     limit = DISCHARGE_LIMITS.get(code)
     if limit is None:
         return None

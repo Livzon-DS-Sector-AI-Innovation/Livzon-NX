@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import json
 from collections import defaultdict
-from datetime import datetime
+from datetime import date, datetime
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 
 from app.core.database import async_session_factory
-from app.core.llm.encryption import decrypt_api_key
 from app.modules.environment.models import (
     EnvironmentFeishuSettings,
     MonitoringNotification,
@@ -22,7 +21,6 @@ from app.modules.environment.monitoring_analysis import (
     SeriesPoint,
     evaluate_series,
     explain_hit,
-    notification_key,
     notify_hits,
 )
 from app.modules.environment.monitoring_factors import FACTORS
@@ -38,12 +36,16 @@ async def run_monitoring_notifications() -> None:
         from app.modules.environment.settings_service import feishu_app_credentials
 
         settings = (
-            await session.execute(
-                select(EnvironmentFeishuSettings).where(
-                    EnvironmentFeishuSettings.is_deleted.is_(False)
+            (
+                await session.execute(
+                    select(EnvironmentFeishuSettings).where(
+                        EnvironmentFeishuSettings.is_deleted.is_(False)
+                    )
                 )
             )
-        ).scalars().first()
+            .scalars()
+            .first()
+        )
         credentials = await feishu_app_credentials(session)
         if credentials is None:
             return
@@ -55,30 +57,42 @@ async def run_monitoring_notifications() -> None:
         ratio = float(settings.anomaly_ratio) if settings is not None else 1.5
         trend_points = settings.trend_points if settings is not None else 3
         stations = (
-            await session.execute(
-                select(MonitoringStation).where(MonitoringStation.is_deleted.is_(False))
+            (
+                await session.execute(
+                    select(MonitoringStation).where(
+                        MonitoringStation.is_deleted.is_(False)
+                    )
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         recipients: dict[str, list[str]] = defaultdict(list)
-        for item in (
+        for recipient in (
             await session.execute(
-                select(MonitoringRecipient).where(MonitoringRecipient.is_deleted.is_(False))
+                select(MonitoringRecipient).where(
+                    MonitoringRecipient.is_deleted.is_(False)
+                )
             )
         ).scalars():
-            recipients[item.station_mn].append(item.feishu_open_id)
+            recipients[recipient.station_mn].append(recipient.feishu_open_id)
         hits = []
         for station in stations:
             rows = (
-                await session.execute(
-                    select(MonitoringReading)
-                    .where(
-                        MonitoringReading.station_id == station.id,
-                        MonitoringReading.granularity == "hour",
-                        MonitoringReading.is_deleted.is_(False),
+                (
+                    await session.execute(
+                        select(MonitoringReading)
+                        .where(
+                            MonitoringReading.station_id == station.id,
+                            MonitoringReading.granularity == "hour",
+                            MonitoringReading.is_deleted.is_(False),
+                        )
+                        .order_by(MonitoringReading.data_time)
                     )
-                    .order_by(MonitoringReading.data_time)
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             grouped: dict[str, list[SeriesPoint]] = defaultdict(list)
             for row in rows:
                 if row.value is None:
@@ -120,26 +134,32 @@ async def run_monitoring_notifications() -> None:
                 content=json.dumps({"text": text}, ensure_ascii=False),
             )
 
-        results = await notify_hits(hits, recipients, already, today, sender, explain_hit)
+        results = await notify_hits(
+            hits, recipients, already, today, sender, explain_hit
+        )
         folded: dict[tuple[str, str, str, object], dict[str, object]] = {}
-        for item in results:
+        for result in results:
             key = (
-                str(item["station_mn"]),
-                str(item["factor_code"]),
-                str(item["condition"]),
-                item["notify_day"],
+                str(result["station_mn"]),
+                str(result["factor_code"]),
+                str(result["condition"]),
+                result["notify_day"],
             )
             current = folded.get(key)
             if current is None:
-                folded[key] = item
+                folded[key] = result
             else:
-                current["success"] = bool(current["success"]) and bool(item["success"])
+                current["success"] = bool(current["success"]) and bool(
+                    result["success"]
+                )
         for item in folded.values():
             session.add(MonitoringNotification(**item))
         await session.commit()
 
 
-def notification_key_from_row(row: MonitoringNotification):
+def notification_key_from_row(
+    row: MonitoringNotification,
+) -> tuple[str, str, str, date]:
     return (row.station_mn, row.factor_code, row.condition, row.notify_day)
 
 

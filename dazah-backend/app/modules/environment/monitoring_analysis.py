@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 from statistics import median
@@ -45,27 +46,53 @@ def evaluate_series(
     latest = points[-1]
     if latest.flag and latest.flag != "N":
         return _hit(
-            station_mn, station_name, factor_code, factor_name, "anomaly", latest.at,
+            station_mn,
+            station_name,
+            factor_code,
+            factor_name,
+            "anomaly",
+            latest.at,
             f"{station_name}的{factor_name}标记不是正常",
         )
     outside = breach_text(
-        factor_code, latest.value, station_name=station_name, factor_name=factor_name,
+        factor_code,
+        latest.value,
+        station_name=station_name,
+        factor_name=factor_name,
     )
     if outside:
         return _hit(
-            station_mn, station_name, factor_code, factor_name, "anomaly", latest.at, outside,
+            station_mn,
+            station_name,
+            factor_code,
+            factor_name,
+            "anomaly",
+            latest.at,
+            outside,
         )
-    if _period_is_rising([item.value for item in points], ratio=ratio, trend_points=trend_points):
+    if _period_is_rising(
+        [item.value for item in points], ratio=ratio, trend_points=trend_points
+    ):
         recent = points[-trend_points:]
         baseline = median(item.value for item in points[:-trend_points])
         return _hit(
-            station_mn, station_name, factor_code, factor_name, "rising", latest.at,
+            station_mn,
+            station_name,
+            factor_code,
+            factor_name,
+            "rising",
+            latest.at,
             f"{station_name}的{factor_name}近期整体上升，由{_fmt(baseline)}升至{_fmt(recent[-1].value)}",
         )
     earlier = [item.value for item in points[:-1]]
     if earlier and latest.value > median(earlier) * ratio:
         return _hit(
-            station_mn, station_name, factor_code, factor_name, "anomaly", latest.at,
+            station_mn,
+            station_name,
+            factor_code,
+            factor_name,
+            "anomaly",
+            latest.at,
             f"{station_name}的{factor_name}高于近期水平",
         )
     return None
@@ -79,12 +106,17 @@ class ChartSample:
 
 
 def _period_is_rising(values: list[float], *, ratio: float, trend_points: int) -> bool:
-    """A short climb is ordinary noise. The recent window must clear the earlier level."""
+    """A short climb is ordinary noise.
+
+    The recent window must clear the earlier level.
+    """
     if trend_points < 2 or len(values) < trend_points + 1:
         return False
     earlier = values[:-trend_points]
     recent = values[-trend_points:]
-    if not earlier or not all(recent[index] < recent[index + 1] for index in range(len(recent) - 1)):
+    if not earlier or not all(
+        recent[index] < recent[index + 1] for index in range(len(recent) - 1)
+    ):
         return False
     baseline = median(earlier)
     return baseline > 0 and recent[-1] > baseline * ratio
@@ -106,43 +138,79 @@ def scan_chart_findings(
             if _normal(point):
                 continue
             label = flag_label(point.flag)
-            findings.append(_chart_finding(
-                point.time, code, factor_name, "anomaly", label or "异常",
-                f"{station_name}的{factor_name}在{point.time}标记为{label or point.flag}",
-            ))
+            findings.append(
+                _chart_finding(
+                    point.time,
+                    code,
+                    factor_name,
+                    "anomaly",
+                    label or "异常",
+                    (
+                        f"{station_name}的{factor_name}在{point.time}"
+                        f"标记为{label or point.flag}"
+                    ),
+                )
+            )
         breaches = [
             (point, text)
             for point in points
-            if _normal(point) and (text := breach_text(
-                code, point.value, station_name=station_name, factor_name=factor_name,
-            ))
+            if _normal(point)
+            and (
+                text := breach_text(
+                    code,
+                    point.value,
+                    station_name=station_name,
+                    factor_name=factor_name,
+                )
+            )
         ]
         if breaches:
             limit = DISCHARGE_LIMITS[code]
             last, last_text = breaches[-1]
-            summary = last_text if len(breaches) == 1 else (
-                f"{station_name}的{factor_name}有{len(breaches)}个点超出标准{limit.text}，"
-                f"最近一次{last.time}为{_fmt(last.value)}"
+            summary = (
+                last_text
+                if len(breaches) == 1
+                else (
+                    f"{station_name}的{factor_name}有{len(breaches)}个点超出标准{limit.text}，"
+                    f"最近一次{last.time}为{_fmt(last.value)}"
+                )
             )
             for index, (point, text) in enumerate(breaches):
-                findings.append(_chart_finding(
-                    point.time, code, factor_name, "anomaly", "超标",
-                    summary if index == len(breaches) - 1 else text,
-                    listed=index == len(breaches) - 1,
-                ))
+                findings.append(
+                    _chart_finding(
+                        point.time,
+                        code,
+                        factor_name,
+                        "anomaly",
+                        "超标",
+                        summary if index == len(breaches) - 1 else text,
+                        listed=index == len(breaches) - 1,
+                    )
+                )
             continue
         trend_time = _append_trend(
-            findings, points, code=code, factor_name=factor_name,
-            ratio=ratio, trend_points=trend_points, station_name=station_name,
+            findings,
+            points,
+            code=code,
+            factor_name=factor_name,
+            ratio=ratio,
+            trend_points=trend_points,
+            station_name=station_name,
         )
         if trend_time is not None:
             continue
         for offset, point in enumerate(points):
             if _normal(point) and _local_spike(points, offset, ratio):
-                findings.append(_chart_finding(
-                    point.time, code, factor_name, "anomaly", "偏离",
-                    f"{station_name}的{factor_name}在{point.time}明显高于这段历史",
-                ))
+                findings.append(
+                    _chart_finding(
+                        point.time,
+                        code,
+                        factor_name,
+                        "anomaly",
+                        "偏离",
+                        f"{station_name}的{factor_name}在{point.time}明显高于这段历史",
+                    )
+                )
     findings.sort(key=lambda item: (item["time"], item["factor"]))
     return findings
 
@@ -158,31 +226,51 @@ def _append_trend(
     station_name: str,
 ) -> str | None:
     normal = [point for point in points if _normal(point)]
-    if not _period_is_rising([point.value for point in normal], ratio=ratio, trend_points=trend_points):
+    if not _period_is_rising(
+        [point.value for point in normal], ratio=ratio, trend_points=trend_points
+    ):
         return None
     start = normal[0]
     end = normal[-1]
-    findings.append(_chart_finding(
-        end.time, code, factor_name, "rising", "上升",
-        (
-            f"{station_name}的{factor_name}这段历史整体上升，"
-            f"由{_fmt(start.value)}升至{_fmt(end.value)}"
-        ),
-    ))
+    findings.append(
+        _chart_finding(
+            end.time,
+            code,
+            factor_name,
+            "rising",
+            "上升",
+            (
+                f"{station_name}的{factor_name}这段历史整体上升，"
+                f"由{_fmt(start.value)}升至{_fmt(end.value)}"
+            ),
+        )
+    )
     return end.time
 
 
 def _local_spike(points: list[ChartSample], offset: int, ratio: float) -> bool:
     point = points[offset]
-    others = [item.value for index, item in enumerate(points) if index != offset and _normal(item)]
+    others = [
+        item.value
+        for index, item in enumerate(points)
+        if index != offset and _normal(item)
+    ]
     if len(others) < 3:
         return False
     baseline = median(others)
     if baseline <= 0 or point.value <= baseline * ratio:
         return False
-    if offset > 0 and _normal(points[offset - 1]) and point.value <= points[offset - 1].value:
+    if (
+        offset > 0
+        and _normal(points[offset - 1])
+        and point.value <= points[offset - 1].value
+    ):
         return False
-    if offset + 1 < len(points) and _normal(points[offset + 1]) and point.value < points[offset + 1].value:
+    if (
+        offset + 1 < len(points)
+        and _normal(points[offset + 1])
+        and point.value < points[offset + 1].value
+    ):
         return False
     return True
 
@@ -199,7 +287,10 @@ async def explain_chart_findings(
     if not findings:
         return findings
     chosen = findings[-12:]
-    payload = [{"time": item["time"], "code": item["code"], "rule": item["text"]} for item in chosen]
+    payload = [
+        {"time": item["time"], "code": item["code"], "rule": item["text"]}
+        for item in chosen
+    ]
     try:
         raw = await llm_client.chat_json(
             [
@@ -247,8 +338,8 @@ async def notify_hits(
     recipients: dict[str, list[str]],
     already: set[tuple[str, str, str, date]],
     day: date,
-    sender,
-    explainer,
+    sender: Callable[[str, str], Awaitable[None]],
+    explainer: Callable[[RuleHit], Awaitable[str]],
 ) -> list[dict[str, object]]:
     """One attempt per hit per day. A failed send is recorded and not retried."""
     results: list[dict[str, object]] = []
@@ -303,7 +394,10 @@ async def explain_hit(hit: RuleHit) -> str:
         )
     except Exception:
         return hit.rule_text
-    if raw.get("station_mn") != hit.station_mn or raw.get("factor_code") != hit.factor_code:
+    if (
+        raw.get("station_mn") != hit.station_mn
+        or raw.get("factor_code") != hit.factor_code
+    ):
         return hit.rule_text
     summary = raw.get("summary")
     if not isinstance(summary, str) or not summary.strip():
@@ -345,4 +439,6 @@ def _hit(
     at: datetime,
     rule_text: str,
 ) -> RuleHit:
-    return RuleHit(station_mn, station_name, factor_code, factor_name, condition, at, rule_text)
+    return RuleHit(
+        station_mn, station_name, factor_code, factor_name, condition, at, rule_text
+    )

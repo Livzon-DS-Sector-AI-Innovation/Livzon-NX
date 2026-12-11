@@ -5,7 +5,9 @@ A failed pull records the reason and leaves the previous readings in place.
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
@@ -14,7 +16,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.database import async_session_factory
 from app.core.exceptions import AppException
+from app.modules.environment.models import EnvironmentFeishuSettings
 from app.modules.environment.monitoring_client import MonitoringClient
+from app.modules.environment.monitoring_schemas import (
+    MonitoringReadingsOut,
+    MonitoringStationOut,
+)
 from app.modules.environment.monitoring_service import MonitoringService
 from app.modules.environment.monitoring_store import mark_sync_failure, save_readings
 from app.platform.scheduler import ScheduleConfig, ScheduleStrategy, TaskDefinition
@@ -129,7 +136,9 @@ def _rolling_window(*, days: int) -> tuple[datetime, datetime]:
     return now - timedelta(days=days), now + timedelta(days=1)
 
 
-async def _run(sync) -> None:
+async def _run(
+    sync: Callable[[AsyncSession, MonitoringService], Awaitable[None]],
+) -> None:
     async with async_session_factory() as session:
         await sync(session, await upstream_service(session))
         await session.commit()
@@ -157,7 +166,9 @@ async def read_history_pull(session: AsyncSession) -> dict[str, object]:
     row = await _pull_row(session, create=False)
     if row is None:
         return _pull_view()
-    if row.pull_status == "running" and not pull_is_fresh(row.pull_status, row.pull_heartbeat_at, datetime.now(UTC)):
+    if row.pull_status == "running" and not pull_is_fresh(
+        row.pull_status, row.pull_heartbeat_at, datetime.now(UTC)
+    ):
         row.pull_status = "error"
         row.pull_error = "拉取已中断，请重新开始"
         row.pull_message = row.pull_error
@@ -170,7 +181,9 @@ async def begin_history_pull(session: AsyncSession) -> dict[str, object]:
     assert row is not None
     if pull_is_fresh(row.pull_status, row.pull_heartbeat_at, datetime.now(UTC)):
         raise AppException(status_code=409, message="监测数据正在拉取，请稍候")
-    await _set_pull(session, status="running", done=0, total=0, message="正在连接监测平台")
+    await _set_pull(
+        session, status="running", done=0, total=0, message="正在连接监测平台"
+    )
     return await read_history_pull(session)
 
 
@@ -180,8 +193,12 @@ async def run_history_pull() -> None:
             await pull_configured_history(session)
         except Exception as exc:
             await session.rollback()
-            message = exc.message if isinstance(exc, AppException) else "监测数据拉取失败"
-            await _set_pull(session, status="error", done=0, total=0, message=message, error=message)
+            message = (
+                exc.message if isinstance(exc, AppException) else "监测数据拉取失败"
+            )
+            await _set_pull(
+                session, status="error", done=0, total=0, message=message, error=message
+            )
 
 
 async def pull_configured_history(session: AsyncSession) -> str:
@@ -203,31 +220,112 @@ async def pull_configured_history(session: AsyncSession) -> str:
     )
     for station in stations:
         day_rows = await _pull_step(
-            session, service, station, "day", day_begin, end, done=done, total=total, label=steps[0],
+            session,
+            service,
+            station,
+            "day",
+            day_begin,
+            end,
+            done=done,
+            total=total,
+            label=steps[0],
         )
-        await save_readings(session, day_rows, station_name=station.name, pollute_type=station.pollute_type, pollute_type_name=station.pollute_type_name, oper_state=station.oper_state, oper_state_name=station.oper_state_name)
+        await save_readings(
+            session,
+            day_rows,
+            station_name=station.name,
+            pollute_type=station.pollute_type,
+            pollute_type_name=station.pollute_type_name,
+            oper_state=station.oper_state,
+            oper_state_name=station.oper_state_name,
+        )
         day_times += len({row.data_time for row in day_rows.rows})
         done += 1
-        await _set_pull(session, status="running", done=done, total=total, message=f"已完成{station.name}的{steps[0]}")
-        hour_rows = await _pull_step(
-            session, service, station, "hour", hour_begin, end, done=done, total=total, label=steps[1],
+        await _set_pull(
+            session,
+            status="running",
+            done=done,
+            total=total,
+            message=f"已完成{station.name}的{steps[0]}",
         )
-        await save_readings(session, hour_rows, station_name=station.name, pollute_type=station.pollute_type, pollute_type_name=station.pollute_type_name, oper_state=station.oper_state, oper_state_name=station.oper_state_name)
+        hour_rows = await _pull_step(
+            session,
+            service,
+            station,
+            "hour",
+            hour_begin,
+            end,
+            done=done,
+            total=total,
+            label=steps[1],
+        )
+        await save_readings(
+            session,
+            hour_rows,
+            station_name=station.name,
+            pollute_type=station.pollute_type,
+            pollute_type_name=station.pollute_type_name,
+            oper_state=station.oper_state,
+            oper_state_name=station.oper_state_name,
+        )
         hour_times += len({row.data_time for row in hour_rows.rows})
         done += 1
-        await _set_pull(session, status="running", done=done, total=total, message=f"已完成{station.name}的{steps[1]}")
-        latest = await _pull_step(
-            session, service, station, "realtime", None, None, done=done, total=total, label=steps[2],
+        await _set_pull(
+            session,
+            status="running",
+            done=done,
+            total=total,
+            message=f"已完成{station.name}的{steps[1]}",
         )
-        await save_readings(session, latest, station_name=station.name, pollute_type=station.pollute_type, pollute_type_name=station.pollute_type_name, oper_state=station.oper_state, oper_state_name=station.oper_state_name, update_latest=True)
+        latest = await _pull_step(
+            session,
+            service,
+            station,
+            "realtime",
+            None,
+            None,
+            done=done,
+            total=total,
+            label=steps[2],
+        )
+        await save_readings(
+            session,
+            latest,
+            station_name=station.name,
+            pollute_type=station.pollute_type,
+            pollute_type_name=station.pollute_type_name,
+            oper_state=station.oper_state,
+            oper_state_name=station.oper_state_name,
+            update_latest=True,
+        )
         done += 1
-        await _set_pull(session, status="running", done=done, total=total, message=f"已完成{station.name}的{steps[2]}")
-    summary = f"已拉取 {len(stations)} 个站点：日均值 {day_times} 天，小时值 {hour_times} 个时点"
+        await _set_pull(
+            session,
+            status="running",
+            done=done,
+            total=total,
+            message=f"已完成{station.name}的{steps[2]}",
+        )
+    summary = (
+        f"已拉取 {len(stations)} 个站点："
+        f"日均值 {day_times} 天，小时值 {hour_times} 个时点"
+    )
     await _set_pull(session, status="success", done=total, total=total, message=summary)
     return summary
 
 
-async def _pull_step(session, service, station, granularity, begin, end, *, done: int, total: int, label: str):
+async def _pull_step(
+    session: AsyncSession,
+    service: MonitoringService,
+    station: MonitoringStationOut,
+    granularity: Literal["realtime", "minute", "hour", "day"],
+    begin: str | None,
+    end: str | None,
+    *,
+    done: int,
+    total: int,
+    label: str,
+) -> MonitoringReadingsOut:
     await _set_pull(
         session,
         status="running",
@@ -235,17 +333,25 @@ async def _pull_step(session, service, station, granularity, begin, end, *, done
         total=total,
         message=f"正在拉取{station.name}的{label}",
     )
-    return await service.readings(mn=station.mn, granularity=granularity, begin=begin, end=end)
+    return await service.readings(
+        mn=station.mn, granularity=granularity, begin=begin, end=end
+    )
 
 
-async def _pull_row(session: AsyncSession, *, create: bool):
-    from app.modules.environment.models import EnvironmentFeishuSettings
-
+async def _pull_row(
+    session: AsyncSession, *, create: bool
+) -> EnvironmentFeishuSettings | None:
     row = (
-        await session.execute(
-            select(EnvironmentFeishuSettings).where(EnvironmentFeishuSettings.is_deleted.is_(False))
+        (
+            await session.execute(
+                select(EnvironmentFeishuSettings).where(
+                    EnvironmentFeishuSettings.is_deleted.is_(False)
+                )
+            )
         )
-    ).scalars().first()
+        .scalars()
+        .first()
+    )
     if row is None and create:
         row = EnvironmentFeishuSettings()
         session.add(row)
@@ -273,7 +379,9 @@ async def _set_pull(
     await session.commit()
 
 
-def _pull_view(row=None) -> dict[str, object]:
+def _pull_view(
+    row: EnvironmentFeishuSettings | None = None,
+) -> dict[str, object]:
     if row is None:
         return {"status": "idle", "done": 0, "total": 0, "message": "", "error": ""}
     return {

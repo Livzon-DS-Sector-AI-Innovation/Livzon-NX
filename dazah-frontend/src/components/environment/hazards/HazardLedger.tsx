@@ -298,7 +298,7 @@ export function HazardLedger() {
       width: columnWidth(name),
       fixed: name === '编号' ? 'left' : undefined,
       onCell: () => ({ className: name === '隐患内容' || name === '整改措施' ? styles.wrapCell : undefined }),
-      render: (value: unknown, record: { record_id: string }) => {
+      render: (value: unknown) => {
         if (Array.isArray(value)) {
           return renderFeishuValue(value, silentMessage, { fieldName: name })
         }

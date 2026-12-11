@@ -6,8 +6,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.exceptions import AppException
 from app.core.response import success_response
-from app.modules.environment.monitoring_store import local_readings, list_local_stations
-from app.modules.environment.monitoring_sync import backfill_minute_day, upstream_service
+from app.modules.environment.monitoring_store import list_local_stations, local_readings
+from app.modules.environment.monitoring_sync import (
+    backfill_minute_day,
+    upstream_service,
+)
 from app.modules.environment.monitoring_trend import Period, load_trend
 
 router = APIRouter()
@@ -44,7 +47,9 @@ async def monitoring_trend(
     explain: bool = Query(default=False),
     db: AsyncSession = Depends(get_db),
 ) -> object:
-    return success_response(data=await load_trend(db, mn=mn, period=period, explain=explain))
+    return success_response(
+        data=await load_trend(db, mn=mn, period=period, explain=explain)
+    )
 
 
 @router.post("/monitoring/backfill", summary="补录一天分钟数据")

@@ -152,14 +152,18 @@ def _realtime_window() -> tuple[str, str]:
     return begin, end
 
 
-def _validated_range(granularity: str, begin: str | None, end: str | None) -> tuple[str, str]:
+def _validated_range(
+    granularity: str, begin: str | None, end: str | None
+) -> tuple[str, str]:
     if not begin or not end:
         raise AppException(status_code=422, message="请填写开始时间和结束时间")
     try:
         start = datetime.strptime(begin, _TIME_FORMAT)
         stop = datetime.strptime(end, _TIME_FORMAT)
     except ValueError as exc:
-        raise AppException(status_code=422, message="时间格式应为 YYYY-MM-DD HH:MM:SS") from exc
+        raise AppException(
+            status_code=422, message="时间格式应为 YYYY-MM-DD HH:MM:SS"
+        ) from exc
     if stop < start:
         raise AppException(status_code=422, message="结束时间不能早于开始时间")
     if stop - start > RANGE_LIMIT[granularity]:
@@ -184,7 +188,9 @@ def _flatten(
             display = factor_display(code, str(factor.get("name") or ""))
             if code not in seen:
                 seen.add(code)
-                columns.append(FactorColumnOut(code=code, name=display.name, unit=display.unit))
+                columns.append(
+                    FactorColumnOut(code=code, name=display.name, unit=display.unit)
+                )
                 if code not in _known_codes():
                     _log_unknown_code(code)
             flag = str(factor.get("flag") or "")

@@ -103,13 +103,16 @@ def present_cell(value: object) -> object:
                 token = str(item.get("file_token") or "").strip()
                 if not token:
                     continue
-                photos.append({
-                    "name": str(item.get("name") or ""),
-                    "index": str(len(photos)),
-                })
+                photos.append(
+                    {
+                        "name": str(item.get("name") or ""),
+                        "index": str(len(photos)),
+                    }
+                )
             return photos
         named = [
-            item for item in dicts
+            item
+            for item in dicts
             if item.get("name") and (item.get("id") or item.get("en_name"))
         ]
         if named:
@@ -118,10 +121,12 @@ def present_cell(value: object) -> object:
                 name = str(item.get("name") or "").strip()
                 if not name:
                     continue
-                people.append({
-                    "name": name,
-                    "avatar_url": str(item.get("avatar_url") or ""),
-                })
+                people.append(
+                    {
+                        "name": name,
+                        "avatar_url": str(item.get("avatar_url") or ""),
+                    }
+                )
             return people
     return display_cell(value)
 
@@ -183,10 +188,16 @@ def _stored_tables(model: HazardLedgerConfig | None) -> list[dict[str, str]]:
 
 async def _row(session: AsyncSession) -> HazardLedgerConfig | None:
     return (
-        await session.execute(
-            select(HazardLedgerConfig).where(HazardLedgerConfig.is_deleted.is_(False))
+        (
+            await session.execute(
+                select(HazardLedgerConfig).where(
+                    HazardLedgerConfig.is_deleted.is_(False)
+                )
+            )
         )
-    ).scalars().first()
+        .scalars()
+        .first()
+    )
 
 
 async def _credentials(session: AsyncSession) -> tuple[str, str]:
@@ -284,9 +295,7 @@ async def _require_binding(
     model = await _row(session)
     tables = _stored_tables(model)
     if model is None or not model.app_token.strip() or not tables:
-        raise hazard_error(
-            422, "尚未绑定环保隐患台账", "ENVIRONMENT_HAZARD_UNBOUND"
-        )
+        raise hazard_error(422, "尚未绑定环保隐患台账", "ENVIRONMENT_HAZARD_UNBOUND")
     return model, tables
 
 
@@ -336,9 +345,7 @@ async def list_records(session: AsyncSession, table_id: str) -> dict[str, object
     model, tables = await _require_binding(session)
     selected = table_id.strip()
     if selected not in {item["table_id"] for item in tables}:
-        raise hazard_error(
-            422, "这张表不在已保存的页签里", "ENVIRONMENT_HAZARD_TABLE"
-        )
+        raise hazard_error(422, "这张表不在已保存的页签里", "ENVIRONMENT_HAZARD_TABLE")
     app_id, secret = await _credentials(session)
     client = _client(model.app_token, app_id, secret)
     fields = await _call(client.list_fields(selected))
@@ -389,24 +396,30 @@ def publish_cell(record_id: str, table_id: str, field: str, value: object) -> ob
             published.append(item)
             continue
         if "index" in item:
-            params = urlencode({
-                "table_id": table_id,
-                "field": field,
-                "index": str(item.get("index") or "0"),
-            })
+            params = urlencode(
+                {
+                    "table_id": table_id,
+                    "field": field,
+                    "index": str(item.get("index") or "0"),
+                }
+            )
             record = quote(record_id, safe="")
-            published.append({
-                "name": str(item.get("name") or ""),
-                "content_url": (
-                    f"/api/v1/environment/hazards/records/{record}/attachments/content?{params}"
-                ),
-            })
+            published.append(
+                {
+                    "name": str(item.get("name") or ""),
+                    "content_url": (
+                        f"/api/v1/environment/hazards/records/{record}/attachments/content?{params}"
+                    ),
+                }
+            )
             continue
         if "name" in item:
-            published.append({
-                "name": str(item.get("name") or ""),
-                "avatar_url": str(item.get("avatar_url") or ""),
-            })
+            published.append(
+                {
+                    "name": str(item.get("name") or ""),
+                    "avatar_url": str(item.get("avatar_url") or ""),
+                }
+            )
             continue
         published.append(item)
     return published
@@ -424,13 +437,13 @@ def attachment_at(raw: object, index: int) -> dict[str, str] | None:
         if not token:
             continue
         if found == index:
-            url = item.get("url") if isinstance(item.get("url"), str) else ""
-            tmp = item.get("tmp_url") if isinstance(item.get("tmp_url"), str) else ""
+            url_value = item.get("url")
+            tmp_value = item.get("tmp_url")
             return {
                 "file_token": token,
                 "name": str(item.get("name") or ""),
-                "url": url,
-                "tmp_url": tmp,
+                "url": url_value if isinstance(url_value, str) else "",
+                "tmp_url": tmp_value if isinstance(tmp_value, str) else "",
             }
         found += 1
     return None
@@ -516,9 +529,7 @@ async def read_attachment(
     model, tables = await _require_binding(session)
     selected = table_id.strip()
     if selected not in {item["table_id"] for item in tables}:
-        raise hazard_error(
-            422, "这张表不在已保存的页签里", "ENVIRONMENT_HAZARD_TABLE"
-        )
+        raise hazard_error(422, "这张表不在已保存的页签里", "ENVIRONMENT_HAZARD_TABLE")
     app_id, secret = await _credentials(session)
     client = _client(model.app_token, app_id, secret)
     record = await _call(client.get_record(selected, record_id))
@@ -590,14 +601,14 @@ async def _download_fallback(
     data = payload.get("data") if isinstance(payload, dict) else None
     raw_entries = data.get("tmp_download_urls") if isinstance(data, dict) else None
     entries = raw_entries if isinstance(raw_entries, list) else []
-    signed = next(
-        (
-            item.get("tmp_download_url")
-            for item in entries
-            if isinstance(item, dict) and isinstance(item.get("tmp_download_url"), str)
-        ),
-        "",
-    )
+    signed = ""
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        candidate = entry.get("tmp_download_url")
+        if isinstance(candidate, str):
+            signed = candidate
+            break
     parsed = urlparse(signed)
     if parsed.scheme != "https" or not parsed.hostname:
         raise _upstream_failure()

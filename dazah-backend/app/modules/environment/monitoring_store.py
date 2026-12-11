@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select, text
@@ -42,10 +43,14 @@ def format_local_time(value: datetime | None) -> str | None:
 
 async def list_local_stations(session: AsyncSession) -> list[MonitoringStationOut]:
     rows = (
-        await session.execute(
-            select(MonitoringStation).where(MonitoringStation.is_deleted.is_(False))
+        (
+            await session.execute(
+                select(MonitoringStation).where(MonitoringStation.is_deleted.is_(False))
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     rank = {mn: index for index, mn in enumerate(STATION_ORDER)}
     ordered = sorted(rows, key=lambda item: rank.get(item.mn, len(STATION_ORDER)))
     return [_station_out(item) for item in ordered]
@@ -82,7 +87,9 @@ async def local_readings(
         item.code: item
         for item in (
             await session.execute(
-                select(MonitoringFactorDef).where(MonitoringFactorDef.is_deleted.is_(False))
+                select(MonitoringFactorDef).where(
+                    MonitoringFactorDef.is_deleted.is_(False)
+                )
             )
         ).scalars()
     }
@@ -106,7 +113,11 @@ async def local_readings(
         if row is None:
             row = ReadingRowOut(data_time=stamp, values={})
             grouped[stamp] = row
-        number = float(reading.value) if isinstance(reading.value, int | float | Decimal) else None
+        number = (
+            float(reading.value)
+            if isinstance(reading.value, int | float | Decimal)
+            else None
+        )
         row.values[code] = ReadingValueOut(
             value=number,
             flag=reading.flag,
@@ -190,10 +201,14 @@ async def mark_sync_failure(session: AsyncSession, reason: str) -> None:
     """Keep stored readings and record why the latest upstream pull failed."""
     now = datetime.now(SHANGHAI)
     rows = (
-        await session.execute(
-            select(MonitoringStation).where(MonitoringStation.is_deleted.is_(False))
+        (
+            await session.execute(
+                select(MonitoringStation).where(MonitoringStation.is_deleted.is_(False))
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     for station in rows:
         station.last_failure_at = now
         station.last_failure_reason = reason[:200]
@@ -238,7 +253,5 @@ def _station_out(station: MonitoringStation) -> MonitoringStationOut:
     )
 
 
-def _new_id():
-    from uuid import uuid4
-
+def _new_id() -> UUID:
     return uuid4()

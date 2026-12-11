@@ -17,6 +17,10 @@ from app.modules.environment.monitoring_analysis import (
     scan_chart_findings,
 )
 from app.modules.environment.monitoring_factors import flag_label
+from app.modules.environment.monitoring_schemas import (
+    MonitoringReadingsOut,
+    ReadingRowOut,
+)
 from app.modules.environment.monitoring_store import (
     format_local_time,
     local_readings,
@@ -68,12 +72,20 @@ async def load_trend(
                     "flag_label": item.flag_label or flag_label(item.flag),
                 }
             )
-            grouped[code].append(ChartSample(row.data_time, float(item.value), item.flag or "N"))
+            grouped[code].append(
+                ChartSample(row.data_time, float(item.value), item.flag or "N")
+            )
     settings = (
-        await session.execute(
-            select(EnvironmentFeishuSettings).where(EnvironmentFeishuSettings.is_deleted.is_(False))
+        (
+            await session.execute(
+                select(EnvironmentFeishuSettings).where(
+                    EnvironmentFeishuSettings.is_deleted.is_(False)
+                )
+            )
         )
-    ).scalars().first()
+        .scalars()
+        .first()
+    )
     station = (
         await session.execute(
             select(MonitoringStation).where(
@@ -120,7 +132,9 @@ async def _anchor(session: AsyncSession, mn: str) -> datetime:
     return latest if latest < now - timedelta(hours=6) else now
 
 
-def _covers(rows, begin: datetime, granularity: str) -> bool:
+def _covers(
+    rows: list[ReadingRowOut], begin: datetime, granularity: str
+) -> bool:
     times = []
     for row in rows:
         try:
@@ -134,11 +148,23 @@ def _covers(rows, begin: datetime, granularity: str) -> bool:
     return earliest <= begin + slack
 
 
-async def _ensure(session, mn, granularity, begin: datetime, end: datetime, limit: int | None = None):
+async def _ensure(
+    session: AsyncSession,
+    mn: str,
+    granularity: Literal["realtime", "minute", "hour", "day"],
+    begin: datetime,
+    end: datetime,
+    limit: int | None = None,
+) -> MonitoringReadingsOut:
     begin_text = begin.strftime("%Y-%m-%d %H:%M:%S")
     end_text = end.strftime("%Y-%m-%d %H:%M:%S")
     current = await local_readings(
-        session, mn=mn, granularity=granularity, begin=begin_text, end=end_text, limit=limit
+        session,
+        mn=mn,
+        granularity=granularity,
+        begin=begin_text,
+        end=end_text,
+        limit=limit,
     )
     if _covers(current.rows, begin, granularity):
         return current
@@ -150,7 +176,12 @@ async def _ensure(session, mn, granularity, begin: datetime, end: datetime, limi
             await save_readings(session, fetched, station_name=fetched.station_name)
             await session.commit()
             current = await local_readings(
-                session, mn=mn, granularity=granularity, begin=begin_text, end=end_text, limit=limit
+                session,
+                mn=mn,
+                granularity=granularity,
+                begin=begin_text,
+                end=end_text,
+                limit=limit,
             )
     except Exception:
         return current

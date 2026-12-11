@@ -4,7 +4,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.response import success_response
-from app.modules.environment.monitoring_sync import begin_history_pull, read_history_pull, run_history_pull
+from app.modules.environment.monitoring_sync import (
+    begin_history_pull,
+    read_history_pull,
+    run_history_pull,
+)
 from app.modules.environment.settings_service import (
     read_settings,
     save_settings,
