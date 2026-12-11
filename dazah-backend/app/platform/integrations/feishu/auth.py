@@ -1,10 +1,20 @@
 """Feishu tenant access token management."""
 
+import os
 import time
+from typing import Any
 
 import httpx
 
 from app.core.exceptions import AppException
+
+
+def open_feishu_client(**kwargs: Any) -> httpx.AsyncClient:
+    """飞书开放平台客户端。配置了 FEISHU_HTTPS_PROXY 时走该代理。"""
+    proxy = os.getenv("FEISHU_HTTPS_PROXY", "").strip()
+    if proxy:
+        kwargs.setdefault("proxy", proxy)
+    return httpx.AsyncClient(**kwargs)
 
 
 class FeishuCredentialsRequiredError(AppException):
@@ -44,7 +54,7 @@ class FeishuAuth:
         if cached and time.time() < cached[1] - 60:
             return cached[0]
 
-        async with httpx.AsyncClient() as client:
+        async with open_feishu_client() as client:
             resp = await client.post(
                 "https://open.feishu.cn/open-apis/auth/v3/tenant_access_token/internal",
                 json={"app_id": app_id, "app_secret": app_secret},

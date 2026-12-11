@@ -1,0 +1,233 @@
+/* @vitest-environment happy-dom */
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { MonitoringBoard } from './MonitoringBoard'
+
+vi.mock('@/components/shared/ThemedEChart', () => ({ default: () => null }))
+
+const stations = [
+  {
+    mn: '40164001201528',
+    name: '热动站烟气检测数据',
+    pollute_type_name: '废气',
+    oper_state_name: '在运',
+    is_online: true,
+    latest_data_time: '2026-12-11 12:45:00',
+  },
+  {
+    mn: '40164001201532',
+    name: '污水总排口在线数据',
+    pollute_type_name: '废水',
+    oper_state_name: '在运',
+    is_online: true,
+    latest_data_time: '2026-12-11 12:45:00',
+  },
+  {
+    mn: '61510002100979',
+    name: 'RTO烟气在线数据',
+    pollute_type_name: '废气',
+    oper_state_name: '在运',
+    is_online: false,
+    latest_data_time: '2026-12-02 14:04:00',
+  },
+]
+
+const readings = {
+  is_online: true,
+  columns: [{ code: 'a01014', name: '烟气湿度', unit: '%' }],
+  rows: [{ data_time: '2026-12-11 12:45:00', values: { a01014: { value: 4.144, flag_label: '正常' } } }],
+}
+
+let root: Root
+let host: HTMLDivElement
+
+beforeEach(() => {
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+  vi.unstubAllGlobals()
+})
+
+function jsonResponse(data: unknown, status = 200) {
+  return Promise.resolve(new Response(JSON.stringify({ code: status, data }), { status }))
+}
+
+describe('MonitoringBoard', () => {
+  it('shows station cards and corrected factor units', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/stations')) return jsonResponse(stations)
+      return jsonResponse(readings)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await act(async () => { root.render(<MonitoringBoard />) })
+    await act(async () => { await Promise.resolve() })
+    expect(host.textContent).toContain('热动站烟气检测数据')
+    expect(host.textContent).toContain('污水总排口在线数据')
+    expect(host.textContent).toContain('烟气湿度')
+    expect(host.textContent).toContain('%')
+    expect(host.textContent).toContain('4.144')
+    expect(host.textContent).toContain('历史趋势')
+    const dashboardAt = host.textContent?.indexOf('烟气湿度') ?? -1
+    const historyAt = host.textContent?.indexOf('历史趋势') ?? -1
+    expect(dashboardAt).toBeGreaterThan(-1)
+    expect(historyAt).toBeGreaterThan(dashboardAt)
+  })
+
+  it('splits emission figures from operating conditions and keeps the last offline reading', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/stations')) return jsonResponse(stations)
+      if (url.includes('40164001201532')) {
+        return jsonResponse({
+          is_online: true,
+          columns: [
+            { code: 'w01018', name: '化学需氧量', unit: 'mg/L' },
+            { code: 'w21003', name: '氨氮', unit: 'mg/L' },
+            { code: 'w01001', name: 'pH', unit: '无量纲' },
+            { code: 'w00000', name: '废水流量', unit: 'm³/h' },
+          ],
+          rows: [{
+            data_time: '2026-12-11 13:42:00',
+            values: {
+              w01018: { value: 36.2, flag_label: '正常' },
+              w21003: { value: 0.4772, flag_label: '正常' },
+              w01001: { value: 6.671, flag_label: '正常' },
+              w00000: { value: 48.7732, flag_label: '正常' },
+            },
+          }],
+        })
+      }
+      if (url.includes('61510002100979')) {
+        return jsonResponse({
+          is_online: false,
+          columns: [{ code: 'a00000', name: '废气流量', unit: 'm³/h' }],
+          rows: [{
+            data_time: '2026-12-02 14:04:00',
+            values: { a00000: { value: 13.349, flag_label: '正常' } },
+          }],
+        })
+      }
+        return jsonResponse({
+        is_online: true,
+        columns: [
+          { code: 'a21002', name: '氮氧化物', unit: 'mg/m³' },
+          { code: 'ZSa21002', name: '氮氧化物折算', unit: 'mg/m³' },
+          { code: 'a01012', name: '烟气温度', unit: '℃' },
+        ],
+        rows: [{
+          data_time: '2026-12-11 13:42:00',
+          values: {
+            a21002: { value: 24.854, flag_label: '正常' },
+            ZSa21002: { value: 83.783, flag_label: '正常' },
+            a01012: { value: 86.1, flag_label: '正常' },
+          },
+        }],
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await act(async () => { root.render(<MonitoringBoard />) })
+    await act(async () => { await Promise.resolve() })
+    const text = host.textContent ?? ''
+    expect(text.indexOf('排放指标')).toBeGreaterThan(-1)
+    expect(text.indexOf('工况参数')).toBeGreaterThan(text.indexOf('排放指标'))
+    expect(text).toContain('氮氧化物')
+    expect(text).toContain('a21002')
+    const rawOxides = [...host.querySelectorAll('article')].find((node) => node.textContent?.includes('a21002') && !node.textContent?.includes('折算'))
+    const convertedOxides = [...host.querySelectorAll('article')].find((node) => node.textContent?.includes('氮氧化物折算'))
+    expect(rawOxides?.textContent).not.toContain('标准')
+    expect(convertedOxides?.textContent).toContain('标准 ≤200')
+    expect(convertedOxides?.textContent).toContain('基准氧含量 9%')
+    expect(text).toContain('mg/m³')
+    expect(text).toContain('24.854')
+    expect(text).toContain('正常')
+    const emission = [...host.querySelectorAll('article')].find((node) => node.textContent?.includes('氮氧化物'))
+    const condition = [...host.querySelectorAll('article')].find((node) => node.textContent?.includes('烟气温度'))
+    expect(emission?.parentElement?.className).not.toBe(condition?.parentElement?.className)
+
+    const wastewater = [...host.querySelectorAll('button')].find((node) => node.textContent?.includes('污水总排口'))
+    await act(async () => { wastewater?.click() })
+    await act(async () => { await Promise.resolve() })
+    expect(host.textContent).toContain('水质指标')
+    expect(host.textContent).toContain('36.2')
+    expect(host.textContent).toContain('标准 ≤200')
+    expect(host.textContent).toContain('标准 ≤25')
+    expect(host.textContent).toContain('标准 6～9')
+    expect(host.textContent).toContain('标准 ≤312.5')
+    expect(host.textContent).toContain('日排放 7500 m³')
+    expect(host.textContent).not.toContain('基准氧含量 9%')
+
+    const rto = [...host.querySelectorAll('button')].find((node) => node.textContent?.includes('RTO'))
+    await act(async () => { rto?.click() })
+    await act(async () => { await Promise.resolve() })
+    expect(host.textContent).toContain('离线，显示最后一条')
+    expect(host.textContent).toContain('2026-12-02 14:04:00')
+    expect(host.textContent).toContain('13.349')
+    expect(host.textContent).not.toContain('标准 ≤312.5')
+    expect(host.textContent).not.toContain('标准 ≤200')
+    expect(host.textContent).not.toContain('基准氧含量 9%')
+    expect(host.textContent).not.toContain('地图')
+    expect(host.textContent).not.toContain('视频')
+  })
+
+  it('shows analysis text for an abnormal point on the trend', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/stations')) return jsonResponse(stations)
+      if (url.includes('/monitoring/trend')) {
+        return jsonResponse({
+          points: [{
+            time: '2026-12-11 15:00:00',
+            factor: '氮氧化物',
+            code: 'a21002',
+            unit: 'mg/m³',
+            value: 80,
+            flag_label: '故障',
+          }],
+          findings: [{
+            time: '2026-12-11 15:00:00',
+            factor: '氮氧化物',
+            code: 'a21002',
+            condition: 'anomaly',
+            label: '故障',
+            text: '热动站的氮氧化物在2026-12-11 15:00:00标记为故障',
+          }],
+        })
+      }
+      return jsonResponse(readings)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await act(async () => { root.render(<MonitoringBoard />) })
+    await act(async () => { await Promise.resolve() })
+    await act(async () => { await Promise.resolve() })
+    expect(host.textContent).toContain('小幅波动不标')
+    expect(host.textContent).toContain('热动站的氮氧化物在2026-12-11 15:00:00标记为故障')
+  })
+
+  it('shows a load failure separately from an empty result', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 502 })))
+    await act(async () => { root.render(<MonitoringBoard />) })
+    await act(async () => { await Promise.resolve() })
+    expect(host.textContent).toContain('服务暂时不可用，请稍后重试')
+    expect(host.textContent).toContain('加载失败')
+    expect(host.textContent).not.toContain('该时间范围内没有数据')
+  })
+
+  it('keeps the station list when the latest reading fails', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/stations')) return jsonResponse(stations)
+      return Promise.resolve(new Response('', { status: 502 }))
+    }))
+    await act(async () => { root.render(<MonitoringBoard />) })
+    await act(async () => { await Promise.resolve() })
+    expect(host.textContent).toContain('热动站烟气检测数据')
+    expect(host.textContent).toContain('服务暂时不可用，请稍后重试')
+  })
+})

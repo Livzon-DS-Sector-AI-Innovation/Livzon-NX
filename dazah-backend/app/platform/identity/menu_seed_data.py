@@ -1376,6 +1376,18 @@ _LEGACY_SEED_MENUS: list[dict[str, Any]] = [
             ),
         ],
     ),
+    _n(
+        "environment",
+        "环保管理",
+        "/environment",
+        icon="beaker",
+        children=[
+            _n("home", "环保管理首页", "/environment"),
+            _n("monitoring", "污染源自动监控", "/environment/monitoring"),
+            _n("hazards", "环保隐患", "/environment/hazards"),
+            _n("settings", "环保设置", "/environment/settings"),
+        ],
+    ),
 ]
 
 # The first batch follows the live frontend menu through a reproducible export.

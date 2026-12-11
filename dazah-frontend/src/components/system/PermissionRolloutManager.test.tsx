@@ -82,11 +82,11 @@ it('only lists modules configured in the top navigation', async () => {
   ] satisfies PermissionModuleIntegrationOut[])
   await show()
   const rows = [...host.querySelectorAll('tbody tr[data-row-key]')]
-  expect(rows).toHaveLength(1)
-  expect(rows[0].textContent).toContain('质量管理')
+  expect(rows.map((row) => row.getAttribute('data-row-key'))).toEqual(['quality', 'environment'])
+  expect(host.textContent).toContain('质量管理')
+  expect(host.textContent).toContain('环保管理')
   expect(host.textContent).not.toContain('产品管理')
   expect(host.textContent).not.toContain('申报资料撰写')
-  expect(host.textContent).not.toContain('环保管理')
   expect(host.textContent).not.toContain('法规追踪')
 })
 
