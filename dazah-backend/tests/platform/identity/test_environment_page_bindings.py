@@ -1,0 +1,44 @@
+from app.platform.identity.menu_seed_data import SEED_MENUS
+from app.platform.identity.page_policy import api_binding_for_route, get_page_definition
+
+
+def test_environment_menu_lists_monitoring_hazards_and_settings() -> None:
+    environment = next(node for node in SEED_MENUS if node["key"] == "environment")
+    children = {child["key"]: child for child in environment["children"]}
+    assert children["monitoring"]["path"] == "/environment/monitoring"
+    assert children["hazards"]["name"] == "环保隐患"
+    assert children["hazards"]["path"] == "/environment/hazards"
+    assert children["settings"]["path"] == "/environment/settings"
+
+
+def test_hazard_reads_and_settings_writes_use_separate_pages() -> None:
+    hazards = get_page_definition("environment:hazards")
+    settings = get_page_definition("environment:settings")
+    assert hazards is not None and hazards.route_path == "/environment/hazards"
+    assert settings is not None
+    for method, path in (
+        ("GET", "/api/v1/environment/hazards/tabs"),
+        ("GET", "/api/v1/environment/hazards/records"),
+        (
+            "GET",
+            "/api/v1/environment/hazards/records/{record_id}/attachments/content",
+        ),
+        (
+            "GET",
+            "/api/v1/environment/hazards/records/{record_id}/attachments/thumbnail",
+        ),
+    ):
+        binding = api_binding_for_route(method, path)
+        assert binding is not None
+        assert binding.page_keys == ("environment:hazards",)
+        assert binding.permission == "query"
+    for method, path in (
+        ("PUT", "/api/v1/environment/hazards/config"),
+        ("POST", "/api/v1/environment/hazards/resolve"),
+        ("POST", "/api/v1/environment/hazards/test"),
+    ):
+        binding = api_binding_for_route(method, path)
+        assert binding is not None
+        assert binding.page_keys == ("environment:settings",)
+        assert binding.permission == "operate"
+        assert binding.sensitive_action == "sync_config"
