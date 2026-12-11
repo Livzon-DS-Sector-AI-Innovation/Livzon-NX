@@ -7,7 +7,11 @@ import type { TableColumnsType } from 'antd'
 import { renderFeishuValue } from '@/components/shared/renderFeishuValue'
 import styles from './HazardLedger.module.css'
 
-const silentMessage = { error: () => undefined }
+const silentMessage = {
+  error: (_content: string) => {
+    return undefined
+  },
+}
 
 const PAGE_KEY = 'environment:hazards'
 
@@ -18,7 +22,7 @@ interface HazardTab {
 
 type HazardCell = string | Array<Record<string, string>>
 
-interface HazardRow {
+export interface HazardRow {
   record_id: string
   values: Record<string, HazardCell>
 }

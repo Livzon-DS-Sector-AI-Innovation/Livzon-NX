@@ -2,10 +2,11 @@ import { getUserErrorMessage } from '@/lib/user-error'
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { Avatar, Image, Space } from 'antd'
-import type { App } from 'antd'
 import dayjs from 'dayjs'
 
-type FeishuMessage = Pick<ReturnType<typeof App.useApp>['message'], 'error'>
+type FeishuMessage = {
+  error: (content: string) => void
+}
 
 export interface FeishuAttachment {
   name?: string
