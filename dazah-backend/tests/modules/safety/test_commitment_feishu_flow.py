@@ -352,8 +352,15 @@ def test_build_workshop_fills_summary_card() -> None:
     )
     assert card["header"]["title"]["content"] == "各车间填报内容汇总 · 2026-12-09"
     text = json.dumps(card, ensure_ascii=False)
-    assert "运行 5" in text
+    # 装置六态逐项展示（与公告/填报卡同措辞），含试生产/开车/停车
+    assert "正在运行装置套数 5" in text
+    assert "已停产装置套数 1" in text
+    assert "检修装置套数 0" in text
+    assert "试生产装置套数 0" in text
+    assert "正在开车装置套数 0" in text
+    assert "正在停车装置套数 0" in text
     assert "/6" not in text  # 不再展示各车间填的总数格
+    assert "生产装置总套数" not in text
     assert "特殊作业 1 处" in text
     assert "隐患 1 条（整改：是）" in text
     assert "承包商作业 否" in text
@@ -362,6 +369,331 @@ def test_build_workshop_fills_summary_card() -> None:
     assert "包保责任制 不涉及" in text
     assert "动力部" in text and "未填报" in text
     assert "已提交车间" in text and "1 个" in text
+
+
+def test_step2_card_lists_all_work_types_and_dike() -> None:
+    """第②步：参考图全部作业类型都有输入格；罐区防火堤内动火为是/否下拉。"""
+    values = forms.initial_values(
+        {
+            "dike_hot_work": True,
+            "special_work": {"hot_work_special": 1, "lifting": 2},
+        }
+    )
+    assert values["dike_hot_work"] == "yes"
+    assert values["special_work"]["hot_work_special"] == 1
+    assert values["special_work"]["lifting"] == 2
+    expected = [
+        "special_work.hot_work_special",
+        "special_work.hot_work_level1",
+        "special_work.hot_work_level2",
+        "dike_hot_work",
+        "special_work.confined_space",
+        "special_work.blind_plate",
+        "special_work.height_work",
+        "special_work.lifting",
+        "special_work.temporary_electricity",
+        "special_work.excavation",
+        "special_work.road_breaking",
+        "special_work.maintenance",
+        "special_work.other",
+    ]
+    for module in (forms.MODULE_REPORT, forms.MODULE_WORKSHOP):
+        card = forms.build_step_card(
+            "2026-12-09", 2, values, module=module, ws_name="201一车间",
+        )
+        form = next(
+            el for el in card["body"]["elements"] if el.get("tag") == "form"
+        )
+        names = [
+            el.get("name")
+            for el in form["elements"]
+            if el.get("tag") in ("input", "select_static")
+        ]
+        if module == forms.MODULE_REPORT:
+            assert names == ["special_work_total", *expected]
+        else:
+            assert names == expected  # 车间卡不显示总数格
+        dike = next(
+            el for el in form["elements"] if el.get("name") == "dike_hot_work"
+        )
+        assert [opt["value"] for opt in dike["options"]] == [
+            "yes", "no", "unknown", "na",
+        ]
+        text = json.dumps(form, ensure_ascii=False)
+        assert "是否存在易燃易爆介质的重大危险源罐区防火堤内动火" in text
+        assert "（当前：是）" in text
+        defaults = {
+            el.get("name"): el.get("default_value")
+            for el in form["elements"]
+            if el.get("tag") == "input"
+        }
+        assert defaults["special_work.hot_work_special"] == "1"
+        assert defaults["special_work.lifting"] == "2"
+        assert defaults["special_work.blind_plate"] == "0"
+
+
+def test_merge_step2_dike_hot_work() -> None:
+    merged = forms.merge_step_form_value(
+        forms.default_form_values(),
+        2,
+        {"special_work.hot_work_special": "1", "dike_hot_work": "no"},
+    )
+    assert merged["special_work"]["hot_work_special"] == 1
+    assert merged["dike_hot_work"] == "no"
+    # 未选择 → 保持「未确认」
+    untouched = forms.merge_step_form_value(
+        forms.default_form_values(), 2, {}
+    )
+    assert untouched["dike_hot_work"] == "unknown"
+    assert untouched["special_work"]["maintenance"] == 0
+
+
+def test_default_enterprise_status_contains_all_work_types() -> None:
+    from app.modules.safety.service.safety_commitment import (
+        default_enterprise_status,
+    )
+
+    status = default_enterprise_status()
+    assert set(status["special_work"]) == {
+        key for key, _label in forms.SPECIAL_WORK_BREAKDOWN
+    }
+    assert status["dike_hot_work"] is None
+
+
+def test_aggregate_fills_sums_all_work_types_and_dike() -> None:
+    """特殊作业总数 = 各类子项相加；罐区防火堤内动火任一车间「是」即「是」。"""
+
+    def _row(**fields: Any) -> SimpleNamespace:
+        return SimpleNamespace(fields=fields)
+
+    rows = [
+        _row(
+            special_work={"hot_work_special": 1, "blind_plate": 2, "lifting": "3"},
+            dike_hot_work="no",
+        ),
+        _row(
+            special_work={"hot_work_level1": 4, "maintenance": 1, "other": 1},
+            dike_hot_work=True,
+        ),
+        _row(special_work={"height_work": 2}, dike_hot_work="na"),
+    ]
+    status = ws_service._aggregate_fills(rows)
+    sw = status["special_work"]
+    assert sw["hot_work_special"] == 1 and sw["blind_plate"] == 2
+    assert sw["lifting"] == 3 and sw["hot_work_level1"] == 4
+    assert sw["maintenance"] == 1 and sw["other"] == 1
+    assert sw["temporary_electricity"] == 0
+    assert sum(sw.values()) == 14
+    assert status["special_work_total"] == 14
+    assert status["dike_hot_work"] is True
+
+    # 全部「否/不涉及」→ 否；未填 → None
+    only_no = ws_service._aggregate_fills(
+        [_row(dike_hot_work="no"), _row(dike_hot_work=None)]
+    )
+    assert only_no["dike_hot_work"] is False
+    assert ws_service._aggregate_fills([_row()])["dike_hot_work"] is None
+
+
+def test_workshop_fills_summary_card_lists_all_work_types() -> None:
+    """汇总卡：特殊作业明细列出全部类型（合计与各类相加一致）+ 堤内动火。"""
+    card = forms.build_workshop_fills_summary_card(
+        "2026-12-09",
+        [
+            {
+                "workshop_name": "201一车间",
+                "filled_by_name": "张三",
+                "fields": {
+                    "special_work": {"hot_work_special": 1, "blind_plate": 2},
+                    "dike_hot_work": True,
+                },
+            },
+        ],
+    )
+    text = json.dumps(card, ensure_ascii=False)
+    assert "特殊作业 3 处" in text
+    assert "特级动火 1" in text and "盲板抽堵 2" in text
+    assert "吊装 0" in text and "检维修 0" in text
+    assert "罐区防火堤内动火 是" in text
+
+
+def _form_inputs(card: dict[str, Any]) -> dict[str, Any]:
+    form = next(
+        el for el in card["body"]["elements"] if el.get("tag") == "form"
+    )
+    return {
+        el.get("name"): el.get("default_value")
+        for el in form["elements"]
+        if el.get("tag") == "input"
+    }
+
+
+def test_safety_card_step3_has_staff_counts_and_prefill() -> None:
+    """安全部汇总卡第③步有在岗/承包商人数格并预填聚合值；车间卡没有。"""
+    values = forms.initial_values(
+        {
+            "hazard_count": 3,
+            "on_duty_staff_count": 248,
+            "contractor_staff_count": 8,
+        }
+    )
+    assert values["hazard_count"] == 3
+    assert values["on_duty_staff_count"] == 248
+    assert values["contractor_staff_count"] == 8
+
+    safety = forms.build_step_card("2026-12-09", 3, values)
+    workshop = forms.build_step_card(
+        "2026-12-09", 3, values,
+        module=forms.MODULE_WORKSHOP, ws_name="201一车间",
+    )
+    safety_inputs = _form_inputs(safety)
+    assert safety_inputs["hazard_count"] == "3"
+    assert safety_inputs["on_duty_staff_count"] == "248"
+    assert safety_inputs["contractor_staff_count"] == "8"
+    text = json.dumps(safety, ensure_ascii=False)
+    assert "当日生产厂区内在岗职工人数" in text
+    assert "作业承包商人员数" in text
+    workshop_inputs = _form_inputs(workshop)
+    assert "on_duty_staff_count" not in workshop_inputs
+    assert "contractor_staff_count" not in workshop_inputs
+
+    merged = forms.merge_step_form_value(
+        forms.default_form_values(),
+        3,
+        {"on_duty_staff_count": "248", "contractor_staff_count": "8"},
+    )
+    assert merged["on_duty_staff_count"] == 248
+    assert merged["contractor_staff_count"] == 8
+
+
+def _persons() -> dict[str, dict[str, str]]:
+    return {
+        "main": {"name": "史润", "phone": "13369529413"},
+        "tech": {"name": "路龙龙", "phone": "19909571769"},
+        "ops": {"name": "贾晓", "phone": ""},
+    }
+
+
+def test_render_commitment_text_announcement_placeholders() -> None:
+    """公告模板占位替换：三责任人「姓名(电话)」+ 在岗/承包商人数。"""
+    from app.modules.safety.service.safety_commitment import (
+        DEFAULT_COMMITMENT_TEMPLATE,
+    )
+
+    rendered = forms.render_commitment_text(
+        DEFAULT_COMMITMENT_TEMPLATE,
+        "安全员",
+        "2026-12-10",
+        persons=_persons(),
+        status={"on_duty_staff_count": 248, "contractor_staff_count": 8},
+    )
+    assert (
+        "主要负责人史润(13369529413)、技术负责人路龙龙(19909571769)、"
+        "操作负责人贾晓" in rendered
+    )
+    assert "在岗职工248人、作业承包商人员8人" in rendered
+    assert "{" not in rendered
+
+    # 责任人未配置：主要负责人兜底当前承诺人，其余显示 —；人数缺省 0
+    empty = {
+        key: {"name": "", "phone": ""} for key in ("main", "tech", "ops")
+    }
+    fallback = forms.render_commitment_text(
+        DEFAULT_COMMITMENT_TEMPLATE, "安全员", "2026-12-10", persons=empty,
+    )
+    assert "主要负责人安全员、技术负责人—、操作负责人—" in fallback
+    assert "在岗职工0人、作业承包商人员0人" in fallback
+
+
+def test_commitment_paragraph_switches_legacy_default() -> None:
+    """存量旧默认模板正文展示时换成公告模板；用户改过的正文原样保留。"""
+    from app.modules.safety.service import safety_commitment as svc
+
+    legacy = svc._LEGACY_DEFAULT_TEMPLATE.format(date="2026-12-09")
+    assert svc.is_legacy_default_text(legacy)
+    assert not svc.is_legacy_default_text(
+        legacy.replace("五、", "五（已改）、")
+    )
+    assert not svc.is_legacy_default_text(None)
+
+    report = SimpleNamespace(
+        commitment_text=legacy,
+        publisher_name="安全员",
+        report_date=date(2026, 12, 9),
+        enterprise_status={"on_duty_staff_count": 248},
+    )
+    paragraph = svc.render_commitment_paragraph(report, _persons())
+    assert paragraph.startswith("今日我公司已完成安全风险研判")
+    assert "主要负责人史润(13369529413)" in paragraph
+    assert "在岗职工248人" in paragraph
+
+    custom = SimpleNamespace(
+        commitment_text="自定义正文",
+        publisher_name="安全员",
+        report_date=date(2026, 12, 9),
+        enterprise_status={},
+    )
+    assert svc.render_commitment_paragraph(custom, _persons()) == "自定义正文"
+
+
+async def test_resolve_commitment_persons_keyword_and_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """按角色关键字匹配，未命名的按配置顺序补位；姓名/电话回退用户资料。"""
+    from app.modules.safety.service import commitment_signatures as sig
+
+    class _User:
+        name = "平台姓名"
+        mobile = "+8613800000000"
+
+    class _DB:
+        async def execute(self, *_a: Any, **_kw: Any) -> Any:
+            return SimpleNamespace(scalar_one_or_none=lambda: _User())
+
+    settings = SimpleNamespace(
+        commitment_signers=[
+            {"role": "技术负责人", "name": "李总", "open_id": "ou-b", "phone": "1"},
+            {"role": "签名领导", "name": "", "open_id": "ou-x"},
+            {"role": "操作负责人", "name": "赵总", "open_id": "ou-c", "phone": "3"},
+        ],
+        commitment_signer_open_id="",
+    )
+
+    async def _settings(_db: Any) -> Any:
+        return settings
+
+    monkeypatch.setattr(commitment_notify, "get_commitment_settings", _settings)
+    persons = await sig.resolve_commitment_persons(_DB())
+    assert persons["tech"] == {"name": "李总", "phone": "1"}
+    assert persons["ops"] == {"name": "赵总", "phone": "3"}
+    # 「签名领导」未命中关键字，按顺序补到空着的 main 槽位；姓名/电话回退
+    # 用户资料（手机号去掉 +86 国家码，按 11 位公示）
+    assert persons["main"] == {"name": "平台姓名", "phone": "13800000000"}
+
+    from app.modules.safety.service.commitment_signatures import (
+        _normalize_phone,
+    )
+
+    # 配置里填写的电话原样保留（含 +86 / 座机等）
+    assert _normalize_phone("+8613900000000") == "13900000000"
+    assert _normalize_phone(" 13900000000 ") == "13900000000"
+    assert _normalize_phone("+861390000") == "+861390000"
+
+    # 旧单值列兼容：未配列表时按主要负责人处理
+    settings.commitment_signers = []
+    settings.commitment_signer_open_id = "ou-legacy"
+    legacy = await sig.resolve_commitment_persons(_DB())
+    assert legacy["main"]["name"] == "平台姓名"
+    assert legacy["main"]["phone"] == "13800000000"
+    assert legacy["tech"] == {"name": "", "phone": ""}
+
+    # 未配置签署人：全部为空且不查库
+    settings.commitment_signer_open_id = ""
+    monkeypatch.setattr(commitment_notify, "get_commitment_settings", _settings)
+    empty = await sig.resolve_commitment_persons(_DB())
+    assert empty == {
+        key: {"name": "", "phone": ""} for key in ("main", "tech", "ops")
+    }
 
 
 def test_build_signature_card_reuse_button() -> None:
@@ -462,8 +794,8 @@ async def test_summarize_incomplete_and_complete(
         db_session, date.today()
     )
     assert summarized is True and report is not None
-    # 生产车间总数 = 运行+停产+检修派生相加（每车间 running=1 → 共 N 个）；
-    # 特殊作业总数 = 子项相加（不取各车间填的总数格）
+    # 生产装置总套数 = 正在运行 + 已停产 + 正在停车 + 正在开车（每车间
+    # running=1 → 共 N 个）；特殊作业总数 = 子项相加（不取各车间填的总数格）
     assert report.enterprise_status["workshop_total"] == len(configs)
     assert report.enterprise_status["special_work_total"] == sum(
         idx for idx in range(len(configs))
@@ -849,8 +1181,23 @@ async def test_push_signature_cards(
     sent, failed, unconfigured = await commitment_notify.push_signature_cards(
         db_session, item
     )
-    assert (sent, failed) == (2, 0)
-    assert sent_open_ids == ["ou-signer-1", "ou-signer-2"]
+    # 只推主要负责人；技术/操作负责人仅公示，不推签署卡
+    assert (sent, failed) == (1, 0)
+    assert sent_open_ids == ["ou-signer-1"]
+
+    # 未按角色命名时：配置的第一位即主要负责人（配置谁推谁）
+    sent_open_ids.clear()
+    settings = await commitment_notify.get_commitment_settings(db_session)
+    settings.commitment_signers = [
+        {"role": "签署人1", "name": "王总", "open_id": "ou-signer-2"},
+        {"role": "签署人2", "name": "李总", "open_id": "ou-signer-3"},
+    ]
+    await db_session.flush()
+    sent, failed, _ = await commitment_notify.push_signature_cards(
+        db_session, item
+    )
+    assert (sent, failed) == (1, 0)
+    assert sent_open_ids == ["ou-signer-2"]
 
     # 无签署人配置：跳过
     await _cleanup_tables(db_session)
@@ -860,34 +1207,39 @@ async def test_push_signature_cards(
     assert (sent, failed) == (0, 0)
 
 
-async def test_signature_status_all_signed(
+async def test_signature_status_main_only(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """签署进度只看主要负责人：签完即生效；技术负责人的签名归入 extra。"""
     from app.modules.safety.service.commitment_signatures import (
+        resolve_signing_signers,
         save_signature,
         signature_status,
     )
 
+    settings = SafetyFeishuAppSettings(
+        app_id=f"{_MARK}app",
+        app_secret="x",
+        commitment_signers=[
+            {"role": "主要负责人", "name": "王总", "open_id": "ou-s1"},
+            {"role": "技术负责人", "name": "李总", "open_id": "ou-s2"},
+        ],
+    )
     monkeypatch.setattr(
         "app.modules.safety.service.commitment_notify.get_commitment_settings",
-        AsyncMock(
-            return_value=SafetyFeishuAppSettings(
-                app_id=f"{_MARK}app",
-                app_secret="x",
-                commitment_signers=[
-                    {"role": "主要负责人", "name": "王总", "open_id": "ou-s1"},
-                    {"role": "技术负责人", "name": "李总", "open_id": "ou-s2"},
-                ],
-            )
-        ),
+        AsyncMock(return_value=settings),
     )
+    assert [s["open_id"] for s in resolve_signing_signers(settings)] == ["ou-s1"]
+    status = await signature_status(db_session, date.today())
+    assert (status["signed_count"], status["total"]) == (0, 1)
+    assert status["all_signed"] is False
     await save_signature(
         db_session, report_date=date.today(), signer_open_id="ou-s1",
         signer_name="王总", image_key="commitment-signatures/a.png",
     )
     status = await signature_status(db_session, date.today())
-    assert status["signed_count"] == 1 and status["total"] == 2
-    assert status["all_signed"] is False
+    assert (status["signed_count"], status["total"]) == (1, 1)
+    assert status["all_signed"] is True
     await save_signature(
         db_session, report_date=date.today(), signer_open_id="ou-s2",
         signer_name="李总", image_key="commitment-signatures/b.png",
@@ -895,7 +1247,10 @@ async def test_signature_status_all_signed(
     )
     status2 = await signature_status(db_session, date.today())
     assert status2["all_signed"] is True
-    assert status2["signed_count"] == 2
+    assert status2["signed_count"] == 1
+    assert status2["extra_signatures"][0]["name"] == "李总"
+    assert status2["extra_signatures"][0]["role"] == "技术负责人"
+    assert resolve_signing_signers(None) == []
 
 
 async def test_sign_token_roundtrip() -> None:
@@ -964,6 +1319,12 @@ async def test_resolve_signers_legacy_and_clean(db_session: AsyncSession) -> Non
     )
     assert cleaned[0]["open_id"] == "ou-a"
     assert len(cleaned) == 3
+    # 公示用电话随签署人配置保留；未填为空串
+    with_phone = _clean_signers(
+        [{"role": "主要负责人", "name": "王总", "open_id": "ou-a", "phone": " 139 "}]
+    )
+    assert with_phone[0]["phone"] == "139"
+    assert cleaned[0]["phone"] == ""
 
 
 async def test_signature_status_legacy_signer_and_extra(
@@ -1070,5 +1431,6 @@ def test_render_sign_page_contains_token_and_post_url() -> None:
     )
     assert "tok-abc" in page
     assert "/api/v1/safety/commitment-sign" in page
+    assert "2026-11-09" in page
     assert "王总" in page
     assert "企业安全承诺签署" in page

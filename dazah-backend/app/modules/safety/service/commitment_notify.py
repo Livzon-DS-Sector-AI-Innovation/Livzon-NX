@@ -3,7 +3,8 @@
 流程：推送时间到 → 各车间填报人收「企业状态填报卡」（一人多车间合并
 一条）→ 全部填齐自动汇总 → 到汇总时间推安全部 2 条消息（各车间内容
 汇总 + 预填聚合值的可编辑表单卡）→ 安全部在卡内修改提交，提交即确认
-（平台页面确认先到则失效）→ 签署人收签署卡手写签名，全部签完公告生效。
+（平台页面确认先到则失效）→ 主要负责人收签署卡手写签名，签完公告生效
+（技术/操作负责人只在公告里公示，不推送、不签名）。
 飞书未配置或推送失败只记日志，不影响业务事务；推送目标与
 开关来自 safety.feishu_app_settings（commitment_* 字段）。
 """
@@ -155,7 +156,7 @@ async def push_summary_to_safety(
 
     ① 各车间填报内容汇总（逐车间当天提交的数据）；
     ② 与车间填报卡同结构的可编辑分步表单（预填全厂聚合值，
-    安全部直接在卡内修改提交；提交即确认并推送签署人）。
+    安全部直接在卡内修改提交；提交即确认并推送主要负责人签署卡）。
     """
     from app.modules.safety.feishu.commitment_chat_handler import (
         start_safety_form_card,
@@ -208,7 +209,7 @@ async def push_summary_to_safety(
 async def push_announcement_if_effective(
     db: AsyncSession, report_date: str
 ) -> bool:
-    """全部签署人签完（公告生效）后，向公告接收人推当日生效公告卡。
+    """主要负责人签完（公告生效）后，向公告接收人推当日生效公告卡。
 
     每人一条 DM；当天只推一次（Redis 防重），未配置接收人时不推。
     返回是否实际触发推送。
@@ -246,12 +247,13 @@ async def push_announcement_if_effective(
         )
         return False
     item = await get_report_by_date(db, report_date)
-    # 公告卡只放承诺正文（占位承诺人/日期替换为当前真值），
-    # 不放企业状态统计与 AI 研判
+    # 公告卡只放承诺正文（公告模板占位替换后的真值：包保责任人姓名/电话、
+    # 在岗与承包商人数），不放企业状态统计与 AI 研判
     card = build_announcement_effective_card(
         report_date,
         str(
-            render_commitment_text(
+            item.get("commitment_text_rendered")
+            or render_commitment_text(
                 item.get("commitment_text"),
                 item.get("publisher_name"),
                 report_date,
@@ -286,7 +288,7 @@ async def confirm_safety(
     """安全部确认（飞书卡片/平台二选一，先到生效，后者失效）。
 
     平台确认携带的承诺人（主要负责人）姓名优先于日报已有值；
-    确认即发布并推送签署人；已确认时返回失败与原因。
+    确认即发布并推送主要负责人签署卡；已确认时返回失败与原因。
     """
     from datetime import UTC
     from datetime import datetime as dt
@@ -332,30 +334,34 @@ async def confirm_safety(
         logger.exception("安全承诺确认审计记录失败")
     await db.commit()
     await db.refresh(report)
-    from app.modules.safety.service.safety_commitment import _to_item
+    from app.modules.safety.service.safety_commitment import to_item
 
-    await push_signature_cards(db, _to_item(report))
+    # 条目带展示用承诺正文（占位已替换），签署卡据此放公告全文
+    await push_signature_cards(db, await to_item(db, report))
     return True, ""
 
 
 async def push_signature_cards(
     db: AsyncSession, item: dict[str, Any]
 ) -> tuple[int, int, int]:
-    """发布后向全部签署人（包保三责任人）各推一张签名卡。
+    """发布后向主要负责人推一张签名卡（配置谁推谁）。
 
-    返回（成功数, 失败数, 未配置 open_id 的签署人数）。每人独立：
-    手写签名（免登板）或复用自己的上次签名；全部签完公告才生效。
+    技术负责人、操作负责人只在公告里公示，不推签署卡、不签名。
+    返回（成功数, 失败数, 未配置 open_id 的签署人数）：
+    手写签名（免登板）或复用自己的上次签名；签完公告才生效。
     """
     from app.modules.safety.service.commitment_card_forms import (
         build_announcement_markdown,
+        render_commitment_text,
     )
     from app.modules.safety.service.commitment_signatures import (
-        resolve_signers,
+        resolve_commitment_persons,
+        resolve_signing_signers,
     )
     from app.platform.identity.models import User
 
     settings = await get_commitment_settings(db)
-    signers = resolve_signers(settings)
+    signers = resolve_signing_signers(settings)
     if not signers:
         logger.info(
             "安全承诺签署人未配置（commitment_signers 为空），跳过签署推送"
@@ -366,7 +372,21 @@ async def push_signature_cards(
     )
 
     report_date = str(item.get("report_date") or "")
-    summary = build_announcement_markdown(item)
+    # 签署卡放承诺公告全文（生产企业状态 20 项 + 企业承诺）；承诺正文优先用
+    # 后端已渲染结果，缺省时按包保三责任人配置与安全部填报人数现场替换占位
+    paragraph = str(item.get("commitment_text_rendered") or "").strip()
+    if not paragraph:
+        paragraph = str(
+            render_commitment_text(
+                item.get("commitment_text"),
+                item.get("publisher_name"),
+                report_date,
+                persons=await resolve_commitment_persons(db),
+                status=item.get("enterprise_status") or {},
+            )
+            or ""
+        ).strip()
+    summary = build_announcement_markdown(item, paragraph=paragraph)
     sent = failed = unconfigured = 0
     for signer in signers:
         open_id = signer["open_id"]

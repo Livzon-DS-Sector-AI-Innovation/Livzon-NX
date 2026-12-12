@@ -66078,6 +66078,8 @@ export interface components {
         SafetyCommitmentReportItem: {
             /** Commitment Text */
             commitment_text?: string | null;
+            /** Commitment Text Rendered */
+            commitment_text_rendered?: string | null;
             /** Created At */
             created_at?: string | null;
             /** Enterprise Status */

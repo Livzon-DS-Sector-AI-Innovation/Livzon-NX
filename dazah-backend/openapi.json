@@ -85075,6 +85075,17 @@
             ],
             "title": "Commitment Text"
           },
+          "commitment_text_rendered": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commitment Text Rendered"
+          },
           "created_at": {
             "anyOf": [
               {

@@ -3,13 +3,151 @@
 from __future__ import annotations
 
 import io
+from datetime import UTC, date
+from datetime import datetime as dt
+from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
-from app.modules.safety.api.safety_commitments import safety_commitments_router
+from app.modules.safety.api.safety_commitments import (
+    _commitment_pdf_html,
+    safety_commitments_router,
+)
+
+
+def _pdf_report() -> Any:
+    return SimpleNamespace(
+        id=uuid4(),
+        report_date=date(2026, 12, 9),
+        is_deleted=False,
+        enterprise_status={
+            "workshop_total": 6,
+            "workshop_running": 6,
+            "workshop_stopped": 0,
+            "workshop_maintenance": 0,
+            "trial_production_count": 0,
+            "startup_count": 0,
+            "shutdown_count": 0,
+            "special_work_total": 18,
+            "special_work": {
+                "hot_work_special": 1,
+                "hot_work_level1": 4,
+                "hot_work_level2": 5,
+                "confined_space": 2,
+                "blind_plate": 1,
+                "height_work": 3,
+                "lifting": 0,
+                "temporary_electricity": 1,
+                "excavation": 0,
+                "road_breaking": 0,
+                "maintenance": 1,
+                "other": 0,
+            },
+            "dike_hot_work": True,
+            "hazard_count": 0,
+            "hazard_rectified": True,
+            "contractor_work": True,
+            "contractor_trained": True,
+            "major_hazard_safe": True,
+            "responsibility_implemented": True,
+        },
+        commitment_text=(
+            "今日本公司郑重向全体员工作出安全承诺：\n"
+            "承诺人（主要负责人）：____\n"
+            "承诺日期：2026-11-09"
+        ),
+        publisher_name="张起智",
+        published_at=dt(2026, 12, 9, 0, 0, tzinfo=UTC),
+        risk_assessment={"risk_level": "低", "summary": "研判摘要"},
+    )
+
+
+# 参考图（风险预警平台公告）「生产企业状态」的全部条目，按图中顺序
+_PDF_STATUS_LABELS = (
+    "生产装置总套数",
+    "正在运行装置套数",
+    "已停产装置套数",
+    "正在开车装置套数",
+    "正在停车装置套数",
+    "企业是否处于试生产期",
+    "注:生产装置总套数(包括试生产装置数)=正在运行装置套数+已停产装置套数"
+    "+正在停车装置套数+正在开车装置套数",
+    "特级动火作业",
+    "一级动火作业",
+    "二级动火作业",
+    "是否存在易燃易爆介质的重大危险源罐区防火堤内动火",
+    "进入受限空间作业",
+    "盲板抽堵作业",
+    "高处作业",
+    "吊装作业",
+    "临时用电作业",
+    "动土作业",
+    "断路作业",
+    "检维修作业",
+    "是否有承包商作业",
+)
+
+
+def test_commitment_pdf_html_layout() -> None:
+    """PDF 横板：状态区条目照抄参考图（同序、不多不少）+ 风险框 + 落款。"""
+    html = _commitment_pdf_html(
+        _pdf_report(), b"png", "主要负责人 张起智 / 技术负责人 张起智"
+    )
+    assert "A4 landscape" in html
+    assert "生产企业状态" in html and "企业承诺" in html
+    # 条目齐全且顺序与参考图一致
+    positions = [html.find(label) for label in _PDF_STATUS_LABELS]
+    assert all(pos >= 0 for pos in positions), positions
+    assert positions == sorted(positions)
+    # 参考图脚注序号
+    for mark in ("<sup>①</sup>", "<sup>②</sup>", "<sup>③</sup>"):
+        assert mark in html
+    # 取值
+    assert ">6套<" in html
+    assert ">1处<" in html  # 特级动火
+    assert ">5处<" in html  # 二级动火
+    assert ">低风险<" in html  # 风险等级框
+    # 不多：参考图没有的标题/日期行/发布时间行/风险等级小字
+    for extra in ("<h1", "发布时间", "承诺日期：", "风险等级", "状态："):
+        assert extra not in html
+    # 正文占位替换；原占位行剥离
+    assert "今日本公司郑重向全体员工作出安全承诺" in html
+    assert "____" not in html
+    assert "2026-11-09" not in html
+    assert "包保责任人" not in html  # 参考图样式无公示行
+    # 落款顺序：主要负责人 → 签名图 → 时间戳
+    i_person = html.rfind("主要负责人：张起智")
+    i_img = html.find('class="sig-inline">')
+    i_stamp = html.rfind("2026-12-09 08:00:00")
+    assert i_person < i_img < i_stamp
+
+
+def test_commitment_pdf_html_fallbacks() -> None:
+    """无签名/无研判/空正文/未填报状态的兜底渲染。"""
+    report = _pdf_report()
+    report.commitment_text = ""
+    report.risk_assessment = {}
+    html = _commitment_pdf_html(report, None, "")
+    assert ">未研判<" in html
+    assert "sig-inline'>" not in html
+    assert "2026-12-09 08:00:00" in html
+    assert "主要负责人：张起智" in html
+
+    # 状态未填报：计数为 0，是/否项为「否」
+    report.enterprise_status = {}
+    html_empty = _commitment_pdf_html(report, None, "")
+    assert ">0套<" in html_empty and ">0处<" in html_empty
+    assert ">是<" not in html_empty and ">否<" in html_empty
+    assert "<body>" in html_empty  # 渲染不抛错
+
+    # 承诺人为空 → 落款兜底显示 —
+    report.publisher_name = ""
+    html_no_name = _commitment_pdf_html(report, None, "")
+    assert "主要负责人：—" in html_no_name
 
 
 def _png_bytes() -> bytes:
@@ -176,7 +314,9 @@ class TestCommitmentEndpoints:
             id=rid,
             report_date=date(2026, 11, 14),
             is_deleted=False,
-            enterprise_status={},
+            commitment_text="主要负责人{main_person}，在岗职工{on_duty_count}人",
+            publisher_name="安全员",
+            enterprise_status={"on_duty_staff_count": 248},
         )
 
         class _DB:
@@ -200,6 +340,7 @@ class TestCommitmentEndpoints:
                         "role": "主要负责人",
                         "name": "王总",
                         "open_id": "ou-s1",
+                        "phone": "13900000000",
                     },
                 ],
             )
@@ -209,9 +350,29 @@ class TestCommitmentEndpoints:
             _settings_ok,
         )
 
-        async def _render(report: Any, png: bytes | None) -> bytes:
-            # 主要负责人（王总）签名图进入 PDF 落款
+        async def _persons(_db: Any) -> dict[str, dict[str, str]]:
+            return {
+                "main": {"name": "王总", "phone": "13900000000"},
+                "tech": {"name": "李总", "phone": ""},
+                "ops": {"name": "赵总", "phone": ""},
+            }
+
+        monkeypatch.setattr(sig, "resolve_commitment_persons", _persons)
+
+        async def _render(
+            report: Any,
+            png: bytes | None,
+            signers_label: str = "",
+            *,
+            paragraph: str = "",
+            main_person_name: str = "",
+        ) -> bytes:
+            # 主要负责人（王总）签名图进入 PDF 落款；正文 = 公告模板占位替换
+            # 后的真值（包保责任人「姓名(电话)」+ 安全部填报人数）
             assert png == _png_bytes()
+            assert "王总" in signers_label
+            assert paragraph == "主要负责人王总(13900000000)，在岗职工248人"
+            assert main_person_name == "王总"
             return b"%PDF-1.7 commitment"
 
         monkeypatch.setattr(api_mod, "_render_commitment_pdf", _render)
