@@ -141,12 +141,13 @@ async def test_effective_card_content() -> None:
         "2026-12-09",
         "今日本公司郑重向全体员工作出安全承诺：\n一、当日所有生产装置"
         "、罐区、仓库均处于安全运行状态，各类安全风险得到有效管控；",
-        3,
-        3,
+        1,
+        1,
     )
     text = json.dumps(card, ensure_ascii=False)
     assert "企业安全承诺公告（已生效） · 2026-12-09" in text
-    assert "签署进度 3/3 · 公告已生效" in text
+    assert "签署进度 1/1 · 公告已生效" in text
+    assert "已由主要负责人完成签署" in text
     assert "郑重向全体员工作出安全承诺" in text
     # 不放企业状态统计与 AI 研判
     assert "生产车间" not in text

@@ -23,6 +23,9 @@ from app.modules.safety.models import (
     SafetyCommitmentWorkshopFill,
 )
 from app.modules.safety.service import safety_commitment_risk
+from app.modules.safety.service.commitment_card_forms import (
+    SPECIAL_WORK_BREAKDOWN,
+)
 from app.modules.safety.service.safety_commitment import (
     get_or_create_report,
 )
@@ -220,13 +223,9 @@ _AGG_SUM_KEYS = (
     "shutdown_count",
     "hazard_count",
 )
-_AGG_SPECIAL_WORK_KEYS = (
-    "hot_work_level1",
-    "hot_work_level2",
-    "height_work",
-    "confined_space",
-    "other",
-)
+# 特殊作业子项清单与表单共用同一份（承诺公告「生产企业状态」口径）；
+# 总数 = 各子项相加（派生值）
+_AGG_SPECIAL_WORK_KEYS = tuple(key for key, _label in SPECIAL_WORK_BREAKDOWN)
 # 状态类字段从严汇总：任一车间「否」→全厂「否」，全部「是」→「是」
 _AGG_STRICT_KEYS = (
     "hazard_rectified",
@@ -241,18 +240,28 @@ def _aggregate_fills(
 ) -> dict[str, Any]:
     """各车间填报数据 → 全厂汇总 enterprise_status。
 
-    明细数字（运行/停产/检修车间、装置数、特殊作业子项、隐患条数）按各
-    车间填报求和；「生产车间总数」与「特殊危险作业总数」是派生值：总数
-    = 运行+停产+检修相加、特殊作业总数 = 五类子项相加，不取各车间填的
-    总数格（车间填不出全厂数）。状态类从严（任一车间「否」→全厂「否」，
+    车间按装置六态互斥填报（每套装置只计一种：运行/停产/检修/试生产/开车/
+    停车）。明细数字按各车间求和；状态类从严（任一车间「否」→全厂「否」，
     全部「是」→「是」，未填/不涉及→None）；承包商作业任一车间有即全厂
-    「有」，培训仅在今日确有承包商作业的车间中从严；人员三责任人由安全
-    部填写，车间填报不涉及。
+    「有」，培训仅在今日确有承包商作业的车间中从严；罐区防火堤内动火
+    任一车间「是」即全厂「是」（「不涉及」按「否」计）；人数由安全部填，
+    车间填报不涉及。
+
+    装置套数按承诺公告注行换算（公告原文：生产装置总套数(包括试生产
+    装置数)=正在运行装置套数+已停产装置套数+正在停车装置套数+正在开车
+    装置套数）：
+
+    - 正在运行装置套数 = 运行 + 试生产（试生产装置计入运行）；
+    - 已停产装置套数 = 停产 + 检修（检修中的装置按已停产计）；
+    - 生产装置总套数 = 以上两项 + 正在停车 + 正在开车（派生值，不取各
+      车间填的总数格）；检修、试生产套数另存供「其他填报项」展示。
+    特殊作业总数 = 各类子项相加（派生值）。
     """
     totals = {key: 0 for key in _AGG_SUM_KEYS}
     totals["special_work_total"] = 0
     special_work = {key: 0 for key in _AGG_SPECIAL_WORK_KEYS}
     tri_values: dict[str, list[bool]] = {key: [] for key in _AGG_STRICT_KEYS}
+    dike_values: list[bool] = []
     contractor_any = False
     contractor_trainings: list[bool] = []
 
@@ -292,6 +301,10 @@ def _aggregate_fills(
             raw = _norm_tri(fields.get(key))
             if raw in ("yes", "no"):
                 tri_values[key].append(raw == "yes")
+        # 罐区防火堤内动火：任一车间「是」→全厂「是」；「不涉及」= 无此作业
+        raw_dike = _norm_tri(fields.get("dike_hot_work"))
+        if raw_dike in ("yes", "no", "na"):
+            dike_values.append(raw_dike == "yes")
 
     def _strict(values: list[bool]) -> bool | None:
         if not values:
@@ -301,22 +314,32 @@ def _aggregate_fills(
     contractor_trained: bool | None = None
     if contractor_any and contractor_trainings:
         contractor_trained = False if False in contractor_trainings else True
+    # 「是否存在」类问题与从严相反：任一车间「是」即全厂「是」
+    dike_hot_work: bool | None = None
+    if dike_values:
+        dike_hot_work = True if True in dike_values else False
 
+    # 公告口径：运行含试生产、停产含检修；总套数 = 运行 + 已停产 + 停车 + 开车
+    units_running = (
+        totals["workshop_running"] + totals["trial_production_count"]
+    )
+    units_stopped = (
+        totals["workshop_stopped"] + totals["workshop_maintenance"]
+    )
     return {
-        # 生产车间总数 = 运行+停产+检修相加（派生值，不取各车间填的总数格）
         "workshop_total": (
-            totals["workshop_running"]
-            + totals["workshop_stopped"]
-            + totals["workshop_maintenance"]
+            units_running + units_stopped
+            + totals["startup_count"] + totals["shutdown_count"]
         ),
-        "workshop_running": totals["workshop_running"],
-        "workshop_stopped": totals["workshop_stopped"],
+        "workshop_running": units_running,
+        "workshop_stopped": units_stopped,
         "workshop_maintenance": totals["workshop_maintenance"],
         "trial_production_count": totals["trial_production_count"],
         "startup_count": totals["startup_count"],
         "shutdown_count": totals["shutdown_count"],
         "special_work_total": totals["special_work_total"],
         "special_work": dict(special_work),
+        "dike_hot_work": dike_hot_work,
         "hazard_count": totals["hazard_count"],
         "hazard_rectified": _strict(tri_values["hazard_rectified"]),
         "hazard_temp_measures": _strict(tri_values["hazard_temp_measures"]),

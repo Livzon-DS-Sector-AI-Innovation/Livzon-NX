@@ -21,6 +21,8 @@ class SafetyCommitmentReportItem(BaseModel):
     report_date: date
     enterprise_status: dict[str, Any] = Field(default_factory=dict)
     commitment_text: str | None = None
+    # 展示用承诺正文：模板占位已替换（包保责任人姓名/电话、在岗与承包商人数）
+    commitment_text_rendered: str | None = None
     risk_assessment: dict[str, Any] | None = None
     status: str = "draft"
     publisher_name: str | None = None

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import UTC, date, datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
@@ -27,6 +28,9 @@ from app.modules.safety.schemas.safety_commitment import (
     SafetyCommitmentCardCreateRequest,
     SafetyCommitmentCardUpdateRequest,
     SafetyCommitmentUpdateRequest,
+)
+from app.modules.safety.service.commitment_card_forms import (
+    render_commitment_text,
 )
 from app.platform.audit.service import record_audit_log
 
@@ -52,7 +56,21 @@ def _as_date(value: date | str) -> date:
         raise AppException(message=f"日期格式无效：{value}") from exc
 
 
-DEFAULT_COMMITMENT_TEMPLATE = """今日本公司郑重向全体员工作出安全承诺：
+# 承诺公告正文模板（风险预警平台公告原文）。占位在展示时替换、存储不动：
+# {main_person}/{tech_person}/{ops_person} = 包保三责任人「姓名(电话)」，
+# {on_duty_count}/{contractor_count} = 安全部填报的在岗职工 / 作业承包商人员数
+DEFAULT_COMMITMENT_TEMPLATE = (
+    "今日我公司已完成安全风险研判,各项防控措施均落实到位,"
+    "现承诺公司所有安全生产装置安全运行,罐区及重大危险源风险实现有效管控。"
+    "我公司已按《重大危险源安全包保责任制(试行)》完成包保责任人信息公示:"
+    "主要负责人{main_person}、技术负责人{tech_person}、"
+    "操作负责人{ops_person}，当日生产厂区内在岗职工{on_duty_count}人、"
+    "作业承包商人员{contractor_count}人"
+)
+
+# 旧默认模板（已停用）：存量日报若仍是这份原文（仅日期不同），展示时
+# 切换为上方公告模板；用户改过的正文不受影响
+_LEGACY_DEFAULT_TEMPLATE = """今日本公司郑重向全体员工作出安全承诺：
 一、当日所有生产装置、罐区、仓库均处于安全运行状态，各类安全风险得到有效管控；
 二、全员、全过程、全天候、全方位落实安全生产主体责任；
 三、特殊作业严格履行风险辨识、程序确认和许可审批，现场监督到位；
@@ -62,6 +80,16 @@ DEFAULT_COMMITMENT_TEMPLATE = """今日本公司郑重向全体员工作出安�
 承诺人（主要负责人）：____
 承诺日期：{date}
 """
+_LEGACY_DEFAULT_RE = re.compile(
+    re.escape(_LEGACY_DEFAULT_TEMPLATE.strip()).replace(
+        re.escape("{date}"), r"\d{4}-\d{1,2}-\d{1,2}"
+    )
+)
+
+
+def is_legacy_default_text(text: str | None) -> bool:
+    """正文是否仍为旧默认模板（日期不限）。"""
+    return bool(text) and _LEGACY_DEFAULT_RE.fullmatch(text.strip()) is not None
 
 
 def default_enterprise_status() -> dict[str, Any]:
@@ -78,14 +106,26 @@ def default_enterprise_status() -> dict[str, Any]:
         # 当日特殊危险作业
         "special_work_total": 0,
         "special_work": {
+            "hot_work_special": 0,
             "hot_work_level1": 0,
             "hot_work_level2": 0,
-            "height_work": 0,
             "confined_space": 0,
+            "blind_plate": 0,
+            "height_work": 0,
+            "lifting": 0,
+            "temporary_electricity": 0,
+            "excavation": 0,
+            "road_breaking": 0,
+            "maintenance": 0,
             "other": 0,
         },
+        # 是否存在易燃易爆介质的重大危险源罐区防火堤内动火
+        "dike_hot_work": None,
         # 一般安全生产隐患
         "hazard_count": 0,
+        # 安全部填报：承诺公告公示用人数
+        "on_duty_staff_count": 0,
+        "contractor_staff_count": 0,
         "hazard_rectified": None,
         "hazard_temp_measures": None,
         # 承包商作业
@@ -119,6 +159,61 @@ def _to_item(report: SafetyCommitmentReport) -> dict[str, Any]:
         "created_at": report.created_at,
         "updated_at": report.updated_at,
     }
+
+
+def render_commitment_paragraph(
+    report: SafetyCommitmentReport,
+    persons: dict[str, dict[str, str]],
+) -> str:
+    """承诺公告正文（展示用）：模板占位替换为真值，存储不动。
+
+    占位 = 包保三责任人「姓名(电话)」+ 安全部填报的在岗职工 /
+    作业承包商人员数；存量正文若仍是旧默认模板，展示时切换为公告模板。
+    """
+    text = report.commitment_text or ""
+    if is_legacy_default_text(text):
+        text = DEFAULT_COMMITMENT_TEMPLATE
+    rendered = render_commitment_text(
+        text,
+        report.publisher_name,
+        report.report_date,
+        persons=persons,
+        status=report.enterprise_status or {},
+    )
+    return (rendered or "").strip()
+
+
+async def to_item(
+    db: AsyncSession, report: SafetyCommitmentReport
+) -> dict[str, Any]:
+    """日报条目 + 展示用承诺正文（``commitment_text_rendered``）。"""
+    from app.modules.safety.service.commitment_signatures import (
+        resolve_commitment_persons,
+    )
+
+    persons = await resolve_commitment_persons(db)
+    return {
+        **_to_item(report),
+        "commitment_text_rendered": render_commitment_paragraph(report, persons),
+    }
+
+
+async def to_items(
+    db: AsyncSession, reports: list[SafetyCommitmentReport]
+) -> list[dict[str, Any]]:
+    """批量日报条目（签署人配置只解析一次）。"""
+    from app.modules.safety.service.commitment_signatures import (
+        resolve_commitment_persons,
+    )
+
+    persons = await resolve_commitment_persons(db)
+    return [
+        {
+            **_to_item(row),
+            "commitment_text_rendered": render_commitment_paragraph(row, persons),
+        }
+        for row in reports
+    ]
 
 
 async def _audit(
@@ -185,11 +280,15 @@ async def get_or_create_report(
         if previous and previous.enterprise_status
         else default_enterprise_status()
     )
-    commitment_text = (
-        previous.commitment_text
-        if previous and previous.commitment_text
-        else DEFAULT_COMMITMENT_TEMPLATE.format(date=report_date)
-    )
+    # 正文：沿用用户改过的上一日正文；上一日仍是旧默认模板时换新模板
+    if (
+        previous
+        and previous.commitment_text
+        and not is_legacy_default_text(previous.commitment_text)
+    ):
+        commitment_text = previous.commitment_text
+    else:
+        commitment_text = DEFAULT_COMMITMENT_TEMPLATE
     report = SafetyCommitmentReport(
         id=uuid4(),
         report_date=report_date,
@@ -221,7 +320,7 @@ async def get_report_by_date(
     report = await _get_by_date(db, _as_date(report_date))
     if report is None:
         raise AppException(status_code=404, message="该日期无安全承诺日报")
-    return _to_item(report)
+    return await to_item(db, report)
 
 
 async def list_reports(
@@ -234,7 +333,7 @@ async def list_reports(
         .offset(offset)
         .limit(min(limit, 100))
     )
-    return [_to_item(row) for row in result.scalars().all()]
+    return await to_items(db, list(result.scalars().all()))
 
 
 async def update_report(
@@ -255,7 +354,7 @@ async def update_report(
     await _audit(db, "update", resource_id=report.id, user_id=user_id)
     await db.commit()
     await db.refresh(report)
-    return _to_item(report)
+    return await to_item(db, report)
 
 
 async def save_enterprise_status_from_feishu(
@@ -299,7 +398,7 @@ async def publish_report(
     )
     await db.commit()
     await db.refresh(report)
-    return _to_item(report)
+    return await to_item(db, report)
 
 
 # ==================== 滚动信息卡（安全承诺信息 / 重大危险源信息） ====================

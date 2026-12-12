@@ -205,4 +205,51 @@ describe('FeishuSettingsPage', () => {
       container.remove()
     }
   })
+
+  it('签署人可填公示电话并写入表单状态', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    try {
+      await act(async () => {
+        root.render(
+          <FeishuSettingsPage
+            initialSettings={
+              {
+                commitment_signers: [
+                  {
+                    role: '主要负责人',
+                    name: '王总',
+                    open_id: 'ou-1',
+                    phone: '13900000000',
+                  },
+                ],
+              } as never
+            }
+            initialWsStatus={null}
+          />,
+        )
+      })
+      const findInput = () =>
+        container.querySelector<HTMLInputElement>('input[placeholder="公示电话"]')
+      const input = findInput()
+      expect(input).not.toBeNull()
+      // 已配置的公示电话回显
+      expect(input!.value).toBe('13900000000')
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set
+        setter?.call(input, '13800000000')
+        input!.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      expect(findInput()!.value).toBe('13800000000')
+    } finally {
+      await act(async () => {
+        root.unmount()
+      })
+      container.remove()
+    }
+  })
 })

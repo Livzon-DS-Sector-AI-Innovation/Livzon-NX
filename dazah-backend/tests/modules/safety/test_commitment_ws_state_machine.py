@@ -331,7 +331,8 @@ class TestSafetyFormStateMachine:
         assert confirmed == [("r-1", "ou-safety-1", "feishu", "")]
         receipt = json.dumps(patched[0][1], ensure_ascii=False)
         assert "已提交并确认" in receipt
-        assert "签署卡已推送包保责任人" in receipt
+        assert "签署卡已推送主要负责人" in receipt
+        assert "主要负责人签名后公告生效" in receipt
         assert "重新填报" in receipt
         assert "k" not in store  # 状态清除
 
