@@ -89,7 +89,9 @@ _LEGACY_DEFAULT_RE = re.compile(
 
 def is_legacy_default_text(text: str | None) -> bool:
     """正文是否仍为旧默认模板（日期不限）。"""
-    return bool(text) and _LEGACY_DEFAULT_RE.fullmatch(text.strip()) is not None
+    if not text:
+        return False
+    return _LEGACY_DEFAULT_RE.fullmatch(text.strip()) is not None
 
 
 def default_enterprise_status() -> dict[str, Any]:
