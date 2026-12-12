@@ -2,15 +2,17 @@ import { getUserErrorMessage } from '@/lib/user-error'
 import type { ReactNode } from 'react'
 import { useCallback, useEffect, useState } from 'react'
 import { Avatar, Image, Space } from 'antd'
-import type { App } from 'antd'
 import dayjs from 'dayjs'
 
-type FeishuMessage = Pick<ReturnType<typeof App.useApp>['message'], 'error'>
+type FeishuMessage = {
+  error: (content: string) => void
+}
 
 export interface FeishuAttachment {
   name?: string
   url?: string
   file_token?: string
+  content_url?: string
 }
 
 export interface RenderFeishuValueOptions {
@@ -239,14 +241,16 @@ export function renderFeishuValue(
   const fieldName = options?.fieldName
   if (Array.isArray(value)) {
     if (value.length === 0) return '-'
-    if (value.some((v) => (v as FeishuAttachment)?.url || (v as FeishuAttachment)?.file_token)) {
+    if (value.some((v) => {
+      const item = v as FeishuAttachment
+      return item?.url || item?.file_token || item?.content_url
+    })) {
       return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           {value.map((v, i) => {
             const att = (v ?? {}) as FeishuAttachment
-            const contentUrl = att.file_token
-              ? options?.getAttachmentContentUrl?.(att.file_token)
-              : undefined
+            const contentUrl = att.content_url
+              || (att.file_token ? options?.getAttachmentContentUrl?.(att.file_token) : undefined)
             // 图片附件直接内联预览（点击放大），非图片走下载链接
             if (isImageAttachment(att)) {
               return (

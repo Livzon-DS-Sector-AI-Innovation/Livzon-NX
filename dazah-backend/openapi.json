@@ -53211,6 +53211,24 @@
         "title": "HazardCategory",
         "type": "string"
       },
+      "HazardConfigIn": {
+        "properties": {
+          "app_token": {
+            "default": "",
+            "title": "App Token",
+            "type": "string"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/HazardTabIn"
+            },
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "title": "HazardConfigIn",
+        "type": "object"
+      },
       "HazardIdentificationCreate": {
         "description": "创建危险源辨识记录",
         "properties": {
@@ -54612,6 +54630,37 @@
           }
         },
         "title": "HazardReportUpdate",
+        "type": "object"
+      },
+      "HazardResolveIn": {
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "HazardResolveIn",
+        "type": "object"
+      },
+      "HazardTabIn": {
+        "properties": {
+          "tab_name": {
+            "title": "Tab Name",
+            "type": "string"
+          },
+          "table_id": {
+            "title": "Table Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table_id",
+          "tab_name"
+        ],
+        "title": "HazardTabIn",
         "type": "object"
       },
       "HazardType": {
@@ -81407,6 +81456,29 @@
         "title": "RawMaterialResponse",
         "type": "object"
       },
+      "RecipientIn": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "feishu_open_id": {
+            "title": "Feishu Open Id",
+            "type": "string"
+          },
+          "station_mn": {
+            "title": "Station Mn",
+            "type": "string"
+          }
+        },
+        "required": [
+          "station_mn",
+          "feishu_open_id",
+          "display_name"
+        ],
+        "title": "RecipientIn",
+        "type": "object"
+      },
       "RectificationReplyRequest": {
         "description": "整改回复请求（合并了原 complete_rectification 步骤）",
         "properties": {
@@ -91451,6 +91523,54 @@
           "conclusion"
         ],
         "title": "SetExamConclusionRequest",
+        "type": "object"
+      },
+      "SettingsIn": {
+        "properties": {
+          "anomaly_ratio": {
+            "default": 1.5,
+            "title": "Anomaly Ratio",
+            "type": "number"
+          },
+          "app_id": {
+            "default": "",
+            "title": "App Id",
+            "type": "string"
+          },
+          "app_secret": {
+            "default": "",
+            "title": "App Secret",
+            "type": "string"
+          },
+          "monitoring_base_url": {
+            "default": "",
+            "title": "Monitoring Base Url",
+            "type": "string"
+          },
+          "monitoring_login": {
+            "default": "",
+            "title": "Monitoring Login",
+            "type": "string"
+          },
+          "monitoring_password": {
+            "default": "",
+            "title": "Monitoring Password",
+            "type": "string"
+          },
+          "recipients": {
+            "items": {
+              "$ref": "#/components/schemas/RecipientIn"
+            },
+            "title": "Recipients",
+            "type": "array"
+          },
+          "trend_points": {
+            "default": 3,
+            "title": "Trend Points",
+            "type": "integer"
+          }
+        },
+        "title": "SettingsIn",
         "type": "object"
       },
       "ShiftHandoverCreate": {
@@ -124448,6 +124568,1120 @@
           }
         },
         "summary": "环保管理模块信息",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/hazards/config": {
+      "get": {
+        "operationId": "get_hazard_config_api_v1_environment_hazards_config_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Hazard Config Api V1 Environment Hazards Config Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取环保隐患台账绑定",
+        "tags": [
+          "环保管理"
+        ]
+      },
+      "put": {
+        "operationId": "put_hazard_config_api_v1_environment_hazards_config_put",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HazardConfigIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Put Hazard Config Api V1 Environment Hazards Config Put"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "保存环保隐患台账绑定",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/hazards/records": {
+      "get": {
+        "operationId": "get_hazard_records_api_v1_environment_hazards_records_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Table Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Hazard Records Api V1 Environment Hazards Records Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "环保隐患台账记录",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/hazards/records/{record_id}/attachments/content": {
+      "get": {
+        "operationId": "get_hazard_attachment_api_v1_environment_hazards_records__record_id__attachments_content_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Table Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "field",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Field",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "minimum": 0,
+              "title": "Index",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "环保隐患附件原图",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/hazards/records/{record_id}/attachments/thumbnail": {
+      "get": {
+        "operationId": "get_hazard_attachment_thumbnail_api_v1_environment_hazards_records__record_id__attachments_thumbnail_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "record_id",
+            "required": true,
+            "schema": {
+              "title": "Record Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Table Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "field",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Field",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "index",
+            "required": true,
+            "schema": {
+              "minimum": 0,
+              "title": "Index",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "环保隐患附件缩略图",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/hazards/resolve": {
+      "post": {
+        "operationId": "post_hazard_resolve_api_v1_environment_hazards_resolve_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HazardResolveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Post Hazard Resolve Api V1 Environment Hazards Resolve Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "解析环保隐患多维表格链接",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/hazards/tabs": {
+      "get": {
+        "operationId": "get_hazard_tabs_api_v1_environment_hazards_tabs_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Hazard Tabs Api V1 Environment Hazards Tabs Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "环保隐患台账页签",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/hazards/test": {
+      "post": {
+        "operationId": "post_hazard_test_api_v1_environment_hazards_test_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Post Hazard Test Api V1 Environment Hazards Test Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "测试环保隐患台账绑定",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/monitoring/backfill": {
+      "post": {
+        "operationId": "backfill_monitoring_day_api_v1_environment_monitoring_backfill_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "mn",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Mn",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "maxLength": 10,
+              "minLength": 10,
+              "title": "Day",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Backfill Monitoring Day Api V1 Environment Monitoring Backfill Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "补录一天分钟数据",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/monitoring/readings": {
+      "get": {
+        "operationId": "list_monitoring_readings_api_v1_environment_monitoring_readings_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "mn",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Mn",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "granularity",
+            "required": true,
+            "schema": {
+              "enum": [
+                "realtime",
+                "minute",
+                "hour",
+                "day"
+              ],
+              "title": "Granularity",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "begin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Begin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "end",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "End"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response List Monitoring Readings Api V1 Environment Monitoring Readings Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "污染源监测历史",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/monitoring/stations": {
+      "get": {
+        "operationId": "list_monitoring_stations_api_v1_environment_monitoring_stations_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response List Monitoring Stations Api V1 Environment Monitoring Stations Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "污染源监测站点",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/monitoring/trend": {
+      "get": {
+        "operationId": "monitoring_trend_api_v1_environment_monitoring_trend_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "mn",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Mn",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "default": "day",
+              "enum": [
+                "day",
+                "week",
+                "month",
+                "quarter"
+              ],
+              "title": "Period",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "explain",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Explain",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Monitoring Trend Api V1 Environment Monitoring Trend Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "污染源监测折线",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/settings": {
+      "get": {
+        "operationId": "get_environment_settings_api_v1_environment_settings_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Environment Settings Api V1 Environment Settings Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取环保飞书设置",
+        "tags": [
+          "环保管理"
+        ]
+      },
+      "put": {
+        "operationId": "put_environment_settings_api_v1_environment_settings_put",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Put Environment Settings Api V1 Environment Settings Put"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "保存环保飞书设置",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/settings/pull": {
+      "get": {
+        "operationId": "read_environment_pull_api_v1_environment_settings_pull_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Read Environment Pull Api V1 Environment Settings Pull Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取监测历史拉取进度",
+        "tags": [
+          "环保管理"
+        ]
+      },
+      "post": {
+        "operationId": "pull_environment_monitoring_api_v1_environment_settings_pull_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Pull Environment Monitoring Api V1 Environment Settings Pull Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "按已保存配置拉取监测历史",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/settings/test": {
+      "post": {
+        "operationId": "test_environment_settings_api_v1_environment_settings_test_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Test Environment Settings Api V1 Environment Settings Test Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "测试环保飞书连接",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/settings/users": {
+      "get": {
+        "operationId": "search_environment_users_api_v1_environment_settings_users_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Keyword",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Search Environment Users Api V1 Environment Settings Users Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "搜索可通知的系统用户",
         "tags": [
           "环保管理"
         ]
