@@ -479,3 +479,139 @@ async def test_thumbnail_of_a_non_image_is_not_the_original(
             thumbnail=True,
         )
     assert caught.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_sync_writes_updates_and_keeps_a_failed_table(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.modules.environment import hazard_ledger
+
+    async def binding(_session: object) -> tuple[object, list[dict[str, str]]]:
+        return SimpleNamespace(app_token="app"), [
+            {"table_id": "tblA", "tab_name": "每日"},
+            {"table_id": "tblB", "tab_name": "周例会"},
+            {"table_id": "tblC", "tab_name": "月报"},
+        ]
+
+    async def fetch(_session: object, table_id: str) -> dict[str, object]:
+        if table_id == "tblC":
+            raise hazard_error(
+                502, "飞书多维表格读取失败", "ENVIRONMENT_HAZARD_UPSTREAM"
+            )
+        if table_id == "tblA":
+            return {"columns": "bad", "rows": "bad"}
+        return {
+            "columns": ["隐患内容"],
+            "rows": [{"values": {"隐患内容": "孔洞", "file_token": "tok"}}],
+        }
+
+    existing = SimpleNamespace(
+        table_id="tblB",
+        tab_name="旧",
+        columns=[],
+        rows=[],
+        synced_at=datetime(2026, 12, 1, tzinfo=UTC),
+        is_deleted=False,
+    )
+    stale = SimpleNamespace(table_id="tblGone", is_deleted=False)
+
+    class _Scalars:
+        def __init__(self, row: object) -> None:
+            self._row = row
+
+        def first(self) -> object:
+            return self._row
+
+        def all(self) -> object:
+            return self._row
+
+    class _Result:
+        def __init__(self, row: object) -> None:
+            self._row = row
+
+        def scalars(self) -> _Scalars:
+            return _Scalars(self._row)
+
+    class _Session:
+        def __init__(self) -> None:
+            self.calls = 0
+            self.added: list[object] = []
+            self.committed = False
+
+        async def execute(self, *_args: object, **_kwargs: object) -> _Result:
+            self.calls += 1
+            if self.calls == 1:
+                return _Result(None)
+            if self.calls == 2:
+                return _Result(existing)
+            return _Result([stale, existing])
+
+        def add(self, row: object) -> None:
+            self.added.append(row)
+
+        async def commit(self) -> None:
+            self.committed = True
+
+    monkeypatch.setattr(hazard_ledger, "_require_binding", binding)
+    monkeypatch.setattr(hazard_ledger, "fetch_records", fetch)
+    session = _Session()
+    result = await hazard_ledger.sync_ledger(session)  # type: ignore[arg-type]
+    assert session.committed is True
+    assert result["synced_tables"] == 2
+    assert result["failed"] == ["月报"]
+    assert "未更新：月报" in str(result["message"])
+    created = session.added[0]
+    assert created.columns == []
+    assert created.rows == []
+    assert existing.tab_name == "周例会"
+    assert existing.columns == ["隐患内容"]
+    assert "tok" not in str(existing.rows)
+    assert stale.is_deleted is True
+
+    with pytest.raises(AppException) as caught:
+        await hazard_ledger.list_records(session, "tblMissing")  # type: ignore[arg-type]
+    assert caught.value.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_scheduled_snapshot_swallows_binding_and_rolls_back_other_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core import database
+    from app.modules.environment import hazard_ledger
+
+    class _Session:
+        def __init__(self) -> None:
+            self.rolled_back = False
+
+        async def rollback(self) -> None:
+            self.rolled_back = True
+
+    session = _Session()
+
+    class _Factory:
+        async def __aenter__(self) -> _Session:
+            return session
+
+        async def __aexit__(self, *_args: object) -> bool:
+            return False
+
+    monkeypatch.setattr(database, "async_session_factory", lambda: _Factory())
+
+    async def ok(_session: object) -> dict[str, object]:
+        return {"synced_tables": 1}
+
+    async def unbound(_session: object) -> dict[str, object]:
+        raise hazard_error(422, "尚未绑定", "ENVIRONMENT_HAZARD_UNBOUND")
+
+    async def broken(_session: object) -> dict[str, object]:
+        raise RuntimeError("db")
+
+    monkeypatch.setattr(hazard_ledger, "sync_ledger", ok)
+    await hazard_ledger.run_hazard_snapshot_sync()
+    monkeypatch.setattr(hazard_ledger, "sync_ledger", unbound)
+    await hazard_ledger.run_hazard_snapshot_sync()
+    monkeypatch.setattr(hazard_ledger, "sync_ledger", broken)
+    await hazard_ledger.run_hazard_snapshot_sync()
+    assert session.rolled_back is True

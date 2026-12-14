@@ -1049,3 +1049,38 @@ async def test_api_handlers_return_service_payloads(
     for handler in handlers:
         response = await handler
         assert response.status_code == 200
+
+
+def test_notice_bookkeeping_ignores_other_days_and_blank_ids() -> None:
+    from app.modules.environment.inspection_notify import (
+        day_is_complete,
+        sent_table_ids,
+    )
+
+    today = date(2026, 12, 14)
+    assert sent_table_ids({"day": "2026-12-13", "tables": ["tblA"]}, today) == set()
+    assert sent_table_ids({"day": "2026-12-14", "tables": "tblA"}, today) == set()
+    assert sent_table_ids(
+        {"day": "2026-12-14", "tables": ["tblA", "", None]}, today
+    ) == {"tblA"}
+    assert day_is_complete(set(), {"tblA"}) is False
+    assert day_is_complete({"tblA"}, {"tblA"}) is True
+
+
+@pytest.mark.asyncio
+async def test_unread_table_notice_says_the_record_was_not_loaded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.modules.environment import inspection_notify
+
+    async def missing(_session: object, _table_id: str) -> dict[str, object]:
+        raise AppException(status_code=502, detail="down")
+
+    monkeypatch.setattr(inspection_notify, "_load_view", missing)
+    text = await inspection_notify._table_notice(
+        None,  # type: ignore[arg-type]
+        {"table_id": "tblA", "tab_name": "201二车间"},
+        date(2026, 12, 14),
+    )
+    assert "未巡查" in text
+    assert "201二车间" in text
