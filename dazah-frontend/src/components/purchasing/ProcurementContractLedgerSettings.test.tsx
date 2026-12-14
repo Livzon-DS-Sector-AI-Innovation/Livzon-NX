@@ -51,10 +51,14 @@ const savedConfig = {
   source_url: 'https://example.feishu.cn/sheets/token',
   spreadsheet_title: '采购合同登记表',
   sheets: [{ sheet_id: 's1', sheet_name: '2024年至今', recognized: true, row_count: 12 }],
-  synced_row_count: 12,
-  last_synced_at: '2026-12-14T06:10:00Z',
+  last_test_status: 'success',
+  last_test_error: '',
+  last_tested_at: '2026-12-14T06:00:00Z',
   sync_status: 'idle',
   sync_error: '',
+  sync_started_at: null,
+  last_synced_at: '2026-12-14T06:10:00Z',
+  synced_row_count: 12,
 }
 
 it('warns when the link is empty and then tests, saves, and starts a sync', async () => {
