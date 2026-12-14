@@ -6,8 +6,17 @@ from unittest.mock import AsyncMock
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.database import get_db
+from app.main import app
 from app.modules.warehouse import inspection_progress_ai as ai_module
+from app.modules.warehouse.inspection_progress import (
+    clear_inspection_overview_cache,
+)
+from tests.modules.warehouse.test_inspection_progress_stats import (
+    _seed_zero_stock_cases,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -61,6 +70,50 @@ async def test_overview_endpoint_rejects_invalid_scope(
         headers={"X-Dazah-Page-Key": "warehouse:materials:raw-summary"},
     )
     assert response.status_code == 422
+
+
+async def test_overview_product_endpoint_skips_zero_stock_pending(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    """成品口径经真实路由返回：库存清零的待验批次不进入待验统计。"""
+    await _seed_zero_stock_cases(db_session)
+    # client 默认会话看不到本用例未提交的造数，改用同一会话
+    app.dependency_overrides[get_db] = lambda: db_session
+    clear_inspection_overview_cache()
+    try:
+        response = await client.get(
+            "/api/v1/warehouse/inspection-progress/overview",
+            params={"scope": "product", "days": 30},
+            headers={
+                "X-Dazah-Page-Key": "warehouse:product-inventory:product-summary"
+            },
+        )
+    finally:
+        clear_inspection_overview_cache()
+
+    assert response.status_code == 200
+    assert response.json()["code"] == 200
+    data = response.json()["data"]
+    assert data["scope"] == "product"
+    assert data["scope_label"] == "成品"
+    # 待验仅剩在库/库存未知的批次，库存清零的 pd-cleared* 不出现
+    assert data["current"]["pending_count"] == 3
+    assert {item["record_id"] for item in data["pending_items"]} == {
+        "pd-pending",
+        "pd-front",
+        "pd-blank-stock",
+    }
+    assert {
+        item["page_key"] for item in data["pending_items"]
+    } == {"product-detail-lovastatin"}
+    # 产品拆分：已出结果的零库存批次 pd-shipped 仍计入完成数
+    breakdown = {item["label"]: item for item in data["breakdown"]}
+    assert set(breakdown) == {"洛伐他汀"}
+    assert breakdown["洛伐他汀"]["completed_count"] == 2
+    assert breakdown["洛伐他汀"]["pending_count"] == 3
+    # 分段均值不受清零批次的入库→待验时长影响
+    assert data["stages"]["inbound_to_pending_avg_hours"] == 8.0
+    assert data["stages"]["pending_to_result_avg_hours"] == 36.0
 
 
 async def test_ai_analysis_endpoint_contract(
