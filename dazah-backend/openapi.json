@@ -27153,6 +27153,108 @@
         "title": "ContractLedgerConfigUpsert",
         "type": "object"
       },
+      "ContractLedgerCreate": {
+        "properties": {
+          "amount_excluding_tax": {
+            "default": "",
+            "description": "合同列不含税金额",
+            "maxLength": 64,
+            "title": "Amount Excluding Tax",
+            "type": "string"
+          },
+          "contract_name": {
+            "description": "合同名称",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Contract Name",
+            "type": "string"
+          },
+          "contract_number": {
+            "description": "合同号",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Contract Number",
+            "type": "string"
+          },
+          "counterparty": {
+            "default": "",
+            "description": "合同对象",
+            "maxLength": 255,
+            "title": "Counterparty",
+            "type": "string"
+          },
+          "remark": {
+            "default": "",
+            "description": "备注",
+            "maxLength": 2000,
+            "title": "Remark",
+            "type": "string"
+          },
+          "signed_on": {
+            "description": "签订日期",
+            "format": "date",
+            "title": "Signed On",
+            "type": "string"
+          },
+          "signer": {
+            "default": "",
+            "description": "签订人",
+            "maxLength": 64,
+            "title": "Signer",
+            "type": "string"
+          },
+          "total_amount": {
+            "default": "",
+            "description": "合同总价",
+            "maxLength": 64,
+            "title": "Total Amount",
+            "type": "string"
+          }
+        },
+        "required": [
+          "signed_on",
+          "contract_name",
+          "contract_number"
+        ],
+        "title": "ContractLedgerCreate",
+        "type": "object"
+      },
+      "ContractLedgerEntryApiResponse": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "description": "响应状态码",
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ContractLedgerRowResponse"
+          },
+          "message": {
+            "default": "success",
+            "description": "响应消息",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ContractLedgerEntryApiResponse",
+        "type": "object"
+      },
       "ContractLedgerListResponse": {
         "properties": {
           "code": {
@@ -160665,6 +160767,64 @@
           }
         },
         "summary": "查询采购合同台账",
+        "tags": [
+          "采购管理"
+        ]
+      },
+      "post": {
+        "description": "在合同汇总页新增一行，并追加到已绑定飞书表格中仍在使用的子表。",
+        "operationId": "create_contract_ledger_record_api_v1_procurement_contract_ledger_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractLedgerCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractLedgerEntryApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "新建采购合同台账",
         "tags": [
           "采购管理"
         ]

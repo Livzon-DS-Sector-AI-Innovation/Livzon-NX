@@ -113,6 +113,40 @@ it('lists a synced contract and reloads every year', async () => {
   expect(fetchContractLedger).toHaveBeenCalled()
 })
 
+it('marks the list failed when a reload rejects', async () => {
+  vi.mocked(fetchContractLedger).mockRejectedValue(new Error('offline'))
+  await act(async () => {
+    root.render(
+      <App>
+        <ContractLedgerClient
+          initialResponse={{
+            code: 200,
+            message: 'ok',
+            data: [row],
+            meta: {
+              total: 1,
+              configured: true,
+              selected_year: 2024,
+              all_years: false,
+              years: [2024],
+              months: [],
+              signers: [],
+            },
+          }}
+        />
+      </App>,
+    )
+  })
+  const year = [...host.querySelectorAll('button')].find((node) => node.textContent === '2024')
+  await act(async () => {
+    year?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  await act(async () => {
+    await Promise.resolve()
+  })
+  expect(host.textContent).toContain('合同台账加载失败')
+})
+
 it('shows a load failure that can be refreshed', async () => {
   await act(async () => {
     root.render(

@@ -9412,7 +9412,11 @@ export interface paths {
          */
         get: operations["list_contract_ledger_records_api_v1_procurement_contract_ledger_get"];
         put?: never;
-        post?: never;
+        /**
+         * 新建采购合同台账
+         * @description 在合同汇总页新增一行，并追加到已绑定飞书表格中仍在使用的子表。
+         */
+        post: operations["create_contract_ledger_record_api_v1_procurement_contract_ledger_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -42650,6 +42654,75 @@ export interface components {
              * @description 飞书电子表格链接
              */
             source_url: string;
+        };
+        /** ContractLedgerCreate */
+        ContractLedgerCreate: {
+            /**
+             * Amount Excluding Tax
+             * @description 合同列不含税金额
+             * @default
+             */
+            amount_excluding_tax: string;
+            /**
+             * Contract Name
+             * @description 合同名称
+             */
+            contract_name: string;
+            /**
+             * Contract Number
+             * @description 合同号
+             */
+            contract_number: string;
+            /**
+             * Counterparty
+             * @description 合同对象
+             * @default
+             */
+            counterparty: string;
+            /**
+             * Remark
+             * @description 备注
+             * @default
+             */
+            remark: string;
+            /**
+             * Signed On
+             * Format: date
+             * @description 签订日期
+             */
+            signed_on: string;
+            /**
+             * Signer
+             * @description 签订人
+             * @default
+             */
+            signer: string;
+            /**
+             * Total Amount
+             * @description 合同总价
+             * @default
+             */
+            total_amount: string;
+        };
+        /** ContractLedgerEntryApiResponse */
+        ContractLedgerEntryApiResponse: {
+            /**
+             * Code
+             * @description 响应状态码
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["ContractLedgerRowResponse"];
+            /**
+             * Message
+             * @description 响应消息
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** ContractLedgerListResponse */
         ContractLedgerListResponse: {
@@ -100578,6 +100651,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContractLedgerListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_contract_ledger_record_api_v1_procurement_contract_ledger_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContractLedgerCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractLedgerEntryApiResponse"];
                 };
             };
             /** @description Validation Error */

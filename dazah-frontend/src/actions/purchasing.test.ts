@@ -21,6 +21,7 @@ vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 
 import {
   checkHardwarePlanStock,
+  createProcurementContractLedger,
   deletePurchaseRequest,
   downloadHardwarePlanResult,
   generateMaterialPriceFill,
@@ -466,5 +467,25 @@ describe('procurement actions', () => {
     if (!outcome.ok) {
       expect(outcome.message).toBe('导入确认参数格式不正确')
     }
+  })
+
+  it('creates a contract ledger row and refreshes the summary', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          code: 200,
+          message: 'ok',
+          data: { id: 'row-1', contract_name: '活性炭' },
+        }),
+      ),
+    )
+    const response = await createProcurementContractLedger({
+      signed_on: '2024-03-02',
+      contract_name: '活性炭',
+      contract_number: 'HT-2',
+    })
+    expect(response.code).toBe(200)
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/purchasing/contract-summary')
   })
 })
