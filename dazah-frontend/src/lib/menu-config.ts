@@ -191,6 +191,7 @@ export const moduleMenus: ModuleMenu[] = [
       { key: "home", label: "环保管理首页", path: "/environment" },
       { key: "monitoring", label: "污染源自动监控", path: "/environment/monitoring" },
       { key: "hazards", label: "环保隐患", path: "/environment/hazards" },
+      { key: "inspections", label: "设施巡查", path: "/environment/inspections" },
       { key: "settings", label: "环保设置", path: "/environment/settings", placement: "bottom" },
     ],
   },

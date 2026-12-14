@@ -938,6 +938,7 @@ def _walk_pages(
                 "environment:home",
                 "environment:monitoring",
                 "environment:hazards",
+                "environment:inspections",
                 "environment:settings",
             }:
                 scopes = ("all",)
@@ -8301,11 +8302,13 @@ def _environment_monitoring_bindings() -> tuple[PageApiBinding, ...]:
     home = ("environment:home",)
     monitoring = ("environment:monitoring",)
     hazards = ("environment:hazards",)
+    inspections = ("environment:inspections",)
     settings = ("environment:settings",)
     return _module_api_bindings(
         "environment",
         [
             ("GET", "/", home, "query", None, "not_applicable"),
+            ("GET", "/overview", home, "query", None, "not_applicable"),
             (
                 "GET",
                 "/monitoring/stations",
@@ -8383,6 +8386,14 @@ def _environment_monitoring_bindings() -> tuple[PageApiBinding, ...]:
                 "sync_config",
                 "not_applicable",
             ),
+            (
+                "POST",
+                "/hazards/sync",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
             ("GET", "/hazards/tabs", hazards, "query", None, "not_applicable"),
             ("GET", "/hazards/records", hazards, "query", None, "not_applicable"),
             (
@@ -8397,6 +8408,56 @@ def _environment_monitoring_bindings() -> tuple[PageApiBinding, ...]:
                 "GET",
                 "/hazards/records/{record_id}/attachments/thumbnail",
                 hazards,
+                "query",
+                None,
+                "not_applicable",
+            ),
+            ("GET", "/inspections/config", settings, "query", None, "not_applicable"),
+            (
+                "PUT",
+                "/inspections/config",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
+            (
+                "POST",
+                "/inspections/resolve",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
+            (
+                "POST",
+                "/inspections/test",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
+            ("GET", "/inspections/tabs", inspections, "query", None, "not_applicable"),
+            (
+                "GET",
+                "/inspections/records",
+                inspections,
+                "query",
+                None,
+                "not_applicable",
+            ),
+            (
+                "GET",
+                "/inspections/series",
+                inspections,
+                "query",
+                None,
+                "not_applicable",
+            ),
+            (
+                "GET",
+                "/inspections/analysis",
+                inspections,
                 "query",
                 None,
                 "not_applicable",

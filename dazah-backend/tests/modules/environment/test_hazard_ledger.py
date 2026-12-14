@@ -174,9 +174,78 @@ async def test_records_reject_a_table_that_was_not_saved(
 
     monkeypatch.setattr(hazard_ledger, "_require_binding", binding)
     with pytest.raises(AppException) as caught:
-        await hazard_ledger.list_records(None, "tblOther")  # type: ignore[arg-type]
+        await hazard_ledger.fetch_records(None, "tblOther")  # type: ignore[arg-type]
     assert caught.value.status_code == 422
     assert caught.value.detail_msg["error_code"] == "ENVIRONMENT_HAZARD_TABLE"
+
+
+@pytest.mark.asyncio
+async def test_page_reads_the_local_snapshot_without_calling_feishu(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.modules.environment import hazard_ledger
+
+    async def binding(_session: object) -> tuple[object, list[dict[str, str]]]:
+        return SimpleNamespace(app_token="app"), [
+            {"table_id": "tblDaily", "tab_name": "每日"}
+        ]
+
+    class _Result:
+        def __init__(self, row: object) -> None:
+            self._row = row
+
+        def scalars(self) -> _Result:
+            return self
+
+        def first(self) -> object:
+            return self._row
+
+    class _Session:
+        def __init__(self, row: object) -> None:
+            self._row = row
+
+        async def execute(self, *_args: object, **_kwargs: object) -> _Result:
+            return _Result(self._row)
+
+    async def explode(*_args: object, **_kwargs: object) -> dict[str, object]:
+        raise AssertionError("page read must not call Feishu")
+
+    monkeypatch.setattr(hazard_ledger, "_require_binding", binding)
+    monkeypatch.setattr(hazard_ledger, "fetch_records", explode)
+    moment = datetime(2026, 12, 13, tzinfo=UTC)
+    stored = SimpleNamespace(
+        columns=["隐患内容"],
+        rows=[{"record_id": "rec1", "values": {"隐患内容": "孔洞"}}],
+        synced_at=moment,
+    )
+    data = await hazard_ledger.list_records(
+        _Session(stored),  # type: ignore[arg-type]
+        "tblDaily",
+    )
+    assert data["synced_at"] == moment.isoformat()
+    assert data["rows"][0]["record_id"] == "rec1"
+    empty = await hazard_ledger.list_records(
+        _Session(None),  # type: ignore[arg-type]
+        "tblDaily",
+    )
+    assert empty == {"columns": [], "rows": [], "synced_at": None}
+    cleaned = hazard_ledger._without_secrets(
+        [
+            {
+                "values": {
+                    "照片": [
+                        {
+                            "name": "a.jpg",
+                            "file_token": "tok",
+                            "content_url": "/api/photo",
+                        }
+                    ]
+                }
+            }
+        ]
+    )
+    assert "tok" not in str(cleaned)
+    assert cleaned[0]["values"]["照片"][0]["content_url"] == "/api/photo"
 
 
 @pytest.fixture(autouse=True)

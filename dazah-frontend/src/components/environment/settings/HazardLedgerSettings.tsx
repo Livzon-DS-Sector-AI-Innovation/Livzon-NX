@@ -5,6 +5,7 @@ import { Button, Input, Select, Tag } from 'antd'
 import {
   resolveEnvironmentHazardLedger,
   saveEnvironmentHazardLedger,
+  syncEnvironmentHazardLedger,
   testEnvironmentHazardLedger,
   type HazardCatalogTable,
   type HazardSavedTable,
@@ -37,6 +38,7 @@ export function HazardLedgerSettings() {
   const [resolving, setResolving] = useState(false)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
+  const [syncing, setSyncing] = useState(false)
 
   useEffect(() => {
     void fetch('/api/v1/environment/hazards/config', { headers: { 'X-Dazah-Page-Key': PAGE_KEY } })
@@ -96,6 +98,13 @@ export function HazardLedgerSettings() {
     setTestError(result.data.last_test_error)
   }
 
+  async function syncLedger() {
+    setSyncing(true)
+    const result = await syncEnvironmentHazardLedger()
+    setSyncing(false)
+    setStatus(result.ok ? result.data.message : result.message)
+  }
+
   async function test() {
     setTesting(true)
     const result = await testEnvironmentHazardLedger()
@@ -152,6 +161,7 @@ export function HazardLedgerSettings() {
       <div className="flex gap-2">
         <Button type="primary" loading={saving} onClick={() => void save()}>保存</Button>
         <Button loading={testing} onClick={() => void test()}>测试绑定</Button>
+        <Button loading={syncing} onClick={() => void syncLedger()}>同步到本地</Button>
       </div>
       {status ? <p className="mt-3 text-sm text-[var(--color-ink)]">{status}</p> : null}
     </div>

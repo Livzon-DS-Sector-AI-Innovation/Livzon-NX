@@ -1,3 +1,6 @@
+/** 页面停留时向本地库重取的间隔。后台实时同步是 5 分钟一次，页面取快一点，同步落库后很快能看见。 */
+export const MONITORING_REFRESH_MS = 60_000
+
 export interface MonitoringFactorColumn {
   code: string
   name: string

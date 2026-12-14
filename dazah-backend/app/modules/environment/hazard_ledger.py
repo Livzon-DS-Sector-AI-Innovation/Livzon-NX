@@ -18,10 +18,11 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
-from app.modules.environment.models import HazardLedgerConfig
+from app.modules.environment.models import HazardLedgerConfig, HazardLedgerSnapshot
 from app.platform.integrations.feishu.attachment_cache import guess_mime, shrink_image
 from app.platform.integrations.feishu.bitable import BitableClient
 from app.platform.integrations.feishu.utils import resolve_wiki_bitable_app_token
+from app.platform.scheduler import ScheduleConfig, ScheduleStrategy, TaskDefinition
 
 UPSTREAM_FAILURE = "飞书多维表格读取失败"
 _BASE_LINK = re.compile(r"/base/([A-Za-z0-9_-]+)")
@@ -341,7 +342,7 @@ def _field_names(fields: Sequence[object]) -> list[str]:
     return names
 
 
-async def list_records(session: AsyncSession, table_id: str) -> dict[str, object]:
+async def fetch_records(session: AsyncSession, table_id: str) -> dict[str, object]:
     model, tables = await _require_binding(session)
     selected = table_id.strip()
     if selected not in {item["table_id"] for item in tables}:
@@ -384,6 +385,125 @@ async def list_records(session: AsyncSession, table_id: str) -> dict[str, object
             for field, cell in values.items()
         }
     return {"columns": columns, "rows": rows}
+
+
+_HIDDEN_KEYS = {"file_token", "open_id", "tmp_url", "id", "en_name"}
+
+
+def _without_secrets(value: object) -> object:
+    """副本里只留展示字段，不留飞书令牌和人员标识。"""
+    if isinstance(value, list):
+        return [_without_secrets(item) for item in value]
+    if isinstance(value, dict):
+        return {
+            str(key): _without_secrets(item)
+            for key, item in value.items()
+            if str(key) not in _HIDDEN_KEYS
+        }
+    return value
+
+
+async def _snapshot(
+    session: AsyncSession, table_id: str
+) -> HazardLedgerSnapshot | None:
+    return (
+        (
+            await session.execute(
+                select(HazardLedgerSnapshot).where(
+                    HazardLedgerSnapshot.table_id == table_id,
+                    HazardLedgerSnapshot.is_deleted.is_(False),
+                )
+            )
+        )
+        .scalars()
+        .first()
+    )
+
+
+async def list_records(session: AsyncSession, table_id: str) -> dict[str, object]:
+    """页面读本地副本。没有副本时返回空表，不在这次请求里访问飞书。"""
+    _, tables = await _require_binding(session)
+    selected = table_id.strip()
+    if selected not in {item["table_id"] for item in tables}:
+        raise hazard_error(422, "这张表不在已保存的页签里", "ENVIRONMENT_HAZARD_TABLE")
+    stored = await _snapshot(session, selected)
+    if stored is None:
+        return {"columns": [], "rows": [], "synced_at": None}
+    return {
+        "columns": list(stored.columns or []),
+        "rows": list(stored.rows or []),
+        "synced_at": stored.synced_at.isoformat(),
+    }
+
+
+async def sync_ledger(session: AsyncSession) -> dict[str, object]:
+    """从飞书拉已保存的页签，写入本地副本。单张表失败时保留上一份副本。"""
+    _, tables = await _require_binding(session)
+    synced_at = datetime.now(UTC)
+    synced: list[str] = []
+    failed: list[str] = []
+    for table in tables:
+        table_id = table["table_id"]
+        try:
+            payload = await fetch_records(session, table_id)
+        except AppException:
+            failed.append(table["tab_name"])
+            continue
+        columns = payload.get("columns")
+        rows = _without_secrets(payload.get("rows"))
+        stored = await _snapshot(session, table_id)
+        if stored is None:
+            stored = HazardLedgerSnapshot(
+                table_id=table_id,
+                tab_name=table["tab_name"],
+                columns=columns if isinstance(columns, list) else [],
+                rows=rows if isinstance(rows, list) else [],
+                synced_at=synced_at,
+            )
+            session.add(stored)
+        else:
+            stored.tab_name = table["tab_name"]
+            stored.columns = columns if isinstance(columns, list) else []
+            stored.rows = rows if isinstance(rows, list) else []
+            stored.synced_at = synced_at
+        synced.append(table_id)
+    kept = {item["table_id"] for item in tables}
+    current = (
+        (
+            await session.execute(
+                select(HazardLedgerSnapshot).where(
+                    HazardLedgerSnapshot.is_deleted.is_(False)
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for item in current:
+        if item.table_id not in kept:
+            item.is_deleted = True
+    await session.commit()
+    message = f"已同步 {len(synced)} 张表"
+    if failed:
+        message += "，未更新：" + "、".join(failed)
+    return {
+        "synced_tables": len(synced),
+        "failed": failed,
+        "synced_at": synced_at.isoformat(),
+        "message": message,
+    }
+
+
+async def run_hazard_snapshot_sync() -> None:
+    from app.core.database import async_session_factory
+
+    async with async_session_factory() as session:
+        try:
+            await sync_ledger(session)
+        except AppException:
+            return
+        except Exception:
+            await session.rollback()
 
 
 def publish_cell(record_id: str, table_id: str, field: str, value: object) -> object:
@@ -638,3 +758,12 @@ async def _get_bytes(
                 raise hazard_error(413, "附件过大", "ENVIRONMENT_HAZARD_ATTACHMENT")
             chunks.append(chunk)
         return response.status_code, b"".join(chunks)
+
+
+hazard_snapshot_task = TaskDefinition(
+    name="environment.hazard_snapshot",
+    schedule=ScheduleConfig(strategy=ScheduleStrategy.CRON, expression="20 * * * *"),
+    coro=run_hazard_snapshot_sync,
+    timeout_seconds=180,
+    module="environment",
+)

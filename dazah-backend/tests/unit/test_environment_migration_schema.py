@@ -15,6 +15,11 @@ _CHAIN = (
     ("c8b3f7c1e420", "c7a2e6b9d318"),
     ("d2a8c4e6b917", "c8b3f7c1e420"),
     ("e4c8a2f6b1d0", "d2a8c4e6b917"),
+    ("f6c1a8e24b90", "e4c8a2f6b1d0"),
+    ("a1b7e4c9d2f6", "f6c1a8e24b90"),
+    ("b8e4c1a7d2f6", "a1b7e4c9d2f6"),
+    ("c9d4e2a7b1f8", "b8e4c1a7d2f6"),
+    ("d4a8c2e6b1f0", "c9d4e2a7b1f8"),
 )
 
 
@@ -42,6 +47,8 @@ def test_environment_jobs_are_wired_into_the_app() -> None:
         "environment_hourly_sync_task",
         "environment_daily_sync_task",
         "environment_notification_task",
+        "inspection_notification_task",
+        "hazard_snapshot_task",
     ):
         assert name in text
 

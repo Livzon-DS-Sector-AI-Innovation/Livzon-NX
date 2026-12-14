@@ -23,11 +23,11 @@
 .group { display: flex; flex-direction: column; gap: 6px; }
 .group + .group { margin-top: 8px; }
 .group h3 { margin: 0; font-size: 12px; font-weight: 600; color: var(--color-slate); }
-.emphasis, .secondary { display: grid; gap: 6px; align-items: start; }
+.emphasis, .secondary { display: grid; gap: 6px; align-items: stretch; }
 .emphasis { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
 .secondary { grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); }
 .metric {
-  display: flex; flex-direction: column; gap: 0; min-width: 0;
+  display: flex; flex-direction: column; gap: 0; min-width: 0; height: 100%;
   padding: 6px 8px; border-radius: var(--rounded-sm); background: var(--color-surface);
 }
 .metricName { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--color-ink); }
@@ -35,6 +35,7 @@
 .metricValue { font-size: 18px; line-height: 22px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-ink); overflow-wrap: anywhere; }
 .secondary .metricValue { font-size: 15px; line-height: 18px; }
 .metricMeta, .standard { font-size: 11px; line-height: 14px; color: var(--color-slate); }
+.metricMeta { margin-top: auto; }
 .standard { font-weight: 600; color: var(--color-ink); }
 .ok { color: var(--color-success); }
 .warn { color: var(--color-warning); }

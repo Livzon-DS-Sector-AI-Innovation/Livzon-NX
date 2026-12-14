@@ -447,7 +447,7 @@ async def test_hazard_save_resolve_and_records(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(
         "app.modules.hr.public_api.get_cached_feishu_avatars_by_name", avatars
     )
-    listed = await hazard_ledger.list_records(
+    listed = await hazard_ledger.fetch_records(
         _Queue([_Result(rows=[model])]),  # type: ignore[arg-type]
         "tblDaily",
     )
@@ -467,7 +467,7 @@ async def test_hazard_save_resolve_and_records(monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(
         "app.modules.hr.public_api.get_cached_feishu_avatars_by_name", avatar_down
     )
-    still = await hazard_ledger.list_records(
+    still = await hazard_ledger.fetch_records(
         _Queue([_Result(rows=[model])]),  # type: ignore[arg-type]
         " tblDaily ",
     )

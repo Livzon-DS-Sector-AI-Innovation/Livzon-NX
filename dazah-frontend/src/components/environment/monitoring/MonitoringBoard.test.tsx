@@ -3,6 +3,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MonitoringBoard } from './MonitoringBoard'
+import { MONITORING_REFRESH_MS } from './monitoringDashboard'
 
 vi.mock('@/components/shared/ThemedEChart', () => ({ default: () => null }))
 
@@ -208,6 +209,29 @@ describe('MonitoringBoard', () => {
     await act(async () => { await Promise.resolve() })
     expect(host.textContent).toContain('小幅波动不标')
     expect(host.textContent).toContain('热动站的氮氧化物在2026-12-11 15:00:00标记为故障')
+  })
+
+  it('replaces the open dashboard when a later reading arrives', async () => {
+    vi.useFakeTimers()
+    let humidity = 4.144
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/stations')) return jsonResponse(stations)
+      if (url.includes('/trend')) return jsonResponse({ points: [], findings: [] })
+      return jsonResponse({
+        ...readings,
+        rows: [{ data_time: '2026-12-11 12:45:00', values: { a01014: { value: humidity, flag_label: '正常' } } }],
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    await act(async () => { root.render(<MonitoringBoard />) })
+    await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+    expect(host.textContent).toContain('4.144')
+    humidity = 9.5
+    await act(async () => { await vi.advanceTimersByTimeAsync(MONITORING_REFRESH_MS) })
+    expect(host.textContent).toContain('9.5')
+    expect(host.textContent).not.toContain('4.144')
+    vi.useRealTimers()
   })
 
   it('shows a load failure separately from an empty result', async () => {

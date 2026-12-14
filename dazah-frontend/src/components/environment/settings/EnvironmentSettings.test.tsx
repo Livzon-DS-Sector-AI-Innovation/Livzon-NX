@@ -121,4 +121,5 @@ it('shows both settings tabs', async () => {
   expect(host.textContent).toContain('环保设置')
   expect(host.textContent).toContain('自动监控')
   expect(host.textContent).toContain('环保隐患')
+  expect(host.textContent).toContain('设施巡查')
 })
