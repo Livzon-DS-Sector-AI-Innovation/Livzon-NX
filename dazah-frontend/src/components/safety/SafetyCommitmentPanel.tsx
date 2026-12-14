@@ -3,13 +3,14 @@
 /**
  * 安全承诺页（应急〔2018〕74号 承诺公告制度）。
  *
- * 布局：页头（日期/状态/操作）→ 企业状态（结构化编辑，紧凑栅格）→ 信息卡
- * 双列网格（安全承诺信息 / 重大危险源信息，内容溢出自动向上滚动播报，
- * 悬停暂停）→ AI 安全风险研判 → 企业安全承诺公告。
- * 历史日期只读；写操作走 canOperate 权限。
+ * 布局：页头（日期/状态/操作）→ 承诺公告（照风险预警平台公告：上「生产企业
+ * 状态」+ 右侧风险框，下「企业承诺」+ 主要负责人落款；编辑态在同一位置展开
+ * 企业状态表单）。包保三责任人取自飞书设置里的承诺签署人配置（主要负责人
+ * 配置谁显示谁）；只有主要负责人手写签名，技术/操作负责人仅公示。历史日期
+ * 只读；写操作走 canOperate 权限。
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   App,
   Button,
@@ -20,7 +21,6 @@ import {
   Input,
   InputNumber,
   Modal,
-  Popconfirm,
   Radio,
   Row,
   Select,
@@ -29,6 +29,7 @@ import {
   Switch,
   Tag,
   Typography,
+  theme,
 } from 'antd'
 import {
   DeleteOutlined,
@@ -37,16 +38,14 @@ import {
   ReloadOutlined,
   SendOutlined,
   SettingOutlined,
+  WarningFilled,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
 import PlatformNotice from '@/components/shared/PlatformNotice'
 import { usePagePermissions } from '@/hooks/usePagePermissions'
-import { SAFETY_COMMITMENT_PAGE_KEY, formatCnDateTime, renderCommitmentText, todayStr, type CommitmentCardType, type EnterpriseStatus, type SafetyCommitmentCard, type SafetyCommitmentReport, type SignatureStatus, type WorkshopConfig, type WorkshopFillsProgress } from '@/lib/safety-commitment'
+import { SAFETY_COMMITMENT_PAGE_KEY, formatCnDateTimeSec, renderCommitmentText, todayStr, type EnterpriseStatus, type SafetyCommitmentReport, type SignatureStatus, type WorkshopConfig, type WorkshopFillsProgress } from '@/lib/safety-commitment'
 import {
-  createCommitmentCard,
-  deleteCommitmentCard,
   getCommitmentByDate,
-  getCommitmentCards,
   getCommitmentSignatureStatus,
   getCommitmentToday,
   getCommitmentWorkshopFills,
@@ -55,87 +54,9 @@ import {
   regenerateCommitmentRiskAssessment,
   saveCommitmentWorkshops,
   updateCommitment,
-  updateCommitmentCard,
 } from '@/actions/safety'
 
 const PAGE_KEY = SAFETY_COMMITMENT_PAGE_KEY
-
-const RISK_LEVEL_COLOR: Record<string, string> = {
-  低: 'green',
-  中: 'gold',
-  较高: 'orange',
-  高: 'red',
-}
-
-/** 播报式滚动样式：内容溢出时自动向上循环，悬停/聚焦暂停（局部注入，仅本页）。 */
-const AUTO_SCROLL_CSS = `
-@keyframes commitment-scroll-up { from { transform: translateY(0); } to { transform: translateY(-50%); } }
-.asc-host { overflow: hidden; }
-.asc-host:hover .asc-inner, .asc-host:focus-within .asc-inner { animation-play-state: paused !important; }
-.asc-inner { will-change: transform; }
-`
-
-/** 内容超出固定高度时自动向上循环滚动（播报式）；未溢出则静止显示。 */
-function AutoScrollBox({
-  height,
-  flex,
-  paused,
-  children,
-}: {
-  height?: number
-  flex?: boolean
-  paused?: boolean
-  children: React.ReactNode
-}) {
-  const hostRef = useRef<HTMLDivElement | null>(null)
-  const innerRef = useRef<HTMLDivElement | null>(null)
-  const [scrollable, setScrollable] = useState(false)
-
-  useEffect(() => {
-    const check = () => {
-      const inner = innerRef.current
-      const host = hostRef.current
-      if (!inner || !host) return
-      setScrollable(inner.scrollHeight > host.clientHeight + 2)
-    }
-    check()
-    if (typeof ResizeObserver === 'undefined') return undefined
-    const observer = new ResizeObserver(check)
-    if (innerRef.current) observer.observe(innerRef.current)
-    if (hostRef.current) observer.observe(hostRef.current)
-    return () => observer.disconnect()
-  }, [children])
-
-  const active = scrollable && !paused
-  return (
-    <div
-      ref={hostRef}
-      className="asc-host"
-      style={
-        flex
-          ? { flex: 1, minHeight: 0, position: 'relative' }
-          : { height, position: 'relative' }
-      }
-    >
-      <div
-        ref={innerRef}
-        className="asc-inner"
-        style={active ? { animation: 'commitment-scroll-up 24s linear infinite' } : undefined}
-      >
-        <div>
-          {children}
-          <div style={{ height: 24 }} aria-hidden />
-        </div>
-        {active && (
-          <div aria-hidden>
-            {children}
-            <div style={{ height: 24 }} />
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
 
 type TriState = 'yes' | 'no' | 'unknown'
 
@@ -151,24 +72,28 @@ function boolToTri(value: boolean | null | undefined): TriState {
   return 'unknown'
 }
 
+function triLabel(value: boolean | null | undefined): string {
+  if (value === true) return '是'
+  if (value === false) return '否'
+  return '未确认'
+}
+
 interface SafetyCommitmentPanelProps {
   initialReport: SafetyCommitmentReport | null
   initialCreatedToday?: boolean
-  initialCards: SafetyCommitmentCard[]
   initialError?: string | null
 }
 
 export function SafetyCommitmentPanel({
   initialReport,
-  initialCards,
   initialError,
 }: SafetyCommitmentPanelProps) {
   const { message } = App.useApp()
+  const { token } = theme.useToken()
   const permissions = usePagePermissions(PAGE_KEY)
   const [report, setReport] = useState<SafetyCommitmentReport | null>(
     initialReport
   )
-  const [cards, setCards] = useState<SafetyCommitmentCard[]>(initialCards)
   const [error, setError] = useState<string | null>(initialError ?? null)
   const [viewDate, setViewDate] = useState<string>(todayStr())
   const isToday = viewDate === todayStr()
@@ -207,6 +132,8 @@ export function SafetyCommitmentPanel({
   const [wsConfigOpen, setWsConfigOpen] = useState(false)
   const [wsConfigs, setWsConfigs] = useState<WorkshopConfig[]>([])
   const [wsSaving, setWsSaving] = useState(false)
+  // 公告「其他填报项」（图外字段）默认收起
+  const [otherOpen, setOtherOpen] = useState(false)
   const [wsPersonOptions, setWsPersonOptions] = useState<
     { label: string; value: string }[]
   >([])
@@ -263,19 +190,11 @@ export function SafetyCommitmentPanel({
     }
   }, [searchWsPersonnel])
 
-  // ── 信息卡 ──
-  const [cardEditingId, setCardEditingId] = useState<string | null>(null)
-  const [cardDraft, setCardDraft] = useState({ title: '', content: '' })
-  const [creatingType, setCreatingType] = useState<CommitmentCardType | null>(null)
-  const [newCard, setNewCard] = useState({ title: '', content: '' })
-  const [savingCard, setSavingCard] = useState(false)
-
   const readOnly = !isToday || !permissions.canOperate
 
   const reload = useCallback(async () => {
-    const [todayRes, cardsRes, fillsRes, sigRes] = await Promise.all([
+    const [todayRes, fillsRes, sigRes] = await Promise.all([
       getCommitmentToday(PAGE_KEY),
-      getCommitmentCards(undefined, PAGE_KEY),
       getCommitmentWorkshopFills(isToday ? null : viewDate, PAGE_KEY),
       getCommitmentSignatureStatus(isToday ? null : viewDate, PAGE_KEY),
     ])
@@ -289,9 +208,6 @@ export function SafetyCommitmentPanel({
       setError(null)
     } else {
       setError(todayRes.message || '安全承诺日报加载失败')
-    }
-    if (cardsRes.code === 200 && cardsRes.data) {
-      setCards(cardsRes.data.cards)
     }
     if (fillsRes.code === 200 && fillsRes.data) {
       setWsProgress(fillsRes.data)
@@ -432,73 +348,108 @@ export function SafetyCommitmentPanel({
     }
   }
 
-  // ── 信息卡操作 ──
-
-  const beginEditCard = (card: SafetyCommitmentCard) => {
-    setCardEditingId(card.id)
-    setCardDraft({ title: card.title, content: card.content })
-  }
-
-  const saveCard = async (cardId: string) => {
-    setSavingCard(true)
-    const res = await updateCommitmentCard(cardId, cardDraft, PAGE_KEY)
-    setSavingCard(false)
-    if (res.code === 200 && res.data) {
-      setCards((prev) =>
-        prev.map((item) => (item.id === cardId ? res.data! : item))
-      )
-      setCardEditingId(null)
-      message.success('信息卡已保存')
-    } else {
-      message.error(res.message || '保存失败')
-    }
-  }
-
-  const removeCard = async (cardId: string) => {
-    const res = await deleteCommitmentCard(cardId, PAGE_KEY)
-    if (res.code === 200) {
-      setCards((prev) => prev.filter((item) => item.id !== cardId))
-      message.success('信息卡已删除')
-    } else {
-      message.error(res.message || '删除失败')
-    }
-  }
-
-  const addCard = async () => {
-    if (!creatingType) return
-    setSavingCard(true)
-    const res = await createCommitmentCard(
-      { card_type: creatingType, title: newCard.title, content: newCard.content },
-      PAGE_KEY
-    )
-    setSavingCard(false)
-    if (res.code === 200 && res.data) {
-      setCards((prev) => [...prev, res.data!])
-      setCreatingType(null)
-      setNewCard({ title: '', content: '' })
-      message.success('信息卡已新增')
-    } else {
-      message.error(res.message || '新增失败')
-    }
-  }
-
   const status = report?.enterprise_status ?? {}
   const special = status.special_work ?? {
+    hot_work_special: 0,
     hot_work_level1: 0,
     hot_work_level2: 0,
     height_work: 0,
     confined_space: 0,
+    blind_plate: 0,
+    lifting: 0,
+    temporary_electricity: 0,
+    excavation: 0,
+    road_breaking: 0,
+    maintenance: 0,
     other: 0,
   }
   const risk = report?.risk_assessment ?? null
-  const published = report?.status === 'published'
+
+  // 公告落款：包保主要负责人（取签署人配置），缺省回退日报承诺人
+  const mainSigner =
+    sigStatus?.signers.find((s) => (s.role || '').includes('主要负责人')) ??
+    sigStatus?.signers[0] ??
+    null
+  const mainPersonName = mainSigner?.name || report?.publisher_name || '—'
+  // 正文优先用后端渲染结果（公告模板占位已替换：包保责任人姓名/电话、
+  // 在岗与承包商人数）；旧后端无该字段时回退本地占位替换
+  const commitmentParagraph =
+    report?.commitment_text_rendered ||
+    renderCommitmentText(
+      report?.commitment_text,
+      report?.publisher_name,
+      viewDate,
+    ) ||
+    '尚未填写承诺正文，点击「编辑」填写。'
+  // 风险框配色：低风险蓝（同风险预警平台公告），中/较高/高走语义色
+  const riskBoxColor = !risk
+    ? token.colorTextDisabled
+    : risk.risk_level === '低'
+      ? token.colorInfo
+      : risk.risk_level === '中'
+        ? token.colorWarning
+        : token.colorError
+
+  /** 公告分区标题：居中标题 + 下划分线，右侧可放操作。 */
+  const sectionTitle = (title: string, extra?: React.ReactNode) => (
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: '1fr auto 1fr',
+        alignItems: 'center',
+        borderBottom: `1px solid ${token.colorBorderSecondary}`,
+        paddingBottom: 8,
+        marginBottom: 12,
+      }}
+    >
+      <span />
+      <Typography.Text strong style={{ fontSize: 16, letterSpacing: 3 }}>
+        {title}
+      </Typography.Text>
+      <span style={{ justifySelf: 'end' }}>{extra}</span>
+    </div>
+  )
+
+  /** 公告状态条目：``标签①：值``（值加粗）。 */
+  const statusItem = (
+    label: string,
+    value: string | number,
+    mark?: string,
+  ) => (
+    <div key={label} style={{ whiteSpace: 'nowrap', fontSize: 14 }}>
+      <span>
+        {label}
+        {mark ? <sup style={{ fontSize: 11 }}>{mark}</sup> : null}：
+      </span>
+      <Typography.Text strong style={{ marginLeft: 8 }}>
+        {value}
+      </Typography.Text>
+    </div>
+  )
+
+  /** 状态行：宽屏三列，窄屏自动折列。 */
+  const statusRow = (items: React.ReactNode[]) => (
+    <div
+      style={{
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+        columnGap: 16,
+        rowGap: 6,
+        marginBottom: 6,
+      }}
+    >
+      {items}
+    </div>
+  )
 
   const numField = (
     label: string,
     value: number | undefined,
-    onChange: (v: number | null) => void
+    onChange: (v: number | null) => void,
+    // 标签较长的格子（如「当日生产厂区内在岗职工人数」）用更宽的列
+    span: number = 4
   ) => (
-    <Col span={4} key={label}>
+    <Col span={span} key={label}>
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
         {label}
       </Typography.Text>
@@ -553,25 +504,6 @@ export function SafetyCommitmentPanel({
     </Col>
   )
 
-  const personField = (label: string, key: 'person_main' | 'person_tech' | 'person_ops') => (
-    <Col span={8} key={key}>
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        {label}
-      </Typography.Text>
-      {statusEditing && !readOnly ? (
-        <Input
-          style={{ marginTop: 4 }}
-          value={status[key] ?? ''}
-          onChange={(e) =>
-            setStatusForm((prev) => ({ ...prev, [key]: e.target.value }))
-          }
-        />
-      ) : (
-        <div style={{ fontWeight: 600 }}>{status[key] || '—'}</div>
-      )}
-    </Col>
-  )
-
   const updateNum = (key: keyof EnterpriseStatus, value: number | null) =>
     setStatusForm((prev) => ({ ...prev, [key]: value ?? 0 }))
 
@@ -581,182 +513,6 @@ export function SafetyCommitmentPanel({
       special_work: { ...prev.special_work, [key]: value ?? 0 },
     }))
 
-  const carouselSection = (
-    title: string,
-    cardType: CommitmentCardType,
-    description: string
-  ) => {
-    const items = cards.filter((item) => item.card_type === cardType)
-    return (
-      <Card
-        size="small"
-        style={{
-          height: 420,
-          display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-        }}
-        styles={{
-          body: {
-            flex: 1,
-            minHeight: 0,
-            display: 'flex',
-            flexDirection: 'column',
-            overflow: 'hidden',
-          },
-        }}
-        title={
-          <Space>
-            <span>{title}</span>
-            <Tag color="blue">可编辑</Tag>
-          </Space>
-        }
-        extra={
-          !readOnly && (
-            <Button
-              size="small"
-              icon={<PlusOutlined />}
-              onClick={() => {
-                setCreatingType(cardType)
-                setNewCard({ title: '', content: '' })
-              }}
-            >
-              新增
-            </Button>
-          )
-        }
-      >
-        <Typography.Paragraph
-          type="secondary"
-          style={{ marginBottom: 8, fontSize: 12, flexShrink: 0 }}
-        >
-          {description}
-        </Typography.Paragraph>
-        {items.length === 0 ? (
-          <div
-            style={{
-              border: '1px dashed #d9d9d9',
-              borderRadius: 8,
-              padding: 24,
-              textAlign: 'center',
-              color: '#999',
-            }}
-          >
-            暂无内容，点击「新增」创建第一张信息卡
-          </div>
-        ) : (
-          <div data-testid={`commitment-carousel-${cardType}`} style={{ display: 'flex', flexDirection: 'column', minHeight: 0, flex: 1 }}>
-            <AutoScrollBox flex paused={cardEditingId !== null}>
-              <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
-                {items.map((card) => {
-                  const editing = cardEditingId === card.id
-                  return (
-                    <div
-                      key={card.id}
-                      style={{
-                        border: '1px solid #f0f0f0',
-                        borderRadius: 8,
-                        padding: '10px 12px',
-                      }}
-                    >
-                      <div
-                        style={{
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: 'center',
-                          marginBottom: 6,
-                        }}
-                      >
-                        <Typography.Text strong style={{ fontSize: 13 }}>
-                          {card.title || '（未命名）'}
-                        </Typography.Text>
-                        {!readOnly && (
-                          <Space size={4}>
-                            <Button
-                              type="text"
-                              size="small"
-                              icon={<EditOutlined />}
-                              onClick={() => beginEditCard(card)}
-                            />
-                            <Popconfirm
-                              title="删除这张信息卡？"
-                              description="删除后网页端不可恢复。"
-                              onConfirm={() => void removeCard(card.id)}
-                            >
-                              <Button
-                                type="text"
-                                size="small"
-                                danger
-                                icon={<DeleteOutlined />}
-                              />
-                            </Popconfirm>
-                          </Space>
-                        )}
-                      </div>
-                      {editing ? (
-                        <Space orientation="vertical" size={8} style={{ display: 'flex' }}>
-                          <Input
-                            value={cardDraft.title}
-                            placeholder="卡片标题"
-                            onChange={(e) =>
-                              setCardDraft((prev) => ({ ...prev, title: e.target.value }))
-                            }
-                          />
-                          <Input.TextArea
-                            rows={6}
-                            value={cardDraft.content}
-                            placeholder="卡片内容"
-                            onChange={(e) =>
-                              setCardDraft((prev) => ({ ...prev, content: e.target.value }))
-                            }
-                          />
-                          <Space>
-                            <Button
-                              size="small"
-                              type="primary"
-                              loading={savingCard}
-                              onClick={() => void saveCard(card.id)}
-                            >
-                              保存
-                            </Button>
-                            <Button size="small" onClick={() => setCardEditingId(null)}>
-                              取消
-                            </Button>
-                          </Space>
-                        </Space>
-                      ) : (
-                        <div style={{ whiteSpace: 'pre-wrap', fontSize: 13, lineHeight: 1.7 }}>
-                          {card.content}
-                        </div>
-                      )}
-                    </div>
-                  )
-                })}
-              </Space>
-            </AutoScrollBox>
-          </div>
-        )}
-      </Card>
-    )
-  }
-
-  const riskBasis = useMemo(() => {
-    if (!risk?.data_basis) return null
-    const parts: string[] = []
-    const basis = risk.data_basis
-    if (typeof basis.ops_report_total === 'number')
-      parts.push(`特殊作业报备 ${basis.ops_report_total} 项`)
-    if (typeof basis.risk_report_total === 'number')
-      parts.push(`风险作业报备 ${basis.risk_report_total} 项`)
-    if (typeof basis.hazard_total === 'number')
-      parts.push(`未关闭隐患 ${basis.hazard_total} 条`)
-    if (typeof basis.over_limit_total === 'number')
-      parts.push(`超储化学品 ${basis.over_limit_total} 种`)
-    if (typeof basis.accident_total === 'number')
-      parts.push(`当日事故 ${basis.accident_total} 起`)
-    return parts.join(' · ')
-  }, [risk])
-
   return (
     // 内联 flexDirection：antd cssinjs 按组件挂载顺序插入样式，本页顺序下
     // `.ant-space` 基础规则会排在 `.ant-space-vertical` 之后把方向覆盖为 row
@@ -765,8 +521,6 @@ export function SafetyCommitmentPanel({
       size={12}
       style={{ display: 'flex', flexDirection: 'column' }}
     >
-      {/* 播报式滚动动画样式（本页局部） */}
-      <style dangerouslySetInnerHTML={{ __html: AUTO_SCROLL_CSS }} />
       {!permissions.canAccess && (
         <PlatformNotice
           type="warning"
@@ -869,7 +623,13 @@ export function SafetyCommitmentPanel({
                 <Button
                   type="primary"
                   icon={<SendOutlined />}
-                  onClick={() => setPublishOpen(true)}
+                  onClick={() => {
+                    // 承诺人默认取配置的主要负责人（配置谁显示谁）
+                    if (!publisherName.trim() && mainSigner?.name) {
+                      setPublisherName(mainSigner.name)
+                    }
+                    setPublishOpen(true)
+                  }}
                 >
                   确认并推送签署
                 </Button>
@@ -879,35 +639,6 @@ export function SafetyCommitmentPanel({
         </Space>
       </div>
 
-      {/* ── 车间分填报进度 ── */}
-      {wsProgress && wsProgress.total > 0 && (
-        <Card
-          size="small"
-          title="车间填报进度"
-          extra={
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              全部车间填齐后自动汇总；未填车间按催办间隔自动催办
-            </Typography.Text>
-          }
-        >
-          <div
-            style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}
-            data-testid="ws-progress"
-          >
-            {wsProgress.workshops.map((row) => (
-              <Tag
-                key={row.workshop_name}
-                color={row.filled ? 'green' : 'default'}
-                style={{ fontSize: 12 }}
-              >
-                {row.workshop_name}
-                {row.filled ? ` ✓ ${row.filled_by_name || ''}` : ' 未填'}
-              </Tag>
-            ))}
-          </div>
-        </Card>
-      )}
-
       {!report && !error && (
         <div style={{ textAlign: 'center', padding: 48 }}>
           <Spin tip="加载安全承诺日报…" />
@@ -916,15 +647,15 @@ export function SafetyCommitmentPanel({
 
       {report && (
         <>
-          {/* ── 企业状态 ── */}
+          {/* ── 承诺公告：生产企业状态 + 企业承诺（照风险预警平台公告）── */}
           <Card
             size="small"
-            title="企业状态"
+            data-testid="commitment-announcement"
             extra={
-              isToday &&
-              permissions.canOperate && (
-                <Space>
-                  {statusEditing ? (
+              <Space wrap>
+                {isToday &&
+                  permissions.canOperate &&
+                  (statusEditing ? (
                     <>
                       <Button
                         size="small"
@@ -949,6 +680,7 @@ export function SafetyCommitmentPanel({
                   ) : (
                     <Button
                       size="small"
+                      data-testid="status-edit"
                       icon={<EditOutlined />}
                       onClick={() => {
                         setStatusForm({
@@ -959,31 +691,42 @@ export function SafetyCommitmentPanel({
                     >
                       编辑
                     </Button>
-                  )}
-                </Space>
-              )
+                  ))}
+                <Button size="small">
+                  <a
+                    href={`/api/v1/safety/safety-commitments/${report.id}/download`}
+                    style={{ textDecoration: 'none', color: 'inherit' }}
+                  >
+                    下载承诺公告（PDF）
+                  </a>
+                </Button>
+              </Space>
             }
           >
+            {statusEditing ? (
+              <>
+            {/* 编辑态：全部填报项（与安全部汇总卡同结构） */}
+            {sectionTitle('生产企业状态')}
             <Row gutter={[16, 16]}>
-              {numField('生产车间总数', status.workshop_total, (v) =>
+              {numField('生产装置总套数', status.workshop_total, (v) =>
                 updateNum('workshop_total', v)
               )}
-              {numField('运行车间', status.workshop_running, (v) =>
+              {numField('正在运行装置套数', status.workshop_running, (v) =>
                 updateNum('workshop_running', v)
               )}
-              {numField('停产车间', status.workshop_stopped, (v) =>
+              {numField('已停产装置套数', status.workshop_stopped, (v) =>
                 updateNum('workshop_stopped', v)
               )}
-              {numField('检修车间', status.workshop_maintenance, (v) =>
+              {numField('检修装置套数', status.workshop_maintenance, (v) =>
                 updateNum('workshop_maintenance', v)
               )}
-              {numField('试生产装置', status.trial_production_count, (v) =>
+              {numField('试生产装置套数', status.trial_production_count, (v) =>
                 updateNum('trial_production_count', v)
               )}
-              {numField('开车装置', status.startup_count, (v) =>
+              {numField('正在开车装置套数', status.startup_count, (v) =>
                 updateNum('startup_count', v)
               )}
-              {numField('停车装置', status.shutdown_count, (v) =>
+              {numField('正在停车装置套数', status.shutdown_count, (v) =>
                 updateNum('shutdown_count', v)
               )}
             </Row>
@@ -994,28 +737,75 @@ export function SafetyCommitmentPanel({
               {numField('特殊作业总数', status.special_work_total, (v) =>
                 updateNum('special_work_total', v)
               )}
-              {numField('一级动火', special.hot_work_level1, (v) =>
+              {numField('特级动火作业', special.hot_work_special, (v) =>
+                updateSpecial('hot_work_special', v)
+              )}
+              {numField('一级动火作业', special.hot_work_level1, (v) =>
                 updateSpecial('hot_work_level1', v)
               )}
-              {numField('二级动火', special.hot_work_level2, (v) =>
+              {numField('二级动火作业', special.hot_work_level2, (v) =>
                 updateSpecial('hot_work_level2', v)
               )}
-              {numField('登高作业', special.height_work, (v) =>
+              {numField('进入受限空间作业', special.confined_space, (v) =>
+                updateSpecial('confined_space', v)
+              )}
+              {numField('盲板抽堵作业', special.blind_plate, (v) =>
+                updateSpecial('blind_plate', v)
+              )}
+              {numField('高处作业', special.height_work, (v) =>
                 updateSpecial('height_work', v)
               )}
-              {numField('受限空间', special.confined_space, (v) =>
-                updateSpecial('confined_space', v)
+              {numField('吊装作业', special.lifting, (v) =>
+                updateSpecial('lifting', v)
+              )}
+              {numField('临时用电作业', special.temporary_electricity, (v) =>
+                updateSpecial('temporary_electricity', v)
+              )}
+              {numField('动土作业', special.excavation, (v) =>
+                updateSpecial('excavation', v)
+              )}
+              {numField('断路作业', special.road_breaking, (v) =>
+                updateSpecial('road_breaking', v)
+              )}
+              {numField('检维修作业', special.maintenance, (v) =>
+                updateSpecial('maintenance', v)
               )}
               {numField('其他危险作业', special.other, (v) =>
                 updateSpecial('other', v)
+              )}
+            </Row>
+            <Row gutter={[16, 16]}>
+              {triField(
+                '是否存在易燃易爆介质的重大危险源罐区防火堤内动火',
+                boolToTri(status.dike_hot_work),
+                (v) =>
+                  setStatusForm((prev) => ({
+                    ...prev,
+                    dike_hot_work: triToBool(v),
+                  }))
               )}
             </Row>
             <div style={{ margin: '16px 0 8px', fontWeight: 600 }}>
               隐患 / 承包商 / 重大危险源
             </div>
             <Row gutter={[16, 16]}>
-              {numField('一般安全生产隐患条数', status.hazard_count, (v) =>
-                updateNum('hazard_count', v)
+              {numField(
+                '一般安全生产隐患条数',
+                status.hazard_count,
+                (v) => updateNum('hazard_count', v),
+                6
+              )}
+              {numField(
+                '当日生产厂区内在岗职工人数',
+                status.on_duty_staff_count,
+                (v) => updateNum('on_duty_staff_count', v),
+                6
+              )}
+              {numField(
+                '作业承包商人员数',
+                status.contractor_staff_count,
+                (v) => updateNum('contractor_staff_count', v),
+                6
               )}
               {triField('隐患是否整改', boolToTri(status.hazard_rectified), (v) =>
                 setStatusForm((prev) => ({
@@ -1032,7 +822,7 @@ export function SafetyCommitmentPanel({
                     hazard_temp_measures: triToBool(v),
                   }))
               )}
-              {triField('今日是否有承包商作业', boolToTri(status.contractor_work ?? false), (v) =>
+              {triField('是否有承包商作业', boolToTri(status.contractor_work ?? false), (v) =>
                 setStatusForm((prev) => ({
                   ...prev,
                   contractor_work: triToBool(v) ?? false,
@@ -1066,289 +856,282 @@ export function SafetyCommitmentPanel({
                   }))
               )}
             </Row>
-            <div style={{ margin: '16px 0 8px', fontWeight: 600 }}>
-              重大危险源安全包保责任人
-            </div>
-            {sigStatus && sigStatus.total > 0 ? (
+            </>
+            ) : (
               <>
-                <Space wrap style={{ marginBottom: 12 }}>
-                  <Tag color={sigStatus.all_signed ? 'green' : 'orange'}>
-                    签署进度 {sigStatus.signed_count}/{sigStatus.total}
-                    {sigStatus.all_signed ? ' · 公告已生效' : ' · 待其余签署人'}
-                  </Tag>
-                </Space>
-                <Row gutter={[16, 16]} data-testid="signature-progress">
-                  {sigStatus.signers.map((signer) => (
-                    <Col span={8} key={signer.open_id}>
-                      <Typography.Text
-                        type="secondary"
-                        style={{ fontSize: 12 }}
-                      >
-                        {signer.role}
-                      </Typography.Text>
-                      <div style={{ fontWeight: 600 }}>
-                        {signer.name || '—'}
-                      </div>
-                      {signer.signed ? (
-                        <div>
-                          {/* eslint-disable-next-line @next/next/no-img-element -- 签名图数据接口返回 PNG，无需 next/image 优化 */}
-                          <img
-                            src={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}&signer=${encodeURIComponent(signer.open_id)}`}
-                            alt={`${signer.role}签名`}
-                            style={{
-                              maxHeight: 60,
-                              marginTop: 4,
-                              // 签名 PNG 为透明底黑线，暗色主题下需白底衬托
-                              background: '#fff',
-                              padding: '2px 8px',
-                              borderRadius: 4,
-                            }}
-                            onError={(e) => {
-                              ;(e.target as HTMLImageElement).style.display =
-                                'none'
-                            }}
-                          />
-                          <Typography.Text
-                            type="secondary"
-                            style={{ fontSize: 11, display: 'block' }}
-                          >
-                            ✍️ 手写签名
-                          </Typography.Text>
-                        </div>
-                      ) : (
-                        <Tag style={{ marginTop: 4 }}>未签署</Tag>
-                      )}
-                    </Col>
-                  ))}
-                </Row>
-              </>
-            ) : (
-              <Row gutter={[16, 16]}>
-                {personField('主要负责人', 'person_main')}
-                {personField('技术负责人', 'person_tech')}
-                {personField('操作负责人', 'person_ops')}
-              </Row>
-            )}
-          </Card>
-
-          {/* ── 信息卡：一行两卡，等宽等高 ── */}
-          <div
-            data-testid="commitment-info-row"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-              gap: 12,
-            }}
-          >
-            {carouselSection(
-              '安全承诺信息',
-              'commitment',
-              '内容较多时自动向上滚动播报，鼠标悬停暂停；点击卡片右上角编辑，内容即时保存。'
-            )}
-            {carouselSection(
-              '重大危险源信息',
-              'major_hazard',
-              '重大危险源台账要点与管控要求；内容较多时自动向上滚动播报。'
-            )}
-          </div>
-
-          {/* ── AI 风险研判 ── */}
-          <Card
-            size="small"
-            title={
-              <Space>
-                <span>安全风险研判</span>
-                <Tag color="purple">AI 生成</Tag>
-              </Space>
-            }
-            extra={
-              risk?.generated_at && (
-                <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                  生成于 {formatCnDateTime(risk.generated_at)}
-                </Typography.Text>
-              )
-            }
-          >
-            {risk ? (
-              <AutoScrollBox height={240}>
-                <Space orientation="vertical" size={8} style={{ display: 'flex' }}>
-                  <Space size={12}>
-                    <Tag color={RISK_LEVEL_COLOR[risk.risk_level] ?? 'default'}>
-                      综合风险等级：{risk.risk_level}
-                    </Tag>
-                    {riskBasis && (
-                      <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                        数据依据：{riskBasis}
-                      </Typography.Text>
-                    )}
-                  </Space>
-                  <Typography.Paragraph style={{ marginBottom: 0 }}>
-                    {risk.summary}
-                  </Typography.Paragraph>
-                  {risk.key_risks.length > 0 && (
-                    <div>
-                      <Typography.Text strong>主要风险点</Typography.Text>
-                      <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
-                        {risk.key_risks.map((item, idx) => (
-                          <li key={idx} style={{ fontSize: 13 }}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  {risk.suggestions.length > 0 && (
-                    <div>
-                      <Typography.Text strong>管控建议</Typography.Text>
-                      <ul style={{ margin: '4px 0 0', paddingLeft: 20 }}>
-                        {risk.suggestions.map((item, idx) => (
-                          <li key={idx} style={{ fontSize: 13 }}>{item}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                  <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                    AI 研判仅作辅助参考，不替代人工确认与审批责任。
-                  </Typography.Text>
-                </Space>
-              </AutoScrollBox>
-            ) : (
-              <Typography.Text type="secondary">
-                尚未生成 AI 风险研判；点击页头「AI 风险研判」根据当日作业与危化品库存自动生成。
-              </Typography.Text>
-            )}
-          </Card>
-
-          {/* ── 企业安全承诺 ── */}
-          <Card
-            size="small"
-            title="企业安全承诺"
-            extra={
-              isToday &&
-              permissions.canOperate && (
-                commitmentEditing ? (
-                  <Space>
-                    <Button
-                      size="small"
-                      type="primary"
-                      loading={commitmentSaving}
-                      onClick={() => void saveCommitmentText()}
-                    >
-                      保存
-                    </Button>
-                    <Button
-                      size="small"
-                      onClick={() => {
-                        setCommitmentEditing(false)
-                        setCommitmentDraft(report.commitment_text ?? '')
-                      }}
-                    >
-                      取消
-                    </Button>
-                  </Space>
-                ) : (
-                  <Button
-                    size="small"
-                    icon={<EditOutlined />}
-                    onClick={() => {
-                      setCommitmentDraft(report.commitment_text ?? '')
-                      setCommitmentEditing(true)
-                    }}
-                  >
-                    编辑
-                  </Button>
-                )
-              )
-            }
-          >
-            {published && report.published_at && (
-              <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
-                由 {report.publisher_name || '—'} 于{' '}
-                {formatCnDateTime(report.published_at)} 发布
-              </Typography.Paragraph>
-            )}
-            <Space wrap style={{ marginTop: 8 }}>
-              <Button size="small">
-                <a
-                  href={`/api/v1/safety/safety-commitments/${report.id}/download`}
-                  style={{ textDecoration: 'none', color: 'inherit' }}
+            {/* 公告态：条目与顺序照风险预警平台公告 */}
+            {sectionTitle('生产企业状态')}
+            <div
+              data-testid="commitment-status-view"
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 24,
+                alignItems: 'stretch',
+              }}
+            >
+              <div style={{ flex: '1 1 520px', minWidth: 0 }}>
+                {statusRow([
+                  statusItem(
+                    '生产装置总套数',
+                    `${status.workshop_total ?? 0}套`,
+                  ),
+                  statusItem(
+                    '正在运行装置套数',
+                    `${status.workshop_running ?? 0}套`,
+                  ),
+                  statusItem(
+                    '已停产装置套数',
+                    `${status.workshop_stopped ?? 0}套`,
+                    '①',
+                  ),
+                ])}
+                {statusRow([
+                  statusItem(
+                    '正在开车装置套数',
+                    `${status.startup_count ?? 0}套`,
+                  ),
+                  statusItem(
+                    '正在停车装置套数',
+                    `${status.shutdown_count ?? 0}套`,
+                  ),
+                  statusItem(
+                    '企业是否处于试生产期',
+                    status.trial_production_count ? '是' : '否',
+                    '②',
+                  ),
+                ])}
+                <Typography.Text
+                  type="secondary"
+                  style={{
+                    fontSize: 12,
+                    display: 'block',
+                    borderBottom: `1px solid ${token.colorBorderSecondary}`,
+                    paddingBottom: 4,
+                    marginBottom: 8,
+                  }}
                 >
-                  下载承诺公告（PDF）
-                </a>
-              </Button>
-            </Space>
-            {commitmentEditing ? (
-              <Input.TextArea
-                rows={10}
-                value={commitmentDraft}
-                onChange={(e) => setCommitmentDraft(e.target.value)}
-              />
-            ) : (
-              // 正文完整展开，随页面滚动（不做卡内固定高度独立滚动，
-              // 保证正文与承诺人落款一起连续阅读）；占位承诺人/日期
-              // 替换为当前真值
+                  注:生产装置总套数(包括试生产装置数)=正在运行装置套数+已停产装置套数+正在停车装置套数+正在开车装置套数
+                </Typography.Text>
+                {statusRow([
+                  statusItem('特级动火作业', `${special.hot_work_special ?? 0}处`),
+                  statusItem('一级动火作业', `${special.hot_work_level1}处`),
+                  statusItem('二级动火作业', `${special.hot_work_level2}处`),
+                ])}
+                <div style={{ textAlign: 'center', marginBottom: 6 }}>
+                  {statusItem(
+                    '是否存在易燃易爆介质的重大危险源罐区防火堤内动火',
+                    status.dike_hot_work ? '是' : '否',
+                    '③',
+                  )}
+                </div>
+                {statusRow([
+                  statusItem('进入受限空间作业', `${special.confined_space}处`),
+                  statusItem('盲板抽堵作业', `${special.blind_plate ?? 0}处`),
+                  statusItem('高处作业', `${special.height_work}处`),
+                ])}
+                {statusRow([
+                  statusItem('吊装作业', `${special.lifting ?? 0}处`),
+                  statusItem(
+                    '临时用电作业',
+                    `${special.temporary_electricity ?? 0}处`,
+                  ),
+                  statusItem('动土作业', `${special.excavation ?? 0}处`),
+                ])}
+                {statusRow([
+                  statusItem('断路作业', `${special.road_breaking ?? 0}处`),
+                  statusItem('检维修作业', `${special.maintenance ?? 0}处`),
+                  statusItem('是否有承包商作业', status.contractor_work ? '是' : '否'),
+                ])}
+              </div>
               <div
-                style={{ whiteSpace: 'pre-wrap', lineHeight: 1.9, fontSize: 13 }}
+                data-testid="commitment-risk-box"
+                style={{
+                  flex: '0 0 176px',
+                  border: `1px solid ${riskBoxColor}`,
+                  borderRadius: token.borderRadiusLG,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 8,
+                  padding: 16,
+                }}
               >
-                {renderCommitmentText(
-                  report.commitment_text,
-                  report.publisher_name,
-                  viewDate,
-                ) || '尚未填写承诺正文，点击「编辑」填写。'}
+                <WarningFilled
+                  aria-label="风险等级图标"
+                  style={{ fontSize: 56, color: riskBoxColor }}
+                />
+                <span
+                  style={{
+                    fontSize: 24,
+                    fontWeight: 700,
+                    letterSpacing: 2,
+                    color: riskBoxColor,
+                  }}
+                >
+                  {risk ? `${risk.risk_level}风险` : '未研判'}
+                </span>
+              </div>
+            </div>
+            <Button
+              type="link"
+              size="small"
+              style={{ paddingLeft: 0, marginTop: 4 }}
+              onClick={() => setOtherOpen((open) => !open)}
+            >
+              {otherOpen ? '收起其他填报项' : '其他填报项'}
+            </Button>
+            {otherOpen && (
+              <div
+                data-testid="commitment-status-other"
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: '4px 24px',
+                  marginTop: 4,
+                }}
+              >
+                {statusItem('检修装置套数', status.workshop_maintenance ?? 0)}
+                {statusItem('特殊作业总数', status.special_work_total ?? 0)}
+                {statusItem('其他危险作业', special.other)}
+                {statusItem('当日生产厂区内在岗职工人数', status.on_duty_staff_count ?? 0)}
+                {statusItem(
+                  '作业承包商人员数',
+                  status.contractor_staff_count ?? 0,
+                )}
+                {statusItem('一般安全生产隐患条数', status.hazard_count ?? 0)}
+                {statusItem('隐患是否整改', triLabel(status.hazard_rectified))}
+                {statusItem(
+                  '未整改隐患是否制定临时安全措施',
+                  triLabel(status.hazard_temp_measures),
+                )}
+                {statusItem(
+                  '承包商是否已培训及落实现场安全措施',
+                  triLabel(status.contractor_trained),
+                )}
+                {statusItem(
+                  '储区、仓库等重大危险源是否处于安全状态',
+                  triLabel(status.major_hazard_safe),
+                )}
+                {statusItem(
+                  '重大危险源安全包保责任制是否落实',
+                  triLabel(status.responsibility_implemented),
+                )}
               </div>
             )}
-            {/* 公告落款：承诺人（主要负责人）手写签名 + 当天日期 */}
-            {!commitmentEditing &&
-              sigStatus &&
-              sigStatus.signers.length > 0 &&
-              (() => {
-                const main =
-                  sigStatus.signers.find((s) =>
-                    (s.role || '').includes('主要负责人'),
-                  ) || sigStatus.signers[0]
-                return (
-                  <div
-                    style={{ marginTop: 16 }}
-                    data-testid="commitment-signature-block"
-                  >
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      承诺人（主要负责人）：{main.name || '—'}
-                    </Typography.Text>
+              </>
+            )}
+
+            {/* ── 企业承诺：正文 + 主要负责人落款（签名 + 时间）── */}
+            <div
+              style={{
+                borderTop: `1px solid ${token.colorBorder}`,
+                margin: '4px -12px 0',
+                padding: '12px 12px 0',
+              }}
+            >
+              {sectionTitle(
+                '企业承诺',
+                isToday &&
+                  permissions.canOperate &&
+                  (commitmentEditing ? (
+                    <Space size={4}>
+                      <Button
+                        size="small"
+                        type="primary"
+                        loading={commitmentSaving}
+                        onClick={() => void saveCommitmentText()}
+                      >
+                        保存
+                      </Button>
+                      <Button
+                        size="small"
+                        onClick={() => {
+                          setCommitmentEditing(false)
+                          setCommitmentDraft(report.commitment_text ?? '')
+                        }}
+                      >
+                        取消
+                      </Button>
+                    </Space>
+                  ) : (
+                    <Button
+                      size="small"
+                      data-testid="commitment-text-edit"
+                      icon={<EditOutlined />}
+                      onClick={() => {
+                        setCommitmentDraft(report.commitment_text ?? '')
+                        setCommitmentEditing(true)
+                      }}
+                    >
+                      编辑
+                    </Button>
+                  )),
+              )}
+              {commitmentEditing ? (
+                <Input.TextArea
+                  rows={6}
+                  value={commitmentDraft}
+                  onChange={(e) => setCommitmentDraft(e.target.value)}
+                />
+              ) : (
+                <div
+                  data-testid="commitment-paragraph"
+                  style={{
+                    whiteSpace: 'pre-wrap',
+                    lineHeight: 2,
+                    fontSize: 14,
+                    textIndent: '2em',
+                  }}
+                >
+                  {commitmentParagraph}
+                </div>
+              )}
+              {!commitmentEditing && (
+                <div
+                  style={{ textAlign: 'right', marginTop: 12 }}
+                  data-testid="commitment-signature-block"
+                >
+                  <div style={{ fontSize: 14 }}>主要负责人：{mainPersonName}</div>
+                  {mainSigner?.signed ? (
                     <div>
-                      {main.signed ? (
-                        <div>
-                          {/* eslint-disable-next-line @next/next/no-img-element -- 签名图数据接口返回 PNG，无需 next/image 优化 */}
-                          <img
-                            src={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}&signer=${encodeURIComponent(main.open_id)}`}
-                            alt="承诺人签名"
-                            style={{
-                              maxHeight: 60,
-                              marginTop: 4,
-                              background: '#fff',
-                              padding: '2px 8px',
-                              borderRadius: 4,
-                            }}
-                            onError={(e) => {
-                              ;(e.target as HTMLImageElement).style.display =
-                                'none'
-                            }}
-                          />
-                          <Typography.Text
-                            type="secondary"
-                            style={{ fontSize: 11, display: 'block' }}
-                          >
-                            ✍️ 手写签名
-                          </Typography.Text>
-                        </div>
-                      ) : (
-                        <Tag style={{ marginTop: 4 }}>待签署</Tag>
-                      )}
+                      {/* eslint-disable-next-line @next/next/no-img-element -- 签名图数据接口返回 PNG，无需 next/image 优化 */}
+                      <img
+                        src={`/api/v1/safety/safety-commitments/signature-image?date=${viewDate}&signer=${encodeURIComponent(mainSigner.open_id)}`}
+                        alt="承诺人签名"
+                        style={{
+                          maxHeight: 60,
+                          marginTop: 4,
+                          background: '#fff',
+                          padding: '2px 8px',
+                          borderRadius: 4,
+                        }}
+                        onError={(e) => {
+                          ;(e.target as HTMLImageElement).style.display =
+                            'none'
+                        }}
+                      />
+                      <Typography.Text
+                        type="secondary"
+                        style={{ fontSize: 11, display: 'block' }}
+                      >
+                        ✍️ 手写签名
+                      </Typography.Text>
                     </div>
-                    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                      承诺日期：{viewDate}
-                    </Typography.Text>
-                  </div>
-                )
-              })()}
+                  ) : mainSigner ? (
+                    <Tag style={{ marginTop: 4 }}>待签署</Tag>
+                  ) : null}
+                  {report.published_at && (
+                    <div style={{ marginTop: 4 }}>
+                      {formatCnDateTimeSec(report.published_at)}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </Card>
+
         </>
       )}
 
@@ -1512,31 +1295,6 @@ export function SafetyCommitmentPanel({
           新增车间
         </Button>
       </Drawer>
-
-      {/* ── 新增信息卡弹窗 ── */}
-      <Modal
-        title={creatingType === 'commitment' ? '新增安全承诺信息卡' : '新增重大危险源信息卡'}
-        open={creatingType !== null}
-        onCancel={() => setCreatingType(null)}
-        confirmLoading={savingCard}
-        onOk={() => void addCard()}
-        okText="创建"
-        cancelText="取消"
-      >
-        <Space orientation="vertical" size={12} style={{ display: 'flex' }}>
-          <Input
-            value={newCard.title}
-            placeholder="卡片标题"
-            onChange={(e) => setNewCard((prev) => ({ ...prev, title: e.target.value }))}
-          />
-          <Input.TextArea
-            rows={6}
-            value={newCard.content}
-            placeholder="卡片内容"
-            onChange={(e) => setNewCard((prev) => ({ ...prev, content: e.target.value }))}
-          />
-        </Space>
-      </Modal>
     </Space>
   )
 }

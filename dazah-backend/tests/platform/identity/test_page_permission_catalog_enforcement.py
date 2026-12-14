@@ -413,14 +413,15 @@ async def test_preview_accepts_legacy_warehouse_menu_keys(
 
 
 @pytest.mark.asyncio
-async def test_preview_keeps_registered_module_without_pages_visible(monkeypatch):
+async def test_preview_lists_registered_environment_pages(monkeypatch):
     _preview_facts(monkeypatch)
 
     preview = await PagePermissionService().rollout_preview(
         None, module_code="environment"
     )
 
-    assert any("未登记有效菜单页面" in gap for gap in preview.catalog_gaps)
+    assert preview.page_count > 0
+    assert not any("未登记有效菜单页面" in gap for gap in preview.catalog_gaps)
 
 
 @pytest.mark.asyncio

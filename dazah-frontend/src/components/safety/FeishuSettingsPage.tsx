@@ -121,6 +121,7 @@ export default function FeishuSettingsPage({
         role: string
         name: string
         open_id: string
+        phone?: string
       }[],
     commitment_remind_interval_minutes:
       initialSettings?.commitment_remind_interval_minutes ?? 30,
@@ -1066,7 +1067,7 @@ export default function FeishuSettingsPage({
           </Space.Compact>
           <Space orientation="vertical" size={4} style={{ display: 'flex' }}>
             <Typography.Text>
-              公告推送人员（全部签署完成公告生效后，推送当日生效公告）
+              公告推送人员（主要负责人签名后公告生效，推送当日生效公告）
             </Typography.Text>
             <Select
               mode="tags"
@@ -1088,7 +1089,7 @@ export default function FeishuSettingsPage({
           </Space>
           <Space orientation="vertical" size={6} style={{ display: 'flex' }}>
             <Typography.Text>
-              承诺签署人（包保三责任人，发布后 3 人都要手写签名，全部签完公告才生效）
+              承诺公示责任人（包保三责任人；主要负责人配置谁显示谁，发布后仅主要负责人手写签名）
             </Typography.Text>
             {(form.commitment_signers ?? []).length === 0 && (
               <Button
@@ -1097,9 +1098,9 @@ export default function FeishuSettingsPage({
                   setForm((current) => ({
                     ...current,
                     commitment_signers: [
-                      { role: '主要负责人', name: '', open_id: '' },
-                      { role: '技术负责人', name: '', open_id: '' },
-                      { role: '操作负责人', name: '', open_id: '' },
+                      { role: '主要负责人', name: '', open_id: '', phone: '' },
+                      { role: '技术负责人', name: '', open_id: '', phone: '' },
+                      { role: '操作负责人', name: '', open_id: '', phone: '' },
                     ],
                   }))
                 }
@@ -1166,6 +1167,19 @@ export default function FeishuSettingsPage({
                   }
                   notFoundContent="无匹配人员"
                 />
+                <Input
+                  style={{ width: 150 }}
+                  value={signer.phone ?? ''}
+                  placeholder="公示电话"
+                  onChange={(e) =>
+                    setForm((current) => ({
+                      ...current,
+                      commitment_signers: (current.commitment_signers ?? []).map(
+                        (s, i) => (i === idx ? { ...s, phone: e.target.value } : s)
+                      ),
+                    }))
+                  }
+                />
                 <Button
                   danger
                   onClick={() =>
@@ -1188,7 +1202,7 @@ export default function FeishuSettingsPage({
                   ...current,
                   commitment_signers: [
                     ...(current.commitment_signers ?? []),
-                    { role: '', name: '', open_id: '' },
+                    { role: '', name: '', open_id: '', phone: '' },
                   ],
                 }))
               }
@@ -1196,9 +1210,8 @@ export default function FeishuSettingsPage({
               增加签署人
             </Button>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              安全员在「安全承诺」页发布后，以上签署人各自收到手写签名卡
-              （可复用自己的上次签名）；全部签完公告生效，安全部可在该页
-              下载带签名的承诺公告。
+              三责任人按角色公示在承诺公告里，技术/操作负责人不推送、不签名；
+              安全部确认后只有主要负责人收到手写签名卡（可复用上次签名），签完公告生效。
             </Typography.Text>
           </Space>
           <Typography.Text type="secondary">

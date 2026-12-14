@@ -273,9 +273,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     scheduler_registry.register_generator(SparePartHardwareSyncGenerator())
     scheduler_registry.register_generator(EquipmentHealthSnapshotGenerator())
     scheduler_registry.register_generator(SparePartPurchaseScanGenerator())
-    scheduler_registry.register_generator(
-        EquipmentMonthlyHealthReportGenerator()
-    )
+    scheduler_registry.register_generator(EquipmentMonthlyHealthReportGenerator())
     scheduler_registry.register_generator(WarehouseFeishuDailySyncGenerator())
     scheduler_registry.register_generator(WarehouseFeishuAnalysisGenerator())
     register_quality_read_mirror(scheduler_registry, settings, owner="api")
@@ -285,9 +283,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     scheduler_registry.register_generator(TrendAlertEscalationGenerator())
     scheduler_registry.register_generator(TrendAlertMonthlyAnalysisGenerator())
     scheduler_registry.register_generator(AttachmentCacheWarmupGenerator())
-    scheduler_registry.register_generator(
-        SupplierQualificationMirrorSyncGenerator()
-    )
+    scheduler_registry.register_generator(SupplierQualificationMirrorSyncGenerator())
     scheduler_registry.register_generator(
         SupplierQualificationMirrorFullSyncGenerator()
     )
@@ -330,7 +326,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     except Exception:
         logger.exception("注册安全模块消防器材有效期提醒调度任务失败")
 
-
     # ── 安全模块特种作业证件到期提醒（每天 08:40） ──
     try:
         from app.modules.safety.scheduled import (
@@ -360,15 +355,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             RegulatoryTrackerNotificationRecoveryGenerator,
         )
 
-        scheduler_registry.register_generator(
-            RegulatoryTrackerNightlySyncGenerator()
-        )
-        scheduler_registry.register_generator(
-            RegulatoryTrackerDailyAnalysisGenerator()
-        )
-        scheduler_registry.register_generator(
-            RegulatoryTrackerDailyNotifyGenerator()
-        )
+        scheduler_registry.register_generator(RegulatoryTrackerNightlySyncGenerator())
+        scheduler_registry.register_generator(RegulatoryTrackerDailyAnalysisGenerator())
+        scheduler_registry.register_generator(RegulatoryTrackerDailyNotifyGenerator())
         scheduler_registry.register_generator(
             RegulatoryTrackerNotificationRecoveryGenerator()
         )
@@ -387,6 +376,29 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         scheduler_registry.register_task(warehouse_full_sync_task)
     except Exception:
         logger.exception("Warehouse scheduled sync could not register (non-fatal)")
+
+    try:
+        from app.modules.environment.hazard_ledger import hazard_snapshot_task
+        from app.modules.environment.inspection_notify import (
+            inspection_notification_task,
+        )
+        from app.modules.environment.monitoring_notify import (
+            environment_notification_task,
+        )
+        from app.modules.environment.monitoring_sync import (
+            environment_daily_sync_task,
+            environment_hourly_sync_task,
+            environment_realtime_sync_task,
+        )
+
+        scheduler_registry.register_task(environment_realtime_sync_task)
+        scheduler_registry.register_task(environment_hourly_sync_task)
+        scheduler_registry.register_task(environment_daily_sync_task)
+        scheduler_registry.register_task(environment_notification_task)
+        scheduler_registry.register_task(inspection_notification_task)
+        scheduler_registry.register_task(hazard_snapshot_task)
+    except Exception:
+        logger.exception("环保监测定时同步未能注册")
 
     from app.modules.production.feishu_sync_events import (
         ProductionFeishuEventSyncGenerator,
@@ -545,6 +557,7 @@ app.add_middleware(AuditMiddleware)
 app.add_middleware(MaintenanceMiddleware, journal=False)
 
 app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+
 
 @app.exception_handler(AppException)
 async def app_exception_handler(request: Request, exc: AppException) -> JSONResponse:

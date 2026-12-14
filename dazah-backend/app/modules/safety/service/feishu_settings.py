@@ -87,6 +87,8 @@ def _clean_signers(value: list[dict[str, Any]] | None) -> list[dict[str, str]]:
                 "role": str(item.get("role") or "").strip(),
                 "name": str(item.get("name") or "").strip(),
                 "open_id": open_id,
+                # 承诺公告公示用电话（可空，缺省回退用户资料手机号）
+                "phone": str(item.get("phone") or "").strip(),
             }
         )
     return cleaned

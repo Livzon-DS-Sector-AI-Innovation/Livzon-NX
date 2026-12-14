@@ -94,7 +94,7 @@ class ProductionRepository:
 
     async def _batch_predicate(self, *, write: bool = False) -> ColumnElement[bool]:
         allowed = await allowed_batch_workshops(self.session, write=write)
-        active = Batch.is_deleted.is_(False)
+        active: ColumnElement[bool] = Batch.is_deleted.is_(False)
         if allowed is not None:
             active &= Batch.workshop_code.in_(allowed)
         visible = overview_visible_sections()
@@ -103,7 +103,9 @@ class ProductionRepository:
         actor = current_page_actor.get()
         if actor is None or actor.role == "admin":
             return active
-        grants = await PagePermissionService().effective_grants(self.session, user=actor)
+        grants = await PagePermissionService().effective_grants(
+            self.session, user=actor
+        )
         workshop_by_stage = {
             "MC": (("101-2",), ("201-2",)),
             "LN": (("101-2",), ()),
@@ -124,8 +126,16 @@ class ProductionRepository:
                 func.upper(Batch.product_code) == code,
                 func.coalesce(func.trim(Batch.product_name), "") == PRODUCT_NAMES[code],
             )
-            stage_workshops = ferment_workshops if fermentation else extract_workshops if extraction else ()
-            active &= other_product | func.coalesce(Batch.workshop_code, "").in_(stage_workshops)
+            stage_workshops = (
+                ferment_workshops
+                if fermentation
+                else extract_workshops
+                if extraction
+                else ()
+            )
+            active &= other_product | func.coalesce(Batch.workshop_code, "").in_(
+                stage_workshops
+            )
         return active
 
     async def _owned_batch_ids(
@@ -316,13 +326,17 @@ class ProductionRepository:
         actor = current_page_actor.get()
         if (
             current_page_key.get() == "production:overview"
-            and actor is not None and actor.role != "admin"
+            and actor is not None
+            and actor.role != "admin"
         ):
-            grants = await PagePermissionService().effective_grants(self.session, user=actor)
+            grants = await PagePermissionService().effective_grants(
+                self.session, user=actor
+            )
             visible = []
             name_column = ProductionPlan.workshop
             fermentation_workshops = or_(
-                name_column.contains("发酵"), name_column.contains("菌种"),
+                name_column.contains("发酵"),
+                name_column.contains("菌种"),
                 *(name_column.startswith(prefix) for prefix in ("101", "102", "103")),
             )
             extraction_workshops = or_(
@@ -399,10 +413,14 @@ class ProductionRepository:
             .group_by(month, ProductionPlan.workshop, unit)
             .cte("plan_groups")
         )
-        coverage = select(
-            func.count().label("total_groups"),
-            func.coalesce(func.sum(groups.c.plan_count), 0).label("matching_plans"),
-        ).select_from(groups).subquery()
+        coverage = (
+            select(
+                func.count().label("total_groups"),
+                func.coalesce(func.sum(groups.c.plan_count), 0).label("matching_plans"),
+            )
+            .select_from(groups)
+            .subquery()
+        )
         page = (
             select(groups)
             .order_by(groups.c.month, groups.c.workshop, groups.c.unit)

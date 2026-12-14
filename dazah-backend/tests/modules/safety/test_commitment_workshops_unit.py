@@ -186,6 +186,36 @@ class TestCommitmentChatHandlerPure:
         assert status["contractor_trained"] is True
         assert status["responsibility_implemented"] is False
 
+    def test_to_enterprise_status_all_work_types_and_dike(self) -> None:
+        """参考图全部作业类型都落 enterprise_status；堤内动火按三态转换。"""
+        from app.modules.safety.feishu import commitment_chat_handler as h
+        from app.modules.safety.service import commitment_card_forms as forms
+
+        status = h._to_enterprise_status(
+            {
+                "special_work": {
+                    "hot_work_special": 1, "blind_plate": 2, "road_breaking": 1,
+                },
+                "dike_hot_work": "yes",
+            }
+        )
+        assert status["special_work"]["hot_work_special"] == 1
+        assert status["special_work"]["blind_plate"] == 2
+        assert status["special_work"]["road_breaking"] == 1
+        assert set(status["special_work"]) == {
+            key for key, _label in forms.SPECIAL_WORK_BREAKDOWN
+        }
+        assert status["dike_hot_work"] is True
+        assert h._to_enterprise_status({"dike_hot_work": "na"})[
+            "dike_hot_work"
+        ] is None
+
+        counts = h._to_enterprise_status(
+            {"on_duty_staff_count": 248, "contractor_staff_count": 8}
+        )
+        assert counts["on_duty_staff_count"] == 248
+        assert counts["contractor_staff_count"] == 8
+
     def test_ws_card_offers_na_option_and_no_person_inputs(self) -> None:
         """车间卡：承包商培训/包保责任制提供「不涉及」；不含三责任人输入。"""
         from app.modules.safety.feishu import commitment_chat_handler as h
@@ -218,15 +248,16 @@ class TestCommitmentChatHandlerPure:
                 module=h.MODULE_WORKSHOP, ws_name="201一车间",
             )
             text = json.dumps(ws_card, ensure_ascii=False)
-            assert "生产车间总数" not in text
-            assert "特殊危险作业总数" not in text
+            # 字段名与承诺公告同措辞（装置套数）
+            assert "生产装置总套数" not in text
+            assert "特殊作业总数" not in text
 
             safety_card = h.build_step_card("2026-12-09", step, values)
             safety_text = json.dumps(safety_card, ensure_ascii=False)
             if step == 1:
-                assert "生产车间总数" in safety_text
+                assert "生产装置总套数" in safety_text
             else:
-                assert "特殊危险作业总数" in safety_text
+                assert "特殊作业总数" in safety_text
 
 
 class TestCommitmentScheduledGenerator:

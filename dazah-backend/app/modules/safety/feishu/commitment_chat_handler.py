@@ -26,6 +26,7 @@ from app.modules.safety.feishu.event_client import on_event
 from app.modules.safety.service.commitment_card_forms import (
     MODULE_REPORT,
     MODULE_WORKSHOP,
+    SPECIAL_WORK_BREAKDOWN,
     TOTAL_STEPS,
     build_receipt_card,
     build_reminder_card,
@@ -312,13 +313,12 @@ def _to_enterprise_status(values: dict[str, Any]) -> dict[str, Any]:
         "shutdown_count": values.get("shutdown_count", 0),
         "special_work_total": values.get("special_work_total", 0),
         "special_work": {
-            "hot_work_level1": special.get("hot_work_level1", 0),
-            "hot_work_level2": special.get("hot_work_level2", 0),
-            "height_work": special.get("height_work", 0),
-            "confined_space": special.get("confined_space", 0),
-            "other": special.get("other", 0),
+            key: special.get(key, 0) for key, _label in SPECIAL_WORK_BREAKDOWN
         },
+        "dike_hot_work": _tri("dike_hot_work"),
         "hazard_count": values.get("hazard_count", 0),
+        "on_duty_staff_count": values.get("on_duty_staff_count", 0),
+        "contractor_staff_count": values.get("contractor_staff_count", 0),
         "hazard_rectified": _tri("hazard_rectified"),
         "hazard_temp_measures": _tri("hazard_temp_measures"),
         "contractor_work": bool(_tri("contractor_work") or False),
@@ -359,7 +359,7 @@ async def _submit_form(
             report = await save_enterprise_status_from_feishu(
                 db, report_date, enterprise_status
             )
-            # 安全部提交即确认（先到生效）：发布日报并推送包保责任人签署卡
+            # 安全部提交即确认（先到生效）：发布日报并推送主要负责人签署卡
             from app.modules.safety.service.commitment_notify import (
                 confirm_safety,
             )
@@ -368,8 +368,8 @@ async def _submit_form(
                 db, report.id, open_id, source="feishu"
             )
             if confirmed:
-                status = "已提交并确认，签署卡已推送包保责任人"
-                hint = "签署人全部签名后公告生效；如需修正请点下方「重新填报」"
+                status = "已提交并确认，签署卡已推送主要负责人"
+                hint = "主要负责人签名后公告生效；如需修正请点下方「重新填报」"
             else:
                 status = f"已提交更新；{reason}"
                 hint = "公告已确认，本次仅更新填报数据"

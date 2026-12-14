@@ -18,7 +18,9 @@ async def test_450_actuals_accept_only_103_fermentation_and_only_known_tanks(
     monkeypatch: MonkeyPatch,
 ) -> None:
     archive = SimpleNamespace(rows=[])
-    monkeypatch.setattr(actual_api.board, "load_latest_archive", AsyncMock(return_value=archive))
+    monkeypatch.setattr(
+        actual_api.board, "load_latest_archive", AsyncMock(return_value=archive)
+    )
     monkeypatch.setattr(
         actual_api.board,
         "collect_dump_tanks",
@@ -38,7 +40,11 @@ async def test_450_actuals_accept_only_103_fermentation_and_only_known_tanks(
             SimpleNamespace(batch_no="B-2"),
             SimpleNamespace(batch_no="C-3"),
             SimpleNamespace(
-                batch_no="D-4", dump_date=None, inoculated_at=None, dumped_at=None, yield_kg=None
+                batch_no="D-4",
+                dump_date=None,
+                inoculated_at=None,
+                dumped_at=None,
+                yield_kg=None,
             ),
         ],
     )
@@ -46,8 +52,12 @@ async def test_450_actuals_accept_only_103_fermentation_and_only_known_tanks(
     path = "/api/v1/production/fa/450-fermentation/actuals"
 
     authorized, _ = acceptance_app(router, monkeypatch, FA_FERMENTATION_PAGE)
-    async with AsyncClient(transport=ASGITransport(app=authorized), base_url="http://test") as client:
-        response = await client.get(path, headers={"X-Dazah-Page-Key": FA_FERMENTATION_PAGE})
+    async with AsyncClient(
+        transport=ASGITransport(app=authorized), base_url="http://test"
+    ) as client:
+        response = await client.get(
+            path, headers={"X-Dazah-Page-Key": FA_FERMENTATION_PAGE}
+        )
     assert response.status_code == 200
     assert response.json()["data"] == [
         {
@@ -62,6 +72,10 @@ async def test_450_actuals_accept_only_103_fermentation_and_only_known_tanks(
     assert source.await_args.kwargs["product_code"] == "FA"
 
     unauthorized, _ = acceptance_app(router, monkeypatch, FA_EXTRACTION_PAGE)
-    async with AsyncClient(transport=ASGITransport(app=unauthorized), base_url="http://test") as client:
-        denied = await client.get(path, headers={"X-Dazah-Page-Key": FA_EXTRACTION_PAGE})
+    async with AsyncClient(
+        transport=ASGITransport(app=unauthorized), base_url="http://test"
+    ) as client:
+        denied = await client.get(
+            path, headers={"X-Dazah-Page-Key": FA_EXTRACTION_PAGE}
+        )
     assert denied.status_code == 403

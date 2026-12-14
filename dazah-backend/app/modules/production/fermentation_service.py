@@ -1,4 +1,5 @@
 """Fermentation record service."""
+
 from datetime import date as date_type
 from typing import Any
 from uuid import UUID
@@ -50,7 +51,10 @@ class FermentationService:
         return await self.repo.get_by_id(record_id)
 
     async def create_record(self, data: dict[str, Any]) -> Any:
-        if self.allowed_products is not None and data["product_name"].strip() not in self.allowed_products:
+        if (
+            self.allowed_products is not None
+            and data["product_name"].strip() not in self.allowed_products
+        ):
             raise ForbiddenException("当前页面没有操作该产品发酵记录的权限")
         return await self.repo.create(self._prepare_data(data))
 

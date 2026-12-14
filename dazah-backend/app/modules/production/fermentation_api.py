@@ -1,6 +1,6 @@
 """Fermentation record API routes."""
 
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import Depends, Query, Request
@@ -32,7 +32,9 @@ async def get_fermentation_service(
     actor = current_page_actor.get()
     if actor is None or actor.role == "admin":
         return FermentationService(session)
-    permission = "query" if request.method in {"GET", "HEAD"} else "operate"
+    permission: Literal["query", "operate"] = (
+        "query" if request.method in {"GET", "HEAD"} else "operate"
+    )
     names = await allowed_fermentation_product_names(
         session, actor, current_page_key.get() or "", permission
     )

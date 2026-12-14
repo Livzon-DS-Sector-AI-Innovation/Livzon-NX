@@ -1,7 +1,7 @@
 """Batch-scoped access to original intermediate quality control photos."""
 
 import asyncio
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import Depends, File, Form, Path, Query, Request, UploadFile
@@ -63,10 +63,14 @@ async def _photo_service(
         )
         products = products.intersection(sections or ())
         if products - {"FL"}:
-            required = "query" if request.method in {"GET", "HEAD"} else "operate"
+            required: Literal["query", "operate"] = (
+                "query" if request.method in {"GET", "HEAD"} else "operate"
+            )
             grants = await PagePermissionService().effective_grants(db, user=actor)
             products = frozenset(
-                product for product in products if can_use_product_photo(grants, product, required)
+                product
+                for product in products
+                if can_use_product_photo(grants, product, required)
             )
     return IpcPhotoService(db, allowed_products=products)
 
@@ -181,9 +185,7 @@ async def get_ipc_photo_history(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
 ) -> JSONResponse:
-    rows, total = await service.history(
-        batch_id, sheet_number, page, page_size
-    )
+    rows, total = await service.history(batch_id, sheet_number, page, page_size)
     return paginated_response(rows, page, page_size, total)
 
 

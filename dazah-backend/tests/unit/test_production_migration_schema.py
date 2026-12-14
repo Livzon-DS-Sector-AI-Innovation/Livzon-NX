@@ -664,3 +664,14 @@ def test_production_line_status_migration_chain_and_downgrade(
     assert created == ["production_line_status"]
     migration.downgrade()
     assert dropped == ["production_line_status"]
+
+
+def test_ipc_photo_and_environment_migrations_share_a_schema_neutral_merge() -> None:
+    migrations = Path(__file__).parents[2] / "alembic" / "versions"
+    migration = _load_migration(
+        migrations / "6dc2a743b815_merge_production_photos_and_environment.py",
+        "merge_production_photos_and_environment",
+    )
+    assert set(migration.down_revision) == {"4c81d6f209e7", "d4a8c2e6b1f0"}
+    assert migration.upgrade() is None
+    assert migration.downgrade() is None

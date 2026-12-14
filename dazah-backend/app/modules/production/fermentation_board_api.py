@@ -3,6 +3,7 @@
 数据来源：最新排产 Excel 存档（当前扎帐周期块）推算罐状态/KPI/告警；
 检修维护为人工标注，存储于 production.tank_maintenance。
 """
+
 from __future__ import annotations
 
 import uuid
@@ -98,12 +99,8 @@ class ProductionLineStatusBody(BaseModel):
 class BatchActualBody(BaseModel):
     batch_no: str = Field(..., min_length=1, max_length=64, description="批次号")
     dump_date: date | None = Field(None, description="放罐日期")
-    inoculated_at: datetime | None = Field(
-        None, description="实际移种时刻（分钟精度）"
-    )
-    dumped_at: datetime | None = Field(
-        None, description="实际放罐时刻（分钟精度）"
-    )
+    inoculated_at: datetime | None = Field(None, description="实际移种时刻（分钟精度）")
+    dumped_at: datetime | None = Field(None, description="实际放罐时刻（分钟精度）")
     yield_kg: float | None = Field(None, ge=0, description="放罐产量(kg)")
     extract_kg: float | None = Field(None, ge=0, description="提炼成品产量(kg)")
     remark: str | None = Field(None, max_length=255, description="备注")
@@ -148,7 +145,9 @@ async def _stage_permissions(
         has_extract = scope_type in {"all", "production_extraction"}
         if product is not None:
             grants = await PagePermissionService().effective_grants(db, user=actor)
-            return overview_product_stages(grants, product, "operate" if write else "query")
+            return overview_product_stages(
+                grants, product, "operate" if write else "query"
+            )
         return has_ferm, has_extract
     from app.platform.identity.rbac import resolve_user_permissions
 
@@ -303,13 +302,13 @@ async def get_fermentation_board(
                 ),
             }
             if has_extract:
-                uncovered_payload["extract_finished_inbound_kg"] = (
-                    await board.get_warehouse_finished_inbound_kg(
-                        db,
-                        product_code=product,
-                        period_start=period_start,
-                        period_end=period_end,
-                    )
+                uncovered_payload[
+                    "extract_finished_inbound_kg"
+                ] = await board.get_warehouse_finished_inbound_kg(
+                    db,
+                    product_code=product,
+                    period_start=period_start,
+                    period_end=period_end,
                 )
         return success_response(
             data=uncovered_payload,
@@ -326,15 +325,12 @@ async def get_fermentation_board(
     else:
         find_block = board.find_period_block
         build_board_fn = board.build_board
-    block = find_block(
-        archive.rows, datetime.combine(ref_date, datetime_time(12, 0))
-    )
+    block = find_block(archive.rows, datetime.combine(ref_date, datetime_time(12, 0)))
     if block is None:
         return success_response(
             data=None,
             message=(
-                f"排产表未覆盖 {ref_date.isoformat()}，"
-                "请上传对应扎帐周期的排产 Excel"
+                f"排产表未覆盖 {ref_date.isoformat()}，请上传对应扎帐周期的排产 Excel"
             ),
         )
     is_current = block["start"] <= now.date() <= block["end"]
@@ -440,7 +436,12 @@ async def get_fermentation_board(
         payload["dumped_batches"] = []
         payload["extraction_ledger"] = []
         if payload["extraction"] is not None:
-            for field in ("ferment_total_kg", "ferment_batches", "rate_realtime", "rate_paired"):
+            for field in (
+                "ferment_total_kg",
+                "ferment_batches",
+                "rate_realtime",
+                "rate_paired",
+            ):
                 payload["extraction"][field] = None
     return success_response(data=payload)
 
@@ -459,7 +460,11 @@ async def get_production_summary(
     has_ferm, has_extract = await _stage_permissions(db, current_user)
     actor = current_page_actor.get()
     product_stages = None
-    if actor is not None and actor.role != "admin" and current_page_key.get() == "production:overview":
+    if (
+        actor is not None
+        and actor.role != "admin"
+        and current_page_key.get() == "production:overview"
+    ):
         grants = await PagePermissionService().effective_grants(db, user=actor)
         product_stages = {
             code: overview_product_stages(grants, code) for code in PRODUCT_NAMES
@@ -492,9 +497,7 @@ async def list_tank_maintenance(
     if not has_ferm:
         raise HTTPException(status_code=403, detail="无发酵数据权限")
     items = await board.list_active_maintenance(db)
-    return success_response(
-        data=[board.serialize_maintenance(item) for item in items]
-    )
+    return success_response(data=[board.serialize_maintenance(item) for item in items])
 
 
 @router.post("/tank-maintenance", summary="标记发酵罐检修（同罐进行中则更新）")
@@ -550,7 +553,8 @@ class Fa450BatchActual(BaseModel):
     summary="美伐他汀发酵单批排产与实绩",
 )
 async def get_mv_fermentation_details(
-    db: AsyncSession = Depends(get_db), current_user: CurrentUser = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: CurrentUser = None,
     include_history: bool = False,
     batch_no: str | None = Query(default=None, min_length=1, max_length=64),
 ) -> ApiResponseEnvelope[MvFermentationDetails]:
@@ -569,7 +573,8 @@ async def get_mv_fermentation_details(
     summary="洛伐他汀发酵单批排产与实绩",
 )
 async def get_lv_fermentation_details(
-    db: AsyncSession = Depends(get_db), current_user: CurrentUser = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: CurrentUser = None,
     include_history: bool = False,
     batch_no: str | None = Query(default=None, min_length=1, max_length=64),
 ) -> ApiResponseEnvelope[MvFermentationDetails]:
@@ -587,7 +592,9 @@ async def _require_statin_workbook(
     db: AsyncSession, current_user: CurrentUser, product: str, *, write: bool = False
 ) -> None:
     require_overview_section(product)
-    has_ferm, _ = await _stage_permissions(db, current_user, product=product, write=write)
+    has_ferm, _ = await _stage_permissions(
+        db, current_user, product=product, write=write
+    )
     if not has_ferm:
         raise HTTPException(403, f"无{PRODUCT_NAMES[product]}发酵数据权限")
 
@@ -610,16 +617,21 @@ async def put_mv_workbook(
 ) -> ApiResponseEnvelope[Fa450WorkbookSnapshot]:
     await _require_statin_workbook(db, current_user, "MV", write=True)
     if isinstance(body, (MvIntegrityUpdate, MvSourceLinkUpdate)):
-        return ApiResponseEnvelope(data=await update_mv_integrity(db, MV_WORKBOOK, body))
+        return ApiResponseEnvelope(
+            data=await update_mv_integrity(db, MV_WORKBOOK, body)
+        )
     if isinstance(body, WorkbookSchedule):
-        return ApiResponseEnvelope(data=await set_workbook_schedule(db, MV_WORKBOOK, body))
+        return ApiResponseEnvelope(
+            data=await set_workbook_schedule(db, MV_WORKBOOK, body)
+        )
     return ApiResponseEnvelope(data=await save_connection(db, body, MV_WORKBOOK))
 
 
 @router.post("/mv/fermentation/source/sync", summary="同步MV飞书实绩")
 async def sync_mv_workbook(
     body: Fa450Connection | None = None,
-    db: AsyncSession = Depends(get_db), current_user: CurrentUser = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: CurrentUser = None,
 ) -> ApiResponseEnvelope[Fa450WorkbookSnapshot]:
     await _require_statin_workbook(db, current_user, "MV", write=True)
     if body is not None:
@@ -674,7 +686,10 @@ async def list_fa_450_batch_actuals(
             for item in actuals
             if tanks.get(item.batch_no) in {"302A", "303A", "304A"}
             and (
-                item.dump_date or item.inoculated_at or item.dumped_at or item.yield_kg is not None
+                item.dump_date
+                or item.inoculated_at
+                or item.dumped_at
+                or item.yield_kg is not None
             )
         ],
     )
@@ -702,16 +717,12 @@ async def list_fermentation_batch_actuals(
         product_code=product,
     )
     archive = await board.load_latest_archive(db, product)
-    tank_map = (
-        board.collect_dump_tanks(archive.rows, product) if archive else {}
-    )
+    tank_map = board.collect_dump_tanks(archive.rows, product) if archive else {}
     data = [
         _filter_actual_payload(
             {
                 **board.serialize_batch_actual(item),
-                "tank_no": (
-                    tank_map.get(item.batch_no) if has_ferm else None
-                ) or None,
+                "tank_no": (tank_map.get(item.batch_no) if has_ferm else None) or None,
             },
             has_ferm,
             has_extract,
@@ -799,7 +810,11 @@ async def remove_fermentation_batch_actual(
     if item is None:
         raise HTTPException(status_code=404, detail="批次产量记录不存在")
     require_overview_section(item.product_code)
-    if not all(await _stage_permissions(db, current_user, product=item.product_code, write=True)):
+    if not all(
+        await _stage_permissions(
+            db, current_user, product=item.product_code, write=True
+        )
+    ):
         raise HTTPException(403, "删除批次产量需要该产品两道工序的操作权限")
     await board.delete_batch_actual(
         db, item, deleted_by=current_user.id if current_user else None
@@ -807,9 +822,7 @@ async def remove_fermentation_batch_actual(
     return success_response(data=None, message="已删除批次产量记录")
 
 
-@router.post(
-    "/fermentation-month-capacity", summary="设置当前扎帐月计划产能(kg)"
-)
+@router.post("/fermentation-month-capacity", summary="设置当前扎帐月计划产能(kg)")
 async def set_fermentation_month_capacity(
     body: MonthCapacityBody,
     db: AsyncSession = Depends(get_db),
@@ -858,9 +871,7 @@ async def list_production_line_status(
     current_user: CurrentUser = None,
 ) -> Any:
     halted_map = await board.get_line_halted_map(db)
-    halted_codes = sorted(
-        code for code, halted in halted_map.items() if halted
-    )
+    halted_codes = sorted(code for code, halted in halted_map.items() if halted)
     visible = overview_visible_sections()
     if visible is not None:
         halted_codes = [code for code in halted_codes if code in visible]
@@ -893,9 +904,7 @@ async def list_production_line_halt_events(
         require_overview_section(product)
     if product is not None and product not in board.PRODUCTION_LINE_CODES:
         raise HTTPException(status_code=400, detail=f"未知的产品代码：{product}")
-    items = await board.list_line_halt_events(
-        db, product_code=product, limit=limit
-    )
+    items = await board.list_line_halt_events(db, product_code=product, limit=limit)
     return success_response(
         data={"events": [board.serialize_line_halt_event(i) for i in items]}
     )

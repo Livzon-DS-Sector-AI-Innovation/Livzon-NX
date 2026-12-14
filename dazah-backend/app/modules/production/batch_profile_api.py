@@ -1,9 +1,10 @@
 """批次全貌查询 API — 跨模块按批号聚合所有记录"""
+
 import logging
 from typing import Any
 
 from fastapi import Depends
-from sqlalchemy import select, text, union
+from sqlalchemy import ScalarResult, select, text, union
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -30,16 +31,24 @@ async def _profile_stage_access(
     actor = current_page_actor.get()
     if actor is None or actor.role == "admin":
         return True, True
-    labels = await session.scalars(union(
-        select(FermentationRecord.product_name).where(FermentationRecord.batch_no == batch_no),
-        select(Batch.product_name).where(Batch.batch_no == batch_no),
-        select(Batch.product_code).where(Batch.batch_no == batch_no),
-    ))
-    codes_by_label = {**{code: code for code in PRODUCT_NAMES}, **{
-        name: code for code, name in PRODUCT_NAMES.items()
-    }}
-    products = {codes_by_label[label.strip()] for label in labels
-                if label and label.strip() in codes_by_label}
+    labels: ScalarResult[str] = await session.scalars(
+        union(
+            select(FermentationRecord.product_name).where(
+                FermentationRecord.batch_no == batch_no
+            ),
+            select(Batch.product_name).where(Batch.batch_no == batch_no),
+            select(Batch.product_code).where(Batch.batch_no == batch_no),
+        )
+    )
+    codes_by_label = {
+        **{code: code for code in PRODUCT_NAMES},
+        **{name: code for code, name in PRODUCT_NAMES.items()},
+    }
+    products = {
+        codes_by_label[label.strip()]
+        for label in labels
+        if label and label.strip() in codes_by_label
+    }
     page = current_page_key.get() or ""
     if not products:
         if page in FERMENTATION_PAGES:
@@ -47,7 +56,9 @@ async def _profile_stage_access(
         return True, True
     grants = await PagePermissionService().effective_grants(session, user=actor)
     stages = [production_product_stages(grants, product) for product in products]
-    return all(fermentation for fermentation, _ in stages), all(extraction for _, extraction in stages)
+    return all(fermentation for fermentation, _ in stages), all(
+        extraction for _, extraction in stages
+    )
 
 
 @router.get("/batch-profile/{batch_no}", summary="批次全貌 — 按批号聚合所有模块记录")
@@ -139,6 +150,7 @@ async def _load_fermentation_profile(
             }
         )
     result["events"] = events
+
 
 async def _load_extraction_profile(
     session: AsyncSession, batch_no: str

@@ -48,29 +48,67 @@ YES_NO_NA_OPTIONS = [
     {"label": "不涉及", "value": "na"},
 ]
 
+# 字段名与承诺公告「生产企业状态」逐项同措辞（图里叫"装置套数"）；六个装置
+# 状态互斥（每套装置只计一种），公告取值口径见 commitment_workshops._aggregate_fills
 _NUM_FIELDS: dict[int, list[tuple[str, str]]] = {
     1: [
-        ("workshop_total", "生产车间总数"),
-        ("workshop_running", "运行车间数"),
-        ("workshop_stopped", "停产车间数"),
-        ("workshop_maintenance", "检修车间数"),
-        ("trial_production_count", "试生产装置数"),
-        ("startup_count", "开车装置数"),
-        ("shutdown_count", "停车装置数"),
+        ("workshop_total", "生产装置总套数"),
+        ("workshop_running", "正在运行装置套数"),
+        ("workshop_stopped", "已停产装置套数"),
+        ("workshop_maintenance", "检修装置套数"),
+        ("trial_production_count", "试生产装置套数"),
+        ("startup_count", "正在开车装置套数"),
+        ("shutdown_count", "正在停车装置套数"),
     ],
     2: [
-        ("special_work_total", "特殊危险作业总数"),
+        ("special_work_total", "特殊作业总数"),
+        ("special_work.hot_work_special", "特级动火作业"),
         ("special_work.hot_work_level1", "一级动火作业"),
         ("special_work.hot_work_level2", "二级动火作业"),
-        ("special_work.height_work", "登高作业"),
-        ("special_work.confined_space", "受限空间作业"),
+        ("special_work.confined_space", "进入受限空间作业"),
+        ("special_work.blind_plate", "盲板抽堵作业"),
+        ("special_work.height_work", "高处作业"),
+        ("special_work.lifting", "吊装作业"),
+        ("special_work.temporary_electricity", "临时用电作业"),
+        ("special_work.excavation", "动土作业"),
+        ("special_work.road_breaking", "断路作业"),
+        ("special_work.maintenance", "检维修作业"),
         ("special_work.other", "其他危险作业"),
     ],
 }
 
 # 车间填报卡不显示总数输入格：单个车间填不出全厂数，总数由聚合派生
-# （生产车间总数=运行+停产+检修相加；特殊作业总数=五类子项相加）
+# （生产装置总套数=运行+已停产+停车+开车，见公告注行；特殊作业总数=各类子项相加）
 WS_DERIVED_TOTAL_FIELDS = {"workshop_total", "special_work_total"}
+
+# 特殊作业计分子项（键, 汇总文案）：顺序与承诺公告「生产企业状态」一致，
+# 特殊作业总数 = 各子项相加。表单、汇总卡与全厂聚合共用同一份清单。
+SPECIAL_WORK_BREAKDOWN: tuple[tuple[str, str], ...] = (
+    ("hot_work_special", "特级动火"),
+    ("hot_work_level1", "一级动火"),
+    ("hot_work_level2", "二级动火"),
+    ("confined_space", "进入受限空间"),
+    ("blind_plate", "盲板抽堵"),
+    ("height_work", "高处"),
+    ("lifting", "吊装"),
+    ("temporary_electricity", "临时用电"),
+    ("excavation", "动土"),
+    ("road_breaking", "断路"),
+    ("maintenance", "检维修"),
+    ("other", "其他"),
+)
+
+# 罐区防火堤内动火是「是/否」项（非计分数），与动火作业同在第②步
+DIKE_HOT_WORK_LABEL = "是否存在易燃易爆介质的重大危险源罐区防火堤内动火"
+
+# 仅安全部汇总卡显示的数字格（全厂人数，车间填不出）：承诺公告公示用
+_SAFETY_ONLY_NUM_LABELS: dict[str, str] = {
+    "on_duty_staff_count": "当日生产厂区内在岗职工人数",
+    "contractor_staff_count": "作业承包商人员数",
+}
+
+# 装置六态（不含派生的总套数）：汇总卡逐车间展示用，与填报卡同一份清单
+_UNIT_STATE_FIELDS: tuple[tuple[str, str], ...] = tuple(_NUM_FIELDS[1][1:])
 
 
 def cm_submit_name(
@@ -255,6 +293,7 @@ def initial_values(enterprise_status: dict[str, Any] | None) -> dict[str, Any]:
             "contractor_trained",
             "major_hazard_safe",
             "responsibility_implemented",
+            "dike_hot_work",
             "person_main",
             "person_tech",
             "person_ops",
@@ -267,6 +306,14 @@ def initial_values(enterprise_status: dict[str, Any] | None) -> dict[str, Any]:
                 values[key] = "yes" if current else "no"
             else:
                 values[key] = current
+        # 非分步数字格：预填全厂聚合值（隐患条数 / 安全部填的人数）
+        for key in ("hazard_count", *_SAFETY_ONLY_NUM_LABELS):
+            current = enterprise_status.get(key)
+            if current is not None and str(current).strip() != "":
+                try:
+                    values[key] = max(int(float(str(current).replace(",", ""))), 0)
+                except ValueError:
+                    continue
     return values
 
 
@@ -278,12 +325,15 @@ def default_form_values() -> dict[str, Any]:
     values.update(
         {
             "hazard_count": 0,
+            "on_duty_staff_count": 0,
+            "contractor_staff_count": 0,
             "hazard_rectified": "unknown",
             "hazard_temp_measures": "unknown",
             "contractor_work": "no",
             "contractor_trained": "unknown",
             "major_hazard_safe": "unknown",
             "responsibility_implemented": "unknown",
+            "dike_hot_work": "unknown",
             "person_main": "",
             "person_tech": "",
             "person_ops": "",
@@ -307,12 +357,17 @@ def merge_step_form_value(
         except ValueError:
             number = 0
         _set_path(values, name, max(number, 0))
+    if step == 2:
+        if form_value.get("dike_hot_work"):
+            values["dike_hot_work"] = str(form_value["dike_hot_work"])
     if step == 3:
-        raw_count = form_value.get("hazard_count")
-        if raw_count is not None:
-            text = str(raw_count).strip().replace("，", "").replace(",", "")
+        for key in ("hazard_count", *_SAFETY_ONLY_NUM_LABELS):
+            raw = form_value.get(key)
+            if raw is None:
+                continue
+            text = str(raw).strip().replace("，", "").replace(",", "")
             try:
-                values["hazard_count"] = max(int(float(text or 0)), 0)
+                values[key] = max(int(float(text or 0)), 0)
             except ValueError:
                 pass
         for key in ("hazard_rectified", "hazard_temp_measures",
@@ -364,6 +419,19 @@ def build_step_card(
             payload["ws"] = ws_name
         return payload
 
+    def _labeled_select(
+        name: str, label: str, current: Any, options: list[dict[str, str]],
+        placeholder: str = "请选择",
+    ) -> list[dict[str, Any]]:
+        """标签行（含当前值）+ 下拉框（select 无 label/default_value）。"""
+        known = {opt["value"]: opt["label"] for opt in options}
+        current_label = known.get(str(current or ""), "")
+        suffix = f"（当前：{current_label}）" if current_label else ""
+        return [
+            _md(f"**{label}**{suffix}"),
+            _select(name, options, placeholder=placeholder),
+        ]
+
     if step in _NUM_FIELDS:
         form_elements: list[dict[str, Any]] = []
         for name, label in _NUM_FIELDS[step]:
@@ -372,6 +440,14 @@ def build_step_card(
             form_elements.append(
                 _input(name, label, default=_num_display(_get_path(values, name)))
             )
+            if name == "special_work.hot_work_level2":
+                # 罐区防火堤内动火紧跟二级动火之后（与承诺公告「生产企业状态」同序）
+                form_elements.extend(
+                    _labeled_select(
+                        "dike_hot_work", DIKE_HOT_WORK_LABEL,
+                        values.get("dike_hot_work"), YES_NO_NA_OPTIONS,
+                    )
+                )
         submit = _btn(
             "保存并下一步",
             _nav_value("step_save"),
@@ -400,30 +476,28 @@ def build_step_card(
         )
         return _card(title, body)
 
-    def _labeled_select(
-        name: str, label: str, current: Any, options: list[dict[str, str]],
-        placeholder: str = "请选择",
-    ) -> list[dict[str, Any]]:
-        """标签行（含当前值）+ 下拉框（select 无 label/default_value）。"""
-        known = {opt["value"]: opt["label"] for opt in options}
-        current_label = known.get(str(current or ""), "")
-        suffix = f"（当前：{current_label}）" if current_label else ""
+    def _safety_only_inputs(name: str) -> list[dict[str, Any]]:
+        """仅安全部汇总卡显示的全厂数字格（车间填不出）。"""
+        if module != MODULE_REPORT:
+            return []
         return [
-            _md(f"**{label}**{suffix}"),
-            _select(name, options, placeholder=placeholder),
+            _input(name, _SAFETY_ONLY_NUM_LABELS[name],
+                   default=_num_display(values.get(name)))
         ]
 
     if step == 3:
         form_elements = [
             _input("hazard_count", "一般安全生产隐患条数",
                    default=_num_display(values.get("hazard_count"))),
+            *_safety_only_inputs("on_duty_staff_count"),
             *_labeled_select("hazard_rectified", "隐患是否整改",
                              values.get("hazard_rectified"), YES_NO_OPTIONS),
             *_labeled_select("hazard_temp_measures",
                              "未整改隐患是否制定临时安全措施",
                              values.get("hazard_temp_measures"), YES_NO_OPTIONS),
-            *_labeled_select("contractor_work", "今日是否有承包商作业",
+            *_labeled_select("contractor_work", "是否有承包商作业",
                              values.get("contractor_work"), YES_NO_OPTIONS),
+            *_safety_only_inputs("contractor_staff_count"),
             *_labeled_select("contractor_trained",
                              "承包商是否已培训及落实现场安全措施",
                              values.get("contractor_trained"),
@@ -570,17 +644,6 @@ def build_receipt_card(
     return _card(title, body, template="green")
 
 
-def _yes_no_label(value: Any) -> str:
-    text = str(value if value is not None else "").strip().lower()
-    if text in ("yes", "true"):
-        return "是"
-    if text in ("no", "false"):
-        return "否"
-    if text == "na":
-        return "不涉及"
-    return "未确认"
-
-
 # 正文模板占位：承诺人（主要负责人）：____ / 承诺日期：2026-11-09
 # （占位字符不含换行，避免替换后吞掉行分隔）
 _COMMITMENT_SIGNER_PLACEHOLDER_RE = re.compile(
@@ -591,11 +654,33 @@ _COMMITMENT_DATE_PLACEHOLDER_RE = re.compile(
 )
 
 
+def _person_label(person: dict[str, str] | None, fallback: str = "") -> str:
+    """包保责任人公示文案：``姓名(电话)``；无电话只出姓名，无姓名出兜底。"""
+    name = str((person or {}).get("name") or "").strip() or fallback.strip()
+    phone = str((person or {}).get("phone") or "").strip()
+    if not name:
+        return "—"
+    return f"{name}({phone})" if phone else name
+
+
 def render_commitment_text(
-    text: str | None, publisher_name: str | None, report_date: Any
+    text: str | None,
+    publisher_name: str | None,
+    report_date: Any,
+    *,
+    persons: dict[str, dict[str, str]] | None = None,
+    status: dict[str, Any] | None = None,
 ) -> str | None:
-    """渲染承诺正文：把模板占位（承诺人 ____ / 旧承诺日期）替换为
-    当前承诺人姓名与当天日期；无占位时原样返回，存储不动。"""
+    """渲染承诺正文：把模板占位替换为当前真值（仅展示层，存储不动）。
+
+    - 旧占位：承诺人（主要负责人）____ / 旧承诺日期 → 当前承诺人姓名与
+      当天日期；
+    - 公告模板占位：``{main_person}``/``{tech_person}``/``{ops_person}``
+      （包保三责任人「姓名(电话)」）、``{on_duty_count}``/
+      ``{contractor_count}``（安全部填报的在岗职工 / 作业承包商人员数）。
+
+    无占位时原样返回。
+    """
     if not text:
         return text
     result = text
@@ -609,6 +694,23 @@ def render_commitment_text(
         result = _COMMITMENT_DATE_PLACEHOLDER_RE.sub(
             rf"\g<1>{date_text}", result
         )
+    resolved = persons or {}
+    enterprise = status or {}
+
+    def _count(key: str) -> str:
+        try:
+            return str(max(int(float(str(enterprise.get(key) or 0))), 0))
+        except ValueError:
+            return "0"
+
+    for token, value in (
+        ("{main_person}", _person_label(resolved.get("main"), name)),
+        ("{tech_person}", _person_label(resolved.get("tech"))),
+        ("{ops_person}", _person_label(resolved.get("ops"))),
+        ("{on_duty_count}", _count("on_duty_staff_count")),
+        ("{contractor_count}", _count("contractor_staff_count")),
+    ):
+        result = result.replace(token, value)
     return result
 
 
@@ -618,8 +720,9 @@ def build_announcement_effective_card(
     signed_count: int,
     total: int,
 ) -> dict[str, Any]:
-    """公告生效卡：全部签署人签完（公告生效）后推送给公告接收人。
+    """公告生效卡：主要负责人签完（公告生效）后推送给公告接收人。
 
+    ``signed_count/total`` 为签署进度（只有主要负责人签名，通常 1/1）。
     内容只放承诺正文（与网页「企业安全承诺」卡一致），不放企业状态
     统计与 AI 研判。
     """
@@ -631,50 +734,79 @@ def build_announcement_effective_card(
         body.append(_md(commitment_text.strip()))
         body.append(_hr())
     body.append(_md(f"✅ 签署进度 {signed_count}/{total} · 公告已生效"))
-    body.append(_md("当日企业安全承诺公告已由包保责任人完成签署，正式生效。"))
+    body.append(_md("当日企业安全承诺公告已由主要负责人完成签署，正式生效。"))
     return _card(
         f"企业安全承诺公告（已生效） · {report_date}", body, template="green"
     )
 
 
-def build_announcement_markdown(item: dict[str, Any]) -> str:
-    """把日报渲染为公告摘要 markdown（汇总卡/签署卡共用）。"""
+def announcement_status_lines(status: dict[str, Any]) -> list[str]:
+    """承诺公告「生产企业状态」20 项（与网页/PDF 同序同措辞），一行三项。"""
+    sw = status.get("special_work") or {}
+
+    def _count(key: str) -> str:
+        return f"{max(int(sw.get(key) or 0), 0)}处"
+
+    def _unit(key: str) -> str:
+        return f"{max(int(status.get(key) or 0), 0)}套"
+
+    def _yes(flag: Any) -> str:
+        return "是" if flag else "否"
+
+    def _row(*items: str) -> str:
+        return " · ".join(items)
+
+    return [
+        _row(
+            f"生产装置总套数：{_unit('workshop_total')}",
+            f"正在运行装置套数：{_unit('workshop_running')}",
+            f"已停产装置套数：{_unit('workshop_stopped')}",
+        ),
+        _row(
+            f"正在开车装置套数：{_unit('startup_count')}",
+            f"正在停车装置套数：{_unit('shutdown_count')}",
+            f"企业是否处于试生产期：{_yes(status.get('trial_production_count'))}",
+        ),
+        _row(
+            f"特级动火作业：{_count('hot_work_special')}",
+            f"一级动火作业：{_count('hot_work_level1')}",
+            f"二级动火作业：{_count('hot_work_level2')}",
+        ),
+        f"{DIKE_HOT_WORK_LABEL}：{_yes(status.get('dike_hot_work'))}",
+        _row(
+            f"进入受限空间作业：{_count('confined_space')}",
+            f"盲板抽堵作业：{_count('blind_plate')}",
+            f"高处作业：{_count('height_work')}",
+        ),
+        _row(
+            f"吊装作业：{_count('lifting')}",
+            f"临时用电作业：{_count('temporary_electricity')}",
+            f"动土作业：{_count('excavation')}",
+        ),
+        _row(
+            f"断路作业：{_count('road_breaking')}",
+            f"检维修作业：{_count('maintenance')}",
+            f"是否有承包商作业：{_yes(status.get('contractor_work'))}",
+        ),
+    ]
+
+
+def build_announcement_markdown(
+    item: dict[str, Any], *, paragraph: str = ""
+) -> str:
+    """承诺公告 markdown（签署卡用）：生产企业状态 20 项 + 风险等级 + 企业承诺。
+
+    与网页/PDF 的公告同序同措辞；``paragraph`` 为占位替换后的承诺正文
+    （包保三责任人、在岗与承包商人数），缺省时不放企业承诺分区。
+    """
     status = item.get("enterprise_status") or {}
     risk = item.get("risk_assessment") or {}
-    lines = [f"**承诺日期**：{item.get('report_date', '')}"]
-    lines.append(
-        f"**生产车间**：共 {status.get('workshop_total', 0)} 个，运行 "
-        f"{status.get('workshop_running', 0)} 个，停产 "
-        f"{status.get('workshop_stopped', 0)} 个，检修 "
-        f"{status.get('workshop_maintenance', 0)} 个"
-    )
-    special = status.get("special_work") or {}
-    lines.append(
-        f"**当日特殊危险作业**：{status.get('special_work_total', 0)} 处"
-        f"（一级动火 {special.get('hot_work_level1', 0)}、二级动火 "
-        f"{special.get('hot_work_level2', 0)}、登高 {special.get('height_work', 0)}、"
-        f"受限空间 {special.get('confined_space', 0)}、其他 {special.get('other', 0)}）"
-    )
-    lines.append(
-        f"**一般安全生产隐患**：{status.get('hazard_count', 0)} 条，整改情况："
-        f"{_yes_no_label(status.get('hazard_rectified'))}"
-    )
-    lines.append(
-        f"**重大危险源安全状态**：{_yes_no_label(status.get('major_hazard_safe'))}，"
-        f"包保责任制：{_yes_no_label(status.get('responsibility_implemented'))}"
-    )
-    if risk:
-        lines.append(
-            f"**AI 风险研判**：{risk.get('risk_level', '')} "
-            f"— {risk.get('summary', '')}"
-        )
-    lines.append(
-        f"**承诺人（主要负责人）**：{item.get('publisher_name') or '待发布'}"
-    )
-    lines.append(
-        "> 依据《危险化学品企业安全风险研判与承诺公告制度》"
-        "（应急〔2018〕74号）每日发布"
-    )
+    lines = ["**生产企业状态**", *announcement_status_lines(status)]
+    if risk.get("risk_level"):
+        lines.append(f"**风险等级**：{risk['risk_level']}风险")
+    if str(paragraph or "").strip():
+        lines.append("**企业承诺**")
+        lines.append(str(paragraph).strip())
     return "\n".join(lines)
 
 
@@ -740,34 +872,34 @@ def build_workshop_fills_summary_card(
         submitted += 1
         filler = str(row.get("filled_by_name") or "") or "—"
         sw = fields.get("special_work") or {}
-        sw_total = sum(
-            max(int(sw.get(key) or 0), 0)
-            for key in (
-                "hot_work_level1", "hot_work_level2", "height_work",
-                "confined_space", "other",
+        sw_counts = {
+            key: max(int(sw.get(key) or 0), 0) for key, _ in SPECIAL_WORK_BREAKDOWN
+        }
+        sw_total = sum(sw_counts.values())
+        sw_text = "、".join(
+            f"{label} {sw_counts[key]}" for key, label in SPECIAL_WORK_BREAKDOWN
+        )
+        # 装置六态逐项列出（与公告/填报卡同措辞），安全部核对聚合值用
+        body.append(
+            _md(
+                f"**{name}**（{filler}）："
+                + "、".join(
+                    f"{label} {_num_display(fields.get(key))}"
+                    for key, label in _UNIT_STATE_FIELDS
+                )
             )
         )
         body.append(
             _md(
-                f"**{name}**（{filler}）：运行 "
-                f"{fields.get('workshop_running', 0)}"
-                f"，停产 {fields.get('workshop_stopped', 0)}，检修 "
-                f"{fields.get('workshop_maintenance', 0)}"
-            )
-        )
-        body.append(
-            _md(
-                f"特殊作业 {sw_total} 处"
-                f"（一级动火 {sw.get('hot_work_level1', 0)}、登高 "
-                f"{sw.get('height_work', 0)}、受限空间 "
-                f"{sw.get('confined_space', 0)}）"
+                f"特殊作业 {sw_total} 处（{sw_text}）· 罐区防火堤内动火 "
+                f"{_ws_tri_label(fields.get('dike_hot_work'))}"
             )
         )
         body.append(
             _md(
                 f"隐患 {fields.get('hazard_count', 0)} 条（整改："
                 f"{_ws_tri_label(fields.get('hazard_rectified'))}）· "
-                f"承包商作业 {_ws_tri_label(fields.get('contractor_work'))}· "
+                f"承包商作业 {_ws_tri_label(fields.get('contractor_work'))} · "
                 f"培训 {_ws_tri_label(fields.get('contractor_trained'))}"
             )
         )

@@ -22,8 +22,11 @@ from app.modules.production import (
     ipc_photo_service,
     ws_client,
 )
+from app.modules.production.fa_stage_access import (
+    FA_EXTRACTION_PAGE,
+    FA_FERMENTATION_PAGE,
+)
 from app.platform.identity import deps
-from app.modules.production.fa_stage_access import FA_EXTRACTION_PAGE, FA_FERMENTATION_PAGE
 from app.platform.identity.models import User
 from app.platform.identity.page_permissions import PagePermissionService
 from app.platform.integrations.feishu.im import FeishuBotInfoResult
@@ -137,10 +140,14 @@ async def test_original_photos_round_trip_and_archive(
         assert denied.status_code == 403
 
         grants.return_value = [grant, extraction]
-        assert (await client.get(PATH, params={"product_code": "FA"})).status_code == 403
+        assert (
+            await client.get(PATH, params={"product_code": "FA"})
+        ).status_code == 403
         assert (await client.get(target)).status_code == 404
         assert (await client.get(f"{target}/sheets/1/versions")).status_code == 404
-        assert (await client.get(f"{target}/photos/{first_id}/image")).status_code == 404
+        assert (
+            await client.get(f"{target}/photos/{first_id}/image")
+        ).status_code == 404
         assert (await client.post(PATH, data=form, files=first)).status_code == 403
 
     scoped, _ = acceptance_app(
