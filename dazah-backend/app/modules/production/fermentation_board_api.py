@@ -432,9 +432,25 @@ async def get_fermentation_board(
         payload["trend"] = None
         payload["maintenance"] = []
         payload["month_planned_capacity_kg"] = None
-        payload["alerts"] = []
-        payload["dumped_batches"] = []
-        payload["extraction_ledger"] = []
+        payload["alerts"] = [schedule_alert] if schedule_alert else []
+        # The extraction form needs the schedule batch and its planned date.
+        payload["dumped_batches"] = [
+            {
+                field: value
+                for field, value in item.items()
+                if field in {"batch_no", "dump_date", "dump_plan_at"}
+            }
+            for item in payload.get("dumped_batches") or []
+        ]
+        if has_extract:
+            payload["extraction_ledger"] = [
+                {
+                    field: value
+                    for field, value in item.items()
+                    if field in {"batch_no", "dump_date", "extract_kg"}
+                }
+                for item in payload.get("extraction_ledger") or []
+            ]
         if payload["extraction"] is not None:
             for field in (
                 "ferment_total_kg",

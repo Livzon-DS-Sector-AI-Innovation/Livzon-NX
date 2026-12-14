@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { App, AutoComplete, Button, Form, Input, Modal, Space, Spin, Typography } from 'antd'
+import { App, AutoComplete, Button, Form, Input, Modal, Spin } from 'antd'
 import { DownOutlined, SettingOutlined } from '@ant-design/icons'
 import { getIpcPhotoFeishuConfig, saveIpcPhotoFeishuConfig } from '@/actions/ipc-photos'
+import PlatformNotice from '@/components/shared/PlatformNotice'
 import { getActionErrorMessage, unwrapServerActionResult } from '@/lib/server-action-result'
 import type { components } from '@/types/generated/schema'
 
@@ -63,10 +64,8 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
       onCancel={saving ? undefined : onClose} closable={!saving}
       mask={{ closable: !saving }} keyboard={!saving}>
       {loadError ? (
-        <Space>
-          <Typography.Text type="danger" role="alert">{loadError}</Typography.Text>
-          <Button onClick={() => { setLoadError(''); setAttempt((value) => value + 1) }}>重试</Button>
-        </Space>
+        <PlatformNotice type="error" title={loadError} showRulesLink={false}
+          action={<Button onClick={() => { setLoadError(''); setAttempt((value) => value + 1) }}>重试</Button>} />
       ) : !initial ? (
         <Spin aria-label="正在读取机器人设置" />
       ) : (
@@ -112,7 +111,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
             ]}>
             <Input maxLength={128} autoComplete="off" />
           </Form.Item>
-          {saveError && <Typography.Paragraph type="danger" role="alert">{saveError}</Typography.Paragraph>}
+          {saveError && <PlatformNotice type="error" title={saveError} showRulesLink={false} />}
           <div className="flex justify-end gap-2">
             <Button onClick={onClose}>取消</Button>
             <Button type="primary" htmlType="submit" loading={saving}>保存</Button>

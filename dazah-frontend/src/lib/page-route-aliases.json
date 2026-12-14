@@ -51,6 +51,7 @@
   "/production/batches/workshop/203/qc-inspection": "production:batches:workshop-203",
   "/production/batches/workshop/203/traceability": "production:batches:workshop-203",
   "/production/fermentation": "production:overview",
+  "/production/workbench": "production:overview",
   "/production/workbench/intermediate": "production:shift-log:shift-log-quality",
   "/production/pressure/audit": "production:pressure",
   "/production/pressure/manual-input": "production:pressure",

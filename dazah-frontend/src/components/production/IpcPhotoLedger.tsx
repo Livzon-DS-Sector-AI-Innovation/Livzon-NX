@@ -1,5 +1,6 @@
 'use client'
 
+import PlatformNotice from '@/components/shared/PlatformNotice'
 import { useEffect, useState } from 'react'
 import { App, Button, Card, Empty, Form, Image, Input, Modal, Pagination, Select, Space, Spin, Table, Tabs, Tag, Typography, Upload } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
@@ -114,7 +115,7 @@ function UploadPhotoModal({ target, onClose, onSaved }: {
             {file && <Typography.Text style={{ overflowWrap: 'anywhere' }}>{file.name}</Typography.Text>}
           </Space>
         </Form.Item>
-        {error && <Typography.Paragraph type="danger" role="alert">{error}</Typography.Paragraph>}
+        {error && <PlatformNotice type="error" title={error} showRulesLink={false} />}
         <div className="flex justify-end gap-2">
           <Button disabled={saving} onClick={onClose}>取消</Button>
           <Button type="primary" htmlType="submit" loading={saving} disabled={!file}>上传</Button>
@@ -159,7 +160,7 @@ function OriginalImage({ id, photo }: { id: string; photo: Photo }) {
   }, [id, photo.id])
 
   if (!result) return <Spin aria-label="正在加载原图" />
-  if (result.error) return <Typography.Text type="danger" role="alert">{result.error}</Typography.Text>
+  if (result.error) return <PlatformNotice type="error" title={result.error} showRulesLink={false} />
   return (
     <Image src={result.url} alt={`第 ${photo.sheet_number} 页原图`}
       style={{ maxHeight: '55vh', maxWidth: '100%', objectFit: 'contain' }} />
@@ -191,7 +192,7 @@ function PhotoHistory({ id, sheet, selected, onSelect }: {
   }, [id, sheet, page])
 
   if (result?.page !== page) return <Spin size="small" />
-  if (result.error) return <Typography.Text type="danger" role="alert">{result.error}</Typography.Text>
+  if (result.error) return <PlatformNotice type="error" title={result.error} showRulesLink={false} />
   return (
     <Space orientation="vertical" size={4} className="w-full">
       {result.photos.map((photo) => (
@@ -266,7 +267,7 @@ function BatchDetails({ id, canOperate, onClose, onChanged }: {
   return (
     <Modal open title={detail ? `${productLabel(detail.product_code)} · ${detail.batch_no}` : '查看质控原图'}
       onCancel={onClose} footer={null} width="min(1180px, calc(100vw - 24px))">
-      {error && <Typography.Paragraph type="danger" role="alert">{error}</Typography.Paragraph>}
+      {error && <PlatformNotice type="error" title={error} showRulesLink={false} />}
       {!detail && !error && <Spin aria-label="正在加载台账" />}
       {detail && latest && selected && (
         <>
@@ -388,7 +389,7 @@ export default function IpcPhotoLedger({ canOperate, operableProducts, canSync, 
         {canSync && <IpcPhotoFeishuSettings />}
       </Space>
       {!query.product ? <Empty description="尚未获得质控台账的产品权限" /> : currentResult?.error ? (
-        <Space><Typography.Text type="danger" role="alert">{currentResult.error}</Typography.Text>
+        <Space><PlatformNotice type="error" title={currentResult.error} showRulesLink={false} />
           <Button size="small" onClick={refresh}>重试</Button>
         </Space>
       ) : (

@@ -18,6 +18,15 @@ import type {
 import { BatchStatus, OperationType, ProcessSpecStatus } from '@/types/production'
 import {
   getBatches,
+  getStatinFermentationDetails,
+  getMvFermentationDetails,
+  getMvWorkbookSnapshot,
+  getLvWorkbookSnapshot,
+  saveMvWorkbookConnection,
+  updateMvIntegrity,
+  setMvWorkbookSchedule,
+  syncMvWorkbook,
+  syncLvWorkbook,
   getBatch,
   createBatch,
   updateBatch,
@@ -1220,5 +1229,57 @@ describe('schedule anomaly, daily summary and to-do actions', () => {
     )
     // 四个写操作各刷新一次页面
     expect(mocks.revalidatePath).toHaveBeenCalledTimes(4)
+  })
+})
+
+
+describe('statin workbook actions', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('queries the correct product and keeps batch and version filters', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ code: 200, data: {} }))
+    vi.stubGlobal('fetch', fetchMock)
+    const root = `${API_BASE}/api/v1/production`
+    const options = expect.objectContaining({ cache: 'no-store',
+      headers: expect.objectContaining({ 'X-Dazah-Page-Key': 'production:overview' }) })
+
+    await getStatinFermentationDetails('LV', { include_history: true, batch_no: 'LV-7/8' })
+    await getMvFermentationDetails()
+    await getLvWorkbookSnapshot('version/old')
+    await getMvWorkbookSnapshot('version/new')
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, root + '/lv/fermentation/details?include_history=true&batch_no=LV-7%2F8', options)
+    expect(fetchMock).toHaveBeenNthCalledWith(2, root + '/mv/fermentation/details', options)
+    expect(fetchMock).toHaveBeenNthCalledWith(3, root + '/lv/fermentation/source?version=version%2Fold', options)
+    expect(fetchMock).toHaveBeenNthCalledWith(4, root + '/mv/fermentation/source?version=version%2Fnew', options)
+  })
+
+  it('sends integrity edits, sync setup and per-product sync to their own endpoints', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ code: 200, data: {} }))
+    vi.stubGlobal('fetch', fetchMock)
+    const root = `${API_BASE}/api/v1/production`
+    const config = { url: 'https://example.feishu.cn/sheets/sample', app_id: 'cli_example' }
+    const version = '00000000-0000-0000-0000-000000000001'
+    const schedule = { auto_sync: false, version }
+    const link = { action: 'integrity_link' as const, version, revision: 2, source_batch: 'MV-26089', system_batch: null }
+
+    await saveMvWorkbookConnection(config)
+    await updateMvIntegrity(link)
+    await setMvWorkbookSchedule(schedule)
+    await syncMvWorkbook()
+    await syncLvWorkbook(config)
+
+    for (const [index, payload] of [config, link, schedule].entries()) {
+      expect(fetchMock).toHaveBeenNthCalledWith(index + 1, root + '/mv/fermentation/source',
+        expect.objectContaining({ method: 'PUT', body: JSON.stringify(payload) }))
+    }
+    expect(fetchMock).toHaveBeenNthCalledWith(4, root + '/mv/fermentation/source/sync',
+      expect.objectContaining({ method: 'POST', body: undefined }))
+    expect(fetchMock).toHaveBeenNthCalledWith(5, root + '/lv/fermentation/source/sync',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(config) }))
+    await expect(setMvWorkbookSchedule({ auto_sync: true, version: 'old' })).rejects.toThrow('请刷新原表版本')
+    await expect(syncMvWorkbook({ url: '', app_id: 'cli_example' })).rejects.toThrow('请填写链接和应用')
+    await expect(syncLvWorkbook({ url: ' ', app_id: 'cli_example' })).rejects.toThrow('请填写链接和应用')
+    expect(fetchMock).toHaveBeenCalledTimes(5)
   })
 })

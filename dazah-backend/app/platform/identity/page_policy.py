@@ -8254,8 +8254,6 @@ def module_for_page(page_key: str) -> str | None:
 
 def page_key_for_route(route_path: str) -> str | None:
     normalized = route_path.rstrip("/") or "/"
-    if normalized == "/production/workbench":
-        return None
     if any(
         normalized == path or normalized.startswith(path + "/")
         for path in (

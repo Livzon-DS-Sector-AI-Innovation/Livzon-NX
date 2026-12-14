@@ -1,5 +1,6 @@
 'use client'
 
+import PlatformNotice from '@/components/shared/PlatformNotice'
 import { useRef, useState } from 'react'
 import { Button, Empty, Input, Modal, Space, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
@@ -93,7 +94,7 @@ export default function SeedMaterialTraceModal({ onClose }: { onClose: () => voi
           查询
         </Button>
       </Space>
-      {error && <Typography.Paragraph type="danger" role="alert">{error}</Typography.Paragraph>}
+      {error && <PlatformNotice type="error" title={error} showRulesLink={false} />}
       {result && (
         <>
           <Typography.Paragraph type="secondary">
