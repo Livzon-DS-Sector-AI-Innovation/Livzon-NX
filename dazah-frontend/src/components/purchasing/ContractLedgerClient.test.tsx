@@ -58,6 +58,12 @@ it('shows the unbound hint when the ledger has not been configured', async () =>
     )
   })
   expect(host.textContent).toContain('合同台账尚未绑定')
+  const create = [...host.querySelectorAll('button')].find(
+    (node) => node.textContent?.replace(/\s/g, '') === '新建',
+  )
+  await act(async () => {
+    create?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
 })
 
 it('lists a synced contract and reloads every year', async () => {

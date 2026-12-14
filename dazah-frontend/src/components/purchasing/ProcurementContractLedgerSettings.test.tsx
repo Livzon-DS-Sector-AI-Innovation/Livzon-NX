@@ -160,12 +160,12 @@ it('reports a failed poll and rejected ledger actions', async () => {
   expect(host.textContent).toContain('飞书读取失败')
   vi.useRealTimers()
 
-  vi.mocked(testProcurementContractLedger).mockResolvedValue({
+  vi.mocked(testProcurementContractLedger).mockRejectedValue(new Error('test down'))
+  vi.mocked(saveProcurementContractLedger).mockResolvedValue({
     code: 500,
-    message: '连接失败',
+    message: '保存失败',
     data: null,
   })
-  vi.mocked(saveProcurementContractLedger).mockRejectedValue(new Error('save down'))
   vi.mocked(syncProcurementContractLedger).mockResolvedValue({
     code: 500,
     message: '同步失败',
