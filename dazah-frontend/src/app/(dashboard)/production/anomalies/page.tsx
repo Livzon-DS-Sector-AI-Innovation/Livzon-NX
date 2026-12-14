@@ -1,13 +1,13 @@
 'use client'
 
+import { getOverviewProductStages } from '@/lib/production-workbench'
+
 import { useMemo, useState } from 'react'
 import Alert from '@/components/shared/PlatformNotice'
 import BoardNavBlocks from '@/components/production/board-nav-blocks'
 import ScheduleDailyTable from '@/components/production/ScheduleDailyTable'
 import {
   hasProductionAnomalyProduct,
-  hasProductionOverviewSection,
-  hasProductionOverviewStage,
   PRODUCTION_PAGE_KEYS,
   useProductionPermissions,
 } from '@/components/production/useProductionPermissions'
@@ -68,7 +68,7 @@ export default function ProductionAnomaliesPage() {
         visibleProducts={visibleProducts}
         canOperate={canOperate}
         canExport={canExport}
-        canReadActuals={hasProductionOverviewStage(user, 'fermentation') && hasProductionOverviewSection(user, productCode)}
+        canReadActuals={getOverviewProductStages(user, productCode).fermentation}
       />
     </div>
   )

@@ -18,6 +18,15 @@ import type {
 import { BatchStatus, OperationType, ProcessSpecStatus } from '@/types/production'
 import {
   getBatches,
+  getStatinFermentationDetails,
+  getMvFermentationDetails,
+  getMvWorkbookSnapshot,
+  getLvWorkbookSnapshot,
+  saveMvWorkbookConnection,
+  updateMvIntegrity,
+  setMvWorkbookSchedule,
+  syncMvWorkbook,
+  syncLvWorkbook,
   getBatch,
   createBatch,
   updateBatch,
@@ -82,6 +91,10 @@ import {
   getScheduleFeishuSyncConfig,
   listScheduleFeishuSyncSheets,
   saveScheduleFeishuSyncConfig,
+  saveScheduleFeishuConnection,
+  testScheduleFeishuConnection,
+  syncScheduleFeishuConnection,
+  getScheduleFeishuConnectionStatus,
   getScheduleAnomalies,
   createScheduleAnomaly,
   updateScheduleAnomaly,
@@ -107,6 +120,80 @@ describe('production actions', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.clearAllMocks()
+  })
+
+  it('returns only the current product’s schedule connection state', async () => {
+    const ready = {
+      product_name: '霉酚酸',
+      sync_target: 'schedule_excel',
+      app_id: 'cli_fixture',
+      bitable_app_token: 'demo-workbook',
+      table_id: 'demo-sheet',
+      app_secret_configured: true,
+      is_active: true,
+      updated_at: '2026-12-10T10:00:00+08:00',
+    }
+    const activeOther = { ...ready, product_name: '多拉菌素' }
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ code: 200, data: [
+        activeOther,
+        { ...ready, sync_target: 'production_plan' },
+        ready,
+      ] }))
+      .mockResolvedValueOnce(jsonResponse({ code: 200, data: [activeOther] }))
+      .mockResolvedValueOnce(jsonResponse({ code: 200, data: [{ ...ready, product_name: 'MC', is_active: false }] }))
+      .mockResolvedValueOnce(jsonResponse({ code: 200, data: [{ ...ready, table_id: '' }] }))
+      .mockResolvedValueOnce(jsonResponse({ code: 403 }, 403))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(getScheduleFeishuConnectionStatus('霉酚酸', 'MC')).resolves.toEqual({
+      kind: 'configured', updatedAt: ready.updated_at,
+    })
+    for (const kind of ['unconfigured', 'disabled', 'incomplete', 'unavailable']) {
+      await expect(getScheduleFeishuConnectionStatus('霉酚酸', 'MC')).resolves.toEqual({ kind })
+    }
+    expect(fetchMock).toHaveBeenCalledWith(`${API_BASE}/api/v1/production/feishu-configs`, expect.objectContaining({
+      headers: expect.objectContaining({
+        Authorization: 'Bearer test-token',
+        'X-Dazah-Page-Key': 'production:plan:scheduling',
+      }),
+      cache: 'no-store',
+    }))
+  })
+
+  it('binds Feishu schedule writes to the scheduling page and the selected product', async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse({ code: 200 })))
+    vi.stubGlobal('fetch', fetchMock)
+    const config = {
+      product_name: '霉酚酸',
+      app_id: 'cli_fixture',
+      app_secret: 'fixture-secret',
+      bitable_app_token: 'fixture-workbook',
+      table_id: 'MCSheet',
+    }
+    const configId = '10000000-0000-4000-8000-000000000001'
+
+    await saveScheduleFeishuConnection(config)
+    await testScheduleFeishuConnection(config)
+    await syncScheduleFeishuConnection(configId)
+    expect(fetchMock.mock.calls.map(([url, options]) => [url, options.method])).toEqual([
+      [`${API_BASE}/api/v1/production/feishu/schedule/config`, 'POST'],
+      [`${API_BASE}/api/v1/production/feishu/schedule/config/test`, 'POST'],
+      [`${API_BASE}/api/v1/production/feishu/schedule/${configId}/sync`, 'POST'],
+    ])
+    for (const [, options] of fetchMock.mock.calls) {
+      expect(options.headers).toMatchObject({
+        Authorization: 'Bearer test-token',
+        'X-Dazah-Page-Key': 'production:plan:scheduling',
+      })
+      if (options.body) {
+        expect(JSON.parse(options.body)).toMatchObject({ ...config, sync_target: 'schedule_excel' })
+      }
+    }
+    fetchMock.mockClear()
+    await expect(syncScheduleFeishuConnection('../other')).rejects.toThrow('排产同步配置无效')
+    await expect(saveScheduleFeishuConnection({ ...config, table_id: '' })).rejects.toThrow('工作表信息')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('lists batches with query params', async () => {
@@ -1142,5 +1229,57 @@ describe('schedule anomaly, daily summary and to-do actions', () => {
     )
     // 四个写操作各刷新一次页面
     expect(mocks.revalidatePath).toHaveBeenCalledTimes(4)
+  })
+})
+
+
+describe('statin workbook actions', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('queries the correct product and keeps batch and version filters', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ code: 200, data: {} }))
+    vi.stubGlobal('fetch', fetchMock)
+    const root = `${API_BASE}/api/v1/production`
+    const options = expect.objectContaining({ cache: 'no-store',
+      headers: expect.objectContaining({ 'X-Dazah-Page-Key': 'production:overview' }) })
+
+    await getStatinFermentationDetails('LV', { include_history: true, batch_no: 'LV-7/8' })
+    await getMvFermentationDetails()
+    await getLvWorkbookSnapshot('version/old')
+    await getMvWorkbookSnapshot('version/new')
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, root + '/lv/fermentation/details?include_history=true&batch_no=LV-7%2F8', options)
+    expect(fetchMock).toHaveBeenNthCalledWith(2, root + '/mv/fermentation/details', options)
+    expect(fetchMock).toHaveBeenNthCalledWith(3, root + '/lv/fermentation/source?version=version%2Fold', options)
+    expect(fetchMock).toHaveBeenNthCalledWith(4, root + '/mv/fermentation/source?version=version%2Fnew', options)
+  })
+
+  it('sends integrity edits, sync setup and per-product sync to their own endpoints', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ code: 200, data: {} }))
+    vi.stubGlobal('fetch', fetchMock)
+    const root = `${API_BASE}/api/v1/production`
+    const config = { url: 'https://example.feishu.cn/sheets/sample', app_id: 'cli_example' }
+    const version = '00000000-0000-0000-0000-000000000001'
+    const schedule = { auto_sync: false, version }
+    const link = { action: 'integrity_link' as const, version, revision: 2, source_batch: 'MV-26089', system_batch: null }
+
+    await saveMvWorkbookConnection(config)
+    await updateMvIntegrity(link)
+    await setMvWorkbookSchedule(schedule)
+    await syncMvWorkbook()
+    await syncLvWorkbook(config)
+
+    for (const [index, payload] of [config, link, schedule].entries()) {
+      expect(fetchMock).toHaveBeenNthCalledWith(index + 1, root + '/mv/fermentation/source',
+        expect.objectContaining({ method: 'PUT', body: JSON.stringify(payload) }))
+    }
+    expect(fetchMock).toHaveBeenNthCalledWith(4, root + '/mv/fermentation/source/sync',
+      expect.objectContaining({ method: 'POST', body: undefined }))
+    expect(fetchMock).toHaveBeenNthCalledWith(5, root + '/lv/fermentation/source/sync',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(config) }))
+    await expect(setMvWorkbookSchedule({ auto_sync: true, version: 'old' })).rejects.toThrow('请刷新原表版本')
+    await expect(syncMvWorkbook({ url: '', app_id: 'cli_example' })).rejects.toThrow('请填写链接和应用')
+    await expect(syncLvWorkbook({ url: ' ', app_id: 'cli_example' })).rejects.toThrow('请填写链接和应用')
+    expect(fetchMock).toHaveBeenCalledTimes(5)
   })
 })

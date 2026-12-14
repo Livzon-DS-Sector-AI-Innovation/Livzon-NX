@@ -291,6 +291,20 @@ it('lets an enforced module root render when its overview entry is authorized', 
   expect(response.headers.get('location')).toBeNull()
 })
 
+it('restores the workshop landing while keeping the plant-wide trace restricted', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(JSON.stringify({ data: {
+    role: 'user', page_permissions: [{
+      page_key: 'production:batches:workshop-203', module_code: 'production', permissions: ['access', 'query'],
+    }],
+  } }))))
+  const root = 'http://frontend.test/production'
+  const workshop = root + '/batches/workshop/203'
+  expect((await proxy(sessionRequest(root + '/workbench?product=FA'))).headers.get('location')).toBe(root)
+  expect((await proxy(sessionRequest(root))).headers.get('location')).toBe(workshop)
+  expect((await proxy(sessionRequest(workshop))).headers.get('x-middleware-next')).toBe('1')
+  expect((await proxy(sessionRequest(workshop + '/traceability'))).status).toBe(403)
+})
+
 it('rewrites an access-only overview and denies a write to it', async () => {
   vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(JSON.stringify({ data: {
     role: 'user', page_permissions: [{

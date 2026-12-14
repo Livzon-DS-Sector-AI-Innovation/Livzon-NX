@@ -19,6 +19,7 @@ from unittest.mock import AsyncMock
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import NotFoundException
 from app.modules.production import (
     fermentation_service,
     nce_service,
@@ -61,7 +62,7 @@ async def test_fermentation_prepare_data_converts_entry_and_discharge_dates() ->
 async def test_fermentation_update_raises_on_missing() -> None:
     service, repo = _fermentation_service()
     repo.update.return_value = None
-    with pytest.raises(ValueError):
+    with pytest.raises(NotFoundException, match="当前授权范围内的发酵记录"):
         await service.update_record(uuid.uuid4(), {"entry_date": "2026-07-01"})
     repo.delete.return_value = False
     with pytest.raises(ValueError):

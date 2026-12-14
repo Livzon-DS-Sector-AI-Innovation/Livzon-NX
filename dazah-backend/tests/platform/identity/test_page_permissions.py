@@ -437,6 +437,30 @@ def test_overview_visibility_change_is_audit_restriction(page_key: str) -> None:
     assert "页面内可见项" in change.summary
 
 
+def test_ipc_photo_products_require_explicit_selection() -> None:
+    service = PagePermissionService(repo=_PageRepo())  # type: ignore[arg-type]
+    grant = PageGrantInput(
+        page_key="production:shift-log:shift-log-quality",
+        permissions=["access", "query"],
+        data_scope=PageDataScopeInput(scope_type="all"),
+    )
+    default = service.normalize_inputs([grant], allow_inherit=True)[0]
+    assert default["visible_sections"] == []
+    products = ["MC", "LN", "DR", "FA", "LV", "MV", "TY", "FL"]
+    selected = service.normalize_inputs(
+        [grant.model_copy(update={"visible_sections": products})], allow_inherit=True
+    )[0]
+    assert selected["visible_sections"] == sorted(products)
+    with pytest.raises(HTTPException, match="未知页面内可见项"):
+        service.normalize_inputs(
+            [grant.model_copy(update={"visible_sections": ["sales_plan"]})],
+            allow_inherit=True,
+        )
+    before = {**default, "visible_sections": None}
+    after = {**default, "visible_sections": ["FL"]}
+    assert service.history_changes([before], [after])[0].kind == "expand"
+
+
 def test_scheduling_product_visibility_validation() -> None:
     service = PagePermissionService(repo=_PageRepo())  # type: ignore[arg-type]
     grant = PageGrantInput(

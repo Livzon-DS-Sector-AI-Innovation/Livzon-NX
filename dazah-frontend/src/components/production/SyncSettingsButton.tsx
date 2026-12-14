@@ -1,9 +1,17 @@
 'use client'
 
 import {useState, useEffect, useCallback, useMemo} from 'react'
+import { invalidLink, linkPlaceholder, parseProductionLink } from '@/lib/production-feishu-link'
 import { Button, Modal, Form, Input, AutoComplete, Typography, App, Space, Tag } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
 import { LinkOutlined, SyncOutlined, PlayCircleOutlined } from '@ant-design/icons'
+import {
+  runProductionSourceAction,
+  syncProductionSource,
+  saveScheduleFeishuConnection,
+  syncScheduleFeishuConnection,
+  testScheduleFeishuConnection,
+} from '@/actions/production'
 import {
   useProductionPermissions,
   type ProductionPageKey,
@@ -12,52 +20,6 @@ import {
 const { Text } = Typography
 const API = (p: string) => `/api/v1/production${p}`
 const STORAGE_KEY = 'feishu_saved_apps'
-
-// ── 飞书链接解析 ──
-
-/** 链接解析结果 */
-interface ParsedUrl {
-  token: string      // 电子表格 token 或 bitable app_token
-  sheetId: string    // 子表 sheet_id 或 table_id
-  type: 'spreadsheet' | 'bitable' | 'unknown'
-  url: string        // 原始链接
-}
-
-/**
- * 从飞书链接中提取 token 和 sheet/table ID
- *
- * 电子表格（两种格式）:
- *   https://xxx.feishu.cn/wiki/TOKEN?sheet=SHEET_ID
- *   https://xxx.feishu.cn/sheets/TOKEN?sheet=SHEET_ID
- * 多维表格:
- *   https://xxx.feishu.cn/base/TOKEN?table=TABLE_ID
- */
-function parseFeishuUrl(raw: string): ParsedUrl | null {
-  const url = raw.trim()
-  if (!url) return null
-
-  try {
-    const u = new URL(url)
-
-    // 多维表格: /base/TOKEN?table=xxx
-    const baseMatch = u.pathname.match(/\/base\/([A-Za-z0-9_-]+)/)
-    if (baseMatch) {
-      const tableId = u.searchParams.get('table') || ''
-      return { token: baseMatch[1], sheetId: tableId, type: 'bitable', url }
-    }
-
-    // 电子表格: /wiki/TOKEN?sheet=xxx 或 /sheets/TOKEN?sheet=xxx
-    const sheetMatch = u.pathname.match(/\/(?:wiki|sheets)\/([A-Za-z0-9_-]+)/)
-    if (sheetMatch) {
-      const sheetId = u.searchParams.get('sheet') || ''
-      return { token: sheetMatch[1], sheetId, type: 'spreadsheet', url }
-    }
-
-    return null
-  } catch {
-    return null
-  }
-}
 
 interface SavedApp {
   id: string
@@ -87,6 +49,7 @@ interface Props {
   productName: string
   syncTarget?: string
   onSync?: () => void
+  onConfigSaved?: () => void
   autoSync?: boolean
   /** When supplied, the sync/config controls follow the reviewed page grant. */
   pageKey?: ProductionPageKey
@@ -96,21 +59,30 @@ interface Props {
   tableIdHelp?: string
 }
 
-export default function SyncSettingsButton({ productName, syncTarget = 'seed_culture', onSync, autoSync = false, pageKey, tableIdOptional = false, tableIdHelp }: Props) {
-  const { message } = App.useApp()
+export default function SyncSettingsButton({ productName, syncTarget = 'seed_culture', onSync, onConfigSaved, autoSync = false, pageKey, tableIdOptional = false, tableIdHelp }: Props) {
+  const { message, modal } = App.useApp()
   const permissions = useProductionPermissions(pageKey || 'production:overview')
-  const canSync = !pageKey || permissions.canSync
+  const isSchedule = syncTarget === 'schedule_excel'
+  const canSync = !pageKey || (isSchedule && pageKey === 'production:plan:scheduling'
+    ? permissions.canQuery
+    : permissions.canSync)
   const [visible, setVisible] = useState(false)
   const [form] = Form.useForm()
-  const [, setLoading] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [dirty, setDirty] = useState(false)
+  const [savedApp, setSavedApp] = useState('')
   const [saving, setSaving] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [testing, setTesting] = useState(false)
-  const [testResult, setTestResult] = useState<any>(null)
+  const [testResult, setTestResult] = useState<{
+    ok: boolean
+    steps: { name: string; status: string; message: string }[]
+  } | null>(null)
   const [configId, setConfigId] = useState<string | null>(null)
   const [lastSync, setLastSync] = useState<string>('')
   const [apps, setApps] = useState<SavedApp[]>([])
-  const [parsedUrl, setParsedUrl] = useState<ParsedUrl | null>(null)
+  const parsedUrl = parseProductionLink(Form.useWatch('feishu_url', form) || '')
+  const busy = loading || saving || syncing || testing
   // 同步配置接口被多页面共享：显式携带页面上下文，
   // 不依赖 Referer 推断（生产网关可能剥离该头）
   const pageContextHeaders = useMemo(
@@ -120,16 +92,18 @@ export default function SyncSettingsButton({ productName, syncTarget = 'seed_cul
 
   const open = async () => {
     if (!canSync) return
-    const saved = loadApps()
+    const saved = isSchedule ? [] : loadApps()
     setApps(saved)
-    setVisible(true); setTestResult(null); setParsedUrl(null); form.resetFields()
+    setVisible(true); setTestResult(null); setDirty(false); setSavedApp('')
+    setConfigId(null); setLastSync(''); form.resetFields()
     setLoading(true)
     try {
       const res = await authFetch(API('/feishu-configs'), undefined, pageContextHeaders)
       if (res.code === 200) {
         const cfg = res.data.find((c: { product_name: string; sync_target: string; id: string; updated_at?: string }) => c.product_name === productName && c.sync_target === syncTarget)
         if (cfg) {
-          setConfigId(cfg.id); setLastSync(cfg.updated_at)
+          setConfigId(cfg.id)
+          if (cfg.app_secret_configured) setSavedApp(cfg.app_id)
           form.setFieldsValue({
             feishu_url: undefined,
             app_name: undefined,
@@ -140,21 +114,6 @@ export default function SyncSettingsButton({ productName, syncTarget = 'seed_cul
         }
       }
     } catch {} finally { setLoading(false) }
-  }
-
-  /** 粘贴/输入飞书链接，自动提取 token 和子表 ID */
-  const handleUrlChange = (raw: string) => {
-    if (!raw) { setParsedUrl(null); return }
-    const parsed = parseFeishuUrl(raw)
-    if (parsed) {
-      setParsedUrl(parsed)
-      form.setFieldsValue({
-        bitable_app_token: parsed.token,
-        table_id: parsed.sheetId,
-      })
-    } else {
-      setParsedUrl(null)
-    }
   }
 
   const handleAppSelect = (name: string) => {
@@ -168,73 +127,118 @@ export default function SyncSettingsButton({ productName, syncTarget = 'seed_cul
     }
   }
 
-  const handleSave = async () => {
-    if (!canSync) return
-    const vals = await form.validateFields()
-    setSaving(true)
+  const describeFailure = (message: string) => {
+    setTestResult({ ok: false, steps: [{ name: '飞书同步', status: 'error', message }] })
+  }
+
+  const handleSync = useCallback(async (id = configId) => {
+    if (!canSync || !id) return
+    setSyncing(true)
+    setTestResult(null)
     try {
-      const appName = vals.app_name
-      if (appName && !apps.find(a => a.name === appName)) {
-        const updated = [...apps, { id: Date.now().toString(), name: appName, app_id: vals.app_id, app_secret: vals.app_secret || '' }]
+      const workshop = syncTarget === 'production_plan'
+        ? productName === '霉酚酸' ? 'mc' : productName === 'L-苯丙氨酸' ? 'fa' : undefined
+        : undefined
+      const result = isSchedule
+        ? await syncScheduleFeishuConnection(id)
+        : await syncProductionSource(id, pageKey || 'production:overview', workshop)
+      if (result.code !== 200) {
+        describeFailure(result.message || '请检查已保存的表格配置和模板')
+        return
+      }
+      const data = result.data
+      if (data && typeof data === 'object' && 'results' in data && data.results && typeof data.results === 'object') {
+        const failed = Object.entries(data.results).filter(([, item]) => item?.error).map(([key]) => key)
+        if (failed.length) {
+          describeFailure(`以下工段未同步成功，请核对对应工作表和访问权限。\n${failed.join('、')}`)
+          return
+        }
+      }
+      setLastSync(new Date().toISOString())
+      message.success(isSchedule ? '排产同步完成，已生成存档' : '飞书同步完成')
+      onSync?.()
+    } catch { describeFailure('同步结果未确认，请先查看记录后再试') }
+    finally { setSyncing(false) }
+  }, [canSync, configId, isSchedule, message, onSync, pageKey, productName, syncTarget])
+
+  const submit = async (action: 'test' | 'save' | 'sync') => {
+    if (!canSync || busy) return
+    const vals = await form.validateFields().catch(() => null)
+    if (!vals) return
+    const link = vals.feishu_url?.trim() || ''
+    const parsed = link ? parseProductionLink(link) : null
+    if (link && !parsed) { describeFailure(invalidLink); return }
+    const input = {
+      product_name: productName, app_id: vals.app_id.trim(),
+      app_secret: vals.app_secret?.trim() || '', source_url: link,
+      bitable_app_token: parsed?.token ?? vals.bitable_app_token?.trim() ?? '',
+      table_id: parsed?.sheetId ?? vals.table_id?.trim() ?? '',
+    }
+    const config = {
+      ...input, name: `${productName} - 飞书配置`,
+      sync_target: syncTarget, is_active: true,
+    }
+    setTestResult(null)
+    setTesting(action === 'test')
+    setSaving(action === 'save')
+    setSyncing(action === 'sync')
+    try {
+      const page = pageKey || 'production:overview'
+      if (action === 'test') {
+        const result = isSchedule
+          ? await testScheduleFeishuConnection(input)
+          : await runProductionSourceAction('test', config, page)
+        if (result.code !== 200 || !result.data) describeFailure(result.message || '请核对应用和表格配置')
+        else setTestResult({ ok: Boolean(result.data.ok), steps: result.data.steps || [] })
+        return
+      }
+      const result = isSchedule
+        ? await saveScheduleFeishuConnection(input)
+        : await runProductionSourceAction('save', config, page)
+      if (result.code !== 200 || !result.data?.id) {
+        describeFailure(result.message || '未保存来源，请核对应用和链接')
+        return
+      }
+      const id = result.data.id
+      setConfigId(id)
+      setSavedApp(input.app_id)
+      setDirty(false)
+      form.setFieldValue('app_secret', undefined)
+      if (!isSchedule && vals.app_name && !apps.some(a => a.name === vals.app_name)) {
+        const updated = [...apps, { id: Date.now().toString(), name: vals.app_name, app_id: input.app_id, app_secret: '' }]
         saveApps(updated)
         setApps(updated)
       }
-
-      const res = await authFetch(API('/feishu-configs'), {
-        method: 'PUT', body: JSON.stringify({
-          name: `${productName} - 飞书配置`, product_name: productName,
-          app_id: vals.app_id, app_secret: vals.app_secret || '',
-          bitable_app_token: vals.bitable_app_token, table_id: vals.table_id,
-          sync_target: syncTarget, is_active: true,
-        }),
-      }, pageContextHeaders)
-      if (res.code === 200) { message.success('保存成功'); setConfigId(res.data.id); setLastSync(res.data.updated_at) }
-      else message.error(res.message || '保存失败')
-    } catch { message.error('保存失败') } finally { setSaving(false) }
+      onConfigSaved?.()
+      if (action === 'save') message.success('保存成功')
+      else await handleSync(id)
+    } catch {
+      describeFailure(action === 'sync' ? '同步结果未确认，请核对记录后再试' : '请求失败，请检查网络和应用配置')
+    } finally {
+      setTesting(false)
+      setSaving(false)
+      setSyncing(false)
+    }
   }
 
-  const handleTest = async () => {
-    if (!canSync) return
-    const vals = await form.validateFields()
-    setTesting(true); setTestResult(null)
-    try {
-      const res = await authFetch(API('/feishu-configs/test'), {
-        method: 'POST', body: JSON.stringify({
-          app_id: vals.app_id, app_secret: vals.app_secret || '',
-          bitable_app_token: vals.bitable_app_token, table_id: vals.table_id,
-          product_name: '', name: '', sync_target: '',
-        }),
-      }, pageContextHeaders)
-      setTestResult(res.data)
-    } catch { message.error('测试失败') } finally { setTesting(false) }
+  const startSync = () => {
+    if (dirty || !configId) { void submit('sync'); return }
+    if (!isSchedule) { void handleSync(); return }
+    modal.confirm({
+      title: `同步${productName}排产？`,
+      content: '将读取已保存的飞书工作表，并为当前产品生成一份排产存档。',
+      okText: '同步排产',
+      onOk: () => handleSync(),
+    })
   }
-
-  const handleSync = useCallback(async () => {
-    if (!canSync || !configId) return
-    setSyncing(true)
-    try {
-      const res = await authFetch(API(`/feishu/tables/${configId}/sync`), { method: 'POST' }, pageContextHeaders)
-      if (res.code === 200) {
-        setLastSync(new Date().toISOString())
-        onSync?.()
-      }
-    } catch { /* ignore */ } finally { setSyncing(false) }
-  }, [canSync, configId, onSync, pageContextHeaders])
 
   // auto-sync every 5s when enabled
-  const [autoSyncOn, setAutoSyncOn] = useState(autoSync)
+  const [autoSyncOn] = useState(autoSync)
   useEffect(() => {
-    if (!autoSyncOn || !configId) return
+    if (!autoSyncOn || !configId || dirty || busy) return
     const timer = setInterval(() => { handleSync().catch(() => {}) }, 5000)
     return () => clearInterval(timer)
-  }, [autoSyncOn, configId, handleSync])
-
-  const typeLabel = parsedUrl
-    ? parsedUrl.type === 'spreadsheet' ? '电子表格' : '多维表格'
-    : null
-  const typeColor = parsedUrl
-    ? parsedUrl.type === 'spreadsheet' ? 'green' : 'blue'
-    : undefined
+  }, [autoSyncOn, configId, handleSync, dirty, busy])
 
   return (
     <>
@@ -247,38 +251,24 @@ export default function SyncSettingsButton({ productName, syncTarget = 'seed_cul
       </Space>
       <Modal title={`${productName} · 飞书同步设置`} open={visible && canSync} onCancel={() => setVisible(false)} width={520}
         footer={[
-          <Button key="test" icon={<PlayCircleOutlined />} loading={testing} onClick={handleTest}>测试连接</Button>,
-          <Button key="sync" icon={<SyncOutlined />} loading={syncing} onClick={handleSync}>同步</Button>,
-          <Button key="cancel" onClick={() => setVisible(false)}>取消</Button>,
-          <Button key="save" type="primary" loading={saving} onClick={handleSave}>保存</Button>,
+          <Button key="cancel" disabled={busy} onClick={() => setVisible(false)}>取消</Button>,
+          <Button key="test" icon={<PlayCircleOutlined />} disabled={busy} loading={testing} onClick={() => submit('test')}>测试连接</Button>,
+          <Button key="save" disabled={busy} loading={saving} onClick={() => submit('save')}>保存</Button>,
+          <Button key="sync" type="primary" icon={<SyncOutlined />} loading={syncing}
+            disabled={busy || (!configId && !dirty)} onClick={startSync}>同步</Button>,
         ]}>
-        <Form form={form} layout="vertical">
-          {/* ── 飞书链接快捷输入 ── */}
-          <Form.Item name="feishu_url" label="飞书链接（粘贴自动识别）">
-            <Input
-              placeholder="粘贴飞书表格链接，自动提取 Token 和子表 ID"
-              prefix={<LinkOutlined />}
-              allowClear
-              onChange={e => handleUrlChange(e.target.value)}
-              onPaste={e => {
-                // 延迟执行，等粘贴内容写入后再解析
-                setTimeout(() => {
-                  const val = (e.target as HTMLInputElement).value
-                  handleUrlChange(val)
-                }, 0)
-              }}
-            />
+        <Form form={form} layout="vertical" disabled={busy} onValuesChange={() => { setDirty(true); setTestResult(null) }}>
+          <Form.Item name="feishu_url" label="飞书链接" rules={[{
+            validator: (_, value) => !value?.trim() || parseProductionLink(value) ? Promise.resolve() : Promise.reject(new Error(invalidLink)),
+          }]}>
+            <Input placeholder={linkPlaceholder} prefix={<LinkOutlined />} allowClear />
           </Form.Item>
-          {parsedUrl && (
-            <div style={{ marginBottom: 16, marginTop: -8 }}>
-              <Tag color={typeColor}>📊 {typeLabel}</Tag>
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                Token: {parsedUrl.token.slice(0, 12)}... | 子表: {parsedUrl.sheetId}
-              </Text>
-            </div>
-          )}
+          {parsedUrl && <div className="mb-4">
+            <Tag color="blue">{parsedUrl.label}</Tag>
+            <Text type="secondary">{parsedUrl.type === 'wiki' ? '同步时识别知识库中的表格并检查权限' : '同步时检查当前应用的读取权限'}</Text>
+          </div>}
 
-          <Form.Item name="app_name" label="飞书应用">
+          {!isSchedule && <Form.Item name="app_name" label="飞书应用">
             <AutoComplete
               allowClear
               placeholder="输入名称或点开选历史"
@@ -286,41 +276,34 @@ export default function SyncSettingsButton({ productName, syncTarget = 'seed_cul
               onClear={() => form.setFieldsValue({ app_id: undefined, app_secret: undefined })}
               options={apps.map(a => ({ value: a.name, label: `${a.name} (${a.app_id.slice(-6)})` }))}
             />
-          </Form.Item>
+          </Form.Item>}
           <Form.Item name="app_id" label="App ID" rules={[{ required: true, message: '请输入 App ID' }]}>
-            <Input placeholder="选应用自动填入，或手动输入" />
+            <Input placeholder={isSchedule ? '输入飞书应用 App ID' : '选应用自动填入，或手动输入'} />
           </Form.Item>
-          <Form.Item name="app_secret" label="App Secret" rules={[{ required: true, message: '请输入 App Secret' }]}>
-            <Input.Password placeholder="选应用自动填入，或手动输入" />
+          <Form.Item name="app_secret" label="App Secret" dependencies={['app_id', 'feishu_url']} rules={[{
+            validator: (_, value) => value?.trim() || (savedApp && savedApp === form.getFieldValue('app_id') && parsedUrl)
+              ? Promise.resolve() : Promise.reject(new Error('首次配置或更换应用时，请填写 App Secret')),
+          }]}>
+            <Input.Password placeholder={savedApp ? '同一应用直接粘贴链接即可复用密钥' : '输入飞书应用 App Secret'} />
           </Form.Item>
-          <Form.Item name="bitable_app_token" label="多维表格 Token"
-            rules={[{ required: true, message: '请输入' }]}
-            help={parsedUrl?.type === 'spreadsheet' ? '电子表格模式下即为表格 Token' : undefined}>
+          <Form.Item hidden={!!parsedUrl} name="bitable_app_token" label={isSchedule ? '电子表格 Token' : '多维表格 Token'}
+            rules={parsedUrl ? [] : [{ required: true, message: '请粘贴链接或填写 Token' }]}>
             <Input placeholder="从飞书 URL 获取，或粘贴链接自动填入" />
           </Form.Item>
-          <Form.Item name="table_id" label="数据表 ID"
-            rules={tableIdOptional ? [] : [{ required: true, message: '请输入' }]}
-            help={
-              tableIdOptional
-                ? tableIdHelp ?? '留空自动同步多维表格中的第一个数据表'
-                : parsedUrl?.type === 'spreadsheet'
-                  ? '电子表格模式下即为子表 sheet_id'
-                  : undefined
-            }>
-            <Input
-              placeholder={
-                tableIdOptional
-                  ? '留空自动取第一个数据表，或粘贴链接自动填入'
-                  : 'tblxxxxxxxxxxxx，或粘贴链接自动填入'
-              }
-            />
+          <Form.Item hidden={!!parsedUrl} name="table_id" label={isSchedule ? '工作表 ID' : '数据表 ID'}
+            rules={tableIdOptional || parsedUrl ? [] : [{ required: true, message: '请粘贴链接或填写子表 ID' }]}
+            help={tableIdOptional ? tableIdHelp : undefined}>
+            <Input placeholder="粘贴链接自动识别，或手动输入" />
           </Form.Item>
         </Form>
         {lastSync && <Text type="secondary" style={{ fontSize: 12 }}>上次同步：{new Date(lastSync).toLocaleString()}</Text>}
         {testResult && (
           <Alert className="mt-2" type={testResult.ok ? 'success' : 'error'}
-            title={testResult.ok ? '连接测试通过' : '连接测试失败'}
-            description={testResult.steps?.map((s: any, i: number) => <div key={i}>{s.status === 'ok' ? '✅' : '❌'} {s.name}: {s.message}</div>)} />
+            showRulesLink={false}
+            title={testResult.ok ? '连接测试通过' : (
+              testResult.steps.filter(step => step.status !== 'ok').map(step => step.message).filter(Boolean).join('。')
+              || '飞书连接失败，请核对应用和文档查看权限'
+            )} />
         )}
       </Modal>
     </>

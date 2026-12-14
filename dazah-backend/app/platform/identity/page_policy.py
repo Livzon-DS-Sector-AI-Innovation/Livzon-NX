@@ -33,7 +33,9 @@ PAGE_PERMISSION_SET = frozenset(PAGE_PERMISSION_ORDER)
 PRODUCTION_OVERVIEW_VISIBLE_SECTIONS = frozenset(
     {"MC", "LN", "DR", "FA", "LV", "MV", "TY", "FL", "sales_plan"}
 )
+IPC_PHOTO_PAGE_KEY = "production:shift-log:shift-log-quality"
 PAGE_VISIBLE_SECTIONS = {
+    IPC_PHOTO_PAGE_KEY: PRODUCTION_OVERVIEW_VISIBLE_SECTIONS - {"sales_plan"},
     "production:overview": PRODUCTION_OVERVIEW_VISIBLE_SECTIONS,
     "production:plan:scheduling": PRODUCTION_OVERVIEW_VISIBLE_SECTIONS
     - {"FL", "sales_plan"},
@@ -763,6 +765,7 @@ def _sensitive_actions(
         ),
         "production:plan:auto-scheduling": ("sensitive_export", "delete"),
         "production:shift-log:shift-log-deviation": ("delete",),
+        "production:shift-log:shift-log-quality": ("sync_config",),
         "production:shift-log:shift-log-summary": ("delete",),
         "production:shift-log:shift-log-handover": ("approve", "delete"),
         "production:label-verification": ("delete",),
@@ -3614,6 +3617,7 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
     anomalies_page = ("production:anomalies",)
     auto_scheduling_page = ("production:plan:auto-scheduling",)
     deviation_page = ("production:shift-log:shift-log-deviation",)
+    ipc_quality_page = (IPC_PHOTO_PAGE_KEY,)
     summary_page = ("production:shift-log:shift-log-summary",)
     handover_page = ("production:shift-log:shift-log-handover",)
     label_page = ("production:label-verification",)
@@ -3872,6 +3876,12 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "operate",
         "bulk_import",
         "production.plan",
+    )
+    add(
+        "POST",
+        "/schedule-excel/batch-number-check",
+        scheduling_page,
+        scope_adapter="production.plan",
     )
     add(
         "DELETE",
@@ -4148,6 +4158,12 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "/seed-cultures/{record_id}",
     )
     add_many("GET", simple_bases, batch_context, scope_adapter="production.workshop")
+    add(
+        "GET",
+        "/seed-cultures/material-trace",
+        ("production:batches:workshop-101-1",),
+        scope_adapter="production.workshop",
+    )
     # 人员月度工作统计（绩效依据）：只读，挂在菌种/车间与概览页 query 口径
     add(
         "GET",
@@ -4245,6 +4261,60 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         permission="operate",
         scope_adapter="production.dashboard",
     )
+    add(
+        "GET",
+        "/fa/450-fermentation/actuals",
+        ("production:batches:workshop-103:ws103-phenylalanine",),
+        scope_adapter="production.workshop",
+    )
+    add_many(
+        "GET",
+        ("/mv/fermentation/details", "/lv/fermentation/details"),
+        overview,
+        scope_adapter="production.dashboard",
+    )
+    mv_source = "/mv/fermentation/source"
+    add("GET", mv_source, overview, scope_adapter="production.dashboard")
+    add("PUT", mv_source, overview, "operate", "sync_config", "production.dashboard")
+    add(
+        "POST",
+        f"{mv_source}/sync",
+        overview,
+        "operate",
+        "sync_config",
+        "production.dashboard",
+    )
+    lv_source = "/lv/fermentation/source"
+    add("GET", lv_source, overview, scope_adapter="production.dashboard")
+    add(
+        "POST",
+        f"{lv_source}/sync",
+        overview,
+        "operate",
+        "sync_config",
+        "production.dashboard",
+    )
+    fa450_page = ("production:batches:workshop-103:ws103-phenylalanine",)
+    fa450_source = "/fa/450-fermentation/source"
+    add("GET", fa450_source, fa450_page, scope_adapter="production.workshop")
+    add(
+        "PUT", fa450_source, fa450_page, "operate", "sync_config", "production.workshop"
+    )
+    add(
+        "POST",
+        f"{fa450_source}/sync",
+        fa450_page,
+        "operate",
+        "sync_config",
+        "production.workshop",
+    )
+    add(
+        "PUT",
+        f"{fa450_source}/batch-link",
+        fa450_page,
+        "operate",
+        scope_adapter="production.workshop",
+    )
     # Daily reports use the overview page grant and extraction stage scope.
     add(
         "GET",
@@ -4297,6 +4367,37 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
     )
 
     # Shift logs and handover workflows.
+    for method in ("GET", "PUT"):
+        add(
+            method,
+            "/ipc-photo-batches/settings/feishu",
+            ipc_quality_page,
+            "operate",
+            "sync_config",
+            scope_adapter="production.shift_log",
+        )
+    add_many(
+        "GET",
+        (
+            "/ipc-photo-batches",
+            "/ipc-photo-batches/{batch_id}",
+            "/ipc-photo-batches/{batch_id}/sheets/{sheet_number}/versions",
+            "/ipc-photo-batches/{batch_id}/photos/{photo_id}/image",
+        ),
+        ipc_quality_page,
+        scope_adapter="production.shift_log",
+    )
+    add_many(
+        "POST",
+        (
+            "/ipc-photo-batches",
+            "/ipc-photo-batches/{batch_id}/photos",
+            "/ipc-photo-batches/{batch_id}/archive",
+        ),
+        ipc_quality_page,
+        "operate",
+        scope_adapter="production.shift_log",
+    )
     add_many(
         "GET",
         (
@@ -4396,6 +4497,18 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "operate",
         "approve",
         "production.handover",
+    )
+
+    # 排产页可见用户可同步可见产品，由排产接口校验配置所属产品。
+    add_many(
+        "POST",
+        (
+            "/feishu/schedule/config",
+            "/feishu/schedule/config/test",
+            "/feishu/schedule/{table_id}/sync",
+        ),
+        scheduling_page,
+        scope_adapter="production.feishu",
     )
 
     # Production's Feishu configuration and table-sync controls are exposed

@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Table, Button, Space, Input, Select, Modal, Form, InputNumber,
   Tag, Card, Row, Col, Statistic, Typography, DatePicker, App,
@@ -13,7 +13,7 @@ import {
   DownloadOutlined,
 } from '@ant-design/icons'
 import {
-  getFermentationRecords, createFermentationRecord,
+  getFermentationRecords, getFa450BatchActuals, getFa450WorkbookSnapshot, createFermentationRecord,
   updateFermentationRecord, deleteFermentationRecord,
 } from '@/actions/fermentation'
 import type { FermentationRecord, FermentationCreate } from '@/types/fermentation'
@@ -24,12 +24,17 @@ import SyncSettingsButton from '@/components/production/SyncSettingsButton'
 import { PRODUCTION_PAGE_KEYS, useProductionPermissions } from '@/components/production/useProductionPermissions'
 import BatchProfileButton from '@/components/production/BatchProfileButton'
 import BatchEventsButton from '@/components/production/BatchEventsButton'
+import Fa450DataDetails from '@/components/production/Fa450DataDetails'
+import Fa450SourceControls from '@/components/production/Fa450SourceControls'
+import PlatformNotice from '@/components/shared/PlatformNotice'
+import { mergeFa450Batches, type Fa450Batch } from '@/lib/fa-450-details'
+import { indexFa450Rows, withFa450SourceBatches, type Fa450Snapshot } from '@/lib/fa450-source'
 
 const { Text, Title } = Typography
 
 const PRODUCT_NAME = 'L-苯丙氨酸'
 
-function getProductionPeriodLabel(): string {
+function getProductionPeriod() {
   const now = new Date()
   const day = now.getDate()
   const year = now.getFullYear()
@@ -44,7 +49,7 @@ function getProductionPeriodLabel(): string {
   }
   const fmt = (d: Date) => `${d.getMonth() + 1}月${d.getDate()}日`
   const prodMonth = end.getMonth() + 1
-  return `${prodMonth}月生产批次数据查看与管理（${fmt(start)}-${fmt(end)}）`
+  return { start, end, label: `${prodMonth}月计划周期（${fmt(start)}-${fmt(end)}）` }
 }
 
 const getStatusColor = (status: string) => {
@@ -58,11 +63,16 @@ const getStatusLabel = (status: string) => {
 
 export default function PhenylalaninePage() {
   const { message, modal } = App.useApp()
-  const { canOperate, canDelete, canExport } = useProductionPermissions(PRODUCTION_PAGE_KEYS.workshop103Phenylalanine)
+  const { canOperate, canDelete, canExport, canSync } = useProductionPermissions(PRODUCTION_PAGE_KEYS.workshop103Phenylalanine)
   const [form] = Form.useForm()
   const [editForm] = Form.useForm()
   const [loading, setLoading] = useState(false)
   const [records, setRecords] = useState<FermentationRecord[]>([])
+  const [actuals, setActuals] = useState<NonNullable<Fa450Batch['actual']>[]>([])
+  const [actualsFailed, setActualsFailed] = useState(false)
+  const [detailId, setDetailId] = useState<string>()
+  const [snapshot, setSnapshot] = useState<Fa450Snapshot | null>(null)
+  const [sourceFailed, setSourceFailed] = useState(false)
   const [modalVisible, setModalVisible] = useState(false)
   const [editing, setEditing] = useState<FermentationRecord | null>(null)
   const [searchText, setSearchText] = useState('')
@@ -85,32 +95,66 @@ export default function PhenylalaninePage() {
   const [planForm] = Form.useForm()
 
 
-  const inProgress = records.filter(r => r.status === 'in_progress').length
-  const completed = records.filter(r => r.status === 'completed').length
-  const totalYield = records.filter(r => r.status === 'completed').reduce((s, r) => s + (r.tank_yield || 0), 0)
+  const sourceIndex = useMemo(() => indexFa450Rows(snapshot?.rows), [snapshot?.rows])
+  const baseBatches = useMemo(() => mergeFa450Batches(records, actuals), [records, actuals])
+  const batches = useMemo(() => withFa450SourceBatches(baseBatches, sourceIndex, snapshot?.links ?? {}), [baseBatches, sourceIndex, snapshot?.links])
+  const detailRow = batches.find(row => row.id === detailId) ?? null
+  const period = getProductionPeriod()
+  const periodStart = dayjs(period.start).format('YYYY-MM-DD')
+  const periodEnd = dayjs(period.end).format('YYYY-MM-DD')
+  const inProgress = batches.filter(row => row.status === 'in_progress').length
+  const completedBatches = baseBatches.filter(row => row.status === 'completed'
+    && row.discharge_date && row.discharge_date >= periodStart && row.discharge_date <= periodEnd)
+  const completed = completedBatches.length
+  const totalYield = completedBatches.reduce((sum, row) => sum + (row.tank_yield ?? 0), 0)
   const completionRate = planYield > 0 ? Number(((totalYield / planYield) * 100).toFixed(2)) : 0
 
   const load = async () => {
     setLoading(true)
-    try {
-      const res = await getFermentationRecords({ page: 1, page_size: 200, product_name: 'L-苯丙氨酸' })
-      if (res.code === 200) setRecords(res.data)
-      else message.error('加载失败')
-    } catch { message.error('加载失败') }
-    finally { setLoading(false) }
+    const [recordsResult, actualsResult] = await Promise.allSettled([
+      getFermentationRecords({ page: 1, page_size: 200, product_name: PRODUCT_NAME }),
+      getFa450BatchActuals(),
+    ])
+    if (recordsResult.status === 'fulfilled' && recordsResult.value.code === 200) {
+      setRecords(recordsResult.value.data)
+    } else {
+      message.error('发酵记录加载失败')
+    }
+    if (actualsResult.status === 'fulfilled' && actualsResult.value.code === 200) {
+      setActuals(actualsResult.value.data)
+      setActualsFailed(false)
+    } else {
+      setActualsFailed(true)
+    }
+    setLoading(false)
   }
 
    
    
    
-  useEffect(() => { load() }, []) // eslint-disable-line react-hooks/set-state-in-effect, react-hooks/exhaustive-deps
+  async function loadSource() {
+    try {
+      const result = await getFa450WorkbookSnapshot()
+      if (result.code === 200 && result.data) {
+        setSnapshot(result.data)
+        setSourceFailed(false)
+        return
+      }
+    } catch {
+      setSourceFailed(true)
+      return
+    }
+    setSourceFailed(true)
+  }
+
+  useEffect(() => { load(); void loadSource() }, []) // eslint-disable-line react-hooks/set-state-in-effect, react-hooks/exhaustive-deps
 
   const FERMENTER_OPTIONS = ['302A', '303A', '304A']
   // 正在运行中的发酵罐（不能被新记录选用）
   const busyFementers = new Set(records.filter(r => r.status === 'in_progress').map(r => r.fermenter))
-  const filtered = records.filter(r => {
+  const filtered = batches.filter(r => {
     if (statusFilter && r.status !== statusFilter) return false
-    if (fermenterFilter && r.fermenter !== fermenterFilter) return false
+    if (fermenterFilter && r.fermenter !== fermenterFilter && r.actual?.discharge_tank !== fermenterFilter) return false
     if (searchText && !r.batch_no.toLowerCase().includes(searchText.toLowerCase())) return false
     return true
   })
@@ -186,14 +230,18 @@ export default function PhenylalaninePage() {
     } catch { /* validation */ }
   }
 
-  const columns: ColumnsType<FermentationRecord> = [
-    { title: '批号', dataIndex: 'batch_no', key: 'batch_no', width: 80, fixed: 'left' },
-    { title: '发酵罐', dataIndex: 'fermenter', key: 'fermenter', width: 60 },
+  const columns: ColumnsType<Fa450Batch> = [
+    { title: '批号', dataIndex: 'batch_no', key: 'batch_no', width: 100, fixed: 'left', render: (value: string, row) => (
+      <Button type="link" size="small" style={{ paddingInline: 0 }} onClick={() => setDetailId(row.id)}>{value}</Button>
+    ) },
+    { title: '罐号', key: 'tank', width: 95, render: (_, row) => row.fermenter || (row.actual ? `${row.actual.discharge_tank}（放罐）` : '—') },
     { title: '进罐日期', dataIndex: 'entry_date', key: 'entry_date', width: 90, render: (d: string) => d || '-' },
     { title: '放罐日期', dataIndex: 'discharge_date', key: 'discharge_date', width: 90, render: (d: string) => d || '-' },
-    { title: '罐产', dataIndex: 'tank_yield', key: 'tank_yield', width: 55, render: (v: number|null) => v ? v : '-' },
-    { title: '状态', dataIndex: 'status', key: 'status', width: 80, render: (_: unknown, record: FermentationRecord) => (
-      editingStatusId === record.id ? (
+    { title: '罐产', dataIndex: 'tank_yield', key: 'tank_yield', width: 55, render: (v: number | null) => v ?? '—' },
+    { title: '状态', dataIndex: 'status', key: 'status', width: 80, render: (_: unknown, row) => {
+      const record = row.record
+      if (!record) return row.status === 'completed' ? <Tag color="success">已放罐</Tag> : '—'
+      return editingStatusId === record.id ? (
         <Select
           size="small" autoFocus defaultOpen
           value={record.status}
@@ -208,47 +256,50 @@ export default function PhenylalaninePage() {
           {getStatusLabel(record.status)}
         </Tag>
       )
-    ) },
+    } },
     { title: '备注', dataIndex: 'remarks', key: 'remarks', width: 100, ellipsis: true, render: (v: string|null) => v || '-' },
     { title: '附件', dataIndex: 'attachment', key: 'attachment', width: 60, render: (v: string|null) => v ? <a href={v} target="_blank">查看</a> : '-' },
     {
       title: '操作', key: 'action', width: 150, fixed: 'right',
-      render: (_, r) => (
-        <Space size="small">
+      render: (_, row) => {
+        const r = row.record
+        if (!r) return <Text type="secondary">{row.actual ? '看板实绩' : '飞书实绩'}</Text>
+        return <Space size="small">
           <BatchEventsButton batchId={r.id} batchLabel={`${r.fermenter}-${r.batch_no}`} status={r.status} /> 
           <BatchProfileButton batchNo={r.batch_no} />
           {canOperate && <Button type="link" size="small" icon={<EditOutlined />} onClick={() => handleEdit(r)}>编辑</Button>}
           {canDelete && <Button type="link" size="small" danger icon={<DeleteOutlined />} onClick={() => handleDelete(r.id)}>删除</Button>}
         </Space>
-      ),
+      },
     },
   ]
 
   return (
     <div className="p-6">
       <div className="mb-6">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Title level={4} style={{ margin: 0 }}><ExperimentOutlined className="mr-2" />L-苯丙氨酸 - 发酵数据</Title>
+          <Fa450SourceControls snapshot={snapshot} canSync={canSync} onChange={setSnapshot} />
           <SyncSettingsButton productName={PRODUCT_NAME} pageKey={PRODUCTION_PAGE_KEYS.workshop103Phenylalanine} />
           {canOperate && <Button size="small" icon={<SettingOutlined />} onClick={() => { planForm.setFieldsValue({ batches: planTotalBatches, yield: planYield }); setPlanModalVisible(true) }}>月度计划</Button>}
         </div>
-        <Text type="secondary">{getProductionPeriodLabel()}</Text>
+        <Text type="secondary">{period.label}</Text>
       </div>
 
       <Row gutter={16} className="mb-6">
         <Col span={4}><Card size="small"><Statistic title="计划总批次（批）" value={planTotalBatches} prefix={<BarChartOutlined />} styles={{ content: { color: '#1677ff' } }} /></Card></Col>
         <Col span={5}><Card size="small"><Statistic title="计划产量（kg）" value={planYield} prefix={<PieChartOutlined />} styles={{ content: { color: '#13c2c2' } }} /></Card></Col>
         <Col span={3}><Card size="small"><Statistic title="发酵中（批）" value={inProgress} prefix={<ClockCircleOutlined />} styles={{ content: { color: '#faad14' } }} /></Card></Col>
-        <Col span={3}><Card size="small"><Statistic title="已完成（批）" value={completed} prefix={<CheckCircleOutlined />} styles={{ content: { color: '#52c41a' } }} /></Card></Col>
-        <Col span={5}><Card size="small"><Statistic title="罐产总计（kg）" value={totalYield} prefix={<CheckCircleOutlined />} styles={{ content: { color: '#722ed1' } }} /></Card></Col>
+        <Col span={3}><Card size="small"><Statistic title="本期已完成（批）" value={completed} prefix={<CheckCircleOutlined />} styles={{ content: { color: '#52c41a' } }} /></Card></Col>
+        <Col span={5}><Card size="small"><Statistic title="本期罐产（kg）" value={totalYield} precision={2} prefix={<CheckCircleOutlined />} styles={{ content: { color: '#722ed1' } }} /></Card></Col>
         <Col span={4}><Card size="small"><Statistic title="完成率" value={completionRate} prefix={<BarChartOutlined />} styles={{ content: { color: completed > 0 ? '#52c41a' : '#999' } }} suffix="%" /></Card></Col>
       </Row>
 
       <Card
         title="发酵记录列表"
         extra={<Space>{canExport && <Button icon={<DownloadOutlined />} onClick={() => {
-          const headers = ['批号', '发酵罐', '进罐日期', '放罐日期', '罐产', '状态', '备注']
-          const rows = filtered.map(r => [r.batch_no, r.fermenter, r.entry_date || '', r.discharge_date || '', r.tank_yield ?? '', getStatusLabel(r.status), r.remarks || ''])
+          const headers = ['批号', '发酵罐', '排产放罐罐号', '进罐日期', '放罐日期', '罐产', '状态', '备注']
+          const rows = filtered.map(r => [r.batch_no, r.fermenter || '', r.actual?.discharge_tank || '', r.entry_date || '', r.discharge_date || '', r.tank_yield ?? '', r.status ? getStatusLabel(r.status) : '', r.remarks || ''])
           const sheet = XLSX.utils.aoa_to_sheet([headers, ...rows])
           const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, sheet, '发酵记录')
           XLSX.writeFile(wb, `L-苯丙氨酸_发酵记录_${new Date().toISOString().slice(0, 10)}.xlsx`)
@@ -258,12 +309,24 @@ export default function PhenylalaninePage() {
         <Row gutter={16} className="mb-4">
           <Col span={6}><Input placeholder="搜索批号" prefix={<SearchOutlined />} value={searchText} onChange={e => { setSearchText(e.target.value); setPage(1) }} allowClear /></Col>
           <Col span={4}><Select placeholder="状态" allowClear value={statusFilter} onChange={v => { setStatusFilter(v); setPage(1) }} style={{ width: '100%' }} options={FERMENTATION_STATUS_OPTIONS.map(o => ({ value: o.value, label: o.label }))} /></Col>
-          <Col span={4}><Select placeholder="发酵罐" allowClear value={fermenterFilter} onChange={v => { setFermenterFilter(v); setPage(1) }} style={{ width: '100%' }} options={FERMENTER_OPTIONS.map(f => ({ value: f, label: f }))} /></Col>
+          <Col span={4}><Select placeholder="罐号" allowClear value={fermenterFilter} onChange={v => { setFermenterFilter(v); setPage(1) }} style={{ width: '100%' }} options={FERMENTER_OPTIONS.map(f => ({ value: f, label: f }))} /></Col>
         </Row>
+        {actualsFailed && <PlatformNotice type="warning" title="生产看板实绩加载失败" showRulesLink={false} action={<Button size="small" onClick={load}>重试</Button>} />}
+        {sourceFailed && <PlatformNotice type="warning" title="450 飞书快照加载失败" showRulesLink={false} action={<Button size="small" onClick={loadSource}>重试</Button>} />}
         <Table columns={columns} dataSource={paginated} rowKey="id" loading={loading} scroll={{ x: 720 }}
           pagination={{ current: page, pageSize, total: filtered.length, showSizeChanger: true, showQuickJumper: true, showTotal: (t: number) => `共 ${t} 条`, onChange: (p, ps) => { setPage(p); setPageSize(ps) } }}
         />
       </Card>
+
+      <Fa450DataDetails
+        row={detailRow}
+        onClose={() => setDetailId(undefined)}
+        snapshot={snapshot}
+        rows={detailRow?.sourceBatch ? sourceIndex.get(detailRow.sourceBatch) ?? [] : []}
+        sourceBatches={[...sourceIndex.keys()].sort((a, b) => a.localeCompare(b, 'zh-CN', { numeric: true }))}
+        canLink={canOperate}
+        onSnapshot={setSnapshot}
+      />
 
       <Modal title={editing ? '编辑发酵记录' : '新建发酵记录'} open={modalVisible && canOperate} onOk={canOperate ? handleSubmit : undefined} onCancel={() => setModalVisible(false)} width={720} okText="确认" cancelText="取消">
         <Form form={editing ? editForm : form} layout="vertical">

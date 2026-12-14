@@ -17,6 +17,7 @@ import {
   generateSeedSchedule,
   getPersonMonthly,
   getSeedCultures,
+  getSeedMaterialTrace,
   getSeedSchedule,
   updateSeedCulture,
 } from './seed-culture'
@@ -50,6 +51,19 @@ describe('seed-culture actions', () => {
         headers: expect.objectContaining({ Authorization: 'Bearer test-token' }),
       }),
     )
+  })
+
+  it('requests a specific material lot and page without changing the lot number', async () => {
+    const data = [{ seed_batch_no: 'DR-0075' }]
+    const fetchMock = vi.fn(() => jsonResponse({ code: 200, data }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(getSeedMaterialTrace('料-1 / A', 2)).resolves.toMatchObject({ data })
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${API_BASE}/api/v1/production/seed-cultures/material-trace?lot_no=%E6%96%99-1+%2F+A&page=2`,
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: 'Bearer test-token' }) }),
+    )
+    expect(mocks.revalidatePath).not.toHaveBeenCalled()
   })
 
   it('creates a seed culture and revalidates', async () => {

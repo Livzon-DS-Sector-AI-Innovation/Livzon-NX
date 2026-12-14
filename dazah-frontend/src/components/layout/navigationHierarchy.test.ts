@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { moduleMenus, type ModuleMenu } from "@/lib/menu-config"
+import { getAdminNavigationMenus, moduleMenus, type ModuleMenu } from "@/lib/menu-config"
 import { getNavigationHierarchy } from "./navigationHierarchy"
 
 const moduleMenu: ModuleMenu = {
@@ -13,6 +13,14 @@ const moduleMenu: ModuleMenu = {
 }
 
 describe("getNavigationHierarchy", () => {
+  it('uses the selected 103 product in the breadcrumb and keeps batch links under their product', () => {
+    const production = getAdminNavigationMenus().find(item => item.key === 'production')!
+    const workshop = '/production/batches/workshop/103/lovastatin'
+    expect(getNavigationHierarchy(production, workshop).levels.at(-1)?.label).toBe('洛伐他汀')
+    expect(getNavigationHierarchy(production, workshop, 'MV').levels.at(-1)?.label).toBe('美伐他汀')
+    expect(getNavigationHierarchy(production, '/production/batches/data/mevastatin').levels.at(-1)?.label).toBe('美伐他汀')
+  })
+
   it('keeps the legacy energy entry route inside the ledger breadcrumb', () => {
     const energy = moduleMenus.find(item => item.key === 'energy')!
     expect(getNavigationHierarchy(energy, '/energy/reports').levels.map(level => level.label)).toEqual(['能源管理', '能源报表'])

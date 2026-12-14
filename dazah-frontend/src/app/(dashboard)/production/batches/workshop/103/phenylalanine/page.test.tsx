@@ -8,6 +8,10 @@ import { clearProductionAuthForTest, setProductionAdminForTest } from '@/test/pr
 
 const actions = vi.hoisted(() => ({
   getFermentationRecords: vi.fn(),
+  getFa450BatchActuals: vi.fn(),
+  getFa450WorkbookSnapshot: vi.fn(),
+  syncFa450Workbook: vi.fn(),
+  saveFa450BatchLink: vi.fn(),
   createFermentationRecord: vi.fn(),
   updateFermentationRecord: vi.fn(),
   deleteFermentationRecord: vi.fn(),
@@ -42,6 +46,8 @@ describe('FermentationPage', () => {
 
   beforeEach(() => {
     setProductionAdminForTest()
+    actions.getFa450BatchActuals.mockResolvedValue({ code: 200, data: [] })
+    actions.getFa450WorkbookSnapshot.mockResolvedValue({ code: 200, data: { rows: [] } })
     actions.getFermentationRecords.mockResolvedValue({ code: 200, message: 'success', data: RECORDS })
     actions.deleteFermentationRecord.mockResolvedValue({ code: 200, message: 'success', data: null })
     actions.createFermentationRecord.mockResolvedValue({ code: 200, message: 'success', data: null })
@@ -71,6 +77,59 @@ describe('FermentationPage', () => {
     expect(text).toContain('L-苯丙氨酸')
     expect(text).toContain('月度计划')
     expect(actions.getFermentationRecords).toHaveBeenCalled()
+  })
+
+  it('joins the dashboard and workbook data and opens the matching raw measurements', async () => {
+    actions.getFa450BatchActuals.mockResolvedValue({ code: 200, data: [
+      { batch_no: 'FA-2603-1', dump_date: '2026-03-03', dumped_at: '2026-03-03T01:00:00Z',
+        inoculated_at: '2026-03-01T02:00:00Z', discharge_tank: '303A', yield_kg: 1225 },
+      { batch_no: 'FA-ACTUAL-ONLY', dump_date: '2026-03-04', yield_kg: 15 },
+    ] })
+    actions.getFa450WorkbookSnapshot.mockResolvedValue({ code: 200, data: {
+      version: 'v1', versions: [{ version: 'v1' }],
+      sheets: [{ section: 'summary', title: '450生产总表', url: 'https://example.feishu.cn/sheets/token?sheet=summary' }],
+      rows: [{ section: 'summary', batch: 'FA-2603-1', row: 8, values: { BC: '1225' }, formulas: { BC: '=BA8' } },
+        { section: 'handoff', batch: 'FA-2603-1', row: 4, values: { K: '1230' }, formulas: {} },
+        { section: 'summary', batch: 'FA-BOOK-ONLY', row: 9, values: { N: '2026-03-05' }, formulas: {} }],
+    } })
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+    await act(async () => root.render(<App><FermentationPage /></App>))
+    const rows = [...container.querySelectorAll('tbody tr')]
+    expect(rows.find(row => row.textContent?.includes('FA-2603-1'))?.textContent).toContain('2026-03-031225')
+    expect(rows.find(row => row.textContent?.includes('FA-ACTUAL-ONLY'))?.textContent).toContain('看板实绩')
+    expect(rows.find(row => row.textContent?.includes('FA-BOOK-ONLY'))?.textContent).toContain('飞书实绩')
+    const batch = [...container.querySelectorAll('button')].find(button => button.textContent === 'FA-2603-1')
+    expect(batch).toBeDefined()
+    await act(async () => batch!.click())
+    const drawer = document.querySelector('[role="dialog"]')
+    expect(drawer?.textContent).toContain('发酵批次详情 · FA-2603-1')
+    expect(drawer?.textContent).toContain('303A')
+    expect(drawer?.querySelector('a[href$="&range=A8"]')?.textContent).toContain('450生产总表')
+    await act(async () => drawer?.querySelector<HTMLButtonElement>('[aria-label="字段释义"]')?.click())
+    expect(drawer?.textContent).toContain('原表 BC 列')
+    const handoff = drawer?.querySelector<HTMLElement>('[id$="-tab-handoff"]')
+    expect(handoff).toBeDefined()
+    await act(async () => handoff!.click())
+    expect(drawer?.textContent).toContain('+5 kg')
+  })
+
+  it('lets users retry failed workbook and dashboard reads independently', async () => {
+    actions.getFa450BatchActuals.mockResolvedValueOnce({ code: 503 })
+    actions.getFa450WorkbookSnapshot.mockRejectedValueOnce(new Error('unavailable'))
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+    await act(async () => root.render(<App><FermentationPage /></App>))
+    expect(container.textContent).toContain('生产看板实绩加载失败')
+    expect(container.textContent).toContain('450 飞书快照加载失败')
+    const retry = [...container.querySelectorAll('button')].filter(button => button.textContent?.replace(/\s/g, '') === '重试')
+    expect(retry).toHaveLength(2)
+    await act(async () => { retry.forEach(button => button.click()) })
+    expect(actions.getFa450BatchActuals).toHaveBeenCalledTimes(2)
+    expect(actions.getFa450WorkbookSnapshot).toHaveBeenCalledTimes(2)
+    expect(container.textContent).not.toContain('450 飞书快照加载失败')
   })
 
   it('opens the create and monthly-plan modals', async () => {
@@ -117,7 +176,7 @@ describe('FermentationPage', () => {
         await new Promise((r) => setTimeout(r, 60))
       })
       const text = (container.textContent || '') + (document.body.textContent || '')
-      expect(text).toContain('月生产批次数据查看与管理')
+      expect(text).toContain('9月计划周期')
       expect(text).toContain('8月27日')
     } finally {
       vi.useRealTimers()

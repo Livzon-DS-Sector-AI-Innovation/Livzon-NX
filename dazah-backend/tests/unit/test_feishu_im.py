@@ -4,7 +4,43 @@ from typing import Any
 import httpx
 import pytest
 
+from app.core.exceptions import AppException
 from app.platform.integrations.feishu import im
+
+
+@pytest.mark.anyio
+async def test_download_message_resource_stops_at_size_limit(monkeypatch: Any) -> None:
+    def response(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.path.endswith("/messages/om_test/resources/img_test")
+        assert request.url.params["type"] == "image"
+        return httpx.Response(200, content=b"original")
+
+    transport = httpx.MockTransport(response)
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        im.httpx,
+        "AsyncClient",
+        lambda *, timeout: real_client(transport=transport, timeout=timeout),
+    )
+    params = dict(
+        tenant_access_token="fixture",
+        message_id="om_test",
+        resource_key="img_test",
+    )
+    assert (
+        await im.get_feishu_message_resource(
+            **params,
+            resource_type="image",
+            max_bytes=8,
+        )
+        == b"original"
+    )
+    with pytest.raises(AppException) as failure:
+        await im.get_feishu_message_resource(
+            **params, resource_type="image", max_bytes=7
+        )
+    assert failure.value.status_code == 413
 
 
 @pytest.mark.anyio

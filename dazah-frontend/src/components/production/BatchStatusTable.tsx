@@ -5,6 +5,7 @@ import type { ButtonProps } from 'antd'
 import type { ColumnType, ColumnsType } from 'antd/es/table'
 import { CheckCircleOutlined, ToolOutlined, UndoOutlined } from '@ant-design/icons'
 import { ActualTimeMark, fmtShort } from './board-time'
+import Link from 'next/link'
 import type { BoardBatch, BoardBatchStage, BoardBatchStep } from '@/types/production'
 
 const { Text } = Typography
@@ -23,6 +24,7 @@ export interface BatchStatusTableProps {
   isCurrent: boolean
   canOperate: boolean
   canDelete: boolean
+  batchHref?: (batchNo: string) => string
   onConfirmInoculation: (batch: BoardBatch) => void
   onMarkMaintenance: (batch: BoardBatch) => void
   onReleaseMaintenance: (batch: BoardBatch) => void
@@ -190,6 +192,7 @@ export default function BatchStatusTable({
   isCurrent,
   canOperate,
   canDelete,
+  batchHref,
   onConfirmInoculation,
   onMarkMaintenance,
   onReleaseMaintenance,
@@ -238,14 +241,16 @@ export default function BatchStatusTable({
       key: 'batch_no',
       width: 132,
       // 弃种：批号划掉标红，原因写在当前阶段一栏
-      render: (value: string, row) =>
-        row.abandoned ? (
+      render: (value: string, row) => {
+        const label = row.abandoned ? (
           <Text type="danger" delete>
             {value}
           </Text>
         ) : (
           <Text strong>{value}</Text>
-        ),
+        )
+        return batchHref ? <Link href={batchHref(value)}>{label}</Link> : label
+      },
     },
     {
       title: '当前阶段',

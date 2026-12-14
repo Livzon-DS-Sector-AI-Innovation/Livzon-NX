@@ -153,12 +153,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     except Exception:
         logger.exception("生产飞书长连接启动失败（不阻断启动）")
 
-    # ── 设备模块飞书 WebSocket 长连接（独立交互机器人，原生 WebSocket） ──
+    # ── 设备飞书长连接，同一应用的质控群消息由生产模块处理 ──
     equipment_ws_task: asyncio.Task[None] | None = None
     if settings.EQUIPMENT_FEISHU_APP_ID and settings.EQUIPMENT_FEISHU_APP_SECRET:
         from app.modules.equipment.feishu.ws_client import start_equipment_ws
 
-        equipment_ws_task = asyncio.create_task(start_equipment_ws())
+        from app.modules.production.ws_client import route_shared_photo_message
+
+        equipment_ws_task = asyncio.create_task(
+            start_equipment_ws(message_router=route_shared_photo_message)
+        )
 
     # ── 安全模块专属飞书事件订阅（WebSocket 长连接，独立应用凭据）──
     from app.modules.safety.feishu.event_client import start_ws, stop_ws
@@ -507,6 +511,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
         await stop_equipment_ws()
         equipment_ws_task.cancel()
+        await asyncio.gather(equipment_ws_task, return_exceptions=True)
 
     from app.modules.warehouse.ws_client import stop_ws as stop_warehouse_ws
 
