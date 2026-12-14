@@ -190,6 +190,27 @@ it('reports a failed poll and rejected ledger actions', async () => {
     button('同步台账')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
   })
   await flush()
+  vi.mocked(testProcurementContractLedger).mockResolvedValue({
+    code: 500,
+    message: '连接失败',
+    data: null,
+  })
+  vi.mocked(syncProcurementContractLedger).mockRejectedValue(new Error('sync down'))
+  const input = host.querySelector('input')
+  await act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set
+    setter?.call(input, 'https://example.feishu.cn/sheets/other')
+    input?.dispatchEvent(new Event('input', { bubbles: true }))
+    input?.dispatchEvent(new Event('change', { bubbles: true }))
+  })
+  await act(async () => {
+    button('测试连接')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  await flush()
+  await act(async () => {
+    button('同步台账')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  await flush()
   expect(syncProcurementContractLedger).toHaveBeenCalled()
 })
 
