@@ -19,6 +19,7 @@ import {
   syncProcurementContractLedger,
   testProcurementContractLedger,
 } from '@/actions/purchasing'
+import { fetchContractLedgerConfig } from '@/lib/api/purchasing'
 
 let root: Root
 let host: HTMLDivElement
@@ -30,6 +31,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   act(() => root.unmount())
   host.remove()
 })
@@ -110,4 +112,28 @@ it('warns when the link is empty and then tests, saves, and starts a sync', asyn
   })
   await flush()
   expect(syncProcurementContractLedger).toHaveBeenCalled()
+})
+
+it('polls a running sync and reports success', async () => {
+  vi.useFakeTimers()
+  vi.mocked(fetchContractLedgerConfig).mockResolvedValue({
+    code: 200,
+    message: 'ok',
+    data: { ...savedConfig, sync_status: 'success', synced_row_count: 20 },
+  })
+  await act(async () => {
+    root.render(
+      <App>
+        <ProcurementContractLedgerSettings
+          initialConfig={{ ...savedConfig, sync_status: 'syncing' }}
+        />
+      </App>,
+    )
+  })
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000)
+  })
+  expect(fetchContractLedgerConfig).toHaveBeenCalled()
+  expect(host.textContent).toContain('已同步 20 行')
+  vi.useRealTimers()
 })
