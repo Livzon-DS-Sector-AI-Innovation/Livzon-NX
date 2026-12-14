@@ -374,6 +374,10 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         logger.exception("Warehouse scheduled sync could not register (non-fatal)")
 
     try:
+        from app.modules.environment.hazard_ledger import hazard_snapshot_task
+        from app.modules.environment.inspection_notify import (
+            inspection_notification_task,
+        )
         from app.modules.environment.monitoring_notify import (
             environment_notification_task,
         )
@@ -387,6 +391,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         scheduler_registry.register_task(environment_hourly_sync_task)
         scheduler_registry.register_task(environment_daily_sync_task)
         scheduler_registry.register_task(environment_notification_task)
+        scheduler_registry.register_task(inspection_notification_task)
+        scheduler_registry.register_task(hazard_snapshot_task)
     except Exception:
         logger.exception("环保监测定时同步未能注册")
 

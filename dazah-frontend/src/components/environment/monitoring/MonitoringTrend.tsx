@@ -5,7 +5,7 @@ import { useAppearance } from '@/lib/useAppearance'
 import { Button, InputNumber, Select, Segmented, Spin, Table } from 'antd'
 import ThemedEChart from '@/components/shared/ThemedEChart'
 import styles from './MonitoringBoard.module.css'
-import { dischargeStandard } from './monitoringDashboard'
+import { MONITORING_REFRESH_MS, dischargeStandard } from './monitoringDashboard'
 
 const PAGE_KEY = 'environment:monitoring'
 const PERIODS = [
@@ -62,40 +62,52 @@ export function MonitoringTrend({ mn }: { mn?: string }) {
   useEffect(() => {
     if (!mn) return
     let cancelled = false
-    setLoading(true)
-    setError(undefined)
-    const params = new URLSearchParams({ mn, period })
-    void fetch(`/api/v1/environment/monitoring/trend?${params}`, {
-      headers: { 'X-Dazah-Page-Key': PAGE_KEY },
-    })
-      .then(async (response) => {
-        const body: { data?: { points?: TrendPoint[]; findings?: TrendFinding[] }; message?: string } = await response.json().catch(() => ({}))
-        if (!response.ok) throw new Error(body.message || '历史趋势加载失败')
-        if (cancelled) return
-        setPoints(body.data?.points ?? [])
-        setFindings(body.data?.findings ?? [])
-        try {
-          const explained = new URLSearchParams({ mn, period, explain: 'true' })
-          const follow = await fetch(`/api/v1/environment/monitoring/trend?${explained}`, {
-            headers: { 'X-Dazah-Page-Key': PAGE_KEY },
-          })
-          const followBody: { data?: { findings?: TrendFinding[] } } = await follow.json().catch(() => ({}))
-          if (!cancelled && follow.ok && followBody.data?.findings) setFindings(followBody.data.findings)
-        } catch {
-          // 规则结论已经标在图上，模型说明失败时保留它。
-        }
+    const load = (quiet: boolean) => {
+      if (!quiet) {
+        setLoading(true)
+        setError(undefined)
+      }
+      const params = new URLSearchParams({ mn, period })
+      void fetch(`/api/v1/environment/monitoring/trend?${params}`, {
+        headers: { 'X-Dazah-Page-Key': PAGE_KEY },
       })
-      .catch((reason: unknown) => {
-        if (!cancelled) {
+        .then(async (response) => {
+          const body: { data?: { points?: TrendPoint[]; findings?: TrendFinding[] }; message?: string } = await response.json().catch(() => ({}))
+          if (!response.ok) throw new Error(body.message || '历史趋势加载失败')
+          if (cancelled) return
+          setPoints(body.data?.points ?? [])
+          setFindings(body.data?.findings ?? [])
+          if (quiet) return
+          try {
+            const explained = new URLSearchParams({ mn, period, explain: 'true' })
+            const follow = await fetch(`/api/v1/environment/monitoring/trend?${explained}`, {
+              headers: { 'X-Dazah-Page-Key': PAGE_KEY },
+            })
+            const followBody: { data?: { findings?: TrendFinding[] } } = await follow.json().catch(() => ({}))
+            if (!cancelled && follow.ok && followBody.data?.findings) setFindings(followBody.data.findings)
+          } catch {
+            // 规则结论已经标在图上，模型说明失败时保留它。
+          }
+        })
+        .catch((reason: unknown) => {
+          if (cancelled || quiet) return
           setPoints([])
           setFindings([])
           setError(reason instanceof Error ? reason.message : '历史趋势加载失败')
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
-    return () => { cancelled = true }
+        })
+        .finally(() => {
+          if (!cancelled && !quiet) setLoading(false)
+        })
+    }
+    load(false)
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return
+      load(true)
+    }, MONITORING_REFRESH_MS)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
   }, [mn, period])
 
   const filtered = useMemo(() => points.filter((point) => {

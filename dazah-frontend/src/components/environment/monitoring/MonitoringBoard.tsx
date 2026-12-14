@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Spin } from 'antd'
 import { getUserErrorMessage } from '@/lib/user-error'
-import { dischargeStandard, factorGroups, flagTone } from './monitoringDashboard'
+import { MONITORING_REFRESH_MS, dischargeStandard, factorGroups, flagTone } from './monitoringDashboard'
 import { MonitoringTrend } from './MonitoringTrend'
 import styles from './MonitoringBoard.module.css'
 
@@ -68,22 +68,27 @@ export function MonitoringBoard() {
   const [loadingLatest, setLoadingLatest] = useState(false)
   const [stationError, setStationError] = useState<string>()
 
-  const loadLatest = useCallback(async (mn: string) => {
-    setLoadingLatest(true)
-    setLatest(null)
+  const loadLatest = useCallback(async (mn: string, quiet = false) => {
+    if (!quiet) {
+      setLoadingLatest(true)
+      setLatest(null)
+    }
     try {
       const params = new URLSearchParams({ mn, granularity: 'realtime' })
       const response = await fetch(`/api/v1/environment/monitoring/readings?${params}`, {
         headers: { 'X-Dazah-Page-Key': PAGE_KEY },
       })
       setLatest(await readJson<Readings>(response))
+      if (quiet) setStationError(undefined)
     } catch (error) {
-      setStationError(getUserErrorMessage(
-        error instanceof Error ? error.message : error,
-        '监测数据加载失败',
-      ))
+      if (!quiet) {
+        setStationError(getUserErrorMessage(
+          error instanceof Error ? error.message : error,
+          '监测数据加载失败',
+        ))
+      }
     } finally {
-      setLoadingLatest(false)
+      if (!quiet) setLoadingLatest(false)
     }
   }, [])
 
@@ -116,6 +121,21 @@ export function MonitoringBoard() {
     void load()
     return () => { cancelled = true }
   }, [loadLatest])
+
+  useEffect(() => {
+    if (!selectedMn) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return
+      void fetch('/api/v1/environment/monitoring/stations', {
+        headers: { 'X-Dazah-Page-Key': PAGE_KEY },
+      })
+        .then((response) => readJson<Station[]>(response))
+        .then((data) => setStations(data))
+        .catch(() => undefined)
+      void loadLatest(selectedMn, true)
+    }, MONITORING_REFRESH_MS)
+    return () => window.clearInterval(timer)
+  }, [selectedMn, loadLatest])
 
   const selected = stations.find((station) => station.mn === selectedMn)
   const latestRow = latest?.rows[0]

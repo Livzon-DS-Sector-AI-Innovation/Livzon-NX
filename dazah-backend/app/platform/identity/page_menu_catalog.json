@@ -2569,6 +2569,15 @@
         "children": null
       },
       {
+        "key": "inspections",
+        "name": "设施巡查",
+        "path": "/environment/inspections",
+        "icon": null,
+        "permission_code": null,
+        "disabled": false,
+        "children": null
+      },
+      {
         "key": "settings",
         "name": "环保设置",
         "path": "/environment/settings",

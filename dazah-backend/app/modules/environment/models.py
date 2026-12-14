@@ -213,6 +213,66 @@ class HazardLedgerConfig(BaseModel):
     )
 
 
+class HazardLedgerSnapshot(BaseModel):
+    """某一页签的隐患台账副本。页面只读这里，不在打开时访问飞书。"""
+
+    __tablename__ = "hazard_ledger_snapshots"
+    __table_args__ = (
+        Index(
+            "uq_environment_hazard_ledger_snapshots_table_active",
+            "table_id",
+            unique=True,
+            postgresql_where=text("is_deleted = false"),
+        ),
+        {"schema": "environment"},
+    )
+
+    table_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    tab_name: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    columns: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    rows: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class InspectionLedgerConfig(BaseModel):
+    """设施巡查台账绑定。未删除行只有一行，页签顺序存在 tables。"""
+
+    __tablename__ = "inspection_ledger_configs"
+    __table_args__ = (
+        Index(
+            "uq_environment_inspection_ledger_configs_active",
+            "is_deleted",
+            unique=True,
+            postgresql_where=text("is_deleted = false"),
+        ),
+        {"schema": "environment"},
+    )
+
+    app_token: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    tables: Mapped[list[dict[str, str]]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
+    last_tested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_test_status: Mapped[str] = mapped_column(
+        String(16), nullable=False, default=""
+    )
+    last_test_error: Mapped[str] = mapped_column(
+        String(200), nullable=False, default=""
+    )
+    recipients: Mapped[list[dict[str, str]]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
+    last_notified_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    notify_time: Mapped[str] = mapped_column(String(5), nullable=False, default="")
+    notify_sent: Mapped[dict[str, object]] = mapped_column(
+        JSONB, nullable=False, default=dict
+    )
+
+
 class FeishuDirectoryEntry(Base):
     """环保设置缓存的飞书通讯录。主键是 open_id，不走通用审计列。"""
 
