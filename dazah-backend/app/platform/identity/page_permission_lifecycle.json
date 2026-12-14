@@ -1546,7 +1546,12 @@
       "status": "active",
       "module_code": "production",
       "route_path": "/production/shift-log/quality",
-      "actions": {}
+      "actions": {
+        "sync_config": {
+          "status": "active",
+          "category": "integration_admin"
+        }
+      }
     },
     "production:shift-log:shift-log-summary": {
       "status": "active",

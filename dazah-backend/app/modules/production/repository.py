@@ -10,8 +10,10 @@ from sqlalchemy import (
     Select,
     case,
     cast,
+    false,
     func,
     null,
+    or_,
     select,
     true,
     update,
@@ -32,7 +34,17 @@ from app.modules.production.models import (
     ProductionRecord,
     SalesPlanDetail,
 )
+from app.modules.production.overview_visibility import (
+    PRODUCT_NAMES,
+    overview_visible_sections,
+)
 from app.modules.production.production_feishu_models import ProductionFeishuConfig
+from app.modules.production.production_stage_access import (
+    overview_product_stages,
+    production_product_stages,
+)
+from app.platform.identity.data_scope import current_page_actor, current_page_key
+from app.platform.identity.page_permissions import PagePermissionService
 
 # 生产计划台账的车间展示顺序（业务约定，严格按此排序；
 # 未在清单内的车间排在已知车间之后，按名称排序）
@@ -82,8 +94,49 @@ class ProductionRepository:
 
     async def _batch_predicate(self, *, write: bool = False) -> ColumnElement[bool]:
         allowed = await allowed_batch_workshops(self.session, write=write)
-        active = Batch.is_deleted.is_(False)
-        return active if allowed is None else active & Batch.workshop_code.in_(allowed)
+        active: ColumnElement[bool] = Batch.is_deleted.is_(False)
+        if allowed is not None:
+            active &= Batch.workshop_code.in_(allowed)
+        visible = overview_visible_sections()
+        if visible is not None:
+            active &= Batch.product_code.in_(visible)
+        actor = current_page_actor.get()
+        if actor is None or actor.role == "admin":
+            return active
+        grants = await PagePermissionService().effective_grants(
+            self.session, user=actor
+        )
+        workshop_by_stage = {
+            "MC": (("101-2",), ("201-2",)),
+            "LN": (("101-2",), ()),
+            "DR": (("102-1",), ("201-3",)),
+            "FA": (("103",), ("203",)),
+            "LV": (("101-2", "103"), ()),
+            "MV": (("101-2", "103"), ()),
+            "TY": ((), ()),
+            "FL": ((), ()),
+        }
+        for code, (ferment_workshops, extract_workshops) in workshop_by_stage.items():
+            fermentation, extraction = production_product_stages(
+                grants, code, "operate" if write else "query"
+            )
+            if (fermentation and extraction) or (code == "FL" and extraction):
+                continue
+            other_product = ~or_(
+                func.upper(Batch.product_code) == code,
+                func.coalesce(func.trim(Batch.product_name), "") == PRODUCT_NAMES[code],
+            )
+            stage_workshops = (
+                ferment_workshops
+                if fermentation
+                else extract_workshops
+                if extraction
+                else ()
+            )
+            active &= other_product | func.coalesce(Batch.workshop_code, "").in_(
+                stage_workshops
+            )
+        return active
 
     async def _owned_batch_ids(
         self, *, write: bool = False
@@ -270,6 +323,38 @@ class ProductionRepository:
     ) -> tuple[list[ProductionPlan], int]:
         """获取生产计划列表（按车间业务顺序 + 飞书行序稳定排序）"""
         conditions = self._plan_conditions(product_name, workshop, date_from, date_to)
+        actor = current_page_actor.get()
+        if (
+            current_page_key.get() == "production:overview"
+            and actor is not None
+            and actor.role != "admin"
+        ):
+            grants = await PagePermissionService().effective_grants(
+                self.session, user=actor
+            )
+            visible = []
+            name_column = ProductionPlan.workshop
+            fermentation_workshops = or_(
+                name_column.contains("发酵"),
+                name_column.contains("菌种"),
+                *(name_column.startswith(prefix) for prefix in ("101", "102", "103")),
+            )
+            extraction_workshops = or_(
+                name_column.contains("提炼"),
+                *(name_column.startswith(prefix) for prefix in ("201", "202", "203")),
+            )
+            for code, name in PRODUCT_NAMES.items():
+                if product_name is not None and name != product_name:
+                    continue
+                fermentation, extraction = overview_product_stages(grants, code)
+                match = ProductionPlan.product_name == name
+                if fermentation and extraction:
+                    visible.append(match)
+                elif fermentation:
+                    visible.append(match & fermentation_workshops)
+                elif extraction:
+                    visible.append(match & extraction_workshops)
+            conditions.append(or_(false(), *visible))
         query = select(ProductionPlan).where(*conditions)
         total = await self.session.scalar(
             select(func.count(ProductionPlan.id)).where(*conditions)
@@ -328,10 +413,14 @@ class ProductionRepository:
             .group_by(month, ProductionPlan.workshop, unit)
             .cte("plan_groups")
         )
-        coverage = select(
-            func.count().label("total_groups"),
-            func.coalesce(func.sum(groups.c.plan_count), 0).label("matching_plans"),
-        ).select_from(groups).subquery()
+        coverage = (
+            select(
+                func.count().label("total_groups"),
+                func.coalesce(func.sum(groups.c.plan_count), 0).label("matching_plans"),
+            )
+            .select_from(groups)
+            .subquery()
+        )
         page = (
             select(groups)
             .order_by(groups.c.month, groups.c.workshop, groups.c.unit)

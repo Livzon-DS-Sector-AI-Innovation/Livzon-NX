@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.secrets import decrypt_secret
@@ -66,6 +66,8 @@ async def active_user_with_page_permission(
     user_id: UUID,
     page_key: str,
     permission: Literal["query", "operate"],
+    *,
+    required_section: str | None = None,
 ) -> User | None:
     """Resolve a current actor for non-HTTP business operations."""
     from app.platform.identity.page_permissions import PagePermissionService
@@ -75,11 +77,46 @@ async def active_user_with_page_permission(
         return None
     grants = await PagePermissionService().effective_grants(db, user=user)
     if any(
-        grant.page_key == page_key and permission in grant.permissions
+        grant.page_key == page_key
+        and permission in grant.permissions
+        and (
+            required_section is None
+            or user.role == "admin"
+            or required_section in (grant.visible_sections or [])
+        )
         for grant in grants
     ):
         return user
     return None
+
+
+async def active_feishu_user_with_page_permission(
+    db: AsyncSession,
+    *,
+    union_id: str | None,
+    user_id: str | None,
+    page_key: str,
+    permission: Literal["query", "operate"],
+    required_section: str | None = None,
+) -> User | None:
+    """Match a module application's sender using enterprise Feishu identities."""
+    matches = []
+    if union_id:
+        matches.append(User.feishu_union_id == union_id)
+    if user_id:
+        matches.append(User.feishu_user_id == user_id)
+    if not matches:
+        return None
+    ids = list(
+        await db.scalars(
+            select(User.id).where(User.is_deleted.is_(False), or_(*matches)).limit(2)
+        )
+    )
+    if len(ids) != 1:
+        return None
+    return await active_user_with_page_permission(
+        db, ids[0], page_key, permission, required_section=required_section
+    )
 
 
 async def notification_recipient_for_user(

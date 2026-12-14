@@ -5,6 +5,7 @@ import { getServerApiBaseUrl } from '@/lib/server-api'
 import { getModuleByKey, getPageKeyByPath, getAuthorizedPageMenus, getAuthorizedDirectoryEntryPath, expandEquipmentPagePermissions } from '@/lib/menu-config'
 import type { SubMenuItem } from '@/lib/menu-config'
 import { EQUIPMENT_CONSOLE_MODULE_HEADER, equipmentConsolePageKey, getQueryableEquipmentTabs, isEquipmentModule } from '@/lib/equipment-page-permissions'
+import { canViewProductPhotos, canViewProductTrace, crossStageProductForPath, FA_PHOTO_PATH, isProductionProductCode, PRODUCTION_WORKBENCH_PATH } from '@/lib/production-workbench'
 import { readServerIdentitySession } from '@/lib/server-identity-session'
 import { isSystemAdministrator, isSystemSettingsPath } from '@/lib/administrator-role'
 import { getEffectiveToken, IMPERSONATION_COOKIE, IMPERSONATION_RECOVERY_PATH, IMPERSONATION_SETTINGS_RECOVERY_REASON } from '@/lib/impersonation'
@@ -145,7 +146,21 @@ export async function proxy(request: NextRequest) {
       const isMenuPath = hasMenuPath(currentModule.children, pathname.replace(/\/$/, ''), true)
       requestHeaders.set(PAGE_ACCESS_NOTICE_HEADER, isMenuPath ? MENU_PAGE_UNAVAILABLE : PAGE_NOT_FOUND)
     }
+    const cleanPath = pathname.replace(/\/$/, '')
+    if (safeNavigation && cleanPath === PRODUCTION_WORKBENCH_PATH) {
+      return NextResponse.redirect(new URL('/production', request.url))
+    }
+    if (cleanPath === FA_PHOTO_PATH) {
+      const product = request.nextUrl.searchParams.get('product') ?? 'FA'
+      if (!isProductionProductCode(product) || !canViewProductPhotos(user, product)) {
+        return denied('未获得该产品中间体检测的查看权限。')
+      }
+    }
     if (user.role !== 'admin') {
+      const crossStageProduct = crossStageProductForPath(cleanPath)
+      if (crossStageProduct && !canViewProductTrace(user, crossStageProduct)) {
+        return denied('全流程数据需要该产品的发酵和提炼查看权限。')
+      }
       const moduleLanding = !hasConsoleModule && request.nextUrl.pathname.replace(/\/$/, '') === currentModule.path
       if (moduleLanding) {
         const visible = getAuthorizedPageMenus(user.module_codes, user.page_permissions)

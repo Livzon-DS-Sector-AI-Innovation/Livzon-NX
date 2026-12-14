@@ -1550,6 +1550,12 @@ def _statin_batch_timeline(
             None,
         )
         block_end = following if following is not None else len(rows)
+
+        def row_after(index: int | None, offset: int = 1) -> list[Any]:
+            if index is None or index + offset >= block_end:
+                return []
+            return rows[index + offset] or []
+
         labeled: dict[str, tuple[int, list[Any]]] = {}
         for r in range(block["start_row"] + 1, block_end):
             row = rows[r] or []
@@ -1564,15 +1570,15 @@ def _statin_batch_timeline(
         shift_row = labeled.get("移种", (None, []))[1]
         dump_idx, dump_row = labeled.get("放罐", (None, []))
         dump_time_row = labeled.get("放罐时间", (None, []))[1]
-        ferm_tank_row = rows[ferm_idx + 1] if ferm_idx is not None else []
-        dump_tank_row = rows[dump_idx + 1] if dump_idx is not None else []
+        ferm_tank_row = row_after(ferm_idx)
+        dump_tank_row = row_after(dump_idx)
         # 种子接种量 → 批次折算数：复合批均摊到子批，再除以标准接种量
         seed_row = labeled.get("种子罐", (None, []))[1]
         inoc_row = labeled.get("接种量", (None, []))[1]
         # 倒罐行 + 罐序行 + 实际倒罐时刻行（时刻行无标签，紧随罐序行）
         turn_idx, turn_row = labeled.get("倒罐", (None, []))
-        turn_tank_row = rows[turn_idx + 1] if turn_idx is not None else []
-        turn_time_row = rows[turn_idx + 2] if turn_idx is not None else []
+        turn_tank_row = row_after(turn_idx)
+        turn_time_row = row_after(turn_idx, 2)
         for col, col_date in col_dates.items():
             seed_batches = _statin_split_batch(
                 seed_row[col] if col < len(seed_row) else None
@@ -4121,6 +4127,7 @@ async def build_production_summary(
     has_extract: bool,
     today: date | None = None,
     alert_now: datetime | None = None,
+    product_stages: dict[str, tuple[bool, bool]] | None = None,
 ) -> dict[str, Any]:
     """生产汇总：七条产线的发酵/提炼关键指标。
 
@@ -4155,6 +4162,12 @@ async def build_production_summary(
     rows: list[dict[str, Any]] = []
     period: dict[str, str] | None = None
     for code, name in _SUMMARY_PRODUCTS:
+        can_ferment, can_extract = (
+            product_stages.get(code, (False, False)) if product_stages is not None
+            else (has_ferm and code != "FL", has_extract)
+        )
+        if not (can_ferment or can_extract):
+            continue
         ferment: dict[str, Any] = {
             "planned_batches": None,
             "planned_capacity_kg": None,
@@ -4182,7 +4195,7 @@ async def build_production_summary(
                         "end": block["end"].isoformat(),
                         "label": block["label"],
                     }
-                if has_ferm:
+                if can_ferment:
                     actuals = await list_batch_actuals(
                         db,
                         period_start=block["start"],
@@ -4220,7 +4233,7 @@ async def build_production_summary(
                         ferment["done_yield_kg"],
                         ferment["planned_capacity_kg"],
                     )
-        if has_extract:
+        if can_extract:
             # 提炼口径与计划一致按扎帐周期：有存档用存档块周期，
             # 无存档（新产品排产未上传）用统一扎帐周期（27日～26日）
             if extract_period is None:
@@ -4247,7 +4260,7 @@ async def build_production_summary(
                 "ferment": ferment,
                 "extract": extract,
                 # 该产线的排产播报（发酵权限可见）；未覆盖产线为空
-                "alerts": board_alerts if has_ferm else [],
+                "alerts": board_alerts if can_ferment else [],
             }
         )
     # 停产产线仅在查看当前月汇总时隐藏（历史月份照常显示全部产线）

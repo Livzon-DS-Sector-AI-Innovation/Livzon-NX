@@ -11,6 +11,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from app.modules.production import fa_api as api
+from app.platform.identity.data_scope import current_page_actor
+from app.platform.identity.models import User
 
 
 def _parse(resp: Any) -> Any:
@@ -327,15 +329,23 @@ async def test_update_sub_batch_success() -> Any:
 
 
 @pytest.mark.anyio
-async def test_list_acidification_date_and_none() -> Any:
+@pytest.mark.parametrize("can_read_fermentation", [False, True])
+async def test_list_acidification_date_and_none(can_read_fermentation: bool) -> Any:
     s = AsyncMock()
     s.execute.side_effect = [_count(2), _scalars([_acid(), _acid(id=6, 日期=None)])]
-    resp = await api.list_acidification(page=1, page_size=5, batch_no="FA", month=5, session=s)  # noqa: E501
+    actor = User(role="admin") if can_read_fermentation else None
+    token = current_page_actor.set(actor)
+    try:
+        resp = await api.list_acidification(
+            page=1, page_size=5, batch_no="FA", month=5, session=s
+        )
+    finally:
+        current_page_actor.reset(token)
     data = _parse(resp)
     assert data["total"] == 2
     assert data["items"][0]["日期"] == "5月10日"
     assert data["items"][1]["日期"] is None
-    assert data["items"][0]["发酵液体积（kl)"]
+    assert ("发酵液体积（kl)" in data["items"][0]) == can_read_fermentation
 
 
 @pytest.mark.anyio
@@ -472,18 +482,28 @@ async def test_monthly_averages_unknown_table() -> Any:
 
 
 @pytest.mark.anyio
-async def test_monthly_averages_success() -> Any:
+@pytest.mark.parametrize("can_read_fermentation", [False, True])
+async def test_monthly_averages_success(can_read_fermentation: bool) -> Any:
     col_rows = [("批收率",), ("created_at",), ("updated_at",), ("is_deleted",), ("电导_uscm",)]  # noqa: E501
-    agg_row = {"月份": "5月", "批收率": 88.5}
+    agg_row = {"月份": "5月", "电导_uscm": 307.0}
+    if can_read_fermentation:
+        agg_row["批收率"] = 88.5
     s = AsyncMock()
     s.execute.side_effect = [
         MagicMock(fetchall=lambda: col_rows),
         _mappings([agg_row]),
     ]
-    resp = await api.monthly_averages(table="acidification_records", session=s)
+    actor = User(role="admin") if can_read_fermentation else None
+    token = current_page_actor.set(actor)
+    try:
+        resp = await api.monthly_averages(table="acidification_records", session=s)
+    finally:
+        current_page_actor.reset(token)
     data = _parse(resp)
-    assert data["columns"] == ["批收率", "电导_uscm"]
+    expected = ["批收率", "电导_uscm"] if can_read_fermentation else ["电导_uscm"]
+    assert data["columns"] == expected
     assert data["data"][0]["月份"] == "5月"
+    assert ("批收率" in data["data"][0]) == can_read_fermentation
 
 
 @pytest.mark.anyio

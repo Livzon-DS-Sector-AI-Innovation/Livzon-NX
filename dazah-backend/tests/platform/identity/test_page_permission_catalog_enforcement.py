@@ -150,6 +150,7 @@ async def test_requested_modules_pass_full_integration_check(monkeypatch):
     ("path", "expected"),
     [
         ("/hr/employee-fill", "hr:employee-management:profile"),
+        ("/production/workbench", "production:overview"),
         ("/quality/deviations/record-1/ai", "quality:deviations:deviation-ledger"),
         (
             "/registration/review/domestic-completed",

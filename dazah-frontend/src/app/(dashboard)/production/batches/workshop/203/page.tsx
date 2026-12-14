@@ -10,6 +10,8 @@ import {
   ArrowRightOutlined, CompressOutlined, HddOutlined, NodeIndexOutlined,
 } from '@ant-design/icons'
 import dayjs, { type Dayjs } from 'dayjs'
+import { canViewProductTrace, needsFaCrossStageAccess } from '@/lib/production-workbench'
+import { useAuthStore } from '@/stores/auth'
 import SyncSettingsButton from '@/components/production/SyncSettingsButton'
 import { PRODUCTION_PAGE_KEYS } from '@/components/production/useProductionPermissions'
 
@@ -40,9 +42,11 @@ export default function Workshop203Page() {
 function Workshop203Content() {
   const router = useRouter()
   const searchParams = useSearchParams()
+  const canViewDashboard = useAuthStore((state) => canViewProductTrace(state.user, 'FA'))
   const [activeTab, setActiveTab] = useState<'dashboard' | 'workshop'>(
     searchParams.get('tab') === 'workshop' ? 'workshop' : 'dashboard'
   )
+  const visibleTab = canViewDashboard ? activeTab : 'workshop'
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<any>(null)
   const [selectedMonth, setSelectedMonth] = useState<Dayjs>(dayjs('2026-07'))
@@ -65,29 +69,32 @@ function Workshop203Content() {
   const [compareLoading, setCompareLoading] = useState(false)
 
   useEffect(() => {
+    if (!canViewDashboard) return
     fetchData(selectedMonth.format('YYYY-MM')) // eslint-disable-line react-hooks/set-state-in-effect
-  }, [selectedMonth, fetchData])
+  }, [canViewDashboard, selectedMonth, fetchData])
 
   useEffect(() => {
+    if (!canViewDashboard) return
     fetch(`/api/v1/production/fa/dashboard/yield-chain?month=${selectedMonth.format('YYYY-MM')}`)
       .then(r => r.json())
       .then(json => { if (json.code === 200) setYieldData(json.data) })
       .catch(() => {})
-  }, [selectedMonth])
+  }, [canViewDashboard, selectedMonth])
 
   useEffect(() => {
+    if (!canViewDashboard) return
     fetch(`/api/v1/production/fa/dashboard/golden-batches?limit=5&score=${goldenScore}`)
       .then(r => r.json())
       .then(json => { if (json.code === 200) setGoldenData(json.data) })
       .catch(() => {})
-  }, [goldenScore])
+  }, [canViewDashboard, goldenScore])
 
   const handleMonthChange = (d: Dayjs | null) => {
     if (d) setSelectedMonth(d)
   }
 
   const doCompare = useCallback(async () => {
-    if (!compareBatch.trim()) return
+    if (!canViewDashboard || !compareBatch.trim()) return
     setCompareLoading(true); setCompareData(null)
     try {
       const r = await fetch(`/api/v1/production/fa/dashboard/batch-params?batch_no=${encodeURIComponent(compareBatch.trim())}&score=${goldenScore}`)
@@ -96,11 +103,11 @@ function Workshop203Content() {
       else setCompareData({ error: json.message || '未找到数据' })
     } catch { setCompareData({ error: '网络错误' }) }
     finally { setCompareLoading(false) }
-  }, [compareBatch, goldenScore])
+  }, [canViewDashboard, compareBatch, goldenScore])
 
   const d = data || {}
 
-  if (loading) return <div className="flex justify-center py-20"><Spin size="large" /></div>
+  if (canViewDashboard && loading) return <div className="flex justify-center py-20"><Spin size="large" /></div>
 
   return (
     <div className="p-6">
@@ -108,32 +115,38 @@ function Workshop203Content() {
         <Title level={4} style={{ margin: 0 }}>
           L-苯丙氨酸（FA）生产管理系统
         </Title>
-        <Text type="secondary">203车间 — 发酵液放罐 → 酸化过滤 → 脱色 → MVR浓缩 → 母液溶粉 → 板框回收 → 脱色离心</Text>
+        <Text type="secondary">203车间 — {canViewDashboard && '发酵液放罐 → '}酸化过滤 → 脱色 → MVR浓缩 → 母液溶粉 → 板框回收 → 脱色离心</Text>
       </div>
 
       <Space className="mb-4" align="center" style={{ width: '100%', justifyContent: 'space-between' }}>
         <Space align="center">
-          <Button type={activeTab === 'dashboard' ? 'primary' : 'default'} size="large" onClick={() => setActiveTab('dashboard')}>📊 仪表盘</Button>
-          <Button type={activeTab === 'workshop' ? 'primary' : 'default'} size="large" onClick={() => setActiveTab('workshop')}>🏭 车间工段</Button>
-          <DatePicker
-            picker="month"
-            value={selectedMonth}
-            onChange={handleMonthChange}
-            allowClear={false}
-            format="YYYY-MM"
-            style={{ marginLeft: 16 }}
-          />
+          {canViewDashboard && (
+            <Button type={visibleTab === 'dashboard' ? 'primary' : 'default'} size="large" onClick={() => setActiveTab('dashboard')}>📊 仪表盘</Button>
+          )}
+          <Button type={visibleTab === 'workshop' ? 'primary' : 'default'} size="large" onClick={() => setActiveTab('workshop')}>🏭 车间工段</Button>
+          {canViewDashboard && (
+            <DatePicker
+              picker="month"
+              value={selectedMonth}
+              onChange={handleMonthChange}
+              allowClear={false}
+              format="YYYY-MM"
+              style={{ marginLeft: 16 }}
+            />
+          )}
         </Space>
         <Space size={8}>
           <SyncSettingsButton productName="L-苯丙氨酸" syncTarget="production_plan" pageKey={PRODUCTION_PAGE_KEYS.workshop203} />
-          <Button size="large" icon={<NodeIndexOutlined />} onClick={() => router.push('/production/batches/workshop/203/traceability')}>
-            批次追踪
-          </Button>
+          {canViewDashboard && (
+            <Button size="large" icon={<NodeIndexOutlined />} onClick={() => router.push('/production/batches/workshop/203/traceability')}>
+              批次追踪
+            </Button>
+          )}
         </Space>
       </Space>
 
       {/* ═══════════ 仪表盘 ═══════════ */}
-      {activeTab === 'dashboard' && (
+      {visibleTab === 'dashboard' && (
         <>
           {/* KPI 卡片 */}
           <Row gutter={16} className="mb-4">
@@ -279,11 +292,11 @@ function Workshop203Content() {
       )}
 
       {/* ═══════════ 车间工段 ═══════════ */}
-      {activeTab === 'workshop' && (
+      {visibleTab === 'workshop' && (
         <>
           <Title level={5} className="mb-4">🏭 车间生产控制台 — 请选择生产工段</Title>
           <Row gutter={[16, 16]}>
-            {STAGES.map(s => {
+            {STAGES.filter((stage) => canViewDashboard || !needsFaCrossStageAccess(stage.path)).map(s => {
               return (
                 <Col span={8} key={s.key}>
                   <Card

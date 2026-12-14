@@ -748,9 +748,21 @@ async def test_board_hides_fermentation_without_ferm_permission(
     """提炼岗：仅提炼汇总可见，发酵模块字段不出接口。"""
     stage_perms(["production:extraction-yield"])
     _patch_period(monkeypatch, date(2026, 8, 27), date(2026, 9, 26))
+    payload = _full_board_payload()
+    payload["dumped_batches"][0]["yield_kg"] = 100.0
+    payload["extraction_ledger"] = [
+        {
+            "batch_no": "FA26233",
+            "dump_date": "2026-09-11",
+            "yield_kg": 100.0,
+            "extract_kg": 88.0,
+        }
+    ]
+    schedule_alert = {"level": "warning", "text": "下周期排产尚未覆盖"}
     monkeypatch.setattr(
-        board, "build_board", MagicMock(return_value=_full_board_payload())
+        board, "next_period_coverage_alert", AsyncMock(return_value=schedule_alert)
     )
+    monkeypatch.setattr(board, "build_board", MagicMock(return_value=payload))
     monkeypatch.setattr(
         board,
         "get_month_setting",
@@ -774,8 +786,10 @@ async def test_board_hides_fermentation_without_ferm_permission(
     assert data["dumped_batches"] == [{"batch_no": "FA26233"}]
     assert data["extraction"]["extract_total_kg"] == 88.0
     assert data["extraction"]["extract_batches"] == 1
-    # 提炼岗能看到跑马灯（排产节奏信息，非产量数据）
-    assert data["alerts"]
+    assert data["extraction_ledger"] == [
+        {"batch_no": "FA26233", "dump_date": "2026-09-11", "extract_kg": 88.0}
+    ]
+    assert data["alerts"] == [schedule_alert]
 
 
 @pytest.mark.anyio
@@ -786,9 +800,7 @@ async def test_board_full_view_with_both_permissions(
     stage_perms,
 ) -> None:
     """领导（双权限）：全部数据可见。"""
-    stage_perms(
-        ["production:fermentation-yield", "production:extraction-yield"]
-    )
+    stage_perms(["production:fermentation-yield", "production:extraction-yield"])
     _patch_period(monkeypatch, date(2026, 8, 27), date(2026, 9, 26))
     monkeypatch.setattr(
         board, "build_board", MagicMock(return_value=_full_board_payload())
@@ -817,9 +829,7 @@ async def test_board_carries_warehouse_inbound_for_extract_permission(
         board, "build_board", MagicMock(return_value=_full_board_payload())
     )
     inbound_mock = AsyncMock(return_value=410490.0)
-    monkeypatch.setattr(
-        board, "get_warehouse_finished_inbound_kg", inbound_mock
-    )
+    monkeypatch.setattr(board, "get_warehouse_finished_inbound_kg", inbound_mock)
 
     res = await auth_client.get(f"{API}/fermentation-board?product=FA")
     assert res.status_code == 200
@@ -845,9 +855,7 @@ async def test_board_warehouse_inbound_hidden_without_extract_permission(
         board, "build_board", MagicMock(return_value=_full_board_payload())
     )
     inbound_mock = AsyncMock(return_value=410490.0)
-    monkeypatch.setattr(
-        board, "get_warehouse_finished_inbound_kg", inbound_mock
-    )
+    monkeypatch.setattr(board, "get_warehouse_finished_inbound_kg", inbound_mock)
 
     res = await auth_client.get(f"{API}/fermentation-board?product=FA")
     assert res.status_code == 200
@@ -1279,9 +1287,7 @@ async def test_line_status_events_endpoint_returns_timeline(
     ]
     list_mock = AsyncMock(return_value=events)
     monkeypatch.setattr(board, "list_line_halt_events", list_mock)
-    response = await auth_client.get(
-        f"{API}/production-line-status/events?product=LV"
-    )
+    response = await auth_client.get(f"{API}/production-line-status/events?product=LV")
     assert response.status_code == 200
     body = response.json()
     assert body["code"] == 200
@@ -1293,9 +1299,7 @@ async def test_line_status_events_endpoint_returns_timeline(
     assert event["created_at"].startswith("2026-09-21T10:00")
     assert list_mock.call_args.kwargs["product_code"] == "LV"
 
-    rejected = await auth_client.get(
-        f"{API}/production-line-status/events?product=XX"
-    )
+    rejected = await auth_client.get(f"{API}/production-line-status/events?product=XX")
     assert rejected.status_code == 400
 
 

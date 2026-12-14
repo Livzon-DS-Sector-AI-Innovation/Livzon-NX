@@ -1,17 +1,18 @@
 'use client'
 
-import { useEffect, useState, useCallback } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { Suspense, useEffect, useState, useCallback } from 'react'
 import {
   Table, Button, Space, Input, Select, Modal, Form, InputNumber,
   Tag, Card, Row, Col, Statistic, Typography, DatePicker, App,
-  Tabs, Switch, Empty,
+  Tabs, Empty,
 } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import {
   PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined,
   ExperimentOutlined, PieChartOutlined, BarChartOutlined,
   ClockCircleOutlined, CheckCircleOutlined, SettingOutlined,
-  DownloadOutlined, ControlOutlined,
+  DownloadOutlined,
 } from '@ant-design/icons'
 import {
   getFermentationRecords, createFermentationRecord,
@@ -20,20 +21,22 @@ import {
 import type { FermentationRecord, FermentationCreate } from '@/types/fermentation'
 import { FERMENTATION_STATUS_OPTIONS } from '@/types/fermentation'
 import dayjs from 'dayjs'
+import { Spin } from 'antd'
+import { canViewWorkshopFermentation } from '@/lib/production-workbench'
+import { useAuthStore } from '@/stores/auth'
 import * as XLSX from 'xlsx'
 import BatchProfileButton from '@/components/production/BatchProfileButton'
 import BatchEventsButton from '@/components/production/BatchEventsButton'
 import { PRODUCTION_PAGE_KEYS, useProductionPermissions } from '@/components/production/useProductionPermissions'
+import StatinBatchViewFromUrl from '@/components/production/StatinBatchViewFromUrl'
 
 const { Text, Title } = Typography
 
 // ─── 产品配置 ───
 const PRODUCTS = [
-  { key: 'lovastatin', label: '洛伐他汀', productName: '洛伐他汀' },
-  { key: 'mevastatin', label: '美伐他汀', productName: '美伐他汀' },
+  { code: 'LV' as const, key: 'lovastatin', label: '洛伐他汀', productName: '洛伐他汀' },
+  { code: 'MV' as const, key: 'mevastatin', label: '美伐他汀', productName: '美伐他汀' },
 ]
-
-const LINE_STORAGE_KEY = 'workshop_103_lovastatin_active_products'
 
 function getProductionPeriodLabel(): string {
   const now = new Date()
@@ -63,37 +66,32 @@ const getStatusLabel = (status: string) => {
 }
 
 export default function Workshop103LovastatinPage() {
+  return <Suspense fallback={<Spin aria-label="正在加载发酵记录" />}><WorkshopEntry /></Suspense>
+}
+
+function WorkshopEntry() {
+  const requested = useSearchParams()?.get('product')
+  const user = useAuthStore((state) => state.user)
+  const allowed = PRODUCTS.filter(({ code }) => canViewWorkshopFermentation(user, PRODUCTION_PAGE_KEYS.workshop103Lovastatin, code))
+  if (!user) return <Spin aria-label="正在加载发酵记录" />
+  if (!allowed.length || (requested != null && !allowed.some(({ code }) => code === requested))) {
+    return <Empty description="未获得该产品发酵记录的查看权限" />
+  }
+  const product = allowed.find(({ code }) => code === requested) ?? allowed[0]
+  return <Tabs key={product.code} defaultActiveKey="batches" tabBarStyle={{ paddingInline: 24, marginBottom: 0 }}
+    items={[
+      { key: 'batches', label: '发酵批次', children: <StatinBatchViewFromUrl product={product.code} /> },
+      { key: 'records', label: '发酵记录', children: <WorkshopRecords product={product} /> },
+    ]} />
+}
+
+function WorkshopRecords({ product: currentProduct }: {
+  product: (typeof PRODUCTS)[number]
+}) {
   const { message, modal } = App.useApp()
   const { canOperate, canDelete, canExport } = useProductionPermissions(PRODUCTION_PAGE_KEYS.workshop103Lovastatin)
   const [form] = Form.useForm()
   const [editForm] = Form.useForm()
-
-  // ─── 产线配置 ───
-  const [activeProducts, setActiveProducts] = useState<Set<string>>(() => {
-    if (typeof window === 'undefined') return new Set(PRODUCTS.map(p => p.key))
-    const saved = localStorage.getItem(LINE_STORAGE_KEY)
-    if (!saved) return new Set(PRODUCTS.map(p => p.key))
-    try { return new Set(JSON.parse(saved)) } catch { return new Set(PRODUCTS.map(p => p.key)) }
-  })
-  const [lineConfigVisible, setLineConfigVisible] = useState(false)
-  const [tempActive, setTempActive] = useState<Set<string>>(new Set())
-
-  // 可见产品列表
-  const visibleProducts = PRODUCTS.filter(p => activeProducts.has(p.key))
-
-  const [activeKey, setActiveKey] = useState(() => {
-    const first = PRODUCTS.find(p => activeProducts.has(p.key))
-    return first ? first.key : PRODUCTS[0].key
-  })
-  const currentProduct = PRODUCTS.find(p => p.key === activeKey) || PRODUCTS[0]
-
-  // 当前产品被关掉时自动切换
-  useEffect(() => {
-    if (!activeProducts.has(activeKey)) {
-      const first = PRODUCTS.find(p => activeProducts.has(p.key))
-      if (first) handleTabChange(first.key)
-    }
-  }, [activeProducts]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const [loading, setLoading] = useState(false)
   const [records, setRecords] = useState<FermentationRecord[]>([])
@@ -107,22 +105,23 @@ export default function Workshop103LovastatinPage() {
   const [editingStatusId, setEditingStatusId] = useState<string | null>(null)
 
   // 月度计划值 — 按产品分别存储
-  const planBatchesKey = `${activeKey}_plan_batches`
-  const planYieldKey = `${activeKey}_plan_yield`
+  const planBatchesKey = `${currentProduct.key}_plan_batches`
+  const planYieldKey = `${currentProduct.key}_plan_yield`
   const [planTotalBatches, setPlanTotalBatches] = useState<number>(() => {
     if (typeof window === 'undefined') return 0
-    return Number(localStorage.getItem(`${activeKey}_plan_batches`) || 0)
+    return Number(localStorage.getItem(planBatchesKey) || 0)
   })
   const [planYield, setPlanYield] = useState<number>(() => {
     if (typeof window === 'undefined') return 0
-    return Number(localStorage.getItem(`${activeKey}_plan_yield`) || 0)
+    return Number(localStorage.getItem(planYieldKey) || 0)
   })
   const [planModalVisible, setPlanModalVisible] = useState(false)
   const [planForm] = Form.useForm()
 
-  const inProgress = records.filter(r => r.status === 'in_progress').length
-  const completed = records.filter(r => r.status === 'completed').length
-  const totalYield = records.filter(r => r.status === 'completed').reduce((s, r) => s + (r.tank_yield || 0), 0)
+  const currentRecords = records.filter((record) => record.product_name === currentProduct.productName)
+  const inProgress = currentRecords.filter(r => r.status === 'in_progress').length
+  const completed = currentRecords.filter(r => r.status === 'completed').length
+  const totalYield = currentRecords.filter(r => r.status === 'completed').reduce((s, r) => s + (r.tank_yield || 0), 0)
   const completionRate = planYield > 0 ? Number(((totalYield / planYield) * 100).toFixed(2)) : 0
 
   const load = useCallback(async (productName: string) => {
@@ -135,28 +134,13 @@ export default function Workshop103LovastatinPage() {
     finally { setLoading(false) }
   }, [message])
 
-  // 切换产品时重新加载数据和计划值
-  const handleTabChange = (key: string) => {
-    setActiveKey(key)
-    setSearchText('')
-    setStatusFilter(undefined)
-    setFermenterFilter(undefined)
-    setPage(1)
-    setEditingStatusId(null)
-    setEditing(null)
-    setModalVisible(false)
-    // 读取新产品对应的 localStorage 计划值
-    setPlanTotalBatches(Number(localStorage.getItem(`${key}_plan_batches`) || 0))
-    setPlanYield(Number(localStorage.getItem(`${key}_plan_yield`) || 0))
-  }
-
   useEffect(() => {
     load(currentProduct.productName) // eslint-disable-line react-hooks/set-state-in-effect
-  }, [activeKey, load, currentProduct.productName])
+  }, [load, currentProduct.productName])
 
   const FERMENTER_OPTIONS = ['301B', '302B', '303B', '304B', '305B', '306B']
-  const busyFementers = new Set(records.filter(r => r.status === 'in_progress').map(r => r.fermenter))
-  const filtered = records.filter(r => {
+  const busyFementers = new Set(currentRecords.filter(r => r.status === 'in_progress').map(r => r.fermenter))
+  const filtered = currentRecords.filter(r => {
     if (statusFilter && r.status !== statusFilter) return false
     if (fermenterFilter && r.fermenter !== fermenterFilter) return false
     if (searchText && !r.batch_no.toLowerCase().includes(searchText.toLowerCase())) return false
@@ -233,24 +217,6 @@ export default function Workshop103LovastatinPage() {
     } catch { /* validation */ }
   }
 
-  const handleLineConfigOpen = () => {
-    if (!canOperate) return
-    setTempActive(new Set(activeProducts))
-    setLineConfigVisible(true)
-  }
-  const handleLineConfigSave = () => {
-    if (!canOperate) return
-    setActiveProducts(tempActive)
-    localStorage.setItem(LINE_STORAGE_KEY, JSON.stringify([...tempActive]))
-    setLineConfigVisible(false)
-    window.dispatchEvent(new Event('menu-label-refresh'))
-    // 如果当前产品被关掉，自动切换到第一个可见的
-    if (!tempActive.has(activeKey)) {
-      const first = PRODUCTS.find(p => tempActive.has(p.key))
-      if (first) handleTabChange(first.key)
-    }
-  }
-
   const columns: ColumnsType<FermentationRecord> = [
     { title: '批号', dataIndex: 'batch_no', key: 'batch_no', width: 80, fixed: 'left' },
     { title: '发酵罐', dataIndex: 'fermenter', key: 'fermenter', width: 60 },
@@ -291,30 +257,10 @@ export default function Workshop103LovastatinPage() {
 
   return (
     <div className="p-6">
-      {/* ─── 产品 Tabs — 多于 1 个产品时显示 ─── */}
-      {visibleProducts.length > 1 && (
-        <Tabs
-          activeKey={activeKey}
-          onChange={handleTabChange}
-          items={visibleProducts.map(p => ({ key: p.key, label: p.label }))}
-          tabBarStyle={{ marginBottom: 16 }}
-        />
-      )}
-
-      {/* ─── 无产品时的空状态 ─── */}
-      {visibleProducts.length === 0 ? (
-        <Card>
-          <Empty description="暂无在生产产品，请点击下方按钮配置产线" />
-          <div style={{ textAlign: 'center', marginTop: 16 }}>
-            {canOperate && <Button type="primary" icon={<ControlOutlined />} onClick={handleLineConfigOpen}>产线配置</Button>}
-          </div>
-        </Card>
-      ) : (
         <>
           <div className="mb-6">
             <div className="flex items-center gap-3">
               <Title level={4} style={{ margin: 0 }}><ExperimentOutlined className="mr-2" />{currentProduct.productName} - 发酵数据</Title>
-              {canOperate && <Button size="small" icon={<ControlOutlined />} onClick={handleLineConfigOpen}>产线配置</Button>}
               {canOperate && <Button size="small" icon={<SettingOutlined />} onClick={() => { planForm.setFieldsValue({ batches: planTotalBatches, yield: planYield }); setPlanModalVisible(true) }}>月度计划</Button>}
             </div>
             <Text type="secondary">{getProductionPeriodLabel()}</Text>
@@ -380,36 +326,6 @@ export default function Workshop103LovastatinPage() {
             </Form>
           </Modal>
         </>
-      )}
-
-      {/* ─── 产线配置 Modal ─── */}
-      <Modal
-        title="产线配置"
-        open={lineConfigVisible && canOperate}
-        onOk={canOperate ? handleLineConfigSave : undefined}
-        onCancel={() => setLineConfigVisible(false)}
-        width={360}
-        okText="保存"
-        cancelText="取消"
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {PRODUCTS.map(p => (
-            <div key={p.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span style={{ fontSize: 14 }}>{p.label}</span>
-              <Switch
-                checked={tempActive.has(p.key)}
-                onChange={(checked) => {
-                  const next = new Set(tempActive)
-                  if (checked) next.add(p.key); else next.delete(p.key)
-                  setTempActive(next)
-                }}
-                checkedChildren="生产中"
-                unCheckedChildren="停产"
-              />
-            </div>
-          ))}
-        </div>
-      </Modal>
 
     </div>
   )

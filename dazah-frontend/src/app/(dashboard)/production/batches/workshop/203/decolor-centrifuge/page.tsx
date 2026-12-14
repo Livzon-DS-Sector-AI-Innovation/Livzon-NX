@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { Table, Select, Card, Typography, Button, Space, Pagination } from 'antd'
 import {ArrowLeftOutlined,} from '@ant-design/icons'
 import { useRouter } from 'next/navigation'
+import { getFaWorkbenchAccess, needsFaCrossStageAccess } from '@/lib/production-workbench'
+import { useAuthStore } from '@/stores/auth'
 import FASheetsSyncButton from '@/components/production/FASheetsSyncButton'
 import FATraceButton from '@/components/production/FATraceButton'
 const { Title, Text } = Typography
@@ -20,6 +22,7 @@ const FA_STAGES = [
 
 export default function DecolorCentrifugePage() {
   const router = useRouter()
+  const canViewCrossStage = useAuthStore((state) => getFaWorkbenchAccess(state.user).fermentation)
   const [data, setData] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
   const [total, setTotal] = useState(0)
@@ -60,7 +63,7 @@ export default function DecolorCentrifugePage() {
   return (
     <div className="p-6">
       <Card size="small" className="mb-4">
-        <Space wrap>{FA_STAGES.map(s => <Button key={s.key} type={s.active ? 'primary' : 'default'} size="small" onClick={() => router.push(s.path)}>{s.label}</Button>)}</Space>
+        <Space wrap>{FA_STAGES.filter((stage) => canViewCrossStage || !needsFaCrossStageAccess(stage.path)).map(s => <Button key={s.key} type={s.active ? 'primary' : 'default'} size="small" onClick={() => router.push(s.path)}>{s.label}</Button>)}</Space>
       </Card>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <Title level={4} style={{ margin: 0 }}>
