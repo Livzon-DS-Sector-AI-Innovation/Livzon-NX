@@ -41,6 +41,7 @@ desktop.ini
 /docs/runbooks/*
 !/docs/runbooks/hermes-native-feishu-gateway-phase0-runbook.md
 !/docs/runbooks/production-offline-deployment.md
+!/docs/runbooks/fa-production-workbench.md
 !/docs/runbooks/single-host-operations.md
 !/docs/runbooks/feishu-login-credential-boundary.md
 !/docs/runbooks/edbo-retirement.md
