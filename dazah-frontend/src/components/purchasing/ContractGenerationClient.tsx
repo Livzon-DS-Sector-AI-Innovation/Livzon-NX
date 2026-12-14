@@ -196,7 +196,16 @@ export function ContractGenerationClient({
         return
       }
       downloadBase64File(result.base64, result.filename, result.contentType)
-      message.success('合同已生成')
+      if (result.ledgerStatus === 'written') {
+        message.success('合同已生成，并已写入飞书台账')
+      } else if (result.ledgerStatus === 'failed') {
+        message.warning(result.ledgerMessage || '合同已生成，但写入飞书台账失败')
+      } else if (result.ledgerStatus === 'skipped') {
+        message.success('合同已生成')
+        message.info(result.ledgerMessage || '合同台账尚未绑定，未写入飞书表格')
+      } else {
+        message.success('合同已生成')
+      }
     } catch {
       message.error('合同生成失败，请稍后重试')
     } finally {

@@ -161,31 +161,6 @@ export function ContractSummaryClient({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="mb-2 text-[13px] text-[var(--color-stone)]">
-            采购管理 / 合同汇总
-          </p>
-          <h1 className="mb-2 text-[22px] font-semibold text-[var(--color-charcoal)]">
-            合同汇总
-          </h1>
-          <Space size="small" wrap>
-            <Tag color="processing">{summaryText}</Tag>
-            <Tag color="success">合同生成记录</Tag>
-            <Tag>{total} 份合同</Tag>
-          </Space>
-        </div>
-        <Space wrap>
-          <Button
-            icon={<ReloadOutlined />}
-            loading={loading}
-            onClick={() => loadRecords(page)}
-          >
-            刷新
-          </Button>
-        </Space>
-      </div>
-
       {initialLoadFailed && (
         <Alert
           type="warning"
@@ -197,13 +172,24 @@ export function ContractSummaryClient({
 
       <section className="rounded-[12px] border border-[var(--color-hairline)] bg-[var(--color-canvas)]">
         <div className="flex flex-col gap-3 border-b border-[var(--color-hairline)] bg-[var(--color-surface-soft)] px-4 py-4 lg:flex-row lg:items-center lg:justify-between">
-          <div>
-            <h2 className="text-[18px] font-semibold text-[var(--color-charcoal)]">
-              合同列表
-            </h2>
-            <p className="mt-1 text-[13px] text-[var(--color-steel)]">
-              显示由合同生成模块保存的采购合同。
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h2 className="text-[18px] font-semibold text-[var(--color-charcoal)]">
+                合同列表
+              </h2>
+              <Space className="mt-2" size="small" wrap>
+                <Tag color="processing">{summaryText}</Tag>
+                <Tag color="success">合同生成记录</Tag>
+                <Tag>{total} 份合同</Tag>
+              </Space>
+            </div>
+            <Button
+              icon={<ReloadOutlined />}
+              loading={loading}
+              onClick={() => loadRecords(page)}
+            >
+              刷新
+            </Button>
           </div>
           <Search
             allowClear

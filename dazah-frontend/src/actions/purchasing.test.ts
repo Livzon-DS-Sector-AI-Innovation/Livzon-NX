@@ -21,6 +21,11 @@ vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 
 import {
   checkHardwarePlanStock,
+  createProcurementContractLedger,
+  generateProcurementContract,
+  saveProcurementContractLedger,
+  syncProcurementContractLedger,
+  testProcurementContractLedger,
   deletePurchaseRequest,
   downloadHardwarePlanResult,
   generateMaterialPriceFill,
@@ -465,6 +470,64 @@ describe('procurement actions', () => {
     expect(outcome.ok).toBe(false)
     if (!outcome.ok) {
       expect(outcome.message).toBe('导入确认参数格式不正确')
+    }
+  })
+
+  it('creates a contract ledger row and refreshes the summary', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          code: 200,
+          message: 'ok',
+          data: { id: 'row-1', contract_name: '活性炭' },
+        }),
+      ),
+    )
+    const response = await createProcurementContractLedger({
+      signed_on: '2024-03-02',
+      contract_name: '活性炭',
+      contract_number: 'HT-2',
+    })
+    expect(response.code).toBe(200)
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/purchasing/contract-summary')
+  })
+
+  it('tests, saves, and starts a contract ledger sync', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn()
+        .mockResolvedValueOnce(jsonResponse({ code: 200, message: 'ok', data: { sheets: [] } }))
+        .mockResolvedValueOnce(jsonResponse({ code: 200, message: 'ok', data: { id: 'cfg' } }))
+        .mockResolvedValueOnce(jsonResponse({ code: 200, message: 'ok', data: { config: { id: 'cfg' } } })),
+    )
+    await expect(testProcurementContractLedger('https://example.feishu.cn/sheets/t')).resolves.toMatchObject({ code: 200 })
+    await expect(saveProcurementContractLedger('https://example.feishu.cn/sheets/t')).resolves.toMatchObject({ code: 200 })
+    await expect(syncProcurementContractLedger()).resolves.toMatchObject({ code: 200 })
+  })
+
+  it('decodes the ledger message on a generated contract', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(new Uint8Array([1, 2]), {
+          status: 200,
+          headers: {
+            'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'x-contract-ledger-status': 'failed',
+            'x-contract-ledger-message': '%E5%86%99%E5%85%A5%E5%A4%B1%E8%B4%A5%',
+          },
+        }),
+      ),
+    )
+    const result = await generateProcurementContract({
+      contract_name: '活性炭',
+      contract_number: 'HT-2',
+    } as never)
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.ledgerStatus).toBe('failed')
+      expect(result.ledgerMessage).toBe('%E5%86%99%E5%85%A5%E5%A4%B1%E8%B4%A5%')
     }
   })
 })
