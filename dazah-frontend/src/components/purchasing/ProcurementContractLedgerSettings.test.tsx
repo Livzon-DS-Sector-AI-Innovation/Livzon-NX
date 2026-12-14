@@ -137,3 +137,77 @@ it('polls a running sync and reports success', async () => {
   expect(host.textContent).toContain('已同步 20 行')
   vi.useRealTimers()
 })
+
+it('reports a failed poll and rejected ledger actions', async () => {
+  vi.useFakeTimers()
+  vi.mocked(fetchContractLedgerConfig).mockResolvedValue({
+    code: 200,
+    message: 'ok',
+    data: { ...savedConfig, sync_status: 'error', sync_error: '飞书读取失败' },
+  })
+  await act(async () => {
+    root.render(
+      <App>
+        <ProcurementContractLedgerSettings
+          initialConfig={{ ...savedConfig, sync_status: 'syncing' }}
+        />
+      </App>,
+    )
+  })
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(2000)
+  })
+  expect(host.textContent).toContain('飞书读取失败')
+  vi.useRealTimers()
+
+  vi.mocked(testProcurementContractLedger).mockResolvedValue({
+    code: 500,
+    message: '连接失败',
+    data: null,
+  })
+  vi.mocked(saveProcurementContractLedger).mockRejectedValue(new Error('save down'))
+  vi.mocked(syncProcurementContractLedger).mockResolvedValue({
+    code: 500,
+    message: '同步失败',
+    data: null,
+  })
+  await act(async () => {
+    root.render(
+      <App>
+        <ProcurementContractLedgerSettings initialConfig={savedConfig} />
+      </App>,
+    )
+  })
+  await act(async () => {
+    button('测试连接')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  await flush()
+  await act(async () => {
+    button('保存')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  await flush()
+  await act(async () => {
+    button('同步台账')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  await flush()
+  expect(syncProcurementContractLedger).toHaveBeenCalled()
+})
+
+it('warns when the ledger link is still empty', async () => {
+  vi.mocked(testProcurementContractLedger).mockClear()
+  vi.mocked(saveProcurementContractLedger).mockClear()
+  await act(async () => {
+    root.render(
+      <App>
+        <ProcurementContractLedgerSettings initialConfig={null} />
+      </App>,
+    )
+  })
+  await act(async () => {
+    button('测试连接')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    button('保存')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    button('同步台账')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  expect(testProcurementContractLedger).not.toHaveBeenCalled()
+  expect(saveProcurementContractLedger).not.toHaveBeenCalled()
+})

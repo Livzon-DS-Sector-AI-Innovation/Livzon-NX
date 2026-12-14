@@ -515,7 +515,7 @@ describe('procurement actions', () => {
           headers: {
             'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
             'x-contract-ledger-status': 'failed',
-            'x-contract-ledger-message': encodeURIComponent('写入失败'),
+            'x-contract-ledger-message': '%E5%86%99%E5%85%A5%E5%A4%B1%E8%B4%A5%',
           },
         }),
       ),
@@ -527,7 +527,7 @@ describe('procurement actions', () => {
     expect(result.ok).toBe(true)
     if (result.ok) {
       expect(result.ledgerStatus).toBe('failed')
-      expect(result.ledgerMessage).toBe('写入失败')
+      expect(result.ledgerMessage).toBe('%E5%86%99%E5%85%A5%E5%A4%B1%E8%B4%A5%')
     }
   })
 })
