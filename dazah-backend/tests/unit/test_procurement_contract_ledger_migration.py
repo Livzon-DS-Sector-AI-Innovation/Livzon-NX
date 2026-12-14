@@ -46,3 +46,22 @@ def test_contract_ledger_migration_creates_config_and_rows(
         "contract_ledger_rows",
     ]
     assert all(kwargs.get("schema") == "procurement" for _name, kwargs in created)
+
+
+def test_contract_ledger_merge_joins_the_current_main_head() -> None:
+    merge_path = (
+        Path(__file__).parents[2]
+        / "alembic"
+        / "versions"
+        / "a9c4e1b7d2f6_merge_contract_ledger_with_main.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "procurement_contract_ledger_merge",
+        merge_path,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    assert module.revision == "a9c4e1b7d2f6"
+    assert module.down_revision == ("6dc2a743b815", "e7b3c9a1d4f2")
