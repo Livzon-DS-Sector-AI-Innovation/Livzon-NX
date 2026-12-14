@@ -1332,6 +1332,24 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
         ("PUT", "/material-source-config", settings, "operate", "sync_config"),
         ("POST", "/material-source-config/test", settings, "operate", "sync_config"),
         ("POST", "/material-source-config/sync", settings, "operate", "sync_config"),
+        ("GET", "/contract-ledger-config", settings, "query", None),
+        ("PUT", "/contract-ledger-config", settings, "operate", "sync_config"),
+        (
+            "POST",
+            "/contract-ledger-config/test",
+            settings,
+            "operate",
+            "sync_config",
+        ),
+        (
+            "POST",
+            "/contract-ledger-config/sync",
+            settings,
+            "operate",
+            "sync_config",
+        ),
+        ("GET", "/contract-ledger", summary, "query", None),
+        ("POST", "/contract-ledger", summary, "operate", None),
         (
             "POST",
             "/material-prices/history-import/preview",
@@ -1449,7 +1467,7 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
             permission=permission,
             sensitive_action=action,
             scope_adapter="procurement.contract_category"
-            if path.startswith("/contracts")
+            if path == "/contracts" or path.startswith("/contracts/")
             else "not_applicable",
         )
         for method, path, pages, permission, action in rules

@@ -2,18 +2,26 @@
 
 import { useState } from 'react'
 import { Tabs } from 'antd'
+import { ProcurementContractLedgerSettings } from './ProcurementContractLedgerSettings'
 import { ProcurementMaterialSourceSettingsClient } from './ProcurementMaterialSourceSettingsClient'
 import { ProcurementPriceImportSettings } from './ProcurementPriceImportSettings'
-import type { MaterialSourceConfigResponse } from '@/types/purchasing'
+import type {
+  ContractLedgerConfigResponse,
+  MaterialSourceConfigResponse,
+} from '@/types/purchasing'
 
 type ProcurementSettingsTabsProps = {
   initialConfig: MaterialSourceConfigResponse | null
   initialLoadFailed: boolean
+  initialLedgerConfig: ContractLedgerConfigResponse | null
+  initialLedgerLoadFailed: boolean
 }
 
 export function ProcurementSettingsTabs({
   initialConfig,
   initialLoadFailed,
+  initialLedgerConfig,
+  initialLedgerLoadFailed,
 }: ProcurementSettingsTabsProps) {
   const [activeKey, setActiveKey] = useState('source')
 
@@ -36,6 +44,16 @@ export function ProcurementSettingsTabs({
           key: 'import',
           label: '历史价格导入',
           children: <ProcurementPriceImportSettings />,
+        },
+        {
+          key: 'ledger',
+          label: '合同台账',
+          children: (
+            <ProcurementContractLedgerSettings
+              initialConfig={initialLedgerConfig}
+              initialLoadFailed={initialLedgerLoadFailed}
+            />
+          ),
         },
       ]}
     />

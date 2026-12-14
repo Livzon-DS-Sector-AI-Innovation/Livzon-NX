@@ -9399,6 +9399,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/procurement/contract-ledger": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询采购合同台账
+         * @description 查询已同步的飞书合同台账。未指定年份时默认最新年份，可按月份、签订人、名称和合同对象筛选。
+         */
+        get: operations["list_contract_ledger_records_api_v1_procurement_contract_ledger_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/procurement/contract-ledger-config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 获取采购合同台账配置
+         * @description 仅系统管理员可查看合同台账使用的飞书电子表格链接。
+         */
+        get: operations["get_contract_ledger_config_record_api_v1_procurement_contract_ledger_config_get"];
+        /**
+         * 保存采购合同台账配置
+         * @description 仅系统管理员可保存。保存前会读取全部可见子表并确认至少一张是合同台账。
+         */
+        put: operations["save_contract_ledger_config_record_api_v1_procurement_contract_ledger_config_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/procurement/contract-ledger-config/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 同步采购合同台账
+         * @description 读取已保存电子表格的全部可见子表，替换本地合同台账。同步在后台执行。
+         */
+        post: operations["sync_contract_ledger_record_api_v1_procurement_contract_ledger_config_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/procurement/contract-ledger-config/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 测试采购合同台账
+         * @description 读取飞书电子表格的全部可见子表，并识别含签订日期和合同名称的表头。
+         */
+        post: operations["test_contract_ledger_config_record_api_v1_procurement_contract_ledger_config_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/procurement/contracts": {
         parameters: {
             query?: never;
@@ -41844,6 +41928,313 @@ export interface components {
              * @description 单价
              */
             unit_price: number | string;
+        };
+        /** ContractLedgerConfigApiResponse */
+        ContractLedgerConfigApiResponse: {
+            /**
+             * Code
+             * @description 响应状态码
+             * @default 200
+             */
+            code: number;
+            data?: components["schemas"]["ContractLedgerConfigResponse"] | null;
+            /**
+             * Message
+             * @description 响应消息
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ContractLedgerConfigResponse */
+        ContractLedgerConfigResponse: {
+            /**
+             * Id
+             * Format: uuid
+             * @description 配置 ID
+             */
+            id: string;
+            /**
+             * Last Synced At
+             * @description 最近成功同步时间
+             */
+            last_synced_at?: string | null;
+            /**
+             * Last Test Error
+             * @description 最近测试错误
+             * @default
+             */
+            last_test_error: string;
+            /**
+             * Last Test Status
+             * @description 最近测试状态
+             * @default
+             */
+            last_test_status: string;
+            /**
+             * Last Tested At
+             * @description 最近测试时间
+             */
+            last_tested_at?: string | null;
+            /**
+             * Sheets
+             * @description 可见子表
+             */
+            sheets?: components["schemas"]["ContractLedgerSheetInfo"][];
+            /**
+             * Source Url
+             * @description 飞书电子表格链接
+             */
+            source_url: string;
+            /**
+             * Spreadsheet Title
+             * @description 电子表格标题
+             * @default
+             */
+            spreadsheet_title: string;
+            /**
+             * Sync Error
+             * @description 最近同步错误
+             * @default
+             */
+            sync_error: string;
+            /**
+             * Sync Started At
+             * @description 本次同步开始时间
+             */
+            sync_started_at?: string | null;
+            /**
+             * Sync Status
+             * @description 同步状态
+             * @default
+             */
+            sync_status: string;
+            /**
+             * Synced Row Count
+             * @description 最近成功同步的合同行数
+             * @default 0
+             */
+            synced_row_count: number;
+        };
+        /** ContractLedgerConfigUpsert */
+        ContractLedgerConfigUpsert: {
+            /**
+             * Source Url
+             * @description 飞书电子表格链接
+             */
+            source_url: string;
+        };
+        /** ContractLedgerListResponse */
+        ContractLedgerListResponse: {
+            /**
+             * Code
+             * @description 响应状态码
+             * @default 200
+             */
+            code: number;
+            /** Data */
+            data: components["schemas"]["ContractLedgerRowResponse"][];
+            /**
+             * Message
+             * @description 响应消息
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ContractLedgerProbeApiResponse */
+        ContractLedgerProbeApiResponse: {
+            /**
+             * Code
+             * @description 响应状态码
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["ContractLedgerProbeResponse"];
+            /**
+             * Message
+             * @description 响应消息
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ContractLedgerProbeResponse */
+        ContractLedgerProbeResponse: {
+            /**
+             * Sheets
+             * @description 识别到的子表
+             */
+            sheets?: components["schemas"]["ContractLedgerSheetInfo"][];
+            /**
+             * Spreadsheet Title
+             * @description 电子表格标题
+             */
+            spreadsheet_title: string;
+        };
+        /** ContractLedgerRowResponse */
+        ContractLedgerRowResponse: {
+            /**
+             * Amount Excluding Tax
+             * @description 不含税金额
+             * @default
+             */
+            amount_excluding_tax: string;
+            /**
+             * Contract Name
+             * @description 合同名称
+             * @default
+             */
+            contract_name: string;
+            /**
+             * Contract Number
+             * @description 合同号
+             * @default
+             */
+            contract_number: string;
+            /**
+             * Counterparty
+             * @description 合同对象
+             * @default
+             */
+            counterparty: string;
+            /**
+             * Id
+             * Format: uuid
+             * @description 台账行 ID
+             */
+            id: string;
+            /**
+             * Month
+             * @description 签订月份
+             */
+            month?: number | null;
+            /**
+             * Remark
+             * @description 备注
+             * @default
+             */
+            remark: string;
+            /**
+             * Serial No
+             * @description 序号
+             * @default
+             */
+            serial_no: string;
+            /**
+             * Sheet Id
+             * @description 来源子表 ID
+             */
+            sheet_id: string;
+            /**
+             * Sheet Name
+             * @description 来源子表名称
+             * @default
+             */
+            sheet_name: string;
+            /**
+             * Signed On
+             * @description 签订日期
+             */
+            signed_on?: string | null;
+            /**
+             * Signed On Text
+             * @description 签订日期原文
+             * @default
+             */
+            signed_on_text: string;
+            /**
+             * Signer
+             * @description 签订人
+             * @default
+             */
+            signer: string;
+            /**
+             * Source Row
+             * @description 来源行号
+             */
+            source_row: number;
+            /**
+             * Tax Rate
+             * @description 税率
+             * @default
+             */
+            tax_rate: string;
+            /**
+             * Taxpayer Id
+             * @description 纳税人识别号
+             * @default
+             */
+            taxpayer_id: string;
+            /**
+             * Total Amount
+             * @description 合同总价
+             * @default
+             */
+            total_amount: string;
+            /**
+             * Year
+             * @description 签订年份
+             */
+            year?: number | null;
+        };
+        /** ContractLedgerSheetInfo */
+        ContractLedgerSheetInfo: {
+            /**
+             * Recognized
+             * @description 是否识别为合同台账
+             */
+            recognized: boolean;
+            /**
+             * Row Count
+             * @description 已同步的合同行数；测试连接时为 0
+             * @default 0
+             */
+            row_count: number;
+            /**
+             * Sheet Id
+             * @description 子表 ID
+             */
+            sheet_id: string;
+            /**
+             * Sheet Name
+             * @description 子表名称
+             */
+            sheet_name: string;
+        };
+        /** ContractLedgerSyncApiResponse */
+        ContractLedgerSyncApiResponse: {
+            /**
+             * Code
+             * @description 响应状态码
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["ContractLedgerSyncResult"];
+            /**
+             * Message
+             * @description 响应消息
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ContractLedgerSyncResult */
+        ContractLedgerSyncResult: {
+            /** @description 同步启动后的配置 */
+            config: components["schemas"]["ContractLedgerConfigResponse"];
         };
         /** ContractManagementCreate */
         ContractManagementCreate: {
@@ -99040,6 +99431,186 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_contract_ledger_records_api_v1_procurement_contract_ledger_get: {
+        parameters: {
+            query?: {
+                /** @description 签订年份 */
+                year?: number | null;
+                /** @description 签订月份 */
+                month?: number | null;
+                /** @description 签订人 */
+                signer?: string | null;
+                /** @description 合同名称 */
+                contract_name?: string | null;
+                /** @description 合同对象 */
+                counterparty?: string | null;
+                /** @description 不按年份过滤 */
+                all_years?: boolean;
+                /** @description 页码 */
+                page?: number;
+                /** @description 每页条数 */
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractLedgerListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_contract_ledger_config_record_api_v1_procurement_contract_ledger_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractLedgerConfigApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_contract_ledger_config_record_api_v1_procurement_contract_ledger_config_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContractLedgerConfigUpsert"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractLedgerConfigApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_contract_ledger_record_api_v1_procurement_contract_ledger_config_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractLedgerSyncApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_contract_ledger_config_record_api_v1_procurement_contract_ledger_config_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContractLedgerConfigUpsert"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractLedgerProbeApiResponse"];
                 };
             };
             /** @description Validation Error */

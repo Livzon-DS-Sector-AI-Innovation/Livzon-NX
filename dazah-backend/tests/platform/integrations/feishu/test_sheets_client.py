@@ -5,7 +5,13 @@ import asyncio
 import pytest
 
 from app.core.exceptions import AppException
-from app.platform.integrations.feishu.sheets import parse_sheet_token, read_sheet_grid
+from app.platform.integrations.feishu.sheets import (
+    column_letter,
+    normalize_value_grid,
+    parse_sheet_token,
+    read_sheet_grid,
+    workbook_sheet_records,
+)
 
 
 def test_parse_sheet_token_from_link():
@@ -91,3 +97,42 @@ def test_read_sheet_grid_empty_values_raises_friendly_error():
             read_sheet_grid(client, link=f"https://example.feishu.cn/sheets/{token}")
         )
     assert "飞书表格为空" in str(excinfo.value)
+
+
+def test_column_letter_caps_wide_ledgers():
+    assert column_letter(1) == "A"
+    assert column_letter(16) == "P"
+    assert column_letter(200) == "T"
+
+
+def test_workbook_sheet_records_skip_hidden_sheets():
+    title, sheets = workbook_sheet_records(
+        {
+            "properties": {"title": "采购合同登记表"},
+            "sheets": [
+                {"sheetId": "hidden", "title": "隐藏", "hidden": True, "rowCount": 3},
+                {
+                    "sheetId": "s1",
+                    "title": "2024年至今",
+                    "rowCount": 20,
+                    "columnCount": 9,
+                },
+                "skip",
+            ],
+        }
+    )
+    assert title == "采购合同登记表"
+    assert sheets == [
+        {
+            "sheet_id": "s1",
+            "title": "2024年至今",
+            "row_count": 20,
+            "column_count": 9,
+        }
+    ]
+
+
+def test_normalize_value_grid_turns_cells_into_text():
+    assert normalize_value_grid(
+        {"valueRange": {"values": [["合同名称", None], "bad-row"]}}
+    ) == [["合同名称", ""]]

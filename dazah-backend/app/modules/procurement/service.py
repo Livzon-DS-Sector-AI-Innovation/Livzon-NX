@@ -2,6 +2,7 @@
 
 import csv
 import json
+import logging
 import re
 from collections.abc import Iterator, Sequence
 from datetime import UTC, date, datetime, timedelta
@@ -93,6 +94,8 @@ from app.modules.procurement.schemas import (
     SupplierResponse,
 )
 from app.platform.identity.data_scope import current_page_actor
+
+logger = logging.getLogger(__name__)
 
 MONEY_PATTERN = r"[¥￥]?\s*([0-9]+(?:\.[0-9]+)?)"
 NUMBER_PATTERN = r"[0-9]+(?:\.[0-9]+)?"
@@ -871,9 +874,7 @@ def _build_import_item(
         if item_category is None:
             raise ValueError("加急单明细缺少申请类型")
     elif item_category is not None and item_category.value != category_value:
-        raise ValueError(
-            f"申请类型“{item_category.value}”与采购分类不一致"
-        )
+        raise ValueError(f"申请类型“{item_category.value}”与采购分类不一致")
 
     item_uses_material_fields = (
         item_category.value if item_category is not None else category_value
@@ -1219,7 +1220,7 @@ async def export_purchase_order_lines_xlsx(
 async def generate_and_store_contract(
     db: AsyncSession,
     payload: ContractGenerateRequest,
-) -> tuple[BytesIO, str, str, ContractRecord]:
+) -> tuple[BytesIO, str, str, ContractRecord, str, str]:
     from app.modules.procurement.page_access import constrain_contract_category
 
     constrain_contract_category(payload.category.value)
@@ -1246,7 +1247,31 @@ async def generate_and_store_contract(
         payload=payload.model_dump(mode="json"),
     )
     created = await ContractRecordRepository(db).create(record)
-    return BytesIO(file_bytes), filename, content_type, created
+    ledger_status = "skipped"
+    ledger_message = "合同台账尚未绑定，未写入飞书表格"
+    try:
+        from app.modules.procurement.contract_ledger import (
+            ContractLedgerError,
+            append_generated_contract_to_ledger,
+        )
+
+        ledger_status = await append_generated_contract_to_ledger(db, payload)
+        if ledger_status == "written":
+            ledger_message = "已写入飞书合同台账"
+        elif ledger_status == "skipped":
+            ledger_message = "合同台账尚未绑定，未写入飞书表格"
+    except ContractLedgerError as exc:
+        logger.warning("Contract ledger append failed: %s", exc.public_message)
+        ledger_status = "failed"
+        ledger_message = exc.public_message
+    return (
+        BytesIO(file_bytes),
+        filename,
+        content_type,
+        created,
+        ledger_status,
+        ledger_message,
+    )
 
 
 async def list_contract_records(

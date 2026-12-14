@@ -15,6 +15,11 @@ const mocks = vi.hoisted(() => ({
     <div data-testid="source">{props.initialLoadFailed ? 'failed' : 'source-ok'}</div>
   )),
   priceImport: vi.fn(() => <div data-testid="price-import">price-import</div>),
+  ledgerSettings: vi.fn((props: Record<string, unknown>) => (
+    <div data-testid="ledger-settings">
+      {props.initialLedgerLoadFailed ? 'ledger-failed' : 'ledger-ok'}
+    </div>
+  )),
 }))
 
 vi.mock('./ProcurementMaterialSourceSettingsClient', () => ({
@@ -23,6 +28,10 @@ vi.mock('./ProcurementMaterialSourceSettingsClient', () => ({
 }))
 vi.mock('./ProcurementPriceImportSettings', () => ({
   ProcurementPriceImportSettings: () => mocks.priceImport(),
+}))
+vi.mock('./ProcurementContractLedgerSettings', () => ({
+  ProcurementContractLedgerSettings: (props: Record<string, unknown>) =>
+    mocks.ledgerSettings(props),
 }))
 
 let container: HTMLDivElement
@@ -57,7 +66,12 @@ function render() {
   act(() => {
     root.render(
       <App>
-        <ProcurementSettingsTabs initialConfig={null} initialLoadFailed={false} />
+        <ProcurementSettingsTabs
+          initialConfig={null}
+          initialLoadFailed={false}
+          initialLedgerConfig={null}
+          initialLedgerLoadFailed={false}
+        />
       </App>,
     )
   })
@@ -91,6 +105,7 @@ describe('ProcurementSettingsTabs', () => {
     const text = container.textContent ?? ''
     expect(text).toContain('物料数据源')
     expect(text).toContain('历史价格导入')
+    expect(text).toContain('合同台账')
     expect(text).toContain('source-ok')
     // 第二个标签未激活时不渲染其内容
     expect(container.querySelector('[data-testid="price-import"]')).toBeNull()
@@ -110,5 +125,21 @@ describe('ProcurementSettingsTabs', () => {
       await Promise.resolve()
     })
     expect(container.querySelector('[data-testid="price-import"]')).not.toBeNull()
+  })
+
+  it('switches to the contract ledger tab on click', async () => {
+    render()
+    const labels = Array.from(container.querySelectorAll('.ant-tabs-tab'))
+    const ledgerLabel = labels.find((item) => item.textContent?.includes('合同台账'))
+    expect(ledgerLabel).not.toBeUndefined()
+    await act(async () => {
+      ledgerLabel!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+      await Promise.resolve()
+    })
+    expect(container.querySelector('[data-testid="ledger-settings"]')).not.toBeNull()
+    expect(mocks.ledgerSettings).toHaveBeenCalledWith({
+      initialConfig: null,
+      initialLoadFailed: false,
+    })
   })
 })

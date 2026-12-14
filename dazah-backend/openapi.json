@@ -26442,6 +26442,481 @@
         "title": "ContractItemInput",
         "type": "object"
       },
+      "ContractLedgerConfigApiResponse": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "description": "响应状态码",
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ContractLedgerConfigResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "success",
+            "description": "响应消息",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "ContractLedgerConfigApiResponse",
+        "type": "object"
+      },
+      "ContractLedgerConfigResponse": {
+        "properties": {
+          "id": {
+            "description": "配置 ID",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近成功同步时间",
+            "title": "Last Synced At"
+          },
+          "last_test_error": {
+            "default": "",
+            "description": "最近测试错误",
+            "title": "Last Test Error",
+            "type": "string"
+          },
+          "last_test_status": {
+            "default": "",
+            "description": "最近测试状态",
+            "title": "Last Test Status",
+            "type": "string"
+          },
+          "last_tested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "最近测试时间",
+            "title": "Last Tested At"
+          },
+          "sheets": {
+            "description": "可见子表",
+            "items": {
+              "$ref": "#/components/schemas/ContractLedgerSheetInfo"
+            },
+            "title": "Sheets",
+            "type": "array"
+          },
+          "source_url": {
+            "description": "飞书电子表格链接",
+            "title": "Source Url",
+            "type": "string"
+          },
+          "spreadsheet_title": {
+            "default": "",
+            "description": "电子表格标题",
+            "title": "Spreadsheet Title",
+            "type": "string"
+          },
+          "sync_error": {
+            "default": "",
+            "description": "最近同步错误",
+            "title": "Sync Error",
+            "type": "string"
+          },
+          "sync_started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "本次同步开始时间",
+            "title": "Sync Started At"
+          },
+          "sync_status": {
+            "default": "",
+            "description": "同步状态",
+            "title": "Sync Status",
+            "type": "string"
+          },
+          "synced_row_count": {
+            "default": 0,
+            "description": "最近成功同步的合同行数",
+            "title": "Synced Row Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "source_url"
+        ],
+        "title": "ContractLedgerConfigResponse",
+        "type": "object"
+      },
+      "ContractLedgerConfigUpsert": {
+        "properties": {
+          "source_url": {
+            "description": "飞书电子表格链接",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Source Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_url"
+        ],
+        "title": "ContractLedgerConfigUpsert",
+        "type": "object"
+      },
+      "ContractLedgerListResponse": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "description": "响应状态码",
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ContractLedgerRowResponse"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "message": {
+            "default": "success",
+            "description": "响应消息",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ContractLedgerListResponse",
+        "type": "object"
+      },
+      "ContractLedgerProbeApiResponse": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "description": "响应状态码",
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ContractLedgerProbeResponse"
+          },
+          "message": {
+            "default": "success",
+            "description": "响应消息",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ContractLedgerProbeApiResponse",
+        "type": "object"
+      },
+      "ContractLedgerProbeResponse": {
+        "properties": {
+          "sheets": {
+            "description": "识别到的子表",
+            "items": {
+              "$ref": "#/components/schemas/ContractLedgerSheetInfo"
+            },
+            "title": "Sheets",
+            "type": "array"
+          },
+          "spreadsheet_title": {
+            "description": "电子表格标题",
+            "title": "Spreadsheet Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "spreadsheet_title"
+        ],
+        "title": "ContractLedgerProbeResponse",
+        "type": "object"
+      },
+      "ContractLedgerRowResponse": {
+        "properties": {
+          "amount_excluding_tax": {
+            "default": "",
+            "description": "不含税金额",
+            "title": "Amount Excluding Tax",
+            "type": "string"
+          },
+          "contract_name": {
+            "default": "",
+            "description": "合同名称",
+            "title": "Contract Name",
+            "type": "string"
+          },
+          "contract_number": {
+            "default": "",
+            "description": "合同号",
+            "title": "Contract Number",
+            "type": "string"
+          },
+          "counterparty": {
+            "default": "",
+            "description": "合同对象",
+            "title": "Counterparty",
+            "type": "string"
+          },
+          "id": {
+            "description": "台账行 ID",
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "month": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "签订月份",
+            "title": "Month"
+          },
+          "remark": {
+            "default": "",
+            "description": "备注",
+            "title": "Remark",
+            "type": "string"
+          },
+          "serial_no": {
+            "default": "",
+            "description": "序号",
+            "title": "Serial No",
+            "type": "string"
+          },
+          "sheet_id": {
+            "description": "来源子表 ID",
+            "title": "Sheet Id",
+            "type": "string"
+          },
+          "sheet_name": {
+            "default": "",
+            "description": "来源子表名称",
+            "title": "Sheet Name",
+            "type": "string"
+          },
+          "signed_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "签订日期",
+            "title": "Signed On"
+          },
+          "signed_on_text": {
+            "default": "",
+            "description": "签订日期原文",
+            "title": "Signed On Text",
+            "type": "string"
+          },
+          "signer": {
+            "default": "",
+            "description": "签订人",
+            "title": "Signer",
+            "type": "string"
+          },
+          "source_row": {
+            "description": "来源行号",
+            "title": "Source Row",
+            "type": "integer"
+          },
+          "tax_rate": {
+            "default": "",
+            "description": "税率",
+            "title": "Tax Rate",
+            "type": "string"
+          },
+          "taxpayer_id": {
+            "default": "",
+            "description": "纳税人识别号",
+            "title": "Taxpayer Id",
+            "type": "string"
+          },
+          "total_amount": {
+            "default": "",
+            "description": "合同总价",
+            "title": "Total Amount",
+            "type": "string"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "签订年份",
+            "title": "Year"
+          }
+        },
+        "required": [
+          "id",
+          "sheet_id",
+          "source_row"
+        ],
+        "title": "ContractLedgerRowResponse",
+        "type": "object"
+      },
+      "ContractLedgerSheetInfo": {
+        "properties": {
+          "recognized": {
+            "description": "是否识别为合同台账",
+            "title": "Recognized",
+            "type": "boolean"
+          },
+          "row_count": {
+            "default": 0,
+            "description": "已同步的合同行数；测试连接时为 0",
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "sheet_id": {
+            "description": "子表 ID",
+            "title": "Sheet Id",
+            "type": "string"
+          },
+          "sheet_name": {
+            "description": "子表名称",
+            "title": "Sheet Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sheet_id",
+          "sheet_name",
+          "recognized"
+        ],
+        "title": "ContractLedgerSheetInfo",
+        "type": "object"
+      },
+      "ContractLedgerSyncApiResponse": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "description": "响应状态码",
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ContractLedgerSyncResult"
+          },
+          "message": {
+            "default": "success",
+            "description": "响应消息",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ContractLedgerSyncApiResponse",
+        "type": "object"
+      },
+      "ContractLedgerSyncResult": {
+        "properties": {
+          "config": {
+            "$ref": "#/components/schemas/ContractLedgerConfigResponse",
+            "description": "同步启动后的配置"
+          }
+        },
+        "required": [
+          "config"
+        ],
+        "title": "ContractLedgerSyncResult",
+        "type": "object"
+      },
       "ContractManagementCreate": {
         "properties": {
           "archive_number": {
@@ -158035,6 +158510,410 @@
           }
         },
         "summary": "采购管理模块信息",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
+    "/api/v1/procurement/contract-ledger": {
+      "get": {
+        "description": "查询已同步的飞书合同台账。未指定年份时默认最新年份，可按月份、签订人、名称和合同对象筛选。",
+        "operationId": "list_contract_ledger_records_api_v1_procurement_contract_ledger_get",
+        "parameters": [
+          {
+            "description": "签订年份",
+            "in": "query",
+            "name": "year",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2100,
+                  "minimum": 1990,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "签订年份",
+              "title": "Year"
+            }
+          },
+          {
+            "description": "签订月份",
+            "in": "query",
+            "name": "month",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 12,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "签订月份",
+              "title": "Month"
+            }
+          },
+          {
+            "description": "签订人",
+            "in": "query",
+            "name": "signer",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "签订人",
+              "title": "Signer"
+            }
+          },
+          {
+            "description": "合同名称",
+            "in": "query",
+            "name": "contract_name",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "合同名称",
+              "title": "Contract Name"
+            }
+          },
+          {
+            "description": "合同对象",
+            "in": "query",
+            "name": "counterparty",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 255,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "合同对象",
+              "title": "Counterparty"
+            }
+          },
+          {
+            "description": "不按年份过滤",
+            "in": "query",
+            "name": "all_years",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "不按年份过滤",
+              "title": "All Years",
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "页码",
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "description": "页码",
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "每页条数",
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "description": "每页条数",
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractLedgerListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查询采购合同台账",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
+    "/api/v1/procurement/contract-ledger-config": {
+      "get": {
+        "description": "仅系统管理员可查看合同台账使用的飞书电子表格链接。",
+        "operationId": "get_contract_ledger_config_record_api_v1_procurement_contract_ledger_config_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractLedgerConfigApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "获取采购合同台账配置",
+        "tags": [
+          "采购管理"
+        ]
+      },
+      "put": {
+        "description": "仅系统管理员可保存。保存前会读取全部可见子表并确认至少一张是合同台账。",
+        "operationId": "save_contract_ledger_config_record_api_v1_procurement_contract_ledger_config_put",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractLedgerConfigUpsert"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractLedgerConfigApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "保存采购合同台账配置",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
+    "/api/v1/procurement/contract-ledger-config/sync": {
+      "post": {
+        "description": "读取已保存电子表格的全部可见子表，替换本地合同台账。同步在后台执行。",
+        "operationId": "sync_contract_ledger_record_api_v1_procurement_contract_ledger_config_sync_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractLedgerSyncApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "同步采购合同台账",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
+    "/api/v1/procurement/contract-ledger-config/test": {
+      "post": {
+        "description": "读取飞书电子表格的全部可见子表，并识别含签订日期和合同名称的表头。",
+        "operationId": "test_contract_ledger_config_record_api_v1_procurement_contract_ledger_config_test_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractLedgerConfigUpsert"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractLedgerProbeApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "测试采购合同台账",
         "tags": [
           "采购管理"
         ]

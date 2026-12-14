@@ -1006,3 +1006,239 @@ class MaterialPriceRecord(BaseModel):
         server_default="{}",
         comment="原始行数据",
     )
+
+
+class ContractLedgerConfig(BaseModel):
+    """采购合同台账绑定的飞书电子表格。全库只保留一行。"""
+
+    __tablename__ = "contract_ledger_configs"
+    __table_args__ = (
+        UniqueConstraint(
+            "config_key",
+            name="uq_procurement_contract_ledger_config_key",
+        ),
+        {"schema": "procurement"},
+    )
+
+    config_key: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="contract-ledger",
+        server_default="contract-ledger",
+        comment="配置业务键",
+    )
+    source_url: Mapped[str] = mapped_column(
+        String(1024),
+        nullable=False,
+        comment="飞书电子表格原始链接",
+    )
+    spreadsheet_token: Mapped[str] = mapped_column(
+        String(128),
+        nullable=False,
+        comment="解析后的电子表格 token",
+    )
+    spreadsheet_title: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="电子表格标题",
+    )
+    sheets: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSONB,
+        nullable=False,
+        default=list,
+        server_default="[]",
+        comment="可见子表及是否识别为合同台账",
+    )
+    last_test_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="not_tested",
+        server_default="not_tested",
+        comment="最近测试状态",
+    )
+    last_test_error: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        server_default="",
+        comment="最近测试错误",
+    )
+    last_tested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        comment="最近测试时间",
+    )
+    sync_status: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="not_synced",
+        server_default="not_synced",
+        comment="同步状态",
+    )
+    sync_error: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        server_default="",
+        comment="最近同步错误",
+    )
+    sync_started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        comment="本次同步开始时间",
+    )
+    last_synced_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+        comment="最近成功同步时间",
+    )
+    synced_row_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+        comment="最近成功同步的合同行数",
+    )
+
+
+class ContractLedgerRow(BaseModel):
+    """合同台账同步后的本地行。页面只读这里。"""
+
+    __tablename__ = "contract_ledger_rows"
+    __table_args__ = (
+        Index(
+            "ix_procurement_contract_ledger_rows_year_month",
+            "year",
+            "month",
+        ),
+        Index("ix_procurement_contract_ledger_rows_signer", "signer"),
+        Index(
+            "ix_procurement_contract_ledger_rows_contract_name",
+            "contract_name",
+        ),
+        Index(
+            "ix_procurement_contract_ledger_rows_sheet_row",
+            "config_id",
+            "sheet_id",
+            "source_row",
+        ),
+        {"schema": "procurement"},
+    )
+
+    config_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("procurement.contract_ledger_configs.id"),
+        nullable=False,
+        comment="所属台账配置",
+    )
+    sheet_id: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        comment="来源子表 ID",
+    )
+    sheet_name: Mapped[str] = mapped_column(
+        String(128),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="来源子表名称",
+    )
+    source_row: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        comment="来源行号（1 起）",
+    )
+    serial_no: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="序号",
+    )
+    signed_on: Mapped[date | None] = mapped_column(
+        Date,
+        nullable=True,
+        comment="签订日期",
+    )
+    signed_on_text: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="签订日期原文",
+    )
+    year: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment="签订年份",
+    )
+    month: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+        comment="签订月份",
+    )
+    contract_name: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="合同名称",
+    )
+    counterparty: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="合同对象",
+    )
+    contract_number: Mapped[str] = mapped_column(
+        String(128),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="合同号",
+    )
+    total_amount: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="合同总价原文",
+    )
+    amount_excluding_tax: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="不含税金额原文",
+    )
+    taxpayer_id: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="合同对象纳税人识别号",
+    )
+    signer: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="签订人",
+    )
+    remark: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="",
+        server_default="",
+        comment="备注",
+    )
+    tax_rate: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="",
+        server_default="",
+        comment="税率原文",
+    )

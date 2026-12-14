@@ -374,6 +374,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         logger.exception("Warehouse scheduled sync could not register (non-fatal)")
 
     try:
+        from app.modules.procurement.contract_ledger_schedule import (
+            contract_ledger_daily_sync_task,
+        )
+
+        scheduler_registry.register_task(contract_ledger_daily_sync_task)
+    except Exception:
+        logger.exception("采购合同台账每日镜像同步未能注册")
+
+    try:
         from app.modules.environment.hazard_ledger import hazard_snapshot_task
         from app.modules.environment.inspection_notify import (
             inspection_notification_task,

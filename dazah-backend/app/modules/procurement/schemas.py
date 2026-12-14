@@ -1082,9 +1082,7 @@ class HardwarePlanCheckResult(BaseModel):
     sheet_name: str = Field(..., description="核对的工作表")
     title: str = Field("", description="表格标题")
     period: str | None = Field(None, description="计划年月，如 2026-12")
-    recognized_by: HardwarePlanRecognizedBy = Field(
-        ..., description="列标题识别方式"
-    )
+    recognized_by: HardwarePlanRecognizedBy = Field(..., description="列标题识别方式")
     rows: list[HardwarePlanGroupRow] = Field(
         default_factory=list, description="按物料编码汇总的核对结果"
     )
@@ -1108,6 +1106,7 @@ class HardwarePlanCheckApiResponse(BaseModel):
     message: str = Field("success", description="响应消息")
     data: HardwarePlanCheckResult
     meta: dict[str, Any] | None = None
+
 
 class PriceImportSampleRow(BaseModel):
     """预览样例行：识别结果的关键字段。"""
@@ -1187,4 +1186,131 @@ class PriceImportResultApiResponse(BaseModel):
     code: int = Field(200, description="响应状态码")
     message: str = Field("success", description="响应消息")
     data: PriceImportResult
+    meta: dict[str, Any] | None = None
+
+
+class ContractLedgerSheetInfo(BaseModel):
+    sheet_id: str = Field(..., description="子表 ID")
+    sheet_name: str = Field(..., description="子表名称")
+    recognized: bool = Field(..., description="是否识别为合同台账")
+    row_count: int = Field(0, description="已同步的合同行数；测试连接时为 0")
+
+
+class ContractLedgerConfigUpsert(BaseModel):
+    source_url: str = Field(
+        ...,
+        min_length=1,
+        max_length=1024,
+        description="飞书电子表格链接",
+    )
+
+
+class ContractLedgerConfigResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID = Field(..., description="配置 ID")
+    source_url: str = Field(..., description="飞书电子表格链接")
+    spreadsheet_title: str = Field("", description="电子表格标题")
+    sheets: list[ContractLedgerSheetInfo] = Field(
+        default_factory=list,
+        description="可见子表",
+    )
+    last_test_status: str = Field("", description="最近测试状态")
+    last_test_error: str = Field("", description="最近测试错误")
+    last_tested_at: datetime | None = Field(None, description="最近测试时间")
+    sync_status: str = Field("", description="同步状态")
+    sync_error: str = Field("", description="最近同步错误")
+    sync_started_at: datetime | None = Field(None, description="本次同步开始时间")
+    last_synced_at: datetime | None = Field(None, description="最近成功同步时间")
+    synced_row_count: int = Field(0, description="最近成功同步的合同行数")
+
+
+class ContractLedgerConfigApiResponse(BaseModel):
+    code: int = Field(200, description="响应状态码")
+    message: str = Field("success", description="响应消息")
+    data: ContractLedgerConfigResponse | None = None
+    meta: dict[str, Any] | None = None
+
+
+class ContractLedgerProbeResponse(BaseModel):
+    spreadsheet_title: str = Field(..., description="电子表格标题")
+    sheets: list[ContractLedgerSheetInfo] = Field(
+        default_factory=list,
+        description="识别到的子表",
+    )
+
+
+class ContractLedgerProbeApiResponse(BaseModel):
+    code: int = Field(200, description="响应状态码")
+    message: str = Field("success", description="响应消息")
+    data: ContractLedgerProbeResponse
+    meta: dict[str, Any] | None = None
+
+
+class ContractLedgerSyncResult(BaseModel):
+    config: ContractLedgerConfigResponse = Field(..., description="同步启动后的配置")
+
+
+class ContractLedgerSyncApiResponse(BaseModel):
+    code: int = Field(200, description="响应状态码")
+    message: str = Field("success", description="响应消息")
+    data: ContractLedgerSyncResult
+    meta: dict[str, Any] | None = None
+
+
+class ContractLedgerRowResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID = Field(..., description="台账行 ID")
+    sheet_id: str = Field(..., description="来源子表 ID")
+    sheet_name: str = Field("", description="来源子表名称")
+    source_row: int = Field(..., description="来源行号")
+    serial_no: str = Field("", description="序号")
+    signed_on: date | None = Field(None, description="签订日期")
+    signed_on_text: str = Field("", description="签订日期原文")
+    year: int | None = Field(None, description="签订年份")
+    month: int | None = Field(None, description="签订月份")
+    contract_name: str = Field("", description="合同名称")
+    counterparty: str = Field("", description="合同对象")
+    contract_number: str = Field("", description="合同号")
+    total_amount: str = Field("", description="合同总价")
+    amount_excluding_tax: str = Field("", description="不含税金额")
+    taxpayer_id: str = Field("", description="纳税人识别号")
+    signer: str = Field("", description="签订人")
+    remark: str = Field("", description="备注")
+    tax_rate: str = Field("", description="税率")
+
+
+class ContractLedgerCreate(BaseModel):
+    signed_on: date = Field(..., description="签订日期")
+    contract_name: str = Field(
+        ...,
+        min_length=1,
+        max_length=255,
+        description="合同名称",
+    )
+    counterparty: str = Field("", max_length=255, description="合同对象")
+    contract_number: str = Field(
+        ...,
+        min_length=1,
+        max_length=128,
+        description="合同号",
+    )
+    total_amount: str = Field("", max_length=64, description="合同总价")
+    amount_excluding_tax: str = Field("", max_length=64, description="合同列不含税金额")
+    signer: str = Field("", max_length=64, description="签订人")
+    remark: str = Field("", max_length=2000, description="备注")
+
+
+class ContractLedgerEntryApiResponse(BaseModel):
+    code: int = Field(200, description="响应状态码")
+    message: str = Field("success", description="响应消息")
+    data: ContractLedgerRowResponse
+    meta: dict[str, Any] | None = None
+
+
+class ContractLedgerListResponse(BaseModel):
+    code: int = Field(200, description="响应状态码")
+    message: str = Field("success", description="响应消息")
+    data: list[ContractLedgerRowResponse]
     meta: dict[str, Any] | None = None

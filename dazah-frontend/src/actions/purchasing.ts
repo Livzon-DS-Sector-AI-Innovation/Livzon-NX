@@ -18,6 +18,10 @@ import type {
   InvoiceRecognitionRecordDeleteResponse,
   InvoiceRecognitionResponse,
   MaterialPriceFillPreviewApiResponse,
+  ContractLedgerConfigApiResponse,
+  ContractLedgerEntryApiResponse,
+  ContractLedgerProbeApiResponse,
+  ContractLedgerSyncApiResponse,
   MaterialSourceConfigApiResponse,
   MaterialSourceConfigUpsert,
   MaterialSourceProbeApiResponse,
@@ -228,6 +232,8 @@ export type ContractGenerateActionResult =
       contentType: string
       base64: string
       recordId?: string
+      ledgerStatus?: string
+      ledgerMessage?: string
     }
   | {
       ok: false
@@ -270,6 +276,17 @@ export async function generateProcurementContract(
     contentType,
     base64: Buffer.from(arrayBuffer).toString('base64'),
     recordId: response.headers.get('x-contract-record-id') || undefined,
+    ledgerStatus: response.headers.get('x-contract-ledger-status') || undefined,
+    ledgerMessage: decodeLedgerMessage(response.headers.get('x-contract-ledger-message')),
+  }
+}
+
+function decodeLedgerMessage(value: string | null) {
+  if (!value) return undefined
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
   }
 }
 
@@ -508,6 +525,71 @@ export async function saveProcurementMaterialSource(
     '物料数据源保存失败',
   )
   revalidatePath('/purchasing')
+  revalidatePath('/purchasing/settings')
+  return response
+}
+
+export async function createProcurementContractLedger(payload: {
+  signed_on: string
+  contract_name: string
+  counterparty?: string
+  contract_number: string
+  total_amount?: string
+  amount_excluding_tax?: string
+  signer?: string
+  remark?: string
+}): Promise<ContractLedgerEntryApiResponse> {
+  const response = await procurementJsonFetch<ContractLedgerEntryApiResponse>(
+    '/api/v1/procurement/contract-ledger',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    '新建合同失败',
+  )
+  revalidatePath('/purchasing/contract-summary')
+  return response
+}
+
+export async function testProcurementContractLedger(
+  sourceUrl: string,
+): Promise<ContractLedgerProbeApiResponse> {
+  return procurementJsonFetch<ContractLedgerProbeApiResponse>(
+    '/api/v1/procurement/contract-ledger-config/test',
+    {
+      method: 'POST',
+      body: JSON.stringify({ source_url: sourceUrl }),
+    },
+    '合同台账连接测试失败',
+  )
+}
+
+export async function saveProcurementContractLedger(
+  sourceUrl: string,
+): Promise<ContractLedgerConfigApiResponse> {
+  const response = await procurementJsonFetch<ContractLedgerConfigApiResponse>(
+    '/api/v1/procurement/contract-ledger-config',
+    {
+      method: 'PUT',
+      body: JSON.stringify({ source_url: sourceUrl }),
+    },
+    '合同台账保存失败',
+  )
+  revalidatePath('/purchasing/settings')
+  revalidatePath('/purchasing/contract-summary')
+  return response
+}
+
+export async function syncProcurementContractLedger(): Promise<ContractLedgerSyncApiResponse> {
+  const response = await procurementJsonFetch<ContractLedgerSyncApiResponse>(
+    '/api/v1/procurement/contract-ledger-config/sync',
+    {
+      method: 'POST',
+      body: JSON.stringify({}),
+    },
+    '合同台账同步失败',
+  )
+  revalidatePath('/purchasing/contract-summary')
   revalidatePath('/purchasing/settings')
   return response
 }

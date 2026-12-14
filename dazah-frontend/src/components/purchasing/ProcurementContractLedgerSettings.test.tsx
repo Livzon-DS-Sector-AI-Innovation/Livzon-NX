@@ -1,0 +1,109 @@
+/* @vitest-environment happy-dom */
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { App } from 'antd'
+import { ProcurementContractLedgerSettings } from './ProcurementContractLedgerSettings'
+
+vi.mock('@/actions/purchasing', () => ({
+  testProcurementContractLedger: vi.fn(),
+  saveProcurementContractLedger: vi.fn(),
+  syncProcurementContractLedger: vi.fn(),
+}))
+vi.mock('@/lib/api/purchasing', () => ({
+  fetchContractLedgerConfig: vi.fn(),
+}))
+
+import {
+  saveProcurementContractLedger,
+  syncProcurementContractLedger,
+  testProcurementContractLedger,
+} from '@/actions/purchasing'
+
+let root: Root
+let host: HTMLDivElement
+
+beforeEach(() => {
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  host.remove()
+})
+
+function button(label: string) {
+  return [...host.querySelectorAll('button')].find(
+    (node) => node.textContent?.replace(/\s/g, '') === label,
+  )
+}
+
+async function flush() {
+  await act(async () => {
+    await Promise.resolve()
+  })
+}
+
+const savedConfig = {
+  id: 'cfg-1',
+  source_url: 'https://example.feishu.cn/sheets/token',
+  spreadsheet_title: '采购合同登记表',
+  sheets: [{ sheet_id: 's1', sheet_name: '2024年至今', recognized: true, row_count: 12 }],
+  synced_row_count: 12,
+  last_synced_at: '2026-12-14T06:10:00Z',
+  sync_status: 'idle',
+  sync_error: '',
+}
+
+it('warns when the link is empty and then tests, saves, and starts a sync', async () => {
+  vi.mocked(testProcurementContractLedger).mockResolvedValue({
+    code: 200,
+    message: 'ok',
+    data: {
+      spreadsheet_title: '采购合同登记表',
+      sheets: [{ sheet_id: 's1', sheet_name: '2024年至今', recognized: true, row_count: 12 }],
+    },
+  })
+  vi.mocked(saveProcurementContractLedger).mockResolvedValue({
+    code: 200,
+    message: 'ok',
+    data: savedConfig,
+  })
+  vi.mocked(syncProcurementContractLedger).mockResolvedValue({
+    code: 200,
+    message: 'ok',
+    data: { config: { ...savedConfig, sync_status: 'syncing' } },
+  })
+
+  await act(async () => {
+    root.render(
+      <App>
+        <ProcurementContractLedgerSettings initialConfig={savedConfig} initialLoadFailed />
+      </App>,
+    )
+  })
+  expect(host.textContent).toContain('合同台账配置读取失败')
+  expect(host.textContent).toContain('已同步 12 行')
+
+  await act(async () => {
+    button('测试连接')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  await flush()
+  expect(host.textContent).toContain('2024年至今')
+  expect(host.textContent).toContain('已识别')
+
+  await act(async () => {
+    button('保存')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  await flush()
+  expect(host.textContent).toContain('表格：采购合同登记表')
+  expect(host.textContent).toContain('已同步 12 行')
+
+  await act(async () => {
+    button('同步台账')?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  })
+  await flush()
+  expect(syncProcurementContractLedger).toHaveBeenCalled()
+})

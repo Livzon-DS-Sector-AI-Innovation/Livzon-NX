@@ -27,6 +27,16 @@ from app.core.upload_security import read_upload_secure, safe_upload_filename
 from app.modules.procurement.contract_generator import (
     get_contract_template_metadata,
 )
+from app.modules.procurement.contract_ledger import (
+    ContractLedgerError,
+    claim_contract_ledger_sync,
+    create_contract_ledger_entry,
+    get_contract_ledger_config,
+    list_contract_ledger,
+    probe_contract_ledger,
+    run_contract_ledger_sync,
+    save_contract_ledger_config,
+)
 from app.modules.procurement.error_contract import (
     ProcurementErrorCode,
     ProcurementOperationError,
@@ -49,7 +59,10 @@ from app.modules.procurement.material_source import (
     sync_material_source,
     test_material_source_config,
 )
-from app.modules.procurement.models import MaterialSourceConfig
+from app.modules.procurement.models import (
+    ContractLedgerConfig,
+    MaterialSourceConfig,
+)
 from app.modules.procurement.price_history_import import (
     MAX_UPLOAD_BYTES as PRICE_IMPORT_MAX_UPLOAD_BYTES,
 )
@@ -81,6 +94,17 @@ from app.modules.procurement.price_table_fill import (
 from app.modules.procurement.schemas import (
     ContractCategory,
     ContractGenerateRequest,
+    ContractLedgerConfigApiResponse,
+    ContractLedgerConfigResponse,
+    ContractLedgerConfigUpsert,
+    ContractLedgerCreate,
+    ContractLedgerEntryApiResponse,
+    ContractLedgerListResponse,
+    ContractLedgerProbeApiResponse,
+    ContractLedgerProbeResponse,
+    ContractLedgerRowResponse,
+    ContractLedgerSyncApiResponse,
+    ContractLedgerSyncResult,
     ContractRecordApiResponse,
     ContractRecordListResponse,
     ContractRecordResponse,
@@ -154,7 +178,7 @@ from app.modules.procurement.service import (
     update_purchase_request,
 )
 from app.platform.audit.service import record_audit_log
-from app.platform.identity.deps import AdminUser
+from app.platform.identity.deps import AdminUser, CurrentUser
 from app.platform.integrations.feishu.client import FeishuClient
 from app.platform.integrations.feishu.sheets import read_sheet_grid
 from app.shared.module_api import create_module_router
@@ -281,15 +305,15 @@ async def save_material_source_config_record(
         raise HTTPException(status_code=404, detail="采购物料数据源配置不存在")
     config = refreshed_config
     return success_response(
-        data=_material_source_config_response(config).model_dump(
-            mode="json"
-        ),
+        data=_material_source_config_response(config).model_dump(mode="json"),
         message="采购物料数据源配置已保存",
     )
 
 
 async def _run_material_source_sync(
-    config_id: UUID, run_id: UUID, user_id: UUID,
+    config_id: UUID,
+    run_id: UUID,
+    user_id: UUID,
 ) -> None:
     async with async_session_factory() as session:
         try:
@@ -1004,7 +1028,14 @@ async def create_contract(
     db: AsyncSession = Depends(get_db),
 ) -> Any:
     try:
-        buffer, filename, media_type, record = await generate_and_store_contract(
+        (
+            buffer,
+            filename,
+            media_type,
+            record,
+            ledger_status,
+            ledger_message,
+        ) = await generate_and_store_contract(
             db,
             payload,
         )
@@ -1020,6 +1051,8 @@ async def create_contract(
         headers={
             "Content-Disposition": f"attachment; filename*=utf-8''{encoded_filename}",
             "X-Contract-Record-Id": str(record.id),
+            "X-Contract-Ledger-Status": ledger_status,
+            "X-Contract-Ledger-Message": quote(ledger_message),
         },
     )
 
@@ -1063,6 +1096,228 @@ async def get_contract_file(
             "Content-Disposition": f"attachment; filename*=utf-8''{encoded_filename}"
         },
     )
+
+
+def _contract_ledger_error(exc: ContractLedgerError) -> HTTPException:
+    return HTTPException(status_code=exc.status_code, detail=exc.public_message)
+
+
+def _contract_ledger_config_data(config: Any) -> dict[str, Any]:
+    return ContractLedgerConfigResponse.model_validate(config).model_dump(mode="json")
+
+
+@router.get(
+    "/contract-ledger-config",
+    summary="获取采购合同台账配置",
+    description="仅系统管理员可查看合同台账使用的飞书电子表格链接。",
+    response_model=ContractLedgerConfigApiResponse,
+)
+async def get_contract_ledger_config_record(
+    _admin: AdminUser,
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    config = await get_contract_ledger_config(db)
+    data = _contract_ledger_config_data(config) if config is not None else None
+    return success_response(data=data)
+
+
+@router.post(
+    "/contract-ledger-config/test",
+    summary="测试采购合同台账",
+    description="读取飞书电子表格的全部可见子表，并识别含签订日期和合同名称的表头。",
+    response_model=ContractLedgerProbeApiResponse,
+)
+async def test_contract_ledger_config_record(
+    payload: ContractLedgerConfigUpsert,
+    _admin: AdminUser,
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    try:
+        probe = await probe_contract_ledger(db, payload.source_url)
+    except ContractLedgerError as exc:
+        raise _contract_ledger_error(exc) from exc
+    return success_response(
+        data=ContractLedgerProbeResponse.model_validate(probe.as_dict()).model_dump(
+            mode="json"
+        )
+    )
+
+
+@router.put(
+    "/contract-ledger-config",
+    summary="保存采购合同台账配置",
+    description="仅系统管理员可保存。保存前会读取全部可见子表并确认至少一张是合同台账。",
+    response_model=ContractLedgerConfigApiResponse,
+)
+async def save_contract_ledger_config_record(
+    payload: ContractLedgerConfigUpsert,
+    admin: AdminUser,
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    try:
+        config = await save_contract_ledger_config(
+            db,
+            payload.source_url,
+            user_id=admin.id,
+        )
+    except ContractLedgerError as exc:
+        raise _contract_ledger_error(exc) from exc
+    await record_audit_log(
+        db,
+        action="procurement_contract_ledger_config_updated",
+        user_id=admin.id,
+        resource_type="procurement_contract_ledger_config",
+        resource_id=config.id,
+        new_value={
+            "spreadsheet_title": config.spreadsheet_title,
+            "sheet_count": len(config.sheets or []),
+            "last_test_status": config.last_test_status,
+        },
+    )
+    refreshed = await get_contract_ledger_config(db)
+    if refreshed is None:
+        raise HTTPException(status_code=404, detail="合同台账配置不存在")
+    return success_response(
+        data=_contract_ledger_config_data(refreshed),
+        message="采购合同台账配置已保存",
+    )
+
+
+async def _run_contract_ledger_sync(config_id: UUID, user_id: UUID) -> None:
+    logger.info("Contract ledger sync started for %s", config_id)
+    async with async_session_factory() as session:
+        try:
+            config = await run_contract_ledger_sync(
+                session,
+                config_id=config_id,
+                user_id=user_id,
+            )
+            await record_audit_log(
+                session,
+                action="procurement_contract_ledger_synced",
+                user_id=user_id,
+                resource_type="procurement_contract_ledger_config",
+                resource_id=config.id,
+                new_value={
+                    "synced_row_count": config.synced_row_count,
+                    "sheet_count": len(config.sheets or []),
+                },
+            )
+            await session.commit()
+        except ContractLedgerError as exc:
+            logger.warning(
+                "Contract ledger sync stopped: %s (%s)",
+                exc.public_message,
+                type(exc).__name__,
+            )
+            await session.commit()
+        except Exception:
+            logger.exception("Contract ledger sync crashed")
+            await session.rollback()
+            failed = await session.get(ContractLedgerConfig, config_id)
+            if failed is not None:
+                failed.sync_status = "error"
+                failed.sync_error = "合同台账同步失败"
+                await session.commit()
+
+
+@router.post(
+    "/contract-ledger-config/sync",
+    summary="同步采购合同台账",
+    description="读取已保存电子表格的全部可见子表，替换本地合同台账。同步在后台执行。",
+    response_model=ContractLedgerSyncApiResponse,
+)
+async def sync_contract_ledger_record(
+    admin: AdminUser,
+    background_tasks: BackgroundTasks,
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    try:
+        config = await claim_contract_ledger_sync(db, user_id=admin.id)
+    except ContractLedgerError as exc:
+        raise _contract_ledger_error(exc) from exc
+    data = ContractLedgerSyncResult(
+        config=ContractLedgerConfigResponse.model_validate(config)
+    )
+    await db.commit()
+    background_tasks.add_task(
+        _run_contract_ledger_sync,
+        config_id=config.id,
+        user_id=admin.id,
+    )
+    return success_response(
+        data=data.model_dump(mode="json"),
+        message="采购合同台账同步已启动",
+    )
+
+
+@router.post(
+    "/contract-ledger",
+    summary="新建采购合同台账",
+    description="在合同汇总页新增一行，并追加到已绑定飞书表格中仍在使用的子表。",
+    response_model=ContractLedgerEntryApiResponse,
+)
+async def create_contract_ledger_record(
+    payload: ContractLedgerCreate,
+    user: CurrentUser,
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    if user is None:
+        raise HTTPException(status_code=401, detail="未登录")
+    try:
+        row = await create_contract_ledger_entry(
+            db,
+            signed_on=payload.signed_on,
+            contract_name=payload.contract_name,
+            counterparty=payload.counterparty,
+            contract_number=payload.contract_number,
+            total_amount=payload.total_amount,
+            amount_excluding_tax=payload.amount_excluding_tax,
+            signer=payload.signer,
+            remark=payload.remark,
+            user_id=user.id,
+        )
+    except ContractLedgerError as exc:
+        raise _contract_ledger_error(exc) from exc
+    return success_response(
+        data=ContractLedgerRowResponse.model_validate(row).model_dump(mode="json"),
+        message="合同已写入飞书台账",
+    )
+
+
+@router.get(
+    "/contract-ledger",
+    summary="查询采购合同台账",
+    description="查询已同步的飞书合同台账。未指定年份时默认最新年份，可按月份、签订人、名称和合同对象筛选。",
+    response_model=ContractLedgerListResponse,
+)
+async def list_contract_ledger_records(
+    year: int | None = Query(None, ge=1990, le=2100, description="签订年份"),
+    month: int | None = Query(None, ge=1, le=12, description="签订月份"),
+    signer: str | None = Query(None, max_length=64, description="签订人"),
+    contract_name: str | None = Query(None, max_length=255, description="合同名称"),
+    counterparty: str | None = Query(None, max_length=255, description="合同对象"),
+    all_years: bool = Query(False, description="不按年份过滤"),
+    page: int = Query(default=1, ge=1, description="页码"),
+    page_size: int = Query(default=20, ge=1, le=100, description="每页条数"),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    rows, total, meta = await list_contract_ledger(
+        db,
+        year=year,
+        month=month,
+        signer=signer,
+        contract_name=contract_name,
+        counterparty=counterparty,
+        all_years=all_years,
+        page=page,
+        page_size=page_size,
+    )
+    data = [
+        ContractLedgerRowResponse.model_validate(row).model_dump(mode="json")
+        for row in rows
+    ]
+    return paginated_response(data, page, page_size, total, extra_meta=meta)
 
 
 @router.get(
@@ -1366,10 +1621,7 @@ async def import_price_history_records(
     if sheet_plan:
         try:
             raw_items = json.loads(sheet_plan)
-            plan = [
-                PriceImportSheetPlanItem.model_validate(item)
-                for item in raw_items
-            ]
+            plan = [PriceImportSheetPlanItem.model_validate(item) for item in raw_items]
         except (json.JSONDecodeError, ValidationError) as exc:
             raise AppException(
                 status_code=422, message="导入确认参数格式不正确"
@@ -1410,9 +1662,7 @@ async def _run_plan_review(
 ) -> tuple[Any, bytes, str]:
     """按来源执行预审：Excel 上传或飞书表格链接。返回 (结果, 回填字节, 文件名)。"""
     if content is not None:
-        result = await preview_plan_review(
-            db, content=content, file_name=file_name
-        )
+        result = await preview_plan_review(db, content=content, file_name=file_name)
         filled = fill_plan_review_workbook(content, result=result)
         return to_preview_schema(result), filled, output_file_name(file_name)
     from app.modules.warehouse import public_api as warehouse_public_api
