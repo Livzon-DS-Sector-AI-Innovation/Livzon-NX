@@ -33,6 +33,7 @@ import {PlusOutlined,
   BarChartOutlined,
   ClockCircleOutlined,} from '@ant-design/icons'
 import { getBatches, createBatch, updateBatch, deleteBatch } from '@/actions/production'
+import PlatformNotice from '@/components/shared/PlatformNotice'
 import type { Batch, BatchFormData, BatchStatus } from '@/types/production'
 import { BatchStatus as BatchStatusEnum, BATCH_STATUS_OPTIONS } from '@/types/production'
 import {
@@ -43,23 +44,7 @@ import {
 
 const { Text, Title } = Typography
 
-function getProductionPeriodLabel(): string {
-  const now = new Date()
-  const day = now.getDate()
-  const year = now.getFullYear()
-  const month = now.getMonth()
-  let start: Date, end: Date
-  if (day >= 27) {
-    start = new Date(year, month, 27)
-    end = new Date(year, month + 1, 26)
-  } else {
-    start = new Date(year, month - 1, 27)
-    end = new Date(year, month, 26)
-  }
-  const fmt = (d: Date) => `${d.getMonth() + 1}月${d.getDate()}日`
-  const prodMonth = end.getMonth() + 1
-  return `${prodMonth}月生产批次数据查看与管理（${fmt(start)}-${fmt(end)}）`
-}
+const BATCH_QUERY_PAGE_SIZE = 200
 
 // Helper to get status color
 const getStatusColor = (status: BatchStatus) => {
@@ -107,9 +92,10 @@ interface ProductDataViewProps {
   productName: string
   /** Legacy product routes inherit the overview page identity. */
   pageKey?: ProductionPageKey
+  onViewFermentation?: () => void
 }
 
-export default function ProductDataView({ productName, pageKey }: ProductDataViewProps) {
+export default function ProductDataView({ productName, pageKey, onViewFermentation }: ProductDataViewProps) {
   const { message, modal } = App.useApp()
   const permissions = useProductionPermissions(pageKey || PRODUCTION_PAGE_KEYS.overview)
   const canOperate = permissions.canOperate
@@ -117,7 +103,8 @@ export default function ProductDataView({ productName, pageKey }: ProductDataVie
   const canExport = permissions.canExport
   const [form] = Form.useForm()
   const [editForm] = Form.useForm()
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [batches, setBatches] = useState<Batch[]>([])
   const [allBatches, setAllBatches] = useState<Batch[]>([])
   const [modalVisible, setModalVisible] = useState(false)
@@ -142,16 +129,24 @@ export default function ProductDataView({ productName, pageKey }: ProductDataVie
 
   const loadBatches = async () => {
     setLoading(true)
+    setLoadError('')
     try {
-      const response = await getBatches({ page: 1, page_size: 10000 })
-      if (response.code === 200) {
-        const filtered = response.data.filter(
-          (b: Batch) => b.product_name === productName
-        )
-        setAllBatches(filtered)
+      const matching: Batch[] = []
+      for (let currentPage = 1; ; currentPage += 1) {
+        const response = await getBatches({ page: currentPage, page_size: BATCH_QUERY_PAGE_SIZE })
+        if (response.code !== 200 || !Array.isArray(response.data)) {
+          setLoadError(response.code === 403 ? '当前账号无权读取批次台账' : '加载批次数据失败')
+          return
+        }
+        matching.push(...response.data.filter(batch => batch.product_name === productName))
+        const total = response.meta?.total
+        if (!response.data.length || (total == null
+          ? response.data.length < BATCH_QUERY_PAGE_SIZE
+          : currentPage * BATCH_QUERY_PAGE_SIZE >= total)) break
       }
+      setAllBatches(matching)
     } catch {
-      message.error('加载批次数据失败')
+      setLoadError('加载批次数据失败')
     } finally {
       setLoading(false)
     }
@@ -372,14 +367,17 @@ export default function ProductDataView({ productName, pageKey }: ProductDataVie
           <ExperimentOutlined className="mr-2" />
           {productName} - 数据管理
         </Title>
-        <Text type="secondary">{getProductionPeriodLabel()}</Text>
+        <Text type="secondary">在此查看已登记的批次数据</Text>
       </div>
 
       {/* 统计卡片 */}
-      <Row gutter={16} className="mb-6">
+      {loadError && <PlatformNotice type="error" title={loadError} className="mb-6" showRulesLink={false}
+        action={<Button size="small" onClick={() => void loadBatches()}>重试</Button>} />}
+      {!loadError && <Row gutter={16} className="mb-6">
         <Col span={4}>
           <Card size="small">
             <Statistic
+              loading={loading}
               title="总批次"
               value={stats.total}
               prefix={<BarChartOutlined />}
@@ -390,6 +388,7 @@ export default function ProductDataView({ productName, pageKey }: ProductDataVie
         <Col span={4}>
           <Card size="small">
             <Statistic
+              loading={loading}
               title="计划产量"
               value={stats.targetYield}
               prefix={<PieChartOutlined />}
@@ -401,6 +400,7 @@ export default function ProductDataView({ productName, pageKey }: ProductDataVie
         <Col span={4}>
           <Card size="small">
             <Statistic
+              loading={loading}
               title="执行中"
               value={stats.inProgress}
               prefix={<ClockCircleOutlined />}
@@ -411,6 +411,7 @@ export default function ProductDataView({ productName, pageKey }: ProductDataVie
         <Col span={4}>
           <Card size="small">
             <Statistic
+              loading={loading}
               title="已完成"
               value={stats.completed}
               prefix={<CheckCircleOutlined />}
@@ -421,6 +422,7 @@ export default function ProductDataView({ productName, pageKey }: ProductDataVie
         <Col span={4}>
           <Card size="small">
             <Statistic
+              loading={loading}
               title="总产量"
               value={stats.totalYield}
               prefix={<CheckCircleOutlined />}
@@ -432,6 +434,7 @@ export default function ProductDataView({ productName, pageKey }: ProductDataVie
         <Col span={4}>
           <Card size="small">
             <Statistic
+              loading={loading}
               title="完成率"
               value={stats.total > 0 ? Math.round((stats.completed / stats.total) * 100) : 0}
               prefix={<BarChartOutlined />}
@@ -440,7 +443,7 @@ export default function ProductDataView({ productName, pageKey }: ProductDataVie
             />
           </Card>
         </Col>
-      </Row>
+      </Row>}
 
       {/* 批次列表 */}
       <Card
@@ -491,14 +494,20 @@ export default function ProductDataView({ productName, pageKey }: ProductDataVie
 
         <Table
           columns={columns}
-          dataSource={paginatedBatches}
+          dataSource={loadError ? [] : paginatedBatches}
+          locale={{ emptyText: loading || loadError ? null : allBatches.length ? '没有符合筛选条件的批次' : (
+            <Space orientation="vertical" size={4}>
+              <Text type="secondary">台账暂无已登记的批次</Text>
+              {onViewFermentation && <Button type="link" onClick={onViewFermentation}>查看排产和飞书实测</Button>}
+            </Space>
+          ) }}
           rowKey="id"
           loading={loading}
           scroll={{ x: 1400 }}
           pagination={{
             current: page,
             pageSize: pageSize,
-            total: batches.length,
+            total: loadError ? 0 : batches.length,
             showSizeChanger: true,
             showQuickJumper: true,
             showTotal: (total) => `共 ${total} 条`,

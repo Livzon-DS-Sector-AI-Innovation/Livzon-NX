@@ -16,7 +16,7 @@ import {
 import type { RoleItem } from "@/lib/api/client/admin"
 import type { DepartmentItem } from "@/lib/api/server/admin"
 import { getPermissionModuleName } from "@/lib/menu-config"
-import { productionPageSections } from "@/lib/production-overview-sections"
+import { IPC_PHOTO_PAGE_KEY, productionPageSections } from "@/lib/production-overview-sections"
 import { EquipmentWorkshopScope } from "@/components/shared/EquipmentWorkshopScope"
 import {
   pageGrantChanges, pagePermissionTier, pagePermissionTierLabel,
@@ -68,7 +68,7 @@ function editableState(result: RolePagePermissionsOut): Record<string, Grant> {
       sensitiveActions: grant?.sensitive_actions || [],
       scopeType: grant?.data_scope.scope_type || definition.supported_scope_types?.[0] || "all",
       departmentIds: grant?.data_scope.department_ids || [],
-      visibleSections: grant?.visible_sections ?? null,
+      visibleSections: grant?.visible_sections ?? (definition.page_key === IPC_PHOTO_PAGE_KEY ? [] : null),
     }]
   }))
 }
@@ -735,11 +735,11 @@ export function RolePagePermissionsWorkbench({ role, roles, departments, onClose
                   selectedScopeTypes, activeDepartmentIds) ? "error" : undefined} />}
             </section>
             {selectedSections.length > 0 && <section className={styles.detailSection} aria-label="页面内可见项">
-              <h3><FolderFilled />页面内可见项</h3>
-              <Checkbox.Group value={selectedGrant.visibleSections ?? selectedSections.map((section) => section.key)}
+              <h3><FolderFilled />{selected.page_key === IPC_PHOTO_PAGE_KEY ? "可见产品" : "页面内可见项"}</h3>
+              <Checkbox.Group value={selectedGrant.visibleSections ?? (selected.page_key === IPC_PHOTO_PAGE_KEY ? [] : selectedSections.map((section) => section.key))}
                 disabled={controlsDisabled || !selectedGrant.permissions.includes("query")}
                 onChange={(values) => update(selected.page_key, {
-                  visibleSections: values.length === selectedSections.length ? null : values,
+                  visibleSections: selected.page_key !== IPC_PHOTO_PAGE_KEY && values.length === selectedSections.length ? null : values,
                 })}>
                 {selectedSections.map(({ key, label }) => <Checkbox key={key} value={key}>{label}</Checkbox>)}
               </Checkbox.Group>

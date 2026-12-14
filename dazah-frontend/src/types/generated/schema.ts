@@ -11021,6 +11021,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/production/fa/450-fermentation/actuals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 103车间苯丙氨酸450吨发酵实绩 */
+        get: operations["list_fa_450_batch_actuals_api_v1_production_fa_450_fermentation_actuals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/fa/450-fermentation/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看450发酵飞书快照 */
+        get: operations["get_source_api_v1_production_fa_450_fermentation_source_get"];
+        /** 配置450发酵飞书原表 */
+        put: operations["put_source_api_v1_production_fa_450_fermentation_source_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/fa/450-fermentation/source/batch-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 确认450发酵批号对照 */
+        put: operations["put_batch_link_api_v1_production_fa_450_fermentation_source_batch_link_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/fa/450-fermentation/source/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 读取450发酵飞书原表 */
+        post: operations["sync_source_api_v1_production_fa_450_fermentation_source_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/production/fa/acidification/flat-list": {
         parameters: {
             query?: never;
@@ -11460,6 +11529,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/production/feishu/schedule/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 保存产品排产飞书配置 */
+        post: operations["upsert_schedule_feishu_config_api_v1_production_feishu_schedule_config_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/feishu/schedule/config/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 测试产品排产飞书连接 */
+        post: operations["test_schedule_feishu_config_api_v1_production_feishu_schedule_config_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/feishu/schedule/{table_id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 同步产品飞书排产 */
+        post: operations["sync_schedule_feishu_table_api_v1_production_feishu_schedule__table_id__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/production/feishu/tables": {
         parameters: {
             query?: never;
@@ -11825,6 +11945,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/production/ipc-photo-batches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询中间体质控原始照片台账 */
+        get: operations["list_ipc_photo_batches_api_v1_production_ipc_photo_batches_get"];
+        put?: never;
+        /** 按生产批号保存首张质控原图 */
+        post: operations["create_ipc_photo_batch_api_v1_production_ipc_photo_batches_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/ipc-photo-batches/settings/feishu": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看质控原图飞书机器人配置 */
+        get: operations["get_ipc_photo_feishu_config_api_v1_production_ipc_photo_batches_settings_feishu_get"];
+        /** 保存质控原图飞书机器人配置 */
+        put: operations["put_ipc_photo_feishu_config_api_v1_production_ipc_photo_batches_settings_feishu_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/ipc-photo-batches/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看质控批次及每页最新照片 */
+        get: operations["get_ipc_photo_batch_api_v1_production_ipc_photo_batches__batch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/ipc-photo-batches/{batch_id}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 归档已完成的中间体质控原始记录 */
+        post: operations["archive_ipc_photo_batch_api_v1_production_ipc_photo_batches__batch_id__archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/ipc-photo-batches/{batch_id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 新增纸质记录页或保留同页的新版本 */
+        post: operations["add_ipc_photo_api_v1_production_ipc_photo_batches__batch_id__photos_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/ipc-photo-batches/{batch_id}/photos/{photo_id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 预览原始照片 */
+        get: operations["get_ipc_photo_image_api_v1_production_ipc_photo_batches__batch_id__photos__photo_id__image_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/ipc-photo-batches/{batch_id}/sheets/{sheet_number}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按页查询原图版本 */
+        get: operations["get_ipc_photo_history_api_v1_production_ipc_photo_batches__batch_id__sheets__sheet_number__versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/production/label-verifications": {
         parameters: {
             query?: never;
@@ -11952,6 +12193,57 @@ export interface paths {
         post?: never;
         /** 删除标签复核记录 */
         delete: operations["delete_label_verification_api_v1_production_label_verifications__verification_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/lv/fermentation/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 洛伐他汀发酵单批排产与实绩 */
+        get: operations["get_lv_fermentation_details_api_v1_production_lv_fermentation_details_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/lv/fermentation/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取LV飞书实绩快照 */
+        get: operations["get_lv_workbook_api_v1_production_lv_fermentation_source_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/lv/fermentation/source/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 同步LV飞书实绩 */
+        post: operations["sync_lv_workbook_api_v1_production_lv_fermentation_source_sync_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -12902,6 +13194,58 @@ export interface paths {
          *     - ba: 丁酯盘点
          */
         post: operations["trigger_mc_sync_api_v1_production_mc_sync_trigger_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/mv/fermentation/details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 美伐他汀发酵单批排产与实绩 */
+        get: operations["get_mv_fermentation_details_api_v1_production_mv_fermentation_details_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/mv/fermentation/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取MV飞书实绩快照 */
+        get: operations["get_mv_workbook_api_v1_production_mv_fermentation_source_get"];
+        /** 设置MV飞书原表 */
+        put: operations["put_mv_workbook_api_v1_production_mv_fermentation_source_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/mv/fermentation/source/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 同步MV飞书实绩 */
+        post: operations["sync_mv_workbook_api_v1_production_mv_fermentation_source_sync_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -14101,6 +14445,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/production/schedule-excel/batch-number-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 检查 FA 排产草稿的批号冲突 */
+        post: operations["check_schedule_batch_numbers_api_v1_production_schedule_excel_batch_number_check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/production/schedule-excel/{archive_id}": {
         parameters: {
             query?: never;
@@ -14293,6 +14654,23 @@ export interface paths {
         put?: never;
         /** 创建种子培养记录 */
         post: operations["create_seed_culture_api_v1_production_seed_cultures_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/seed-cultures/material-trace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 多拉菌素原料批号追溯 */
+        get: operations["get_seed_material_trace_api_v1_production_seed_cultures_material_trace_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -32519,6 +32897,24 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ApiResponseEnvelope[Fa450WorkbookSnapshot] */
+        ApiResponseEnvelope_Fa450WorkbookSnapshot_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["Fa450WorkbookSnapshot"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ApiResponseEnvelope[FeeDashboardResponse] */
         ApiResponseEnvelope_FeeDashboardResponse_: {
             /**
@@ -33023,6 +33419,60 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ApiResponseEnvelope[IpcPhotoBatchDetail] */
+        ApiResponseEnvelope_IpcPhotoBatchDetail_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["IpcPhotoBatchDetail"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[IpcPhotoFeishuConfigView] */
+        ApiResponseEnvelope_IpcPhotoFeishuConfigView_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["IpcPhotoFeishuConfigView"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[IpcPhotoItem] */
+        ApiResponseEnvelope_IpcPhotoItem_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["IpcPhotoItem"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ApiResponseEnvelope[KnowledgeArticleDetail] */
         ApiResponseEnvelope_KnowledgeArticleDetail_: {
             /**
@@ -33193,6 +33643,24 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["MiaoSyncResult"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[MvFermentationDetails] */
+        ApiResponseEnvelope_MvFermentationDetails_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["MvFermentationDetails"];
             /**
              * Message
              * @default success
@@ -34446,6 +34914,24 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ApiResponseEnvelope[ScheduleBatchNumberReport] */
+        ApiResponseEnvelope_ScheduleBatchNumberReport_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["ScheduleBatchNumberReport"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ApiResponseEnvelope[ScheduleDailyPayload] */
         ApiResponseEnvelope_ScheduleDailyPayload_: {
             /**
@@ -35359,6 +35845,25 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ApiResponseEnvelope[list[Fa450BatchActual]] */
+        ApiResponseEnvelope_list_Fa450BatchActual__: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            /** Data */
+            data: components["schemas"]["Fa450BatchActual"][];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ApiResponseEnvelope[list[FeeEntryResponse]] */
         ApiResponseEnvelope_list_FeeEntryResponse__: {
             /**
@@ -35444,6 +35949,44 @@ export interface components {
             code: number;
             /** Data */
             data: components["schemas"]["InspectionRecordOut"][];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[list[IpcPhotoBatchSummary]] */
+        ApiResponseEnvelope_list_IpcPhotoBatchSummary__: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            /** Data */
+            data: components["schemas"]["IpcPhotoBatchSummary"][];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[list[IpcPhotoItem]] */
+        ApiResponseEnvelope_list_IpcPhotoItem__: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            /** Data */
+            data: components["schemas"]["IpcPhotoItem"][];
             /**
              * Message
              * @default success
@@ -37036,6 +37579,50 @@ export interface components {
              */
             status: string;
         };
+        /** BatchCheckFinding */
+        BatchCheckFinding: {
+            /** Batch No */
+            batch_no: string;
+            /** Conflicting Placements */
+            conflicting_placements: boolean;
+            /** Occurrences */
+            occurrences: components["schemas"]["BatchCheckOccurrence"][];
+            /** Reduction Date */
+            reduction_date?: string | null;
+        };
+        /** BatchCheckOccurrence */
+        BatchCheckOccurrence: {
+            /**
+             * Planned Date
+             * Format: date
+             */
+            planned_date: string;
+            /** Source Index */
+            source_index: number;
+            /** Tank No */
+            tank_no: string | null;
+        };
+        /** BatchCheckSource */
+        BatchCheckSource: {
+            /** Archived At */
+            archived_at?: string | null;
+            /** Archived By */
+            archived_by?: string | null;
+            /**
+             * Batch Count
+             * @default 0
+             */
+            batch_count: number;
+            /** File Name */
+            file_name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "archive" | "draft";
+            /** Sheet Name */
+            sheet_name: string;
+        };
         /**
          * BatchCreate
          * @description 创建批次
@@ -37478,6 +38065,18 @@ export interface components {
              */
             avg_pilot_incl: boolean;
         };
+        /** Body_add_ipc_photo_api_v1_production_ipc_photo_batches__batch_id__photos_post */
+        Body_add_ipc_photo_api_v1_production_ipc_photo_batches__batch_id__photos_post: {
+            /**
+             * File
+             * @description 纸质记录原图
+             */
+            file: string;
+            /** Sheet Number */
+            sheet_number?: number | null;
+            /** Stage */
+            stage?: ("seed" | "fermentation" | "both") | null;
+        };
         /** Body_analyze_ich_combined_api_v1_research_ich_analyze_post */
         Body_analyze_ich_combined_api_v1_research_ich_analyze_post: {
             /** File */
@@ -37562,6 +38161,11 @@ export interface components {
              */
             file: string;
         };
+        /** Body_check_schedule_batch_numbers_api_v1_production_schedule_excel_batch_number_check_post */
+        Body_check_schedule_batch_numbers_api_v1_production_schedule_excel_batch_number_check_post: {
+            /** Draft Files */
+            draft_files: string[];
+        };
         /** Body_confirm_capa_import_api_v1_quality_capas_import_confirm_post */
         Body_confirm_capa_import_api_v1_quality_capas_import_confirm_post: {
             /** File */
@@ -37599,6 +38203,26 @@ export interface components {
              * @description JSON: [{name, header_row, mapping}]
              */
             sheets: string;
+        };
+        /** Body_create_ipc_photo_batch_api_v1_production_ipc_photo_batches_post */
+        Body_create_ipc_photo_batch_api_v1_production_ipc_photo_batches_post: {
+            /** Batch No */
+            batch_no: string;
+            /**
+             * File
+             * @description 纸质记录原图
+             */
+            file: string;
+            /**
+             * Product Code
+             * @enum {string}
+             */
+            product_code: "MC" | "LN" | "DR" | "FA" | "LV" | "MV" | "TY" | "FL";
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "seed" | "fermentation" | "both";
         };
         /** Body_download_hardware_plan_result_api_v1_procurement_hardware_plan_result_post */
         Body_download_hardware_plan_result_api_v1_procurement_hardware_plan_result_post: {
@@ -49921,6 +50545,131 @@ export interface components {
             /** Yield To Filter */
             yield_to_filter?: number | null;
         };
+        /** Fa450BatchActual */
+        Fa450BatchActual: {
+            /** Batch No */
+            batch_no: string;
+            /** Discharge Tank */
+            discharge_tank: string;
+            /** Dump Date */
+            dump_date: string | null;
+            /** Dumped At */
+            dumped_at: string | null;
+            /** Inoculated At */
+            inoculated_at: string | null;
+            /** Yield Kg */
+            yield_kg: number | null;
+        };
+        /** Fa450BatchLink */
+        Fa450BatchLink: {
+            /** Source Batch */
+            source_batch?: string | null;
+            /** System Batch */
+            system_batch: string;
+        };
+        /** Fa450Connection */
+        Fa450Connection: {
+            /** App Id */
+            app_id: string;
+            /** App Secret */
+            app_secret?: string | null;
+            /** Url */
+            url: string;
+        };
+        /** Fa450SheetMeta */
+        Fa450SheetMeta: {
+            /** Headers */
+            headers: {
+                [key: string]: string;
+            }[];
+            /**
+             * Section
+             * @enum {string}
+             */
+            section: "summary" | "analysis" | "volume" | "materials" | "handoff" | "sterilization" | "air" | "speed" | "oxygen" | "ph" | "sugar" | "reducingSugar" | "biomass" | "glycerol" | "soybeanOil" | "sugarFeed";
+            /** Title */
+            title: string;
+            /** Url */
+            url: string;
+        };
+        /** Fa450SourceRow */
+        Fa450SourceRow: {
+            /** Batch */
+            batch: string;
+            /** Formulas */
+            formulas: {
+                [key: string]: string;
+            };
+            /** Row */
+            row: number;
+            /**
+             * Section
+             * @enum {string}
+             */
+            section: "summary" | "analysis" | "volume" | "materials" | "handoff" | "sterilization" | "air" | "speed" | "oxygen" | "ph" | "sugar" | "reducingSugar" | "biomass" | "glycerol" | "soybeanOil" | "sugarFeed";
+            /** Values */
+            values: {
+                [key: string]: string;
+            };
+        };
+        /** Fa450Version */
+        Fa450Version: {
+            /**
+             * Synced At
+             * Format: date-time
+             */
+            synced_at: string;
+            /**
+             * Version
+             * Format: uuid
+             */
+            version: string;
+        };
+        /** Fa450WorkbookSnapshot */
+        Fa450WorkbookSnapshot: {
+            /**
+             * App Id
+             * @default
+             */
+            app_id: string;
+            /**
+             * Auto Sync
+             * @default false
+             */
+            auto_sync: boolean;
+            /** Batch Updated At */
+            batch_updated_at?: {
+                [key: string]: string;
+            } | null;
+            /** First Seen Batches */
+            first_seen_batches?: {
+                [key: string]: string;
+            } | null;
+            /** Integrity Revision */
+            integrity_revision?: number | null;
+            integrity_rules?: components["schemas"]["MvIntegrityRules"] | null;
+            /** Links */
+            links?: {
+                [key: string]: string;
+            };
+            /** Rows */
+            rows?: components["schemas"]["Fa450SourceRow"][];
+            /** Sheets */
+            sheets?: components["schemas"]["Fa450SheetMeta"][];
+            /** Sync Runs */
+            sync_runs?: components["schemas"]["WorkbookRun"][];
+            /** Synced At */
+            synced_at?: string | null;
+            /**
+             * Url
+             * @default
+             */
+            url: string;
+            /** Version */
+            version?: string | null;
+            /** Versions */
+            versions?: components["schemas"]["Fa450Version"][];
+        };
         /**
          * FeeDashboardResponse
          * @description 费用仪表盘响应。
@@ -53469,6 +54218,117 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** IpcPhotoBatchDetail */
+        IpcPhotoBatchDetail: {
+            /** Archived At */
+            archived_at: string | null;
+            /** Batch No */
+            batch_no: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Last Uploaded At
+             * Format: date-time
+             */
+            last_uploaded_at: string;
+            /** Latest Photos */
+            latest_photos: components["schemas"]["IpcPhotoItem"][];
+            /**
+             * Product Code
+             * @enum {string}
+             */
+            product_code: "MC" | "LN" | "DR" | "FA" | "LV" | "MV" | "TY" | "FL";
+            /** Sheet Count */
+            sheet_count: number;
+            /** Stages */
+            stages: ("seed" | "fermentation" | "both")[];
+        };
+        /** IpcPhotoBatchSummary */
+        IpcPhotoBatchSummary: {
+            /** Archived At */
+            archived_at: string | null;
+            /** Batch No */
+            batch_no: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Last Uploaded At
+             * Format: date-time
+             */
+            last_uploaded_at: string;
+            /**
+             * Product Code
+             * @enum {string}
+             */
+            product_code: "MC" | "LN" | "DR" | "FA" | "LV" | "MV" | "TY" | "FL";
+            /** Sheet Count */
+            sheet_count: number;
+            /** Stages */
+            stages: ("seed" | "fermentation" | "both")[];
+        };
+        /** IpcPhotoFeishuApplicationView */
+        IpcPhotoFeishuApplicationView: {
+            /** App Id */
+            app_id: string;
+            /** App Secret Configured */
+            app_secret_configured: boolean;
+            /** Name */
+            name: string;
+        };
+        /** IpcPhotoFeishuConfigUpdate */
+        IpcPhotoFeishuConfigUpdate: {
+            /** App Id */
+            app_id: string;
+            /** App Secret */
+            app_secret?: string | null;
+            /** Chat Id */
+            chat_id?: string | null;
+            /** Name */
+            name?: string | null;
+        };
+        /** IpcPhotoFeishuConfigView */
+        IpcPhotoFeishuConfigView: {
+            /** App Id */
+            app_id: string;
+            /** App Secret Configured */
+            app_secret_configured: boolean;
+            /** Applications */
+            applications: components["schemas"]["IpcPhotoFeishuApplicationView"][];
+            /** Chat Id */
+            chat_id: string;
+            /** Name */
+            name: string;
+        };
+        /** IpcPhotoItem */
+        IpcPhotoItem: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Original Filename */
+            original_filename: string;
+            /** Sheet Number */
+            sheet_number: number;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "seed" | "fermentation" | "both";
+            /** Version */
+            version: number;
+        };
         /** JobPostingCreate */
         JobPostingCreate: {
             /**
@@ -56538,6 +57398,116 @@ export interface components {
             remark?: string | null;
             /** Storage Requirements */
             storage_requirements?: string | null;
+        };
+        /** MvFermentationActual */
+        MvFermentationActual: {
+            /** Dump Date */
+            dump_date: string | null;
+            /** Dumped At */
+            dumped_at: string | null;
+            /** Inoculated At */
+            inoculated_at: string | null;
+            /** Remark */
+            remark: string | null;
+            /** Yield Kg */
+            yield_kg: number | null;
+        };
+        /** MvFermentationBatch */
+        MvFermentationBatch: {
+            actual: components["schemas"]["MvFermentationActual"] | null;
+            /** Batch No */
+            batch_no: string;
+            /** Members */
+            members: components["schemas"]["MvFermentationMember"][];
+            /** Plan History */
+            plan_history?: components["schemas"]["StatinPlanVersion"][] | null;
+        };
+        /** MvFermentationDetails */
+        MvFermentationDetails: {
+            /** Archive Name */
+            archive_name: string | null;
+            /** Batches */
+            batches: components["schemas"]["MvFermentationBatch"][];
+        };
+        /** MvFermentationMember */
+        MvFermentationMember: {
+            actual: components["schemas"]["MvFermentationActual"] | null;
+            /** Batch No */
+            batch_no: string;
+            /** Discharge Tank */
+            discharge_tank: string | null;
+            /** Fermenter */
+            fermenter: string | null;
+            /** Planned Discharge Date */
+            planned_discharge_date: string | null;
+            /** Planned Inoculation Date */
+            planned_inoculation_date: string | null;
+            /** Planned Transfer Date */
+            planned_transfer_date: string | null;
+            /** Transfer Tank */
+            transfer_tank: string | null;
+        };
+        /** MvIntegrityRules */
+        MvIntegrityRules: {
+            /**
+             * Delay Days
+             * @default 0
+             */
+            delay_days: number;
+            /** Sheets */
+            sheets?: {
+                [key: string]: components["schemas"]["MvSheetRule"];
+            };
+        };
+        /** MvIntegrityUpdate */
+        MvIntegrityUpdate: {
+            /**
+             * Action
+             * @constant
+             */
+            action: "integrity_rules";
+            /** Revision */
+            revision: number;
+            rules: components["schemas"]["MvIntegrityRules"];
+            /**
+             * Version
+             * Format: uuid
+             */
+            version: string;
+        };
+        /** MvSheetRule */
+        MvSheetRule: {
+            /** Columns */
+            columns?: string[];
+            /**
+             * Max Rows
+             * @default 0
+             */
+            max_rows: number | null;
+            /**
+             * Required
+             * @default false
+             */
+            required: boolean;
+        };
+        /** MvSourceLinkUpdate */
+        MvSourceLinkUpdate: {
+            /**
+             * Action
+             * @constant
+             */
+            action: "integrity_link";
+            /** Revision */
+            revision: number;
+            /** Source Batch */
+            source_batch: string;
+            /** System Batch */
+            system_batch?: string | null;
+            /**
+             * Version
+             * Format: uuid
+             */
+            version: string;
         };
         /** NCECreate */
         NCECreate: {
@@ -62482,6 +63452,11 @@ export interface components {
             /** Remark */
             remark?: string | null;
             /**
+             * Source Url
+             * @default
+             */
+            source_url: string;
+            /**
              * Sync Target
              * @default batch
              */
@@ -67484,6 +68459,17 @@ export interface components {
              */
             void_reason: string;
         };
+        /** ScheduleBatchNumberReport */
+        ScheduleBatchNumberReport: {
+            /** Checked Batch Count */
+            checked_batch_count: number;
+            /** Checked Reductions */
+            checked_reductions: boolean;
+            /** Findings */
+            findings: components["schemas"]["BatchCheckFinding"][];
+            /** Sources */
+            sources: components["schemas"]["BatchCheckSource"][];
+        };
         /**
          * ScheduleConstraintBody
          * @description 排产约束配置写入体（全字段可空，空值表示该项检查跳过）。
@@ -68342,6 +69328,48 @@ export interface components {
              * @description 酵母浸粉/批号
              */
             yeast_extract_batch?: string | null;
+        };
+        /** SeedMaterialTraceItem */
+        SeedMaterialTraceItem: {
+            /** Fermentation Batch No */
+            fermentation_batch_no?: string | null;
+            /** Materials */
+            materials: string[];
+            /** Prepare Date */
+            prepare_date: string | null;
+            /** Received Date */
+            received_date?: string | null;
+            /** Seed Batch No */
+            seed_batch_no: string;
+            /**
+             * Seed Record Id
+             * Format: uuid
+             */
+            seed_record_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "linked" | "date_conflict" | "date_unknown" | "unlinked" | "ambiguous" | "restricted";
+        };
+        /** SeedMaterialTraceResponse */
+        SeedMaterialTraceResponse: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            /** Data */
+            data: components["schemas"]["SeedMaterialTraceItem"][];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * SendNoticeRequest
@@ -69420,6 +70448,35 @@ export interface components {
             count: number;
             /** Name */
             name: string;
+        };
+        /** StatinPlanVersion */
+        StatinPlanVersion: {
+            /**
+             * Archive Id
+             * Format: uuid
+             */
+            archive_id: string;
+            /** Archive Name */
+            archive_name: string;
+            /**
+             * Archived At
+             * Format: date-time
+             */
+            archived_at: string;
+            /** Batch No */
+            batch_no: string;
+            /** Discharge Tank */
+            discharge_tank: string | null;
+            /** Fermenter */
+            fermenter: string | null;
+            /** Planned Discharge Date */
+            planned_discharge_date: string | null;
+            /** Planned Inoculation Date */
+            planned_inoculation_date: string | null;
+            /** Planned Transfer Date */
+            planned_transfer_date: string | null;
+            /** Transfer Tank */
+            transfer_tank: string | null;
         };
         /** SteeringIn */
         SteeringIn: {
@@ -75711,6 +76768,48 @@ export interface components {
             rows: components["schemas"]["WorkbookDay"][];
             /** Year */
             year: number;
+        };
+        /** WorkbookRun */
+        WorkbookRun: {
+            /**
+             * Completed At
+             * Format: date-time
+             */
+            completed_at: string;
+            /** Error */
+            error?: string | null;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "updated" | "unchanged" | "failed";
+            /** Row Count */
+            row_count: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "manual" | "scheduled";
+            /**
+             * Version
+             * Format: uuid
+             */
+            version: string;
+        };
+        /** WorkbookSchedule */
+        WorkbookSchedule: {
+            /** Auto Sync */
+            auto_sync: boolean;
+            /**
+             * Version
+             * Format: uuid
+             */
+            version: string;
         };
         /** WorkshopOrganization */
         WorkshopOrganization: {
@@ -103072,6 +104171,175 @@ export interface operations {
             };
         };
     };
+    list_fa_450_batch_actuals_api_v1_production_fa_450_fermentation_actuals_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_list_Fa450BatchActual__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_source_api_v1_production_fa_450_fermentation_source_get: {
+        parameters: {
+            query?: {
+                version?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_Fa450WorkbookSnapshot_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_source_api_v1_production_fa_450_fermentation_source_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Fa450Connection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_Fa450WorkbookSnapshot_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_batch_link_api_v1_production_fa_450_fermentation_source_batch_link_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Fa450BatchLink"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_Fa450WorkbookSnapshot_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_source_api_v1_production_fa_450_fermentation_source_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Fa450Connection"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_Fa450WorkbookSnapshot_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_acidification_api_v1_production_fa_acidification_flat_list_get: {
         parameters: {
             query?: {
@@ -103918,6 +105186,109 @@ export interface operations {
                 "application/json": components["schemas"]["ProductionFeishuConfigUpsert"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upsert_schedule_feishu_config_api_v1_production_feishu_schedule_config_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductionFeishuConfigUpsert"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_schedule_feishu_config_api_v1_production_feishu_schedule_config_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProductionFeishuConfigUpsert"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_schedule_feishu_table_api_v1_production_feishu_schedule__table_id__sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                table_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -104951,6 +106322,319 @@ export interface operations {
             };
         };
     };
+    list_ipc_photo_batches_api_v1_production_ipc_photo_batches_get: {
+        parameters: {
+            query?: {
+                product_code?: ("MC" | "LN" | "DR" | "FA" | "LV" | "MV" | "TY" | "FL") | null;
+                batch_no?: string;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_list_IpcPhotoBatchSummary__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_ipc_photo_batch_api_v1_production_ipc_photo_batches_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_create_ipc_photo_batch_api_v1_production_ipc_photo_batches_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_IpcPhotoBatchDetail_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ipc_photo_feishu_config_api_v1_production_ipc_photo_batches_settings_feishu_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_IpcPhotoFeishuConfigView_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_ipc_photo_feishu_config_api_v1_production_ipc_photo_batches_settings_feishu_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IpcPhotoFeishuConfigUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_IpcPhotoFeishuConfigView_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ipc_photo_batch_api_v1_production_ipc_photo_batches__batch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_IpcPhotoBatchDetail_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_ipc_photo_batch_api_v1_production_ipc_photo_batches__batch_id__archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_IpcPhotoBatchDetail_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    add_ipc_photo_api_v1_production_ipc_photo_batches__batch_id__photos_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_add_ipc_photo_api_v1_production_ipc_photo_batches__batch_id__photos_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_IpcPhotoItem_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ipc_photo_image_api_v1_production_ipc_photo_batches__batch_id__photos__photo_id__image_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+                photo_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": unknown;
+                    "image/png": unknown;
+                    "image/webp": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ipc_photo_history_api_v1_production_ipc_photo_batches__batch_id__sheets__sheet_number__versions_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path: {
+                batch_id: string;
+                sheet_number: number;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_list_IpcPhotoItem__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_label_verifications_api_v1_production_label_verifications_get: {
         parameters: {
             query?: {
@@ -105290,6 +106974,108 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_lv_fermentation_details_api_v1_production_lv_fermentation_details_get: {
+        parameters: {
+            query?: {
+                include_history?: boolean;
+                batch_no?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_MvFermentationDetails_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_lv_workbook_api_v1_production_lv_fermentation_source_get: {
+        parameters: {
+            query?: {
+                version?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_Fa450WorkbookSnapshot_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_lv_workbook_api_v1_production_lv_fermentation_source_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Fa450Connection"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_Fa450WorkbookSnapshot_"];
                 };
             };
             /** @description Validation Error */
@@ -107504,6 +109290,143 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_mv_fermentation_details_api_v1_production_mv_fermentation_details_get: {
+        parameters: {
+            query?: {
+                include_history?: boolean;
+                batch_no?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_MvFermentationDetails_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_mv_workbook_api_v1_production_mv_fermentation_source_get: {
+        parameters: {
+            query?: {
+                version?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_Fa450WorkbookSnapshot_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_mv_workbook_api_v1_production_mv_fermentation_source_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Fa450Connection"] | components["schemas"]["WorkbookSchedule"] | components["schemas"]["MvIntegrityUpdate"] | components["schemas"]["MvSourceLinkUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_Fa450WorkbookSnapshot_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_mv_workbook_api_v1_production_mv_fermentation_source_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["Fa450Connection"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_Fa450WorkbookSnapshot_"];
                 };
             };
             /** @description Validation Error */
@@ -110919,6 +112842,41 @@ export interface operations {
             };
         };
     };
+    check_schedule_batch_numbers_api_v1_production_schedule_excel_batch_number_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_check_schedule_batch_numbers_api_v1_production_schedule_excel_batch_number_check_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_ScheduleBatchNumberReport_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_schedule_excel_archive_api_v1_production_schedule_excel__archive_id__get: {
         parameters: {
             query?: never;
@@ -111357,6 +113315,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_seed_material_trace_api_v1_production_seed_cultures_material_trace_get: {
+        parameters: {
+            query: {
+                lot_no: string;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SeedMaterialTraceResponse"];
                 };
             };
             /** @description Validation Error */

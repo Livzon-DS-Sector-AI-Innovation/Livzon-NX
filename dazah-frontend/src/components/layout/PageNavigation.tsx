@@ -12,7 +12,7 @@ export function PageNavigation({ modules }: { modules: ModuleMenu[] }) {
   const searchParams = useSearchParams()
   const currentModule = modules.find((entry) => pathname === entry.path || pathname.startsWith(`${entry.path}/`))
   if (!currentModule) return null
-  const { levels: menuLevels, modulePath } = getNavigationHierarchy(currentModule, pathname)
+  const { levels: menuLevels, modulePath } = getNavigationHierarchy(currentModule, pathname, searchParams.get("product"))
   const returnTo = getSafeListReturnHref(searchParams.get("returnTo"), pathname)
   const returnPath = returnTo?.split("?")[0]
   const levels = returnTo && !menuLevels.some((level) => level.path?.split("?")[0] === returnPath)

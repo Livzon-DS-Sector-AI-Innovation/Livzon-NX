@@ -10,8 +10,17 @@ from app.modules.production.fermentation_models import FermentationRecord
 
 
 class FermentationRepository:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        allowed_products: frozenset[str] | None = None,
+    ) -> None:
         self.session = session
+        self.conditions = [FermentationRecord.is_deleted.is_(False)]
+        product = func.trim(FermentationRecord.product_name)
+        if allowed_products is not None:
+            self.conditions.append(product.in_(allowed_products))
 
     async def list(
         self,
@@ -22,9 +31,7 @@ class FermentationRepository:
         status: str | None = None,
         fermenter: str | None = None,
     ) -> Any:
-        query = select(FermentationRecord).where(
-            FermentationRecord.is_deleted.is_(False)
-        )  # noqa: E501
+        query = select(FermentationRecord).where(*self.conditions)
 
         if product_name:
             query = query.where(FermentationRecord.product_name == product_name)
@@ -50,7 +57,7 @@ class FermentationRepository:
     async def get_by_id(self, record_id: UUID) -> FermentationRecord | None:
         query = select(FermentationRecord).where(
             FermentationRecord.id == record_id,
-            FermentationRecord.is_deleted.is_(False),
+            *self.conditions,
         )
         result = await self.session.execute(query)
         return result.scalar_one_or_none()

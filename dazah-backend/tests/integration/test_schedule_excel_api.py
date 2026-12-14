@@ -230,6 +230,39 @@ async def test_list_detail_download_delete_roundtrip(
 
 
 @pytest.mark.anyio
+async def test_download_feishu_archive_returns_the_stored_workbook(
+    auth_client: AsyncClient,
+    mock_db_service: None,
+    isolated_uploads: None,
+    monkeypatch: Any,
+) -> None:
+    workbook = openpyxl.Workbook()
+    workbook.active["A1"] = "=1+1"
+    workbook.create_sheet("历史排产")
+    buffer = BytesIO()
+    workbook.save(buffer)
+    exported = buffer.getvalue()
+    archive = _fake_archive(
+        product_code="DR",
+        file_name="飞书排产导出_20261210.xlsx",
+    )
+    schedule_api._ensure_archive_file(archive.original_path).write_bytes(exported)
+    monkeypatch.setattr(
+        schedule_api.schedule_excel_service,
+        "get_archive",
+        AsyncMock(return_value=archive),
+    )
+
+    response = await auth_client.get(f"{API_PREFIX}/{archive.id}/file")
+
+    assert response.status_code == 200
+    assert response.content == exported
+    assert response.headers["content-type"] == (
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+
+
+@pytest.mark.anyio
 async def test_missing_archive_returns_404(
     auth_client: AsyncClient,
     mock_db_service: None,

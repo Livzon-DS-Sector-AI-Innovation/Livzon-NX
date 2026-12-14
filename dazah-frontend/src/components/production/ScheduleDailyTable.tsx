@@ -258,7 +258,7 @@ export default function ScheduleDailyTable({
     : 0
 
   const trackingPanel = (
-    <div style={{ display: 'grid', gap: 16 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 16 }}>
       <Space wrap size={8}>
         <DatePicker.RangePicker
           style={{ width: 238 }}

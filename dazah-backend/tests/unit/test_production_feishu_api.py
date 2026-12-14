@@ -7,11 +7,23 @@ from datetime import datetime
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import pytest
+from fastapi import Depends, FastAPI
+from httpx import ASGITransport, AsyncClient
 
+from app.core.database import get_db
 from app.modules.production import production_feishu_api as api
 from app.modules.production import production_plan_service as plans
+from app.modules.production.schedule_feishu_sync import ScheduleFeishuSyncError
+from app.platform.identity import deps
+from app.platform.identity.data_scope import (
+    current_page_key,
+    current_page_visible_sections,
+)
+from app.platform.identity.page_permissions import PagePermissionService
+from app.platform.identity.schemas import EffectivePageGrantOut, PageDataScopeInput
 
 
 def _config_obj() -> Any:
@@ -93,7 +105,7 @@ async def test_upsert_feishu_config_create() -> Any:
     session.refresh = AsyncMock(side_effect=_refresh)
 
     body = SimpleNamespace(
-        name="新配置", product_name="霉酚酸", app_id="cli_new",
+        source_url="", name="新配置", product_name="霉酚酸", app_id="cli_new",
         app_secret="secret", bitable_app_token="tok", table_id="tbx",
         sync_target="production_plan", is_active=True, remark="r",
     )
@@ -120,7 +132,7 @@ async def test_upsert_feishu_config_update() -> Any:
     session.commit = AsyncMock()
 
     body = SimpleNamespace(
-        name="更新配置", product_name="霉酚酸", app_id="cli_new",
+        source_url="", name="更新配置", product_name="霉酚酸", app_id="cli_new",
         app_secret="new_secret", bitable_app_token="tok2", table_id="tbx2",
         sync_target="production_plan", is_active=False, remark="r2",
     )
@@ -164,3 +176,152 @@ async def test_sync_table_rolls_back_when_a_later_plan_page_fails() -> None:
     session.flush.assert_awaited_once()
     session.rollback.assert_awaited_once()
     session.commit.assert_not_awaited()
+
+
+async def test_schedule_config_and_sync_are_scoped_to_the_selected_products() -> None:
+    config = _config_obj()
+    config.id = uuid4()
+    config.sync_target = "schedule_excel"
+    other = _config_obj()
+    other.sync_target = "schedule_excel"
+    other.product_name = "美伐他汀"
+    session = AsyncMock()
+    session.execute.return_value = _Result([config, other])
+    session.get.return_value = config
+    app = FastAPI()
+    app.include_router(api.router, prefix="/api/v1/production")
+
+    async def get_session() -> Any:
+        yield session
+
+    app.dependency_overrides[get_db] = get_session
+    changes = {"product_name": "霉酚酸", "sync_target": "schedule_excel"}
+    sync = AsyncMock(side_effect=[{}, ScheduleFeishuSyncError("模拟读取失败")])
+    path = f"/feishu/tables/{config.id}/sync"
+    prefix = "/api/v1/production"
+    page = current_page_key.set("production:plan:scheduling")
+    sections = current_page_visible_sections.set(["MC"])
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://test"
+        ) as client:
+            with patch.object(api, "sync_config_by_target", sync):
+                response = await client.get(f"{prefix}/feishu-configs")
+                assert response.status_code == 200
+                assert [row["product_name"] for row in response.json()["data"]] == [
+                    "霉酚酸",
+                ]
+
+                response = await client.put(f"{prefix}/feishu-configs", json=changes)
+                assert response.status_code == 200
+                assert response.json()["data"]["sync_target"] == "schedule_excel"
+                session.begin_nested.assert_not_called()
+
+                response = await client.put(
+                    f"{prefix}/feishu-configs",
+                    json={**changes, "product_name": "美伐他汀"},
+                )
+                assert response.status_code == 403
+
+                response = await client.post(f"{prefix}{path}")
+                assert response.status_code == 200
+                assert response.json()["data"]["table"]["sync_status"] == "success"
+
+                response = await client.post(f"{prefix}{path}")
+                assert response.status_code == 502
+                assert "检查表格配置和权限" in response.json()["detail"]
+                session.rollback.assert_awaited_once()
+
+                session.get.return_value = other
+                response = await client.post(f"{prefix}{path}")
+                assert response.status_code == 403
+                assert sync.await_count == 2
+    finally:
+        current_page_visible_sections.reset(sections)
+        current_page_key.reset(page)
+
+
+async def test_user_who_can_view_schedule_can_configure_test_and_sync(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = _config_obj()
+    config.id = uuid4()
+    config.sync_target = "schedule_excel"
+    session = AsyncMock()
+    session.execute.return_value = _Result([config])
+    session.get.return_value = config
+    actor = SimpleNamespace(id=uuid4(), role="user", status="active")
+    page_key = "production:plan:scheduling"
+    grant = EffectivePageGrantOut(
+        page_key=page_key,
+        module_code="production",
+        permissions=["access", "query"],
+        sensitive_actions=[],
+        visible_sections=["MC"],
+        data_scope=PageDataScopeInput(scope_type="all"),
+        source="user",
+    )
+    monkeypatch.setattr(
+        PagePermissionService, "effective_grants", AsyncMock(return_value=[grant])
+    )
+    sync = AsyncMock(return_value={})
+    monkeypatch.setattr(api, "sync_config_by_target", sync)
+    monkeypatch.setattr(api, "encrypt_secret", lambda _: "encrypted-fixture")
+    feishu = MagicMock()
+    feishu.check_credentials = AsyncMock()
+    feishu.list_fields = AsyncMock(side_effect=ValueError("电子表格"))
+    monkeypatch.setattr(api, "ProductionFeishuClient", MagicMock(return_value=feishu))
+    read_sheet = AsyncMock(return_value=[["模拟排产表"]])
+    monkeypatch.setattr(api, "read_text_sheet", read_sheet)
+
+    app = FastAPI()
+    app.include_router(
+        api.router,
+        prefix="/api/v1/production",
+        dependencies=[Depends(deps.require_module_view("production"))],
+    )
+    app.dependency_overrides[get_db] = lambda: session
+    app.dependency_overrides[deps.get_current_user] = lambda: actor
+    path = "/api/v1/production/feishu/schedule"
+    body = {
+        "product_name": "霉酚酸",
+        "sync_target": "schedule_excel",
+        "app_id": "fixture-app",
+        "app_secret": "fixture-secret",
+        "bitable_app_token": "fixture-book",
+        "table_id": "fixture-sheet",
+    }
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test",
+        headers={"X-Dazah-Page-Key": page_key},
+    ) as client:
+        saved = await client.post(f"{path}/config", json=body)
+        assert saved.status_code == 200
+        assert saved.json()["data"]["product_name"] == "霉酚酸"
+        tested = await client.post(f"{path}/config/test", json=body)
+        assert tested.status_code == 200
+        assert tested.json()["data"]["ok"] is True
+        synced = await client.post(f"{path}/{config.id}/sync")
+        assert synced.status_code == 200
+        assert synced.json()["data"]["table"]["sync_status"] == "success"
+
+        outside = {**body, "product_name": "美伐他汀"}
+        assert (await client.post(f"{path}/config", json=outside)).status_code == 403
+        outside_test = await client.post(f"{path}/config/test", json=outside)
+        assert outside_test.status_code == 403
+        disable = await client.post(f"{path}/config", json={**body, "is_active": False})
+        assert disable.status_code == 422
+        config.product_name = "美伐他汀"
+        assert (await client.post(f"{path}/{config.id}/sync")).status_code == 403
+        config.sync_target = "production_plan"
+        assert (await client.post(f"{path}/{config.id}/sync")).status_code == 404
+        assert (await client.put(
+            "/api/v1/production/feishu-configs", json=body
+        )).status_code == 403
+
+        grant.permissions = ["access"]
+        assert (await client.post(f"{path}/config", json=body)).status_code == 403
+        assert (await client.post(f"{path}/config/test", json=body)).status_code == 403
+        assert (await client.post(f"{path}/{config.id}/sync")).status_code == 403
+    sync.assert_awaited_once()
+    read_sheet.assert_awaited_once()

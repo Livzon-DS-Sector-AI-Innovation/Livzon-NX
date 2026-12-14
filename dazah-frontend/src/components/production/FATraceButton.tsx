@@ -5,7 +5,7 @@ import { Button, Select, Input, Space, App } from 'antd'
 import { SearchOutlined, NodeIndexOutlined } from '@ant-design/icons'
 import FATraceModal from './FATraceModal'
 import FA_BATCH_TYPES from './faBatchTypes'
-import type { ProductionPageKey } from './useProductionPermissions'
+import { PRODUCTION_PAGE_KEYS, useProductionPermissions, type ProductionPageKey } from './useProductionPermissions'
 
 
 interface Props {
@@ -19,6 +19,9 @@ export default function FATraceButton({ initialModule, initialBatch, pageKey }: 
   const [stage, setStage] = useState(initialModule || 'fermentation')
   const [batchNo, setBatchNo] = useState(initialBatch || '')
   const { message } = App.useApp()
+  const fermentation = useProductionPermissions(PRODUCTION_PAGE_KEYS.workshop103Phenylalanine)
+  const extraction = useProductionPermissions(PRODUCTION_PAGE_KEYS.workshop203)
+  if (!fermentation.canQuery || !extraction.canQuery) return null
 
   const handleSearch = () => {
     if (!batchNo.trim()) {

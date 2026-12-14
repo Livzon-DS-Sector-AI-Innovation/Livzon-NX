@@ -405,6 +405,35 @@ async def test_overview_uses_real_stage_scope_without_legacy_permission(
     assert response.json()["data"] == {"visible": True}
     assert summary.await_args.kwargs["has_ferm"] is expected[0]
     assert summary.await_args.kwargs["has_extract"] is expected[1]
+    # Overview scope alone cannot confer either stage of the pilot product.
+    assert summary.await_args.kwargs["product_stages"]["FA"] == (False, False)
+
+
+@pytest.mark.asyncio
+async def test_fa_overview_summary_intersects_the_exact_stage_grants(monkeypatch):
+    from app.modules.production import fermentation_board_api
+    from app.modules.production.fa_stage_access import FA_FERMENTATION_PAGE
+
+    app, _ = acceptance_app(
+        fermentation_board_api.router, monkeypatch, "production:overview",
+        scope_type="all", visible_sections=["FA", "MC"],
+    )
+    grants = PagePermissionService.effective_grants
+    overview = grants.return_value[0]
+    grants.return_value = [
+        overview,
+        overview.model_copy(update={"page_key": FA_FERMENTATION_PAGE}),
+        overview.model_copy(update={"page_key": "production:batches:workshop-201-2"}),
+    ]
+    summary = AsyncMock(return_value={"rows": []})
+    monkeypatch.setattr(fermentation_board_api.board, "build_production_summary", summary)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test",
+        headers={"X-Dazah-Page-Key": "production:overview"},
+    ) as client:
+        response = await client.get("/api/v1/production/production-summary")
+    assert response.status_code == 200
+    assert summary.await_args.kwargs["product_stages"]["FA"] == (True, False)
 
 
 @pytest.mark.asyncio
@@ -730,6 +759,137 @@ async def test_scheduling_hidden_product_cannot_validate_or_configure(
     building.assert_not_awaited()
     get_constraints.assert_not_awaited()
     upsert.assert_not_awaited()
+
+
+
+
+def _batch_check_rows(placements):
+    days = sorted(placements)
+    empty = [""] * len(days)
+    return [
+        ["2026年11月27日～2026年12月26日103车间FA450T罐排产"],
+        ["", "日期", *days],
+        ["时间", "罐号", *empty],
+        ["种子罐", "", *empty],
+        ["罐号", "", *empty],
+        ["接种时间", "", *empty],
+        ["发酵罐", "", *(placements[day][0] for day in days)],
+        ["罐号", "", *(placements[day][1] for day in days)],
+        ["移种时间", "", *("21:00" for _ in days)],
+        ["放罐", "", *(placements[day][2] for day in days)],
+        ["罐号", "", *empty],
+        ["放罐时间", "", *empty],
+        ["备注", "", *empty],
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("history_visible", [True, False])
+async def test_prepublication_batch_check_compares_feishu_and_drafts(
+    monkeypatch, history_visible
+):
+    from datetime import date
+    from io import BytesIO
+
+    from openpyxl import Workbook
+
+    from app.modules.production import schedule_batch_number_check as batch_check
+    from app.modules.production import schedule_excel_api as schedule
+
+    app, session = acceptance_app(
+        schedule.router, monkeypatch, "production:plan:scheduling", visible_sections=["FA"]
+    )
+    granted = PagePermissionService.effective_grants.return_value
+    granted[0].permissions = ["access", "query"]
+    if history_visible:
+        granted.append(EffectivePageGrantOut(
+            page_key="production:anomalies", module_code="production",
+            permissions=["access", "query"], visible_sections=["FA"],
+            data_scope=PageDataScopeInput(scope_type="all"), source="user",
+        ))
+    archive = SimpleNamespace(
+        file_name="飞书排产.xlsx", sheet_name="当期", created_at=datetime(2026, 12, 1, 10),
+        rows=_batch_check_rows({
+            12: ("FA26001", "302A", ""), 13: ("FA26002", "303A", ""),
+        }),
+    )
+    latest = AsyncMock(return_value=([(archive, "排产员")], 1))
+    monkeypatch.setattr(schedule.schedule_excel_service, "list_archives", latest)
+    reductions = AsyncMock(return_value={"FA26003": date(2026, 12, 1)})
+    monkeypatch.setattr(batch_check, "latest_recorded_reductions", reductions)
+
+    def workbook(rows):
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "排产草稿"
+        for row in rows:
+            ws.append(row)
+        output = BytesIO()
+        wb.save(output)
+        wb.close()
+        return output.getvalue()
+
+    first = workbook(_batch_check_rows({
+        12: (" fa26001 ", "302A", ""), 13: ("FA26002", "303A", ""),
+        14: ("FA26003", "304A", "FA26001"),
+    }))
+    second = workbook(_batch_check_rows({
+        13: ("FA26002", "303A", ""), 15: ("FA26001", "302A", ""),
+    }))
+    mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            "/api/v1/production/schedule-excel/batch-number-check",
+            headers={"X-Dazah-Page-Key": "production:plan:scheduling"},
+            files=[("draft_files", ("草稿甲.xlsx", first, mime)), ("draft_files", ("草稿乙.xlsx", second, mime))],
+        )
+    assert response.status_code == 200, response.text
+    report = response.json()["data"]
+    assert report["checked_batch_count"] == 3
+    assert report["checked_reductions"] is history_visible
+    assert report["sources"][0]["file_name"] == "飞书排产.xlsx"
+    assert report["sources"][0]["archived_by"] == "排产员"
+    assert report["sources"][2]["file_name"] == "草稿乙.xlsx"
+    assert [row["batch_no"] for row in report["findings"]] == (
+        ["FA26001", "FA26003"] if history_visible else ["FA26001"]
+    )
+    assert report["findings"][0]["conflicting_placements"] is True
+    assert [row["planned_date"] for row in report["findings"][0]["occurrences"]] == [
+        "2026-12-12", "2026-12-12", "2026-12-15",
+    ]
+    if history_visible:
+        assert report["findings"][1]["reduction_date"] == "2026-12-01"
+        assert report["findings"][1]["conflicting_placements"] is False
+        reductions.assert_awaited_once()
+    else:
+        reductions.assert_not_awaited()
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sections,expected_status", [(["FA"], 422), (["DR"], 403)])
+async def test_batch_check_refuses_unreadable_draft_or_unauthorized_product(
+    monkeypatch, sections, expected_status
+):
+    from app.modules.production import schedule_excel_api as schedule
+
+    app, session = acceptance_app(
+        schedule.router, monkeypatch, "production:plan:scheduling", visible_sections=sections
+    )
+    archives = AsyncMock(return_value=([], 0))
+    monkeypatch.setattr(schedule.schedule_excel_service, "list_archives", archives)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            "/api/v1/production/schedule-excel/batch-number-check",
+            headers={"X-Dazah-Page-Key": "production:plan:scheduling"},
+            files={"draft_files": ("草稿.xlsx", b"invalid workbook", "application/octet-stream")},
+        )
+    assert response.status_code == expected_status
+    if expected_status == 422:
+        assert response.json()["detail"]["error_code"] == "SCHEDULE_DRAFT_UNREADABLE"
+    else:
+        archives.assert_not_awaited()
+    session.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio

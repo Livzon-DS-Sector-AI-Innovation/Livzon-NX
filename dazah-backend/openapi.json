@@ -6826,6 +6826,40 @@
         "title": "ApiResponseEnvelope[EmployeeTrainingListMemberOut]",
         "type": "object"
       },
+      "ApiResponseEnvelope_Fa450WorkbookSnapshot_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Fa450WorkbookSnapshot"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[Fa450WorkbookSnapshot]",
+        "type": "object"
+      },
       "ApiResponseEnvelope_FeeDashboardResponse_": {
         "properties": {
           "code": {
@@ -7778,6 +7812,108 @@
         "title": "ApiResponseEnvelope[InstrumentCertificateAnalyzeResult]",
         "type": "object"
       },
+      "ApiResponseEnvelope_IpcPhotoBatchDetail_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/IpcPhotoBatchDetail"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[IpcPhotoBatchDetail]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_IpcPhotoFeishuConfigView_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/IpcPhotoFeishuConfigView"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[IpcPhotoFeishuConfigView]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_IpcPhotoItem_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/IpcPhotoItem"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[IpcPhotoItem]",
+        "type": "object"
+      },
       "ApiResponseEnvelope_KnowledgeArticleDetail_": {
         "properties": {
           "code": {
@@ -8116,6 +8252,40 @@
           "data"
         ],
         "title": "ApiResponseEnvelope[MiaoSyncResult]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_MvFermentationDetails_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/MvFermentationDetails"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[MvFermentationDetails]",
         "type": "object"
       },
       "ApiResponseEnvelope_NoneType_": {
@@ -10465,6 +10635,40 @@
         "title": "ApiResponseEnvelope[SafetyTargetStatsResponse]",
         "type": "object"
       },
+      "ApiResponseEnvelope_ScheduleBatchNumberReport_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ScheduleBatchNumberReport"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[ScheduleBatchNumberReport]",
+        "type": "object"
+      },
       "ApiResponseEnvelope_ScheduleDailyPayload_": {
         "properties": {
           "code": {
@@ -12237,6 +12441,44 @@
         "title": "ApiResponseEnvelope[list[EmployeeTrainingSummaryOut]]",
         "type": "object"
       },
+      "ApiResponseEnvelope_list_Fa450BatchActual__": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/Fa450BatchActual"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[list[Fa450BatchActual]]",
+        "type": "object"
+      },
       "ApiResponseEnvelope_list_FeeEntryResponse__": {
         "properties": {
           "code": {
@@ -12425,6 +12667,82 @@
           "data"
         ],
         "title": "ApiResponseEnvelope[list[InspectionRecordOut]]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_list_IpcPhotoBatchSummary__": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/IpcPhotoBatchSummary"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[list[IpcPhotoBatchSummary]]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_list_IpcPhotoItem__": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/IpcPhotoItem"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[list[IpcPhotoItem]]",
         "type": "object"
       },
       "ApiResponseEnvelope_list_KnowledgeArticleListItem__": {
@@ -15731,6 +16049,130 @@
         "title": "BatchAuditRequest",
         "type": "object"
       },
+      "BatchCheckFinding": {
+        "properties": {
+          "batch_no": {
+            "title": "Batch No",
+            "type": "string"
+          },
+          "conflicting_placements": {
+            "title": "Conflicting Placements",
+            "type": "boolean"
+          },
+          "occurrences": {
+            "items": {
+              "$ref": "#/components/schemas/BatchCheckOccurrence"
+            },
+            "title": "Occurrences",
+            "type": "array"
+          },
+          "reduction_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reduction Date"
+          }
+        },
+        "required": [
+          "batch_no",
+          "conflicting_placements",
+          "occurrences"
+        ],
+        "title": "BatchCheckFinding",
+        "type": "object"
+      },
+      "BatchCheckOccurrence": {
+        "properties": {
+          "planned_date": {
+            "format": "date",
+            "title": "Planned Date",
+            "type": "string"
+          },
+          "source_index": {
+            "title": "Source Index",
+            "type": "integer"
+          },
+          "tank_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tank No"
+          }
+        },
+        "required": [
+          "source_index",
+          "planned_date",
+          "tank_no"
+        ],
+        "title": "BatchCheckOccurrence",
+        "type": "object"
+      },
+      "BatchCheckSource": {
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "archived_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived By"
+          },
+          "batch_count": {
+            "default": 0,
+            "title": "Batch Count",
+            "type": "integer"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "archive",
+              "draft"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "sheet_name": {
+            "title": "Sheet Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "file_name",
+          "sheet_name"
+        ],
+        "title": "BatchCheckSource",
+        "type": "object"
+      },
       "BatchCreate": {
         "description": "创建批次",
         "properties": {
@@ -16679,6 +17121,49 @@
         "title": "BoardPreferenceBody",
         "type": "object"
       },
+      "Body_add_ipc_photo_api_v1_production_ipc_photo_batches__batch_id__photos_post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "纸质记录原图",
+            "title": "File",
+            "type": "string"
+          },
+          "sheet_number": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet Number"
+          },
+          "stage": {
+            "anyOf": [
+              {
+                "enum": [
+                  "seed",
+                  "fermentation",
+                  "both"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stage"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_add_ipc_photo_api_v1_production_ipc_photo_batches__batch_id__photos_post",
+        "type": "object"
+      },
       "Body_analyze_ich_combined_api_v1_research_ich_analyze_post": {
         "properties": {
           "file": {
@@ -16872,6 +17357,25 @@
         "title": "Body_check_hardware_plan_stock_api_v1_procurement_hardware_plan_check_post",
         "type": "object"
       },
+      "Body_check_schedule_batch_numbers_api_v1_production_schedule_excel_batch_number_check_post": {
+        "properties": {
+          "draft_files": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "maxItems": 2,
+            "minItems": 1,
+            "title": "Draft Files",
+            "type": "array"
+          }
+        },
+        "required": [
+          "draft_files"
+        ],
+        "title": "Body_check_schedule_batch_numbers_api_v1_production_schedule_excel_batch_number_check_post",
+        "type": "object"
+      },
       "Body_confirm_capa_import_api_v1_quality_capas_import_confirm_post": {
         "properties": {
           "file": {
@@ -16956,6 +17460,53 @@
           "sheets"
         ],
         "title": "Body_confirm_training_import_api_v1_hr_training_ledgers_import_confirm_post",
+        "type": "object"
+      },
+      "Body_create_ipc_photo_batch_api_v1_production_ipc_photo_batches_post": {
+        "properties": {
+          "batch_no": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Batch No",
+            "type": "string"
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "纸质记录原图",
+            "title": "File",
+            "type": "string"
+          },
+          "product_code": {
+            "enum": [
+              "MC",
+              "LN",
+              "DR",
+              "FA",
+              "LV",
+              "MV",
+              "TY",
+              "FL"
+            ],
+            "title": "Product Code",
+            "type": "string"
+          },
+          "stage": {
+            "enum": [
+              "seed",
+              "fermentation",
+              "both"
+            ],
+            "title": "Stage",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file",
+          "product_code",
+          "batch_no",
+          "stage"
+        ],
+        "title": "Body_create_ipc_photo_batch_api_v1_production_ipc_photo_batches_post",
         "type": "object"
       },
       "Body_download_hardware_plan_result_api_v1_procurement_hardware_plan_result_post": {
@@ -49050,6 +49601,397 @@
         "title": "ExtractionRecordUpdate",
         "type": "object"
       },
+      "Fa450BatchActual": {
+        "properties": {
+          "batch_no": {
+            "title": "Batch No",
+            "type": "string"
+          },
+          "discharge_tank": {
+            "title": "Discharge Tank",
+            "type": "string"
+          },
+          "dump_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dump Date"
+          },
+          "dumped_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dumped At"
+          },
+          "inoculated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inoculated At"
+          },
+          "yield_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Kg"
+          }
+        },
+        "required": [
+          "batch_no",
+          "discharge_tank",
+          "dump_date",
+          "inoculated_at",
+          "dumped_at",
+          "yield_kg"
+        ],
+        "title": "Fa450BatchActual",
+        "type": "object"
+      },
+      "Fa450BatchLink": {
+        "properties": {
+          "source_batch": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Batch"
+          },
+          "system_batch": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "System Batch",
+            "type": "string"
+          }
+        },
+        "required": [
+          "system_batch"
+        ],
+        "title": "Fa450BatchLink",
+        "type": "object"
+      },
+      "Fa450Connection": {
+        "properties": {
+          "app_id": {
+            "maxLength": 128,
+            "pattern": "^cli_[A-Za-z0-9]+$",
+            "title": "App Id",
+            "type": "string"
+          },
+          "app_secret": {
+            "anyOf": [
+              {
+                "format": "password",
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Secret"
+          },
+          "url": {
+            "maxLength": 1024,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url",
+          "app_id"
+        ],
+        "title": "Fa450Connection",
+        "type": "object"
+      },
+      "Fa450SheetMeta": {
+        "properties": {
+          "headers": {
+            "items": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            "title": "Headers",
+            "type": "array"
+          },
+          "section": {
+            "enum": [
+              "summary",
+              "analysis",
+              "volume",
+              "materials",
+              "handoff",
+              "sterilization",
+              "air",
+              "speed",
+              "oxygen",
+              "ph",
+              "sugar",
+              "reducingSugar",
+              "biomass",
+              "glycerol",
+              "soybeanOil",
+              "sugarFeed"
+            ],
+            "title": "Section",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "section",
+          "title",
+          "url",
+          "headers"
+        ],
+        "title": "Fa450SheetMeta",
+        "type": "object"
+      },
+      "Fa450SourceRow": {
+        "properties": {
+          "batch": {
+            "title": "Batch",
+            "type": "string"
+          },
+          "formulas": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Formulas",
+            "type": "object"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "section": {
+            "enum": [
+              "summary",
+              "analysis",
+              "volume",
+              "materials",
+              "handoff",
+              "sterilization",
+              "air",
+              "speed",
+              "oxygen",
+              "ph",
+              "sugar",
+              "reducingSugar",
+              "biomass",
+              "glycerol",
+              "soybeanOil",
+              "sugarFeed"
+            ],
+            "title": "Section",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "section",
+          "row",
+          "batch",
+          "values",
+          "formulas"
+        ],
+        "title": "Fa450SourceRow",
+        "type": "object"
+      },
+      "Fa450Version": {
+        "properties": {
+          "synced_at": {
+            "format": "date-time",
+            "title": "Synced At",
+            "type": "string"
+          },
+          "version": {
+            "format": "uuid",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "synced_at"
+        ],
+        "title": "Fa450Version",
+        "type": "object"
+      },
+      "Fa450WorkbookSnapshot": {
+        "properties": {
+          "app_id": {
+            "default": "",
+            "title": "App Id",
+            "type": "string"
+          },
+          "auto_sync": {
+            "default": false,
+            "title": "Auto Sync",
+            "type": "boolean"
+          },
+          "batch_updated_at": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Updated At"
+          },
+          "first_seen_batches": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Seen Batches"
+          },
+          "integrity_revision": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Integrity Revision"
+          },
+          "integrity_rules": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MvIntegrityRules"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "links": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Links",
+            "type": "object"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/Fa450SourceRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          },
+          "sheets": {
+            "items": {
+              "$ref": "#/components/schemas/Fa450SheetMeta"
+            },
+            "title": "Sheets",
+            "type": "array"
+          },
+          "sync_runs": {
+            "items": {
+              "$ref": "#/components/schemas/WorkbookRun"
+            },
+            "title": "Sync Runs",
+            "type": "array"
+          },
+          "synced_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synced At"
+          },
+          "url": {
+            "default": "",
+            "title": "Url",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/Fa450Version"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "title": "Fa450WorkbookSnapshot",
+        "type": "object"
+      },
       "FeeDashboardResponse": {
         "description": "费用仪表盘响应。",
         "properties": {
@@ -57513,6 +58455,317 @@
         "title": "InvoiceRecognitionResponse",
         "type": "object"
       },
+      "IpcPhotoBatchDetail": {
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "batch_no": {
+            "title": "Batch No",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_uploaded_at": {
+            "format": "date-time",
+            "title": "Last Uploaded At",
+            "type": "string"
+          },
+          "latest_photos": {
+            "items": {
+              "$ref": "#/components/schemas/IpcPhotoItem"
+            },
+            "title": "Latest Photos",
+            "type": "array"
+          },
+          "product_code": {
+            "enum": [
+              "MC",
+              "LN",
+              "DR",
+              "FA",
+              "LV",
+              "MV",
+              "TY",
+              "FL"
+            ],
+            "title": "Product Code",
+            "type": "string"
+          },
+          "sheet_count": {
+            "title": "Sheet Count",
+            "type": "integer"
+          },
+          "stages": {
+            "items": {
+              "enum": [
+                "seed",
+                "fermentation",
+                "both"
+              ],
+              "type": "string"
+            },
+            "title": "Stages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "product_code",
+          "batch_no",
+          "sheet_count",
+          "stages",
+          "last_uploaded_at",
+          "archived_at",
+          "latest_photos"
+        ],
+        "title": "IpcPhotoBatchDetail",
+        "type": "object"
+      },
+      "IpcPhotoBatchSummary": {
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "batch_no": {
+            "title": "Batch No",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "last_uploaded_at": {
+            "format": "date-time",
+            "title": "Last Uploaded At",
+            "type": "string"
+          },
+          "product_code": {
+            "enum": [
+              "MC",
+              "LN",
+              "DR",
+              "FA",
+              "LV",
+              "MV",
+              "TY",
+              "FL"
+            ],
+            "title": "Product Code",
+            "type": "string"
+          },
+          "sheet_count": {
+            "title": "Sheet Count",
+            "type": "integer"
+          },
+          "stages": {
+            "items": {
+              "enum": [
+                "seed",
+                "fermentation",
+                "both"
+              ],
+              "type": "string"
+            },
+            "title": "Stages",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "product_code",
+          "batch_no",
+          "sheet_count",
+          "stages",
+          "last_uploaded_at",
+          "archived_at"
+        ],
+        "title": "IpcPhotoBatchSummary",
+        "type": "object"
+      },
+      "IpcPhotoFeishuApplicationView": {
+        "properties": {
+          "app_id": {
+            "title": "App Id",
+            "type": "string"
+          },
+          "app_secret_configured": {
+            "title": "App Secret Configured",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "name",
+          "app_secret_configured"
+        ],
+        "title": "IpcPhotoFeishuApplicationView",
+        "type": "object"
+      },
+      "IpcPhotoFeishuConfigUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "maxLength": 128,
+            "pattern": "^cli_[A-Za-z0-9]+$",
+            "title": "App Id",
+            "type": "string"
+          },
+          "app_secret": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Secret"
+          },
+          "chat_id": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "pattern": "^oc_[A-Za-z0-9]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chat Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "app_id"
+        ],
+        "title": "IpcPhotoFeishuConfigUpdate",
+        "type": "object"
+      },
+      "IpcPhotoFeishuConfigView": {
+        "properties": {
+          "app_id": {
+            "title": "App Id",
+            "type": "string"
+          },
+          "app_secret_configured": {
+            "title": "App Secret Configured",
+            "type": "boolean"
+          },
+          "applications": {
+            "items": {
+              "$ref": "#/components/schemas/IpcPhotoFeishuApplicationView"
+            },
+            "title": "Applications",
+            "type": "array"
+          },
+          "chat_id": {
+            "title": "Chat Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "name",
+          "app_secret_configured",
+          "chat_id",
+          "applications"
+        ],
+        "title": "IpcPhotoFeishuConfigView",
+        "type": "object"
+      },
+      "IpcPhotoItem": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "original_filename": {
+            "title": "Original Filename",
+            "type": "string"
+          },
+          "sheet_number": {
+            "title": "Sheet Number",
+            "type": "integer"
+          },
+          "stage": {
+            "enum": [
+              "seed",
+              "fermentation",
+              "both"
+            ],
+            "title": "Stage",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "sheet_number",
+          "version",
+          "stage",
+          "original_filename",
+          "created_at"
+        ],
+        "title": "IpcPhotoItem",
+        "type": "object"
+      },
       "JobPostingCreate": {
         "properties": {
           "description": {
@@ -64080,6 +65333,383 @@
           }
         },
         "title": "MsdsExtractionSuggestion",
+        "type": "object"
+      },
+      "MvFermentationActual": {
+        "properties": {
+          "dump_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dump Date"
+          },
+          "dumped_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dumped At"
+          },
+          "inoculated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inoculated At"
+          },
+          "remark": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Remark"
+          },
+          "yield_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Kg"
+          }
+        },
+        "required": [
+          "inoculated_at",
+          "dumped_at",
+          "dump_date",
+          "yield_kg",
+          "remark"
+        ],
+        "title": "MvFermentationActual",
+        "type": "object"
+      },
+      "MvFermentationBatch": {
+        "properties": {
+          "actual": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MvFermentationActual"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "batch_no": {
+            "title": "Batch No",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/MvFermentationMember"
+            },
+            "title": "Members",
+            "type": "array"
+          },
+          "plan_history": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StatinPlanVersion"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plan History"
+          }
+        },
+        "required": [
+          "batch_no",
+          "members",
+          "actual"
+        ],
+        "title": "MvFermentationBatch",
+        "type": "object"
+      },
+      "MvFermentationDetails": {
+        "properties": {
+          "archive_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archive Name"
+          },
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/MvFermentationBatch"
+            },
+            "title": "Batches",
+            "type": "array"
+          }
+        },
+        "required": [
+          "archive_name",
+          "batches"
+        ],
+        "title": "MvFermentationDetails",
+        "type": "object"
+      },
+      "MvFermentationMember": {
+        "properties": {
+          "actual": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MvFermentationActual"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "batch_no": {
+            "title": "Batch No",
+            "type": "string"
+          },
+          "discharge_tank": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discharge Tank"
+          },
+          "fermenter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fermenter"
+          },
+          "planned_discharge_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Discharge Date"
+          },
+          "planned_inoculation_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Inoculation Date"
+          },
+          "planned_transfer_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Transfer Date"
+          },
+          "transfer_tank": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transfer Tank"
+          }
+        },
+        "required": [
+          "batch_no",
+          "fermenter",
+          "planned_inoculation_date",
+          "planned_transfer_date",
+          "transfer_tank",
+          "planned_discharge_date",
+          "discharge_tank",
+          "actual"
+        ],
+        "title": "MvFermentationMember",
+        "type": "object"
+      },
+      "MvIntegrityRules": {
+        "additionalProperties": false,
+        "properties": {
+          "delay_days": {
+            "default": 0,
+            "maximum": 30.0,
+            "minimum": 0.0,
+            "title": "Delay Days",
+            "type": "integer"
+          },
+          "sheets": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MvSheetRule"
+            },
+            "maxProperties": 11,
+            "title": "Sheets",
+            "type": "object"
+          }
+        },
+        "title": "MvIntegrityRules",
+        "type": "object"
+      },
+      "MvIntegrityUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "integrity_rules",
+            "title": "Action",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "rules": {
+            "$ref": "#/components/schemas/MvIntegrityRules"
+          },
+          "version": {
+            "format": "uuid",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "version",
+          "revision",
+          "rules"
+        ],
+        "title": "MvIntegrityUpdate",
+        "type": "object"
+      },
+      "MvSheetRule": {
+        "additionalProperties": false,
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 58,
+            "title": "Columns",
+            "type": "array"
+          },
+          "max_rows": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": 0,
+            "title": "Max Rows"
+          },
+          "required": {
+            "default": false,
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "title": "MvSheetRule",
+        "type": "object"
+      },
+      "MvSourceLinkUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "const": "integrity_link",
+            "title": "Action",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 0.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "source_batch": {
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Source Batch",
+            "type": "string"
+          },
+          "system_batch": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "System Batch"
+          },
+          "version": {
+            "format": "uuid",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "version",
+          "revision",
+          "source_batch"
+        ],
+        "title": "MvSourceLinkUpdate",
         "type": "object"
       },
       "NCECreate": {
@@ -78195,6 +79825,11 @@
             ],
             "title": "Remark"
           },
+          "source_url": {
+            "default": "",
+            "title": "Source Url",
+            "type": "string"
+          },
           "sync_target": {
             "default": "batch",
             "title": "Sync Target",
@@ -89176,6 +90811,40 @@
         "title": "ScheduleAnomalyVoidBody",
         "type": "object"
       },
+      "ScheduleBatchNumberReport": {
+        "properties": {
+          "checked_batch_count": {
+            "title": "Checked Batch Count",
+            "type": "integer"
+          },
+          "checked_reductions": {
+            "title": "Checked Reductions",
+            "type": "boolean"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/BatchCheckFinding"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/BatchCheckSource"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources",
+          "checked_batch_count",
+          "checked_reductions",
+          "findings"
+        ],
+        "title": "ScheduleBatchNumberReport",
+        "type": "object"
+      },
       "ScheduleConstraintBody": {
         "description": "排产约束配置写入体（全字段可空，空值表示该项检查跳过）。",
         "properties": {
@@ -91330,6 +92999,120 @@
           }
         },
         "title": "SeedCultureUpdate",
+        "type": "object"
+      },
+      "SeedMaterialTraceItem": {
+        "properties": {
+          "fermentation_batch_no": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fermentation Batch No"
+          },
+          "materials": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Materials",
+            "type": "array"
+          },
+          "prepare_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prepare Date"
+          },
+          "received_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received Date"
+          },
+          "seed_batch_no": {
+            "title": "Seed Batch No",
+            "type": "string"
+          },
+          "seed_record_id": {
+            "format": "uuid",
+            "title": "Seed Record Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "linked",
+              "date_conflict",
+              "date_unknown",
+              "unlinked",
+              "ambiguous",
+              "restricted"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "seed_record_id",
+          "seed_batch_no",
+          "prepare_date",
+          "materials",
+          "status"
+        ],
+        "title": "SeedMaterialTraceItem",
+        "type": "object"
+      },
+      "SeedMaterialTraceResponse": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/SeedMaterialTraceItem"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "SeedMaterialTraceResponse",
         "type": "object"
       },
       "SendNoticeRequest": {
@@ -94018,6 +95801,111 @@
           "count"
         ],
         "title": "StatDistributionItem",
+        "type": "object"
+      },
+      "StatinPlanVersion": {
+        "properties": {
+          "archive_id": {
+            "format": "uuid",
+            "title": "Archive Id",
+            "type": "string"
+          },
+          "archive_name": {
+            "title": "Archive Name",
+            "type": "string"
+          },
+          "archived_at": {
+            "format": "date-time",
+            "title": "Archived At",
+            "type": "string"
+          },
+          "batch_no": {
+            "title": "Batch No",
+            "type": "string"
+          },
+          "discharge_tank": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Discharge Tank"
+          },
+          "fermenter": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fermenter"
+          },
+          "planned_discharge_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Discharge Date"
+          },
+          "planned_inoculation_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Inoculation Date"
+          },
+          "planned_transfer_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned Transfer Date"
+          },
+          "transfer_tank": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transfer Tank"
+          }
+        },
+        "required": [
+          "batch_no",
+          "fermenter",
+          "planned_inoculation_date",
+          "planned_transfer_date",
+          "transfer_tank",
+          "planned_discharge_date",
+          "discharge_tank",
+          "archive_id",
+          "archive_name",
+          "archived_at"
+        ],
+        "title": "StatinPlanVersion",
         "type": "object"
       },
       "SteeringIn": {
@@ -111814,6 +113702,87 @@
           "expected_count"
         ],
         "title": "WorkbookReport",
+        "type": "object"
+      },
+      "WorkbookRun": {
+        "properties": {
+          "completed_at": {
+            "format": "date-time",
+            "title": "Completed At",
+            "type": "string"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "outcome": {
+            "enum": [
+              "updated",
+              "unchanged",
+              "failed"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "row_count": {
+            "title": "Row Count",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "trigger": {
+            "enum": [
+              "manual",
+              "scheduled"
+            ],
+            "title": "Trigger",
+            "type": "string"
+          },
+          "version": {
+            "format": "uuid",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "started_at",
+          "completed_at",
+          "trigger",
+          "outcome",
+          "version",
+          "row_count"
+        ],
+        "title": "WorkbookRun",
+        "type": "object"
+      },
+      "WorkbookSchedule": {
+        "additionalProperties": false,
+        "properties": {
+          "auto_sync": {
+            "title": "Auto Sync",
+            "type": "boolean"
+          },
+          "version": {
+            "format": "uuid",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "auto_sync",
+          "version"
+        ],
+        "title": "WorkbookSchedule",
         "type": "object"
       },
       "WorkshopOrganization": {
@@ -166960,6 +168929,308 @@
         ]
       }
     },
+    "/api/v1/production/fa/450-fermentation/actuals": {
+      "get": {
+        "operationId": "list_fa_450_batch_actuals_api_v1_production_fa_450_fermentation_actuals_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_list_Fa450BatchActual__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "103车间苯丙氨酸450吨发酵实绩",
+        "tags": [
+          "生产管理",
+          "生产管理 - 发酵车间看板"
+        ]
+      }
+    },
+    "/api/v1/production/fa/450-fermentation/source": {
+      "get": {
+        "operationId": "get_source_api_v1_production_fa_450_fermentation_source_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_Fa450WorkbookSnapshot_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查看450发酵飞书快照",
+        "tags": [
+          "生产管理",
+          "生产管理 - 450发酵实绩"
+        ]
+      },
+      "put": {
+        "operationId": "put_source_api_v1_production_fa_450_fermentation_source_put",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Fa450Connection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_Fa450WorkbookSnapshot_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "配置450发酵飞书原表",
+        "tags": [
+          "生产管理",
+          "生产管理 - 450发酵实绩"
+        ]
+      }
+    },
+    "/api/v1/production/fa/450-fermentation/source/batch-link": {
+      "put": {
+        "operationId": "put_batch_link_api_v1_production_fa_450_fermentation_source_batch_link_put",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Fa450BatchLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_Fa450WorkbookSnapshot_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "确认450发酵批号对照",
+        "tags": [
+          "生产管理",
+          "生产管理 - 450发酵实绩"
+        ]
+      }
+    },
+    "/api/v1/production/fa/450-fermentation/source/sync": {
+      "post": {
+        "operationId": "sync_source_api_v1_production_fa_450_fermentation_source_sync_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Fa450Connection"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_Fa450WorkbookSnapshot_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取450发酵飞书原表",
+        "tags": [
+          "生产管理",
+          "生产管理 - 450发酵实绩"
+        ]
+      }
+    },
     "/api/v1/production/fa/acidification/flat-list": {
       "get": {
         "description": "返回平铺列表，_is_first 标记 rowSpan 起始行",
@@ -168820,6 +171091,185 @@
           }
         },
         "summary": "测试飞书连通性",
+        "tags": [
+          "生产管理",
+          "生产管理 - 飞书同步"
+        ]
+      }
+    },
+    "/api/v1/production/feishu/schedule/config": {
+      "post": {
+        "operationId": "upsert_schedule_feishu_config_api_v1_production_feishu_schedule_config_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductionFeishuConfigUpsert"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Upsert Schedule Feishu Config Api V1 Production Feishu Schedule Config Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "保存产品排产飞书配置",
+        "tags": [
+          "生产管理",
+          "生产管理 - 飞书同步"
+        ]
+      }
+    },
+    "/api/v1/production/feishu/schedule/config/test": {
+      "post": {
+        "operationId": "test_schedule_feishu_config_api_v1_production_feishu_schedule_config_test_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProductionFeishuConfigUpsert"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Test Schedule Feishu Config Api V1 Production Feishu Schedule Config Test Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "测试产品排产飞书连接",
+        "tags": [
+          "生产管理",
+          "生产管理 - 飞书同步"
+        ]
+      }
+    },
+    "/api/v1/production/feishu/schedule/{table_id}/sync": {
+      "post": {
+        "operationId": "sync_schedule_feishu_table_api_v1_production_feishu_schedule__table_id__sync_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "title": "Table Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Sync Schedule Feishu Table Api V1 Production Feishu Schedule  Table Id  Sync Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "同步产品飞书排产",
         "tags": [
           "生产管理",
           "生产管理 - 飞书同步"
@@ -170836,6 +173286,633 @@
         ]
       }
     },
+    "/api/v1/production/ipc-photo-batches": {
+      "get": {
+        "operationId": "list_ipc_photo_batches_api_v1_production_ipc_photo_batches_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "product_code",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "MC",
+                    "LN",
+                    "DR",
+                    "FA",
+                    "LV",
+                    "MV",
+                    "TY",
+                    "FL"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Product Code"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batch_no",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 64,
+              "title": "Batch No",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_list_IpcPhotoBatchSummary__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查询中间体质控原始照片台账",
+        "tags": [
+          "生产管理",
+          "生产管理 - 中间体质控照片"
+        ]
+      },
+      "post": {
+        "operationId": "create_ipc_photo_batch_api_v1_production_ipc_photo_batches_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_create_ipc_photo_batch_api_v1_production_ipc_photo_batches_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_IpcPhotoBatchDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "按生产批号保存首张质控原图",
+        "tags": [
+          "生产管理",
+          "生产管理 - 中间体质控照片"
+        ]
+      }
+    },
+    "/api/v1/production/ipc-photo-batches/settings/feishu": {
+      "get": {
+        "operationId": "get_ipc_photo_feishu_config_api_v1_production_ipc_photo_batches_settings_feishu_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_IpcPhotoFeishuConfigView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查看质控原图飞书机器人配置",
+        "tags": [
+          "生产管理",
+          "生产管理 - 中间体质控照片"
+        ]
+      },
+      "put": {
+        "operationId": "put_ipc_photo_feishu_config_api_v1_production_ipc_photo_batches_settings_feishu_put",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IpcPhotoFeishuConfigUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_IpcPhotoFeishuConfigView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "保存质控原图飞书机器人配置",
+        "tags": [
+          "生产管理",
+          "生产管理 - 中间体质控照片"
+        ]
+      }
+    },
+    "/api/v1/production/ipc-photo-batches/{batch_id}": {
+      "get": {
+        "operationId": "get_ipc_photo_batch_api_v1_production_ipc_photo_batches__batch_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_IpcPhotoBatchDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查看质控批次及每页最新照片",
+        "tags": [
+          "生产管理",
+          "生产管理 - 中间体质控照片"
+        ]
+      }
+    },
+    "/api/v1/production/ipc-photo-batches/{batch_id}/archive": {
+      "post": {
+        "operationId": "archive_ipc_photo_batch_api_v1_production_ipc_photo_batches__batch_id__archive_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_IpcPhotoBatchDetail_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "归档已完成的中间体质控原始记录",
+        "tags": [
+          "生产管理",
+          "生产管理 - 中间体质控照片"
+        ]
+      }
+    },
+    "/api/v1/production/ipc-photo-batches/{batch_id}/photos": {
+      "post": {
+        "operationId": "add_ipc_photo_api_v1_production_ipc_photo_batches__batch_id__photos_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_add_ipc_photo_api_v1_production_ipc_photo_batches__batch_id__photos_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_IpcPhotoItem_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "新增纸质记录页或保留同页的新版本",
+        "tags": [
+          "生产管理",
+          "生产管理 - 中间体质控照片"
+        ]
+      }
+    },
+    "/api/v1/production/ipc-photo-batches/{batch_id}/photos/{photo_id}/image": {
+      "get": {
+        "operationId": "get_ipc_photo_image_api_v1_production_ipc_photo_batches__batch_id__photos__photo_id__image_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Photo Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {},
+              "image/png": {},
+              "image/webp": {}
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "预览原始照片",
+        "tags": [
+          "生产管理",
+          "生产管理 - 中间体质控照片"
+        ]
+      }
+    },
+    "/api/v1/production/ipc-photo-batches/{batch_id}/sheets/{sheet_number}/versions": {
+      "get": {
+        "operationId": "get_ipc_photo_history_api_v1_production_ipc_photo_batches__batch_id__sheets__sheet_number__versions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "sheet_number",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Sheet Number",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_list_IpcPhotoItem__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "按页查询原图版本",
+        "tags": [
+          "生产管理",
+          "生产管理 - 中间体质控照片"
+        ]
+      }
+    },
     "/api/v1/production/label-verifications": {
       "get": {
         "operationId": "list_label_verifications_api_v1_production_label_verifications_get",
@@ -171539,6 +174616,218 @@
         "summary": "更新标签复核记录",
         "tags": [
           "生产管理 - 标签复核"
+        ]
+      }
+    },
+    "/api/v1/production/lv/fermentation/details": {
+      "get": {
+        "operationId": "get_lv_fermentation_details_api_v1_production_lv_fermentation_details_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_history",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include History",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batch_no",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Batch No"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_MvFermentationDetails_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "洛伐他汀发酵单批排产与实绩",
+        "tags": [
+          "生产管理",
+          "生产管理 - 发酵车间看板"
+        ]
+      }
+    },
+    "/api/v1/production/lv/fermentation/source": {
+      "get": {
+        "operationId": "get_lv_workbook_api_v1_production_lv_fermentation_source_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_Fa450WorkbookSnapshot_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取LV飞书实绩快照",
+        "tags": [
+          "生产管理",
+          "生产管理 - 发酵车间看板"
+        ]
+      }
+    },
+    "/api/v1/production/lv/fermentation/source/sync": {
+      "post": {
+        "operationId": "sync_lv_workbook_api_v1_production_lv_fermentation_source_sync_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Fa450Connection"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_Fa450WorkbookSnapshot_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "同步LV飞书实绩",
+        "tags": [
+          "生产管理",
+          "生产管理 - 发酵车间看板"
         ]
       }
     },
@@ -175710,6 +178999,290 @@
         "tags": [
           "生产管理",
           "生产管理 - MC飞书同步"
+        ]
+      }
+    },
+    "/api/v1/production/mv/fermentation/details": {
+      "get": {
+        "operationId": "get_mv_fermentation_details_api_v1_production_mv_fermentation_details_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "include_history",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include History",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batch_no",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Batch No"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_MvFermentationDetails_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "美伐他汀发酵单批排产与实绩",
+        "tags": [
+          "生产管理",
+          "生产管理 - 发酵车间看板"
+        ]
+      }
+    },
+    "/api/v1/production/mv/fermentation/source": {
+      "get": {
+        "operationId": "get_mv_workbook_api_v1_production_mv_fermentation_source_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_Fa450WorkbookSnapshot_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取MV飞书实绩快照",
+        "tags": [
+          "生产管理",
+          "生产管理 - 发酵车间看板"
+        ]
+      },
+      "put": {
+        "operationId": "put_mv_workbook_api_v1_production_mv_fermentation_source_put",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Fa450Connection"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WorkbookSchedule"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MvIntegrityUpdate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/MvSourceLinkUpdate"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_Fa450WorkbookSnapshot_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "设置MV飞书原表",
+        "tags": [
+          "生产管理",
+          "生产管理 - 发酵车间看板"
+        ]
+      }
+    },
+    "/api/v1/production/mv/fermentation/source/sync": {
+      "post": {
+        "operationId": "sync_mv_workbook_api_v1_production_mv_fermentation_source_sync_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Fa450Connection"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_Fa450WorkbookSnapshot_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "同步MV飞书实绩",
+        "tags": [
+          "生产管理",
+          "生产管理 - 发酵车间看板"
         ]
       }
     },
@@ -182888,6 +186461,66 @@
         ]
       }
     },
+    "/api/v1/production/schedule-excel/batch-number-check": {
+      "post": {
+        "operationId": "check_schedule_batch_numbers_api_v1_production_schedule_excel_batch_number_check_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_check_schedule_batch_numbers_api_v1_production_schedule_excel_batch_number_check_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_ScheduleBatchNumberReport_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "检查 FA 排产草稿的批号冲突",
+        "tags": [
+          "生产管理",
+          "生产管理 - 排产计划存档"
+        ]
+      }
+    },
     "/api/v1/production/schedule-excel/{archive_id}": {
       "delete": {
         "operationId": "delete_schedule_excel_archive_api_v1_production_schedule_excel__archive_id__delete",
@@ -183754,6 +187387,90 @@
           }
         },
         "summary": "创建种子培养记录",
+        "tags": [
+          "生产管理",
+          "生产管理 - 种子培养"
+        ]
+      }
+    },
+    "/api/v1/production/seed-cultures/material-trace": {
+      "get": {
+        "operationId": "get_seed_material_trace_api_v1_production_seed_cultures_material_trace_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "lot_no",
+            "required": true,
+            "schema": {
+              "maxLength": 128,
+              "minLength": 1,
+              "title": "Lot No",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SeedMaterialTraceResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "多拉菌素原料批号追溯",
         "tags": [
           "生产管理",
           "生产管理 - 种子培养"

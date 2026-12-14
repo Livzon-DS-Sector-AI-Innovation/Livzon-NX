@@ -3,10 +3,11 @@
 from typing import Any
 from uuid import UUID
 
-from fastapi import Depends, Query
+from fastapi import Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
+from app.core.exceptions import NotFoundException
 from app.core.response import paginated_response, success_response
 from app.modules.production.fermentation_schemas import (
     FermentationCreate,
@@ -15,16 +16,27 @@ from app.modules.production.fermentation_schemas import (
     FermentationUpdate,
 )
 from app.modules.production.fermentation_service import FermentationService
+from app.modules.production.production_stage_access import (
+    allowed_fermentation_product_names,
+)
+from app.platform.identity.data_scope import current_page_actor, current_page_key
 from app.shared.module_api import create_module_router
 from app.shared.module_registry import MODULES_BY_CODE
 
 router = create_module_router(MODULES_BY_CODE["production"])
 
 
-def get_fermentation_service(
-    session: AsyncSession = Depends(get_db),
+async def get_fermentation_service(
+    request: Request, session: AsyncSession = Depends(get_db)
 ) -> FermentationService:
-    return FermentationService(session)
+    actor = current_page_actor.get()
+    if actor is None or actor.role == "admin":
+        return FermentationService(session)
+    permission = "query" if request.method in {"GET", "HEAD"} else "operate"
+    names = await allowed_fermentation_product_names(
+        session, actor, current_page_key.get() or "", permission
+    )
+    return FermentationService(session, allowed_products=names)
 
 
 # ═══════════════════════════════════════
@@ -58,10 +70,14 @@ async def list_fermentation_records(
     "/fermentation/{record_id}/related-events", summary="查询批次相关的非密事件"
 )
 async def get_related_events(
-    record_id: UUID, session: AsyncSession = Depends(get_db)
+    record_id: UUID,
+    session: AsyncSession = Depends(get_db),
+    svc: FermentationService = Depends(get_fermentation_service),
 ) -> Any:
     from sqlalchemy import text
 
+    if await svc.get_record(record_id) is None:
+        raise NotFoundException("当前授权范围内的发酵记录")
     rows = await session.execute(
         text("""
         SELECT e.id, e.event_time, e.restore_time, e.impact_duration, e.event_type,

@@ -55,9 +55,11 @@ const PRODUCT_TAB_SLOTS: readonly ProductTab[] = [
 
 export default function BoardNavBlocks({
   hideCodes,
+  initialProduct,
 }: {
   /** 本页不可用的产品 Tab（如排产页无汇总排产，隐藏 SUMMARY） */
   hideCodes?: readonly string[]
+  initialProduct?: string
 } = {}) {
   const productCode = useProductContextStore((s) => s.productCode)
   const setProductCode = useProductContextStore((s) => s.setProductCode)
@@ -88,8 +90,9 @@ export default function BoardNavBlocks({
 
   // 挂载后恢复上次选择的产品 Tab（生产概览/排产计划两页共用）
   useEffect(() => {
-    restoreProductContext()
-  }, [])
+    if (initialProduct) setProductCode(initialProduct)
+    else restoreProductContext()
+  }, [initialProduct, setProductCode])
 
   // 恢复出的产品在本页被隐藏时（如排产页残留汇总），回落到首个可见产品，
   // 避免高亮落在不可用 Tab 上、页面数据按不可用产品取数

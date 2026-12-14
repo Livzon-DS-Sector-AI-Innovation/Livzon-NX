@@ -1,7 +1,8 @@
 'use client'
 
+import { canViewProductPhotos, FA_EXTRACTION_PAGE_KEY, FA_FERMENTATION_PAGE_KEY } from '@/lib/production-workbench'
 import { useAuthStore, type AuthUser } from '@/stores/auth'
-import { PRODUCTION_SCHEDULING_SECTIONS } from '@/lib/production-overview-sections'
+import { IPC_PHOTO_PAGE_KEY, IPC_PHOTO_PRODUCTS, PRODUCTION_SCHEDULING_SECTIONS } from '@/lib/production-overview-sections'
 
 /**
  * Stable page identities shared by production routes and the backend page
@@ -14,20 +15,20 @@ export const PRODUCTION_PAGE_KEYS = {
   workshop1012: 'production:batches:workshop-101-2',
   workshop1021: 'production:batches:workshop-102-1',
   workshop1022: 'production:batches:workshop-102-2',
-  workshop103Phenylalanine: 'production:batches:workshop-103:ws103-phenylalanine',
+  workshop103Phenylalanine: FA_FERMENTATION_PAGE_KEY,
   workshop103Lovastatin: 'production:batches:workshop-103:ws103-lovastatin',
   workshop2011: 'production:batches:workshop-201-1',
   workshop2012: 'production:batches:workshop-201-2',
   workshop2013: 'production:batches:workshop-201-3',
   workshop202: 'production:batches:workshop-202',
-  workshop203: 'production:batches:workshop-203',
+  workshop203: FA_EXTRACTION_PAGE_KEY,
   workshop2033: 'production:batches:workshop-203-3',
   salesPlan: 'production:plan:sales-plan',
   scheduling: 'production:plan:scheduling',
   autoScheduling: 'production:plan:auto-scheduling',
   anomalies: 'production:anomalies',
   shiftLogDeviation: 'production:shift-log:shift-log-deviation',
-  shiftLogQuality: 'production:shift-log:shift-log-quality',
+  shiftLogQuality: IPC_PHOTO_PAGE_KEY,
   shiftLogSummary: 'production:shift-log:shift-log-summary',
   shiftLogHandover: 'production:shift-log:shift-log-handover',
   labelVerification: 'production:label-verification',
@@ -115,6 +116,11 @@ export function hasProductionPagePermission(
   if (!sensitiveAction) return true
   return grant.permissions.includes('operate')
     && Boolean(grant.sensitive_actions?.includes(sensitiveAction))
+}
+
+export function useIpcPhotoProducts() {
+  const user = useAuthStore((state) => state.user)
+  return IPC_PHOTO_PRODUCTS.filter(({ key }) => canViewProductPhotos(user, key))
 }
 
 export function useProductionPermissions(pageKey: ProductionPageKey) {

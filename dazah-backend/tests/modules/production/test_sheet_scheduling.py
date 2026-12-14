@@ -14,6 +14,7 @@ from app.modules.production import (
     dr_feishu_sync,
     fa_feishu_scheduler,
     mc_feishu_sheets_sync,
+    scheduled,
 )
 from app.modules.production.scheduled import create_production_sheet_engines
 from app.platform.scheduler import engine as engine_module
@@ -48,11 +49,14 @@ async def test_sheet_schedules_wait_for_interval_and_resume_after_release_pause(
     monkeypatch.setattr(mc_feishu_sheets_sync, "run_scheduled_mc_sync", mc)
     monkeypatch.setattr(fa_feishu_scheduler, "run_scheduled_fa_sync", fa)
     monkeypatch.setattr(dr_feishu_sync, "run_scheduled_dr_sync", dr)
+    mv = AsyncMock()
+    monkeypatch.setattr(scheduled, "run_scheduled_mv_sync", mv)
     engines = create_production_sheet_engines()
     assert set(engines) == {
         "production.mc_feishu_sync",
         "production.fa_feishu_sync",
         "production.dr_feishu_sync",
+        "production.mv_feishu_sync",
     }
 
     async def run_tick() -> None:
@@ -96,7 +100,7 @@ async def test_sheet_schedules_wait_for_interval_and_resume_after_release_pause(
         await asyncio.wait_for(asyncio.gather(*workers), timeout=3)
         await maintenance.resume_background_work(pause)
 
-    for run in (mc, fa, dr):
+    for run in (mc, fa, dr, mv):
         run.assert_awaited_once()
     for name, engine in engines.items():
         assert engine.get_run_history() == {name: now}

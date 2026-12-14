@@ -1,8 +1,8 @@
-"""多拉菌素排产表飞书同步（sync_target='schedule_excel'）。
+"""生产排产表飞书同步（sync_target='schedule_excel'）。
 
 业务背景：排产计划此前靠人工上传 Excel；现改由飞书在线表格维护。
-本模块把 DR 排产工作表读取为与 Excel 解析等价的快照结构，走
-create_archive 同一存档管道（块识别/历史冻结），并支持原件下载。
+本模块把各产品的排产工作表读取为与 Excel 解析等价的快照结构，走
+create_archive 同一存档管道（块识别/历史冻结），下载使用飞书导出的整份 Excel。
 
 配置形态与全部飞书同步一致：ProductionFeishuConfig 行
 （bitable_app_token=排产电子表格 token，table_id=选定工作表 sheetId），
@@ -12,12 +12,15 @@ create_archive 同一存档管道（块识别/历史冻结），并支持原件�
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
+from zipfile import BadZipFile, ZipFile
 
 import httpx
 from openpyxl import Workbook
@@ -26,27 +29,34 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.secrets import decrypt_secret
+from app.modules.production.overview_visibility import PRODUCT_NAMES
 from app.modules.production.production_feishu_models import ProductionFeishuConfig
 from app.platform.integrations.feishu.utils import OPEN_API_BASE_URL
 
 logger = logging.getLogger(__name__)
 
-# 产品名 → 存档 product_code（排产存档按产品代码隔离）
-PRODUCT_CODES: dict[str, str] = {"多拉菌素": "DR"}
+SCHEDULE_SYNC_TARGET = "schedule_excel"
+# 与排产计划页的产品范围一致，兼容已用产品代码保存的同步配置。
+PRODUCT_CODES = {
+    product: code
+    for code, name in PRODUCT_NAMES.items()
+    if code != "FL"
+    for product in (name, code)
+}
 
 BEIJING_TZ = timezone(timedelta(hours=8))
 
 # 与 schedule_excel_api 的存档原件目录保持一致
 _UPLOAD_SUB_DIR = "schedule_excel"
 _DEFAULT_COL_WIDTH = 80
+_EXPORT_TASK_URL = f"{OPEN_API_BASE_URL}/drive/v1/export_tasks"
+_EXPORT_TIMEOUT_SECONDS = 45
+_EXPORT_POLL_SECONDS = 1
+_MAX_EXPORT_BYTES = 32 * 1024 * 1024
 
 
 class ScheduleFeishuSyncError(RuntimeError):
     """飞书排产同步失败（权限/读取异常），消息可直接展示。"""
-
-
-def _product_code_for(config: ProductionFeishuConfig) -> str:
-    return PRODUCT_CODES.get(config.product_name, config.product_name)
 
 
 async def _tenant_headers_for(app_id: str, app_secret: str) -> dict[str, str]:
@@ -62,7 +72,7 @@ async def _tenant_headers_for(app_id: str, app_secret: str) -> dict[str, str]:
 
 
 async def _fetch_schedule_snapshot(
-    app_id: str, app_secret: str, spreadsheet_token: str, sheet_id: str
+    spreadsheet_token: str, sheet_id: str, headers: dict[str, str]
 ) -> dict[str, Any]:
     """读飞书排产工作表，产出与 Excel 解析等价的快照结构。
 
@@ -70,7 +80,6 @@ async def _fetch_schedule_snapshot(
     - merges 坐标映射为 Excel 解析的 {s:{r,c}, e:{r,c}}（0 基）协议
     - col_widths 飞书 metainfo 不提供列宽，统一回退默认 80
     """
-    headers = await _tenant_headers_for(app_id, app_secret)
     async with httpx.AsyncClient(timeout=60) as client:
         meta = await client.get(
             f"{OPEN_API_BASE_URL}/sheets/v2/spreadsheets/{spreadsheet_token}/metainfo",
@@ -137,8 +146,102 @@ async def _fetch_schedule_snapshot(
     }
 
 
+def _export_response_data(response: httpx.Response, operation: str) -> dict[str, Any]:
+    try:
+        payload = response.json()
+    except ValueError:
+        payload = None
+    code = payload.get("code") if isinstance(payload, dict) else None
+    if code == 99991672:
+        raise ScheduleFeishuSyncError("飞书应用未开通导出云文档权限（99991672）")
+    if response.status_code == 403 or code == 1069902:
+        raise ScheduleFeishuSyncError("飞书应用没有工作簿导出权限")
+    if response.status_code != 200 or code != 0:
+        details = f"HTTP {response.status_code}"
+        if type(code) is int:
+            details += f"，飞书错误码 {code}"
+        raise ScheduleFeishuSyncError(f"飞书{operation}失败（{details}）")
+    data = payload.get("data") if isinstance(payload, dict) else None
+    if not isinstance(data, dict):
+        raise ScheduleFeishuSyncError(f"飞书{operation}响应格式异常")
+    return data
+
+
+async def _download_feishu_workbook(
+    spreadsheet_token: str, headers: dict[str, str]
+) -> bytes:
+    """下载飞书生成的整份工作簿，保留文件字节。"""
+    try:
+        async with asyncio.timeout(_EXPORT_TIMEOUT_SECONDS), httpx.AsyncClient(
+            headers=headers, timeout=15
+        ) as client:
+            task = _export_response_data(
+                await client.post(
+                    _EXPORT_TASK_URL,
+                    json={
+                        "token": spreadsheet_token,
+                        "type": "sheet",
+                        "file_extension": "xlsx",
+                    },
+                ),
+                "创建导出任务",
+            )
+            ticket = task.get("ticket")
+            if not isinstance(ticket, str) or not ticket:
+                raise ScheduleFeishuSyncError("飞书未返回导出任务编号")
+            task_url = f"{_EXPORT_TASK_URL}/{quote(ticket, safe='')}"
+
+            while True:
+                data = _export_response_data(
+                    await client.get(task_url, params={"token": spreadsheet_token}),
+                    "查询导出任务",
+                )
+                result = data.get("result")
+                if not isinstance(result, dict):
+                    raise ScheduleFeishuSyncError("飞书未返回导出任务状态")
+                status = result.get("job_status")
+                if status == 0:
+                    break
+                if status in (109, 110):
+                    raise ScheduleFeishuSyncError("飞书应用没有工作簿导出权限")
+                if status not in (1, 2):
+                    details = f"（状态 {status}）" if type(status) is int else ""
+                    raise ScheduleFeishuSyncError(f"飞书工作簿导出任务失败{details}")
+                await asyncio.sleep(_EXPORT_POLL_SECONDS)
+
+            file_token = result.get("file_token")
+            if not isinstance(file_token, str) or not file_token:
+                raise ScheduleFeishuSyncError("飞书未返回导出文件标识")
+            size = result.get("file_size")
+            if type(size) is int and size > _MAX_EXPORT_BYTES:
+                raise ScheduleFeishuSyncError("飞书导出的工作簿超过 32 MB")
+            file_url = f"{_EXPORT_TASK_URL}/file/{quote(file_token, safe='')}/download"
+            content = bytearray()
+            async with client.stream("GET", file_url) as response:
+                if response.status_code != 200:
+                    raise ScheduleFeishuSyncError(
+                        f"飞书工作簿下载失败（HTTP {response.status_code}）"
+                    )
+                async for chunk in response.aiter_bytes(chunk_size=64 * 1024):
+                    if len(content) + len(chunk) > _MAX_EXPORT_BYTES:
+                        raise ScheduleFeishuSyncError("飞书导出的工作簿超过 32 MB")
+                    content.extend(chunk)
+    except (TimeoutError, httpx.TimeoutException):
+        raise ScheduleFeishuSyncError("飞书工作簿导出超时") from None
+    except httpx.HTTPError:
+        raise ScheduleFeishuSyncError("无法连接飞书导出服务") from None
+
+    try:
+        with ZipFile(BytesIO(content)) as workbook:
+            workbook.getinfo("xl/workbook.xml")
+            workbook.getinfo("[Content_Types].xml")
+    except (BadZipFile, KeyError):
+        raise ScheduleFeishuSyncError("飞书未返回有效的 Excel 工作簿") from None
+    return bytes(content)
+
+
 def export_snapshot_xlsx(snapshot: dict[str, Any]) -> bytes:
-    """把快照写成 .xlsx 字节，作为同步存档的“原件”（供历史下载）。"""
+    """将单张排产表的数据快照写成可下载的 Excel。"""
     workbook = Workbook()
     worksheet = workbook.active
     if worksheet is None:  # pragma: no cover - 新建工作簿必有活动表
@@ -169,12 +272,26 @@ async def sync_schedule_excel(
     """
     from app.modules.production import schedule_excel_service
 
+    product_code = PRODUCT_CODES.get(config.product_name)
+    if product_code is None:
+        raise ValueError("该产品不支持排产同步")
+
     app_secret = decrypt_secret(config.encrypted_app_secret)
+    headers = await _tenant_headers_for(config.app_id, app_secret)
     snapshot = await _fetch_schedule_snapshot(
-        config.app_id, app_secret, config.bitable_app_token, config.table_id
+        config.bitable_app_token, config.table_id, headers
     )
 
-    content = export_snapshot_xlsx(snapshot)
+    stamp = datetime.now(BEIJING_TZ).strftime("%Y%m%d")
+    try:
+        content = await _download_feishu_workbook(config.bitable_app_token, headers)
+    except ScheduleFeishuSyncError as exc:
+        logger.warning("[排产飞书同步] %s，保存排产快照", exc)
+        prefix = "飞书排产快照"
+        content = export_snapshot_xlsx(snapshot)
+    else:
+        prefix = "飞书排产导出"
+
     settings = get_settings()
     archive_dir = Path(settings.UPLOAD_DIR) / _UPLOAD_SUB_DIR
     archive_dir.mkdir(parents=True, exist_ok=True)
@@ -182,20 +299,22 @@ async def sync_schedule_excel(
     (archive_dir / object_name).write_bytes(content)
     relative_path = f"{_UPLOAD_SUB_DIR}/{object_name}"
 
-    product_code = _product_code_for(config)
-    stamp = datetime.now(BEIJING_TZ).strftime("%Y%m%d")
-    archive, report = await schedule_excel_service.create_archive(
-        session,
-        product_code=product_code,
-        file_name=f"飞书排产同步_{stamp}.xlsx",
-        sheet_name=snapshot["sheet_name"],
-        original_path=relative_path,
-        rows=snapshot["rows"],
-        merges=snapshot["merges"],
-        col_widths=snapshot["col_widths"],
-        row_count=snapshot["row_count"],
-        col_count=snapshot["col_count"],
-    )
+    try:
+        archive, report = await schedule_excel_service.create_archive(
+            session,
+            product_code=product_code,
+            file_name=f"{prefix}_{stamp}.xlsx",
+            sheet_name=snapshot["sheet_name"],
+            original_path=relative_path,
+            rows=snapshot["rows"],
+            merges=snapshot["merges"],
+            col_widths=snapshot["col_widths"],
+            row_count=snapshot["row_count"],
+            col_count=snapshot["col_count"],
+        )
+    except ValueError:
+        (archive_dir / object_name).unlink(missing_ok=True)
+        raise
     logger.info(
         "[排产飞书同步] product=%s sheet=%s archive=%s",
         product_code,
