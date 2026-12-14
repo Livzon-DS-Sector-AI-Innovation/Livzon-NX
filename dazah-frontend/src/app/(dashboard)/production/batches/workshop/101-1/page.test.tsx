@@ -105,6 +105,12 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
     })
   }
 
+  it('opens the seed ledger for the product in the workshop URL', async () => {
+    ;(globalThis as Record<string, unknown>).__seedUrlParams = 'product=lincomycin'
+    await act(async () => root.render(<App><SeedCulturePage /></App>))
+    expect(actions.getSeedCultures).toHaveBeenCalledWith(expect.objectContaining({ product_name: '盐酸林可霉素' }))
+  })
+
   it('renders six fixed tabs; 多拉占位, 林可带台账', async () => {
     act(() => {
       root.render(<App><SeedCulturePage /></App>)

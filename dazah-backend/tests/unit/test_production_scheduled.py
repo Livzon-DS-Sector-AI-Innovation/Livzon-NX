@@ -7,6 +7,8 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from app.modules.production import scheduled as plan_scheduled
 from app.modules.production.scheduled import ProductionPlanFeishuSyncGenerator
 
@@ -43,12 +45,16 @@ async def test_find_due_returns_only_active_plan_configs() -> None:
             param_values.update(value)
         else:
             param_values.add(value)
-    assert {"production_plan", "sales_plan", "fl_batch"} <= param_values
+    targets = {"production_plan", "sales_plan", "fl_batch", "schedule_excel"}
+    assert targets <= param_values
 
 
-async def test_execute_one_dispatches_sync_by_target(monkeypatch: Any) -> None:
+@pytest.mark.parametrize("target", ["production_plan", "schedule_excel"])
+async def test_execute_one_dispatches_sync_by_target(
+    monkeypatch: Any, target: str,
+) -> None:
     """执行时按配置分发到同步逻辑。"""
-    config = SimpleNamespace(id=uuid.uuid4())
+    config = SimpleNamespace(id=uuid.uuid4(), sync_target=target)
     session = MagicMock()
     session.scalar = AsyncMock(return_value=config)
     session.commit = AsyncMock()
@@ -65,6 +71,23 @@ async def test_execute_one_dispatches_sync_by_target(monkeypatch: Any) -> None:
 
     assert called["config_id"] == config.id
     session.commit.assert_awaited_once()
+    if target == "schedule_excel":
+        session.begin_nested.assert_not_called()
+
+
+async def test_failed_schedule_rolls_back(monkeypatch: Any) -> None:
+    config = SimpleNamespace(id=uuid.uuid4(), sync_target="schedule_excel")
+    session = MagicMock()
+    session.scalar = AsyncMock(return_value=config)
+    session.rollback = AsyncMock()
+    monkeypatch.setattr(
+        plan_scheduled, "sync_config_by_target",
+        AsyncMock(side_effect=ValueError("模拟排产模板错误")),
+    )
+
+    with pytest.raises(ValueError, match="模拟排产模板错误"):
+        await ProductionPlanFeishuSyncGenerator().execute_one(session, str(config.id))
+    session.rollback.assert_awaited_once()
 
 
 async def test_execute_one_skips_missing_config(monkeypatch: Any) -> None:

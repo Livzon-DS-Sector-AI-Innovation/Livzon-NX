@@ -8,7 +8,10 @@ from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
 
+from app.core.config import Settings
+from app.modules.production import ipc_photo_config
 from app.modules.production import ws_client as ws
+from app.modules.production.ipc_photo_config import IpcPhotoFeishuConfig
 
 
 class _Connection:
@@ -39,8 +42,20 @@ class _Connection:
 async def connectors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[list[_Connection]]:
+    monkeypatch.setattr(
+        ws,
+        "get_settings",
+        lambda: SimpleNamespace(
+            PRODUCTION_IPC_FEISHU_CHAT_ID="",
+            PRODUCTION_IPC_FEISHU_APP_ID="",
+            PRODUCTION_IPC_FEISHU_APP_SECRET="",
+            EQUIPMENT_FEISHU_WS_ENABLED=False,
+        ),
+    )
     monkeypatch.setattr(ws, "_lifecycle_lock", asyncio.Lock())
+    monkeypatch.setattr(ipc_photo_config, "get_settings", lambda: ws.get_settings())
     monkeypatch.setattr(ws, "_listeners", [])
+    monkeypatch.setattr(ws, "_shared_photo_intake", None)
     monkeypatch.setattr(ws, "_enabled", False)
     monkeypatch.setattr(ws, "_last_error", None)
     connections: list[_Connection] = []
@@ -67,6 +82,7 @@ def _config(app: str, base: str, secret: str) -> SimpleNamespace:
 def _config_db(monkeypatch: pytest.MonkeyPatch, configs: list[SimpleNamespace]) -> None:
     session = AsyncMock()
     session.__aenter__.return_value = session
+    session.scalar.return_value = None
     session.scalars.return_value.all = lambda: configs
     monkeypatch.setattr(ws, "async_session_factory", lambda: session)
     monkeypatch.setattr(ws, "decrypt_secret", lambda value: value)
@@ -123,6 +139,167 @@ async def test_empty_configs_stop_connectors(
         "last_error": "未启用生产飞书多维表格配置",
     }
     assert connectors == []
+
+
+async def test_photo_listener_starts_when_production_app_has_no_bases(
+    connectors: list[_Connection], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        ws,
+        "get_settings",
+        lambda: SimpleNamespace(
+            PRODUCTION_IPC_FEISHU_CHAT_ID="oc_test",
+            PRODUCTION_IPC_FEISHU_APP_ID="",
+            PRODUCTION_IPC_FEISHU_APP_SECRET="",
+            EQUIPMENT_FEISHU_WS_ENABLED=False,
+        ),
+    )
+    session = AsyncMock()
+    session.__aenter__.return_value = session
+    session.scalar.return_value = None
+    session.scalars.side_effect = [
+        SimpleNamespace(all=list),
+        [_config("app-one", "spreadsheet-only", "fixture")],
+    ]
+    monkeypatch.setattr(ws, "async_session_factory", lambda: session)
+    monkeypatch.setattr(ws, "decrypt_secret", lambda value: value)
+    intake = SimpleNamespace(enqueue=MagicMock(), close=AsyncMock())
+    make_intake = MagicMock(return_value=intake)
+    monkeypatch.setattr(ws, "IpcPhotoFeishuIntake", make_intake)
+
+    assert (await ws.start_ws_from_db())["enabled"] is True
+    make_intake.assert_called_once_with("app-one", "fixture", "oc_test")
+    assert [item.credentials for item in connectors] == [("app-one", "fixture")]
+    listener = connectors[0]
+    event = {"message": {"chat_id": "oc_test"}}
+    await listener.dispatch(
+        ws._MESSAGE_RECEIVED, {"header": {"app_id": "app-other"}, "event": event}
+    )
+    intake.enqueue.assert_not_called()
+    await listener.dispatch(
+        ws._MESSAGE_RECEIVED, {"header": {"app_id": "app-one"}, "event": event}
+    )
+    intake.enqueue.assert_called_once_with(event)
+    await ws.stop_ws()
+    intake.close.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("photo_secret", "expected_error"),
+    [
+        ("fixture-photo", None),
+        ("", "质控照片飞书应用 ID 和密钥需要同时配置"),
+    ],
+)
+async def test_dedicated_photo_app_keeps_bitable_on_its_current_app(
+    connectors: list[_Connection],
+    monkeypatch: pytest.MonkeyPatch,
+    photo_secret: str,
+    expected_error: str | None,
+) -> None:
+    monkeypatch.setattr(
+        ws,
+        "get_settings",
+        lambda: SimpleNamespace(
+            PRODUCTION_IPC_FEISHU_CHAT_ID="oc_test",
+            PRODUCTION_IPC_FEISHU_APP_ID="app-photo",
+            PRODUCTION_IPC_FEISHU_APP_SECRET=photo_secret,
+            EQUIPMENT_FEISHU_WS_ENABLED=False,
+        ),
+    )
+    _config_db(monkeypatch, [_config("app-bitable", "base-a", "fixture-base")])
+    factory = MagicMock(return_value=SimpleNamespace(subscribe=AsyncMock()))
+    monkeypatch.setattr(ws, "ProductionFeishuClient", factory)
+    intake = SimpleNamespace(enqueue=MagicMock(), close=AsyncMock())
+    make_intake = MagicMock(return_value=intake)
+    monkeypatch.setattr(ws, "IpcPhotoFeishuIntake", make_intake)
+
+    status = await ws.start_ws_from_db()
+
+    assert status["last_error"] == expected_error
+    factory.assert_called_once_with("app-bitable", "fixture-base", "base-a")
+    assert connectors[0].credentials == ("app-bitable", "fixture-base")
+    event = {"message": {"chat_id": "oc_test"}}
+    await connectors[0].dispatch(
+        ws._MESSAGE_RECEIVED, {"header": {"app_id": "app-bitable"}, "event": event}
+    )
+    intake.enqueue.assert_not_called()
+
+    if expected_error:
+        assert len(connectors) == 1
+        make_intake.assert_not_called()
+    else:
+        assert len(connectors) == 2
+        assert connectors[1].credentials == ("app-photo", "fixture-photo")
+        make_intake.assert_called_once_with("app-photo", "fixture-photo", "oc_test")
+        await connectors[1].dispatch(
+            ws._MESSAGE_RECEIVED, {"header": {"app_id": "app-photo"}, "event": event}
+        )
+        intake.enqueue.assert_called_once_with(event)
+
+
+@pytest.mark.parametrize(
+    ("equipment_app", "equipment_enabled", "chat_id", "expected_sharing"),
+    [
+        ("app-photo", True, "oc_test", True),
+        ("different-app", True, "oc_test", False),
+        ("app-photo", False, "oc_test", False),
+        ("app-photo", True, "invalid-chat", False),
+    ],
+)
+def test_photo_connection_sharing_requires_same_enabled_app_and_valid_group(
+    equipment_app: str, equipment_enabled: bool, chat_id: str, expected_sharing: bool
+) -> None:
+    settings = Settings(
+        PRODUCTION_IPC_FEISHU_CHAT_ID=chat_id,
+        PRODUCTION_IPC_FEISHU_APP_ID="app-photo",
+        PRODUCTION_IPC_FEISHU_APP_SECRET="fixture",
+        EQUIPMENT_FEISHU_APP_ID=equipment_app,
+        EQUIPMENT_FEISHU_APP_SECRET="fixture",
+        EQUIPMENT_FEISHU_WS_ENABLED=equipment_enabled,
+    )
+    photo = IpcPhotoFeishuConfig("app-photo", chat_id, "fixture")
+    assert photo.shares_equipment_connection(settings) is expected_sharing
+
+
+async def test_shared_photo_app_does_not_start_a_second_connection(
+    connectors: list[_Connection], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        ws,
+        "get_settings",
+        lambda: Settings(
+            PRODUCTION_IPC_FEISHU_CHAT_ID="oc_test",
+            PRODUCTION_IPC_FEISHU_APP_ID="app-photo",
+            PRODUCTION_IPC_FEISHU_APP_SECRET="fixture",
+            EQUIPMENT_FEISHU_APP_ID="app-photo",
+            EQUIPMENT_FEISHU_APP_SECRET="fixture",
+            EQUIPMENT_FEISHU_WS_ENABLED=True,
+        ),
+    )
+    _config_db(monkeypatch, [_config("app-bitable", "base-a", "fixture-base")])
+    factory = MagicMock(return_value=SimpleNamespace(subscribe=AsyncMock()))
+    monkeypatch.setattr(ws, "ProductionFeishuClient", factory)
+    intake = SimpleNamespace(
+        route_message=MagicMock(return_value=True), close=AsyncMock()
+    )
+    make_intake = MagicMock(return_value=intake)
+    monkeypatch.setattr(ws, "IpcPhotoFeishuIntake", make_intake)
+
+    status = await ws.restart_ws_from_db()
+
+    assert status["last_error"] is None
+    factory.assert_called_once_with("app-bitable", "fixture-base", "base-a")
+    assert [item.credentials for item in connectors] == [
+        ("app-bitable", "fixture-base")
+    ]
+    make_intake.assert_called_once_with("app-photo", "fixture", "oc_test")
+    payload: dict[str, Any] = {"message": {"chat_id": "oc_test"}}
+    assert ws.route_shared_photo_message(payload) is True
+    intake.route_message.assert_called_once_with(payload)
+    await ws.stop_ws()
+    intake.close.assert_awaited_once()
+    assert ws.route_shared_photo_message(payload) is False
 
 
 async def test_credential_conflicts_and_rejected_subscriptions_do_not_block_other_apps(

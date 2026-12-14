@@ -1018,6 +1018,23 @@ def test_statin_board_parsing() -> None:
     assert all(t != "备注：" for t in texts)
 
 
+def test_statin_truncated_archive_keeps_batches_with_missing_tank_rows() -> None:
+    rows = [
+        ["2026年8月01日～2026年8月31日103发酵美伐计划"],
+        ["", "日期", "5"],
+        ["发酵罐", "", "MV-99501"],
+        ["2026年9月01日～2026年9月30日103发酵洛伐计划"],
+        ["", "日期", "8"],
+        ["发酵罐", "", "LV-99502"],
+    ]
+    timeline = board._statin_batch_timeline(rows)
+
+    assert timeline["MV-99501"]["inoculate"].date() == date(2026, 8, 5)
+    assert timeline["LV-99502"]["inoculate"].date() == date(2026, 9, 8)
+    assert timeline["MV-99501"]["ferm_tank"] is None
+    assert timeline["LV-99502"]["ferm_tank"] is None
+
+
 def test_statin_mv_counts_integer_batches_despite_inoculation() -> None:
     """美伐一批就是一批：复合批拆分后每个子批记 1，接种量不参与计数；
     洛伐保持接种量折算小数批。转产月两种批号混排时逐批按各自规则计。"""

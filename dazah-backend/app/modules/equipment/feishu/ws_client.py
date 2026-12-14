@@ -9,6 +9,7 @@ import json
 import logging
 import re
 import ssl
+from collections.abc import Callable
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
@@ -25,6 +26,8 @@ WS_ENDPOINT_URL = f"{FEISHU_DOMAIN}/callback/ws/endpoint"
 
 _stop: asyncio.Event | None = None
 _ping_interval: int = 120
+
+MessageRouter = Callable[[dict[str, Any]], bool]
 
 
 async def _get_ws_url_and_config() -> tuple[str | None, str]:
@@ -124,7 +127,7 @@ def _build_ack_frame(frame: Any, biz_rt: int) -> bytes:
     return bytes(frame.SerializeToString())
 
 
-async def start_equipment_ws() -> None:
+async def start_equipment_ws(*, message_router: MessageRouter | None = None) -> None:
     """启动设备模块飞书 WebSocket 连接（asyncio task）。"""
     global _stop
     _stop = asyncio.Event()
@@ -179,7 +182,9 @@ async def start_equipment_ws() -> None:
                             continue
 
                         if isinstance(message, bytes):
-                            await _handle_binary_message(ws, message)
+                            await _handle_binary_message(
+                                ws, message, message_router=message_router
+                            )
                 finally:
                     ping_task.cancel()
 
@@ -203,7 +208,9 @@ async def start_equipment_ws() -> None:
     logger.info("设备机器人 WebSocket 客户端已停止")
 
 
-async def _handle_binary_message(ws: Any, message: bytes) -> None:
+async def _handle_binary_message(
+    ws: Any, message: bytes, *, message_router: MessageRouter | None = None
+) -> None:
     """处理 protobuf 帧（区分 CONTROL 和 DATA）。"""
     try:
         from lark_oapi.ws.client import _get_by_key  # type: ignore[import-untyped]
@@ -234,7 +241,7 @@ async def _handle_binary_message(ws: Any, message: bytes) -> None:
 
             if msg_type == MessageType.EVENT:
                 event = json.loads(frame.payload.decode("utf-8"))
-                await _dispatch_event(event)
+                await _dispatch_event(event, message_router=message_router)
             elif msg_type == MessageType.CARD:
                 # 派单卡片按钮回调（长连接送达，无需公网地址）
                 card_payload = json.loads(frame.payload.decode("utf-8"))
@@ -289,8 +296,10 @@ def _build_ack_frame_with_payload(
     return bytes(frame.SerializeToString())
 
 
-async def _dispatch_event(event: dict[str, Any]) -> None:
-    """解析事件并分发给设备模块事件处理器。"""
+async def _dispatch_event(
+    event: dict[str, Any], *, message_router: MessageRouter | None = None
+) -> None:
+    """分发飞书事件，群消息可先交给注入的处理器。"""
     header = event.get("header", {})
     event_type = header.get("event_type", "")
 
@@ -300,7 +309,8 @@ async def _dispatch_event(event: dict[str, Any]) -> None:
 
     if event_type == "im.message.receive_v1":
         event_data = event.get("event", event)
-        await _handle_message_event(event_data)
+        if message_router is None or not message_router(event_data):
+            await _handle_message_event(event_data)
     elif event_type == "card.action.trigger":
         # 卡片按钮回调走事件通道（需在事件订阅中添加卡片交互事件）
         event_data = event.get("event", event)

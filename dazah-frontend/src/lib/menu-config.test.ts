@@ -13,6 +13,18 @@ import {
 import { EQUIPMENT_MODULES } from './equipment-page-permissions'
 
 describe('page permission menu boundary', () => {
+  it('shows the 103 product entries independently while preserving the workshop permission key', () => {
+    const workshopKey = 'production:batches:workshop-103:ws103-lovastatin'
+    const workshop = { page_key: workshopKey, module_code: 'production', permissions: ['access', 'query'] } satisfies PageAccessSummary
+    const overview = { page_key: 'production:overview', module_code: 'production', permissions: ['access', 'query'],
+      data_scope: { scope_type: 'production_fermentation' }, visible_sections: ['MV'] } satisfies PageAccessSummary
+    const workshopMenus = getAuthorizedPageMenus([], [workshop, overview])[0]?.children
+      .find(item => item.key === 'batches')?.children?.find(item => item.key === 'workshop-103')?.children ?? []
+    expect(workshopMenus.map(item => item.label)).toEqual(['美伐他汀'])
+    expect(workshopMenus[0]?.path).toBe('/production/batches/workshop/103/lovastatin?product=MV')
+    expect(getPageKeyByPath('/production/batches/workshop/103/lovastatin')).toBe(workshopKey)
+  })
+
   it.each([
     ['/hr/employee-fill', 'hr:employee-management:profile'],
     ['/hr/recruitment/candidate-1', 'hr:recruitment'],

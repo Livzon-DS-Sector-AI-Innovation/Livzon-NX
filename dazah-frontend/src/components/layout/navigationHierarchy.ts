@@ -15,7 +15,7 @@ function collectMenuOptions(items: SubMenuItem[]): Array<{ label: string; path: 
       ])
 }
 
-function findMenuTrail(items: SubMenuItem[], pathname: string, ancestors: NavigationLevel[] = []): NavigationLevel[] | undefined {
+function findMenuTrail(items: SubMenuItem[], pathname: string, product: string | null, ancestors: NavigationLevel[] = []): NavigationLevel[] | undefined {
   let best: NavigationLevel[] | undefined
   for (const item of items) {
     if (item.disabled) continue
@@ -26,12 +26,15 @@ function findMenuTrail(items: SubMenuItem[], pathname: string, ancestors: Naviga
     }
     const trail = [...ancestors, level]
     if (item.path) {
-      const path = item.activePaths?.includes(pathname) ? pathname : item.path.split("?")[0]
-      if (pathname === path || pathname.startsWith(`${path}/`)) {
+      const base = item.path.split("?")[0]
+      const path = item.activePaths?.includes(pathname) ? pathname : base
+      const otherProduct = item.statinProduct && pathname === base
+        && (product === "LV" || product === "MV") && item.statinProduct !== product
+      if (!otherProduct && (pathname === path || pathname.startsWith(`${path}/`))) {
         if (!best || path.length > (best.at(-1)?.path?.split("?")[0].length || 0)) best = trail
       }
     }
-    const child = item.children && findMenuTrail(item.children, pathname, trail)
+    const child = item.children && findMenuTrail(item.children, pathname, product, trail)
     if (child && (!best || (child.at(-1)?.path?.length || 0) > (best.at(-1)?.path?.length || 0))) best = child
   }
   return best
@@ -46,7 +49,7 @@ function firstAccessiblePath(items: SubMenuItem[]): string | undefined {
   }
 }
 
-export function getNavigationHierarchy(module: ModuleMenu, pathname: string): {
+export function getNavigationHierarchy(module: ModuleMenu, pathname: string, product: string | null = null): {
   levels: NavigationLevel[]
   modulePath: string
 } {
@@ -56,7 +59,7 @@ export function getNavigationHierarchy(module: ModuleMenu, pathname: string): {
     : firstAccessiblePath(module.children) || module.path
   const trail = pathname === module.path
     ? []
-    : (findMenuTrail(module.children, pathname) || [])
+    : (findMenuTrail(module.children, pathname, product) || [])
   const matchedPath = trail.at(-1)?.path?.split("?")[0]
   const isDetail = Boolean(matchedPath && pathname !== matchedPath && pathname.startsWith(`${matchedPath}/`))
   // 工作台型模块（如设备 /equipment?module=…）的首页按路径部分比较

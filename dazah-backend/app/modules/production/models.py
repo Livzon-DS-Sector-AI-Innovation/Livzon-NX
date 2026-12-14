@@ -890,6 +890,10 @@ from app.modules.production.fermentation_models import (  # noqa: F401, E402
 )
 from app.modules.production.filter1_models import Filter1  # noqa: F401, E402
 from app.modules.production.filter2_models import Filter2  # noqa: F401, E402
+from app.modules.production.ipc_photo_models import (  # noqa: F401, E402
+    IpcPhotoBatch,
+    IpcPhotoVersion,
+)
 from app.modules.production.mc_blend_models import (  # noqa: F401, E402
     BlendingInput,
     BlendingRecord,

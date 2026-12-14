@@ -26,6 +26,7 @@ from app.modules.production import (
     schedule_todo_service,
     schedule_tracking,
 )
+from app.modules.production.production_stage_access import overview_product_stages
 from app.modules.production.schedule_anomaly_models import ScheduleAnomalyRecord
 from app.modules.production.schedule_anomaly_service import (
     AnomalyStateError,
@@ -360,13 +361,7 @@ async def _can_read_batch_actuals(
     if user.role == "admin":
         return True
     grants = await PagePermissionService().effective_grants(db, user=user)
-    return any(
-        grant.page_key == "production:overview"
-        and "query" in grant.permissions
-        and (grant.visible_sections is None or product in grant.visible_sections)
-        and grant.data_scope.scope_type in {"all", "production_fermentation"}
-        for grant in grants
-    )
+    return overview_product_stages(grants, product)[0]
 
 
 async def _tracking_summary(

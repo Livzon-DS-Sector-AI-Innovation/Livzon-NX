@@ -6,7 +6,7 @@ from uuid import UUID
 
 logger = logging.getLogger(__name__)
 
-from fastapi import Depends, Query  # noqa: E402
+from fastapi import Depends, HTTPException, Query  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 from sqlalchemy import select, text  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession  # noqa: E402
 from app.core.database import get_db  # noqa: E402
 from app.core.response import success_response  # noqa: E402
 from app.core.secrets import decrypt_secret, encrypt_secret  # noqa: E402
+from app.modules.production import feishu_links as links  # noqa: E402
 from app.modules.production.feishu_sheet_source import read_text_sheet  # noqa: E402
 from app.modules.production.production_feishu_client import (  # noqa: E402
     ProductionFeishuClient,  # noqa: E402
@@ -24,6 +25,16 @@ from app.modules.production.production_feishu_models import (  # noqa: E402
 from app.modules.production.production_plan_service import (  # noqa: E402
     sync_config_by_target,
 )
+from app.modules.production.schedule_feishu_sync import (  # noqa: E402
+    PRODUCT_CODES,
+    SCHEDULE_SYNC_TARGET,
+    ScheduleFeishuSyncError,
+)
+from app.platform.identity.data_scope import (  # noqa: E402
+    current_page_key,
+    current_page_visible_sections,
+)
+from app.platform.integrations.feishu.client import FeishuClient  # noqa: E402
 from app.shared.module_api import create_module_router  # noqa: E402
 from app.shared.module_registry import MODULES_BY_CODE  # noqa: E402
 
@@ -36,6 +47,7 @@ class ProductionFeishuConfigUpsert(BaseModel):
     product_name: str = ""
     app_id: str = ""
     app_secret: str = ""
+    source_url: str = ""
     bitable_app_token: str = ""
     table_id: str = ""
     sync_target: str = "batch"
@@ -45,6 +57,56 @@ class ProductionFeishuConfigUpsert(BaseModel):
 
 class TableEnabledPayload(BaseModel):
     is_enabled: bool
+
+
+def _can_access_config(product_name: str, sync_target: str) -> bool:
+    page_key = current_page_key.get()
+    if sync_target != SCHEDULE_SYNC_TARGET:
+        return page_key != "production:plan:scheduling"
+    if page_key not in (None, "production:plan:scheduling"):
+        return False
+    sections = current_page_visible_sections.get()
+    return sections is None or PRODUCT_CODES.get(product_name) in sections
+
+
+def _require_config_access(product_name: str, sync_target: str) -> None:
+    if not _can_access_config(product_name, sync_target):
+        raise HTTPException(403, "未获授权访问此产品的飞书同步配置")
+
+
+def _source_kind(body: ProductionFeishuConfigUpsert) -> links.Kind:
+    if body.sync_target in (SCHEDULE_SYNC_TARGET, "dr_ledger") or (
+        body.sync_target == "production_plan"
+        and body.product_name in ("霉酚酸", "L-苯丙氨酸")
+    ):
+        return "sheets"
+    return "base"
+
+
+async def _resolve_source(
+    body: ProductionFeishuConfigUpsert, config: ProductionFeishuConfig | None
+) -> links.Source:
+    secret = body.app_secret.strip()
+    if (
+        not secret
+        and config
+        and config.app_id == body.app_id
+        and config.encrypted_app_secret
+    ):
+        secret = decrypt_secret(config.encrypted_app_secret)
+    if not secret or not body.app_id.strip():
+        raise HTTPException(
+            422, "首次配置或更换应用时，请输入同一应用的 App ID 和 App Secret。"
+        )
+    multiple = body.sync_target == "sales_plan" or (
+        body.sync_target == "production_plan" and _source_kind(body) == "sheets"
+    )
+    return await links.check_source(
+        FeishuClient(body.app_id, secret),
+        body.source_url,
+        _source_kind(body),
+        all_tabs=multiple,
+    )
 
 
 # ── 配置 ──
@@ -77,13 +139,23 @@ async def list_feishu_configs(session: AsyncSession = Depends(get_db)) -> Any:
         .where(ProductionFeishuConfig.is_deleted.is_(False))
         .order_by(ProductionFeishuConfig.created_at.desc())
     )
-    return success_response([_config_to_dict(c) for c in result.scalars().all()])
+    return success_response(
+        [
+            _config_to_dict(c)
+            for c in result.scalars().all()
+            if _can_access_config(c.product_name, c.sync_target)
+        ]
+    )
 
 
 @router.put("/feishu-configs", summary="创建或更新飞书配置")
 async def upsert_feishu_config(
     body: ProductionFeishuConfigUpsert, session: AsyncSession = Depends(get_db)
 ) -> Any:
+    _require_config_access(body.product_name, body.sync_target)
+    is_schedule = body.sync_target == SCHEDULE_SYNC_TARGET
+    if is_schedule and body.product_name not in PRODUCT_CODES:
+        raise HTTPException(422, "该产品不支持排产同步")
     result = await session.execute(
         select(ProductionFeishuConfig)
         .where(
@@ -95,6 +167,15 @@ async def upsert_feishu_config(
         .limit(1)
     )
     config = result.scalars().first()
+    if body.source_url:
+        source = await _resolve_source(body, config)
+        body = body.model_copy(
+            update={
+                "bitable_app_token": source.token,
+                "table_id": source.child,
+                "app_secret": body.app_secret.strip(),
+            }
+        )
 
     if config:
         config.name = body.name
@@ -123,14 +204,17 @@ async def upsert_feishu_config(
 
     await session.flush()
     await session.refresh(config)
-    # 自动发现飞书字段并建表
-    try:
-        from app.modules.production.auto_sync_service import discover_and_save_mapping
+    # 排产电子表格使用固定的存档管道，无需发现多维表格字段并建表。
+    if not is_schedule and _source_kind(body) == "base":
+        try:
+            from app.modules.production.auto_sync_service import (
+                discover_and_save_mapping,
+            )
 
-        async with session.begin_nested():
-            await discover_and_save_mapping(config, session)
-    except Exception as e:
-        logger.warning("自动发现字段失败（%s）", type(e).__name__)
+            async with session.begin_nested():
+                await discover_and_save_mapping(config, session)
+        except Exception as e:
+            logger.warning("自动发现字段失败（%s）", type(e).__name__)
     await session.refresh(config)
     await session.commit()
     return success_response(_config_to_dict(config), message="配置已保存")
@@ -140,6 +224,28 @@ async def upsert_feishu_config(
 async def test_feishu_config(
     body: ProductionFeishuConfigUpsert, session: AsyncSession = Depends(get_db)
 ) -> Any:
+    _require_config_access(body.product_name, body.sync_target)
+    if body.source_url:
+        config = await session.scalar(
+            select(ProductionFeishuConfig)
+            .where(
+                ProductionFeishuConfig.product_name == body.product_name,
+                ProductionFeishuConfig.sync_target == body.sync_target,
+                ProductionFeishuConfig.is_deleted.is_(False),
+            )
+            .order_by(ProductionFeishuConfig.created_at.desc())
+            .limit(1)
+        )
+        source = await _resolve_source(body, config)
+        kind = "多维表格" if source.kind == "base" else "电子表格"
+        return success_response(
+            {
+                "ok": True,
+                "steps": [
+                    {"name": kind, "status": "ok", "message": "当前应用可读取该表"}
+                ],
+            }
+        )
     steps = []
     is_spreadsheet = False  # 标记是否为电子表格模式
 
@@ -158,9 +264,13 @@ async def test_feishu_config(
                 "message": "Token 获取成功",
             }
         )
-    except Exception as e:
+    except Exception:
         steps.append(
-            {"name": "获取 tenant_access_token", "status": "error", "message": str(e)}
+            {
+                "name": "应用认证",
+                "status": "error",
+                "message": "认证失败，请核对 App ID、App Secret 和网络连接。",
+            }
         )
         return success_response({"ok": False, "steps": steps}, message="测试未通过")
 
@@ -224,15 +334,50 @@ async def test_feishu_config(
                     "message": f"总计 {total} 条记录",
                 }
             )
-        except Exception as e:
+        except Exception:
             steps.append(
-                {"name": "读取多维表格记录", "status": "error", "message": str(e)}
+                {
+                    "name": "读取多维表格记录",
+                    "status": "error",
+                    "message": "请确认应用可查看记录，或粘贴完整链接检查权限。",
+                }
             )
 
     ok = all(s["status"] != "error" for s in steps)
     return success_response(
         {"ok": ok, "steps": steps}, message="测试通过" if ok else "测试未通过"
     )
+
+
+def _require_schedule_target(body: ProductionFeishuConfigUpsert) -> None:
+    if (
+        body.sync_target != SCHEDULE_SYNC_TARGET
+        or body.product_name not in PRODUCT_CODES
+    ):
+        raise HTTPException(422, "请选择排产计划支持的产品")
+    if body.source_url:
+        return
+    credentials = (body.app_id, body.app_secret, body.bitable_app_token, body.table_id)
+    if not all(value.strip() for value in credentials):
+        raise HTTPException(422, "请填写飞书应用和排产工作表信息")
+
+
+@router.post("/feishu/schedule/config", summary="保存产品排产飞书配置")
+async def upsert_schedule_feishu_config(
+    body: ProductionFeishuConfigUpsert, session: AsyncSession = Depends(get_db)
+) -> Any:
+    _require_schedule_target(body)
+    if not body.is_active:
+        raise HTTPException(422, "保存排产工作表时应启用同步")
+    return await upsert_feishu_config(body, session)
+
+
+@router.post("/feishu/schedule/config/test", summary="测试产品排产飞书连接")
+async def test_schedule_feishu_config(
+    body: ProductionFeishuConfigUpsert, session: AsyncSession = Depends(get_db)
+) -> Any:
+    _require_schedule_target(body)
+    return await test_feishu_config(body, session)
 
 
 # ── 数据表 ──
@@ -249,6 +394,8 @@ async def list_feishu_tables(session: AsyncSession = Depends(get_db)) -> Any:
     configs = list(result.scalars().all())
     tables = []
     for c in configs:
+        if not _can_access_config(c.product_name, c.sync_target):
+            continue
         tables.append(
             {
                 "id": str(c.id),
@@ -277,6 +424,8 @@ async def refresh_feishu_tables(session: AsyncSession = Depends(get_db)) -> Any:
     configs = list(result.scalars().all())
     tables = []
     for c in configs:
+        if not _can_access_config(c.product_name, c.sync_target):
+            continue
         try:
             app_secret = (
                 decrypt_secret(c.encrypted_app_secret) if c.encrypted_app_secret else ""
@@ -324,6 +473,7 @@ async def get_table_data(
     config = await session.get(ProductionFeishuConfig, uid)
     if not config or not config.sync_table_name:
         return success_response(None, message="表不存在", status_code=404)
+    _require_config_access(config.product_name, config.sync_target)
     tn = config.sync_table_name
     try:
         total_r = await session.execute(text(f"SELECT count(*) FROM production.{tn}"))
@@ -360,6 +510,7 @@ async def get_table_fields(
     config = await session.get(ProductionFeishuConfig, uid)
     if not config or not config.field_mapping:
         return success_response([], message="无字段映射")
+    _require_config_access(config.product_name, config.sync_target)
     fields = [
         {"name": info["name"], "db_column": info["db_column"]}
         for info in config.field_mapping.values()
@@ -378,6 +529,7 @@ async def toggle_feishu_table(
     config = await session.get(ProductionFeishuConfig, uid)
     if not config:
         return success_response(None, message="配置不存在", status_code=404)
+    _require_config_access(config.product_name, config.sync_target)
     config.is_active = body.is_enabled
     await session.flush()
     return success_response(
@@ -402,15 +554,37 @@ async def toggle_feishu_table(
 async def sync_feishu_table(
     table_id: str, session: AsyncSession = Depends(get_db)
 ) -> Any:
+    return await _sync_feishu_table(table_id, session)
+
+
+@router.post("/feishu/schedule/{table_id}/sync", summary="同步产品飞书排产")
+async def sync_schedule_feishu_table(
+    table_id: str, session: AsyncSession = Depends(get_db)
+) -> Any:
+    return await _sync_feishu_table(table_id, session, schedule_only=True)
+
+
+async def _sync_feishu_table(
+    table_id: str, session: AsyncSession, *, schedule_only: bool = False
+) -> Any:
     try:
         uid = UUID(table_id)
     except ValueError:
         return success_response(None, message="无效 ID", status_code=400)
     config = await session.get(ProductionFeishuConfig, uid)
-    if not config:
+    if not config or (schedule_only and config.sync_target != SCHEDULE_SYNC_TARGET):
         return success_response(None, message="配置不存在", status_code=404)
+    _require_config_access(config.product_name, config.sync_target)
+    is_schedule = config.sync_target == SCHEDULE_SYNC_TARGET
     try:
         summary = await sync_config_by_target(config, session)
+        if config.sync_target == "dr_ledger" and any(
+            isinstance(r, dict) and "error" in r for r in summary.values()
+        ):
+            await session.rollback()
+            raise HTTPException(
+                422, "多拉菌素台账有工段读取失败，已回滚本次同步，请核对工段表和字段。"
+            )
         await session.commit()
 
         updated = await session.get(ProductionFeishuConfig, uid)
@@ -436,9 +610,24 @@ async def sync_feishu_table(
             },
             message="同步完成",
         )
+    except HTTPException:
+        raise
     except Exception as e:
         await session.rollback()
-        return success_response({"error": str(e)}, message="同步失败", status_code=500)
+        if is_schedule:
+            if isinstance(e, ScheduleFeishuSyncError):
+                raise HTTPException(
+                    502, "无法读取飞书排产，请检查表格配置和权限"
+                ) from e
+            if isinstance(e, ValueError):
+                raise HTTPException(422, "请核对所选工作表及车间的排产模板") from e
+            logger.error("排产飞书同步失败（%s）", type(e).__name__)
+            raise HTTPException(500, "排产飞书同步失败") from e
+        return success_response(
+            None,
+            message="同步未完成，请核对表格内容和当前应用的文档查看权限。",
+            status_code=500,
+        )
 
 
 @router.get("/feishu/ws/status", summary="飞书长连接状态")

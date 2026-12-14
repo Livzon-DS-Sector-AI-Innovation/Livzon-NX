@@ -18,6 +18,7 @@ import {
 import type { PersonMonthlyRow, SeedCulturePerson, SeedCultureRecord } from '@/types/seed-culture'
 import SyncSettingsButton from '@/components/production/SyncSettingsButton'
 import SeedCultureScheduleView from '@/components/production/SeedCultureScheduleView'
+import SeedMaterialTraceModal from '@/components/production/SeedMaterialTraceModal'
 import {
   PRODUCTION_PAGE_KEYS,
   useProductionPermissions,
@@ -367,6 +368,7 @@ function SeedCultureLedger({
   const [pageSize, setPageSize] = useState(20)
   const [detailVisible, setDetailVisible] = useState(false)
   const [detailRecord, setDetailRecord] = useState<SeedCultureRecord | null>(null)
+  const [materialTraceOpen, setMaterialTraceOpen] = useState(false)
   // 表格吸顶/悬浮滚动条的滚动容器：应用布局在 <main> 内部滚动（非 window）
   const tableWrapRef = useRef<HTMLDivElement | null>(null)
 
@@ -563,6 +565,9 @@ function SeedCultureLedger({
               onPressEnter={() => { setPage(1); load() }}
             />
             <Button icon={<SearchOutlined />} onClick={() => { setPage(1); load() }}>查询</Button>
+            {productName === '多拉菌素' && (
+              <Button onClick={() => setMaterialTraceOpen(true)}>原料批号追溯</Button>
+            )}
           </>
         ) : null}
       </div>
@@ -616,6 +621,7 @@ function SeedCultureLedger({
               </Descriptions>
             )}
           </Modal>
+          {materialTraceOpen && <SeedMaterialTraceModal onClose={() => setMaterialTraceOpen(false)} />}
         </>
       ) : (
         <div className="flex flex-1 items-center justify-center">

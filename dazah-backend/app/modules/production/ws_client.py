@@ -2,17 +2,21 @@
 
 import asyncio
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.core.database import async_session_factory
 from app.core.secrets import decrypt_secret
 from app.modules.production.feishu_sync_events import (
     event_sync_configs,
     record_feishu_change,
 )
+from app.modules.production.ipc_photo_config import read_ipc_photo_feishu_config
+from app.modules.production.ipc_photo_feishu import IpcPhotoFeishuIntake
 from app.modules.production.production_feishu_client import ProductionFeishuClient
 from app.modules.production.production_feishu_models import ProductionFeishuConfig
 from app.platform.integrations.feishu.ws_client import FeishuWsClient
@@ -20,9 +24,11 @@ from app.platform.integrations.feishu.ws_client import FeishuWsClient
 logger = logging.getLogger(__name__)
 
 _RECORD_CHANGED = "drive.file.bitable_record_changed_v1"
+_MESSAGE_RECEIVED = "im.message.receive_v1"
 _lifecycle_lock = asyncio.Lock()
 _enabled = False
 _last_error: str | None = None
+_shared_photo_intake: IpcPhotoFeishuIntake | None = None
 
 
 @dataclass
@@ -32,10 +38,16 @@ class _AppSources:
 
 
 class _AppListener:
-    def __init__(self, app_id: str, bases: set[str]) -> None:
+    def __init__(
+        self,
+        app_id: str,
+        bases: set[str],
+        photo_intake: IpcPhotoFeishuIntake | None = None,
+    ) -> None:
         self.app_id = app_id
         self._bases = bases
         self._closing = False
+        self._photo_intake = photo_intake
         self.connection = FeishuWsClient(
             name="production-feishu-ws",
             other_event_dispatcher=self.dispatch,
@@ -44,12 +56,18 @@ class _AppListener:
         )
 
     async def dispatch(self, event_type: str, envelope: dict[str, Any]) -> None:
-        if self._closing or event_type != _RECORD_CHANGED:
+        if self._closing:
             return
         header, event = envelope.get("header"), envelope.get("event")
         if not isinstance(header, dict) or not isinstance(event, dict):
             return
         if header.get("app_id") not in (None, self.app_id):
+            return
+        if event_type == _MESSAGE_RECEIVED:
+            if self._photo_intake is not None and header.get("app_id") == self.app_id:
+                self._photo_intake.enqueue(event)
+            return
+        if event_type != _RECORD_CHANGED:
             return
         base, table = event.get("file_token"), event.get("table_id")
         if not isinstance(base, str) or not isinstance(table, str) or not table:
@@ -70,6 +88,8 @@ class _AppListener:
     async def close(self) -> None:
         self._closing = True
         await self.connection.aclose()
+        if self._photo_intake is not None:
+            await self._photo_intake.close()
 
 
 _listeners: list[_AppListener] = []
@@ -103,7 +123,17 @@ def _group_sources(
     return grouped, failures
 
 
+def route_shared_photo_message(payload: dict[str, Any]) -> bool:
+    intake = _shared_photo_intake
+    return intake is not None and intake.route_message(payload)
+
+
 async def _close_listeners() -> None:
+    global _shared_photo_intake
+    intake = _shared_photo_intake
+    _shared_photo_intake = None
+    if intake is not None:
+        await intake.close()
     results = await asyncio.gather(
         *(listener.close() for listener in _listeners), return_exceptions=True
     )
@@ -114,13 +144,26 @@ async def _close_listeners() -> None:
 
 
 async def start_ws_from_db() -> dict[str, Any]:
-    global _enabled, _last_error
+    global _enabled, _last_error, _shared_photo_intake
     async with _lifecycle_lock:
         await _close_listeners()
         _enabled = False
         _last_error = None
         try:
+            settings = get_settings()
+            config = ProductionFeishuConfig
             async with async_session_factory() as session:
+                photo = await read_ipc_photo_feishu_config(session)
+                chat_id = photo.chat_id
+                photo_app_id = photo.app_id
+                photo_app_secret = photo.app_secret
+                has_photo_credentials = bool(photo_app_id or photo_app_secret)
+                if photo.shares_equipment_connection(settings):
+                    _shared_photo_intake = IpcPhotoFeishuIntake(
+                        photo_app_id, photo_app_secret, chat_id
+                    )
+                    logger.info("质控照片使用设备飞书长连接")
+                    chat_id = ""
                 configs = list(
                     (
                         await session.scalars(
@@ -128,11 +171,48 @@ async def start_ws_from_db() -> dict[str, Any]:
                         )
                     ).all()
                 )
-            if not configs:
+                photo_configs = []
+                if chat_id and not has_photo_credentials:
+                    photo_configs = list(
+                        await session.scalars(
+                            select(config).where(
+                                config.is_active.is_(True),
+                                config.is_deleted.is_(False),
+                                config.app_id != "",
+                                config.encrypted_app_secret != "",
+                            )
+                        )
+                    )
+            if not configs and not chat_id:
                 _last_error = "未启用生产飞书多维表格配置"
                 return await get_ws_status()
             _enabled = True
             groups, config_errors = _group_sources(configs)
+            intake_app = None
+            intake_group = None
+            photo_error = None
+            if chat_id:
+                if not re.fullmatch(r"oc_[A-Za-z0-9]+", chat_id):
+                    photo_error = "质控照片群 ID 或生产飞书应用配置无法唯一确认"
+                elif has_photo_credentials:
+                    if photo_app_id and photo_app_secret:
+                        intake_app = photo_app_id
+                        intake_group = _AppSources(photo_app_secret)
+                    else:
+                        photo_error = "质控照片飞书应用 ID 和密钥需要同时配置"
+                else:
+                    photo_apps, photo_config_errors = _group_sources(photo_configs)
+                    if len(photo_apps) == 1 and not photo_config_errors:
+                        intake_app, intake_group = next(iter(photo_apps.items()))
+                    else:
+                        photo_error = "质控照片群 ID 或生产飞书应用配置无法唯一确认"
+                if intake_app is not None and intake_group is not None:
+                    group = groups.setdefault(
+                        intake_app, _AppSources(intake_group.secret)
+                    )
+                    if group.secret != intake_group.secret:
+                        photo_error = "质控照片飞书应用与生产表格应用的密钥不一致"
+                        intake_app = None
             subscription_errors = 0
             for app_id, group in groups.items():
                 subscribed = set()
@@ -145,15 +225,21 @@ async def start_ws_from_db() -> dict[str, Any]:
                         logger.warning("生产飞书 Base 订阅失败：%s", type(exc).__name__)
                     else:
                         subscribed.add(base)
-                if subscribed:
-                    listener = _AppListener(app_id, subscribed)
+                intake = None
+                if app_id == intake_app:
+                    intake = IpcPhotoFeishuIntake(app_id, group.secret, chat_id)
+                if subscribed or intake:
+                    listener = _AppListener(app_id, subscribed, intake)
                     listener.connection.start(app_id, group.secret)
                     _listeners.append(listener)
+            _last_error = photo_error
             if config_errors or subscription_errors:
                 _last_error = (
                     f"飞书配置异常 {config_errors} 项，"
                     f"Base 订阅失败 {subscription_errors} 项"
                 )
+                if photo_error:
+                    _last_error = f"{_last_error}，{photo_error}"
         except Exception as exc:
             _last_error = f"生产飞书长连接启动失败：{type(exc).__name__}"
             logger.warning(_last_error)

@@ -10,6 +10,9 @@ export const PRODUCTION_OVERVIEW_SECTIONS = [
   { key: 'sales_plan', label: '产销计划' },
 ] as const
 
+export const IPC_PHOTO_PAGE_KEY = 'production:shift-log:shift-log-quality'
+export const IPC_PHOTO_PRODUCTS = PRODUCTION_OVERVIEW_SECTIONS.filter((item) => item.key !== 'sales_plan')
+
 export const PRODUCTION_OVERVIEW_SECTION_KEYS = PRODUCTION_OVERVIEW_SECTIONS.map((item) => item.key)
 export const PRODUCTION_OVERVIEW_PRODUCT_CODES: string[] = PRODUCTION_OVERVIEW_SECTION_KEYS.filter(
   (key) => key !== 'sales_plan',
@@ -21,6 +24,7 @@ export const PRODUCTION_SCHEDULING_SECTIONS = PRODUCTION_OVERVIEW_SECTIONS.filte
 
 export function productionPageSections(pageKey?: string) {
   if (pageKey === 'production:overview') return PRODUCTION_OVERVIEW_SECTIONS
+  if (pageKey === IPC_PHOTO_PAGE_KEY) return IPC_PHOTO_PRODUCTS
   if (pageKey === 'production:plan:scheduling' || pageKey === 'production:anomalies') {
     return PRODUCTION_SCHEDULING_SECTIONS
   }

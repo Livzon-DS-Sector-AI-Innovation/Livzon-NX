@@ -4,6 +4,8 @@ import { registrationDeclarationProgressSheets } from "./registration-declaratio
 import { registrationProjectLedgerSheets } from "./registration-project-ledger"
 import { warehouseHardwarePages } from "./warehouse-hardware-pages"
 import { formatLoginTarget, parseBusinessLoginTarget } from "./login-target"
+import { canViewWorkshopFermentation, WORKSHOP_STATINS } from "./production-workbench"
+import { STATIN_PRODUCTS, type StatinProduct } from "./statin-batches"
 
 export interface SubMenuItem {
   key: string
@@ -25,6 +27,7 @@ export interface SubMenuItem {
   labelStorageKey?: string
   /** 产品 key → 显示名 映射，配合 labelStorageKey 使用 */
   labelProducts?: { key: string; name: string }[]
+  statinProduct?: StatinProduct
 }
 
 export interface ModuleMenu {
@@ -85,12 +88,16 @@ export const moduleMenus: ModuleMenu[] = [
                 key: "ws103-lovastatin",
                 label: "洛伐他汀/美伐他汀",
                 path: "/production/batches/workshop/103/lovastatin",
-                // 产品 key → 显示名 映射，配合 labelStorageKey 使用
-                labelStorageKey: "workshop_103_lovastatin_active_products",
-                labelProducts: [
-                  { key: "lovastatin", name: "洛伐他汀" },
-                  { key: "mevastatin", name: "美伐他汀" },
-                ],
+                activePaths: ["/production/batches/data/lovastatin"],
+                statinProduct: "LV",
+              },
+              {
+                key: "ws103-mevastatin",
+                label: "美伐他汀",
+                path: "/production/batches/workshop/103/lovastatin?product=MV",
+                activePaths: ["/production/batches/data/mevastatin"],
+                anyOfPageKeys: [WORKSHOP_STATINS],
+                statinProduct: "MV",
               },
             ],
           },
@@ -1013,6 +1020,13 @@ export function getAuthorizedModuleMenus(moduleCodes: string[] | undefined): Mod
 }
 
 export type PageAccessSummary = {
+  source?: string
+  data_scope?: { scope_type: string }
+  role_sources?: ReadonlyArray<{
+    permissions?: ReadonlyArray<string>
+    visible_sections?: ReadonlyArray<string> | null
+    data_scope: { scope_type: string }
+  }>
   page_key: string
   module_code: string
   permissions?: Array<"access" | "query" | "operate">
@@ -1064,17 +1078,31 @@ function filterPageChildren(
   items: SubMenuItem[],
   parentKey: string,
   allowedPageKeys: Set<string>,
+  pagePermissions: PageAccessSummary[],
 ): SubMenuItem[] {
   return items.flatMap((item): SubMenuItem[] => {
+    if (item.statinProduct && !canViewWorkshopFermentation(
+      { page_permissions: pagePermissions }, WORKSHOP_STATINS, item.statinProduct,
+    )) return []
     const pageKey = `${parentKey}:${item.key}`
     const children = item.children
-      ? filterPageChildren(item.children, pageKey, allowedPageKeys)
+      ? filterPageChildren(item.children, pageKey, allowedPageKeys, pagePermissions)
       : undefined
     const accessKey = item.children?.length ? pageKey : getPageKeyByPath(item.path) || pageKey
     const anyAllowed = item.anyOfPageKeys?.some((key) => allowedPageKeys.has(key))
     if (!anyAllowed && !allowedPageKeys.has(accessKey) && !children?.length) return []
-    return [{ ...item, children }]
+    return [{ ...item, label: item.statinProduct ? STATIN_PRODUCTS[item.statinProduct] : item.label, children }]
   })
+}
+
+/** Keep the existing permission name shared while navigation uses individual product names. */
+export function getAdminNavigationMenus(): ModuleMenu[] {
+  const labels = (items: SubMenuItem[]): SubMenuItem[] => items.map(item => ({
+    ...item,
+    label: item.statinProduct ? STATIN_PRODUCTS[item.statinProduct] : item.label,
+    children: item.children && labels(item.children),
+  }))
+  return moduleMenus.map(menu => ({ ...menu, children: labels(menu.children) }))
 }
 
 /** 模块入口与菜单均由有效页面访问权限派生，旧模块授权不再限制入口。 */
@@ -1092,7 +1120,7 @@ export function getAuthorizedPageMenus(
       .map((grant) => grant.page_key),
   )
   return allowedModules.flatMap((module) => {
-    const children = filterPageChildren(module.children, module.key, allowedPageKeys)
+    const children = filterPageChildren(module.children, module.key, allowedPageKeys, effectivePermissions)
     return children.length ? [{ ...module, children }] : []
   })
 }
@@ -1168,6 +1196,7 @@ function collectPageRoutes(
 // aliases. Directory nodes are not permission pages, so their entry route
 // must explicitly inherit a stable leaf page identity.
 const pageRouteAliases: Record<string, string> = {
+  "/production/batches/workshop/103/lovastatin?product=MV": WORKSHOP_STATINS,
   // 设备统一工作台根路径不是权限页：具体功能页授权按 ?module= 解析（见 proxy
   // 与 getPostLoginPath），根路径按任一功能模块授权放行（见 AppShell consoleAccess）
   "/equipment": "equipment:console",

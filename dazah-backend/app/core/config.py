@@ -91,6 +91,9 @@ class Settings(BaseSettings):
     FRONTEND_URL: str = ""
     BACKEND_PUBLIC_URL: str = ""
     FEISHU_WS_ENABLED: bool = True
+    PRODUCTION_IPC_FEISHU_CHAT_ID: str = ""
+    PRODUCTION_IPC_FEISHU_APP_ID: str = ""
+    PRODUCTION_IPC_FEISHU_APP_SECRET: str = Field(default="", repr=False)
 
     # 手写签名公网中转（内网部署专用）：手机飞书点签名链接时打开公网
     # 网关（如测试服务器 180.76.112.99）的手写板，签名图暂存网关，

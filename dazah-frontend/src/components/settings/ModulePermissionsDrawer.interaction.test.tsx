@@ -82,6 +82,30 @@ it('auto-expands high risk pages without granting actions and displays editable 
   })] }))
 })
 
+it('requires an explicit product selection for the photo ledger and saves all selected products', async () => {
+  const pageKey = 'production:shift-log:shift-log-quality'
+  const data = result('A')
+  data.definitions = [{ page_key: pageKey, module_code: 'production', page_name: '中间体质控数据台账',
+    route_path: '/production/shift-log/quality', supported_scope_types: ['all'],
+    sensitive_actions: [{ key: 'sync_config', name: '同步配置', category: 'integration_admin', description: '维护飞书来源' }] }]
+  data.grants = [{ page_key: pageKey, module_code: 'production', source: 'user',
+    permissions: ['access', 'query'], visible_sections: null, data_scope: { scope_type: 'all' } }]
+  data.custom_page_keys = [pageKey]
+  mocks.get.mockResolvedValue(data)
+  mocks.replace.mockResolvedValue({ ok: true, data })
+  await show('A')
+  expect(document.body.textContent).toContain('可见产品')
+  const products = ['MC', 'LN', 'DR', 'FA', 'LV', 'MV', 'TY', 'FL']
+  const inputs = products.map(code => document.querySelector<HTMLInputElement>(`input[value="${code}"]`))
+  expect(inputs.every(input => input?.checked === false)).toBe(true)
+  for (const input of inputs) await act(async () => input!.click())
+  const confirmation = await preview()
+  await act(async () => { await confirmation.onOk() })
+  expect(mocks.replace).toHaveBeenCalledWith('A', expect.objectContaining({
+    grants: [expect.objectContaining({ page_key: pageKey, visible_sections: products })],
+  }))
+})
+
 it('edits and saves the seven scheduling products independently', async () => {
   const pageKey = 'production:plan:scheduling'
   const data: UserPagePermissionsOut = { ...result('A'),

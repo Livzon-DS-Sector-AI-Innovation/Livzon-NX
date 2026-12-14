@@ -14,6 +14,12 @@ const actions = vi.hoisted(() => ({
 }))
 
 vi.mock('@/actions/fermentation', () => actions)
+const query = vi.hoisted(() => ({ current: '' }))
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(query.current) }))
+vi.mock('@/components/production/StatinBatchViewFromUrl', () => ({
+  default: ({ product }: { product: string }) => <div>发酵批次档案 {product}</div>,
+}))
+
 vi.mock('@/components/production/BatchProfileButton', () => ({
   default: () => <button>批次全貌</button>,
 }))
@@ -42,6 +48,7 @@ describe('FermentationPage', () => {
 
   beforeEach(() => {
     setProductionAdminForTest()
+    query.current = ''
     actions.getFermentationRecords.mockResolvedValue({ code: 200, message: 'success', data: RECORDS })
     actions.deleteFermentationRecord.mockResolvedValue({ code: 200, message: 'success', data: null })
     actions.createFermentationRecord.mockResolvedValue({ code: 200, message: 'success', data: null })
@@ -56,16 +63,36 @@ describe('FermentationPage', () => {
     vi.clearAllMocks()
   })
 
+  async function renderRecords() {
+    await act(async () => root.render(<App><FermentationPage /></App>))
+    const records = [...container.querySelectorAll<HTMLElement>('[role="tab"]')]
+      .find(tab => tab.textContent === '发酵记录')
+    expect(records).toBeDefined()
+    await act(async () => records!.click())
+  }
+
+  it('opens the requested MV batch tab before fetching its separate records', async () => {
+    query.current = 'product=MV'
+    actions.getFermentationRecords.mockResolvedValue({ code: 200, data: [...RECORDS,
+      { ...RECORDS[0], id: 'm1', product_name: '美伐他汀', batch_no: 'MV-26089' },
+    ] })
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+    await act(async () => root.render(<App><FermentationPage /></App>))
+    expect(container.textContent).toContain('发酵批次档案 MV')
+    expect(actions.getFermentationRecords).not.toHaveBeenCalled()
+    await renderRecords()
+    expect(actions.getFermentationRecords).toHaveBeenCalledWith(expect.objectContaining({ product_name: '美伐他汀' }))
+    expect(container.textContent).toContain('MV-26089')
+    expect(container.textContent).not.toContain('FA-2603-1')
+  })
+
   it('renders the lovastatin fermentation list with data and plan stats', async () => {
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
-    act(() => {
-      root.render(<App><FermentationPage /></App>)
-    })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 60))
-    })
+    await renderRecords()
     const text = (container.textContent || '') + (document.body.textContent || '')
     expect(text).toContain('FA-2603-1')
     expect(text).toContain('洛伐他汀')
@@ -77,12 +104,7 @@ describe('FermentationPage', () => {
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
-    act(() => {
-      root.render(<App><FermentationPage /></App>)
-    })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 60))
-    })
+    await renderRecords()
     // 打开月度计划弹窗
     const planBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('月度计划'))
     if (planBtn) {
@@ -112,12 +134,7 @@ describe('FermentationPage', () => {
       container = document.createElement('div')
       document.body.append(container)
       root = createRoot(container)
-      act(() => {
-        root.render(<App><FermentationPage /></App>)
-      })
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 60))
-      })
+      await renderRecords()
       const text = (container.textContent || '') + (document.body.textContent || '')
       expect(text).toContain('月生产批次数据查看与管理')
       expect(text).toContain('8月27日')
@@ -131,12 +148,7 @@ describe('FermentationPage', () => {
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
-    act(() => {
-      root.render(<App><FermentationPage /></App>)
-    })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 60))
-    })
+    await renderRecords()
     const input = Array.from(container.querySelectorAll('input')).find((i) => (i.placeholder || '').includes('搜索批号'))
     if (input) {
       await act(async () => {
@@ -152,12 +164,7 @@ describe('FermentationPage', () => {
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
-    act(() => {
-      root.render(<App><FermentationPage /></App>)
-    })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 60))
-    })
+    await renderRecords()
     const statusSelect = Array.from(container.querySelectorAll('.ant-select')).find((s) => s.textContent?.includes('状态'))
     if (statusSelect) {
       await act(async () => {
@@ -181,12 +188,7 @@ describe('FermentationPage', () => {
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
-    act(() => {
-      root.render(<App><FermentationPage /></App>)
-    })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 60))
-    })
+    await renderRecords()
     const tag = Array.from(container.querySelectorAll('.ant-tag')).find((t) => t.textContent?.includes('已完成')) as HTMLElement | undefined
     if (tag) {
       await act(async () => {
@@ -209,12 +211,7 @@ describe('FermentationPage', () => {
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
-    act(() => {
-      root.render(<App><FermentationPage /></App>)
-    })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 60))
-    })
+    await renderRecords()
     const exportBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('导出Excel'))
     if (exportBtn) {
       await act(async () => {
@@ -230,12 +227,7 @@ describe('FermentationPage', () => {
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
-    act(() => {
-      root.render(<App><FermentationPage /></App>)
-    })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 60))
-    })
+    await renderRecords()
     const planBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('月度计划'))
     if (planBtn) {
       await act(async () => {
@@ -276,12 +268,7 @@ describe('FermentationPage', () => {
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
-    act(() => {
-      root.render(<App><FermentationPage /></App>)
-    })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 60))
-    })
+    await renderRecords()
     const editBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('编辑'))
     if (editBtn) {
       await act(async () => {
@@ -306,12 +293,7 @@ describe('FermentationPage', () => {
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
-    act(() => {
-      root.render(<App><FermentationPage /></App>)
-    })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 60))
-    })
+    await renderRecords()
     const delBtn = Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('删除'))
     if (delBtn) {
       await act(async () => {
@@ -336,12 +318,7 @@ describe('FermentationPage', () => {
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
-    act(() => {
-      root.render(<App><FermentationPage /></App>)
-    })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 60))
-    })
+    await renderRecords()
     expect(actions.getFermentationRecords).toHaveBeenCalled()
   })
 })
