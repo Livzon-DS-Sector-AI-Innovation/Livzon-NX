@@ -18,6 +18,7 @@
     "/energy/settings",
     "/environment",
     "/environment/hazards",
+    "/environment/inspections",
     "/environment/monitoring",
     "/environment/settings",
     "/equipment",

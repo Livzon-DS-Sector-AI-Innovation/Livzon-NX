@@ -10,6 +10,7 @@ vi.mock('@/lib/server-api', () => ({
 import {
   resolveEnvironmentHazardLedger,
   saveEnvironmentHazardLedger,
+  syncEnvironmentHazardLedger,
   testEnvironmentHazardLedger,
 } from './environment-hazards'
 
@@ -49,6 +50,34 @@ it('keeps a table id as the name when the catalog omits one', async () => {
   const result = await resolveEnvironmentHazardLedger('https://example.feishu.cn/base/abc')
   expect(result.ok).toBe(true)
   if (result.ok) expect(result.data.tables).toEqual([{ table_id: 'tblOnly', table_name: 'tblOnly' }])
+})
+
+it('syncs a hazard ledger snapshot with the settings page key', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+    data: {
+      synced_tables: 2,
+      failed: ['tblMissing'],
+      synced_at: '2026-12-14T04:00:00Z',
+      message: '已同步',
+    },
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+  vi.stubGlobal('fetch', fetchMock)
+
+  const result = await syncEnvironmentHazardLedger()
+
+  expect(result.ok).toBe(true)
+  if (result.ok) {
+    expect(result.data.synced_tables).toBe(2)
+    expect(result.data.failed).toEqual(['tblMissing'])
+    expect(result.data.synced_at).toBe('2026-12-14T04:00:00Z')
+  }
+  expect(fetchMock).toHaveBeenCalledWith(
+    'http://backend/environment/hazards/sync',
+    expect.objectContaining({
+      method: 'POST',
+      headers: expect.objectContaining({ 'X-Dazah-Page-Key': 'environment:settings' }),
+    }),
+  )
 })
 
 it('saves and tests a hazard ledger, and hides a broken response', async () => {

@@ -33,6 +33,10 @@ vi.mock('@/actions/environment-hazards', () => ({
     ok: true,
     data: { success: true, message: '绑定正常' },
   })),
+  syncEnvironmentHazardLedger: vi.fn(async () => ({
+    ok: true,
+    data: { synced_tables: 1, failed: [], synced_at: null, message: '已同步到本地' },
+  })),
 }))
 
 let root: Root
@@ -113,6 +117,10 @@ it('shows hazard binding status and saves the parsed tables', async () => {
   await act(async () => { test?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
   await act(async () => { await Promise.resolve() })
   expect(host.textContent).toContain('绑定正常')
+  const sync = [...host.querySelectorAll('button')].find((node) => node.textContent?.replace(/\s/g, '') === '同步到本地')
+  await act(async () => { sync?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+  await act(async () => { await Promise.resolve() })
+  expect(host.textContent).toContain('已同步到本地')
 })
 
 it('shows both settings tabs', async () => {
@@ -121,4 +129,5 @@ it('shows both settings tabs', async () => {
   expect(host.textContent).toContain('环保设置')
   expect(host.textContent).toContain('自动监控')
   expect(host.textContent).toContain('环保隐患')
+  expect(host.textContent).toContain('设施巡查')
 })

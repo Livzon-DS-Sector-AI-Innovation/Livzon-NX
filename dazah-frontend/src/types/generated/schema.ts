@@ -2311,6 +2311,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/environment/hazards/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 把环保隐患台账同步到本地 */
+        post: operations["post_hazard_sync_api_v1_environment_hazards_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/environment/hazards/tabs": {
         parameters: {
             query?: never;
@@ -2339,6 +2356,126 @@ export interface paths {
         put?: never;
         /** 测试环保隐患台账绑定 */
         post: operations["post_hazard_test_api_v1_environment_hazards_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environment/inspections/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 设施巡查异常分析 */
+        get: operations["get_inspection_analysis_api_v1_environment_inspections_analysis_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environment/inspections/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取设施巡查台账绑定 */
+        get: operations["get_inspection_config_api_v1_environment_inspections_config_get"];
+        /** 保存设施巡查台账绑定 */
+        put: operations["put_inspection_config_api_v1_environment_inspections_config_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environment/inspections/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 设施巡查记录 */
+        get: operations["get_inspection_records_api_v1_environment_inspections_records_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environment/inspections/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 解析设施巡查多维表格链接 */
+        post: operations["post_inspection_resolve_api_v1_environment_inspections_resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environment/inspections/series": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 设施巡查位置曲线 */
+        get: operations["get_inspection_series_api_v1_environment_inspections_series_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environment/inspections/tabs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 设施巡查车间页签 */
+        get: operations["get_inspection_tabs_api_v1_environment_inspections_tabs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environment/inspections/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 测试设施巡查台账绑定 */
+        post: operations["post_inspection_test_api_v1_environment_inspections_test_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2405,6 +2542,23 @@ export interface paths {
         };
         /** 污染源监测折线 */
         get: operations["monitoring_trend_api_v1_environment_monitoring_trend_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environment/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 环保首页汇总 */
+        get: operations["environment_overview_api_v1_environment_overview_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -53009,6 +53163,20 @@ export interface components {
              */
             source: string;
         };
+        /** InspectionConfigIn */
+        InspectionConfigIn: {
+            /**
+             * App Token
+             * @default
+             */
+            app_token: string;
+            /** Notify Time */
+            notify_time?: string | null;
+            /** Recipients */
+            recipients?: components["schemas"]["InspectionRecipientIn"][] | null;
+            /** Tables */
+            tables?: components["schemas"]["InspectionTabIn"][];
+        };
         /**
          * InspectionContactCreate
          * @description 新增外检联系记录。
@@ -53425,6 +53593,15 @@ export interface components {
             /** Recipients */
             recipients?: components["schemas"]["QualityNotificationRecipientItem"][];
         };
+        /** InspectionRecipientIn */
+        InspectionRecipientIn: {
+            /** Display Name */
+            display_name: string;
+            /** Feishu Open Id */
+            feishu_open_id: string;
+            /** Table Id */
+            table_id: string;
+        };
         /**
          * InspectionRecordOut
          * @description Inspection record output.
@@ -53505,6 +53682,18 @@ export interface components {
              * Format: date-time
              */
             updated_at: string;
+        };
+        /** InspectionResolveIn */
+        InspectionResolveIn: {
+            /** Url */
+            url: string;
+        };
+        /** InspectionTabIn */
+        InspectionTabIn: {
+            /** Tab Name */
+            tab_name: string;
+            /** Table Id */
+            table_id: string;
         };
         /**
          * InstructorConflictItem
@@ -82195,6 +82384,37 @@ export interface operations {
             };
         };
     };
+    post_hazard_sync_api_v1_environment_hazards_sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_hazard_tabs_api_v1_environment_hazards_tabs_get: {
         parameters: {
             query?: never;
@@ -82227,6 +82447,269 @@ export interface operations {
         };
     };
     post_hazard_test_api_v1_environment_hazards_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_inspection_analysis_api_v1_environment_inspections_analysis_get: {
+        parameters: {
+            query: {
+                table_id: string;
+                explain?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_inspection_config_api_v1_environment_inspections_config_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_inspection_config_api_v1_environment_inspections_config_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InspectionConfigIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_inspection_records_api_v1_environment_inspections_records_get: {
+        parameters: {
+            query: {
+                table_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_inspection_resolve_api_v1_environment_inspections_resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InspectionResolveIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_inspection_series_api_v1_environment_inspections_series_get: {
+        parameters: {
+            query: {
+                table_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_inspection_tabs_api_v1_environment_inspections_tabs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_inspection_test_api_v1_environment_inspections_test_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -82365,6 +82848,37 @@ export interface operations {
                 period?: "day" | "week" | "month" | "quarter";
                 explain?: boolean;
             };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    environment_overview_api_v1_environment_overview_get: {
+        parameters: {
+            query?: never;
             header?: never;
             path?: never;
             cookie?: {

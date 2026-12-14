@@ -3,6 +3,7 @@
 import { Tabs } from 'antd'
 import { EnvironmentSettingsForm } from './EnvironmentSettingsForm'
 import { HazardLedgerSettings } from './HazardLedgerSettings'
+import { InspectionLedgerSettings } from './InspectionLedgerSettings'
 
 export function EnvironmentSettingsTabs() {
   return (
@@ -12,6 +13,7 @@ export function EnvironmentSettingsTabs() {
         items={[
           { key: 'monitoring', label: '自动监控', children: <EnvironmentSettingsForm /> },
           { key: 'hazards', label: '环保隐患', children: <HazardLedgerSettings /> },
+          { key: 'inspections', label: '设施巡查', children: <InspectionLedgerSettings /> },
         ]}
       />
     </section>

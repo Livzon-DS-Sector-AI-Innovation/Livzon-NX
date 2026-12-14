@@ -53,6 +53,13 @@ export interface HazardTestResult {
   message: string
 }
 
+export interface HazardSyncResult {
+  synced_tables: number
+  failed: string[]
+  synced_at: string | null
+  message: string
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object"
 }
@@ -120,6 +127,18 @@ export async function saveEnvironmentHazardLedger(body: {
       last_test_error: typeof data.last_test_error === "string" ? data.last_test_error : "",
     }
   }, "保存隐患台账绑定未完成，请先刷新核对后再试")
+}
+
+export async function syncEnvironmentHazardLedger(): Promise<ServerActionResult<HazardSyncResult>> {
+  return serverActionResult("syncEnvironmentHazardLedger", async () => {
+    const data = await writeHazard("/environment/hazards/sync", "POST", {})
+    return {
+      synced_tables: typeof data.synced_tables === "number" ? data.synced_tables : 0,
+      failed: Array.isArray(data.failed) ? data.failed.filter((item): item is string => typeof item === "string") : [],
+      synced_at: typeof data.synced_at === "string" ? data.synced_at : null,
+      message: typeof data.message === "string" ? data.message : "",
+    }
+  }, "同步隐患台账未完成，请稍后重试")
 }
 
 export async function testEnvironmentHazardLedger(): Promise<ServerActionResult<HazardTestResult>> {

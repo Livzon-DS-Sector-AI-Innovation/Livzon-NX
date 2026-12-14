@@ -55953,6 +55953,49 @@
         "title": "ImportSheetPreview",
         "type": "object"
       },
+      "InspectionConfigIn": {
+        "properties": {
+          "app_token": {
+            "default": "",
+            "title": "App Token",
+            "type": "string"
+          },
+          "notify_time": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notify Time"
+          },
+          "recipients": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/InspectionRecipientIn"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipients"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/InspectionTabIn"
+            },
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "title": "InspectionConfigIn",
+        "type": "object"
+      },
       "InspectionContactCreate": {
         "description": "新增外检联系记录。",
         "properties": {
@@ -56962,6 +57005,29 @@
         "title": "InspectionLineNotificationPayload",
         "type": "object"
       },
+      "InspectionRecipientIn": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "feishu_open_id": {
+            "title": "Feishu Open Id",
+            "type": "string"
+          },
+          "table_id": {
+            "title": "Table Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table_id",
+          "feishu_open_id",
+          "display_name"
+        ],
+        "title": "InspectionRecipientIn",
+        "type": "object"
+      },
       "InspectionRecordOut": {
         "description": "Inspection record output.",
         "properties": {
@@ -57126,6 +57192,37 @@
           "updated_at"
         ],
         "title": "InspectionRecordOut",
+        "type": "object"
+      },
+      "InspectionResolveIn": {
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "InspectionResolveIn",
+        "type": "object"
+      },
+      "InspectionTabIn": {
+        "properties": {
+          "tab_name": {
+            "title": "Tab Name",
+            "type": "string"
+          },
+          "table_id": {
+            "title": "Table Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "table_id",
+          "tab_name"
+        ],
+        "title": "InspectionTabIn",
         "type": "object"
       },
       "InstructorConflictItem": {
@@ -124969,6 +125066,55 @@
         ]
       }
     },
+    "/api/v1/environment/hazards/sync": {
+      "post": {
+        "operationId": "post_hazard_sync_api_v1_environment_hazards_sync_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Post Hazard Sync Api V1 Environment Hazards Sync Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "把环保隐患台账同步到本地",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
     "/api/v1/environment/hazards/tabs": {
       "get": {
         "operationId": "get_hazard_tabs_api_v1_environment_hazards_tabs_get",
@@ -125062,6 +125208,456 @@
           }
         },
         "summary": "测试环保隐患台账绑定",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/inspections/analysis": {
+      "get": {
+        "operationId": "get_inspection_analysis_api_v1_environment_inspections_analysis_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Table Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "explain",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Explain",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Inspection Analysis Api V1 Environment Inspections Analysis Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "设施巡查异常分析",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/inspections/config": {
+      "get": {
+        "operationId": "get_inspection_config_api_v1_environment_inspections_config_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Inspection Config Api V1 Environment Inspections Config Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取设施巡查台账绑定",
+        "tags": [
+          "环保管理"
+        ]
+      },
+      "put": {
+        "operationId": "put_inspection_config_api_v1_environment_inspections_config_put",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectionConfigIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Put Inspection Config Api V1 Environment Inspections Config Put"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "保存设施巡查台账绑定",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/inspections/records": {
+      "get": {
+        "operationId": "get_inspection_records_api_v1_environment_inspections_records_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Table Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Inspection Records Api V1 Environment Inspections Records Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "设施巡查记录",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/inspections/resolve": {
+      "post": {
+        "operationId": "post_inspection_resolve_api_v1_environment_inspections_resolve_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InspectionResolveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Post Inspection Resolve Api V1 Environment Inspections Resolve Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "解析设施巡查多维表格链接",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/inspections/series": {
+      "get": {
+        "operationId": "get_inspection_series_api_v1_environment_inspections_series_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Table Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Inspection Series Api V1 Environment Inspections Series Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "设施巡查位置曲线",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/inspections/tabs": {
+      "get": {
+        "operationId": "get_inspection_tabs_api_v1_environment_inspections_tabs_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Inspection Tabs Api V1 Environment Inspections Tabs Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "设施巡查车间页签",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/inspections/test": {
+      "post": {
+        "operationId": "post_inspection_test_api_v1_environment_inspections_test_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Post Inspection Test Api V1 Environment Inspections Test Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "测试设施巡查台账绑定",
         "tags": [
           "环保管理"
         ]
@@ -125372,6 +125968,55 @@
           }
         },
         "summary": "污染源监测折线",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/overview": {
+      "get": {
+        "operationId": "environment_overview_api_v1_environment_overview_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Environment Overview Api V1 Environment Overview Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "环保首页汇总",
         "tags": [
           "环保管理"
         ]

@@ -58,7 +58,7 @@
       "source-map-js": "1.2.2",
       "browserslist@<4.28.7": "4.28.7",
       "brace-expansion": "^1.1.18 || ^2.1.4",
-      "unzipper": "0.12.4"
+      "unzipper": "0.12.5"
     }
   },
   "devDependencies": {

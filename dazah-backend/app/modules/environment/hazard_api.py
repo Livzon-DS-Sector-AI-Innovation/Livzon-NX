@@ -12,6 +12,7 @@ from app.modules.environment.hazard_ledger import (
     read_config,
     resolve_ledger_url,
     save_config,
+    sync_ledger,
     test_config,
 )
 
@@ -59,6 +60,11 @@ async def post_hazard_resolve(
 @router.post("/hazards/test", summary="测试环保隐患台账绑定")
 async def post_hazard_test(db: AsyncSession = Depends(get_db)) -> object:
     return success_response(data=await test_config(db))
+
+
+@router.post("/hazards/sync", summary="把环保隐患台账同步到本地")
+async def post_hazard_sync(db: AsyncSession = Depends(get_db)) -> object:
+    return success_response(data=await sync_ledger(db))
 
 
 @router.get("/hazards/tabs", summary="环保隐患台账页签")

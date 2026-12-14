@@ -1385,6 +1385,7 @@ _LEGACY_SEED_MENUS: list[dict[str, Any]] = [
             _n("home", "环保管理首页", "/environment"),
             _n("monitoring", "污染源自动监控", "/environment/monitoring"),
             _n("hazards", "环保隐患", "/environment/hazards"),
+            _n("inspections", "设施巡查", "/environment/inspections"),
             _n("settings", "环保设置", "/environment/settings"),
         ],
     ),
