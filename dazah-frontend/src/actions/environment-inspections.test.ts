@@ -10,6 +10,7 @@ vi.mock('@/lib/server-api', () => ({
 import {
   resolveEnvironmentInspectionLedger,
   saveEnvironmentInspectionLedger,
+  testEnvironmentInspectionLedger,
 } from './environment-inspections'
 
 afterEach(() => {
@@ -61,4 +62,42 @@ it('saves the selected inspection tables', async () => {
     'http://backend/environment/inspections/config',
     expect.objectContaining({ method: 'PUT' }),
   )
+})
+
+it('keeps named recipients and reports a failed binding test', async () => {
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      data: {
+        app_token: 'app',
+        tables: [{ table_id: 'tblA', tab_name: '201二车间' }, { table_id: '' }, { skipped: true }],
+        recipients: [
+          { table_id: 'tblA', feishu_open_id: 'ou_1', display_name: '甲' },
+          { table_id: 'tblA', feishu_open_id: 'ou_2' },
+          { table_id: '', feishu_open_id: 'ou_3', display_name: '乙' },
+          'nope',
+        ],
+        notify_time: 12,
+      },
+    }), { status: 200 }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({
+      data: { success: false },
+    }), { status: 200 }))
+    .mockResolvedValueOnce(new Response('not-json', { status: 200 })))
+
+  const saved = await saveEnvironmentInspectionLedger({
+    app_token: 'app',
+    tables: [{ table_id: 'tblA', tab_name: '201二车间' }],
+  })
+  expect(saved.ok).toBe(true)
+  if (saved.ok) {
+    expect(saved.data.recipients).toEqual([
+      { table_id: 'tblA', feishu_open_id: 'ou_1', display_name: '甲' },
+    ])
+    expect(saved.data.notify_time).toBe('')
+  }
+  const tested = await testEnvironmentInspectionLedger()
+  expect(tested.ok).toBe(true)
+  if (tested.ok) expect(tested.data.success).toBe(false)
+  const broken = await testEnvironmentInspectionLedger()
+  expect(broken.ok).toBe(false)
 })

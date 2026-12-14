@@ -753,9 +753,7 @@ async def test_explanation_replaces_only_matching_hits(
         }
 
     monkeypatch.setattr(inspection_ledger, "explain_hits", explain_hits)
-    from app.core.llm import llm_client
-
-    monkeypatch.setattr(llm_client, "chat_json", chat_json)
+    monkeypatch.setattr("app.core.llm.client.LLMClient.chat_json", chat_json)
     explained = await explain_hits(hits)
     assert explained[0]["text"] == "喷淋当天标成异常"
     assert explained[0]["rule_text"].startswith("201二车间")
@@ -788,9 +786,7 @@ async def test_explanation_failures_keep_the_rule_text(
     async def chat_json(*_args: object, **_kwargs: object) -> dict[str, object]:
         raise error
 
-    from app.core.llm import llm_client
-
-    monkeypatch.setattr(llm_client, "chat_json", chat_json)
+    monkeypatch.setattr("app.core.llm.client.LLMClient.chat_json", chat_json)
     explained = await explain_hits(hits)
     assert explained[0]["text"] == "规则结论"
     assert "missing" not in explained[0]["text"]
@@ -808,9 +804,7 @@ async def test_explanation_is_skipped_when_nothing_matched(
         called = True
         return {"items": []}
 
-    from app.core.llm import llm_client
-
-    monkeypatch.setattr(llm_client, "chat_json", chat_json)
+    monkeypatch.setattr("app.core.llm.client.LLMClient.chat_json", chat_json)
     assert await explain_hits([]) == []
     assert called is False
 
