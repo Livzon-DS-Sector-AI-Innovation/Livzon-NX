@@ -10,14 +10,17 @@ import pytest
 from app.modules.procurement import contract_ledger
 from app.modules.procurement.contract_ledger import (
     ContractLedgerNotConfiguredError,
+    _find_sheet_rows,
+    _last_content_row,
     claim_contract_ledger_sync,
     create_contract_ledger_entry,
+    delete_contract_ledger_entry,
     list_contract_ledger,
     probe_contract_ledger,
     run_contract_ledger_sync,
     save_contract_ledger_config,
 )
-from app.modules.procurement.models import ContractLedgerConfig
+from app.modules.procurement.models import ContractLedgerConfig, ContractLedgerRow
 
 GRID = [
     [
@@ -260,6 +263,211 @@ async def test_manual_entry_appends_a_row(
     assert row.contract_name == "活性炭"
     assert row.serial_no == ""
     assert config.synced_row_count == 2
+
+
+def _ledger_row(config: ContractLedgerConfig, **overrides: object) -> ContractLedgerRow:
+    values: dict[str, object] = {
+        "id": uuid4(),
+        "config_id": config.id,
+        "sheet_id": "4FgFFt",
+        "sheet_name": "2024年至今",
+        "source_row": 2,
+        "serial_no": "",
+        "signed_on": date(2024, 3, 1),
+        "signed_on_text": "2024/03/01",
+        "year": 2024,
+        "month": 3,
+        "contract_name": "黄豆饼粉",
+        "counterparty": "供应商甲",
+        "contract_number": "HT-1",
+        "total_amount": "1000",
+        "amount_excluding_tax": "900",
+        "taxpayer_id": "",
+        "signer": "张三",
+        "remark": "",
+        "tax_rate": "0.13",
+        "is_deleted": False,
+    }
+    values.update(overrides)
+    return ContractLedgerRow(**values)
+
+
+class _RowSession(_Session):
+    def __init__(
+        self, config: ContractLedgerConfig, row: ContractLedgerRow | None
+    ) -> None:
+        super().__init__(config)
+        self.row = row
+
+    async def get(
+        self, model: object, _ident: object
+    ) -> ContractLedgerConfig | ContractLedgerRow | None:
+        if model is ContractLedgerRow:
+            return self.row
+        return self.config
+
+
+@pytest.mark.asyncio
+async def test_delete_removes_the_matching_sheet_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _patch_feishu(monkeypatch)
+    calls: list[str] = []
+
+    async def sheet_range(
+        _client: object,
+        *,
+        token: str,
+        sheet_id: str,
+        cell_range: str,
+        **_kwargs: object,
+    ) -> list[list[str]]:
+        assert token and sheet_id
+        if cell_range.startswith("A1:"):
+            return GRID
+        if cell_range.startswith("A2:"):
+            return [GRID[1]]
+        return [["9", "2024/01/01", "别的", "别人", "NO", "", "", ""]]
+
+    class _Client:
+        async def request(self, method: str, *_args: object, **_kwargs: object) -> dict:
+            calls.append(method)
+            if method == "POST":
+                return {"find_result": {"matched_cells": ["E2"]}}
+            return {"ok": "1"}
+
+    monkeypatch.setattr(contract_ledger, "read_sheet_range", sheet_range)
+    monkeypatch.setattr(contract_ledger, "_client", lambda *_a, **_k: _Client())
+    config = _config(spreadsheet_token="NewToken")
+    matched = _ledger_row(config)
+    session = _RowSession(config, matched)
+    deleted, message = await delete_contract_ledger_entry(
+        session,  # type: ignore[arg-type]
+        row_id=matched.id,
+        user_id=uuid4(),
+    )
+    assert deleted.is_deleted is True
+    assert message == "合同已从飞书台账删除"
+    assert "DELETE" in calls
+
+    missed = _ledger_row(config, source_row=9, id=uuid4())
+    session.row = missed
+    calls.clear()
+    deleted, message = await delete_contract_ledger_entry(
+        session,  # type: ignore[arg-type]
+        row_id=missed.id,
+        user_id=uuid4(),
+    )
+    assert message == "合同已从飞书台账删除"
+    assert "POST" in calls and "DELETE" in calls
+
+
+@pytest.mark.asyncio
+async def test_sheet_scan_walks_forward_and_finds_in_chunks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ranges: list[str] = []
+
+    async def sheet_range(
+        _client: object,
+        *,
+        token: str,
+        sheet_id: str,
+        cell_range: str,
+        **_kwargs: object,
+    ) -> list[list[str]]:
+        assert token and sheet_id
+        ranges.append(cell_range)
+        if cell_range.startswith("A2:"):
+            return [["有"] * 8] * 150
+        return []
+
+    monkeypatch.setattr(contract_ledger, "read_sheet_range", sheet_range)
+    last = await _last_content_row(
+        object(),  # type: ignore[arg-type]
+        token="token",
+        sheet_id="4FgFFt",
+        row_count=400,
+        hint=2,
+    )
+    assert last == 151
+    assert len(ranges) == 2
+
+    class _Finder:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def request(self, *_args: object, **_kwargs: object) -> dict:
+            self.calls += 1
+            if self.calls == 1:
+                return {"find_result": {"matched_cells": []}}
+            return {
+                "find_result": {
+                    "matched_cells": [f"E{index}" for index in range(1, 17)]
+                }
+            }
+
+    found = await _find_sheet_rows(
+        _Finder(),  # type: ignore[arg-type]
+        token="token",
+        sheet_id="4FgFFt",
+        needle="HT-1",
+        row_count=130,
+    )
+    assert found == list(range(1, 17))
+
+
+@pytest.mark.asyncio
+async def test_delete_route_requires_a_user_and_maps_ledger_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from fastapi import HTTPException
+
+    from app.modules.procurement import api as procurement_api
+
+    with pytest.raises(HTTPException) as missing_user:
+        await procurement_api.delete_contract_ledger_record(
+            uuid4(),
+            None,
+            object(),  # type: ignore[arg-type]
+        )
+    assert missing_user.value.status_code == 401
+
+    config = _config()
+    row = _ledger_row(config)
+
+    async def ok_delete(
+        _db: object, *, row_id: object, user_id: object
+    ) -> tuple[ContractLedgerRow, str]:
+        assert row_id == row.id
+        assert user_id
+        return row, "合同已从飞书台账删除"
+
+    monkeypatch.setattr(
+        procurement_api, "delete_contract_ledger_entry", ok_delete
+    )
+    response = await procurement_api.delete_contract_ledger_record(
+        row.id,
+        type("User", (), {"id": uuid4()})(),
+        object(),  # type: ignore[arg-type]
+    )
+    assert response.status_code == 200
+
+    async def missing_row(
+        _db: object, *, row_id: object, user_id: object
+    ) -> tuple[ContractLedgerRow, str]:
+        raise ContractLedgerNotConfiguredError("合同不存在或已删除")
+
+    monkeypatch.setattr(
+        procurement_api, "delete_contract_ledger_entry", missing_row
+    )
+    with pytest.raises(HTTPException) as missing:
+        await procurement_api.delete_contract_ledger_record(
+            row.id,
+            type("User", (), {"id": uuid4()})(),
+            object(),  # type: ignore[arg-type]
+        )
+    assert missing.value.status_code == 404
 
 
 @pytest.mark.asyncio

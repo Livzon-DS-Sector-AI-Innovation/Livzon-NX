@@ -227,6 +227,70 @@ def test_delete_target_uses_the_recorded_row_when_duplicates_exist() -> None:
     ) == [12, 40]
 
 
+def test_sheet_lookup_and_append_range_edges() -> None:
+    from app.modules.procurement.contract_ledger import (
+        _same_ledger_row,
+        _sheet_row_count,
+        appended_row_number,
+        sheet_rows_from_find,
+    )
+
+    assert _sheet_row_count([{"sheet_id": "a", "row_count": "4"}], "a") == 4
+    assert (
+        _sheet_row_count(
+            ["skip", {"sheet_id": "a", "row_count": "bad"}],
+            "a",
+        )
+        == 0
+    )
+    assert _sheet_row_count([], "missing") == 0
+    assert appended_row_number({}) is None
+    assert appended_row_number({"tableRange": "not-a-range"}) is None
+    assert sheet_rows_from_find({"matched_cells": ["E4", "bad"]}) == [4]
+    header = [["序号", "签订日期", "合同名称", "合同对象", "合同号"]]
+    mapping = header_mapping(header)
+    assert mapping is not None
+    located = mapping[1]
+    assert not _same_ledger_row(
+        ["1", "2024/01/01", "别的", "供应商", "HT-9"],
+        located,
+        contract_number="",
+        contract_name="黄豆",
+        signed_on_text="",
+        counterparty="",
+    )
+    assert not _same_ledger_row(
+        ["1", "2024/01/01", "黄豆", "供应商", "HT-1"],
+        located,
+        contract_number="HT-1",
+        contract_name="黄豆",
+        signed_on_text="2024/01/01",
+        counterparty="别人",
+    )
+    only = match_ledger_delete_row(
+        header,
+        [(2, ["1", "2024/01/01", "黄豆", "供应商", "HT-1"])],
+        contract_number="HT-1",
+        contract_name="黄豆",
+        signed_on_text="2024/01/01",
+        counterparty="供应商",
+        source_row=9,
+    )
+    assert only.sheet_row == 2
+    assert (
+        match_ledger_delete_row(
+            [["不是表头"]],
+            [],
+            contract_number="HT-1",
+            contract_name="黄豆",
+            signed_on_text="",
+            counterparty="",
+            source_row=2,
+        ).sheet_row
+        is None
+    )
+
+
 def test_stale_sync_is_no_longer_in_progress() -> None:
     fresh = SimpleNamespace(
         sync_status="syncing",
