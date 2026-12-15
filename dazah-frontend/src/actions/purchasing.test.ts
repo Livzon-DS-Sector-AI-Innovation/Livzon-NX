@@ -22,6 +22,7 @@ vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 import {
   checkHardwarePlanStock,
   createProcurementContractLedger,
+  deleteProcurementContractLedger,
   generateProcurementContract,
   saveProcurementContractLedger,
   syncProcurementContractLedger,
@@ -490,6 +491,22 @@ describe('procurement actions', () => {
       contract_number: 'HT-2',
     })
     expect(response.code).toBe(200)
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/purchasing/contract-summary')
+  })
+
+  it('deletes a contract ledger row after the caller confirms', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({ code: 200, message: '合同已从飞书台账删除', data: { id: 'row-1' } }),
+      ),
+    )
+    const response = await deleteProcurementContractLedger('row-1')
+    expect(response.code).toBe(200)
+    expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain(
+      '/api/v1/procurement/contract-ledger/row-1',
+    )
+    expect(vi.mocked(fetch).mock.calls[0]?.[1]).toMatchObject({ method: 'DELETE' })
     expect(mocks.revalidatePath).toHaveBeenCalledWith('/purchasing/contract-summary')
   })
 

@@ -14,7 +14,7 @@ from uuid import UUID
 from weakref import WeakKeyDictionary
 
 import httpx
-from sqlalchemy import delete, desc, func, nullslast, or_, select
+from sqlalchemy import delete, desc, func, nullslast, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.procurement.models import ContractLedgerConfig, ContractLedgerRow
@@ -213,6 +213,112 @@ def parse_ledger_grid(
             )
         )
     return parsed
+
+
+_CELL_REF = re.compile(r"\$?([A-Z]{1,3})\$?(\d+)")
+_RANGE_ROW = re.compile(r"![A-Z]+(\d+)")
+
+
+@dataclass(frozen=True)
+class LedgerDeleteMatch:
+    sheet_row: int | None
+    ambiguous: bool
+
+
+def appended_row_number(payload: dict[str, Any]) -> int | None:
+    """从飞书追加结果里取出新行的行号。"""
+    updates = payload.get("updates")
+    text = ""
+    if isinstance(updates, dict):
+        text = str(updates.get("updatedRange") or "")
+    if not text:
+        text = str(payload.get("tableRange") or "")
+    match = _RANGE_ROW.search(text)
+    if match is None:
+        return None
+    return int(match.group(1))
+
+
+def sheet_rows_from_find(payload: dict[str, Any]) -> list[int]:
+    result = payload.get("find_result")
+    cells: Any = []
+    if isinstance(result, dict):
+        cells = result.get("matched_cells") or []
+    elif isinstance(payload.get("matched_cells"), list):
+        cells = payload.get("matched_cells")
+    rows: list[int] = []
+    for cell in cells if isinstance(cells, list) else []:
+        match = _CELL_REF.search(str(cell))
+        if match is not None:
+            rows.append(int(match.group(2)))
+    return sorted(set(rows))
+
+
+def _same_ledger_row(
+    cells: list[str],
+    mapping: dict[str, int],
+    *,
+    contract_number: str,
+    contract_name: str,
+    signed_on_text: str,
+    counterparty: str,
+) -> bool:
+    number = _cell(cells, mapping, "contract_number")
+    name = _cell(cells, mapping, "contract_name")
+    signed = _cell(cells, mapping, "signed_on_text")
+    party = _cell(cells, mapping, "counterparty")
+    if contract_number:
+        if number != contract_number:
+            return False
+    elif name != contract_name:
+        return False
+    if contract_name and name and name != contract_name:
+        return False
+    if signed_on_text and signed:
+        same_text = signed == signed_on_text
+        same_date = parse_signed_date(signed) == parse_signed_date(signed_on_text)
+        if not same_text and not same_date:
+            return False
+    if counterparty and party and party != counterparty:
+        return False
+    return True
+
+
+def match_ledger_delete_row(
+    header_grid: list[list[str]],
+    candidates: list[tuple[int, list[str]]],
+    *,
+    contract_number: str,
+    contract_name: str,
+    signed_on_text: str,
+    counterparty: str,
+    source_row: int,
+) -> LedgerDeleteMatch:
+    """在候选行里确定要删除的飞书行。多条相同且对不上记录行号时拒绝删除。"""
+    located = header_mapping(header_grid)
+    if located is None:
+        return LedgerDeleteMatch(sheet_row=None, ambiguous=False)
+    header_index, mapping = located
+    matches = [
+        sheet_row
+        for sheet_row, cells in candidates
+        if sheet_row > header_index + 1
+        and _same_ledger_row(
+            cells,
+            mapping,
+            contract_number=contract_number,
+            contract_name=contract_name,
+            signed_on_text=signed_on_text,
+            counterparty=counterparty,
+        )
+    ]
+    if source_row in matches:
+        return LedgerDeleteMatch(sheet_row=source_row, ambiguous=False)
+    if len(matches) == 1:
+        return LedgerDeleteMatch(sheet_row=matches[0], ambiguous=False)
+    if len(matches) > 1:
+        return LedgerDeleteMatch(sheet_row=None, ambiguous=True)
+    return LedgerDeleteMatch(sheet_row=None, ambiguous=False)
 
 
 def _like_pattern(value: str) -> str:
@@ -724,7 +830,6 @@ def _put_cell(row: list[str], mapping: dict[str, int], field: str, value: str) -
 def build_ledger_append_values(
     grid: list[list[str]],
     *,
-    serial: str,
     signed_on: date,
     contract_name: str,
     counterparty: str,
@@ -757,7 +862,6 @@ def build_ledger_append_values(
     else:
         signed_text = signed_on.strftime("%Y/%m/%d")
     row = [""] * width
-    _put_cell(row, mapping, "serial_no", serial)
     _put_cell(row, mapping, "signed_on_text", signed_text)
     _put_cell(row, mapping, "contract_name", contract_name)
     _put_cell(row, mapping, "counterparty", counterparty)
@@ -789,6 +893,152 @@ def _line_amount(
     if amount is not None:
         return amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     return (quantity * unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _sheet_row_count(sheets: list[dict[str, Any]], sheet_id: str) -> int:
+    for sheet in sheets:
+        if not isinstance(sheet, dict):
+            continue
+        if str(sheet.get("sheet_id") or "") != sheet_id:
+            continue
+        try:
+            return int(sheet.get("row_count") or 0)
+        except (TypeError, ValueError):
+            return 0
+    return 0
+
+
+def _row_has_content(row: list[str]) -> bool:
+    return any(str(cell).strip() for cell in row[:8])
+
+
+async def _last_content_row(
+    client: FeishuClient,
+    *,
+    token: str,
+    sheet_id: str,
+    row_count: int,
+    hint: int,
+) -> int:
+    """从已知数据附近往后找，停在最后一行有内容的位置。"""
+    limit = max(row_count, hint + 30, 2)
+    pos = max(2, hint - 20)
+    last = 1
+    while pos <= limit:
+        end = min(limit, pos + 149)
+
+        async def _read(start: int = pos, stop: int = end) -> list[list[str]]:
+            return await read_sheet_range(
+                client,
+                token=token,
+                sheet_id=sheet_id,
+                cell_range=f"A{start}:H{stop}",
+            )
+
+        grid = await _call_feishu(_read)
+        found = 0
+        for index, cells in enumerate(grid):
+            if _row_has_content(cells):
+                found = pos + index
+        if found:
+            last = found
+        if found < end:
+            break
+        pos = end + 1
+    return last
+
+
+async def write_ledger_row_at_end(
+    db: AsyncSession,
+    client: FeishuClient,
+    *,
+    token: str,
+    config_id: UUID,
+    sheet_id: str,
+    sheets: list[dict[str, Any]],
+    values: list[str],
+) -> int:
+    """写到这张子表最后一行有内容的下一行，不在中间插行。"""
+    hint = (
+        await db.scalar(
+            select(func.max(ContractLedgerRow.source_row)).where(
+                ContractLedgerRow.config_id == config_id,
+                ContractLedgerRow.sheet_id == sheet_id,
+                ContractLedgerRow.is_deleted.is_(False),
+                ContractLedgerRow.source_row > 1,
+            )
+        )
+        or 1
+    )
+    last = await _last_content_row(
+        client,
+        token=token,
+        sheet_id=sheet_id,
+        row_count=_sheet_row_count(sheets, sheet_id),
+        hint=int(hint),
+    )
+    target = last + 1
+    end_column = column_letter(len(values))
+
+    async def _put() -> dict[str, Any]:
+        result = await client.request(
+            "PUT",
+            f"/sheets/v2/spreadsheets/{token}/values",
+            json={
+                "valueRange": {
+                    "range": f"{sheet_id}!A{target}:{end_column}{target}",
+                    "values": [values],
+                }
+            },
+            timeout=30.0,
+            retry=False,
+        )
+        return result if isinstance(result, dict) else {}
+
+    await _call_feishu(_put)
+    return target
+
+
+async def _find_sheet_rows(
+    client: FeishuClient,
+    *,
+    token: str,
+    sheet_id: str,
+    needle: str,
+    row_count: int,
+) -> list[int]:
+    """按小段查找。整列范围飞书会直接拒绝。"""
+    found: list[int] = []
+    start = 1
+    limit = max(row_count, 2)
+    while start <= limit:
+        end = min(limit, start + 119)
+        cell_range = f"{sheet_id}!A{start}:H{end}"
+
+        async def _find(target: str = cell_range) -> dict[str, Any]:
+            result = await client.request(
+                "POST",
+                f"/sheets/v3/spreadsheets/{token}/sheets/{sheet_id}/find",
+                json={
+                    "find": needle,
+                    "find_condition": {
+                        "range": target,
+                        "match_case": True,
+                        "match_entire_cell": True,
+                        "search_by_regex": False,
+                        "include_formulas": False,
+                    },
+                },
+                timeout=30.0,
+                retry=False,
+            )
+            return result if isinstance(result, dict) else {}
+
+        found.extend(sheet_rows_from_find(await _call_feishu(_find)))
+        if len(set(found)) > 15:
+            break
+        start = end + 1
+    return sorted(set(found))
 
 
 async def append_generated_contract_to_ledger(
@@ -826,20 +1076,8 @@ async def append_generated_contract_to_ledger(
     )
     tax_base = Decimal("1") + payload.tax_rate / Decimal("100")
     untaxed = (total / tax_base).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    serials = (
-        await db.scalars(
-            select(ContractLedgerRow.serial_no).where(
-                ContractLedgerRow.config_id == config.id,
-                ContractLedgerRow.sheet_id == sheet_id,
-                ContractLedgerRow.is_deleted.is_(False),
-            )
-        )
-    ).all()
-    numbers = [int(value) for value in serials if str(value).strip().isdigit()]
-    serial = str(max(numbers) + 1 if numbers else 1)
     values = build_ledger_append_values(
         grid,
-        serial=serial,
         signed_on=payload.contract_date,
         contract_name=payload.title.strip(),
         counterparty=payload.seller.name.strip(),
@@ -853,24 +1091,15 @@ async def append_generated_contract_to_ledger(
     )
     if values is None:
         raise ContractLedgerValidationError("合同台账表头无法识别，未写入飞书表格")
-    end_column = column_letter(len(values))
-
-    async def _append() -> dict[str, Any]:
-        result = await client.request(
-            "POST",
-            f"/sheets/v2/spreadsheets/{config.spreadsheet_token}/values_append",
-            params={"insertDataOption": "INSERT_ROWS"},
-            json={
-                "valueRange": {
-                    "range": f"{sheet_id}!A:{end_column}",
-                    "values": [values],
-                }
-            },
-            timeout=30.0,
-        )
-        return result if isinstance(result, dict) else {}
-
-    await _call_feishu(_append)
+    written_row = await write_ledger_row_at_end(
+        db,
+        client,
+        token=config.spreadsheet_token,
+        config_id=config.id,
+        sheet_id=sheet_id,
+        sheets=sheets,
+        values=values,
+    )
     located = header_mapping(grid)
     signed_text = ""
     if located is not None:
@@ -881,8 +1110,8 @@ async def append_generated_contract_to_ledger(
             config_id=config.id,
             sheet_id=sheet_id,
             sheet_name=_clip(sheet_name, "sheet_name"),
-            source_row=int(serial) if serial.isdigit() else 0,
-            serial_no=serial,
+            source_row=written_row,
+            serial_no="",
             signed_on=signed_on,
             signed_on_text=_clip(signed_text, "signed_on_text"),
             year=signed_on.year if signed_on else None,
@@ -958,20 +1187,8 @@ async def create_contract_ledger_entry(
     grid = await _call_feishu(_preview)
     total = _parse_optional_money(total_amount)
     untaxed = _parse_optional_money(amount_excluding_tax)
-    serials = (
-        await db.scalars(
-            select(ContractLedgerRow.serial_no).where(
-                ContractLedgerRow.config_id == config.id,
-                ContractLedgerRow.sheet_id == sheet_id,
-                ContractLedgerRow.is_deleted.is_(False),
-            )
-        )
-    ).all()
-    numbers = [int(value) for value in serials if str(value).strip().isdigit()]
-    serial = str(max(numbers) + 1 if numbers else 1)
     values = build_ledger_append_values(
         grid,
-        serial=serial,
         signed_on=signed_on,
         contract_name=contract_name.strip(),
         counterparty=counterparty.strip(),
@@ -985,24 +1202,15 @@ async def create_contract_ledger_entry(
     )
     if values is None:
         raise ContractLedgerValidationError("合同台账表头无法识别，未写入飞书表格")
-    end_column = column_letter(len(values))
-
-    async def _append() -> dict[str, Any]:
-        result = await client.request(
-            "POST",
-            f"/sheets/v2/spreadsheets/{config.spreadsheet_token}/values_append",
-            params={"insertDataOption": "INSERT_ROWS"},
-            json={
-                "valueRange": {
-                    "range": f"{sheet_id}!A:{end_column}",
-                    "values": [values],
-                }
-            },
-            timeout=30.0,
-        )
-        return result if isinstance(result, dict) else {}
-
-    await _call_feishu(_append)
+    written_row = await write_ledger_row_at_end(
+        db,
+        client,
+        token=config.spreadsheet_token,
+        config_id=config.id,
+        sheet_id=sheet_id,
+        sheets=sheets,
+        values=values,
+    )
     located = header_mapping(grid)
     signed_text = signed_on.strftime("%Y/%m/%d")
     if located is not None:
@@ -1012,8 +1220,8 @@ async def create_contract_ledger_entry(
         config_id=config.id,
         sheet_id=sheet_id,
         sheet_name=_clip(sheet_name, "sheet_name"),
-        source_row=int(serial) if serial.isdigit() else 0,
-        serial_no=serial,
+        source_row=written_row,
+        serial_no="",
         signed_on=parsed_date,
         signed_on_text=_clip(signed_text, "signed_on_text"),
         year=parsed_date.year,
@@ -1040,6 +1248,171 @@ async def create_contract_ledger_entry(
     config.updated_by = user_id
     await db.flush()
     return row
+
+
+async def _sheet_row_cells(
+    client: FeishuClient,
+    *,
+    token: str,
+    sheet_id: str,
+    sheet_row: int,
+) -> list[str]:
+    end_column = column_letter(20)
+
+    async def _read() -> list[list[str]]:
+        return await read_sheet_range(
+            client,
+            token=token,
+            sheet_id=sheet_id,
+            cell_range=f"A{sheet_row}:{end_column}{sheet_row}",
+        )
+
+    grid = await _call_feishu(_read)
+    return grid[0] if grid else []
+
+
+async def delete_contract_ledger_entry(
+    db: AsyncSession,
+    *,
+    row_id: UUID,
+    user_id: UUID,
+) -> tuple[ContractLedgerRow, str]:
+    """删除一条合同。飞书里能唯一定位时先删表格，再从本地镜像去掉。"""
+    config = await get_contract_ledger_config(db, for_update=True)
+    if config is None or not config.spreadsheet_token:
+        raise ContractLedgerNotConfiguredError(
+            "合同台账尚未绑定，请先在采购设置中保存飞书表格链接"
+        )
+    if _sync_in_progress(config):
+        raise ContractLedgerConflictError("合同台账正在同步，请稍后再删除")
+    row = await db.get(ContractLedgerRow, row_id)
+    if row is None or row.is_deleted or row.config_id != config.id:
+        raise ContractLedgerNotConfiguredError("合同不存在或已删除")
+    if not row.contract_number.strip() and not row.contract_name.strip():
+        raise ContractLedgerValidationError("这条合同缺少合同号和名称，无法安全删除")
+
+    app_id, app_secret = await _credentials(db)
+    client = _client(app_id, app_secret)
+    token = config.spreadsheet_token
+    needle = row.contract_number.strip() or row.contract_name.strip()
+    sheets = config.sheets if isinstance(config.sheets, list) else []
+
+    async def _header() -> list[list[str]]:
+        return await read_sheet_range(
+            client,
+            token=token,
+            sheet_id=row.sheet_id,
+            cell_range=f"A1:{column_letter(20)}{HEADER_SCAN_ROWS}",
+        )
+
+    header = await _call_feishu(_header)
+    candidates: list[tuple[int, list[str]]] = []
+    for sheet_row in (row.source_row - 1, row.source_row, row.source_row + 1):
+        if sheet_row <= 1:
+            continue
+        if sheet_row <= len(header):
+            candidates.append((sheet_row, header[sheet_row - 1]))
+            continue
+        candidates.append(
+            (
+                sheet_row,
+                await _sheet_row_cells(
+                    client,
+                    token=token,
+                    sheet_id=row.sheet_id,
+                    sheet_row=sheet_row,
+                ),
+            )
+        )
+
+    def _match(items: list[tuple[int, list[str]]]) -> LedgerDeleteMatch:
+        return match_ledger_delete_row(
+            header,
+            items,
+            contract_number=row.contract_number,
+            contract_name=row.contract_name,
+            signed_on_text=row.signed_on_text,
+            counterparty=row.counterparty,
+            source_row=row.source_row,
+        )
+
+    matched = _match(candidates)
+    if matched.sheet_row is None and not matched.ambiguous:
+        found_rows = await _find_sheet_rows(
+            client,
+            token=token,
+            sheet_id=row.sheet_id,
+            needle=needle,
+            row_count=_sheet_row_count(sheets, row.sheet_id),
+        )
+        if len(found_rows) > 15:
+            raise ContractLedgerValidationError(
+                "飞书表格里有多条相同合同，无法确定要删除哪一行"
+            )
+        known = {item[0] for item in candidates}
+        for sheet_row in found_rows:
+            if sheet_row in known or sheet_row <= 1:
+                continue
+            if sheet_row <= len(header):
+                candidates.append((sheet_row, header[sheet_row - 1]))
+                continue
+            candidates.append(
+                (
+                    sheet_row,
+                    await _sheet_row_cells(
+                        client,
+                        token=token,
+                        sheet_id=row.sheet_id,
+                        sheet_row=sheet_row,
+                    ),
+                )
+            )
+        matched = _match(candidates)
+    if matched.ambiguous:
+        raise ContractLedgerValidationError(
+            "飞书表格里有多条相同合同，无法确定要删除哪一行"
+        )
+    message = "合同已从飞书台账删除"
+    if matched.sheet_row is None:
+        message = "飞书表格里已经没有这一行，已从页面移除"
+    else:
+        sheet_row = matched.sheet_row
+
+        async def _remove() -> dict[str, Any]:
+            result = await client.request(
+                "DELETE",
+                f"/sheets/v2/spreadsheets/{token}/dimension_range",
+                json={
+                    "dimension": {
+                        "sheetId": row.sheet_id,
+                        "majorDimension": "ROWS",
+                        "startIndex": sheet_row,
+                        "endIndex": sheet_row,
+                    }
+                },
+                timeout=30.0,
+                retry=False,
+            )
+            return result if isinstance(result, dict) else {}
+
+        await _call_feishu(_remove)
+        await db.execute(
+            update(ContractLedgerRow)
+            .where(
+                ContractLedgerRow.config_id == config.id,
+                ContractLedgerRow.sheet_id == row.sheet_id,
+                ContractLedgerRow.is_deleted.is_(False),
+                ContractLedgerRow.id != row.id,
+                ContractLedgerRow.source_row > sheet_row,
+            )
+            .values(source_row=ContractLedgerRow.source_row - 1)
+        )
+    row.is_deleted = True
+    row.updated_by = user_id
+    config.synced_row_count = max(0, int(config.synced_row_count or 0) - 1)
+    config.updated_by = user_id
+    await db.flush()
+    return row, message
 
 
 def _empty_meta() -> dict[str, Any]:

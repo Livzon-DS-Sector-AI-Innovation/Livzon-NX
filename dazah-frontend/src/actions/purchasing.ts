@@ -551,6 +551,18 @@ export async function createProcurementContractLedger(payload: {
   return response
 }
 
+export async function deleteProcurementContractLedger(
+  rowId: string,
+): Promise<ContractLedgerEntryApiResponse> {
+  const response = await procurementJsonFetch<ContractLedgerEntryApiResponse>(
+    `/api/v1/procurement/contract-ledger/${rowId}`,
+    { method: 'DELETE' },
+    '删除合同失败',
+  )
+  revalidatePath('/purchasing/contract-summary')
+  return response
+}
+
 export async function testProcurementContractLedger(
   sourceUrl: string,
 ): Promise<ContractLedgerProbeApiResponse> {
