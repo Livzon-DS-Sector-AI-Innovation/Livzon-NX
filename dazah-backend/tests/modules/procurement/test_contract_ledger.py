@@ -7,12 +7,15 @@ from types import SimpleNamespace
 from app.modules.procurement.contract_ledger import (
     SYNC_LEASE,
     _sync_lease_expired,
+    appended_row_number,
     build_ledger_append_values,
     choose_ledger_write_sheet,
     header_mapping,
+    match_ledger_delete_row,
     parse_ledger_grid,
     parse_signed_date,
     sheet_has_ledger_header,
+    sheet_rows_from_find,
 )
 from app.platform.identity.page_policy import PAGE_API_BINDINGS
 from app.platform.integrations.feishu.sheets import (
@@ -139,7 +142,6 @@ def test_new_contract_row_follows_the_sheet_header() -> None:
                 "税率",
             ]
         ],
-        serial="6",
         signed_on=date(2026, 12, 14),
         contract_name="黄豆饼粉",
         counterparty="河南正信生物科技有限公司",
@@ -152,6 +154,7 @@ def test_new_contract_row_follows_the_sheet_header() -> None:
         tax_rate=Decimal("13"),
     )
     assert values is not None
+    assert values[0] == ""
     assert values[1] == "2026/12/14"
     assert values[2] == "黄豆饼粉"
     assert values[4] == "LZNX20261214-P0002"
@@ -177,6 +180,115 @@ def test_new_contract_row_follows_the_sheet_header() -> None:
     assert sheet_for(date(2022, 12, 1)) == "dec"
     assert sheet_for(date(2022, 11, 1)) == "nov"
     assert sheet_for(date(2022, 5, 1)) == "span"
+
+
+def test_delete_target_uses_the_recorded_row_when_duplicates_exist() -> None:
+    header = [["序号", "签订日期", "合同名称", "合同对象", "合同号"]]
+    first = ["1", "2026/01/01", "黄豆饼粉", "供应商甲", "HT-1"]
+    second = ["2", "2026/02/01", "黄豆饼粉", "供应商甲", "HT-1"]
+    same = match_ledger_delete_row(
+        header,
+        [(2, first), (3, second)],
+        contract_number="HT-1",
+        contract_name="黄豆饼粉",
+        signed_on_text="2026/02/01",
+        counterparty="供应商甲",
+        source_row=3,
+    )
+    assert same.sheet_row == 3
+    assert not same.ambiguous
+    missing = match_ledger_delete_row(
+        header,
+        [(2, first)],
+        contract_number="HT-9",
+        contract_name="不存在",
+        signed_on_text="2026/01/01",
+        counterparty="",
+        source_row=2,
+    )
+    assert missing.sheet_row is None
+    assert not missing.ambiguous
+    ambiguous = match_ledger_delete_row(
+        header,
+        [(2, first), (3, second)],
+        contract_number="HT-1",
+        contract_name="黄豆饼粉",
+        signed_on_text="",
+        counterparty="供应商甲",
+        source_row=99,
+    )
+    assert ambiguous.sheet_row is None
+    assert ambiguous.ambiguous
+    assert (
+        appended_row_number({"updates": {"updatedRange": "4FgFFt!A3325:N3325"}}) == 3325
+    )
+    assert sheet_rows_from_find(
+        {"find_result": {"matched_cells": ["E12", "E12", "C40"]}}
+    ) == [12, 40]
+
+
+def test_sheet_lookup_and_append_range_edges() -> None:
+    from app.modules.procurement.contract_ledger import (
+        _same_ledger_row,
+        _sheet_row_count,
+        appended_row_number,
+        sheet_rows_from_find,
+    )
+
+    assert _sheet_row_count([{"sheet_id": "a", "row_count": "4"}], "a") == 4
+    assert (
+        _sheet_row_count(
+            ["skip", {"sheet_id": "a", "row_count": "bad"}],
+            "a",
+        )
+        == 0
+    )
+    assert _sheet_row_count([], "missing") == 0
+    assert appended_row_number({}) is None
+    assert appended_row_number({"tableRange": "not-a-range"}) is None
+    assert sheet_rows_from_find({"matched_cells": ["E4", "bad"]}) == [4]
+    header = [["序号", "签订日期", "合同名称", "合同对象", "合同号"]]
+    mapping = header_mapping(header)
+    assert mapping is not None
+    located = mapping[1]
+    assert not _same_ledger_row(
+        ["1", "2024/01/01", "别的", "供应商", "HT-9"],
+        located,
+        contract_number="",
+        contract_name="黄豆",
+        signed_on_text="",
+        counterparty="",
+    )
+    assert not _same_ledger_row(
+        ["1", "2024/01/01", "黄豆", "供应商", "HT-1"],
+        located,
+        contract_number="HT-1",
+        contract_name="黄豆",
+        signed_on_text="2024/01/01",
+        counterparty="别人",
+    )
+    only = match_ledger_delete_row(
+        header,
+        [(2, ["1", "2024/01/01", "黄豆", "供应商", "HT-1"])],
+        contract_number="HT-1",
+        contract_name="黄豆",
+        signed_on_text="2024/01/01",
+        counterparty="供应商",
+        source_row=9,
+    )
+    assert only.sheet_row == 2
+    assert (
+        match_ledger_delete_row(
+            [["不是表头"]],
+            [],
+            contract_number="HT-1",
+            contract_name="黄豆",
+            signed_on_text="",
+            counterparty="",
+            source_row=2,
+        ).sheet_row
+        is None
+    )
 
 
 def test_stale_sync_is_no_longer_in_progress() -> None:
@@ -233,6 +345,9 @@ def test_contract_ledger_routes_use_settings_and_summary_pages() -> None:
     bindings = {(item.method, item.route_path): item for item in PAGE_API_BINDINGS}
     listing = bindings[("GET", "/api/v1/procurement/contract-ledger")]
     assert listing.page_keys == ("purchasing:contract-summary",)
+    deleting = bindings[("DELETE", "/api/v1/procurement/contract-ledger/{row_id}")]
+    assert deleting.page_keys == ("purchasing:contract-summary",)
+    assert deleting.sensitive_action == "delete"
     assert listing.scope_adapter == "not_applicable"
     saving = bindings[("PUT", "/api/v1/procurement/contract-ledger-config")]
     assert saving.page_keys == ("purchasing:settings",)

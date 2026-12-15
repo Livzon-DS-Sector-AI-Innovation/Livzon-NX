@@ -161048,6 +161048,66 @@
         ]
       }
     },
+    "/api/v1/procurement/contract-ledger/{row_id}": {
+      "delete": {
+        "description": "从飞书表格和本地镜像中删除一行合同。",
+        "operationId": "delete_contract_ledger_record_api_v1_procurement_contract_ledger__row_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "row_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Row Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractLedgerEntryApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "删除采购合同台账",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
     "/api/v1/procurement/contracts": {
       "get": {
         "description": "查询合同生成产生的合同记录，支持按标题、合同编号和卖方名称检索。",

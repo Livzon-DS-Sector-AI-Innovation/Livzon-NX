@@ -1,15 +1,19 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { App, Button, DatePicker, Empty, Form, Input, Modal, Select, Space, Table, Tag } from 'antd'
+import { App, Button, DatePicker, Empty, Form, Input, Modal, Popconfirm, Select, Space, Table, Tag } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
 import { PlusOutlined, ReloadOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { createProcurementContractLedger } from '@/actions/purchasing'
+import {
+  createProcurementContractLedger,
+  deleteProcurementContractLedger,
+} from '@/actions/purchasing'
 import { fetchContractLedger } from '@/lib/api/purchasing'
 import type { ContractLedgerListResponse, ContractLedgerRow } from '@/types/purchasing'
 
 const PAGE_SIZE = 20
+const VISIBLE_YEAR_COUNT = 5
 
 type ContractLedgerClientProps = {
   initialResponse: ContractLedgerListResponse | null
@@ -20,6 +24,14 @@ function displayDate(row: ContractLedgerRow) {
   return row.signed_on_text || row.signed_on || '-'
 }
 
+function displayUntaxedAmount(value: string) {
+  const text = value.trim().replace(/[￥¥,\s]/g, '')
+  if (!text) return '-'
+  const amount = Number(text)
+  if (!Number.isFinite(amount)) return value
+  return (Math.round(amount * 100) / 100).toFixed(2)
+}
+
 export function ContractLedgerClient({
   initialResponse,
   initialLoadFailed = false,
@@ -28,6 +40,7 @@ export function ContractLedgerClient({
   const [createForm] = Form.useForm()
   const [createOpen, setCreateOpen] = useState(false)
   const [creating, setCreating] = useState(false)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
   const initialMeta = initialResponse?.meta ?? null
   const [rows, setRows] = useState(initialResponse?.data ?? [])
   const [total, setTotal] = useState(Number(initialMeta?.total ?? 0))
@@ -47,6 +60,17 @@ export function ContractLedgerClient({
   const [contractName, setContractName] = useState('')
   const [counterparty, setCounterparty] = useState('')
   const [syncedAt, setSyncedAt] = useState(initialMeta?.synced_at ?? null)
+
+  const orderedYears = useMemo(
+    () => [...years].sort((left, right) => right - left),
+    [years],
+  )
+  const recentYears = orderedYears.slice(0, VISIBLE_YEAR_COUNT)
+  const olderYears = orderedYears.slice(VISIBLE_YEAR_COUNT)
+  const olderYear =
+    !allYears && selectedYear != null && olderYears.includes(selectedYear)
+      ? selectedYear
+      : undefined
 
   const yearLabel = useMemo(() => {
     if (allYears) return '全部年份'
@@ -155,6 +179,24 @@ export function ContractLedgerClient({
     counterparty,
   }
 
+  const removeRow = async (row: ContractLedgerRow) => {
+    if (deletingId) return
+    setDeletingId(row.id)
+    try {
+      const response = await deleteProcurementContractLedger(row.id)
+      if (response.code !== 200) {
+        message.error(response.message || '删除合同失败')
+        return
+      }
+      message.success(response.message || '合同已从飞书台账删除')
+      await loadRows(currentFilters)
+    } catch {
+      message.error('删除合同失败，请稍后重试')
+    } finally {
+      setDeletingId(null)
+    }
+  }
+
   return (
     <div className="space-y-4">
       {loadFailed && (
@@ -185,7 +227,7 @@ export function ContractLedgerClient({
             >
               全部年份
             </Button>
-            {years.map((year) => (
+            {recentYears.map((year) => (
               <Button
                 key={year}
                 type={!allYears && selectedYear === year ? 'primary' : 'default'}
@@ -203,6 +245,24 @@ export function ContractLedgerClient({
                 {year}
               </Button>
             ))}
+            {olderYears.length > 0 && (
+              <Select
+                placeholder="更早"
+                className="min-w-[108px]"
+                value={olderYear}
+                options={olderYears.map((year) => ({ value: year, label: String(year) }))}
+                onChange={(year: number) => {
+                  setMonth(undefined)
+                  void loadRows({
+                    ...currentFilters,
+                    page: 1,
+                    year,
+                    allYears: false,
+                    month: undefined,
+                  })
+                }}
+              />
+            )}
           </Space>
           <div className="flex flex-wrap items-center justify-between gap-3">
           <Space wrap>
@@ -302,13 +362,14 @@ export function ContractLedgerClient({
               {
                 title: '签订日期',
                 dataIndex: 'signed_on_text',
-                width: '11%',
+                className: 'ledger-signed-on',
+                width: '10%',
                 render: (_, row) => displayDate(row),
               },
               {
                 title: '合同名称',
                 dataIndex: 'contract_name',
-                width: '12%',
+                width: '10%',
                 render: (value: string) => (
                   <span className="block whitespace-normal leading-6">{value || '-'}</span>
                 ),
@@ -316,7 +377,7 @@ export function ContractLedgerClient({
               {
                 title: '合同对象',
                 dataIndex: 'counterparty',
-                width: '18%',
+                width: '20.8%',
                 render: (value: string) => (
                   <span className="block whitespace-normal leading-6">{value || '-'}</span>
                 ),
@@ -324,7 +385,7 @@ export function ContractLedgerClient({
               {
                 title: '合同号',
                 dataIndex: 'contract_number',
-                width: '16%',
+                width: '12.2%',
                 render: (value: string) => (
                   <span className="block break-all whitespace-normal font-medium leading-6 tracking-tight text-[var(--color-charcoal)]">
                     {value || '-'}
@@ -343,10 +404,10 @@ export function ContractLedgerClient({
               {
                 title: '合同列不含税金额',
                 dataIndex: 'amount_excluding_tax',
-                width: '13%',
+                width: '11%',
                 align: 'right',
                 render: (value: string) => (
-                  <span className="tabular-nums">{value || '-'}</span>
+                  <span className="tabular-nums">{displayUntaxedAmount(value || '')}</span>
                 ),
               },
               {
@@ -358,11 +419,36 @@ export function ContractLedgerClient({
               {
                 title: '备注',
                 dataIndex: 'remark',
-                width: '11%',
+                width: '9%',
                 render: (value: string) => (
                   <span className="block whitespace-normal leading-6 text-[var(--color-steel)]">
                     {value || '-'}
                   </span>
+                ),
+              },
+              {
+                title: '操作',
+                key: 'actions',
+                width: '8%',
+                render: (_, row) => (
+                  <Popconfirm
+                    title="删除这条合同？"
+                    description="会同时从飞书台账中删除，删除后不能恢复。"
+                    okText="删除"
+                    cancelText="取消"
+                    okButtonProps={{ danger: true }}
+                    onConfirm={() => removeRow(row)}
+                  >
+                    <Button
+                      type="link"
+                      danger
+                      size="small"
+                      style={{ padding: 0 }}
+                      loading={deletingId === row.id}
+                    >
+                      删除
+                    </Button>
+                  </Popconfirm>
                 ),
               },
             ]}
@@ -383,6 +469,10 @@ export function ContractLedgerClient({
           letter-spacing: 0.04em;
           padding: 12px 10px !important;
           border-bottom: 1px solid #e7e1d8;
+        }
+        .contract-ledger-table .ant-table-thead > tr > th.ledger-signed-on,
+        .contract-ledger-table .ant-table-tbody > tr > td.ledger-signed-on {
+          padding-left: calc(10px + 1ch) !important;
         }
         .contract-ledger-table .ant-table-tbody > tr > td {
           padding: 14px 10px !important;
