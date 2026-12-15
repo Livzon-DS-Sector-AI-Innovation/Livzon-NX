@@ -3,11 +3,15 @@
 import uuid
 from datetime import date
 from io import BytesIO
+from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from httpx import AsyncClient
 from openpyxl import load_workbook
+from playwright.async_api import BrowserType, async_playwright
+from pypdf import PdfReader
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -139,10 +143,41 @@ async def test_archive_revision_and_exports(
         URL + "/export", params={**params, "version": 1, "format": "xlsx"}
     )
     assert load_workbook(BytesIO(book.content))["放罐汇总"]["E3"].value == 133000
-    pdf = await reports.get(
-        URL + "/export", params={**params, "version": 1, "format": "pdf"}
-    )
-    assert pdf.content.startswith(b"%PDF"), pdf.status_code
+    pdf_params = {**params, "version": 1, "format": "pdf"}
+    # 开发和交付镜像带 Chromium，独立测试工具镜像只有 Playwright 驱动。
+    async with async_playwright() as driver:
+        installed = Path(driver.chromium.executable_path).is_file()
+    pdf = await reports.get(URL + "/export", params=pdf_params)
+    if installed:
+        assert pdf.status_code == 200
+        assert pdf.content.startswith(b"%PDF")
+        pages = PdfReader(BytesIO(pdf.content)).pages
+        assert "133000" in "".join(page.extract_text() for page in pages)
+    else:
+        assert pdf.status_code == 503
+        assert pdf.json()["code"] == 503
+        assert pdf.json()["message"] == "PDF 渲染不可用，请稍后重试或导出 Excel"
+
+    # 独立核对传给浏览器的归档内容和下载响应，避免依赖系统字体及 PDF 排版。
+    browser = AsyncMock()
+    page = browser.new_page.return_value
+    page.pdf.return_value = b"%PDF-1.7\narchived-report"
+    monkeypatch.setattr(BrowserType, "launch", AsyncMock(return_value=browser))
+    exported = await reports.get(URL + "/export", params=pdf_params)
+    assert exported.status_code == 200
+    assert exported.headers["content-type"] == "application/pdf"
+    assert "_V1.pdf" in exported.headers["content-disposition"]
+    assert exported.content == page.pdf.return_value
+    browser.new_page.assert_awaited_once_with(java_script_enabled=False)
+    page.set_content.assert_awaited_once()
+    html = page.set_content.await_args.args[0]
+    assert "V1" in html and "首次归档" in html
+    assert "LV-26053" in html and f"<td>{item['output']}</td>" in html
+    assert "LV-26054 产量缺失" in html
+    page.pdf.assert_awaited_once()
+    assert page.pdf.await_args.kwargs["format"] == "A4"
+    assert page.pdf.await_args.kwargs["landscape"] is True
+    browser.close.assert_awaited_once()
 
 
 async def test_future_archive_rejected(reports: AsyncClient) -> None:

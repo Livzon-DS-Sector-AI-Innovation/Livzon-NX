@@ -12,6 +12,7 @@ from uuid import uuid4
 import pytest
 from fastapi import Depends, FastAPI
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.modules.production import production_feishu_api as api
@@ -24,6 +25,15 @@ from app.platform.identity.data_scope import (
 )
 from app.platform.identity.page_permissions import PagePermissionService
 from app.platform.identity.schemas import EffectivePageGrantOut, PageDataScopeInput
+from app.shared import sync_control
+
+
+@pytest.fixture
+def manual_guard(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """手动同步的日志事务与接口会话相互独立。"""
+    guard = MagicMock()
+    monkeypatch.setattr(sync_control, "executing", guard)
+    return guard
 
 
 def _config_obj() -> Any:
@@ -35,6 +45,7 @@ def _config_obj() -> Any:
         bitable_app_token="sptoken",
         table_id="tbl123",
         is_active=True,
+        is_deleted=False,
         remark="备注",
         sync_target="production_plan",
         field_mapping={},
@@ -92,7 +103,7 @@ async def test_list_feishu_configs() -> Any:
 @pytest.mark.anyio
 async def test_upsert_feishu_config_create() -> Any:
     """upsert_feishu_config: 创建新配置。"""
-    session = AsyncMock()
+    session = AsyncMock(spec=AsyncSession)
     session.begin_nested = MagicMock(return_value=MagicMock())
     session.execute.return_value = _Result([])  # 无已有配置
     session.flush = AsyncMock()
@@ -124,7 +135,7 @@ async def test_upsert_feishu_config_create() -> Any:
 @pytest.mark.anyio
 async def test_upsert_feishu_config_update() -> Any:
     """upsert_feishu_config: 更新已有配置。"""
-    session = AsyncMock()
+    session = AsyncMock(spec=AsyncSession)
     session.begin_nested = MagicMock(return_value=MagicMock())
     session.execute.return_value = _Result([_config_obj()])  # 已有配置
     session.flush = AsyncMock()
@@ -148,7 +159,9 @@ async def test_upsert_feishu_config_update() -> Any:
     assert json.loads(resp.body)["message"] == "配置已保存"
 
 
-async def test_sync_table_rolls_back_when_a_later_plan_page_fails() -> None:
+async def test_sync_table_rolls_back_when_a_later_plan_page_fails(
+    manual_guard: MagicMock,
+) -> None:
     config = _config_obj()
     session = AsyncMock()
     session.get.return_value = config
@@ -171,6 +184,7 @@ async def test_sync_table_rolls_back_when_a_later_plan_page_fails() -> None:
         )
 
     assert response.status_code == 500
+    manual_guard.assert_called_once_with("production:ledger:MC", sync_control.MANUAL)
     assert client.list_records.await_count == 2
     session.add.assert_called_once()
     session.flush.assert_awaited_once()
@@ -178,14 +192,16 @@ async def test_sync_table_rolls_back_when_a_later_plan_page_fails() -> None:
     session.commit.assert_not_awaited()
 
 
-async def test_schedule_config_and_sync_are_scoped_to_the_selected_products() -> None:
+async def test_schedule_config_and_sync_are_scoped_to_the_selected_products(
+    manual_guard: MagicMock,
+) -> None:
     config = _config_obj()
     config.id = uuid4()
     config.sync_target = "schedule_excel"
     other = _config_obj()
     other.sync_target = "schedule_excel"
     other.product_name = "美伐他汀"
-    session = AsyncMock()
+    session = AsyncMock(spec=AsyncSession)
     session.execute.return_value = _Result([config, other])
     session.get.return_value = config
     app = FastAPI()
@@ -226,16 +242,26 @@ async def test_schedule_config_and_sync_are_scoped_to_the_selected_products() ->
                 response = await client.post(f"{prefix}{path}")
                 assert response.status_code == 200
                 assert response.json()["data"]["table"]["sync_status"] == "success"
+                manual_guard.assert_called_once_with(
+                    "production:schedule:MC", sync_control.MANUAL
+                )
 
                 response = await client.post(f"{prefix}{path}")
                 assert response.status_code == 502
                 assert "检查表格配置和权限" in response.json()["detail"]
                 session.rollback.assert_awaited_once()
 
+                for active, deleted in [(False, False), (True, True)]:
+                    config.is_active, config.is_deleted = active, deleted
+                    response = await client.post(f"{prefix}{path}")
+                    assert response.status_code == 409
+                    assert response.json()["detail"] == "该数据源已停用"
+
                 session.get.return_value = other
                 response = await client.post(f"{prefix}{path}")
                 assert response.status_code == 403
                 assert sync.await_count == 2
+                assert manual_guard.call_count == 2
     finally:
         current_page_visible_sections.reset(sections)
         current_page_key.reset(page)
@@ -243,11 +269,12 @@ async def test_schedule_config_and_sync_are_scoped_to_the_selected_products() ->
 
 async def test_user_who_can_view_schedule_can_configure_test_and_sync(
     monkeypatch: pytest.MonkeyPatch,
+    manual_guard: MagicMock,
 ) -> None:
     config = _config_obj()
     config.id = uuid4()
     config.sync_target = "schedule_excel"
-    session = AsyncMock()
+    session = AsyncMock(spec=AsyncSession)
     session.execute.return_value = _Result([config])
     session.get.return_value = config
     actor = SimpleNamespace(id=uuid4(), role="user", status="active")
@@ -324,4 +351,5 @@ async def test_user_who_can_view_schedule_can_configure_test_and_sync(
         assert (await client.post(f"{path}/config/test", json=body)).status_code == 403
         assert (await client.post(f"{path}/{config.id}/sync")).status_code == 403
     sync.assert_awaited_once()
+    manual_guard.assert_called_once_with("production:schedule:MC", sync_control.MANUAL)
     read_sheet.assert_awaited_once()
