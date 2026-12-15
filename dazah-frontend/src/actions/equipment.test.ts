@@ -18,6 +18,8 @@ import {
   createCategory,
   createEquipment,
   deleteCategory,
+  getEquipmentHistoryOrders,
+  getHistoryRepairs,
   fetchCalibrationPlans,
   fetchCalibrationRecords,
   fetchCategories,
@@ -104,6 +106,25 @@ describe('equipment actions', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.clearAllMocks()
+  })
+
+  it('requests exact equipment text in the workshop repair mirror for the selected dates', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({ data: [], meta: { total: 0 } }))
+      .mockResolvedValueOnce(jsonResponse({}, 403))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await getHistoryRepairs('301B', 1, ['2026-09-01', '2026-09-20'])).toEqual({ items: [], total: 0 })
+    expect(fetchMock.mock.calls[0][0]).toContain('/repair/records?workshop=103&equipment=301B')
+    expect(fetchMock.mock.calls[0][0]).toContain('date_from=2026-09-01&date_to=2026-09-20')
+    expect(await getHistoryRepairs('301B', 1, null)).toBeNull()
+  })
+
+  it('loads the selected equipment orders only and keeps permission errors distinct', async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(jsonResponse({ data: [{ equipment_id: 'a' }, { equipment_id: 'b' }], meta: { total: 1 } }))
+      .mockResolvedValueOnce(jsonResponse({}, 403))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await getEquipmentHistoryOrders('a', 2)).toEqual({ items: [{ equipment_id: 'a' }], total: 1 })
+    expect(fetchMock.mock.calls[0][0]).toContain('/work-orders?equipment_id=a&workshop=103&page=2')
+    expect(await getEquipmentHistoryOrders('a', 2)).toBeNull()
   })
 
   it('creates a category with auth header', async () => {

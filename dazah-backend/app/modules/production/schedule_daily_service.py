@@ -34,9 +34,13 @@ from app.modules.production import (
     schedule_change_service,
     schedule_tracking,
 )
+from app.modules.production.fa450_feishu import read_snapshot
+from app.modules.production.fa450_reporting import reconcile_fa450
 from app.modules.production.fermentation_batch_actual_models import (
     FermentationBatchActual,
 )
+from app.modules.production.lv_reporting import reconcile_lv
+from app.modules.production.lv_workbook import LV_WORKBOOK
 from app.modules.production.schedule_anomaly_models import ScheduleAnomalyRecord
 from app.modules.production.schedule_anomaly_service import AnomalyRow
 from app.modules.production.schedule_change_service import (
@@ -342,9 +346,15 @@ async def _historical_plan(
 ) -> tuple[ProductPlan, datetime | None]:
     """每个日期以最后一个覆盖该日的存档为准，空白安排也会覆盖旧版。"""
     archives = await session.stream(
-        select(ScheduleExcelArchive.created_at, ScheduleExcelArchive.rows)
+        select(
+            ScheduleExcelArchive.created_at,
+            ScheduleExcelArchive.rows,
+            ScheduleExcelArchive.product_code,
+        )
         .where(
-            ScheduleExcelArchive.product_code == product_code,
+            ScheduleExcelArchive.product_code.in_(
+                ("LV", "MV") if product_code == "LV" else (product_code,)
+            ),
             ScheduleExcelArchive.is_deleted.is_(False),
         )
         .order_by(
@@ -356,10 +366,19 @@ async def _historical_plan(
     events: list[PlannedEvent] = []
     latest = None
     try:
-        async for created_at, rows in archives:
+        async for created_at, rows, archive_product in archives:
+            parsed = planned_events(product_code, rows)
+            if product_code in {"LV", "MV"}:
+                filtered = tuple(
+                    e
+                    for e in parsed.events
+                    if e.batch_no.startswith(product_code + "-")
+                )
+                if not filtered and product_code != archive_product:
+                    continue
+                parsed = ProductPlan(filtered, parsed.covered_dates)
             if latest is None:
                 latest = created_at
-            parsed = planned_events(product_code, rows)
             events.extend(e for e in parsed.events if e.planned_date not in covered)
             covered.update(parsed.covered_dates)
             covered.update(e.planned_date for e in parsed.events)
@@ -386,7 +405,7 @@ async def build_daily_summary(
         raise ValueError("开始和结束日期必须同时填写或同时省略")
     all_dates = date_from is None and date_to is None
     use_archives = all_dates or tank_history
-    if use_archives:
+    if use_archives or product_code in {"LV", "MV"}:
         plan, uploaded_at = await _historical_plan(session, product_code)
     else:
         archive = await fermentation_board_service.load_latest_archive(
@@ -418,12 +437,13 @@ async def build_daily_summary(
     for event in plan.events:
         events_by_date.setdefault(event.planned_date, []).append(event)
     actuals: dict[str, FermentationBatchActual] = {}
+    details: dict[str, dict[str, Any]] = {}
     if include_actuals:
         actuals = await _load_actuals(
             session,
             product_code=product_code,
-            date_from=date_from,
-            date_to=date_to,
+            date_from=date.min if product_code == "LV" else date_from,
+            date_to=date.max if product_code == "LV" else date_to,
             batch_numbers={
                 event.batch_no
                 for event in plan.events
@@ -432,6 +452,14 @@ async def build_daily_summary(
             | {change_row.event.batch_no for change_row in change_rows}
             | {a.batch_no for a in anomalies if a.batch_no},
         )
+
+        if product_code == "LV":
+            snapshot = await read_snapshot(session, layout=LV_WORKBOOK)
+            actuals, details = reconcile_lv(actuals, plan.events, snapshot.rows)
+        elif product_code == "FA" and actuals:
+            details = reconcile_fa450(
+                actuals, plan.events, await read_snapshot(session)
+            )
 
     changes_by_date: dict[date, list[dict[str, Any]]] = {}
     # "挪到新日期"的原安排时刻：新日期那行据此标出从哪天挪来
@@ -474,6 +502,11 @@ async def build_daily_summary(
     days: list[dict[str, Any]] = []
     if use_archives:
         recorded = set(events_by_date) | set(changes_by_date) | set(anomalies_by_date)
+        for info in details.values():
+            if info.get("source_date"):
+                recorded.add(date.fromisoformat(info["source_date"]))
+            if info["entry_date"]:
+                recorded.add(info["entry_date"])
         for actual in actuals.values():
             if actual.inoculated_at:
                 recorded.add(actual.inoculated_at.date())
@@ -499,13 +532,30 @@ async def build_daily_summary(
             moved_in=moved_in,
             today=today,
         )
+        if details:
+            for item in payload["events"]:
+                if item["stage"] != FERMENT:
+                    continue
+                info = details.get(item["batch_no"], {})
+                if not item["actual_inoculated_at"] and info.get("entry_date"):
+                    item["actual_inoculated_at"] = info["entry_date"].isoformat()
+                    item["actual_missing"] = False
         if not include_actuals:
             for item in payload["events"]:
                 item["actual_missing"] = False
         days.append(payload)
     batches = schedule_tracking.build_tracking(
-        days, plan.events, actuals, date_from=date_from, date_to=date_to
+        days,
+        plan.events,
+        actuals,
+        date_from=date_from,
+        date_to=date_to,
+        details=details,
+        all_dates=all_dates,
     )
+    if not include_actuals:
+        for batch in batches:
+            batch["data_status"] = None
     counts: dict[str, int] = dict.fromkeys(STATUS_LABELS, 0)
     for item in days:
         counts[item["status"]] += 1
@@ -671,6 +721,10 @@ def build_batch_workbook(rows: Sequence[dict[str, Any]], *, has_turn: bool) -> b
             "排产变动",
             "异常登记",
             "进罐待补录",
+            "实绩罐号",
+            "产量来源",
+            "数据状态",
+            "核对原因",
         ]
     )
     for row in rows:
@@ -693,6 +747,10 @@ def build_batch_workbook(rows: Sequence[dict[str, Any]], *, has_turn: bool) -> b
                 "\n".join(map(_describe_change, row["changes"])),
                 "\n".join(map(_describe_anomaly, row["anomalies"])),
                 "\n".join(m["event_date"] for m in row["missing"]),
+                "、".join(row.get("actual_tanks") or []),
+                row.get("yield_source"),
+                row.get("data_status"),
+                row.get("review_reason"),
             ]
         )
     for col in range(1, sheet.max_column + 1):

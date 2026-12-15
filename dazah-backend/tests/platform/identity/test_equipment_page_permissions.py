@@ -32,7 +32,13 @@ def test_equipment_compatibility_routes_are_deprecated_and_unbound() -> None:
         (method, path) for method, path in actual
         if page_policy.api_binding_for_route(method, path) is None
     }
-    assert len(actual) == 81
+    assert len(actual) == 85
+    assert {
+        ("GET", "/api/v1/equipment/inspection/feishu/sync-overview"),
+        ("GET", "/api/v1/equipment/repair/sync-overview"),
+        ("PUT", "/api/v1/equipment/inspection/feishu/sync-policy/{code}"),
+        ("PUT", "/api/v1/equipment/repair/sync-policy/{code}"),
+    } <= set(actual)
     assert len(reviewed) == 33
     assert reviewed == EQUIPMENT_DEPRECATED_ADMIN_ROUTES
     assert len(EQUIPMENT_RETIRED_API_ROUTES) == 88

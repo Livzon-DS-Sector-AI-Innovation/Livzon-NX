@@ -5,7 +5,7 @@ import { Button, Card, Empty, Segmented, Select, Space, Spin, Table, Typography 
 import type { ColumnsType } from 'antd/es/table'
 import { getLvWorkbookSnapshot, getStatinFermentationDetails, syncLvWorkbook } from '@/actions/production'
 import type { Fa450Snapshot } from '@/lib/fa450-source'
-import { indexLvWorkbookRows, lvTankNeedsReview, lvWorkbookActuals, type LvWorkbookActual } from '@/lib/lv-workbook'
+import { indexLvWorkbookRows, lvBatchYields, lvTankNeedsReview, lvWorkbookActuals, type LvWorkbookActual } from '@/lib/lv-workbook'
 import { lvProcessSheets, lvSheetTemplate, lvSupportingSheets } from '@/lib/lv-workbook-sheets'
 import { filterMvBatches, hasMvMeasurement, mvDischargeDate, uniqueMvValues, type MvFermentationBatch, type MvFermentationDetails } from '@/lib/mv-fermentation-detail'
 import { reviewLabels } from '@/lib/mv-integrity'
@@ -22,7 +22,7 @@ const workbookOperations = { read: getLvWorkbookSnapshot, sync: syncLvWorkbook }
 
 const lvSummary = { key: 'summary', name: '基础数据', groups: [{
   title: '飞书基础数据',
-  fields: { A: '批号', V: '飞书实绩罐号', W: '进罐日期', AR: '放罐日期', BB: '总产量（原表值）' },
+  fields: { A: '批号', V: '飞书实绩罐号', W: '进罐日期', AR: '放罐日期', BB: '总产量（kg）' },
 }] }
 const lvSheetCount = 1 + lvSupportingSheets.length + lvProcessSheets.length
 const lvDataStatuses = ['linked', 'review', 'empty'] as const
@@ -30,7 +30,13 @@ type LvDataStatus = typeof lvDataStatuses[number]
 
 function lvDataStatus(batch: MvFermentationBatch, rows: LvWorkbookActual[], sheetCount: number): LvDataStatus {
   if (!sheetCount) return 'empty'
-  return rows.some(row => lvTankNeedsReview(batch, row)) ? 'review' : 'linked'
+  return rows.some(row => {
+    const recorded = batch.batch_no === row.batchNo ? batch.actual : batch.members.find(m => m.batch_no === row.batchNo)?.actual
+    const date = recorded?.dumped_at?.slice(0, 10) ?? recorded?.dump_date
+    return lvTankNeedsReview(batch, row) || !row.tanks.length ||
+      (recorded?.yield_kg != null && row.yieldKg != null && recorded.yield_kg !== row.yieldKg) ||
+      (date && row.dischargeDate && date !== row.dischargeDate)
+  }) ? 'review' : 'linked'
 }
 
 function dischargeDates(batch: MvFermentationBatch, rows: LvWorkbookActual[]) {
@@ -82,10 +88,20 @@ export default function LvFermentationBatchView({ requestedBatch }: { requestedB
   }, [])
 
   const history = useStatinPlanHistory('LV', active)
-  const currentBatch = data && active ? findStatinBatch(data.batches, active) : undefined
-  const historicBatch = currentBatch ? undefined : history.batch
-  const selected = currentBatch ?? historicBatch
-  const sourceBatches = data?.batches
+  const sourceBatches = useMemo(() => {
+    if (!data) return undefined
+    const batches = [...data.batches]
+    for (const record of latest?.rows ?? []) {
+      const number = record.batch.normalize('NFKC').trim().toUpperCase()
+      if (record.section === 'summary' && /^LV-\d{3,6}$/.test(number) && !findStatinBatch(batches, number)) {
+        batches.push({ batch_no: number, members: [], actual: null })
+      }
+    }
+    return batches
+  }, [data, latest])
+  const currentBatch = sourceBatches && active ? findStatinBatch(sourceBatches, active) : undefined
+  const historicBatch = currentBatch?.members.length ? undefined : history.batch
+  const selected = historicBatch ?? currentBatch
   const latestRows = useMemo(() => indexLvWorkbookRows(sourceBatches ?? [], latest), [latest, sourceBatches])
   const measured = useMemo(() => new Map([...latestRows].map(([batchNo, rows]) => [batchNo, lvWorkbookActuals(rows)])), [latestRows])
   const selectedRows = useMemo(() => {
@@ -94,8 +110,15 @@ export default function LvFermentationBatchView({ requestedBatch }: { requestedB
   }, [historicBatch, latest, latestRows, snapshot, sourceBatches])
   const detailRows = selected ? selectedRows.get(selected.batch_no) ?? [] : []
   const details = lvWorkbookActuals(detailRows)
+  const detailYields = selected ? lvBatchYields(selected, details) : undefined
   const sheetCount = (batchNo: string) => new Set((latestRows.get(batchNo) ?? []).map(row => row.section)).size
-  const reviewOf = (batch: MvFermentationBatch) => lvDataStatus(batch, measured.get(batch.batch_no) ?? [], sheetCount(batch.batch_no))
+  const summaryCounts = new Map<string, number>()
+  for (const row of latest?.rows ?? []) {
+    if (row.section !== 'summary') continue
+    const key = row.batch.normalize('NFKC').trim().toUpperCase()
+    summaryCounts.set(key, (summaryCounts.get(key) ?? 0) + 1)
+  }
+  const reviewOf = (batch: MvFermentationBatch) => (summaryCounts.get(batch.batch_no) ?? 0) > 1 ? 'review' : lvDataStatus(batch, measured.get(batch.batch_no) ?? [], sheetCount(batch.batch_no))
   const selectedMeasurement = lvProcessSheets.find(sheet => sheet.key === measurement) ?? lvProcessSheets[0]
   const statusCounts = { linked: 0, review: 0, empty: 0 }
   for (const batch of sourceBatches ?? []) statusCounts[reviewOf(batch)]++
@@ -124,8 +147,10 @@ export default function LvFermentationBatchView({ requestedBatch }: { requestedB
     } },
     { title: '计划放罐日期', key: 'plan', render: (_, batch) => uniqueMvValues(batch.members.map(member => member.planned_discharge_date)) },
     { title: '实际放罐日期', key: 'actual', render: (_, batch) => dischargeDates(batch, measured.get(batch.batch_no) ?? []) },
-    { title: '实际罐产（kg）', key: 'yield', render: (_, batch) => batch.actual?.yield_kg ??
-      (batch.members.some(member => member.actual?.yield_kg != null) ? '见子批' : '—') },
+    { title: '实际罐产（kg）', key: 'yield', render: (_, batch) => {
+      const { total, members } = lvBatchYields(batch, measured.get(batch.batch_no) ?? [])
+      return total ?? (members.size ? '见子批' : '—')
+    } },
     { title: '实绩状态', key: 'status', render: (_, batch) => hasSourceActual(batch.batch_no) ? '已有飞书实绩'
       : hasActual(batch) ? '已有实绩' : '待录实绩' },
     { title: '关联工作表', key: 'coverage', width: 108, render: (_, batch) => latest?.version
@@ -187,6 +212,7 @@ export default function LvFermentationBatchView({ requestedBatch }: { requestedB
         </Space>
       ))}
       <StatinBatchDrawer productName="洛伐他汀" batch={selected ?? null} history={history} onClose={() => setActive(undefined)}
+        memberYields={detailYields?.members}
         actualItems={selected ? [
           { key: 'tank', label: '飞书实绩罐号', children: <Space size={6} wrap>
             {uniqueMvValues(details.flatMap(row => row.tanks))}
@@ -197,7 +223,7 @@ export default function LvFermentationBatchView({ requestedBatch }: { requestedB
           { key: 'discharge', label: '实际放罐日期', children: dischargeDates(selected, details) },
           { key: 'discharge_time', label: '实际放罐时刻', children: statinTimeLabel(selected.actual?.dumped_at) },
           { key: 'yield', label: selected.members.length > 1 ? '合并批实测总量（kg）' : '实际罐产（kg）',
-            children: selected.actual?.yield_kg ?? '—' },
+            children: detailYields?.total ?? '—' },
         ] : []}
         tabs={selected ? [
           { key: 'summary', label: '基础数据', children: <StatinSheetPanel key={snapshot?.version} sheet={lvSummary}

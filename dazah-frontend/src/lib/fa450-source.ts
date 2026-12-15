@@ -79,7 +79,7 @@ function quantity(rows: Fa450SourceRow[], section: Fa450Sheet, column: string): 
   }
 }
 
-function comparableKg(raw: WeighedValue['text']): number | undefined {
+export function comparableKg(raw: WeighedValue['text']): number | undefined {
   const text = String(raw ?? '').trim()
   if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(text)) return undefined
   const amount = Number(text.replaceAll(',', ''))
@@ -105,4 +105,40 @@ export function fa450HandoffCheck(rows: Fa450SourceRow[], systemYield?: number |
 
 function decimalPlaces(value: WeighedValue['text']) {
   return Math.min(12, String(value).split('.')[1]?.length ?? 0)
+}
+
+export function fa450BatchHref(batch: string) {
+  return '/production/batches/workshop/103/phenylalanine?' + new URLSearchParams({ batch })
+}
+
+export function fa450Review(batch: Fa450Batch, rows: Fa450SourceRow[]) {
+  const summaries = rows.filter(r => r.section === 'summary')
+  const summary = summaries.length === 1 ? summaries[0] : undefined
+  const lot = normalizeFa450Batch(summary?.values.O ?? '')
+  const tank = lot && lot === summary?.batch ? /^(30[234]A)-[0-9]+$/.exec(lot)?.[1] : undefined
+  const planned = batch.actual?.discharge_tank
+  const quantity = summary?.values.BC?.trim()
+  const measured = comparableKg(quantity)
+  const reasons: string[] = []
+  if (summaries.length > 1) reasons.push('飞书罐批重复')
+  else if (batch.sourceBatch && !summary) reasons.push('缺少发酵汇总')
+  else if (summary && !tank) reasons.push('飞书发酵罐号待核对')
+  if (new Set([planned, tank, batch.fermenter].filter(Boolean)).size > 1) reasons.push('罐号不一致')
+  if (quantity && measured == null) reasons.push('产量格式异常')
+  else if (measured != null && batch.tank_yield != null && measured !== batch.tank_yield) reasons.push('产量不一致')
+  const handoffs = rows.filter(r => r.section === 'handoff')
+  const handoff = handoffs.length === 1 ? handoffs[0].values.A?.trim() : undefined
+  const day = fa450Date(handoff)
+  if (handoffs.length > 1) reasons.push('交接罐批重复')
+  else if (handoff && !day) reasons.push('放罐日期格式异常')
+  else if (day && batch.discharge_date && day !== batch.discharge_date) reasons.push('放罐日期不一致')
+  return { tank, measured, day, start: fa450Date(summary?.values.N), issue: reasons.join('、') }
+}
+
+function fa450Date(raw?: string) {
+  const parts = raw?.trim().match(/^(20\d\d)[年/.-](\d{1,2})[月/.-](\d{1,2})(?:日|[ T]|$)/)
+  if (!parts) return undefined
+  const date = [parts[1], parts[2].padStart(2, '0'), parts[3].padStart(2, '0')].join('-')
+  const value = new Date(date)
+  return Number.isFinite(value.getTime()) && value.toISOString().slice(0, 10) === date ? date : undefined
 }

@@ -215,7 +215,15 @@ async def upsert_feishu_config(
                 await discover_and_save_mapping(config, session)
         except Exception as e:
             logger.warning("自动发现字段失败（%s）", type(e).__name__)
+    from app.modules.production.sync_keys import config_key
+    from app.shared.sync_control import log_change
+
     await session.refresh(config)
+    log_change(
+        session,
+        config_key(config.product_name, config.sync_target),
+        "保存飞书数据源设置",
+    )
     await session.commit()
     return success_response(_config_to_dict(config), message="配置已保存")
 
@@ -575,17 +583,32 @@ async def _sync_feishu_table(
     if not config or (schedule_only and config.sync_target != SCHEDULE_SYNC_TARGET):
         return success_response(None, message="配置不存在", status_code=404)
     _require_config_access(config.product_name, config.sync_target)
+    from app.modules.production.sync_keys import config_key
+    from app.shared import sync_control as control
+
+    if not config.is_active or config.is_deleted:
+        raise HTTPException(409, "该数据源已停用")
     is_schedule = config.sync_target == SCHEDULE_SYNC_TARGET
     try:
-        summary = await sync_config_by_target(config, session)
-        if config.sync_target == "dr_ledger" and any(
-            isinstance(r, dict) and "error" in r for r in summary.values()
-        ):
-            await session.rollback()
-            raise HTTPException(
-                422, "多拉菌素台账有工段读取失败，已回滚本次同步，请核对工段表和字段。"
-            )
-        await session.commit()
+        async with control.executing(
+            config_key(config.product_name, config.sync_target), control.MANUAL
+        ) as log:
+            if log is None:
+                raise HTTPException(409, "同步任务正在执行")
+            summary = await sync_config_by_target(config, session)
+            control.record_result(log, summary)
+            if config.sync_target == "dr_ledger" and any(
+                isinstance(r, dict) and "error" in r for r in summary.values()
+            ):
+                await session.rollback()
+                raise HTTPException(
+                    422,
+                    "多拉菌素台账有工段读取失败，已回滚本次同步，请核对工段表和字段。",
+                )
+            if not log.success:
+                await session.rollback()
+                raise HTTPException(422, log.detail or "同步未完成")
+            await session.commit()
 
         updated = await session.get(ProductionFeishuConfig, uid)
         return success_response(

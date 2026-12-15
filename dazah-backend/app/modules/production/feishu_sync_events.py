@@ -82,6 +82,9 @@ async def record_feishu_change(
         )
     )
     event_key = hashlib.sha256((event_id or uuid4().hex).encode()).hexdigest()
+    from app.modules.production.sync_keys import config_key
+    from app.shared.sync_control import allowed_event
+
     rows = [
         {
             "config_id": item.id,
@@ -89,6 +92,7 @@ async def record_feishu_change(
             "event_key": event_key,
         }
         for item in configs
+        if await allowed_event(session, config_key(item.product_name, item.sync_target))
     ]
     if rows:
         await session.execute(
@@ -139,10 +143,21 @@ async def sync_event_batch(session: AsyncSession, config_id: UUID) -> None:
         return
 
     try:
-        async with session.begin_nested(), asyncio.timeout(120):
-            summary = await sync_config_by_target(current, session)
-            if "error" in summary:
-                raise RuntimeError("生产飞书同步未完成")
+        from app.modules.production.sync_keys import config_key
+        from app.shared import sync_control as control
+
+        key = config_key(current.product_name, current.sync_target)
+        async with control.executing(key, control.EVENT) as log:
+            if log is None:
+                for item in due:
+                    item.completed_at = now
+                    item.last_error = "automatic_disabled"
+                return
+            async with session.begin_nested(), asyncio.timeout(120):
+                summary = await sync_config_by_target(current, session)
+                control.record_result(log, summary)
+                if not log.success:
+                    raise RuntimeError("生产飞书同步未完成")
     except Exception as exc:
         error = type(exc).__name__[:64]
         failed_at = datetime.now(UTC)

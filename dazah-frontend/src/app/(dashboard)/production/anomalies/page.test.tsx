@@ -19,6 +19,8 @@ const actions = vi.hoisted(() => ({
   restoreScheduleChange: vi.fn(),
 }))
 
+const navigation = vi.hoisted(() => ({ query: '' }))
+vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(navigation.query) }))
 vi.mock('@/actions/production', () => actions)
 
 const renderTrend = vi.hoisted(() => vi.fn<(props: {
@@ -384,6 +386,7 @@ function modalButton(modal: Element, text: string): HTMLButtonElement | null {
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 beforeEach(() => {
+  navigation.query = ''
   setProductionAdminForTest()
   renderTrend.mockClear()
   Object.values(actions).forEach((mock) => mock.mockClear())
@@ -436,6 +439,28 @@ afterEach(() => {
 })
 
 describe('生产历史记录页 · 批次和日期', () => {
+  it('设备履历和发酵批次链接能直接查询不限日期的苯丙氨酸趋势', async () => {
+    navigation.query = 'product=FA&tank=304A'
+    await renderPage()
+    expect(actions.getScheduleDailySummary).toHaveBeenLastCalledWith({ product: 'FA', ferment_tank_no: '304A' })
+    await act(async () => {
+      navigation.query = 'product=FA&all=1'
+      root.render(<App><ProductionAnomaliesPage /></App>)
+    })
+    expect(actions.getScheduleDailySummary).toHaveBeenLastCalledWith({ product: 'FA' })
+  })
+  it('日报站内跳转按路由查询产品和完整批号，不沿用上次日期', async () => {
+    navigation.query = 'product=LV&batch=LV-26053'
+    await renderPage()
+    expect(actions.getScheduleDailySummary).toHaveBeenCalledWith({ product: 'LV', batch_no: 'LV-26053' })
+    expect(container.querySelector<HTMLInputElement>('input[placeholder="批号"]')?.value).toBe('LV-26053')
+    await act(async () => {
+      navigation.query = 'product=FA&batch=FA-26099'
+      root.render(<App><ProductionAnomaliesPage /></App>)
+    })
+    expect(actions.getScheduleDailySummary).toHaveBeenLastCalledWith({ product: 'FA', batch_no: 'FA-26099' })
+  })
+
   it('产量趋势按实际放罐先后展示每批，保留同日批次和零值，排除合录、缺失和范围外记录', async () => {
     const makeBatch = (batch: string, at: string | null, kg: number | null, members = [batch]) => ({
       ...dailyOverview.data.batches[0], batch_no: batch, members, dumped_at: at, yield_kg: kg,

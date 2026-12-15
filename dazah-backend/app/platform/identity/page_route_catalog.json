@@ -24,6 +24,7 @@
     "/equipment",
     "/equipment/assets",
     "/equipment/assets/[workshop]",
+    "/equipment/feishu-sync",
     "/equipment/inspection",
     "/equipment/inspection/[workshop]",
     "/hr",
@@ -121,6 +122,8 @@
     "/production/batches/workshop/203/plate-recovery",
     "/production/batches/workshop/203/qc-inspection",
     "/production/batches/workshop/203/traceability",
+    "/production/daily-report",
+    "/production/feishu-sync",
     "/production/fermentation",
     "/production/label-verification",
     "/production/plan",
@@ -360,6 +363,7 @@
     "/warehouse/settings"
   ],
   "aliases": {
+    "/equipment/feishu-sync": "equipment:inspection",
     "/equipment/assets/[workshop]": "equipment:assets",
     "/equipment/inspection/[workshop]": "equipment:inspection",
     "/hr/contract-approval-results": "hr:contracts:contract-approval-results",
@@ -373,6 +377,8 @@
     "/hr/training/ledger/new": "hr:training:training-ledger",
     "/hr/training/new-employee/[planId]": "hr:training:new-employee-training",
     "/hr/training/notification": "hr:training:sign-in-sheet",
+    "/production/feishu-sync": "production:overview",
+    "/production/daily-report": "production:anomalies",
     "/production/batches": "production:overview",
     "/production/batches/data/doramectin": "production:overview",
     "/production/batches/data/l-phenylalanine": "production:overview",

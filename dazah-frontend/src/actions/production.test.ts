@@ -99,6 +99,9 @@ import {
   createScheduleAnomaly,
   updateScheduleAnomaly,
   voidScheduleAnomaly,
+  getDailyReport,
+  getTankBatchHistory,
+  archiveDailyReport,
   getScheduleDailySummary,
   getScheduleTodos,
   dismissScheduleNote,
@@ -1152,6 +1155,21 @@ describe('schedule anomaly, daily summary and to-do actions', () => {
     )
     expect(mocks.revalidatePath).toHaveBeenCalledTimes(3)
     expect(mocks.revalidatePath).toHaveBeenCalledWith('/production/anomalies')
+  })
+
+  it('uses history grants for report revisions, tank history and data status filters', async () => {
+    const fetchMock = stubFetch()
+    await getDailyReport('2026-09-20', 'LV', 1)
+    await archiveDailyReport({ day: '2026-09-20', products: 'LV', digest: 'a'.repeat(64), expected_version: 0, reason: '' })
+    await getTankBatchHistory('LV', '301B')
+    await getScheduleDailySummary({ product: 'LV', data_status: '待核对' })
+    expect(fetchMock.mock.calls[0][0]).toContain('/daily-reports?day=2026-09-20&products=LV&version=1')
+    expect(fetchMock.mock.calls[1][0]).toContain('/daily-reports/archive')
+    expect(fetchMock.mock.calls[2][0]).toContain('ferment_tank_no=301B')
+    for (const call of fetchMock.mock.calls.slice(0, 3)) {
+      expect(call[1]).toMatchObject({ headers: { 'X-Dazah-Page-Key': 'production:anomalies' } })
+    }
+    expect(decodeURIComponent(String(fetchMock.mock.calls[3][0]))).toContain('data_status=待核对')
   })
 
   it('fetches the daily summary for a product and date range', async () => {

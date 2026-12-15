@@ -20,7 +20,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException, NotFoundException
-from app.core.models import ModuleSetting
+from app.core.models import ModuleSetting, SourceSyncPolicy
 from app.core.secrets import decrypt_secret, encrypt_secret
 from app.modules.production import feishu_links as links
 from app.modules.production import fermentation_board_service as board
@@ -36,6 +36,7 @@ from app.modules.production.models import (
     ProductionFeishuReadSourceRoot as MirrorRoot,
 )
 from app.modules.production.mv_integrity_models import MvIntegrityRules
+from app.modules.production.sync_keys import workbook_key
 from app.modules.production.workbook_runs import (
     WorkbookRun,
     WorkbookSchedule,
@@ -43,6 +44,8 @@ from app.modules.production.workbook_runs import (
     record_run,
 )
 from app.platform.integrations.feishu.client import FeishuClient
+from app.shared import sync_control as control
+from app.shared.feishu_sync_status import FeishuSyncSource, SyncChange
 
 _SETTING = "fa450_workbook"
 _META_ROW = "_workbook"
@@ -88,9 +91,9 @@ class FermentationWorkbookLayout:
     optional_sheets: frozenset[SheetKey] = frozenset()
 
 
-def _fa_layout() -> FermentationWorkbookLayout:
+def fa450_layout() -> FermentationWorkbookLayout:
     return FermentationWorkbookLayout(
-        _SETTING, "450发酵实绩", _LAYOUT_HEADERS, _HEADERS
+        _SETTING, "450发酵实绩", _LAYOUT_HEADERS, _HEADERS, managed_sync=True
     )
 
 
@@ -210,21 +213,54 @@ def _layout_batch_value(value: str, layout: FermentationWorkbookLayout) -> bool:
     return _batch_value(value)
 
 
+# The FA online workbook labels units that the original Excel omits.
+# Keep aliases tied to their exact cells: a different unit must fail validation.
+_FA_HEADER_ALIASES = {
+    ("summary", "L2"): "种子糖(KL)",
+    ("summary", "AB2"): "总耗糖(正放)KL",
+    ("analysis", "AO1"): "单产KG",
+    ("analysis", "AP1"): "停糖周期H",
+    ("analysis", "AQ1"): "放罐周期H",
+}
+
+
+def _header_text(value: object) -> object:
+    if isinstance(value, list) and all(
+        isinstance(part, dict)
+        and part.get("type", "text") == "text"
+        and isinstance(part.get("text"), str)
+        for part in value
+    ):
+        return "".join(part["text"] for part in value)
+    return value
+
+
+def _header_key(text: str) -> str:
+    return re.sub(r"[\s\u200b\ufeff]+", "", text).casefold()
+
+
 def project_sheet(
     section: SheetKey,
     formatted: list[list[object]],
     raw: list[list[object]],
     layout: FermentationWorkbookLayout | None = None,
 ) -> tuple[list[dict[str, str]], list[Fa450SourceRow]]:
-    definition = layout or _fa_layout()
+    definition = layout or fa450_layout()
     title, _, header_rows, batch_row, batch_col, batch_header = definition.sheets[
         section
     ]
-    headers = [_cells(row) for row in formatted[:header_rows]]
+    fa = definition.setting_key == _SETTING
+    headers = [
+        _cells([_header_text(value) for value in row] if fa else row)
+        for row in formatted[:header_rows]
+    ]
     while len(headers) < header_rows:
         headers.append({})
     actual_batch_header = headers[batch_row - 1].get(batch_col, "").strip()
     batch_headers = {batch_header} if batch_header else {"", "批号"}
+    if fa:
+        actual_batch_header = _header_key(actual_batch_header)
+        batch_headers = {_header_key(name) for name in batch_headers}
     if actual_batch_header not in batch_headers:
         raise AppException(422, f"「{title}」的批号列与模板不一致")
     for address, expected in definition.headers[section].items():
@@ -233,13 +269,18 @@ def project_sheet(
             raise AppException(500, f"「{title}」的模板表头地址配置无效")
         column, number = match.groups()
         label = headers[int(number) - 1].get(column, "")
-        if (
-            re.sub(r"\s+", "", label).casefold()
-            != re.sub(r"\s+", "", expected).casefold()
-        ):
-            raise AppException(
-                422, f"「{title}」{address} 表头变更，应为「{expected}」"
-            )
+        accepted = [expected]
+        if fa:
+            alias = _FA_HEADER_ALIASES.get((section, address))
+            if alias:
+                accepted.append(alias)
+            # Excel merges AZ2:BB2, Feishu merges AY2:BB2. The four
+            # AY3:BB3 subheaders below are still checked individually.
+            if section == "summary" and address == "AZ2" and not label:
+                label = headers[1].get("AY", "")
+        if _header_key(label) not in {_header_key(name) for name in accepted}:
+            choices = "」或「".join(accepted)
+            raise AppException(422, f"「{title}」{address} 表头变更，应为「{choices}」")
     rows = []
     for index, values in enumerate(formatted[header_rows:], header_rows):
         cells = _cells(values)
@@ -281,17 +322,14 @@ async def _setting(db: AsyncSession, key: str | None = None) -> ModuleSetting | 
     return setting
 
 
-async def save_connection(
-    db: AsyncSession,
-    body: Fa450Connection,
-    layout: FermentationWorkbookLayout | None = None,
-    *,
-    sync: bool = False,
-) -> Fa450WorkbookSnapshot:
-    definition = layout or _fa_layout()
-    await _lock(db, definition.setting_key)
-    stored = await _setting(db, definition.setting_key)
-    previous = _Connection.model_validate_json(stored.value) if stored else None
+class Fa450ConnectionCheck(BaseModel):
+    kind: Literal["base", "sheets"]
+    matched: int
+
+
+def _prepare_connection(
+    body: Fa450Connection, previous: _Connection | None
+) -> _Connection:
     secret = body.app_secret.get_secret_value().strip() if body.app_secret else ""
     if secret:
         if len(secret) > 512:
@@ -302,7 +340,7 @@ async def save_connection(
     else:
         raise AppException(422, "首次设置或更换飞书应用时，请填写 App Secret")
     same_source = previous if previous and previous.url == body.url else None
-    config = _Connection(
+    return _Connection(
         url=body.url,
         app_id=body.app_id,
         encrypted_secret=encrypted,
@@ -317,6 +355,51 @@ async def save_connection(
         integrity_rules=previous.integrity_rules if previous else MvIntegrityRules(),
         integrity_revision=previous.integrity_revision if previous else 0,
     )
+
+
+async def probe_connection(
+    db: AsyncSession, body: Fa450Connection
+) -> Fa450ConnectionCheck:
+    stored = await _setting(db)
+    previous = _Connection.model_validate_json(stored.value) if stored else None
+    config = _prepare_connection(body, previous)
+    source, sheets, _ = await _read_workbook(config, fa450_layout(), headers_only=True)
+    return Fa450ConnectionCheck(
+        kind="base" if source.kind == "base" else "sheets", matched=len(sheets)
+    )
+
+
+async def save_connection(
+    db: AsyncSession,
+    body: Fa450Connection,
+    layout: FermentationWorkbookLayout | None = None,
+    *,
+    sync: bool = False,
+) -> Fa450WorkbookSnapshot:
+    definition = layout or fa450_layout()
+    key = workbook_key(definition.setting_key)
+    if not sync:
+        return await _save_connection(db, body, layout)
+    async with control.executing(key, control.MANUAL) as log:
+        if log is None:
+            raise AppException(409, "当前数据源正在同步")
+        result = await _save_connection(db, body, layout, sync=True)
+        log.rows = len(result.rows)
+        return result
+
+
+async def _save_connection(
+    db: AsyncSession,
+    body: Fa450Connection,
+    layout: FermentationWorkbookLayout | None = None,
+    *,
+    sync: bool = False,
+) -> Fa450WorkbookSnapshot:
+    definition = layout or fa450_layout()
+    await _lock(db, definition.setting_key)
+    stored = await _setting(db, definition.setting_key)
+    previous = _Connection.model_validate_json(stored.value) if stored else None
+    config = _prepare_connection(body, previous)
     started = datetime.now(UTC)
     fetched = (
         await _read_for_sync(db, definition, config, stored, previous, started)
@@ -334,6 +417,14 @@ async def save_connection(
     else:
         stored.value = config.model_dump_json()
         stored.updated_at = func.now()
+    key = workbook_key(definition.setting_key)
+    control.log_change(db, key, "保存发酵原表设置")
+    if previous and (previous.url != config.url or previous.app_id != config.app_id):
+        policy = await db.get(SourceSyncPolicy, key)
+        if policy:
+            policy.enabled = False
+            policy.next_due = None
+            policy.changed_at = datetime.now(UTC)
     if fetched is not None:
         # Changing the URL format can still resolve to the same workbook.
         if previous and previous.workbook_token == fetched[0]:
@@ -370,10 +461,12 @@ async def _sheet_range(
     sheet_id: str,
     end: str,
     render_mode: str,
+    header_rows: int | None = None,
 ) -> tuple[list[list[object]], int | None]:
+    area = f"A1:{end}{header_rows}" if header_rows else f"A:{end}"
     payload = await links.read(
         client,
-        f"/sheets/v2/spreadsheets/{token}/values/{sheet_id}!A:{end}",
+        f"/sheets/v2/spreadsheets/{token}/values/{sheet_id}!{area}",
         "工作表内容",
         params={
             "valueRenderOption": render_mode,
@@ -457,7 +550,9 @@ async def _base_workbook(
     source: links.Source,
     layout: FermentationWorkbookLayout,
     tabs: list[tuple[str, str]],
-) -> tuple[str, list[Fa450SheetMeta], list[Fa450SourceRow]]:
+    *,
+    headers_only: bool,
+) -> tuple[links.Source, list[Fa450SheetMeta], list[Fa450SourceRow]]:
     sheets: list[Fa450SheetMeta] = []
     rows: list[Fa450SourceRow] = []
     host = urlsplit(source.url).hostname
@@ -481,7 +576,11 @@ async def _base_workbook(
             layout,
             key,
         )
-        records = await links.pages(client, root + "/records", "多维表格记录")
+        records = (
+            []
+            if headers_only
+            else await links.pages(client, root + "/records", "多维表格记录")
+        )
         for index, record in enumerate(records, 1):
             cells = record.get("fields")
             if not isinstance(cells, dict):
@@ -516,15 +615,25 @@ async def _base_workbook(
         raise AppException(
             422, f"已识别多维表格，未找到匹配的数据表。请按模板命名，如「{names}」。"
         )
-    if not rows:
+    if not headers_only and not rows:
         raise AppException(422, "多维表格中未读取到有效批号，未覆盖原有数据。")
-    return source.token, sheets, rows
+    return source, sheets, rows
 
 
 async def _fetch_workbook(
     config: _Connection,
     layout: FermentationWorkbookLayout,
 ) -> tuple[str, list[Fa450SheetMeta], list[Fa450SourceRow]]:
+    source, sheets, rows = await _read_workbook(config, layout, headers_only=False)
+    return source.token, sheets, rows
+
+
+async def _read_workbook(
+    config: _Connection,
+    layout: FermentationWorkbookLayout,
+    *,
+    headers_only: bool,
+) -> tuple[links.Source, list[Fa450SheetMeta], list[Fa450SourceRow]]:
     client = FeishuClient(config.app_id, decrypt_secret(config.encrypted_secret))
     stage = "知识库节点"
     try:
@@ -535,7 +644,9 @@ async def _fetch_workbook(
             tabs = await links.discover(client, source)
             if source.kind == "base":
                 stage = "多维表格记录"
-                return await _base_workbook(client, source, layout, tabs)
+                return await _base_workbook(
+                    client, source, layout, tabs, headers_only=headers_only
+                )
             by_title: dict[str, list[tuple[str, str]]] = {}
             for title, sheet_id in tabs:
                 by_title.setdefault(_title(title), []).append((title, sheet_id))
@@ -552,11 +663,21 @@ async def _fetch_workbook(
                 key: SheetKey, title: str, sheet_id: str, end: str
             ) -> tuple[Fa450SheetMeta, list[Fa450SourceRow]]:
                 formatted, value_revision = await _sheet_range(
-                    client, token, sheet_id, end, "FormattedValue"
+                    client,
+                    token,
+                    sheet_id,
+                    end,
+                    "FormattedValue",
+                    header_rows=layout.sheets[key][2] if headers_only else None,
                 )
-                raw, formula_revision = await _sheet_range(
-                    client, token, sheet_id, end, "Formula"
-                )
+                if headers_only:
+                    formatted = formatted[: layout.sheets[key][2]]
+                    raw: list[list[object]] = []
+                    formula_revision = None
+                else:
+                    raw, formula_revision = await _sheet_range(
+                        client, token, sheet_id, end, "Formula"
+                    )
                 if (
                     value_revision is not None
                     and formula_revision is not None
@@ -572,7 +693,7 @@ async def _fetch_workbook(
             stage = "工作表内容"
             result = await asyncio.gather(*(read_one(*target) for target in targets))
             return (
-                token,
+                source,
                 [sheet for sheet, _ in result],
                 [row for _, rows in result for row in rows],
             )
@@ -595,6 +716,20 @@ async def set_workbook_schedule(
     resource = await _resource(db, stored.id, config, layout.setting_key)
     if not resource or resource.active_mirror_version != body.version:
         raise AppException(409, "原表版本已变化，请刷新后再设置自动同步")
+    await control.change(
+        db,
+        workbook_key(layout.setting_key),
+        FeishuSyncSource(
+            category="发酵实绩",
+            code="",
+            name=layout.title,
+            cadence="",
+            state="configured",
+            minutes=10,
+            automatic=config.auto_sync,
+        ),
+        SyncChange(enabled=body.auto_sync),
+    )
     config.auto_sync = body.auto_sync
     stored.value = config.model_dump_json()
     stored.updated_at = datetime.now(UTC)
@@ -616,7 +751,9 @@ async def _read_for_sync(
         result = await _fetch_workbook(config, layout)
         if scheduled and (not result[2] or result[0] != config.workbook_token):
             raise AppException(409, "原表来源已变化或记录为空，请人工核对后同步")
-        if layout.batch_pattern is not None and not result[2]:
+        if (
+            layout.batch_pattern is not None or layout.setting_key == _SETTING
+        ) and not result[2]:
             raise AppException(
                 422, f"{layout.title}原表未读取到有效批号，请核对工作表与批号。"
             )
@@ -660,25 +797,49 @@ async def run_scheduled_workbook(
     runs = await recent_runs(db, resource.id)
     if runs and (started - runs[0].started_at).total_seconds() < 60:
         return
-    fetched = await _read_for_sync(
-        db, layout, config, stored, config, started, scheduled=True
-    )
-    await _publish(db, layout, stored, config, fetched, started, scheduled=True)
+    async with control.executing(
+        workbook_key(layout.setting_key), control.DEFAULT
+    ) as log:
+        if log is None:
+            return
+        fetched = await _read_for_sync(
+            db, layout, config, stored, config, started, scheduled=True
+        )
+        result = await _publish(
+            db, layout, stored, config, fetched, started, scheduled=True
+        )
+        log.rows = len(result.rows)
 
 
 async def sync_workbook(
-    db: AsyncSession,
-    layout: FermentationWorkbookLayout | None = None,
+    db: AsyncSession, layout: FermentationWorkbookLayout | None = None
 ) -> Fa450WorkbookSnapshot:
-    definition = layout or _fa_layout()
+    definition = layout or fa450_layout()
+    async with control.executing(
+        workbook_key(definition.setting_key), control.MANUAL
+    ) as log:
+        if log is None:
+            raise AppException(409, "该原表正在同步")
+        result = await refresh_source(db, definition, scheduled=False)
+        log.rows = len(result.rows)
+        return result
+
+
+async def refresh_source(
+    db: AsyncSession, definition: FermentationWorkbookLayout, *, scheduled: bool
+) -> Fa450WorkbookSnapshot:
     await _lock(db, definition.setting_key)
     stored = await _setting(db, definition.setting_key)
     if stored is None:
         raise AppException(422, f"请先保存{definition.title}的飞书原表和应用配置")
     config = _Connection.model_validate_json(stored.value)
     started = datetime.now(UTC)
-    fetched = await _read_for_sync(db, definition, config, stored, config, started)
-    return await _publish(db, definition, stored, config, fetched, started)
+    fetched = await _read_for_sync(
+        db, definition, config, stored, config, started, scheduled=scheduled
+    )
+    return await _publish(
+        db, definition, stored, config, fetched, started, scheduled=scheduled
+    )
 
 
 async def _publish(
@@ -696,6 +857,11 @@ async def _publish(
         config.links = {}
         config.integrity_revision += 1
         config.auto_sync = False
+        policy = await db.get(SourceSyncPolicy, workbook_key(definition.setting_key))
+        if policy:
+            policy.enabled = False
+            policy.next_due = None
+            policy.changed_at = datetime.now(UTC)
     config.workbook_token = token
     resource = await _resource(db, stored.id, config, definition.setting_key)
     if resource is None:
@@ -781,7 +947,7 @@ async def read_snapshot(
     version: UUID | None = None,
     layout: FermentationWorkbookLayout | None = None,
 ) -> Fa450WorkbookSnapshot:
-    definition = layout or _fa_layout()
+    definition = layout or fa450_layout()
     stored = await _setting(db, definition.setting_key)
     if stored is None:
         if version is not None:
@@ -808,6 +974,7 @@ async def read_snapshot(
             .order_by(MirrorRow.synced_at.desc())
         )
     ).all()
+    policy = await db.get(SourceSyncPolicy, workbook_key(definition.setting_key))
     selected = version or resource.active_mirror_version
     meta = next((meta for meta in versions if meta.mirror_version == selected), None)
     if meta is None:
@@ -824,7 +991,12 @@ async def read_snapshot(
     ).all()
     first_seen = None
     updated_at = None
-    if definition.managed_sync and version is None and rows:
+    if (
+        definition.managed_sync
+        and definition.setting_key != _SETTING
+        and version is None
+        and rows
+    ):
         # Compare stored versions by batch, ignoring sheet-row movement.
         times = await db.execute(
             text("""
@@ -872,14 +1044,18 @@ async def read_snapshot(
         update={
             "version": selected,
             "integrity_rules": config.integrity_rules
-            if definition.managed_sync
+            if definition.managed_sync and definition.setting_key != _SETTING
             else None,
             "integrity_revision": config.integrity_revision
-            if definition.managed_sync
+            if definition.managed_sync and definition.setting_key != _SETTING
             else None,
             "first_seen_batches": first_seen,
             "batch_updated_at": updated_at,
-            "auto_sync": config.auto_sync if definition.managed_sync else False,
+            "auto_sync": policy.enabled
+            if policy
+            else config.auto_sync
+            if definition.managed_sync
+            else False,
             "sync_runs": await recent_runs(db, resource.id)
             if definition.managed_sync
             else [],

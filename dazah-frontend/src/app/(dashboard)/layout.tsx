@@ -33,8 +33,8 @@ export default async function DashboardLayout({
   const consoleModule = requestHeaders.get(EQUIPMENT_CONSOLE_MODULE_HEADER)
   const pageKeys = equipmentConsole
     ? EQUIPMENT_MODULES.filter((item) => !isEquipmentModule(consoleModule) || item.module === consoleModule).map((item) => item.key)
-    : [getPageKeyByPath(pathname)]
-  const grants = equipmentConsole ? expandEquipmentPagePermissions(user.page_permissions) : user.page_permissions
+    : [getPageKeyByPath(pathname, user.page_permissions)]
+  const grants = moduleKey === 'equipment' ? expandEquipmentPagePermissions(user.page_permissions) : user.page_permissions
   const pagePolicyApplies = user.role !== 'admin' && Boolean(currentModule)
   const canRender = !pagePolicyApplies || pageKeys.some((pageKey) => {
     const grant = grants?.find((item) => item.page_key === pageKey)

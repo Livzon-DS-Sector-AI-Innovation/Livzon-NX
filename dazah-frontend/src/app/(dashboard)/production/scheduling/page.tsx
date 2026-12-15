@@ -216,7 +216,7 @@ function describeFeishuSync(
   if (!latest || !Number.isFinite(lastArchivedAt) || lastArchivedAt < Date.parse(connection.updatedAt)) {
     return {
       label: '已关联，等待同步结果',
-      detail: '系统每 10 分钟自动同步。刷新后仍无结果，可在「飞书同步」中测试连接。',
+      detail: '请在「飞书同步」中查看当前同步方式或测试连接。',
     }
   }
 

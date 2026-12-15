@@ -9,6 +9,8 @@ import type { components } from '@/types/generated/schema'
 type Config = components['schemas']['IpcPhotoFeishuConfigView']
 type ConfigUpdate = components['schemas']['IpcPhotoFeishuConfigUpdate']
 
+import SourceSchedule from '@/components/shared/SourceSchedule'
+
 function SettingsModal({ onClose }: { onClose: () => void }) {
   const { message } = App.useApp()
   const [form] = Form.useForm<ConfigUpdate>()
@@ -71,6 +73,7 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
       ) : (
         <Form<ConfigUpdate> form={form} layout="vertical" disabled={saving} onFinish={save}
           initialValues={{ name: initial.name, app_id: initial.app_id, chat_id: initial.chat_id }}>
+          <SourceSchedule page="production:shift-log:shift-log-quality" code="ipc" disabled={saving} />
           <Form.Item name="name" label="应用名称" rules={[
             { required: true, whitespace: true, message: '请选择或输入应用名称' },
           ]}>
@@ -122,12 +125,12 @@ function SettingsModal({ onClose }: { onClose: () => void }) {
   )
 }
 
-export default function IpcPhotoFeishuSettings() {
+export default function IpcPhotoFeishuSettings({ buttonText, changed }: { buttonText?: string; changed?: () => void } = {}) {
   const [open, setOpen] = useState(false)
   return (
     <>
-      <Button icon={<SettingOutlined />} onClick={() => setOpen(true)}>飞书机器人设置</Button>
-      {open && <SettingsModal onClose={() => setOpen(false)} />}
+      <Button size={buttonText ? 'small' : undefined} type={buttonText ? 'link' : 'default'} icon={!buttonText && <SettingOutlined />} onClick={() => setOpen(true)}>{buttonText ?? '飞书机器人设置'}</Button>
+      {open && <SettingsModal onClose={() => { setOpen(false); changed?.() }} />}
     </>
   )
 }

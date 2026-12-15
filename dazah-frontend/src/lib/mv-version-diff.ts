@@ -58,14 +58,16 @@ export function compareMvVersions(before: Fa450Snapshot, after: Fa450Snapshot) {
   function compare(old?: Fa450SourceRow, current?: Fa450SourceRow) {
     const row = current || old
     if (!row) return
-    const sheet = MV_FERMENTATION_TEMPLATE.find(s => s.key === row.section)?.name || row.section
+    const meta = (after.sheets ?? []).find(s => s.section === row.section) ?? before.sheets?.find(s => s.section === row.section)
+    const sheet = meta?.title || MV_FERMENTATION_TEMPLATE.find(s => s.key === row.section)?.name || row.section
     for (const column of new Set([...Object.keys(old?.values || {}), ...Object.keys(current?.values || {})])) {
       const prior = meaningful(old?.values[column])
       const next = meaningful(current?.values[column])
       if (prior === next) continue
+      const label = meta?.headers?.map(header => header[column]).filter(Boolean).join(' · ')
       changes.push({
         type: !prior ? '新增' : !next ? '清空' : '修改',
-        batch: row.batch, sheet, column, field: fields.get(row.section + column) || column,
+        batch: row.batch, sheet, column, field: label || (!meta && fields.get(row.section + column)) || column,
         before: prior, after: next, oldRow: old?.row, newRow: current?.row,
       })
     }

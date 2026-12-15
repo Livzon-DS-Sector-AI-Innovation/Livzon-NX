@@ -45,7 +45,7 @@ const PLAN_PAGE_SALES_MONTH_STORAGE_KEY = 'dazah.production.plan-page.sales-mont
 
 // 销售计划数据同步说明（悬浮/点击"飞书同步数据"旁的感叹号图标展示）
 const SALES_SYNC_LOGIC_TIP =
-  '更新逻辑：每天 8:00-20:00，系统每小时整点自动从飞书同步一次销售计划与生产计划数据；20:00 至次日 8:00 不自动同步，如有需要可在同步设置中手动同步。'
+  '销售计划与生产计划分别按各自的同步设置更新，可在飞书同步管理中调整频率或立即同步。'
 
 // ═══════════════════════════════════════════
 // 主页面：飞书同步的生产计划台账
@@ -155,7 +155,8 @@ export default function PlanPage() {
   useEffect(() => {
     // 挂载后恢复上次所在模块（SSR 首帧保持默认，避免水合错位）
     try {
-      const saved = window.localStorage.getItem(PLAN_PAGE_TAB_STORAGE_KEY)
+      const tab = new URLSearchParams(window.location.search).get('tab')
+      const saved = tab === 'plan' || tab === 'sales' ? tab : window.localStorage.getItem(PLAN_PAGE_TAB_STORAGE_KEY)
       if (saved === 'plan' || saved === 'sales') {
         // 恢复必须在挂载后进行，与既有数据加载效果同模式
         setActiveTab(saved) // eslint-disable-line react-hooks/set-state-in-effect

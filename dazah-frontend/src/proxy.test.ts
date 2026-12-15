@@ -386,3 +386,19 @@ it.each([
   expect(response.headers.get('cache-control')).toContain('no-store')
   expect(new Headers(fetchMock.mock.calls[0][1].headers).get('Authorization')).toBe('Bearer simulation-fixture')
 })
+
+it.each([
+  ['equipment', 'equipment:maintenance'],
+  ['production', 'production:plan:scheduling'],
+])('guards the %s sync route with the user’s own queryable pages', async (module, page) => {
+  const path = 'http://frontend.test/' + module + '/feishu-sync'
+  const request = async (key: string, permissions: string[]) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: {
+      role: 'user', page_permissions: [{ page_key: key, module_code: module, permissions }],
+    } })))
+    return proxy(sessionRequest(path))
+  }
+  expect((await request(page, ['access', 'query'])).headers.get('x-middleware-next')).toBe('1')
+  expectAccessNotice(await request(page, ['access']))
+  expect((await request(module + ':unrelated', ['access', 'query'])).status).toBe(403)
+})

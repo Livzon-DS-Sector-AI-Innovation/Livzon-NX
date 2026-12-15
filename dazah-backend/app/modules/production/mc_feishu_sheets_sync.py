@@ -1486,7 +1486,13 @@ async def run_scheduled_mc_sync() -> None:
     from app.core.database import async_session_factory
 
     async with async_session_factory() as session:
-        results = await run_mc_sync(MC_SYNC_MODULES, session)
+        from app.shared import sync_control as control
+
+        async with control.executing("production:ledger:MC", control.DEFAULT) as log:
+            if log is None:
+                return
+            results = await run_mc_sync(MC_SYNC_MODULES, session)
+            control.record_result(log, results)
     total = mc_created_record_count(results)
     errors = [name for name, result in results.items() if "error" in result]
     if errors:

@@ -1,25 +1,28 @@
 'use client'
 
 import { useState } from 'react'
-import { App, Button, Form, Input, Modal, Select, Space, Switch, Tabs, Typography } from 'antd'
+import SourceSchedule from '@/components/shared/SourceSchedule'
+import { App, AutoComplete, Button, Form, Input, Modal, Select, Space, Tabs, Typography } from 'antd'
 import type { setMvWorkbookSchedule } from '@/actions/production'
 import { MvSyncLog, MvVersionDiff } from './MvSyncHistory'
 import { SyncOutlined } from '@ant-design/icons'
 import dayjs from 'dayjs'
-import { getFa450WorkbookSnapshot, syncFa450Workbook } from '@/actions/fermentation'
+import { getFa450WorkbookSnapshot, setFa450WorkbookSchedule, syncFa450Workbook, testFa450Connection } from '@/actions/fermentation'
 import PlatformNotice from '@/components/shared/PlatformNotice'
-import { parseProductionLink, invalidLink, linkPlaceholder } from '@/lib/production-feishu-link'
+import { loadApps, type SavedApp } from '@/lib/production-feishu-apps'
+import { feishuLabels, parseProductionLink, invalidLink, linkPlaceholder } from '@/lib/production-feishu-link'
 import type { Fa450Snapshot } from '@/lib/fa450-source'
 
 type ConfigFields = { url: string; app_id: string; app_secret?: string }
 
-const defaultOperations = { read: getFa450WorkbookSnapshot, sync: syncFa450Workbook }
-type WorkbookOperations = typeof defaultOperations & { schedule?: typeof setMvWorkbookSchedule }
+const defaultOperations = { read: getFa450WorkbookSnapshot, sync: syncFa450Workbook, schedule: setFa450WorkbookSchedule }
+type WorkbookOperations = Pick<typeof defaultOperations, 'read' | 'sync'> & { schedule?: typeof setMvWorkbookSchedule }
 
-export default function Fa450SourceControls({ snapshot, canSync, onChange, label = '450', managed = false, operations = defaultOperations }: {
+export default function Fa450SourceControls({ snapshot, canSync, onChange, buttonText, label = '450', managed = false, operations = defaultOperations }: {
   snapshot: Fa450Snapshot | null
   canSync: boolean
   onChange: (value: Fa450Snapshot) => void
+  buttonText?: string
   label?: string
   managed?: boolean
   operations?: WorkbookOperations
@@ -28,16 +31,50 @@ export default function Fa450SourceControls({ snapshot, canSync, onChange, label
   const [form] = Form.useForm<ConfigFields>()
   const parsed = parseProductionLink(Form.useWatch('url', form) || '')
   const [open, setOpen] = useState(false)
-  const [busy, setBusy] = useState<'sync' | 'version' | 'schedule' | 'refresh'>()
+  const isFa = operations === defaultOperations
+  const linkHelp = parsed?.type === 'wiki'
+    ? (isFa ? '，测试连接或同步时自动识别其中的表格' : '，同步时自动识别其中的表格')
+    : parsed?.type === 'base' ? '，按模板匹配同名数据表和字段' : ''
+  const [apps, setApps] = useState<SavedApp[]>([])
+  const [checked, setChecked] = useState('')
+  const appId = Form.useWatch('app_id', form)
+  const appName = apps.find(app => app.app_id === appId)?.name
+  const [busy, setBusy] = useState<'test' | 'sync' | 'version' | 'schedule' | 'refresh'>()
   const [tab, setTab] = useState('source')
   const [dirty, setDirty] = useState(false)
   const [error, setError] = useState('')
   const historical = snapshot?.version && snapshot.version !== snapshot.versions?.[0]?.version
-  const { schedule } = operations
   const version = snapshot?.version
 
-  async function run(kind: NonNullable<typeof busy>, action: () => Promise<{ code: number; data?: Fa450Snapshot; message?: string }>) {
+  function closeDialog() {
+    form.setFieldValue('app_secret', undefined)
+    setApps([])
+    setOpen(false)
+  }
+
+  async function checkConnection() {
+    const values = await form.validateFields().catch(() => null)
+    if (!values) return
+    setBusy('test')
+    setChecked('')
+    setError('')
+    try {
+      const { code, data, message: detail } = await testFa450Connection({ ...values, url: values.url.trim(), app_id: values.app_id.trim() })
+      if (code === 200 && data) {
+        setChecked(`连接成功，已识别为${feishuLabels[data.kind]}，已匹配 ${data.matched} 张表`)
+      } else {
+        setError(detail || '无法连接，请检查链接和应用权限')
+      }
+    } catch {
+      setError('测试连接失败，请重试')
+    } finally {
+      setBusy(undefined)
+    }
+  }
+
+  async function run(kind: Exclude<typeof busy, undefined | 'test'>, action: () => Promise<{ code: number; data?: Fa450Snapshot; message?: string }>) {
     setBusy(kind)
+    setChecked('')
     setError('')
     try {
       const result = await action()
@@ -63,24 +100,32 @@ export default function Fa450SourceControls({ snapshot, canSync, onChange, label
   }
 
   const connection = <>
-    {managed && version && schedule && <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-      <Space>
-        <Typography.Text strong>每 10 分钟自动同步</Typography.Text>
-        {canSync ? <Switch aria-label="每 10 分钟自动同步" checked={!!snapshot.auto_sync}
-          loading={busy === 'schedule'} disabled={!!busy || !!historical || dirty}
-          onChange={enabled => void run('schedule', () => schedule({ auto_sync: enabled, version }))} />
-          : <Typography.Text>{snapshot?.auto_sync ? '已开启' : '已关闭'}</Typography.Text>}
-      </Space>
-      <Typography.Text type="secondary">{dirty ? '请先同步新链接或重新打开窗口' : historical ? '切换到最新版本后可设置' : '仅使用已保存的原表'}</Typography.Text>
-    </div>}
+    {managed && open && version && <SourceSchedule
+      key={version} code={isFa ? 'FA' : label}
+      page={isFa ? 'production:batches:workshop-103:ws103-phenylalanine' : 'production:overview'}
+      disabled={!canSync || !!busy || !!historical || dirty}
+      changed={() => void run('refresh', () => operations.read())} />}
     {canSync && (
-          <Form form={form} layout="vertical" disabled={Boolean(busy)} onValuesChange={() => { setDirty(true); setError('') }} onFinish={values => void run('sync', () => operations.sync({ ...values, url: values.url.trim(), app_id: values.app_id.trim() }))}>
+          <Form form={form} layout="vertical" disabled={Boolean(busy)} onValuesChange={changed => {
+            setDirty(true)
+            setError('')
+            setChecked('')
+            if (isFa && 'app_id' in changed) form.setFieldValue('app_secret', undefined)
+          }} onFinish={values => void run('sync', () => operations.sync({ ...values, url: values.url.trim(), app_id: values.app_id.trim() }))}>
             <Form.Item name="url" label="飞书原表链接" rules={[{ validator: (_, value) => parseProductionLink(value || '') ? Promise.resolve() : Promise.reject(new Error(invalidLink)) }]}
-              extra={parsed ? `已识别为${parsed.label}${parsed.type === 'wiki' ? '，同步时自动识别其中的表格' : parsed.type === 'base' ? '，按模板匹配同名数据表和字段' : ''}` : undefined}>
+              extra={parsed ? `已识别为${parsed.label}${linkHelp}` : undefined}>
               <Input allowClear placeholder={linkPlaceholder} />
             </Form.Item>
-            <Form.Item name="app_id" label="飞书 App ID" rules={[{ pattern: /^cli_[a-zA-Z0-9]+$/, required: true, message: '请填写有效的飞书 App ID' }]}>
-              <Input autoComplete="off" />
+            <Form.Item name="app_id" label={isFa ? `飞书应用 · App ID${appName ? '（' + appName + '）' : ''}` : '飞书 App ID'} rules={[{ pattern: /^cli_[a-zA-Z0-9]+$/, required: true, message: '请填写有效的飞书 App ID' }]}>
+              {isFa ? <AutoComplete
+                allowClear
+                placeholder="选择已用应用或输入 App ID"
+                options={apps.map(app => ({ value: app.app_id, label: `${app.name}（${app.app_id.slice(-6)}）` }))}
+                onSelect={id => {
+                  const app = apps.find(item => item.app_id === id)
+                  if (id !== snapshot?.app_id && app?.app_secret) form.setFieldValue('app_secret', app.app_secret)
+                }}
+              /> : <Input autoComplete="off" />}
             </Form.Item>
             <Form.Item name="app_secret" label="App Secret" dependencies={['app_id']} rules={[{
               validator: (_, value) => value?.trim() || (snapshot?.app_id && snapshot.app_id === form.getFieldValue('app_id'))
@@ -88,26 +133,32 @@ export default function Fa450SourceControls({ snapshot, canSync, onChange, label
             }]}>
               <Input.Password autoComplete="new-password" placeholder="首次配置或更换应用时填写" />
             </Form.Item>
-            <Button htmlType="submit" type="primary" loading={busy === 'sync'}>同步</Button>
+            <Space wrap>
+              {isFa && <Button onClick={() => void checkConnection()} loading={busy === 'test'}>测试连接</Button>}
+              <Button htmlType="submit" type="primary" loading={busy === 'sync'}>同步</Button>
+              {checked && <Typography.Text type="success" role="status">{checked}</Typography.Text>}
+            </Space>
           </Form>
         )}
   </>
 
   return <>
-    <Button size="small" icon={<SyncOutlined />} onClick={() => {
+    <Button size="small" type={buttonText ? 'link' : 'default'} icon={!buttonText && <SyncOutlined />} onClick={() => {
       setError('')
       setDirty(false)
+      setChecked('')
+      if (isFa && canSync) setApps(loadApps())
       setTab('source')
-      if (managed && !historical && snapshot?.version) void run('refresh', () => operations.read())
+      if (managed && !historical && (buttonText || snapshot?.version)) void run('refresh', () => operations.read())
       form.setFieldsValue({ url: snapshot?.url, app_id: snapshot?.app_id, app_secret: undefined })
       setOpen(true)
-    }}>{label} 数据来源</Button>
+    }}>{buttonText ?? (isFa ? '飞书同步' : `${label} 数据来源`)}</Button>
     <Modal
-      title={`${label} 发酵数据来源`}
+      title={isFa ? 'L-苯丙氨酸 · 飞书同步设置' : `${label} 发酵数据来源`}
       open={open}
-      onCancel={() => setOpen(false)}
+      onCancel={closeDialog}
       closable={!busy} mask={{ closable: !busy }} keyboard={!busy}
-      footer={<Button disabled={!!busy} onClick={() => setOpen(false)}>关闭</Button>}
+      footer={<Button disabled={!!busy} onClick={closeDialog}>关闭</Button>}
       width={managed ? 800 : 620}
     >
       <Space orientation="vertical" size={14} style={{ width: '100%' }}>
