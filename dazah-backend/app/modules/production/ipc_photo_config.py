@@ -246,5 +246,8 @@ async def write_ipc_photo_feishu_config(
     stored = _StoredApplications(
         active_app_id=body.app_id, applications=apps, chat_id=chat_id
     )
+    from app.shared.sync_control import log_change
+
+    log_change(db, "production:ipc:ipc", "保存群照片归档设置")
     await set_module_setting(db, _MODULE, _KEY, stored.model_dump_json())
     return stored.view()

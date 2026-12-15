@@ -54,6 +54,35 @@ async function clickCompare() {
   await act(async () => host.querySelector<HTMLButtonElement>('[role="switch"]')!.click())
 }
 
+it('counts a combined weight only once and excludes it from tank-specific totals', async () => {
+  const data = overview(batch('LV-26052/053', '2026-09-20', 120), batch('LV-26052', '2026-09-20', 50), batch('LV-26053', '2026-09-20', 70))
+  await render(data, { product: 'LV' })
+  const sum = [...host.querySelectorAll('label')].find(e => e.textContent === '总产量')
+  await act(async () => sum!.click())
+  expect(option().series[0].data).toEqual([120])
+  await render(data, { product: 'LV', ferment_tank_no: '301B' })
+  expect(host.textContent).toContain('暂无已录入')
+})
+
+it('groups actual yields by date and month and opens records behind a point', async () => {
+  await render(overview(batch('LV-1', '2026-09-01', 0), batch('LV-2', '2026-09-01', 30),
+    batch('LV-3', '2026-09-02', 60)), { product: 'LV' })
+  async function choose(label: string) {
+    const target = [...host.querySelectorAll('label')].find(e => e.textContent === label)
+    expect(target).toBeDefined()
+    await act(async () => target!.click())
+  }
+  await choose('总产量')
+  expect(option().series[0].data).toEqual([30, 60])
+  await choose('按月')
+  expect(option().series[0].data).toEqual([90])
+  await choose('平均单批')
+  expect(option().series[0].data).toEqual([30])
+  const events = chart.mock.lastCall![0] as unknown as { onEvents: { click: (point: { dataIndex: number; seriesIndex: number }) => void } }
+  await act(async () => events.onEvents.click({ dataIndex: 0, seriesIndex: 0 }))
+  expect(document.querySelector('[role="dialog"]')?.textContent).toContain('LV-2')
+})
+
 it('图例在同比开关之前，随普通与同比模式切换，空图不显示图例', async () => {
   const query = { product: 'MC' }
   await render(overview(batch('本期', '2026-12-03', 35653.65)), query)
@@ -177,4 +206,15 @@ it('同期跨闰日超过接口 92 天限制时仍按月日匹配', async () => 
   expect(load).toHaveBeenCalledExactlyOnceWith({ product: 'MC', date_from: undefined, date_to: undefined })
   expect(option().xAxis.data).toEqual(['2025-03-01'])
   expect(option().series[1].data).toEqual([40])
+})
+
+it('excludes disputed FA tank assignments from tank totals but keeps the registered batch in product totals', async () => {
+  const data = overview(
+    { ...batch('FA26322', '2026-12-09', 10), actual_tanks: ['304A'] },
+    { ...batch('FA26321', '2026-12-08', 30), actual_tanks: ['303A'], review_reason: '罐号不一致' },
+  )
+  await render(data, { product: 'FA', ferment_tank_no: '304A' })
+  expect(option().series[0].data).toEqual([10])
+  await render(data, { product: 'FA' })
+  expect(option().series[0].data).toEqual([30, 10])
 })

@@ -3921,6 +3921,22 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "sensitive_export",
         scope_adapter="production.plan",
     )
+    add("GET", "/daily-reports", anomalies_page, scope_adapter="production.plan")
+    add(
+        "POST",
+        "/daily-reports/archive",
+        anomalies_page,
+        "operate",
+        scope_adapter="production.plan",
+    )
+    add(
+        "GET",
+        "/daily-reports/export",
+        anomalies_page,
+        "operate",
+        "sensitive_export",
+        scope_adapter="production.plan",
+    )
     # 按日期汇总（当天的安排 / 换表变动 / 异常登记）：只读，与列表同权限口径
     add(
         "GET",
@@ -4295,19 +4311,73 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "production.dashboard",
     )
     fa450_page = ("production:batches:workshop-103:ws103-phenylalanine",)
+    add(
+        "GET",
+        "/feishu/sync-overview",
+        overview
+        + sales_plan_page
+        + scheduling_page
+        + ipc_quality_page
+        + mc_page
+        + dr_page
+        + fa_page
+        + fa450_page
+        + ("production:batches:workshop-101-1",),
+    )
+    policy_pages = (
+        overview
+        + sales_plan_page
+        + ipc_quality_page
+        + mc_page
+        + dr_page
+        + fa_page
+        + fa450_page
+        + ("production:batches:workshop-101-1",)
+    )
+    add(
+        "PUT",
+        "/feishu/sync-overview/{code}/policy",
+        policy_pages,
+        "operate",
+        "sync_config",
+        "production.feishu",
+    )
+    add(
+        "POST",
+        "/feishu/sync-overview/{code}/run",
+        policy_pages,
+        "operate",
+        "sync_config",
+        "production.feishu",
+    )
+    add(
+        "PUT",
+        "/feishu/schedule/{code}/policy",
+        scheduling_page,
+        "operate",
+        "sync_config",
+        scope_adapter="production.feishu",
+    )
+    add(
+        "POST",
+        "/feishu/schedule/{code}/run",
+        scheduling_page,
+        scope_adapter="production.feishu",
+    )
     fa450_source = "/fa/450-fermentation/source"
     add("GET", fa450_source, fa450_page, scope_adapter="production.workshop")
     add(
         "PUT", fa450_source, fa450_page, "operate", "sync_config", "production.workshop"
     )
-    add(
-        "POST",
-        f"{fa450_source}/sync",
-        fa450_page,
-        "operate",
-        "sync_config",
-        "production.workshop",
-    )
+    for action in ("test", "sync"):
+        add(
+            "POST",
+            f"{fa450_source}/{action}",
+            fa450_page,
+            "operate",
+            "sync_config",
+            "production.workshop",
+        )
     add(
         "PUT",
         f"{fa450_source}/batch-link",
@@ -8121,11 +8191,13 @@ def _equipment_workbench_bindings() -> tuple[PageApiBinding, ...]:
                 "/inspection/feishu/today-summary",
                 "/inspection/feishu/today-summaries",
                 "/inspection/feishu/sync-status",
+                "/inspection/feishu/sync-overview",
             ),
             (
                 ("POST", "/inspection/feishu/sync", "sync_config"),
                 ("GET", "/inspection/feishu/config", "sync_config"),
                 ("PUT", "/inspection/feishu/config", "sync_config"),
+                ("PUT", "/inspection/feishu/sync-policy/{code}", "sync_config"),
                 ("POST", "/inspection/feishu/config/test", "sync_config"),
             ),
         ),
@@ -8152,11 +8224,13 @@ def _equipment_workbench_bindings() -> tuple[PageApiBinding, ...]:
             (
                 "/repair/frequency",
                 "/repair/sync-status",
+                "/repair/sync-overview",
             ),
             (
                 ("POST", "/repair/sync", "sync_config"),
                 ("GET", "/repair/config", "sync_config"),
                 ("PUT", "/repair/config", "sync_config"),
+                ("PUT", "/repair/sync-policy/{code}", "sync_config"),
                 ("POST", "/repair/config/test", "sync_config"),
             ),
         ),
@@ -8224,6 +8298,8 @@ def _equipment_workbench_bindings() -> tuple[PageApiBinding, ...]:
     # Shared configuration changes can repoint mirror records to another
     # workshop's source. Knowledge suggestions also search across workshops.
     full_workshop_only = {
+        ("PUT", "/inspection/feishu/sync-policy/{code}"),
+        ("PUT", "/repair/sync-policy/{code}"),
         ("PUT", "/repair/summary/settings"),
         ("DELETE", "/repair/summary/settings"),
         ("GET", "/inspection/feishu/apps"),

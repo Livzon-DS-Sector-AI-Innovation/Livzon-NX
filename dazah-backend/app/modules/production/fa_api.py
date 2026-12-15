@@ -2,7 +2,7 @@
 import logging
 from typing import Any
 
-from fastapi import Depends, Query
+from fastapi import Depends, HTTPException, Query
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -795,8 +795,13 @@ async def trigger_fa_sync(
         ],
     )
     from app.modules.production.fa_feishu_scheduler import run_fa_sync
+    from app.shared import sync_control as control
 
-    results = await run_fa_sync(modules, session)
+    async with control.executing("production:ledger:FA", control.MANUAL) as log:
+        if log is None:
+            raise HTTPException(409, "同步任务正在执行")
+        results = await run_fa_sync(modules, session)
+        control.record_result(log, results)
     errors = [m for m, r in results.items() if isinstance(r, dict) and "error" in r]
     return success_response(
         {"results": results, "errors": len(errors)},

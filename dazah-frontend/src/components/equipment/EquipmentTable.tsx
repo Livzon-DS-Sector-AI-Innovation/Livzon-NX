@@ -114,7 +114,7 @@ export function EquipmentTable({ loading = false, equipments, total, page, pageS
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
-      {canViewHistory && history && <EquipmentProductionHistory key={history.id} equipmentName={history.name}
+      {canViewHistory && history && <EquipmentProductionHistory key={history.id} equipmentName={history.name} equipmentId={history.id}
         onClose={() => setHistory(undefined)} />}
       {/* 筛选行 */}
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>

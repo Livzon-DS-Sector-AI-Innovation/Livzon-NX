@@ -1,6 +1,7 @@
 import type { Fa450Snapshot } from '@/lib/fa450-source'
-import { normalizeFa450Batch } from '@/lib/fa450-source'
-import { indexLvWorkbookActuals, lvTankNeedsReview } from '@/lib/lv-workbook'
+import { mergeFa450Batches, type Fa450Batch } from '@/lib/fa-450-details'
+import { fa450Review, indexFa450Rows, withFa450SourceBatches, normalizeFa450Batch } from '@/lib/fa450-source'
+import { indexLvWorkbookActuals, lvBatchYields, lvTankNeedsReview } from '@/lib/lv-workbook'
 import type { MvFermentationBatch } from '@/lib/mv-fermentation-detail'
 import { makeMvReview } from '@/lib/mv-integrity'
 import { statinTanks, statinTankUsage, statinWorkbookDate, type StatinProduct } from '@/lib/statin-batches'
@@ -11,7 +12,10 @@ export type Usage = 'all' | 'plan' | 'actual'
 export type HistoryEntry = {
   index: string
   batchNo: string
-  product: StatinProduct
+  product: StatinProduct | 'FA'
+  registered?: boolean
+  yieldKg?: number | null
+  combined?: boolean
   planned: DateSpan[]
   actual: DateSpan[]
   needsReview: boolean
@@ -57,9 +61,36 @@ export function equipmentHistoryEntries(
       return datedSpan(start, end)
     })
     if (!planned.length && !actual.length) return []
+    const lv = lvActuals && lvBatchYields(batch, lvActuals.get(batch.batch_no) ?? [])
+    const combined = batch.members.length > 1
+    const measured = lvMatches.filter(m => m.tanks.length === 1)
+    const memberKg = measured.length === 1 ? lv?.members.get(measured[0].batchNo) : undefined
+    const yieldKg = !actual.length ? undefined : combined ? memberKg :
+      lv ? (measured.length === 1 ? lv.total : undefined) : batch.actual?.yield_kg
     return [{
+      yieldKg, combined: combined && memberKg == null,
       index: `${product}:${batch.batch_no}`, batchNo: batch.batch_no, product, planned, actual,
       needsReview: actual.length > 0 && (lvActuals ? lvMatches.some(row => lvTankNeedsReview(batch, row)) : statinTankUsage(batch, source).needsReview),
+    }]
+  })
+}
+
+export function fa450HistoryEntries(
+  tank: string, records: NonNullable<Fa450Batch['actual']>[], snapshot: Fa450Snapshot | null,
+): HistoryEntry[] {
+  const index = indexFa450Rows(snapshot?.rows)
+  const batches = withFa450SourceBatches(mergeFa450Batches([], records), index, snapshot?.links ?? {})
+  return batches.flatMap(batch => {
+    const review = fa450Review(batch, index.get(batch.sourceBatch ?? '') ?? [])
+    const planned = batch.actual?.discharge_tank === tank
+    const actual = review.tank === tank
+    if (!planned && !actual) return []
+    return [{
+      index: 'FA:' + batch.id, batchNo: batch.batch_no, product: 'FA' as const,
+      planned: planned ? [datedSpan(batch.entry_date, batch.discharge_date)] : [],
+      actual: actual ? [datedSpan(review.start ?? batch.entry_date, review.day ?? batch.discharge_date)] : [],
+      registered: !!batch.actual, yieldKg: batch.tank_yield,
+      needsReview: !!review.issue,
     }]
   })
 }

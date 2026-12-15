@@ -338,7 +338,12 @@ async def trigger_repair_sync(
 ) -> JSONResponse:
     _require_user(current_user)
     require_workshop(workshop)
-    results = await service.sync_enabled(db, workshop)
+    from app.modules.equipment.scheduled import run_mirror
+    from app.shared.sync_control import MANUAL
+
+    results = {}
+    for code in [workshop] if workshop else await service.list_enabled_workshops(db):
+        results.update(await run_mirror(db, "maintenance", code, MANUAL))
     return success_response(data=results)
 
 

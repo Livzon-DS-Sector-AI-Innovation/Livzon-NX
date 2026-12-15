@@ -9,6 +9,7 @@ import {
   DatePicker,
   Drawer,
   Input,
+  Select,
   Space,
   Spin,
   Tabs,
@@ -55,6 +56,7 @@ type TankOptions = { seed: string[]; ferment: string[] }
 function collectTankOptions(data: ScheduleDailyOverview, previous?: TankOptions): TankOptions {
   const numbers = { seed: new Set(previous?.seed), ferment: new Set(previous?.ferment) }
   for (const row of data.batches) {
+    row.actual_tanks?.forEach(tank => numbers.ferment.add(tank))
     for (const item of [...row.events, ...row.changes, ...row.anomalies]) {
       if (!item.stage) continue
       const group = item.stage === 'seed' || item.stage === 'seed2' ? numbers.seed : numbers.ferment
@@ -70,6 +72,9 @@ function collectTankOptions(data: ScheduleDailyOverview, previous?: TankOptions)
 
 export default function ScheduleDailyTable({
   productCode,
+  initialBatch = '',
+  initialTank = '',
+  allDates = false,
   mode,
   onViewChange,
   visibleProducts,
@@ -77,6 +82,9 @@ export default function ScheduleDailyTable({
   canExport,
   canReadActuals,
 }: {
+  initialBatch?: string
+  initialTank?: string
+  allDates?: boolean
   productCode: string
   mode: 'daily' | 'batch' | 'ledger'
   onViewChange: (mode: 'daily' | 'batch' | 'ledger') => void
@@ -88,12 +96,14 @@ export default function ScheduleDailyTable({
   const { message } = App.useApp()
   const [ledgerRevision, setLedgerRevision] = useState(0)
   const [initialRange] = useState<Range>(defaultRange)
-  const [chosenRange, setChosenRange] = useState<Range | null>()
-  const [filters, setFilters] = useState(emptyFilters)
+  const [chosenRange, setChosenRange] = useState<Range | null | undefined>(allDates ? null : undefined)
+  const [filters, setFilters] = useState({ ...emptyFilters, batch: initialBatch, ferment: initialTank })
   const range = resolveRange(chosenRange, filters, initialRange)
   const [query, setQuery] = useState<ScheduleDailyQueryParams>(() => ({
     product: productCode,
-    ...asDates(initialRange),
+    ...(initialBatch ? { batch_no: initialBatch } : {}),
+    ...(initialTank ? { ferment_tank_no: initialTank } : {}),
+    ...(!initialBatch && !initialTank && !allDates ? asDates(initialRange) : {}),
   }))
   const [result, setResult] = useState<{
     data: ScheduleDailyOverview
@@ -238,6 +248,7 @@ export default function ScheduleDailyTable({
   if (query.seed_tank_no) params.set('seed_tank_no', query.seed_tank_no)
   if (query.ferment_tank_no) params.set('ferment_tank_no', query.ferment_tank_no)
   if (query.batch_no) params.set('batch_no', query.batch_no)
+  if (query.data_status) params.set('data_status', query.data_status)
   if (query.only_pending) params.set('only_pending', 'true')
   if (query.hide_blank) params.set('hide_blank', 'true')
   const actions = {
@@ -295,6 +306,10 @@ export default function ScheduleDailyTable({
               .map(value => ({ value }))}
           />
         ))}
+        {canReadActuals && <Select aria-label="数据状态" placeholder="数据状态" allowClear
+          style={{ width: 116 }} value={query.data_status}
+          options={['已关联', '仅有实绩', '待录入', '产量缺失', '待核对'].map(value => ({ value, label: value }))}
+          onChange={value => setQuery({ ...query, data_status: value })} />}
         <Button onClick={() => apply(filters)}>查询</Button>
         <Button onClick={reset}>重置</Button>
         <Checkbox
@@ -351,14 +366,14 @@ export default function ScheduleDailyTable({
           (mode === 'batch' ? (
             <>
               {canReadActuals && <ScheduleYieldTrend data={data} query={result.query} />}
-              <BatchTracking
+              <BatchTracking product={productCode}
                 rows={data.batches}
                 hasTurn={['MV', 'LV'].includes(productCode)}
                 {...actions}
               />
             </>
           ) : (
-            <DailyTracking
+            <DailyTracking product={productCode}
               days={data.days}
               rows={data.batches}
               hasTurn={['MV', 'LV'].includes(productCode)}

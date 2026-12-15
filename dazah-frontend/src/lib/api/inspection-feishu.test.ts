@@ -250,6 +250,13 @@ describe('inspection-feishu app library api', () => {
     in_use_workshops: ['201一车间'],
   }
 
+  it('loads the app library in the repair context of the sync dashboard', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ code: 200, data: [] }))
+    vi.stubGlobal('fetch', fetchMock)
+    await fetchFeishuApps('equipment:maintenance')
+    expect(fetchMock).toHaveBeenCalledWith(`${BASE}/apps`, { headers: { 'X-Dazah-Page-Key': 'equipment:maintenance' } })
+  })
+
   it('lists registered apps for the workshop dropdown', async () => {
     const fetchMock = vi.fn(() => jsonResponse({ code: 200, data: [appSummary] }))
     vi.stubGlobal('fetch', fetchMock)

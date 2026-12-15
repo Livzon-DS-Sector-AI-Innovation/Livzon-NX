@@ -1,3 +1,6 @@
+import Link from 'next/link'
+import { useAuthStore } from '@/stores/auth'
+import { hasProductionAnomalyProduct } from './useProductionPermissions'
 import type { ReactNode } from 'react'
 import { Descriptions, Drawer, Input, Select, Space, Table, Tabs, Typography } from 'antd'
 import type { DescriptionsProps, TabsProps } from 'antd'
@@ -40,29 +43,33 @@ const plannedColumns: ColumnsType<MvFermentationMember> = [
   { title: '计划放罐罐号', dataIndex: 'discharge_tank', render: value => value ?? '—' },
 ]
 
-const groupColumns: ColumnsType<MvFermentationMember> = [
+const groupColumns = (memberYields?: ReadonlyMap<string, number>): ColumnsType<MvFermentationMember> => [
   ...plannedColumns,
   { title: '实际移种时刻', key: 'inoculated', render: (_, row) => statinTimeLabel(row.actual?.inoculated_at) },
   { title: '实际放罐日期', key: 'dumped', render: (_, row) => row.actual?.dump_date ?? row.actual?.dumped_at?.slice(0, 10) ?? '—' },
-  { title: '子批实测罐产（kg）', key: 'yield', render: (_, row) => row.actual?.yield_kg ?? '—' },
+  { title: '子批实测罐产（kg）', key: 'yield', render: (_, row) => row.actual?.yield_kg ?? memberYields?.get(row.batch_no) ?? '—' },
 ]
 
-export function StatinBatchDrawer({ productName, batch, onClose, actualItems, history, tabs }: {
+export function StatinBatchDrawer({ productName, batch, onClose, actualItems, memberYields, history, tabs }: {
   productName: string
   batch: MvFermentationBatch | null
   onClose: () => void
   actualItems: DescriptionsProps['items']
+  memberYields?: ReadonlyMap<string, number>
   history: ReturnType<typeof useStatinPlanHistory>
   tabs: TabsProps['items']
 }) {
+  const user = useAuthStore(s => s.user)
+  const product = batch?.batch_no.split('-')[0] ?? ''
   const compound = (batch?.members.length ?? 0) > 1
   return <Drawer title={batch ? `${productName}发酵详情 · ${batch.batch_no}` : `${productName}发酵详情`}
     open={batch != null} onClose={onClose} size="min(1040px, 100vw)" destroyOnHidden>
     {batch && <Space orientation="vertical" size={16} style={{ width: '100%' }}>
+      {hasProductionAnomalyProduct(user, product) && <Link href={'/production/anomalies?' + new URLSearchParams({ product, batch: batch.batch_no })}>查看历史记录与异常</Link>}
       <Descriptions title="发酵实绩" size="small" bordered column={{ xs: 1, sm: 2, xl: 3 }} items={actualItems} />
       <section>
         <Typography.Title level={5} style={{ marginTop: 0 }}>{compound ? '合并批与子批' : '排产记录'}</Typography.Title>
-        <Table rowKey="batch_no" size="small" columns={compound ? groupColumns : plannedColumns}
+        <Table rowKey="batch_no" size="small" columns={compound ? groupColumns(memberYields) : plannedColumns}
           dataSource={batch.members} pagination={false} scroll={{ x: compound ? 1100 : 760 }} />
       </section>
       <StatinPlanHistory history={history} />

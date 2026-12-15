@@ -5364,6 +5364,40 @@
         "title": "ApiResponseEnvelope[CurrentUserResponse]",
         "type": "object"
       },
+      "ApiResponseEnvelope_DailyReport_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/DailyReport"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[DailyReport]",
+        "type": "object"
+      },
       "ApiResponseEnvelope_DeclarationProgressEntryResponse_": {
         "properties": {
           "code": {
@@ -6824,6 +6858,40 @@
           "data"
         ],
         "title": "ApiResponseEnvelope[EmployeeTrainingListMemberOut]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_Fa450ConnectionCheck_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/Fa450ConnectionCheck"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[Fa450ConnectionCheck]",
         "type": "object"
       },
       "ApiResponseEnvelope_Fa450WorkbookSnapshot_": {
@@ -11417,6 +11485,41 @@
         "title": "ApiResponseEnvelope[ValidationStatistics]",
         "type": "object"
       },
+      "ApiResponseEnvelope_bool_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "title": "Data",
+            "type": "boolean"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[bool]",
+        "type": "object"
+      },
       "ApiResponseEnvelope_dict_str__Any__": {
         "properties": {
           "code": {
@@ -12515,6 +12618,44 @@
           "data"
         ],
         "title": "ApiResponseEnvelope[list[FeeEntryResponse]]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_list_FeishuSyncSource__": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/FeishuSyncSource"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[list[FeishuSyncSource]]",
         "type": "object"
       },
       "ApiResponseEnvelope_list_FeishuValidationListItem__": {
@@ -14005,6 +14146,45 @@
           }
         },
         "title": "ApproveBody",
+        "type": "object"
+      },
+      "ArchiveDailyReport": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "digest": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "products": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Products",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 255,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "products",
+          "digest",
+          "expected_version"
+        ],
+        "title": "ArchiveDailyReport",
         "type": "object"
       },
       "AssignUserRoleRequest": {
@@ -33236,6 +33416,153 @@
         "title": "CustomTrainingDepartmentCreate",
         "type": "object"
       },
+      "DailyContent": {
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DailyProduct"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "items"
+        ],
+        "title": "DailyContent",
+        "type": "object"
+      },
+      "DailyProduct": {
+        "properties": {
+          "actual": {
+            "title": "Actual",
+            "type": "integer"
+          },
+          "anomalies": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleAnomalyItem"
+            },
+            "title": "Anomalies",
+            "type": "array"
+          },
+          "batches": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleTrackingBatch"
+            },
+            "title": "Batches",
+            "type": "array"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/ScheduleDailyChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "month_output": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Month Output"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "output": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output"
+          },
+          "pending": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Pending",
+            "type": "array"
+          },
+          "planned": {
+            "title": "Planned",
+            "type": "integer"
+          },
+          "product": {
+            "title": "Product",
+            "type": "string"
+          },
+          "workshop": {
+            "title": "Workshop",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product",
+          "name",
+          "workshop",
+          "planned",
+          "actual",
+          "output",
+          "month_output",
+          "pending",
+          "batches",
+          "changes",
+          "anomalies"
+        ],
+        "title": "DailyProduct",
+        "type": "object"
+      },
+      "DailyReport": {
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/DailyContent"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/ReportRevision"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "content",
+          "digest",
+          "versions"
+        ],
+        "title": "DailyReport",
+        "type": "object"
+      },
       "DailyReportBody": {
         "properties": {
           "quantity_kg": {
@@ -50309,6 +50636,28 @@
         "title": "Fa450Connection",
         "type": "object"
       },
+      "Fa450ConnectionCheck": {
+        "properties": {
+          "kind": {
+            "enum": [
+              "base",
+              "sheets"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "matched": {
+            "title": "Matched",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "matched"
+        ],
+        "title": "Fa450ConnectionCheck",
+        "type": "object"
+      },
       "Fa450SheetMeta": {
         "properties": {
           "headers": {
@@ -51972,6 +52321,117 @@
           "message"
         ],
         "title": "FeishuDiagnosticStep",
+        "type": "object"
+      },
+      "FeishuSyncSource": {
+        "properties": {
+          "automatic": {
+            "default": false,
+            "title": "Automatic",
+            "type": "boolean"
+          },
+          "cadence": {
+            "title": "Cadence",
+            "type": "string"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "daily_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily At"
+          },
+          "event_only": {
+            "default": false,
+            "title": "Event Only",
+            "type": "boolean"
+          },
+          "history": {
+            "items": {
+              "$ref": "#/components/schemas/SyncObservation"
+            },
+            "title": "History",
+            "type": "array"
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue"
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "next_due": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due"
+          },
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/SyncObservation"
+            },
+            "title": "Records",
+            "type": "array"
+          },
+          "state": {
+            "enum": [
+              "missing",
+              "disabled",
+              "configured",
+              "success",
+              "failed",
+              "partial",
+              "archived"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "code",
+          "name",
+          "cadence",
+          "state"
+        ],
+        "title": "FeishuSyncSource",
         "type": "object"
       },
       "FeishuValidationListItem": {
@@ -85276,6 +85736,40 @@
         "title": "ReplenishmentIn",
         "type": "object"
       },
+      "ReportRevision": {
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "author",
+          "created_at",
+          "reason",
+          "digest"
+        ],
+        "title": "ReportRevision",
+        "type": "object"
+      },
       "ReportStatus": {
         "description": "报备状态枚举",
         "enum": [
@@ -92231,6 +92725,20 @@
       },
       "ScheduleTrackingBatch": {
         "properties": {
+          "actual_tanks": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Tanks"
+          },
           "anomalies": {
             "items": {
               "$ref": "#/components/schemas/ScheduleAnomalyItem"
@@ -92248,6 +92756,17 @@
             },
             "title": "Changes",
             "type": "array"
+          },
+          "data_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data Status"
           },
           "dumped_at": {
             "anyOf": [
@@ -92292,6 +92811,39 @@
             "title": "Missing",
             "type": "array"
           },
+          "review_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Reason"
+          },
+          "source_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Date"
+          },
+          "source_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Kg"
+          },
           "yield_kg": {
             "anyOf": [
               {
@@ -92302,6 +92854,17 @@
               }
             ],
             "title": "Yield Kg"
+          },
+          "yield_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Yield Source"
           }
         },
         "required": [
@@ -97641,6 +98204,149 @@
           "import_row_number"
         ],
         "title": "SupplierResponse",
+        "type": "object"
+      },
+      "SyncChange": {
+        "additionalProperties": false,
+        "properties": {
+          "daily_at": {
+            "anyOf": [
+              {
+                "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Daily At"
+          },
+          "enabled": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enabled"
+          },
+          "minutes": {
+            "anyOf": [
+              {
+                "enum": [
+                  5,
+                  10,
+                  15,
+                  30,
+                  60,
+                  120,
+                  360,
+                  720
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minutes"
+          }
+        },
+        "title": "SyncChange",
+        "type": "object"
+      },
+      "SyncObservation": {
+        "properties": {
+          "actor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "detail": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Detail"
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "issue": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issue"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "success",
+              "failed",
+              "unchanged",
+              "archived"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows"
+          }
+        },
+        "required": [
+          "label",
+          "at",
+          "result"
+        ],
+        "title": "SyncObservation",
         "type": "object"
       },
       "SyncTriggerRequest": {
@@ -130856,6 +131562,123 @@
         ]
       }
     },
+    "/api/v1/equipment/inspection/feishu/sync-overview": {
+      "get": {
+        "operationId": "inspection_overview_api_v1_equipment_inspection_feishu_sync_overview_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_list_FeishuSyncSource__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "各车间巡检飞书同步概况",
+        "tags": [
+          "设备管理"
+        ]
+      }
+    },
+    "/api/v1/equipment/inspection/feishu/sync-policy/{code}": {
+      "put": {
+        "operationId": "set_inspection_api_v1_equipment_inspection_feishu_sync_policy__code__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_bool_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "设置车间巡检同步策略",
+        "tags": [
+          "设备管理"
+        ]
+      }
+    },
     "/api/v1/equipment/inspection/feishu/sync-status": {
       "get": {
         "operationId": "feishu_sync_status_api_v1_equipment_inspection_feishu_sync_status_get",
@@ -134395,6 +135218,123 @@
           }
         },
         "summary": "手动触发检修镜像同步",
+        "tags": [
+          "设备管理"
+        ]
+      }
+    },
+    "/api/v1/equipment/repair/sync-overview": {
+      "get": {
+        "operationId": "maintenance_overview_api_v1_equipment_repair_sync_overview_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_list_FeishuSyncSource__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "各车间检修飞书同步概况",
+        "tags": [
+          "设备管理"
+        ]
+      }
+    },
+    "/api/v1/equipment/repair/sync-policy/{code}": {
+      "put": {
+        "operationId": "set_repair_api_v1_equipment_repair_sync_policy__code__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_bool_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "设置车间检修同步策略",
         "tags": [
           "设备管理"
         ]
@@ -168895,6 +169835,253 @@
         ]
       }
     },
+    "/api/v1/production/daily-reports": {
+      "get": {
+        "operationId": "get_daily_report_api_v1_production_daily_reports_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Day",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "products",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Products",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_DailyReport_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查询生产日报及版本",
+        "tags": [
+          "生产管理",
+          "生产管理 - 生产日报"
+        ]
+      }
+    },
+    "/api/v1/production/daily-reports/archive": {
+      "post": {
+        "operationId": "confirm_daily_report_api_v1_production_daily_reports_archive_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArchiveDailyReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_DailyReport_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "确认归档生产日报",
+        "tags": [
+          "生产管理",
+          "生产管理 - 生产日报"
+        ]
+      }
+    },
+    "/api/v1/production/daily-reports/export": {
+      "get": {
+        "operationId": "download_daily_report_api_v1_production_daily_reports_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "format",
+            "required": true,
+            "schema": {
+              "enum": [
+                "xlsx",
+                "pdf"
+              ],
+              "title": "Format",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Day",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "products",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Products",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "导出生产日报",
+        "tags": [
+          "生产管理",
+          "生产管理 - 生产日报"
+        ]
+      }
+    },
     "/api/v1/production/decolor1": {
       "get": {
         "operationId": "_list_api_v1_production_decolor1_get",
@@ -171998,7 +173185,15 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Fa450Connection"
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Fa450Connection"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WorkbookSchedule"
+                  }
+                ],
+                "title": "Body"
               }
             }
           },
@@ -172154,6 +173349,66 @@
           }
         },
         "summary": "读取450发酵飞书原表",
+        "tags": [
+          "生产管理",
+          "生产管理 - 450发酵实绩"
+        ]
+      }
+    },
+    "/api/v1/production/fa/450-fermentation/source/test": {
+      "post": {
+        "operationId": "test_source_api_v1_production_fa_450_fermentation_source_test_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Fa450Connection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_Fa450ConnectionCheck_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "只读检查450发酵飞书连接和模板",
         "tags": [
           "生产管理",
           "生产管理 - 450发酵实绩"
@@ -174146,6 +175401,134 @@
         ]
       }
     },
+    "/api/v1/production/feishu/schedule/{code}/policy": {
+      "put": {
+        "operationId": "update_schedule_policy_api_v1_production_feishu_schedule__code__policy_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_bool_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "设置可见排产表同步方式",
+        "tags": [
+          "生产管理",
+          "生产管理 - 飞书同步管理"
+        ]
+      }
+    },
+    "/api/v1/production/feishu/schedule/{code}/run": {
+      "post": {
+        "operationId": "run_schedule_now_api_v1_production_feishu_schedule__code__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_bool_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "立即同步可见排产表",
+        "tags": [
+          "生产管理",
+          "生产管理 - 飞书同步管理"
+        ]
+      }
+    },
     "/api/v1/production/feishu/schedule/{table_id}/sync": {
       "post": {
         "operationId": "sync_schedule_feishu_table_api_v1_production_feishu_schedule__table_id__sync_post",
@@ -174202,6 +175585,184 @@
         "tags": [
           "生产管理",
           "生产管理 - 飞书同步"
+        ]
+      }
+    },
+    "/api/v1/production/feishu/sync-overview": {
+      "get": {
+        "operationId": "sync_overview_api_v1_production_feishu_sync_overview_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_list_FeishuSyncSource__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "当前生产业务可见的飞书同步概况",
+        "tags": [
+          "生产管理",
+          "生产管理 - 飞书同步管理"
+        ]
+      }
+    },
+    "/api/v1/production/feishu/sync-overview/{code}/policy": {
+      "put": {
+        "operationId": "update_policy_api_v1_production_feishu_sync_overview__code__policy_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_bool_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "设置生产数据源同步方式",
+        "tags": [
+          "生产管理",
+          "生产管理 - 飞书同步管理"
+        ]
+      }
+    },
+    "/api/v1/production/feishu/sync-overview/{code}/run": {
+      "post": {
+        "operationId": "run_now_api_v1_production_feishu_sync_overview__code__run_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "title": "Code",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_bool_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "立即同步当前生产业务数据源",
+        "tags": [
+          "生产管理",
+          "生产管理 - 飞书同步管理"
         ]
       }
     },
@@ -188195,6 +189756,24 @@
           },
           {
             "in": "query",
+            "name": "data_status",
+            "required": false,
+            "schema": {
+              "default": "",
+              "enum": [
+                "",
+                "待核对",
+                "产量缺失",
+                "已关联",
+                "仅有实绩",
+                "待录入"
+              ],
+              "title": "Data Status",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "only_pending",
             "required": false,
             "schema": {
@@ -188370,6 +189949,24 @@
               "description": "发酵、倒罐或放罐罐号",
               "maxLength": 64,
               "title": "Ferment Tank No",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "data_status",
+            "required": false,
+            "schema": {
+              "default": "",
+              "enum": [
+                "",
+                "待核对",
+                "产量缺失",
+                "已关联",
+                "仅有实绩",
+                "待录入"
+              ],
+              "title": "Data Status",
               "type": "string"
             }
           },

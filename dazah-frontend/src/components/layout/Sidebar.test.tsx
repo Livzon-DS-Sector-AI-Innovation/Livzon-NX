@@ -415,10 +415,22 @@ describe('Sidebar equipment console entries', () => {
     navigation.searchParams = new URLSearchParams('workshop=101-1&module=maintenance')
     const { host, unmount } = await renderSidebar()
     try {
-      expect(menuKeys(host)).toEqual(['summary', 'inspection', 'maintenance', 'assets'])
+      expect(menuKeys(host)).toEqual(['summary', 'inspection', 'maintenance', 'assets', 'feishu-sync'])
       expect(Array.from(host.querySelectorAll('[data-menu-key]')).map((node) => node.textContent))
-        .toEqual(['检修汇总', '设备巡检', '设备检修', '设备台账'])
+        .toEqual(['检修汇总', '设备巡检', '设备检修', '设备台账', '飞书同步管理'])
       expect(host.querySelector('[data-selected-keys="maintenance"]')).not.toBeNull()
+    } finally {
+      await unmount()
+    }
+  })
+
+  it('opens the equipment sync overview for all visible workshops', async () => {
+    navigation.pathname = '/equipment'
+    navigation.searchParams = new URLSearchParams('workshop=103&module=maintenance')
+    const { host, unmount } = await renderSidebar()
+    try {
+      await act(async () => host.querySelector<HTMLButtonElement>('[data-menu-key="feishu-sync"]')?.click())
+      expect(navigation.push).toHaveBeenCalledWith('/equipment/feishu-sync')
     } finally {
       await unmount()
     }

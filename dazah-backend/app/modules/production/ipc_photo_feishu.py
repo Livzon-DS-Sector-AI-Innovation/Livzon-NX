@@ -345,10 +345,18 @@ class IpcPhotoFeishuIntake:
             text = text.removeprefix("质控").strip()
             try:
                 command = _parse_command(text)
-                async with asyncio.timeout(35):
-                    sheet, version = await self._save(
-                        token, event, command, submission.image_keys
-                    )
+                from app.shared import sync_control as control
+
+                async with control.executing(
+                    "production:ipc:ipc", control.EVENT
+                ) as log:
+                    if log is None:
+                        return
+                    async with asyncio.timeout(35):
+                        sheet, version = await self._save(
+                            token, event, command, submission.image_keys
+                        )
+                        log.rows = 1
                 reply = (
                     f"已保存：{command.product} {command.batch_no.upper()} · "
                     f"第{sheet}页 · 第{version}版"

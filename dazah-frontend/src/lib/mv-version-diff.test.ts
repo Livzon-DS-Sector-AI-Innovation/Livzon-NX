@@ -40,3 +40,10 @@ describe('MV 原表版本对比', () => {
     expect(compareMvVersions(before, { ...snap(), sheets: [{ ...sheet, headers: [{ A: '批号' }] }] }).headers).toEqual(['示例'])
   })
 })
+
+it('uses actual FA headers instead of MV template labels', () => {
+  const sheet = { section: 'summary' as const, title: 'FA发酵数据汇总', url: '', headers: [{ O: '发酵罐批', BC: '实际罐产(kg)' }] }
+  const diff = compareMvVersions({ ...snap(row(4,{ BC: '0' })), sheets: [sheet] },
+    { ...snap(row(4,{ BC: '14' })), sheets: [sheet] })
+  expect(diff.changes[0]).toMatchObject({ sheet: 'FA发酵数据汇总', field: '实际罐产(kg)', before: '0', after: '14' })
+})

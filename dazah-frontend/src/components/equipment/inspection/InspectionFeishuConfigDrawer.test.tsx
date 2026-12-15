@@ -33,6 +33,11 @@ vi.mock('@/lib/api/inspection-feishu', () => api)
 // 注意：@tanstack/react-query 不 mock——抽屉自带 Provider，用真实库渲染
 // 才能回归「页面无模块级 QueryClient 时抽屉抛错」这类问题。
 
+vi.mock('@/components/shared/SourceSchedule', () => ({
+  announceSyncChange: vi.fn(),
+  default: ({ page, code }: { page: string; code: string }) => <span data-policy={page}>{code}</span>,
+}))
+
 vi.mock('antd', async () => {
   // 工厂内定义：vi.mock 工厂在测试模块体初始化前执行，不能引用模块级 const
   type FieldApi = {
@@ -350,7 +355,8 @@ describe('InspectionFeishuConfigDrawer', () => {
     expect(document.body.textContent).toContain('飞书同步配置 · 201一车间')
     expect(api.fetchInspectionFeishuConfig).toHaveBeenCalledWith('201-1')
     expect(document.body.textContent).toContain('数据库配置')
-    expect(document.body.textContent).toContain('同步已启用')
+    expect(document.body.textContent).toContain('数据源已启用')
+    expect(document.querySelector('[data-policy="equipment:inspection"]')).toBeTruthy()
     // 已关联应用：下拉回填该应用，不出现手输 App ID / Secret 输入框
     const appSelect = document.querySelector('select') as HTMLSelectElement
     expect(appSelect).toBeTruthy()

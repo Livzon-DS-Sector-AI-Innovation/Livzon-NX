@@ -19,10 +19,51 @@ vi.mock('@/components/shared/ThemedSeriesChart', () => ({
 }))
 const { getStatinFermentationDetails, getLvWorkbookSnapshot } = actions
 
+it('uses kg from a unique matching LV summary only when registered yield is missing', async () => {
+  const parent = document.createElement('div')
+  const root = createRoot(parent)
+  const cases = [
+    { batch: 'LV-26053', tank: '301B', raw: '133000', expected: '133000' },
+    { batch: 'LV-26054', tank: '301B', raw: '5.1', registered: 0, expected: '0' },
+    { batch: 'LV-26055', tank: '302B', raw: '123', expected: '—' },
+    { batch: 'LV-26056', tank: '301B', raw: '123', duplicate: true, expected: '—' },
+    { batch: 'LV-26057', tank: '301B', raw: '1,20', expected: '—' },
+    { batch: 'LV-26058', tank: '301B', raw: '0', expected: '0' },
+    { batch: 'LV-26059', tank: '', raw: '10', expected: '—' },
+    { batch: 'LV-26060', tank: '301B', raw: ' 12.75 ', expected: '12.75' },
+  ]
+  getStatinFermentationDetails.mockResolvedValue({ code: 200, data: {
+    batches: cases.map(({ batch, registered }) => ({
+      batch_no: batch, members: [{ batch_no: batch, fermenter: '301B' }],
+      actual: { yield_kg: registered ?? null },
+    })),
+  } })
+  getLvWorkbookSnapshot.mockResolvedValue({ code: 200, data: {
+    rows: cases.flatMap(({ batch, tank, raw, duplicate }, i) => {
+      const summary = { batch, section: 'summary', row: i + 5, values: { V: tank, BB: raw } }
+      return duplicate ? [summary, { ...summary, row: 30 }] : [summary]
+    }),
+  } })
+  try {
+    await act(async () => { root.render(<LvFermentationBatchView />) })
+    const headers = [...parent.querySelectorAll('thead th')]
+    const column = headers.findIndex(header => header.textContent === '实际罐产（kg）')
+    for (const { batch, expected } of cases) {
+      const row = [...parent.querySelectorAll('tbody tr')].find(item => item.textContent?.includes(batch))
+      expect(row?.querySelectorAll('td')[column]?.textContent, batch).toBe(expected)
+    }
+  } finally {
+    act(() => root.unmount())
+  }
+})
+
 it('opens a compound LV batch from its child and preserves the child measurement', async () => {
   const parent = document.createElement('div')
   const root = createRoot(parent)
-  getLvWorkbookSnapshot.mockResolvedValue({ code: 200, data: { rows: [] } })
+  getLvWorkbookSnapshot.mockResolvedValue({ code: 200, data: { rows: [
+    { batch: 'LV-26052', row: 5, section: 'summary', values: { V: '306B', BB: '133,000' } },
+    { batch: 'LV-26053', row: 6, section: 'summary', values: { V: '301B', BB: '100' } },
+  ] } })
   getStatinFermentationDetails.mockResolvedValue({ code: 200, data: { batches: [{
     batch_no: 'LV-26052/053',
     actual: null,
@@ -41,6 +82,10 @@ it('opens a compound LV batch from its child and preserves the child measurement
       .find(row => row.textContent?.includes('LV-26053'))
     expect(child?.textContent).toContain('2026-09-20')
     expect(child?.textContent).toContain('88.4')
+    const sibling = Array.from(drawer?.querySelectorAll('tbody tr') ?? [])
+      .find(row => row.textContent?.includes('LV-26052'))
+    expect(sibling?.textContent).toContain('133000')
+    expect(drawer?.querySelector('.ant-descriptions')?.textContent).not.toContain('133000')
   } finally {
     act(() => root.unmount())
   }
@@ -91,6 +136,7 @@ it.each([
     expect(parent.textContent).not.toContain('LV-99702')
     const batchRow = [...parent.querySelectorAll('tbody tr')].find(row => row.textContent?.includes('LV-99701'))
     expect(batchRow?.textContent).toContain('2026-08-16')
+    expect(batchRow?.textContent).toContain('99999')
     expect(batchRow?.textContent).toMatch(/5\s*\/\s*12/)
     await act(async () => { batchRow?.querySelector('button')?.click() })
     const detail = document.querySelector('[role="dialog"]')
@@ -98,8 +144,10 @@ it.each([
     expect([...detail?.querySelectorAll('[role="tab"]') ?? []].map(tab => tab.textContent))
       .toEqual(['基础数据', '基础料统计', '灭菌降温统计', '过程记录'])
     expect(detail?.textContent).toContain('排产档案履历')
+    expect(detail?.querySelector('a[href*="anomalies"]')?.getAttribute('href')).toContain('product=LV&batch=LV-99701')
     expect(detail?.textContent).toContain('飞书基础数据')
-    expect(detail?.textContent).toContain('总产量（原表值）')
+    expect(detail?.textContent).toContain('总产量（kg）')
+    expect(detail?.querySelector('.ant-descriptions')?.textContent).toContain('99999')
     expect(detail?.textContent).toContain('2026-08-16')
     expect(detail?.textContent).toContain('99999')
     async function selectTab(name: string) {
@@ -130,13 +178,18 @@ it.each([
     expect(sugar?.getAttribute('data-points')).toBe('[20,45]')
     const source = [...parent.querySelectorAll('button')].find(button => button.textContent?.includes('LV 数据来源'))
     expect(source).toBeDefined()
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ code: 200, data: [{
+      code: 'LV', name: '洛伐他汀', state: 'success', automatic: false, minutes: 10,
+    }] })))
     await act(async () => { source?.click() })
     const modal = [...document.querySelectorAll('[role="dialog"]')].find(panel => panel.textContent?.includes('LV 发酵数据来源'))
     expect(modal?.textContent).toContain('飞书原表链接')
     expect(modal?.textContent).toContain('同步日志')
+    expect(modal?.querySelector('[aria-label="洛伐他汀自动同步"]')?.getAttribute('aria-checked')).toBe('false')
     expect(modal?.querySelector('button[type="submit"]')?.textContent?.replace(/\s/g, '')).toBe('同步')
   } finally {
     act(() => root.unmount())
+    vi.unstubAllGlobals()
     parent.remove()
     useAuthStore.setState({ user: previousUser })
   }

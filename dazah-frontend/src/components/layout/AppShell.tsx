@@ -85,7 +85,7 @@ export function AppShell({ children, user }: AppShellProps) {
         (module) => module.moduleCode === currentModule.moduleCode,
       ),
   )
-  const currentPageKey = getPageKeyByPath(pathname)
+  const currentPageKey = getPageKeyByPath(pathname, user.page_permissions)
   const nativeEnergyPage = currentModule?.moduleCode === 'energy' && new Set([
     'energy:ledger-overview', 'energy:reports',
     'energy:settings',

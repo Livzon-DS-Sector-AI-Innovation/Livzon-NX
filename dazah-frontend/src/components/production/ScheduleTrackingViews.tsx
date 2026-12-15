@@ -1,6 +1,9 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
+import { fa450BatchHref } from '@/lib/fa450-source'
+import { isStatinProduct, statinBatchHref } from '@/lib/statin-batches'
 import { Button, Drawer, Empty, Space, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
@@ -16,7 +19,7 @@ import styles from './ScheduleTrackingViews.module.css'
 type Batch = ScheduleTrackingBatch
 type Change = Batch['changes'][number] | ScheduleDailyChange
 type Register = (target: AnomalyRegisterTarget) => void
-type SharedProps = { onRegister?: Register; onRestore?: (id: string) => void }
+type SharedProps = { product: string; onRegister?: Register; onRestore?: (id: string) => void }
 const { Text } = Typography
 
 export function registerTarget(
@@ -45,7 +48,7 @@ function openChange(change: Change) {
   return !change.explained && !change.restored && !change.dismissed
 }
 
-function ChangeLine({ item, onRegister, onRestore }: { item: Change } & SharedProps) {
+function ChangeLine({ item, onRegister, onRestore }: { item: Change } & Omit<SharedProps, 'product'>) {
   return (
     <div className={styles.record}>
       <div>
@@ -106,7 +109,8 @@ function StageCell({ row, stage }: { row: Batch; stage: string }) {
   const removed = row.changes.filter(
     (c) => c.stage === stage && c.change_kind === 'removed' && !c.restored && !plans.length,
   )
-  if (!plans.length && !actual && !hasYield && !removed.length)
+  const tanks = stage === 'ferment' && row.actual_tanks?.join('、')
+  if (!plans.length && !actual && !hasYield && !removed.length && !tanks)
     return <Text type="secondary">—</Text>
   return (
     <div className={styles.stage}>
@@ -122,6 +126,7 @@ function StageCell({ row, stage }: { row: Batch; stage: string }) {
           已取消 {momentText(c.old_at)} {c.tank_no}
         </Text>
       ))}
+      {tanks && <div>实绩罐号 {tanks}</div>}
       {actual && (
         <div>
           <span className={styles.caption}>实际</span>
@@ -135,6 +140,7 @@ function StageCell({ row, stage }: { row: Batch; stage: string }) {
           {row.yield_kg!.toLocaleString('zh-CN', { maximumFractionDigits: 10 })} kg
         </strong>
       )}
+      {hasYield && row.yield_source && <Text type="secondary">{row.yield_source}</Text>}
       {stage === 'dump' && row.dumped_at && !hasYield && <Text type="secondary">产量未录入</Text>}
     </div>
   )
@@ -163,6 +169,7 @@ const stageColumns = (hasTurn: boolean) => [
 ]
 
 function BatchDetail({
+  product,
   active,
   hasTurn,
   onClose,
@@ -185,6 +192,17 @@ function BatchDetail({
       {active && (
         <div className={styles.detail}>
           <BatchStatus row={active} />
+          {active.dumped_at && <Link href={'/production/daily-report?' + new URLSearchParams({
+            day: active.dumped_at.slice(0, 10),
+            product,
+          })}>查看放罐当日日报</Link>}
+          {active.review_reason && <Text type="warning">{active.review_reason} · 飞书放罐 {active.source_date || '—'} · 飞书产量 {active.source_kg ?? '—'} kg</Text>}
+          {product === 'FA' && active.data_status && (active.dumped_at || active.inoculated_at || active.yield_kg != null) && (
+            <Link href={fa450BatchHref(active.batch_no)}>查看批次生产数据</Link>
+          )}
+          {isStatinProduct(product) && active.data_status && (
+            <Link href={statinBatchHref(product, active.batch_no)}>查看批次生产数据</Link>
+          )}
           <section>
             <h3>排产与实际</h3>
             {stages.map(([stage, label]) => (
@@ -239,6 +257,7 @@ function BatchDetail({
 }
 
 export function BatchTracking({
+  product,
   rows,
   hasTurn,
   onRegister,
@@ -280,6 +299,7 @@ export function BatchTracking({
             >
               {r.batch_no}
             </Button>
+            {r.data_status && <div><Tag color={r.review_reason || r.data_status === '产量缺失' ? 'warning' : 'default'}>{r.data_status}</Tag></div>}
             <div className={styles.caption}>
               {tanks.join(' / ')}
               {r.members.length > 1 && ' · 合录'}
@@ -341,7 +361,7 @@ export function BatchTracking({
         }}
         locale={{ emptyText: '所选范围内没有符合条件的批次' }}
       />
-      <BatchDetail
+      <BatchDetail product={product}
         active={active}
         hasTurn={hasTurn}
         onClose={() => setSelected(null)}
@@ -353,6 +373,7 @@ export function BatchTracking({
 }
 
 export function DailyTracking({
+  product,
   days,
   rows,
   hasTurn,
@@ -493,7 +514,7 @@ export function DailyTracking({
         ))}
         {!numbers.length && <Empty description="当天没有安排或登记" />}
       </section>
-      <BatchDetail
+      <BatchDetail product={product}
         active={batch ? byMember.get(batch) : undefined}
         hasTurn={hasTurn}
         onClose={() => setBatch(null)}

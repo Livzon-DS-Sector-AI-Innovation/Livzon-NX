@@ -32,7 +32,7 @@ export function mergeFa450Batches(records: FermentationRecord[], actuals: Actual
       ...record,
       record,
       actual,
-      discharge_date: actual?.dump_date ?? record.discharge_date,
+      discharge_date: actual?.dumped_at?.slice(0, 10) ?? actual?.dump_date ?? record.discharge_date,
       tank_yield: actual?.yield_kg ?? record.tank_yield,
     }
   })
@@ -42,7 +42,8 @@ export function mergeFa450Batches(records: FermentationRecord[], actuals: Actual
       id: `actual-${actual.batch_no}`,
       batch_no: actual.batch_no,
       fermenter: null,
-      discharge_date: actual.dump_date,
+      entry_date: actual.inoculated_at?.slice(0, 10),
+      discharge_date: actual.dumped_at?.slice(0, 10) ?? actual.dump_date,
       tank_yield: actual.yield_kg,
       status: actual.dump_date || actual.dumped_at ? 'completed' : null,
       actual,

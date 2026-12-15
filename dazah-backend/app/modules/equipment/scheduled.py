@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import logging
+from asyncio import CancelledError
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.modules.equipment.service import inspection_feishu_config as feishu_config
 from app.modules.equipment.service import inspection_feishu_mirror as mirror
 from app.platform.scheduler import ScheduleConfig, ScheduleStrategy, TaskGenerator
+from app.shared import sync_control as control
 
 logger = logging.getLogger(__name__)
 
@@ -35,11 +37,13 @@ class InspectionFeishuMirrorSyncGenerator(TaskGenerator):
 
     async def execute_one(self, session: AsyncSession, item: Any) -> None:
         workshop_code = str(item)
-        results = await mirror.sync_all(session, workshop_code, incremental=True)
-        await session.commit()
+        results = await run_mirror(
+            session, "inspection", workshop_code, control.DEFAULT
+        )
         logger.info(
             "inspection feishu mirror incremental sync [%s]: %s",
-            workshop_code, results,
+            workshop_code,
+            results,
         )
 
 
@@ -58,11 +62,11 @@ class InspectionFeishuMirrorFullSyncGenerator(TaskGenerator):
 
     async def execute_one(self, session: AsyncSession, item: Any) -> None:
         workshop_code = str(item)
-        results = await mirror.sync_all(session, workshop_code, incremental=False)
-        await session.commit()
+        results = await run_mirror(session, "inspection", workshop_code, control.FULL)
         logger.info(
             "inspection feishu mirror full sync [%s]: %s",
-            workshop_code, results,
+            workshop_code,
+            results,
         )
 
 
@@ -86,14 +90,11 @@ class RepairLedgerMirrorSyncGenerator(TaskGenerator):
         return await repair_ledger.list_enabled_workshops(session)
 
     async def execute_one(self, session: AsyncSession, item: Any) -> None:
-        from app.modules.equipment.service import repair_ledger
-
         workshop_code = str(item)
-        results = await repair_ledger.sync_enabled(session, workshop_code)
-        await session.commit()
-        logger.info(
-            "repair ledger mirror sync [%s]: %s", workshop_code, results
+        results = await run_mirror(
+            session, "maintenance", workshop_code, control.DEFAULT
         )
+        logger.info("repair ledger mirror sync [%s]: %s", workshop_code, results)
 
 
 class SparePartHardwareSyncGenerator(TaskGenerator):
@@ -189,3 +190,48 @@ class SparePartPurchaseScanGenerator(TaskGenerator):
         await notify_low_stock_summary(session)
         await session.commit()
         logger.info("spare part purchase scan: %s", stats)
+
+
+async def run_mirror(
+    session: AsyncSession, group: str, code: str, trigger: str
+) -> dict[str, Any]:
+    from app.modules.equipment.service import repair_ledger
+
+    async with control.executing(f"equipment:{group}:{code}", trigger) as log:
+        if log is None:
+            return {}
+        if group == "inspection":
+            result = await mirror.sync_all(
+                session, code, incremental=trigger != control.FULL
+            )
+        else:
+            result = await repair_ledger.sync_enabled(session, code)
+        control.record_result(log, result)
+        await session.commit()
+        return result
+
+
+class EquipmentSyncOverrides(TaskGenerator):
+    name = "equipment.source_sync_overrides"
+    schedule = ScheduleConfig(interval_seconds=60)
+
+    async def find_due(self, session: AsyncSession) -> list[str]:
+        return await control.due(session, "equipment")
+
+    async def execute_one(self, session: AsyncSession, item: str) -> None:
+        from app.modules.equipment.service import repair_ledger, workshop
+
+        _, group, code = item.split(":", 2)
+        if code not in {shop.code for shop in await workshop.list_enabled(session)}:
+            return
+        active = (
+            await feishu_config.is_mirror_enabled(session, code)
+            if group == "inspection"
+            else await repair_ledger.is_sync_enabled(session, code)
+        )
+        if active:
+            try:
+                await run_mirror(session, group, code, control.CUSTOM)
+            except (Exception, CancelledError):
+                await session.rollback()
+                raise

@@ -14,6 +14,7 @@ from app.platform.audit import middleware as audit_middleware
 from app.platform.identity import permission_middleware
 from app.platform.identity.models import User  # noqa: F401
 from app.platform.identity.page_policy import api_binding_for_route
+from app.shared import sync_control
 from tests.db_safety import get_pytest_database_url
 
 settings = get_settings()
@@ -44,6 +45,7 @@ def pytest_configure(config: pytest.Config) -> None:
 @pytest.fixture(autouse=True)
 def _isolate_request_audit_database(monkeypatch: pytest.MonkeyPatch) -> None:
     """Independent request audit sessions must use the dedicated test database."""
+    monkeypatch.setattr(sync_control, "async_session_factory", _test_session_factory)
     monkeypatch.setattr(
         audit_middleware, "async_session_factory", _test_session_factory
     )

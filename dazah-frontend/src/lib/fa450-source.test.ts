@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Fa450Batch } from './fa-450-details'
 import { describeFa450Field } from './fa450-dictionary'
-import { fa450HandoffCheck, indexFa450Rows, withFa450SourceBatches, type Fa450SourceRow } from './fa450-source'
+import { fa450Review, fa450HandoffCheck, indexFa450Rows, withFa450SourceBatches, type Fa450SourceRow } from './fa450-source'
 
 const source = (section: Fa450SourceRow['section'], batch: string, values: Record<string, string>): Fa450SourceRow =>
   ({ section, row: 4, batch, values, formulas: {} })
@@ -37,4 +37,14 @@ describe('450 workbook relationships', () => {
     expect(describeFa450Field('handoff', '含量/KL', 'G', 'C').unit).toContain('待确认')
     expect(describeFa450Field('summary', '罐产与批号', 'BC', '实际罐产(kg)').unit).toBe('kg')
   })
+})
+
+it('checks only the linked FA fermenter lot, not the receiving vessel or a partial number', () => {
+  const row = { id: '1', batch_no: 'FA26322', fermenter: '304A', sourceBatch: '304A-1', tank_yield: 0, discharge_date: '2026-12-09' }
+  const summary = source('summary', '304A-1', { O: '304A-1', AG: '302A', BC: '0' })
+  expect(fa450Review(row, [summary, source('handoff', 'OUT', { A: '2026/12/9' })])).toMatchObject({ tank: '304A', issue: '', measured: 0 })
+  expect(fa450Review(row, [summary, summary]).issue).toContain('重复')
+  expect(fa450Review(row, [source('summary','304A-1/303A-2',{ O: '304A-1/303A-2' })]).tank).toBeUndefined()
+  expect(fa450Review(row, [source('summary','302A-1',{ O: '302A-1', BC: '8' }), source('handoff','OUT',{ A: '2026/12/8' })]).issue)
+    .toBe('罐号不一致、产量不一致、放罐日期不一致')
 })

@@ -184,7 +184,7 @@ describe('FeishuInspectionPage', () => {
     await renderPage()
     const text = document.body.textContent || ''
     // 页面标题/副标题已由统一工作台的模块 Tab 取代，这里从同步条开始断言
-    expect(text).toContain('巡检数据在飞书多维表格录入，平台每 5 分钟自动同步')
+    expect(text).toContain('巡检数据在飞书多维表格录入，平台按车间同步设置更新')
     expect(text).toContain('最近同步')
     expect(text).toContain('镜像 98 行')
     expect(text).toContain('查看原因')
@@ -216,7 +216,7 @@ describe('FeishuInspectionPage', () => {
     expect(document.body.querySelector('.ant-picker-range')).toBeNull()
     // 同步说明跟随同步栏，位于「飞书同步 / 配置」按钮之后
     const syncCaption = [...document.body.querySelectorAll('p')].find((p) =>
-      p.textContent?.includes('每 5 分钟自动同步'),
+      p.textContent?.includes('按车间同步设置更新'),
     )
     expect(syncCaption).toBeTruthy()
     expect(
