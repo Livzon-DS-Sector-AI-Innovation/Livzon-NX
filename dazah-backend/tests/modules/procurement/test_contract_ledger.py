@@ -283,6 +283,7 @@ def test_contract_ledger_routes_use_settings_and_summary_pages() -> None:
     assert listing.page_keys == ("purchasing:contract-summary",)
     deleting = bindings[("DELETE", "/api/v1/procurement/contract-ledger/{row_id}")]
     assert deleting.page_keys == ("purchasing:contract-summary",)
+    assert deleting.sensitive_action == "delete"
     assert listing.scope_adapter == "not_applicable"
     saving = bindings[("PUT", "/api/v1/procurement/contract-ledger-config")]
     assert saving.page_keys == ("purchasing:settings",)

@@ -1353,7 +1353,7 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
         ),
         ("GET", "/contract-ledger", summary, "query", None),
         ("POST", "/contract-ledger", summary, "operate", None),
-        ("DELETE", "/contract-ledger/{row_id}", summary, "operate", None),
+        ("DELETE", "/contract-ledger/{row_id}", summary, "operate", "delete"),
         (
             "POST",
             "/material-prices/history-import/preview",

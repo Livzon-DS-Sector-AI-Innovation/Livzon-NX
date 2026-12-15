@@ -9,6 +9,7 @@ def test_contract_ledger_pages_split_settings_and_summary() -> None:
     assert listing.page_keys == ("purchasing:contract-summary",)
     deleting = bindings[("DELETE", "/api/v1/procurement/contract-ledger/{row_id}")]
     assert deleting.page_keys == ("purchasing:contract-summary",)
+    assert deleting.sensitive_action == "delete"
     saving = bindings[("PUT", "/api/v1/procurement/contract-ledger-config")]
     assert saving.page_keys == ("purchasing:settings",)
     generated = bindings[("GET", "/api/v1/procurement/contracts")]
