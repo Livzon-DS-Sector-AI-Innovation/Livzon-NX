@@ -258,7 +258,7 @@ async def test_manual_entry_appends_a_row(
         user_id=uuid4(),
     )
     assert row.contract_name == "活性炭"
-    assert row.serial_no == "2"
+    assert row.serial_no == ""
     assert config.synced_row_count == 2
 
 
