@@ -31,6 +31,7 @@ from app.modules.procurement.contract_ledger import (
     ContractLedgerError,
     claim_contract_ledger_sync,
     create_contract_ledger_entry,
+    delete_contract_ledger_entry,
     get_contract_ledger_config,
     list_contract_ledger,
     probe_contract_ledger,
@@ -1282,6 +1283,33 @@ async def create_contract_ledger_record(
     return success_response(
         data=ContractLedgerRowResponse.model_validate(row).model_dump(mode="json"),
         message="合同已写入飞书台账",
+    )
+
+
+@router.delete(
+    "/contract-ledger/{row_id}",
+    summary="删除采购合同台账",
+    description="从飞书表格和本地镜像中删除一行合同。",
+    response_model=ContractLedgerEntryApiResponse,
+)
+async def delete_contract_ledger_record(
+    row_id: UUID,
+    user: CurrentUser,
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    if user is None:
+        raise HTTPException(status_code=401, detail="未登录")
+    try:
+        row, message = await delete_contract_ledger_entry(
+            db,
+            row_id=row_id,
+            user_id=user.id,
+        )
+    except ContractLedgerError as exc:
+        raise _contract_ledger_error(exc) from exc
+    return success_response(
+        data=ContractLedgerRowResponse.model_validate(row).model_dump(mode="json"),
+        message=message,
     )
 
 

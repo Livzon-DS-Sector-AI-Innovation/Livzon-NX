@@ -9555,6 +9555,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/procurement/contract-ledger/{row_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 删除采购合同台账
+         * @description 从飞书表格和本地镜像中删除一行合同。
+         */
+        delete: operations["delete_contract_ledger_record_api_v1_procurement_contract_ledger__row_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/procurement/contracts": {
         parameters: {
             query?: never;
@@ -101420,6 +101440,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContractLedgerProbeApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_contract_ledger_record_api_v1_procurement_contract_ledger__row_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                row_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractLedgerEntryApiResponse"];
                 };
             };
             /** @description Validation Error */
