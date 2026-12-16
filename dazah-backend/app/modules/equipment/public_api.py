@@ -9,7 +9,12 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.equipment import service
+from app.modules.equipment.downtime_public import batch_downtime as batch_downtime
+from app.modules.equipment.downtime_public import (
+    downtime_workshops as downtime_workshops,
+)
 from app.modules.equipment.schemas import EquipmentResponse, EquipmentStatus
+from app.modules.equipment.schemas.downtime import DowntimeOut as DowntimeOut
 from app.modules.equipment.schemas.personnel import (
     CandidateResponse,
     PersonnelResponse,

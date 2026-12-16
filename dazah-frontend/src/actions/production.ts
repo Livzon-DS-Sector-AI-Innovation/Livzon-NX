@@ -1170,6 +1170,16 @@ export async function voidScheduleAnomaly(id: string, voidReason: string) {
 const HISTORY_HEADERS = { 'X-Dazah-Page-Key': 'production:anomalies' }
 type ReportSchemas = import('@/types/generated/schema').components['schemas']
 
+export async function confirmBatchArchive(body: ReportSchemas['ConfirmArchive']) {
+  if (!body || !/^[A-Z]{2}$/.test(body.product) || !body.batch_no?.trim() ||
+    !/^[0-9a-f]{64}$/.test(body.digest) || !Number.isInteger(body.expected_version) || body.expected_version < 0) {
+    return { code: 422, message: '批次或归档版本无效，请刷新档案再提交', data: null }
+  }
+  return fetchApi<ReportSchemas['BatchArchive']>('/api/v1/production/batch-archives', {
+    method: 'POST', headers: HISTORY_HEADERS, body: JSON.stringify(body),
+  })
+}
+
 export async function getDailyReport(day: string, products: string, version?: number) {
   const query = new URLSearchParams({ day, products })
   if (version) query.set('version', String(version))

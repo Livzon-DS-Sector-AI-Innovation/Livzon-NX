@@ -192,6 +192,9 @@ function BatchDetail({
       {active && (
         <div className={styles.detail}>
           <BatchStatus row={active} />
+          <Link href={'/production/anomalies?' + new URLSearchParams({
+            product, batch: active.batch_no, archive: '1',
+          })}>批次档案</Link>
           {active.dumped_at && <Link href={'/production/daily-report?' + new URLSearchParams({
             day: active.dumped_at.slice(0, 10),
             product,

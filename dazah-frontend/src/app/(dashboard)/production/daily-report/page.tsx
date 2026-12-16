@@ -18,7 +18,7 @@ const kg = (value: number | null) => value == null ? '—' : value.toLocaleStrin
 const time = (value?: string | null) => value?.replace('T', ' ').slice(0, 16) || '—'
 const stamp = (value: string) => dayjs(value).format('YYYY-MM-DD HH:mm')
 const batchLink = (product: string, batch: string | null) => (
-  <Link href={'/production/anomalies?' + new URLSearchParams({ product, batch: batch ?? '' })}>{batch || '查看历史'}</Link>
+  <Link href={'/production/anomalies?' + new URLSearchParams({ product, batch: batch ?? '', ...(batch ? { archive: '1' } : {}) })}>{batch || '查看历史'}</Link>
 )
 
 function Contents({ report }: { report: Report }) {

@@ -8,9 +8,11 @@ import MvFermentationBatchView from './MvFermentationBatchView'
 import type { StatinProduct } from '@/lib/statin-batches'
 
 function BatchView({ product }: { product: StatinProduct }) {
-  const batch = useSearchParams()?.get('batch')?.trim().slice(0, 64) || undefined
+  const params = useSearchParams()
+  const batch = params?.get('batch')?.trim().slice(0, 64) || undefined
+  const compare = params?.get('compare') === '1'
   return product === 'MV' ? <MvFermentationBatchView key={batch ?? ''} requestedBatch={batch} />
-    : <LvFermentationBatchView key={batch ?? ''} requestedBatch={batch} />
+    : <LvFermentationBatchView key={`${batch ?? ''}:${compare}`} requestedBatch={batch} openComparison={compare} />
 }
 
 export default function StatinBatchViewFromUrl({ product }: { product: StatinProduct }) {
