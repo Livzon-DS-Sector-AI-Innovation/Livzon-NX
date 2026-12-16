@@ -19,8 +19,12 @@ const actions = vi.hoisted(() => ({
   restoreScheduleChange: vi.fn(),
 }))
 
-const navigation = vi.hoisted(() => ({ query: '' }))
-vi.mock('next/navigation', () => ({ useSearchParams: () => new URLSearchParams(navigation.query) }))
+const navigation = vi.hoisted(() => ({ query: '', replace: vi.fn() }))
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/production/anomalies',
+  useSearchParams: () => new URLSearchParams(navigation.query),
+  useRouter: () => ({ replace: navigation.replace }),
+}))
 vi.mock('@/actions/production', () => actions)
 
 const renderTrend = vi.hoisted(() => vi.fn<(props: {
@@ -387,6 +391,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 beforeEach(() => {
   navigation.query = ''
+  navigation.replace.mockClear()
   setProductionAdminForTest()
   renderTrend.mockClear()
   Object.values(actions).forEach((mock) => mock.mockClear())
@@ -439,6 +444,26 @@ afterEach(() => {
 })
 
 describe('生产历史记录页 · 批次和日期', () => {
+  it('从设备停机进入指定批次，关闭档案只移除档案标记并保留原查询', async () => {
+    navigation.query = 'product=FA&batch=FA-26099&archive=1&all=1'
+    const fetcher = vi.fn(async () => Response.json({ message: '该批次暂无档案' }, { status: 404 }))
+    vi.stubGlobal('fetch', fetcher)
+    try {
+      await renderPage()
+      expect(fetcher).toHaveBeenCalledWith(
+        '/api/v1/production/batch-archives?product=FA&batch_no=FA-26099',
+        expect.objectContaining({ headers: { 'X-Dazah-Page-Key': 'production:anomalies' } }),
+      )
+      const drawer = document.querySelector('.ant-drawer')
+      expect(drawer?.textContent).toContain('生产批次电子档案 · FA-26099')
+      await act(async () => { drawer?.querySelector<HTMLElement>('.ant-drawer-close')?.click() })
+      expect(navigation.replace).toHaveBeenCalledWith(
+        '/production/anomalies?product=FA&batch=FA-26099&all=1',
+        { scroll: false },
+      )
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('设备履历和发酵批次链接能直接查询不限日期的苯丙氨酸趋势', async () => {
     navigation.query = 'product=FA&tank=304A'
     await renderPage()

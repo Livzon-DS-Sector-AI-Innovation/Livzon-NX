@@ -4,7 +4,7 @@ import { App } from 'antd'
 import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
-import { updateDowntime } from '@/actions/downtime'
+import { confirmDowntimeImpact, updateDowntime } from '@/actions/downtime'
 import DowntimePanel from './DowntimePanel'
 
 vi.mock('@/hooks/usePagePermissions', () => ({ usePagePermissions: () => ({ canOperate: true }) }))
@@ -43,7 +43,8 @@ async function editTimes(start: string, end: string | null, check: () => void) {
     })
     await clickButton('更新停机')
     await clickButton('保存停机记录')
-    check()
+    // Ant Design renders field errors after async form validation finishes.
+    await vi.waitFor(check)
   } finally { act(() => root.unmount()) }
 }
 
@@ -92,6 +93,51 @@ it('uses the repair link only for the first editor opened from the repair record
   }
 })
 
+async function selectFirstImpact() {
+  await clickButton('确认批次影响')
+  const select = document.querySelector('.ant-modal .ant-select')
+  expect(select).toBeTruthy()
+  await act(async () => {
+    select?.querySelector('input')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+  })
+  const option = document.querySelector<HTMLElement>('.ant-select-item-option')
+  expect(option).toBeTruthy()
+  await act(async () => { option?.click() })
+  return option
+}
+
+it('keeps an impact open after a rejected save and refreshes the totals only on confirmation', async () => {
+  const impact = { product: 'MV', batch_no: 'MV-90001', note: '已核对无损失', outcome: 'none', loss_kg: null }
+  const row = { id: 'event', equipment_name: '304B', workshop_code: '103', revision: 4,
+    started_at: '2026-01-01T00:00:00Z', reason: '检修', impacts: [impact] }
+  const fetcher = vi.fn(async (path: string) => Response.json({ data: path.endsWith('candidates')
+    ? [] : { items: [row], total: 1, event_count: 1, stopped_minutes: 30 } }))
+  vi.stubGlobal('fetch', fetcher)
+  const save = vi.mocked(confirmDowntimeImpact)
+    .mockResolvedValueOnce({ ok: false, message: '保存失败' })
+    .mockResolvedValueOnce({ ok: true, data: {
+      ...row, equipment_id: 'device', revision: 5, impacts: [], ended_at: null, repair_id: null,
+    } })
+  const root = createRoot(document.createElement('div'))
+  try {
+    await act(async () => {
+      root.render(<App><DowntimePanel workshops={[{ code: '103', name: '103车间', is_enabled: true }]}
+        onClose={() => undefined} /></App>)
+    })
+    await selectFirstImpact()
+    const initialReads = fetcher.mock.calls.length
+    await clickButton('确认该批影响')
+    expect(save).toHaveBeenCalledWith('event', { ...impact, loss_kg: 0, expected_revision: 4 })
+    expect(document.querySelector('textarea')?.value).toBe(impact.note)
+    expect(fetcher.mock.calls).toHaveLength(initialReads)
+    await clickButton('确认该批影响')
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('input#batch_no')).toBeNull()
+    expect(fetcher.mock.calls.at(-1)?.[0]).toBe(fetcher.mock.calls[0][0])
+    expect(fetcher.mock.calls.length).toBeGreaterThan(initialReads)
+  } finally { act(() => root.unmount()) }
+})
+
 it('clears the previous loss and note on a manual batch switch', async () => {
   const impact = { product: 'MV', batch_no: 'MV-90001', note: '第一批损失依据', outcome: 'reduced', loss_kg: 150 }
   const row = { id: 'event', equipment_name: '304B', workshop_code: '103',
@@ -104,17 +150,7 @@ it('clears the previous loss and note on a manual batch switch', async () => {
       root.render(<App><DowntimePanel workshops={[{ code: '103', name: '103车间', is_enabled: true }]}
         onClose={() => undefined} /></App>)
     })
-    const open = Array.from(document.querySelectorAll('button')).find(node => node.textContent === '确认批次影响')
-    expect(open).toBeDefined()
-    await act(async () => { open?.click() })
-    const select = document.querySelector('.ant-modal .ant-select')
-    expect(select).toBeTruthy()
-    await act(async () => {
-      select?.querySelector('input')?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
-    })
-    const option = document.querySelector<HTMLElement>('.ant-select-item-option')
-    expect(option).toBeTruthy()
-    await act(async () => { option?.click() })
+    const option = await selectFirstImpact()
     expect(document.querySelector('textarea')?.value).toBe('第一批损失依据')
     const input = document.querySelector<HTMLInputElement>('input#batch_no')
     expect(input?.value).toBe('MV-90001')
