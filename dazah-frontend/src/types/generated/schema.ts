@@ -3744,6 +3744,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/equipment/repair/downtime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询设备停机及生产影响 */
+        get: operations["list_downtime_api_v1_equipment_repair_downtime_get"];
+        put?: never;
+        /** 登记设备停机 */
+        post: operations["create_downtime_api_v1_equipment_repair_downtime_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/equipment/repair/downtime/equipment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按车间查找可登记停机的设备 */
+        get: operations["downtime_equipment_api_v1_equipment_repair_downtime_equipment_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/equipment/repair/downtime/{event_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 更新停机时间与恢复状态 */
+        put: operations["update_downtime_api_v1_equipment_repair_downtime__event_id__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/equipment/repair/downtime/{event_id}/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查找可能受停机影响的批次 */
+        get: operations["candidates_api_v1_equipment_repair_downtime__event_id__candidates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/equipment/repair/downtime/{event_id}/impact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 确认停机对单批的生产影响 */
+        put: operations["confirm_impact_api_v1_equipment_repair_downtime__event_id__impact_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/equipment/repair/export": {
         parameters: {
             query?: never;
@@ -10399,6 +10485,41 @@ export interface paths {
         };
         /** 生产管理模块信息 */
         get: operations["read_production_module_api_v1_production__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/batch-archives": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询生产批次电子档案 */
+        get: operations["get_archive_api_v1_production_batch_archives_get"];
+        put?: never;
+        /** 确认批次档案归档及修订 */
+        post: operations["archive_batch_api_v1_production_batch_archives_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/batch-archives/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 导出批次电子档案 PDF */
+        get: operations["export_archive_api_v1_production_batch_archives_export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -32234,6 +32355,24 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ApiResponseEnvelope[BatchArchive] */
+        ApiResponseEnvelope_BatchArchive_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["BatchArchive"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ApiResponseEnvelope[BatchImportDocumentAttachmentsResult] */
         ApiResponseEnvelope_BatchImportDocumentAttachmentsResult_: {
             /**
@@ -33268,6 +33407,42 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["DormitoryRoomRecommendation"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[DowntimeList] */
+        ApiResponseEnvelope_DowntimeList_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["DowntimeList"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[DowntimeOut] */
+        ApiResponseEnvelope_DowntimeOut_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["DowntimeOut"];
             /**
              * Message
              * @default success
@@ -36280,6 +36455,25 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ApiResponseEnvelope[list[BatchCandidate]] */
+        ApiResponseEnvelope_list_BatchCandidate__: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            /** Data */
+            data: components["schemas"]["BatchCandidate"][];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ApiResponseEnvelope[list[CapaListItem]] */
         ApiResponseEnvelope_list_CapaListItem__: {
             /**
@@ -36574,6 +36768,25 @@ export interface components {
             code: number;
             /** Data */
             data: components["schemas"]["DocumentEntryOut"][];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[list[DowntimeEquipment]] */
+        ApiResponseEnvelope_list_DowntimeEquipment__: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            /** Data */
+            data: components["schemas"]["DowntimeEquipment"][];
             /**
              * Message
              * @default success
@@ -37461,6 +37674,45 @@ export interface components {
              * @default
              */
             reason: string;
+        };
+        /** ArchivePhoto */
+        ArchivePhoto: {
+            /**
+             * Batch Id
+             * Format: uuid
+             */
+            batch_id: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Original Filename */
+            original_filename: string;
+            /** Sheet Number */
+            sheet_number: number;
+            /** Stage */
+            stage: string;
+            /** Version */
+            version: number;
+        };
+        /** ArchiveRevision */
+        ArchiveRevision: {
+            /** Author */
+            author: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Digest */
+            digest: string;
+            /** Missing Reason */
+            missing_reason: string;
+            /** Reason */
+            reason: string;
+            /** Version */
+            version: number;
         };
         /** AssignUserRoleRequest */
         AssignUserRoleRequest: {
@@ -38401,6 +38653,18 @@ export interface components {
              */
             yield_kg?: number | null;
         };
+        /** BatchArchive */
+        BatchArchive: {
+            content: components["schemas"]["BatchContent"];
+            /** Digest */
+            digest: string;
+            /** Missing */
+            missing: string[];
+            /** Version */
+            version?: number | null;
+            /** Versions */
+            versions: components["schemas"]["ArchiveRevision"][];
+        };
         /** BatchAuditRequest */
         BatchAuditRequest: {
             /** Ids */
@@ -38412,6 +38676,22 @@ export interface components {
              * @description approved 或 rejected
              */
             status: string;
+        };
+        /** BatchCandidate */
+        BatchCandidate: {
+            /** Batch No */
+            batch_no: string;
+            /** Ended At */
+            ended_at: string | null;
+            /**
+             * Match
+             * @enum {string}
+             */
+            match: "actual" | "review";
+            /** Product */
+            product: string;
+            /** Started At */
+            started_at: string | null;
         };
         /** BatchCheckFinding */
         BatchCheckFinding: {
@@ -38456,6 +38736,16 @@ export interface components {
             kind: "archive" | "draft";
             /** Sheet Name */
             sheet_name: string;
+        };
+        /** BatchContent */
+        BatchContent: {
+            batch: components["schemas"]["ScheduleTrackingBatch"];
+            /** Downtime */
+            downtime: components["schemas"]["DowntimeOut"][];
+            /** Photos */
+            photos: components["schemas"]["ArchivePhoto"][];
+            /** Product */
+            product: string;
         };
         /**
          * BatchCreate
@@ -42620,6 +42910,27 @@ export interface components {
          * @enum {string}
          */
         CompletionMethod: "normal" | "early_termination";
+        /** ConfirmArchive */
+        ConfirmArchive: {
+            /** Batch No */
+            batch_no: string;
+            /** Digest */
+            digest: string;
+            /** Expected Version */
+            expected_version: number;
+            /**
+             * Missing Reason
+             * @default
+             */
+            missing_reason: string;
+            /** Product */
+            product: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+        };
         /** ConfirmBody */
         ConfirmBody: {
             /** Actual Tank No */
@@ -47842,6 +48153,102 @@ export interface components {
              * @default 0
              */
             vacant: number;
+        };
+        /** DowntimeCreate */
+        DowntimeCreate: {
+            /** Ended At */
+            ended_at?: string | null;
+            /**
+             * Equipment Id
+             * Format: uuid
+             */
+            equipment_id: string;
+            /** Reason */
+            reason: string;
+            /** Repair Id */
+            repair_id?: string | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        };
+        /** DowntimeEquipment */
+        DowntimeEquipment: {
+            /** Equipment No */
+            equipment_no: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Workshop Code */
+            workshop_code: string;
+        };
+        /** DowntimeList */
+        DowntimeList: {
+            /** Confirmed Batches */
+            confirmed_batches: number;
+            /** Confirmed Loss Kg */
+            confirmed_loss_kg: number | null;
+            /** Event Count */
+            event_count: number;
+            /** Items */
+            items: components["schemas"]["DowntimeOut"][];
+            /** Pending Losses */
+            pending_losses: number;
+            /** Stopped Minutes */
+            stopped_minutes: number;
+            /** Total */
+            total: number;
+        };
+        /** DowntimeOut */
+        DowntimeOut: {
+            /** Ended At */
+            ended_at: string | null;
+            /**
+             * Equipment Id
+             * Format: uuid
+             */
+            equipment_id: string;
+            /** Equipment Name */
+            equipment_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Impacts */
+            impacts?: components["schemas"]["ImpactOut"][];
+            /** Reason */
+            reason: string;
+            /** Repair Id */
+            repair_id: string | null;
+            /** Revision */
+            revision: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Workshop Code */
+            workshop_code: string;
+        };
+        /** DowntimeUpdate */
+        DowntimeUpdate: {
+            /** Ended At */
+            ended_at: string | null;
+            /** Expected Revision */
+            expected_revision: number;
+            /** Reason */
+            reason: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
         };
         /** DrugCreate */
         DrugCreate: {
@@ -54581,6 +54988,49 @@ export interface components {
             meta?: {
                 [key: string]: unknown;
             } | null;
+        };
+        /** ImpactConfirmation */
+        ImpactConfirmation: {
+            /** Batch No */
+            batch_no: string;
+            /** Expected Revision */
+            expected_revision: number;
+            /** Loss Kg */
+            loss_kg?: number | null;
+            /** Note */
+            note: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "delayed" | "moved" | "reduced" | "cancelled" | "none";
+            /** Product */
+            product: string;
+        };
+        /** ImpactOut */
+        ImpactOut: {
+            /** Batch No */
+            batch_no: string;
+            /** Confirmed By */
+            confirmed_by: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Loss Confirmed At */
+            loss_confirmed_at: string | null;
+            /** Loss Kg */
+            loss_kg: number | null;
+            /** Note */
+            note: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "delayed" | "moved" | "reduced" | "cancelled" | "none";
+            /** Product */
+            product: string;
         };
         /** ImpersonationExit */
         ImpersonationExit: {
@@ -87439,6 +87889,221 @@ export interface operations {
             };
         };
     };
+    list_downtime_api_v1_equipment_repair_downtime_get: {
+        parameters: {
+            query: {
+                month: string;
+                workshop?: string | null;
+                equipment_id?: string | null;
+                state?: ("open" | "closed") | null;
+                event_id?: string | null;
+                page?: number;
+                page_size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_DowntimeList_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_downtime_api_v1_equipment_repair_downtime_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DowntimeCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_DowntimeOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    downtime_equipment_api_v1_equipment_repair_downtime_equipment_get: {
+        parameters: {
+            query: {
+                workshop: string;
+                keyword?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_list_DowntimeEquipment__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_downtime_api_v1_equipment_repair_downtime__event_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DowntimeUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_DowntimeOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    candidates_api_v1_equipment_repair_downtime__event_id__candidates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_list_BatchCandidate__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_impact_api_v1_equipment_repair_downtime__event_id__impact_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                event_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImpactConfirmation"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_DowntimeOut_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     export_repair_records_api_v1_equipment_repair_export_get: {
         parameters: {
             query?: {
@@ -103346,6 +104011,111 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_archive_api_v1_production_batch_archives_get: {
+        parameters: {
+            query: {
+                product: string;
+                batch_no: string;
+                version?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_BatchArchive_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    archive_batch_api_v1_production_batch_archives_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmArchive"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_BatchArchive_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_archive_api_v1_production_batch_archives_export_get: {
+        parameters: {
+            query: {
+                product: string;
+                batch_no: string;
+                version?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */

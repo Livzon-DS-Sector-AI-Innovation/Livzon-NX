@@ -365,22 +365,20 @@ export default function FlBoardView({ month, refreshKey }: Props) {
             ))}
           </Row>
 
-          {/* 生产进度：箭头进度条（与发酵看板同组件），产量口径=实际入库÷计划 */}
+          {/* 产量达成率按实际入库量与计划量计算。 */}
           <Card
             variant="borderless"
             className="shadow-sm"
             styles={{ body: { padding: '12px 20px' } }}
           >
-            <div className="flex items-center gap-2 flex-wrap" style={{ marginBottom: 4 }}>
-              <Text strong>
-                {board ? `${monthLabel}生产进度` : '生产进度'}
-                <SourceMark
-                  content={`批次数量口径：排产表 + 入库台账——已入库（已确认）/ 在制（含待确认与滞留）/ 未投料，占当月排产总批次比例\n产量(kg)口径：仓储实际入库（已确认）÷ 产销计划\n切换右上角按钮换口径`}
-                />
-              </Text>
-              {!board?.is_current_month && <Tag color="orange">历史月</Tag>}
-            </div>
             <BatchProgressBar
+              title={<>
+                <span>
+                  {board ? `${monthLabel}生产进度` : '生产进度'}
+                  <SourceMark content="批次按当月排产统计，在制包含待确认与滞留。产量达成率按仓储已确认入库量占产销计划的比例计算。" />
+                </span>
+                {!board?.is_current_month && <Tag color="orange">历史月</Tag>}
+              </>}
               doneCount={board?.progress.by_batches.inbound ?? 0}
               pendingCount={0}
               runningCount={board?.progress.by_batches.in_progress ?? 0}
@@ -388,7 +386,7 @@ export default function FlBoardView({ month, refreshKey }: Props) {
               doneYieldKg={board?.progress.by_kg.completed_kg ?? null}
               plannedCapacityKg={board?.progress.by_kg.planned_kg ?? null}
               historical={!board?.is_current_month}
-              labels={{ done: '已入库', running: '在制', idle: '未投料' }}
+              labels={{ done: '已入库', running: '在制', idle: '未投料', noPlan: '暂无产销计划' }}
               hideZeroLegend
             />
           </Card>

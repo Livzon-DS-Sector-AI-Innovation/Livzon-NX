@@ -159,6 +159,7 @@ function BatchFields({ row, rows, snapshot, sourceBatches, canLink, onSnapshot }
     <Space orientation="vertical" size={14} style={{ width: '100%' }}>
       {canHistory && (record || actual) && <Space wrap>
         <Link href={'/production/anomalies?' + new URLSearchParams({ product: 'FA', batch: row.batch_no })}>查看历史记录与异常</Link>
+        <Link href={'/production/anomalies?' + new URLSearchParams({ product: 'FA', batch: row.batch_no, archive: '1' })}>批次档案</Link>
         {row.discharge_date && <Link href={'/production/daily-report?' + new URLSearchParams({ product: 'FA', day: row.discharge_date })}>查看放罐当日日报</Link>}
       </Space>}
       {items.length > 0 && <Descriptions

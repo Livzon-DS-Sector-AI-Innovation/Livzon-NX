@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { useAuthStore } from '@/stores/auth'
 import { hasProductionAnomalyProduct } from './useProductionPermissions'
 import type { ReactNode } from 'react'
-import { Descriptions, Drawer, Input, Select, Space, Table, Tabs, Typography } from 'antd'
+import { Button, Descriptions, Drawer, Input, Select, Space, Table, Tabs, Typography } from 'antd'
 import type { DescriptionsProps, TabsProps } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import dayjs from 'dayjs'
@@ -50,7 +50,7 @@ const groupColumns = (memberYields?: ReadonlyMap<string, number>): ColumnsType<M
   { title: '子批实测罐产（kg）', key: 'yield', render: (_, row) => row.actual?.yield_kg ?? memberYields?.get(row.batch_no) ?? '—' },
 ]
 
-export function StatinBatchDrawer({ productName, batch, onClose, actualItems, memberYields, history, tabs }: {
+export function StatinBatchDrawer({ productName, batch, onClose, actualItems, memberYields, history, tabs, onCompare }: {
   productName: string
   batch: MvFermentationBatch | null
   onClose: () => void
@@ -58,6 +58,7 @@ export function StatinBatchDrawer({ productName, batch, onClose, actualItems, me
   memberYields?: ReadonlyMap<string, number>
   history: ReturnType<typeof useStatinPlanHistory>
   tabs: TabsProps['items']
+  onCompare?: (batch: string) => void
 }) {
   const user = useAuthStore(s => s.user)
   const product = batch?.batch_no.split('-')[0] ?? ''
@@ -65,7 +66,11 @@ export function StatinBatchDrawer({ productName, batch, onClose, actualItems, me
   return <Drawer title={batch ? `${productName}发酵详情 · ${batch.batch_no}` : `${productName}发酵详情`}
     open={batch != null} onClose={onClose} size="min(1040px, 100vw)" destroyOnHidden>
     {batch && <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-      {hasProductionAnomalyProduct(user, product) && <Link href={'/production/anomalies?' + new URLSearchParams({ product, batch: batch.batch_no })}>查看历史记录与异常</Link>}
+      {hasProductionAnomalyProduct(user, product) && <Space wrap>
+        <Link href={'/production/anomalies?' + new URLSearchParams({ product, batch: batch.batch_no })}>查看历史记录与异常</Link>
+        <Link href={'/production/anomalies?' + new URLSearchParams({ product, batch: batch.batch_no, archive: '1' })}>批次档案</Link>
+      </Space>}
+      {onCompare && <Button size="small" style={{ alignSelf: 'flex-start' }} onClick={() => onCompare(batch.batch_no)}>加入工艺参数对比</Button>}
       <Descriptions title="发酵实绩" size="small" bordered column={{ xs: 1, sm: 2, xl: 3 }} items={actualItems} />
       <section>
         <Typography.Title level={5} style={{ marginTop: 0 }}>{compound ? '合并批与子批' : '排产记录'}</Typography.Title>

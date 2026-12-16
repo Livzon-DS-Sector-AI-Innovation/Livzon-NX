@@ -3,7 +3,8 @@
 import { getOverviewProductStages } from '@/lib/production-workbench'
 
 import { Suspense, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
+import BatchArchiveDrawer from '@/components/production/BatchArchiveDrawer'
 import Alert from '@/components/shared/PlatformNotice'
 import BoardNavBlocks from '@/components/production/board-nav-blocks'
 import ScheduleDailyTable from '@/components/production/ScheduleDailyTable'
@@ -39,6 +40,7 @@ function HistoryPage() {
     [user],
   )
   const params = useSearchParams()
+  const router = useRouter()
   const targetProduct = params.get('product')
   const targetTank = (params.get('tank') ?? '').trim().slice(0, 64)
   const allDates = params.get('all') === '1'
@@ -75,6 +77,12 @@ function HistoryPage() {
   return (
     <div className="p-6" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <BoardNavBlocks hideCodes={hideCodes} />
+      {params.get('archive') === '1' && targetBatch && targetProduct === productCode &&
+        <BatchArchiveDrawer key={productCode + '/' + targetBatch} product={productCode} batch={targetBatch} onClose={() => {
+          const remaining = new URLSearchParams(params.toString())
+          remaining.delete('archive')
+          router.replace('/production/anomalies?' + remaining, { scroll: false })
+        }} />}
       <ScheduleDailyTable
         key={productCode + ':' + targetProduct + ':' + targetBatch + ':' + targetTank + ':' + allDates}
         initialTank={targetProduct === productCode ? targetTank : ''}

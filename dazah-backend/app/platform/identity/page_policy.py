@@ -3923,6 +3923,22 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         scope_adapter="production.plan",
     )
     add("GET", "/daily-reports", anomalies_page, scope_adapter="production.plan")
+    add("GET", "/batch-archives", anomalies_page, scope_adapter="production.plan")
+    add(
+        "POST",
+        "/batch-archives",
+        anomalies_page,
+        "operate",
+        scope_adapter="production.plan",
+    )
+    add(
+        "GET",
+        "/batch-archives/export",
+        anomalies_page,
+        "operate",
+        "sensitive_export",
+        scope_adapter="production.plan",
+    )
     add(
         "POST",
         "/daily-reports/archive",
@@ -8209,10 +8225,19 @@ def _equipment_workbench_bindings() -> tuple[PageApiBinding, ...]:
         ),
         (
             summary,
-            ("/repair/summary", "/repair/summary/settings"),
+            (
+                "/repair/summary",
+                "/repair/summary/settings",
+                "/repair/downtime",
+                "/repair/downtime/{event_id}/candidates",
+                "/repair/downtime/equipment",
+            ),
             (
                 ("PUT", "/repair/summary/settings", "sync_config"),
                 ("DELETE", "/repair/summary/settings", "delete"),
+                ("POST", "/repair/downtime", None),
+                ("PUT", "/repair/downtime/{event_id}", None),
+                ("PUT", "/repair/downtime/{event_id}/impact", None),
             ),
         ),
         (

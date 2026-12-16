@@ -12,6 +12,7 @@ import { reviewLabels } from '@/lib/mv-integrity'
 import { findStatinBatch } from '@/lib/statin-batches'
 import { getUserErrorMessage } from '@/lib/user-error'
 import Fa450SourceControls from './Fa450SourceControls'
+import BatchProcessComparison from './BatchProcessComparison'
 import { ReviewTag } from './MvIntegrityPanels'
 import { StatinBatchDrawer, StatinBatchSearch, statinTimeLabel, type StatinActualFilter } from './StatinBatchLayout'
 import { useStatinPlanHistory } from './StatinPlanHistory'
@@ -45,7 +46,7 @@ function dischargeDates(batch: MvFermentationBatch, rows: LvWorkbookActual[]) {
   return uniqueMvValues(registered.some(Boolean) ? registered : rows.map(row => row.dischargeDate))
 }
 
-export default function LvFermentationBatchView({ requestedBatch }: { requestedBatch?: string } = {}) {
+export default function LvFermentationBatchView({ requestedBatch, openComparison }: { requestedBatch?: string; openComparison?: boolean } = {}) {
   const { canSync } = useProductionPermissions(PRODUCTION_PAGE_KEYS.overview)
   const [data, setData] = useState<MvFermentationDetails>()
   const [snapshot, setSnapshot] = useState<Fa450Snapshot | null>(null)
@@ -56,7 +57,8 @@ export default function LvFermentationBatchView({ requestedBatch }: { requestedB
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<StatinActualFilter>('all')
   const [reviewStatus, setReviewStatus] = useState<LvDataStatus | 'all'>('all')
-  const [active, setActive] = useState(requestedBatch)
+  const [active, setActive] = useState(openComparison ? undefined : requestedBatch)
+  const [comparison, setComparison] = useState<string[] | null>(openComparison ? (requestedBatch ? [requestedBatch] : []) : null)
   const [measurement, setMeasurement] = useState(lvProcessSheets[0].key)
 
   function acceptSnapshot(value: Fa450Snapshot) {
@@ -99,6 +101,28 @@ export default function LvFermentationBatchView({ requestedBatch }: { requestedB
     }
     return batches
   }, [data, latest])
+  const comparisonData = useMemo(() => {
+    if (!comparison || !sourceBatches) return null
+    const expanded = new Map(sourceBatches.map(batch => [batch.batch_no, batch]))
+    for (const batch of sourceBatches) {
+      for (const member of batch.members) {
+        if (expanded.has(member.batch_no) || findStatinBatch(sourceBatches, member.batch_no) !== batch) continue
+        expanded.set(member.batch_no, { batch_no: member.batch_no, members: [member], actual: member.actual })
+      }
+    }
+    // Historical measurements may outlive the latest schedule or summary row.
+    for (const record of latest?.rows ?? []) {
+      const number = record.batch.normalize('NFKC').trim().toUpperCase()
+      if (expanded.has(number) || !/^LV-\d{3,6}$/.test(number)) continue
+      if (lvProcessSheets.some(sheet => sheet.key === record.section)) {
+        expanded.set(number, { batch_no: number, members: [], actual: null })
+      }
+    }
+    const choices = Array.from(expanded.values())
+    // Re-index after splitting the selection so a member never supplies its parent's readings or equipment.
+    const rows = indexLvWorkbookRows(choices, latest)
+    return { rows, choices }
+  }, [comparison, sourceBatches, latest])
   const currentBatch = sourceBatches && active ? findStatinBatch(sourceBatches, active) : undefined
   const historicBatch = currentBatch?.members.length ? undefined : history.batch
   const selected = historicBatch ?? currentBatch
@@ -177,8 +201,11 @@ export default function LvFermentationBatchView({ requestedBatch }: { requestedB
     <div className="p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Typography.Title level={4}>洛伐他汀发酵批次</Typography.Title>
-        <Fa450SourceControls managed label="LV" operations={workbookOperations} canSync={canSync}
-          snapshot={snapshot} onChange={acceptSnapshot} />
+        <Space wrap>
+          <Button onClick={() => setComparison(active ? [active] : [])}>批次对比</Button>
+          <Fa450SourceControls managed label="LV" operations={workbookOperations} canSync={canSync}
+            snapshot={snapshot} onChange={acceptSnapshot} />
+        </Space>
       </div>
       {sourceError && <Typography.Text type="secondary" role="status">飞书数据来源读取失败，可在 LV 数据来源中重试。</Typography.Text>}
       {data?.archive_name && <Typography.Paragraph type="secondary">排产档案 · {data.archive_name}</Typography.Paragraph>}
@@ -211,7 +238,16 @@ export default function LvFermentationBatchView({ requestedBatch }: { requestedB
           {history.failed && <Button size="small" onClick={history.retry}>重新加载</Button>}
         </Space>
       ))}
+      {comparison && comparisonData && <BatchProcessComparison snapshot={latest} rows={comparisonData.rows} selected={comparison} onClose={() => setComparison(null)}
+        batches={comparisonData.choices.map(batch => {
+          const sourceRows = comparisonData.rows.get(batch.batch_no) ?? []
+          const rows = lvWorkbookActuals(sourceRows)
+          return { number: batch.batch_no, tanks: [...new Set(rows.flatMap(row => row.tanks))],
+            date: mvDischargeDate(batch) ?? rows[0]?.dischargeDate, yieldKg: lvBatchYields(batch, rows).total,
+            review: (summaryCounts.get(batch.batch_no) ?? 0) > 1 || lvDataStatus(batch, rows, sourceRows.length) === 'review' }
+        })} />}
       <StatinBatchDrawer productName="洛伐他汀" batch={selected ?? null} history={history} onClose={() => setActive(undefined)}
+        onCompare={batch => { setActive(undefined); setComparison([batch]) }}
         memberYields={detailYields?.members}
         actualItems={selected ? [
           { key: 'tank', label: '飞书实绩罐号', children: <Space size={6} wrap>

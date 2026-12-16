@@ -738,7 +738,6 @@ function ProductionDashboard() {
   const yieldPending = kpi?.yield_pending ?? 0
   const runningCount = kpi?.running ?? 0
   const notStarted = kpi?.pending ?? 0
-  const capacityMode = plannedCapacityKg != null && plannedCapacityKg > 0
 
   // 理论批次：按排产计划，截至今天应放罐的批次数（放罐日期已到期的计划批次）。
   // 后端 month_done_planned 即该口径；设备利用率 = 实际已放罐（已录产量）
@@ -1783,18 +1782,8 @@ function ProductionDashboard() {
             className="shadow-sm"
             styles={{ body: { padding: '12px 20px' } }}
           >
-            <div className="flex items-center justify-between flex-wrap gap-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <Text strong>{isCurrent ? '本月发酵进度' : '历史发酵进度'}</Text>
-                {!isCurrent && <Tag color="orange">历史周期</Tag>}
-              </div>
-              {!capacityMode && isCurrent && (
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  未设置计划产能，进度暂按批次数展示；请编辑「本月计划产能」后切换产能口径
-                </Text>
-              )}
-            </div>
             <BatchProgressBar
+              title={isCurrent ? '本月发酵进度' : <>历史发酵进度<Tag color="orange">历史周期</Tag></>}
               doneCount={doneWithYield}
               pendingCount={yieldPending}
               runningCount={runningCount}

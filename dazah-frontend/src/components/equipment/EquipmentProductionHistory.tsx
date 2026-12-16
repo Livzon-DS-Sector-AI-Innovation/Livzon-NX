@@ -100,7 +100,10 @@ async function readHistory(tank: string, canMv: boolean, canLv: boolean, history
 
 const columns: ColumnsType<HistoryRow> = [
   { title: '批号', dataIndex: 'batchNo', render: (batchNo: string, row) => (
-    <Link href={row.product === 'FA' ? fa450BatchHref(batchNo) : statinBatchHref(row.product, batchNo)}>{batchNo}</Link>
+    <Space wrap>
+      <Link href={row.product === 'FA' ? fa450BatchHref(batchNo) : statinBatchHref(row.product, batchNo)}>{batchNo}</Link>
+      <Link href={'/production/anomalies?' + new URLSearchParams({ product: row.product, batch: batchNo, archive: '1' })}>档案</Link>
+    </Space>
   ) },
   { title: '产品', key: 'product', render: (_, row) => row.product === 'FA' ? 'L-苯丙氨酸' : STATIN_PRODUCTS[row.product] },
   { title: '相关日期', key: 'date', render: (_, { date }) => date?.start && date.end && date.start !== date.end

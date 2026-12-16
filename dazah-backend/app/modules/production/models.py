@@ -868,6 +868,9 @@ class LabelVerification(BaseModel):
 
 # ── 导入子模块模型，确保 Alembic 可发现 ──
 from app.modules.production.ai_analysis_models import AiAnalysis  # noqa: F401, E402
+from app.modules.production.batch_archive_models import (  # noqa: F401, E402
+    BatchArchiveVersion,
+)
 from app.modules.production.broth_receive_models import BrothReceive  # noqa: F401, E402
 from app.modules.production.centrifuge1_models import Centrifuge1  # noqa: F401, E402
 from app.modules.production.centrifuge2_models import Centrifuge2  # noqa: F401, E402

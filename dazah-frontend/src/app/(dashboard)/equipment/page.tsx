@@ -28,9 +28,11 @@ const DEFAULT_WORKSHOP_CODE = '201-1'
 export default async function EquipmentConsolePage({
   searchParams,
 }: {
-  searchParams: Promise<{ workshop?: string | string[]; module?: string | string[] }>
+  searchParams: Promise<{ workshop?: string | string[]; module?: string | string[]; downtime?: string; month?: string }>
 }) {
-  const { workshop, module: moduleParam } = await searchParams
+  const { workshop, module: moduleParam, downtime, month } = await searchParams
+  const eventId = typeof downtime === 'string' && /^[0-9a-f-]{36}$/i.test(downtime) ? downtime : undefined
+  const eventMonth = typeof month === 'string' && /^\d{4}-(0[1-9]|1[0-2])-01$/.test(month) ? month : undefined
   const selectedModule = typeof moduleParam === 'string' ? moduleParam : undefined
   const requestedCode = isEquipmentWorkshopCode(workshop) ? workshop : undefined
   const { user, status } = await getCurrentSession()
@@ -60,7 +62,7 @@ export default async function EquipmentConsolePage({
     return (
       <>
         {visibleWorkshops === null && <WorkshopDirectoryNotice status="unavailable" />}
-        <SummaryView workshops={visibleWorkshops} />
+        <SummaryView key={eventId ?? 'summary'} workshops={visibleWorkshops} initialDowntime={eventId} initialMonth={eventMonth} />
       </>
     )
   }

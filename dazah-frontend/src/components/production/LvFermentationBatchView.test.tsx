@@ -57,6 +57,32 @@ it('uses kg from a unique matching LV summary only when registered yield is miss
   }
 })
 
+it('shows the selected child with its own process readings, equipment and yield', async () => {
+  const root = createRoot(document.createElement('div'))
+  getLvWorkbookSnapshot.mockResolvedValue({ code: 200, data: {
+    sheets: [{ section: 'ph', url: 'https://example.test/sheets/demo', headers: [{}, { G: '接后', H: '2h' }] }],
+    rows: [
+      { batch: 'LV-26052', row: 5, section: 'summary', values: { V: '306B', BB: '100' } },
+      { batch: 'LV-26053', row: 6, section: 'summary', values: { V: '301B', BB: '88.4' } },
+      { batch: 'LV-26053', row: 7, section: 'ph', values: { G: '7.1', H: '7.2' } },
+    ],
+  } })
+  getStatinFermentationDetails.mockResolvedValue({ code: 200, data: { batches: [{
+    batch_no: 'LV-26052/053', actual: null,
+    members: [{ batch_no: 'LV-26052', fermenter: '306B' }, { batch_no: 'LV-26053', fermenter: '301B' }],
+  }] } })
+  try {
+    await act(async () => { root.render(<LvFermentationBatchView requestedBatch="LV-26053" openComparison />) })
+    const table = document.querySelector('[role="dialog"] tbody')
+    expect(table?.textContent).toContain('2 个测点')
+    expect(table?.textContent).toContain('301B')
+    expect(table?.textContent).toContain('88.4')
+    expect(table?.textContent).not.toContain('306B')
+  } finally {
+    act(() => root.unmount())
+  }
+})
+
 it('opens a compound LV batch from its child and preserves the child measurement', async () => {
   const parent = document.createElement('div')
   const root = createRoot(parent)
@@ -193,4 +219,21 @@ it.each([
     parent.remove()
     useAuthStore.setState({ user: previousUser })
   }
+})
+
+it('keeps a historical batch with only a process row in the comparison', async () => {
+  const root = createRoot(document.createElement('div'))
+  getStatinFermentationDetails.mockResolvedValue({ code: 200, data: { batches: [] } })
+  getLvWorkbookSnapshot.mockResolvedValue({ code: 200, data: {
+    rows: [{ section: 'ph', batch: 'LV-99703', row: 5, values: { H: '6.78', I: '6.79' } }],
+    sheets: [{ section: 'ph', title: 'pH', url: 'https://example.test/sheets/demo?sheet=a', headers: [{}, { H: '13hr', I: '16hr' }] }],
+  } })
+  try {
+    await act(async () => {
+      root.render(<LvFermentationBatchView requestedBatch="LV-99703" openComparison />)
+    })
+    const row = document.querySelector('[role="dialog"] tr[data-row-key="LV-99703"]')
+    expect(row?.textContent).toContain('2 个测点')
+    expect(row?.textContent).toContain('13–16 h')
+  } finally { act(() => root.unmount()) }
 })
