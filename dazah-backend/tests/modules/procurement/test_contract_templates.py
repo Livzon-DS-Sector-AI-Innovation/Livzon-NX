@@ -108,6 +108,25 @@ def test_order_number_sample_is_a_blank() -> None:
     assert blanks[0]["text"] == "PO2609160016"
 
 
+def test_red_font_samples_stay_out_of_the_clause_text() -> None:
+    document = Document()
+    paragraph = document.add_paragraph("合同编号：")
+    sample = paragraph.add_run("LZNX20260605-P0438")
+    sample.font.color.rgb = RGBColor(0xFF, 0x00, 0x00)
+    paragraph.add_run("。卖方按约定交货。")
+    buffer = BytesIO()
+    document.save(buffer)
+    layout = parse_template_docx(buffer.getvalue())
+    parts = layout["blocks"][0]["parts"]
+    shown = "".join(part["text"] for part in parts if not part.get("fill"))
+    fills = [part for part in parts if part.get("fill")]
+    assert "LZNX20260605-P0438" not in shown
+    assert "卖方按约定交货" in shown
+    assert fills[0]["text"] == "LZNX20260605-P0438"
+    assert fills[0]["bind"] == "contract_number"
+    assert fills[0]["slot"] == 0
+
+
 def test_uploaded_template_keeps_clause_text_and_marks_red_fields() -> None:
     document = Document()
     document.add_paragraph(

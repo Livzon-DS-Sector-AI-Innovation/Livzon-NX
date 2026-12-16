@@ -388,6 +388,18 @@ def _is_amountish(text: str) -> bool:
     return any(word in token for word in ("元", "角", "分", "佰", "仟", "万"))
 
 
+def _is_red_color(value: str) -> bool:
+    token = value.strip().upper()
+    if token in {"FF0000", "C00000"}:
+        return True
+    if len(token) != 6 or any(char not in "0123456789ABCDEF" for char in token):
+        return False
+    red = int(token[0:2], 16)
+    green = int(token[2:4], 16)
+    blue = int(token[4:6], 16)
+    return red >= 180 and green <= 100 and blue <= 100
+
+
 def _is_highlighted_run(run: Any) -> bool:
     from docx.oxml.ns import qn
 
@@ -398,9 +410,12 @@ def _is_highlighted_run(run: Any) -> bool:
     if highlight is not None and (highlight.get(qn("w:val")) or "").lower() == "red":
         return True
     shading = rpr.find(qn("w:shd"))
-    if shading is None:
+    if shading is not None and _is_red_color(shading.get(qn("w:fill")) or ""):
+        return True
+    color = rpr.find(qn("w:color"))
+    if color is None:
         return False
-    return (shading.get(qn("w:fill")) or "").upper() in {"FF0000", "C00000"}
+    return _is_red_color(color.get(qn("w:val")) or "")
 
 
 def _parts_of(paragraph: Any) -> list[dict[str, Any]]:
