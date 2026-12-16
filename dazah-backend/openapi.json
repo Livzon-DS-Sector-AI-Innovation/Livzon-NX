@@ -19129,7 +19129,7 @@
         "properties": {
           "file": {
             "contentMediaType": "application/octet-stream",
-            "description": "docx 合同模板",
+            "description": "doc 或 docx 合同模板",
             "title": "File",
             "type": "string"
           }
@@ -26825,6 +26825,41 @@
         "title": "ConfirmProductionStatusRequest",
         "type": "object"
       },
+      "ContractAward": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContractDraftItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "supplier_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Id"
+          },
+          "supplier_name": {
+            "default": "",
+            "title": "Supplier Name",
+            "type": "string"
+          }
+        },
+        "title": "ContractAward",
+        "type": "object"
+      },
       "ContractCategory": {
         "enum": [
           "fixed-assets",
@@ -27177,6 +27212,13 @@
             "title": "Author Letter",
             "type": "string"
           },
+          "awards": {
+            "items": {
+              "$ref": "#/components/schemas/ContractAward"
+            },
+            "title": "Awards",
+            "type": "array"
+          },
           "draft": {
             "$ref": "#/components/schemas/ContractDraft"
           },
@@ -27351,6 +27393,14 @@
             "title": "Delivery Terms",
             "type": "string"
           },
+          "highlight_fills": {
+            "description": "按模板红色底色的顺序，页面上改过的填写内容",
+            "items": {
+              "type": "string"
+            },
+            "title": "Highlight Fills",
+            "type": "array"
+          },
           "installation_days": {
             "anyOf": [
               {
@@ -27459,6 +27509,14 @@
             ],
             "description": "供应商主数据 ID",
             "title": "Supplier Id"
+          },
+          "table_widths": {
+            "description": "采购明细表各列宽度百分比，按页面上拖好的列宽",
+            "items": {
+              "type": "number"
+            },
+            "title": "Table Widths",
+            "type": "array"
           },
           "tax_rate": {
             "anyOf": [
@@ -98239,6 +98297,12 @@
             "title": "Recognized Fields",
             "type": "array"
           },
+          "removed_count": {
+            "default": 0,
+            "description": "清洗掉的不完整供应商数",
+            "title": "Removed Count",
+            "type": "integer"
+          },
           "sheet_name": {
             "default": "",
             "description": "导入工作表",
@@ -98524,6 +98588,20 @@
             "default": "",
             "description": "营业范围",
             "title": "Business Scope",
+            "type": "string"
+          },
+          "contact_name": {
+            "default": "",
+            "description": "联系人",
+            "maxLength": 100,
+            "title": "Contact Name",
+            "type": "string"
+          },
+          "contact_phone": {
+            "default": "",
+            "description": "联系方式",
+            "maxLength": 32,
+            "title": "Contact Phone",
             "type": "string"
           },
           "credit_code": {
@@ -98831,6 +98909,18 @@
             "default": "",
             "description": "营业范围",
             "title": "Business Scope",
+            "type": "string"
+          },
+          "contact_name": {
+            "default": "",
+            "description": "联系人",
+            "title": "Contact Name",
+            "type": "string"
+          },
+          "contact_phone": {
+            "default": "",
+            "description": "联系方式",
+            "title": "Contact Phone",
             "type": "string"
           },
           "created_at": {
@@ -162876,7 +162966,7 @@
     },
     "/api/v1/procurement/contract-templates/{category}": {
       "post": {
-        "description": "上传对应类别的 docx。正文里红色字体或红色底色是生成时要替换的内容。",
+        "description": "上传对应类别的 doc 或 docx。正文里红色字体或红色底色是生成时要替换的内容。",
         "operationId": "upload_contract_template_file_api_v1_procurement_contract_templates__category__post",
         "parameters": [
           {
@@ -162994,6 +163084,63 @@
           }
         },
         "summary": "下载当前合同模板",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
+    "/api/v1/procurement/contract-templates/{category}/layout": {
+      "get": {
+        "operationId": "get_contract_template_layout_api_v1_procurement_contract_templates__category__layout_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContractCategory"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Contract Template Layout Api V1 Procurement Contract Templates  Category  Layout Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "识别合同模板原文和填写位置",
         "tags": [
           "采购管理"
         ]
@@ -163209,6 +163356,55 @@
           }
         },
         "summary": "生成采购合同",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
+    "/api/v1/procurement/contracts/group-message/recall": {
+      "post": {
+        "operationId": "recall_contract_group_message_route_api_v1_procurement_contracts_group_message_recall_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Recall Contract Group Message Route Api V1 Procurement Contracts Group Message Recall Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "撤回合同号群里最近一条流水消息",
         "tags": [
           "采购管理"
         ]
@@ -166053,6 +166249,18 @@
         "description": "上传 xlsx、xlsm、csv 或 tsv。按表头识别供应商主数据，与已有记录按编码、信用代码或全称互补合并，不删除另一份表里的供应商。",
         "operationId": "import_supplier_records_api_v1_procurement_suppliers_import_post",
         "parameters": [
+          {
+            "description": "合并后去掉没有统一社会信用代码或银行账号的供应商",
+            "in": "query",
+            "name": "clean",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "合并后去掉没有统一社会信用代码或银行账号的供应商",
+              "title": "Clean",
+              "type": "boolean"
+            }
+          },
           {
             "in": "cookie",
             "name": "auth_token",

@@ -9603,7 +9603,7 @@ export interface paths {
         put?: never;
         /**
          * 上传合同模板
-         * @description 上传对应类别的 docx。正文里红色字体或红色底色是生成时要替换的内容。
+         * @description 上传对应类别的 doc 或 docx。正文里红色字体或红色底色是生成时要替换的内容。
          */
         post: operations["upload_contract_template_file_api_v1_procurement_contract_templates__category__post"];
         delete?: never;
@@ -9621,6 +9621,23 @@ export interface paths {
         };
         /** 下载当前合同模板 */
         get: operations["download_contract_template_file_api_v1_procurement_contract_templates__category__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/procurement/contract-templates/{category}/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 识别合同模板原文和填写位置 */
+        get: operations["get_contract_template_layout_api_v1_procurement_contract_templates__category__layout_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -9683,6 +9700,23 @@ export interface paths {
          * @description 根据合同分类、基础信息、供应商信息和明细行生成 Word 合同。
          */
         post: operations["create_contract_api_v1_procurement_contracts_generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/procurement/contracts/group-message/recall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 撤回合同号群里最近一条流水消息 */
+        post: operations["recall_contract_group_message_route_api_v1_procurement_contracts_group_message_recall_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -39833,7 +39867,7 @@ export interface components {
         Body_upload_contract_template_file_api_v1_procurement_contract_templates__category__post: {
             /**
              * File
-             * @description docx 合同模板
+             * @description doc 或 docx 合同模板
              */
             file: string;
         };
@@ -42769,6 +42803,23 @@ export interface components {
             /** Week Key */
             week_key: string;
         };
+        /** ContractAward */
+        ContractAward: {
+            /** Items */
+            items?: components["schemas"]["ContractDraftItem"][];
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Supplier Id */
+            supplier_id?: string | null;
+            /**
+             * Supplier Name
+             * @default
+             */
+            supplier_name: string;
+        };
         /**
          * ContractCategory
          * @enum {string}
@@ -42951,6 +43002,8 @@ export interface components {
              * @default
              */
             author_letter: string;
+            /** Awards */
+            awards?: components["schemas"]["ContractAward"][];
             draft: components["schemas"]["ContractDraft"];
             /** Questions */
             questions?: components["schemas"]["ContractExtractQuestion"][];
@@ -43064,6 +43117,11 @@ export interface components {
              */
             delivery_terms: string;
             /**
+             * Highlight Fills
+             * @description 按模板红色底色的顺序，页面上改过的填写内容
+             */
+            highlight_fills?: string[];
+            /**
              * Installation Days
              * @description 安装调试工作日
              */
@@ -43118,6 +43176,11 @@ export interface components {
              * @description 供应商主数据 ID
              */
             supplier_id?: string | null;
+            /**
+             * Table Widths
+             * @description 采购明细表各列宽度百分比，按页面上拖好的列宽
+             */
+            table_widths?: number[];
             /**
              * Tax Rate
              * @description 增值税税率
@@ -72432,6 +72495,12 @@ export interface components {
              */
             recognized_fields?: string[];
             /**
+             * Removed Count
+             * @description 清洗掉的不完整供应商数
+             * @default 0
+             */
+            removed_count: number;
+            /**
              * Sheet Name
              * @description 导入工作表
              * @default
@@ -72608,6 +72677,18 @@ export interface components {
              * @default
              */
             business_scope: string;
+            /**
+             * Contact Name
+             * @description 联系人
+             * @default
+             */
+            contact_name: string;
+            /**
+             * Contact Phone
+             * @description 联系方式
+             * @default
+             */
+            contact_phone: string;
             /**
              * Credit Code
              * @description 统一社会信用代码
@@ -72797,6 +72878,18 @@ export interface components {
              * @default
              */
             business_scope: string;
+            /**
+             * Contact Name
+             * @description 联系人
+             * @default
+             */
+            contact_name: string;
+            /**
+             * Contact Phone
+             * @description 联系方式
+             * @default
+             */
+            contact_phone: string;
             /**
              * Created At
              * @description 导入时间
@@ -102146,6 +102239,39 @@ export interface operations {
             };
         };
     };
+    get_contract_template_layout_api_v1_procurement_contract_templates__category__layout_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category: components["schemas"]["ContractCategory"];
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_contract_generation_records_api_v1_procurement_contracts_get: {
         parameters: {
             query?: {
@@ -102233,6 +102359,37 @@ export interface operations {
                 "application/json": components["schemas"]["ContractGenerateRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recall_contract_group_message_route_api_v1_procurement_contracts_group_message_recall_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -103652,7 +103809,10 @@ export interface operations {
     };
     import_supplier_records_api_v1_procurement_suppliers_import_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 合并后去掉没有统一社会信用代码或银行账号的供应商 */
+                clean?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: {

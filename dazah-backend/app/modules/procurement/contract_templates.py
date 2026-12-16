@@ -117,7 +117,7 @@ def _is_legacy_doc(content: bytes, filename: str) -> bool:
     return Path(filename).suffix.lower() == ".doc"
 
 
-def _document_text(document: Document) -> str:
+def _document_text(document: Any) -> str:
     parts = [paragraph.text for paragraph in document.paragraphs]
     for table in document.tables:
         for row in table.rows:
@@ -255,7 +255,7 @@ def parse_template_docx(content: bytes) -> dict[str, Any]:
     return parse_template_document(Document(BytesIO(content)))
 
 
-def parse_template_document(document: Document) -> dict[str, Any]:
+def parse_template_document(document: Any) -> dict[str, Any]:
     from docx.oxml.ns import qn
     from docx.table import Table
     from docx.text.paragraph import Paragraph
@@ -827,7 +827,7 @@ def _row_text(row: dict[str, Any]) -> str:
     return "".join(_parts_text(cell["parts"]) for cell in row["cells"])
 
 
-def apply_table_widths(document: Document, percents: list[float]) -> None:
+def apply_table_widths(document: Any, percents: list[float]) -> None:
     from docx.oxml.ns import qn
     from docx.table import Table
 
@@ -878,7 +878,7 @@ def _set_cell_width(cell: Any, width: int) -> None:
 
 
 def apply_highlight_fills(
-    document: Document,
+    document: Any,
     values: list[str],
     *,
     contract_number: str = "",
@@ -905,7 +905,7 @@ def apply_highlight_fills(
             _write_table(Table(child, document), cursor, number)
 
 
-def _insert_item_rows(document: Document, extra: int) -> None:
+def _insert_item_rows(document: Any, extra: int) -> None:
     from copy import deepcopy
 
     from docx.oxml.ns import qn
