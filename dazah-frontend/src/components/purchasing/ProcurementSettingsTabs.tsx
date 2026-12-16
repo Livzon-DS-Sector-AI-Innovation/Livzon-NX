@@ -3,8 +3,10 @@
 import { useState } from 'react'
 import { Tabs } from 'antd'
 import { ProcurementContractLedgerSettings } from './ProcurementContractLedgerSettings'
+import { ProcurementContractTemplateSettings } from './ProcurementContractTemplateSettings'
 import { ProcurementMaterialSourceSettingsClient } from './ProcurementMaterialSourceSettingsClient'
 import { ProcurementPriceImportSettings } from './ProcurementPriceImportSettings'
+import { ProcurementSupplierImportSettings } from './ProcurementSupplierImportSettings'
 import type {
   ContractLedgerConfigResponse,
   MaterialSourceConfigResponse,
@@ -54,6 +56,16 @@ export function ProcurementSettingsTabs({
               initialLoadFailed={initialLedgerLoadFailed}
             />
           ),
+        },
+        {
+          key: 'suppliers',
+          label: '供应商资料',
+          children: <ProcurementSupplierImportSettings />,
+        },
+        {
+          key: 'templates',
+          label: '合同模板',
+          children: <ProcurementContractTemplateSettings />,
         },
       ]}
     />

@@ -24,7 +24,9 @@ async def test_energy_bot_delivery_passes_stable_uuid_and_explicit_credentials(
     def client(**kwargs: object) -> httpx.AsyncClient:
         return actual_client(transport=transport)
 
-    monkeypatch.setattr("app.platform.integrations.feishu.im.httpx.AsyncClient", client)
+    monkeypatch.setattr(
+        "app.platform.integrations.feishu.im.open_feishu_client", client
+    )
     result = await send_feishu_message(
         tenant_access_token="fake-test-token",
         receive_id="employee-test",

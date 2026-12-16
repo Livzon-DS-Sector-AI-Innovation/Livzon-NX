@@ -15,7 +15,10 @@ from app.core.llm.exceptions import LLMConfigError
 
 @pytest.fixture(autouse=True)
 def egress_policy(monkeypatch):
-    settings = SimpleNamespace(LLM_ALLOWED_PRIVATE_API_ORIGINS="")
+    settings = SimpleNamespace(
+        LLM_ALLOWED_PRIVATE_API_ORIGINS="",
+        FEISHU_HTTPS_PROXY="",
+    )
     monkeypatch.setattr(http_security, "get_settings", lambda: settings)
     return settings
 
@@ -148,6 +151,15 @@ async def test_mixed_public_and_private_dns_answers_fail_before_connect(monkeypa
         with pytest.raises(LLMConfigError):
             await client.post("https://provider.example/chat/completions")
     send.assert_not_awaited()
+
+
+def test_provider_client_uses_the_container_egress_proxy(egress_policy):
+    egress_policy.FEISHU_HTTPS_PROXY = "http://proxy.example:17890"
+    client = http_security.provider_client()
+    transport = next(iter(client._mounts.values()))
+    proxy_url = transport._pool._proxy_url
+    assert proxy_url.host == b"proxy.example"
+    assert proxy_url.port == 17890
 
 
 async def test_invalid_dns_and_timeout_are_sanitized(monkeypatch):

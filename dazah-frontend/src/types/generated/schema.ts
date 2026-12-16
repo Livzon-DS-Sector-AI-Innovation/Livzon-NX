@@ -9575,6 +9575,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/procurement/contract-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看已上传的合同模板 */
+        get: operations["list_uploaded_contract_templates_api_v1_procurement_contract_templates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/procurement/contract-templates/{category}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 上传合同模板
+         * @description 上传对应类别的 doc 或 docx。正文里红色字体或红色底色是生成时要替换的内容。
+         */
+        post: operations["upload_contract_template_file_api_v1_procurement_contract_templates__category__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/procurement/contract-templates/{category}/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 下载当前合同模板 */
+        get: operations["download_contract_template_file_api_v1_procurement_contract_templates__category__file_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/procurement/contract-templates/{category}/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 识别合同模板原文和填写位置 */
+        get: operations["get_contract_template_layout_api_v1_procurement_contract_templates__category__layout_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/procurement/contracts": {
         parameters: {
             query?: never;
@@ -9595,6 +9666,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/procurement/contracts/extract": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 从标书或报价识别合同草稿
+         * @description 识别照片、Word、PDF 和表格。不能确定的内容作为问题返回，供应商资料以供应商管理为准。
+         */
+        post: operations["extract_contract_source_api_v1_procurement_contracts_extract_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/procurement/contracts/generate": {
         parameters: {
             query?: never;
@@ -9609,6 +9700,23 @@ export interface paths {
          * @description 根据合同分类、基础信息、供应商信息和明细行生成 Word 合同。
          */
         post: operations["create_contract_api_v1_procurement_contracts_generate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/procurement/contracts/group-message/recall": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 撤回合同号群里最近一条流水消息 */
+        post: operations["recall_contract_group_message_route_api_v1_procurement_contracts_group_message_recall_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10267,9 +10375,29 @@ export interface paths {
         put?: never;
         /**
          * 导入供应商清单表格
-         * @description 上传 xlsx、xlsm、csv 或 tsv 表格文件，按文件表头读取字段并替换当前供应商清单。
+         * @description 上传 xlsx、xlsm、csv 或 tsv。按表头识别供应商主数据，与已有记录按编码、信用代码或全称互补合并，不删除另一份表里的供应商。
          */
         post: operations["import_supplier_records_api_v1_procurement_suppliers_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/procurement/suppliers/{supplier_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 修改供应商主数据
+         * @description 只保留供应商编码、名称、信用代码、经营信息和银行账户。
+         */
+        put: operations["update_supplier_record_api_v1_procurement_suppliers__supplier_id__put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -39092,6 +39220,19 @@ export interface components {
             /** File */
             file: string;
         };
+        /** Body_extract_contract_source_api_v1_procurement_contracts_extract_post */
+        Body_extract_contract_source_api_v1_procurement_contracts_extract_post: {
+            /**
+             * Answers
+             * @default
+             */
+            answers: string;
+            category: components["schemas"]["ContractCategory"];
+            /** Files */
+            files?: string[] | null;
+            /** Supplier Id */
+            supplier_id?: string | null;
+        };
         /** Body_extract_exam_document_text_api_v1_hr_ai_exam_extract_text_post */
         Body_extract_exam_document_text_api_v1_hr_ai_exam_extract_text_post: {
             /** File */
@@ -39720,6 +39861,14 @@ export interface components {
         /** Body_upload_certificate_file_api_v1_safety_work_certificates__certificate_id__files_post */
         Body_upload_certificate_file_api_v1_safety_work_certificates__certificate_id__files_post: {
             /** File */
+            file: string;
+        };
+        /** Body_upload_contract_template_file_api_v1_procurement_contract_templates__category__post */
+        Body_upload_contract_template_file_api_v1_procurement_contract_templates__category__post: {
+            /**
+             * File
+             * @description doc 或 docx 合同模板
+             */
             file: string;
         };
         /** Body_upload_deviation_ai_session_attachment_api_v1_quality_ai_deviations__deviation_id__session_attachments_post */
@@ -42654,11 +42803,218 @@ export interface components {
             /** Week Key */
             week_key: string;
         };
+        /** ContractAward */
+        ContractAward: {
+            /** Items */
+            items?: components["schemas"]["ContractDraftItem"][];
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /** Supplier Id */
+            supplier_id?: string | null;
+            /**
+             * Supplier Name
+             * @default
+             */
+            supplier_name: string;
+        };
         /**
          * ContractCategory
          * @enum {string}
          */
         ContractCategory: "fixed-assets" | "consumables" | "hardware" | "raw-materials";
+        /** ContractDraft */
+        ContractDraft: {
+            /**
+             * Arrival Payment Condition
+             * @default
+             */
+            arrival_payment_condition: string;
+            /**
+             * Arrival Payment Method
+             * @default
+             */
+            arrival_payment_method: string;
+            /** Arrival Payment Ratio */
+            arrival_payment_ratio?: string | null;
+            /**
+             * Attached Documents
+             * @default
+             */
+            attached_documents: string;
+            /**
+             * Attachment Note
+             * @default
+             */
+            attachment_note: string;
+            /** Buyer Copies */
+            buyer_copies?: number | null;
+            category: components["schemas"]["ContractCategory"];
+            /**
+             * Contract Date
+             * Format: date
+             */
+            contract_date: string;
+            /** Copies */
+            copies?: number | null;
+            /** Delivery Date */
+            delivery_date?: string | null;
+            /**
+             * Delivery Terms
+             * @default
+             */
+            delivery_terms: string;
+            /** Installation Days */
+            installation_days?: number | null;
+            /** Items */
+            items?: components["schemas"]["ContractDraftItem"][];
+            /**
+             * Jurisdiction
+             * @default
+             */
+            jurisdiction: string;
+            /** Maintenance Response Hours */
+            maintenance_response_hours?: number | null;
+            /** Onsite Hours */
+            onsite_hours?: number | null;
+            /** Overdue Days */
+            overdue_days?: number | null;
+            /**
+             * Payment Terms
+             * @default
+             */
+            payment_terms: string;
+            /** Response Hours */
+            response_hours?: number | null;
+            seller?: components["schemas"]["ContractPartyInfo"];
+            /**
+             * Tax Rate
+             * @default 13
+             */
+            tax_rate: string;
+            /**
+             * Title
+             * @description 合同标题
+             * @default
+             */
+            title: string;
+            /** Warranty Months */
+            warranty_months?: number | null;
+            /**
+             * Warranty Payment Method
+             * @default
+             */
+            warranty_payment_method: string;
+            /** Warranty Payment Ratio */
+            warranty_payment_ratio?: string | null;
+        };
+        /** ContractDraftItem */
+        ContractDraftItem: {
+            /**
+             * Department
+             * @description 申请部门
+             * @default
+             */
+            department: string;
+            /**
+             * Item Code
+             * @description 物料编码
+             * @default
+             */
+            item_code: string;
+            /**
+             * Manufacturer
+             * @description 生产厂家
+             * @default
+             */
+            manufacturer: string;
+            /**
+             * Name
+             * @description 货物名称
+             * @default
+             */
+            name: string;
+            /**
+             * Quantity
+             * @description 数量
+             */
+            quantity?: string | null;
+            /**
+             * Remarks
+             * @description 备注
+             * @default
+             */
+            remarks: string;
+            /**
+             * Specification
+             * @description 规格
+             * @default
+             */
+            specification: string;
+            /**
+             * Unit
+             * @description 单位
+             * @default
+             */
+            unit: string;
+            /**
+             * Unit Price
+             * @description 单价
+             */
+            unit_price?: string | null;
+        };
+        /** ContractExtractApiResponse */
+        ContractExtractApiResponse: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["ContractExtractResult"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ContractExtractQuestion */
+        ContractExtractQuestion: {
+            /** Field */
+            field: string;
+            /** Prompt */
+            prompt: string;
+        };
+        /** ContractExtractResult */
+        ContractExtractResult: {
+            /**
+             * Author Error
+             * @default
+             */
+            author_error: string;
+            /**
+             * Author Letter
+             * @default
+             */
+            author_letter: string;
+            /** Awards */
+            awards?: components["schemas"]["ContractAward"][];
+            draft: components["schemas"]["ContractDraft"];
+            /** Questions */
+            questions?: components["schemas"]["ContractExtractQuestion"][];
+            /** Supplier Id */
+            supplier_id?: string | null;
+            /**
+             * Supplier Name
+             * @default
+             */
+            supplier_name: string;
+        };
         /** ContractGenerateRequest */
         ContractGenerateRequest: {
             /**
@@ -42678,6 +43034,12 @@ export interface components {
              * @description 到货款比例
              */
             arrival_payment_ratio?: number | string | null;
+            /**
+             * Assign Contract Number
+             * @description 按签订日期、登录人和合同号群流水生成合同编号
+             * @default false
+             */
+            assign_contract_number: boolean;
             /**
              * Attached Documents
              * @description 固定资产随货资料
@@ -42755,6 +43117,11 @@ export interface components {
              */
             delivery_terms: string;
             /**
+             * Highlight Fills
+             * @description 按模板红色底色的顺序，页面上改过的填写内容
+             */
+            highlight_fills?: string[];
+            /**
              * Installation Days
              * @description 安装调试工作日
              */
@@ -42775,6 +43142,12 @@ export interface components {
              * @description 质保期满维修响应小时
              */
             maintenance_response_hours?: number | null;
+            /**
+             * Notify Contract Group
+             * @description 生成后把合同号发到合同汇报群
+             * @default false
+             */
+            notify_contract_group: boolean;
             /**
              * Onsite Hours
              * @description 质保期到场处理小时
@@ -42798,6 +43171,16 @@ export interface components {
             response_hours?: number | null;
             /** @description 卖方信息 */
             seller?: components["schemas"]["ContractPartyInfo"];
+            /**
+             * Supplier Id
+             * @description 供应商主数据 ID
+             */
+            supplier_id?: string | null;
+            /**
+             * Table Widths
+             * @description 采购明细表各列宽度百分比，按页面上拖好的列宽
+             */
+            table_widths?: number[];
             /**
              * Tax Rate
              * @description 增值税税率
@@ -43618,6 +44001,43 @@ export interface components {
              * @default false
              */
             required: boolean;
+        };
+        /** ContractTemplateFile */
+        ContractTemplateFile: {
+            category: components["schemas"]["ContractCategory"];
+            /**
+             * Filename
+             * @default
+             */
+            filename: string;
+            /** Label */
+            label: string;
+            /** Updated At */
+            updated_at?: string | null;
+            /**
+             * Uploaded
+             * @default false
+             */
+            uploaded: boolean;
+        };
+        /** ContractTemplateFileListResponse */
+        ContractTemplateFileListResponse: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            /** Data */
+            data: components["schemas"]["ContractTemplateFile"][];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** ContractTemplateMetadata */
         ContractTemplateMetadata: {
@@ -72046,6 +72466,12 @@ export interface components {
              */
             columns?: string[];
             /**
+             * Created Count
+             * @description 新增供应商数
+             * @default 0
+             */
+            created_count: number;
+            /**
              * File Name
              * @description 导入文件名
              * @default
@@ -72058,11 +72484,34 @@ export interface components {
              */
             imported_count: number;
             /**
+             * Recognized By
+             * @description rules 或 rules+ai
+             * @default rules
+             */
+            recognized_by: string;
+            /**
+             * Recognized Fields
+             * @description 识别出的字段
+             */
+            recognized_fields?: string[];
+            /**
+             * Removed Count
+             * @description 清洗掉的不完整供应商数
+             * @default 0
+             */
+            removed_count: number;
+            /**
              * Sheet Name
              * @description 导入工作表
              * @default
              */
             sheet_name: string;
+            /**
+             * Updated Count
+             * @description 补充更新的供应商数
+             * @default 0
+             */
+            updated_count: number;
         };
         /** SupplierListResponse */
         SupplierListResponse: {
@@ -72172,6 +72621,105 @@ export interface components {
              */
             updated_at: string;
         };
+        /** SupplierProfileUpdate */
+        SupplierProfileUpdate: {
+            /**
+             * Account Name
+             * @description 账户名称
+             * @default
+             */
+            account_name: string;
+            /**
+             * Bank Account
+             * @description 银行账号
+             * @default
+             */
+            bank_account: string;
+            /**
+             * Bank Branch Name
+             * @description 开户行名称
+             * @default
+             */
+            bank_branch_name: string;
+            /**
+             * Bank City
+             * @description 银行城市
+             * @default
+             */
+            bank_city: string;
+            /**
+             * Bank Line Number
+             * @description 银行行号
+             * @default
+             */
+            bank_line_number: string;
+            /**
+             * Bank Name
+             * @description 银行名称
+             * @default
+             */
+            bank_name: string;
+            /**
+             * Bank Province
+             * @description 银行省份
+             * @default
+             */
+            bank_province: string;
+            /**
+             * Business Model
+             * @description 经营模式
+             * @default
+             */
+            business_model: string;
+            /**
+             * Business Scope
+             * @description 营业范围
+             * @default
+             */
+            business_scope: string;
+            /**
+             * Contact Name
+             * @description 联系人
+             * @default
+             */
+            contact_name: string;
+            /**
+             * Contact Phone
+             * @description 联系方式
+             * @default
+             */
+            contact_phone: string;
+            /**
+             * Credit Code
+             * @description 统一社会信用代码
+             * @default
+             */
+            credit_code: string;
+            /**
+             * Registered Address
+             * @description 注册地址
+             * @default
+             */
+            registered_address: string;
+            /**
+             * Short Name
+             * @description 供应商简称
+             * @default
+             */
+            short_name: string;
+            /**
+             * Supplier Code
+             * @description 供应商编码
+             * @default
+             */
+            supplier_code: string;
+            /**
+             * Supplier Name
+             * @description 供应商全称
+             * @default
+             */
+            supplier_name: string;
+        };
         /** SupplierQualificationListResponse */
         SupplierQualificationListResponse: {
             /** Code */
@@ -72254,13 +72802,105 @@ export interface components {
             /** Message */
             message: string;
         };
+        /** SupplierRecordApiResponse */
+        SupplierRecordApiResponse: {
+            /**
+             * Code
+             * @description 响应状态码
+             * @default 200
+             */
+            code: number;
+            data?: components["schemas"]["SupplierResponse"] | null;
+            /**
+             * Message
+             * @description 响应消息
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** SupplierResponse */
         SupplierResponse: {
+            /**
+             * Account Name
+             * @description 账户名称
+             * @default
+             */
+            account_name: string;
+            /**
+             * Bank Account
+             * @description 银行账号
+             * @default
+             */
+            bank_account: string;
+            /**
+             * Bank Branch Name
+             * @description 开户行名称
+             * @default
+             */
+            bank_branch_name: string;
+            /**
+             * Bank City
+             * @description 银行城市
+             * @default
+             */
+            bank_city: string;
+            /**
+             * Bank Line Number
+             * @description 银行行号
+             * @default
+             */
+            bank_line_number: string;
+            /**
+             * Bank Name
+             * @description 银行名称
+             * @default
+             */
+            bank_name: string;
+            /**
+             * Bank Province
+             * @description 银行省份
+             * @default
+             */
+            bank_province: string;
+            /**
+             * Business Model
+             * @description 经营模式
+             * @default
+             */
+            business_model: string;
+            /**
+             * Business Scope
+             * @description 营业范围
+             * @default
+             */
+            business_scope: string;
+            /**
+             * Contact Name
+             * @description 联系人
+             * @default
+             */
+            contact_name: string;
+            /**
+             * Contact Phone
+             * @description 联系方式
+             * @default
+             */
+            contact_phone: string;
             /**
              * Created At
              * @description 导入时间
              */
             created_at?: string | null;
+            /**
+             * Credit Code
+             * @description 统一社会信用代码
+             * @default
+             */
+            credit_code: string;
             /**
              * Id
              * Format: uuid
@@ -72337,6 +72977,18 @@ export interface components {
             raw_data?: {
                 [key: string]: unknown;
             };
+            /**
+             * Registered Address
+             * @description 注册地址
+             * @default
+             */
+            registered_address: string;
+            /**
+             * Short Name
+             * @description 供应商简称
+             * @default
+             */
+            short_name: string;
             /**
              * Supplier Code
              * @description 供应商代码
@@ -101486,6 +102138,140 @@ export interface operations {
             };
         };
     };
+    list_uploaded_contract_templates_api_v1_procurement_contract_templates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractTemplateFileListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_contract_template_file_api_v1_procurement_contract_templates__category__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category: components["schemas"]["ContractCategory"];
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_contract_template_file_api_v1_procurement_contract_templates__category__post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_contract_template_file_api_v1_procurement_contract_templates__category__file_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category: components["schemas"]["ContractCategory"];
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_contract_template_layout_api_v1_procurement_contract_templates__category__layout_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                category: components["schemas"]["ContractCategory"];
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_contract_generation_records_api_v1_procurement_contracts_get: {
         parameters: {
             query?: {
@@ -101524,6 +102310,41 @@ export interface operations {
             };
         };
     };
+    extract_contract_source_api_v1_procurement_contracts_extract_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_extract_contract_source_api_v1_procurement_contracts_extract_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContractExtractApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_contract_api_v1_procurement_contracts_generate_post: {
         parameters: {
             query?: never;
@@ -101538,6 +102359,37 @@ export interface operations {
                 "application/json": components["schemas"]["ContractGenerateRequest"];
             };
         };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    recall_contract_group_message_route_api_v1_procurement_contracts_group_message_recall_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
         responses: {
             /** @description Successful Response */
             200: {
@@ -102957,7 +103809,10 @@ export interface operations {
     };
     import_supplier_records_api_v1_procurement_suppliers_import_post: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 合并后去掉没有统一社会信用代码或银行账号的供应商 */
+                clean?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: {
@@ -103000,6 +103855,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProcurementErrorResponse"];
+                };
+            };
+        };
+    };
+    update_supplier_record_api_v1_procurement_suppliers__supplier_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                supplier_id: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplierProfileUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SupplierRecordApiResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
