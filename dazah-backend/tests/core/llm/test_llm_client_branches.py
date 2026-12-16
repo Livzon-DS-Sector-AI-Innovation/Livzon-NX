@@ -59,7 +59,7 @@ def _pair(
 ) -> None:
     monkeypatch.setattr(
         client_obj,
-        '_get_client_and_config',
+        "_get_client_and_config",
         AsyncMock(return_value=(http_client, cfg)),
     )
 
@@ -133,10 +133,28 @@ async def test_chat_enable_thinking_from_config(
     http_client = _chat_body(_resp({"choices": [{"message": {"content": "t"}}]}))
     _pair(monkeypatch, client, http_client, cfg)
 
-    await client.chat(
-        [{"role": "user", "content": "请返回json"}], response_format=None
-    )
+    await client.chat([{"role": "user", "content": "请返回json"}], response_format=None)
     assert http_client.post.await_args.kwargs["json"]["thinking"] == {"type": "enabled"}
+
+
+async def test_qwen3_thinking_budget_is_sent(
+    client: LLMClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = _config(model_name="qwen3.8-flash", enable_thinking=False)
+    http_client = _chat_body(_resp({"choices": [{"message": {"content": "t"}}]}))
+    _pair(monkeypatch, client, http_client, cfg)
+
+    await client.chat(
+        [{"role": "user", "content": "请返回 json"}],
+        response_format=None,
+        enable_thinking=True,
+        thinking_budget=1024,
+    )
+
+    body = http_client.post.await_args.kwargs["json"]
+    assert body["enable_thinking"] is True
+    assert body["thinking_budget"] == 1024
+    assert "thinking" not in body
 
 
 async def test_chat_explicit_timeout_uses_dedicated_client_and_maps_errors(
@@ -232,9 +250,7 @@ async def test_chat_vision_orders_images_before_prompt_for_kimi(
     client: LLMClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cfg = _config(config_type="vision", model_name="moonshotai/Kimi-K2.6")
-    http_client = _chat_body(
-        _resp({"choices": [{"message": {"content": "ok"}}]})
-    )
+    http_client = _chat_body(_resp({"choices": [{"message": {"content": "ok"}}]}))
     _pair(monkeypatch, client, http_client, cfg)
 
     await client.chat_vision("describe this image", ["data:image/png;base64,YQ=="])
@@ -253,9 +269,7 @@ async def test_chat_vision_uses_completion_tokens_for_gpt5_model(
     client: LLMClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     cfg = _config(config_type="vision", model_name="GPT-5.6-Luna")
-    http_client = _chat_body(
-        _resp({"choices": [{"message": {"content": "ok"}}]})
-    )
+    http_client = _chat_body(_resp({"choices": [{"message": {"content": "ok"}}]}))
     _pair(monkeypatch, client, http_client, cfg)
 
     await client.chat_vision("describe this image", ["data:image/png;base64,YQ=="])
@@ -320,9 +334,7 @@ async def test_stream_chat_yields_reasoning_and_content(
     cls, captured = _stream_client_factory(_StreamResp(lines))
     monkeypatch.setattr("app.core.llm.client.httpx.AsyncClient", cls)
 
-    chunks = [
-        c async for c in client.stream_chat([{"role": "user", "content": "讲"}])
-    ]
+    chunks = [c async for c in client.stream_chat([{"role": "user", "content": "讲"}])]
     assert chunks == [
         {"type": "reasoning", "text": "思考1"},
         {"type": "content", "text": "答1"},

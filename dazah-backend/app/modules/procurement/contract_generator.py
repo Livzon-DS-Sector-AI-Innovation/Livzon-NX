@@ -147,11 +147,33 @@ def get_contract_template_metadata(
 
 def generate_contract(payload: ContractGenerateRequest) -> tuple[BytesIO, str, str]:
     """Generate a contract file and return buffer, filename, media type."""
-    template_path = TEMPLATE_DIR / TEMPLATE_FILES[payload.category]
-    if not template_path.exists():
-        raise FileNotFoundError(f"合同模板不存在：{template_path.name}")
+    from app.modules.procurement.contract_templates import template_bytes
 
-    doc = Document(str(template_path))
+    doc = Document(BytesIO(template_bytes(payload.category)))
+    fills = [str(item) for item in payload.highlight_fills]
+    if fills:
+        from app.modules.procurement.contract_templates import apply_highlight_fills
+
+        apply_highlight_fills(
+            doc,
+            fills,
+            contract_number=payload.contract_number,
+        )
+    if payload.table_widths:
+        from app.modules.procurement.contract_templates import apply_table_widths
+
+        apply_table_widths(doc, [float(item) for item in payload.table_widths])
+    if fills or payload.table_widths:
+        buffer = BytesIO()
+        doc.save(buffer)
+        buffer.seek(0)
+        label = CATEGORY_LABELS[payload.category]
+        safe_number = _safe_filename(payload.contract_number)
+        filename = f"{label}合同_{safe_number}.docx"
+        media_type = (
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        )
+        return buffer, filename, media_type
     if payload.category is ContractCategory.raw_materials:
         _fill_raw_material_contract(doc, payload)
     elif payload.category is ContractCategory.consumables:
@@ -392,11 +414,14 @@ def _fill_fixed_asset_contract(doc: Any, payload: ContractGenerateRequest) -> No
         _replace_red_groups(
             _find_paragraph(doc, "安装调试及质量验收"), [str(payload.installation_days)]
         )
+    arrival_method = (payload.arrival_payment_method or "6个月承兑汇票").strip()
+    if arrival_method in {"转账", "汇款"}:
+        arrival_method = "电汇"
     _replace_red_groups(
         _find_paragraph(doc, "本合同生效后"),
         [
             payload.arrival_payment_condition or "货到验收完成后30",
-            payload.arrival_payment_method or "6个月承兑汇票",
+            arrival_method,
             _ratio_text(payload.arrival_payment_ratio, "90%"),
         ],
     )
@@ -498,6 +523,65 @@ def _fill_fixed_asset_contract(doc: Any, payload: ContractGenerateRequest) -> No
         [_summary_text(summary, payload.tax_rate)] * 7,
     )
     _fill_fixed_asset_party_table(doc.tables[1], payload.seller)
+    _apply_recognized_fixed_asset_terms(doc, payload)
+
+
+def _set_paragraph_text(paragraph: Any, text: str) -> None:
+    if paragraph is None:
+        return
+    if not paragraph.runs:
+        paragraph.add_run(text)
+        return
+    paragraph.runs[0].text = text
+    for run in paragraph.runs[1:]:
+        run.text = ""
+
+
+def _apply_recognized_fixed_asset_terms(doc: Any, payload: ContractGenerateRequest) -> None:
+    """按固定资产模板的红字位置写入交货和三笔付款。"""
+    delivery = payload.delivery_terms.strip()
+    if delivery:
+        _set_paragraph_text(
+            _find_paragraph(doc, "最迟交货日期"),
+            f"1、最迟交货日期：{delivery}",
+        )
+    if payload.arrival_payment_ratio is None and payload.warranty_payment_ratio is None:
+        return
+    prepay = payload.arrival_payment_ratio or Decimal("0")
+    warranty = payload.warranty_payment_ratio or Decimal("0")
+    acceptance_text = (payload.arrival_payment_condition or "").strip()
+    acceptance = (
+        Decimal(acceptance_text)
+        if acceptance_text.isdecimal()
+        else Decimal("100") - prepay - warranty
+    )
+    method = (payload.arrival_payment_method or "电汇").strip()
+    if method in {"转账", "汇款"}:
+        method = "电汇"
+    total = sum((_item_amount(item) for item in payload.items), Decimal("0"))
+
+    def amount(ratio: Decimal) -> str:
+        value = (total * ratio / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        return f"{value:.2f}"
+
+    _set_paragraph_text(
+        _find_paragraph(doc, "本合同生效后"),
+        f"1、本合同生效后买方以{method}的方式支付合同总价的{prepay}%"
+        f"作为预付款（金额{amount(prepay)}元），"
+        "卖方必须在收到该款的5个工作日内向买方开具该部分的增值税专用发票。",
+    )
+    _set_paragraph_text(
+        _find_paragraph(doc, "设备经验收合格后"),
+        "2、设备经验收合格后，且买方收到合法合规的增值税全额专用发票后，"
+        f"以{method}方式支付至合同总价的{acceptance}%"
+        f"（即验收合格后再支付合同总价的{acceptance}%，金额{amount(acceptance)}元）。",
+    )
+    _set_paragraph_text(
+        _find_paragraph(doc, "余款为质保金"),
+        f"3、合同总价的{warranty}%（金额{amount(warranty)}元）余款为质保金，"
+        "自验收之日起满1年或到货后15个月（先到为原则），"
+        f"买方在20个工作日内以{method}的方式支付。",
+    )
 
 
 def _amount_summary(payload: ContractGenerateRequest) -> AmountSummary:
@@ -623,6 +707,9 @@ def _is_red_run(run: Any) -> bool:
     rpr = run._element.rPr
     if rpr is None:
         return False
+    highlight = rpr.find(qn("w:highlight"))
+    if highlight is not None and (highlight.get(qn("w:val")) or "").lower() == "red":
+        return True
     color = rpr.find(qn("w:color"))
     if color is None:
         return False

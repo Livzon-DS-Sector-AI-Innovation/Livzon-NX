@@ -131,6 +131,11 @@ class ProviderTransport(httpx.AsyncBaseTransport):
         await self._inner.aclose()
 
 
+def _egress_proxy() -> str:
+    """本机 Docker 直连部分 HTTPS 会在握手时被掐断，和飞书共用同一条出口代理。"""
+    return get_settings().FEISHU_HTTPS_PROXY.strip()
+
+
 def provider_client(
     *,
     base_url: str = "",
@@ -141,6 +146,16 @@ def provider_client(
     """The injected transport is reserved for deterministic, network-free tests."""
     if base_url:
         validate_provider_url(base_url)
+    proxy = "" if transport is not None else _egress_proxy()
+    if proxy:
+        return httpx.AsyncClient(
+            base_url=base_url,
+            headers=headers,
+            timeout=timeout,
+            proxy=proxy,
+            trust_env=False,
+            follow_redirects=False,
+        )
     return httpx.AsyncClient(
         base_url=base_url,
         headers=headers,

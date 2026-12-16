@@ -53,11 +53,7 @@ from app.modules.procurement.page_access import (
 
 def _escape_like(value: str) -> str:
     """转义 LIKE 通配符，用户输入按字面匹配。"""
-    return (
-        value.replace("\\", "\\\\")
-        .replace("%", "\\%")
-        .replace("_", "\\_")
-    )
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 class MaterialSourceConfigRepository:
@@ -69,7 +65,10 @@ class MaterialSourceConfigRepository:
         self.session = session
 
     async def get(
-        self, *, for_update: bool = False, for_share: bool = False,
+        self,
+        *,
+        for_update: bool = False,
+        for_share: bool = False,
     ) -> MaterialSourceConfig | None:
         statement = select(MaterialSourceConfig).where(
             MaterialSourceConfig.config_key == self.CONFIG_KEY,
@@ -129,17 +128,25 @@ class MaterialCatalogRepository:
         self.session = session
 
     async def stage_snapshot_page(
-        self, run_id: UUID, rows: list[tuple[str, dict[str, str | int | None]]],
+        self,
+        run_id: UUID,
+        rows: list[tuple[str, dict[str, str | int | None]]],
     ) -> int:
         if not rows:
             return 0
         stage = typing_cast(Table, MaterialCatalogSnapshotStage.__table__)
         statement = (
             postgresql_insert(stage)
-            .values([
-                {"run_id": run_id, "feishu_record_id": record_id, "payload": payload}
-                for record_id, payload in rows
-            ])
+            .values(
+                [
+                    {
+                        "run_id": run_id,
+                        "feishu_record_id": record_id,
+                        "payload": payload,
+                    }
+                    for record_id, payload in rows
+                ]
+            )
             .on_conflict_do_nothing(
                 index_elements=[stage.c.run_id, stage.c.feishu_record_id]
             )
@@ -198,14 +205,23 @@ class MaterialCatalogRepository:
         # callable defaults would run only once for the INSERT ... SELECT.
         statement = postgresql_insert(table).from_select(
             (
-                "id", "source_config_id", "feishu_record_id", *projected_fields,
-                "last_synced_at", "is_deleted", "created_by", "updated_by",
+                "id",
+                "source_config_id",
+                "feishu_record_id",
+                *projected_fields,
+                "last_synced_at",
+                "is_deleted",
+                "created_by",
+                "updated_by",
             ),
             rows,
             include_defaults=False,
         )
         updated_fields = (
-            *projected_fields, "last_synced_at", "is_deleted", "updated_by",
+            *projected_fields,
+            "last_synced_at",
+            "is_deleted",
+            "updated_by",
         )
         statement = statement.on_conflict_do_update(
             index_elements=[table.c.source_config_id, table.c.feishu_record_id],
@@ -214,11 +230,17 @@ class MaterialCatalogRepository:
         await self.session.execute(statement)
 
         record = MaterialCatalogRecord
-        staged_record = select(stage.feishu_record_id).where(
-            stage.run_id == run_id, stage.feishu_record_id == record.feishu_record_id
-        ).exists()
+        staged_record = (
+            select(stage.feishu_record_id)
+            .where(
+                stage.run_id == run_id,
+                stage.feishu_record_id == record.feishu_record_id,
+            )
+            .exists()
+        )
         result = await self.session.execute(
-            update(record).where(
+            update(record)
+            .where(
                 record.source_config_id == source_config_id,
                 record.is_deleted.is_(False),
                 ~staged_record,
@@ -429,6 +451,97 @@ class InvoiceRecognitionRepository:
 class SupplierRepository:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
+
+    async def get_active(self, supplier_id: UUID) -> Supplier | None:
+        result = await self.session.execute(
+            select(Supplier).where(
+                Supplier.id == supplier_id,
+                Supplier.is_deleted.is_(False),
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def merge_suppliers(self, suppliers: list[Supplier]) -> tuple[int, int]:
+        from app.modules.procurement.supplier_profile import (
+            canonical_profile,
+            merge_profiles,
+        )
+
+        result = await self.session.execute(
+            select(Supplier).where(Supplier.is_deleted.is_(False))
+        )
+        existing = list(result.scalars().all())
+        by_code = {row.supplier_code: row for row in existing if row.supplier_code}
+        by_credit: dict[str, Supplier] = {}
+        by_name: dict[str, Supplier] = {}
+        for row in existing:
+            profile = canonical_profile(row.raw_data)
+            credit = profile.get("统一社会信用代码", "")
+            if credit and credit not in by_credit:
+                by_credit[credit] = row
+            if row.supplier_name and row.supplier_name not in by_name:
+                by_name[row.supplier_name] = row
+        created = 0
+        updated = 0
+        for incoming in suppliers:
+            profile = canonical_profile(incoming.raw_data)
+            current = (
+                by_code.get(incoming.supplier_code) if incoming.supplier_code else None
+            )
+            credit = profile.get("统一社会信用代码", "")
+            if current is None and credit:
+                current = by_credit.get(credit)
+            if (
+                current is None
+                and not incoming.supplier_code
+                and incoming.supplier_name
+            ):
+                current = by_name.get(incoming.supplier_name)
+            if current is None:
+                self.session.add(incoming)
+                created += 1
+                if incoming.supplier_code:
+                    by_code[incoming.supplier_code] = incoming
+                if credit:
+                    by_credit[credit] = incoming
+                if incoming.supplier_name:
+                    by_name[incoming.supplier_name] = incoming
+                continue
+            merged = merge_profiles(
+                canonical_profile(current.raw_data),
+                profile,
+                overwrite=True,
+            )
+            current.raw_data = merged
+            if merged.get("供应商编码"):
+                current.supplier_code = merged["供应商编码"]
+            if merged.get("供应商全称"):
+                current.supplier_name = merged["供应商全称"]
+            current.import_file_name = incoming.import_file_name
+            current.import_sheet_name = incoming.import_sheet_name
+            current.import_row_number = incoming.import_row_number
+            current.import_columns = list(incoming.import_columns)
+            updated += 1
+        await self.session.flush()
+        return created, updated
+
+    async def remove_incomplete_suppliers(self) -> int:
+        from app.modules.procurement.supplier_profile import (
+            canonical_profile,
+            profile_is_complete,
+        )
+
+        result = await self.session.execute(
+            select(Supplier).where(Supplier.is_deleted.is_(False))
+        )
+        removed = 0
+        for supplier in result.scalars():
+            if profile_is_complete(canonical_profile(supplier.raw_data)):
+                continue
+            supplier.is_deleted = True
+            removed += 1
+        await self.session.flush()
+        return removed
 
     async def replace_all(self, suppliers: list[Supplier]) -> int:
         await self.session.execute(

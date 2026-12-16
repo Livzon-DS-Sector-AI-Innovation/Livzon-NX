@@ -10,7 +10,7 @@ from urllib.parse import quote
 import httpx
 
 from app.core.exceptions import AppException
-from app.platform.integrations.feishu.auth import FeishuAuth
+from app.platform.integrations.feishu.auth import FeishuAuth, open_feishu_client
 from app.platform.integrations.feishu.utils import OPEN_API_BASE_URL
 
 logger = logging.getLogger(__name__)
@@ -229,7 +229,7 @@ async def send_feishu_message(
     uuid: str | None = None,
 ) -> FeishuMessageSendResult:
     """Send one Feishu IM message with an explicit tenant access token."""
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    async with open_feishu_client(timeout=15.0) as client:
         resp = await client.post(
             f"{OPEN_API_BASE_URL}/im/v1/messages",
             headers={
@@ -540,8 +540,8 @@ class FeishuIM:
 
     async def send_text_message(
         self, receive_id: str, content: str, *, receive_id_type: str = "open_id"
-    ) -> None:
-        """Send text message to a single user."""
+    ) -> str:
+        """Send text message to a single user. Returns the Feishu message id."""
         token = await self._auth.get_token()
         result = await send_feishu_message(
             tenant_access_token=token,
@@ -555,6 +555,7 @@ class FeishuIM:
                 "Feishu send message failed: "
                 f"code={result.code}, msg={result.error_message}"
             )
+        return result.message_id or ""
 
 
 async def upload_image_to_feishu(

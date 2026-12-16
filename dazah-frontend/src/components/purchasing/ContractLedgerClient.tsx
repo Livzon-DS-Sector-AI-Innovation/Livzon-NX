@@ -498,7 +498,6 @@ export function ContractLedgerClient({
         confirmLoading={creating}
         okText="写入台账"
         cancelText="取消"
-        destroyOnClose
         onCancel={() => setCreateOpen(false)}
         onOk={() => void submitCreate()}
       >
