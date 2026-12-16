@@ -523,65 +523,6 @@ def _fill_fixed_asset_contract(doc: Any, payload: ContractGenerateRequest) -> No
         [_summary_text(summary, payload.tax_rate)] * 7,
     )
     _fill_fixed_asset_party_table(doc.tables[1], payload.seller)
-    _apply_recognized_fixed_asset_terms(doc, payload)
-
-
-def _set_paragraph_text(paragraph: Any, text: str) -> None:
-    if paragraph is None:
-        return
-    if not paragraph.runs:
-        paragraph.add_run(text)
-        return
-    paragraph.runs[0].text = text
-    for run in paragraph.runs[1:]:
-        run.text = ""
-
-
-def _apply_recognized_fixed_asset_terms(doc: Any, payload: ContractGenerateRequest) -> None:
-    """按固定资产模板的红字位置写入交货和三笔付款。"""
-    delivery = payload.delivery_terms.strip()
-    if delivery:
-        _set_paragraph_text(
-            _find_paragraph(doc, "最迟交货日期"),
-            f"1、最迟交货日期：{delivery}",
-        )
-    if payload.arrival_payment_ratio is None and payload.warranty_payment_ratio is None:
-        return
-    prepay = payload.arrival_payment_ratio or Decimal("0")
-    warranty = payload.warranty_payment_ratio or Decimal("0")
-    acceptance_text = (payload.arrival_payment_condition or "").strip()
-    acceptance = (
-        Decimal(acceptance_text)
-        if acceptance_text.isdecimal()
-        else Decimal("100") - prepay - warranty
-    )
-    method = (payload.arrival_payment_method or "电汇").strip()
-    if method in {"转账", "汇款"}:
-        method = "电汇"
-    total = sum((_item_amount(item) for item in payload.items), Decimal("0"))
-
-    def amount(ratio: Decimal) -> str:
-        value = (total * ratio / Decimal("100")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        return f"{value:.2f}"
-
-    _set_paragraph_text(
-        _find_paragraph(doc, "本合同生效后"),
-        f"1、本合同生效后买方以{method}的方式支付合同总价的{prepay}%"
-        f"作为预付款（金额{amount(prepay)}元），"
-        "卖方必须在收到该款的5个工作日内向买方开具该部分的增值税专用发票。",
-    )
-    _set_paragraph_text(
-        _find_paragraph(doc, "设备经验收合格后"),
-        "2、设备经验收合格后，且买方收到合法合规的增值税全额专用发票后，"
-        f"以{method}方式支付至合同总价的{acceptance}%"
-        f"（即验收合格后再支付合同总价的{acceptance}%，金额{amount(acceptance)}元）。",
-    )
-    _set_paragraph_text(
-        _find_paragraph(doc, "余款为质保金"),
-        f"3、合同总价的{warranty}%（金额{amount(warranty)}元）余款为质保金，"
-        "自验收之日起满1年或到货后15个月（先到为原则），"
-        f"买方在20个工作日内以{method}的方式支付。",
-    )
 
 
 def _amount_summary(payload: ContractGenerateRequest) -> AmountSummary:

@@ -92,28 +92,6 @@ function rmbUpper(amount: number) {
   return `${integerText}元${fraction}`
 }
 
-function Blank({
-  value,
-  onChange,
-  width = 88,
-  placeholder = '',
-}: {
-  value: string | number
-  onChange: (value: string) => void
-  width?: number
-  placeholder?: string
-}) {
-  return (
-    <input
-      className="mx-1 border-0 border-b border-black bg-transparent px-1 text-center outline-none"
-      style={{ width }}
-      value={value}
-      placeholder={placeholder}
-      onChange={(event) => onChange(event.target.value)}
-    />
-  )
-}
-
 type TemplatePart = {
   text: string
   fill?: boolean

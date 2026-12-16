@@ -44,25 +44,26 @@ def _directory() -> Path:
     return directory
 
 
-def _template_category(category: ContractCategory) -> ContractCategory:
-    # 耗材和五金是同一份合同。
+def _stored_category(category: ContractCategory) -> ContractCategory:
+    # 已经上传五金模板时，耗材共用这一份。没上传时仍用各自的内置模板。
     if category is ContractCategory.consumables:
-        return ContractCategory.hardware
+        shared = _directory() / f"{ContractCategory.hardware.value}.docx"
+        if shared.exists():
+            return ContractCategory.hardware
     return category
 
 
 def _template_path(category: ContractCategory) -> Path:
-    category = _template_category(category)
+    category = _stored_category(category)
     return _directory() / f"{category.value}.docx"
 
 
 def _name_path(category: ContractCategory) -> Path:
-    category = _template_category(category)
+    category = _stored_category(category)
     return _directory() / f"{category.value}.filename"
 
 
 def bundled_template_bytes(category: ContractCategory) -> bytes:
-    category = _template_category(category)
     path = TEMPLATE_DIR / TEMPLATE_FILES[category]
     if not path.exists():
         raise FileNotFoundError(f"合同模板不存在：{path.name}")
@@ -230,7 +231,7 @@ def template_layout(category: ContractCategory) -> dict[str, Any]:
     if uploaded and _name_path(category).exists():
         layout["filename"] = _name_path(category).read_text(encoding="utf-8")
     else:
-        layout["filename"] = TEMPLATE_FILES[_template_category(category)]
+        layout["filename"] = TEMPLATE_FILES[category]
     return layout
 
 
@@ -284,11 +285,7 @@ def parse_template_document(document: Any) -> dict[str, Any]:
         groups = (
             [block["parts"]]
             if block["type"] == "paragraph"
-            else [
-                cell["parts"]
-                for row in block["rows"]
-                for cell in row["cells"]
-            ]
+            else [cell["parts"] for row in block["rows"] for cell in row["cells"]]
         )
         for parts in groups:
             for part in parts:
@@ -330,6 +327,8 @@ _LABELS = (
 _RATIO_RE = re.compile(r"\d+(?:\.\d+)?%")
 _NUMBER = re.compile(r"\d+(?:\.\d+)?")
 _MONEY_RE = re.compile(r"^\d+(?:\.\d+)?$")
+
+
 def _bind_amounts(parts: list[dict[str, Any]]) -> None:
     indexes = [
         index
@@ -636,9 +635,7 @@ def _bind_name(before: str, sample: str, paragraph: str) -> str | None:
         return "seller_phone"
     if "账号" in tail or "帐号" in tail:
         return "seller_account"
-    if "最迟交货日期" in tail or (
-        "交货日期" in tail and "逾期" not in tail
-    ):
+    if "最迟交货日期" in tail or ("交货日期" in tail and "逾期" not in tail):
         return "delivery"
     if "附上以下资料" in before:
         return "attachments"
@@ -686,10 +683,7 @@ def _table_block(table: Any) -> dict[str, Any]:
         rows.append({"cells": cells})
     header = _row_text(rows[0]) if rows else ""
     kind = "plain"
-    if any(
-        name in header
-        for name in ("产品名称", "商品名称", "物品名称", "物料编码")
-    ):
+    if any(name in header for name in ("产品名称", "商品名称", "物品名称", "物料编码")):
         kind = "items"
         _mark_item_table(rows)
     return {
@@ -717,9 +711,7 @@ def _mark_item_table(rows: list[dict[str, Any]]) -> None:
     for cell in rows[0]["cells"]:
         for part in cell["parts"]:
             part["fill"] = False
-    headers = [
-        _column_field(_parts_text(cell["parts"])) for cell in rows[0]["cells"]
-    ]
+    headers = [_column_field(_parts_text(cell["parts"])) for cell in rows[0]["cells"]]
     for row in rows[1:]:
         if _is_total_row(row):
             for cell in row["cells"]:
@@ -841,8 +833,7 @@ def apply_table_widths(document: Any, percents: list[float]) -> None:
             continue
         header = "".join(cell.text for cell in table.rows[0].cells)
         if not any(
-            name in header
-            for name in ("产品名称", "商品名称", "物品名称", "物料编码")
+            name in header for name in ("产品名称", "商品名称", "物品名称", "物料编码")
         ):
             continue
         grid = table._tbl.tblGrid
@@ -919,8 +910,7 @@ def _insert_item_rows(document: Any, extra: int) -> None:
             continue
         header = "".join(cell.text for cell in table.rows[0].cells)
         if not any(
-            name in header
-            for name in ("产品名称", "商品名称", "物品名称", "物料编码")
+            name in header for name in ("产品名称", "商品名称", "物品名称", "物料编码")
         ):
             continue
         anchor = table.rows[1]._tr
