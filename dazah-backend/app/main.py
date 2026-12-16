@@ -220,6 +220,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         SparePartPurchaseScanGenerator,
         InspectionFeishuMirrorFullSyncGenerator,
         InspectionFeishuMirrorSyncGenerator,
+        EquipmentSyncOverrides,
         SparePartHardwareSyncGenerator,
     )
     from app.modules.energy.scheduler import EnergyCardWorker
@@ -232,6 +233,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     )
     from app.modules.production.scheduled import (
         ProductionPlanFeishuSyncGenerator,
+        ProductionSyncOverrides,
         create_production_sheet_engines,
     )
     from app.modules.quality.read_mirror import register_quality_read_mirror
@@ -267,6 +269,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     scheduler_registry.register_generator(AgentAutomationGenerator())
     scheduler_registry.register_generator(AgentPushDeliveryGenerator())
     scheduler_registry.register_generator(ProductionPlanFeishuSyncGenerator())
+    scheduler_registry.register_generator(ProductionSyncOverrides())
+    scheduler_registry.register_generator(EquipmentSyncOverrides())
     scheduler_registry.register_generator(InspectionFeishuMirrorSyncGenerator())
     scheduler_registry.register_generator(InspectionFeishuMirrorFullSyncGenerator())
     scheduler_registry.register_generator(RepairLedgerMirrorSyncGenerator())

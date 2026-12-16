@@ -1167,7 +1167,23 @@ export async function voidScheduleAnomaly(id: string, voidReason: string) {
 
 // ============ 排产按日期汇总 ============
 
+const HISTORY_HEADERS = { 'X-Dazah-Page-Key': 'production:anomalies' }
+type ReportSchemas = import('@/types/generated/schema').components['schemas']
+
+export async function getDailyReport(day: string, products: string, version?: number) {
+  const query = new URLSearchParams({ day, products })
+  if (version) query.set('version', String(version))
+  return fetchApi<ReportSchemas['DailyReport']>('/api/v1/production/daily-reports?' + query, { cache: 'no-store', headers: HISTORY_HEADERS })
+}
+
+export async function archiveDailyReport(body: ReportSchemas['ArchiveDailyReport']) {
+  return fetchApi<ReportSchemas['DailyReport']>('/api/v1/production/daily-reports/archive', {
+    headers: HISTORY_HEADERS, method: 'POST', body: JSON.stringify(body),
+  })
+}
+
 export interface ScheduleDailyQueryParams {
+  data_status?: string
   batch_no?: string
   tank_no?: string
   seed_tank_no?: string
@@ -1181,6 +1197,13 @@ export interface ScheduleDailyQueryParams {
   date_to?: string
 }
 
+export async function getTankBatchHistory(product: 'LV' | 'MV' | 'FA', tank: string) {
+  const params = new URLSearchParams({ product, ferment_tank_no: tank })
+  return fetchApi<ScheduleDailyOverview>('/api/v1/production/schedule-anomalies/daily?' + params, {
+    cache: 'no-store', headers: HISTORY_HEADERS,
+  })
+}
+
 export async function getScheduleDailySummary(params: ScheduleDailyQueryParams) {
   const searchParams = new URLSearchParams()
   searchParams.set('product', params.product)
@@ -1191,6 +1214,7 @@ export async function getScheduleDailySummary(params: ScheduleDailyQueryParams) 
   if (params.seed_tank_no) searchParams.set('seed_tank_no', params.seed_tank_no)
   if (params.ferment_tank_no) searchParams.set('ferment_tank_no', params.ferment_tank_no)
   if (params.only_pending) searchParams.set('only_pending', 'true')
+  if (params.data_status) searchParams.set('data_status', params.data_status)
   if (params.hide_blank) searchParams.set('hide_blank', 'true')
   return fetchApi<ScheduleDailyOverview>(
     `/api/v1/production/schedule-anomalies/daily?${searchParams.toString()}`,

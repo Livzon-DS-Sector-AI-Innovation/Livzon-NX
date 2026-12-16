@@ -84,7 +84,10 @@ export async function proxy(request: NextRequest) {
         const page = new URL(referer)
         if (!requestHeaders.has('X-Dazah-Page-Path')) requestHeaders.set('X-Dazah-Page-Path', page.pathname)
         if (pathname.startsWith('/api/v1/equipment/') && !requestHeaders.has('X-Dazah-Page-Key')) {
-          const key = equipmentConsolePageKey(page.pathname, page.searchParams.get('module'))
+          const key = page.pathname === '/equipment/feishu-sync'
+            ? (pathname.startsWith('/api/v1/equipment/repair/') ? 'equipment:maintenance'
+              : pathname.startsWith('/api/v1/equipment/inspection/feishu/') ? 'equipment:inspection' : undefined)
+            : equipmentConsolePageKey(page.pathname, page.searchParams.get('module'))
           if (key) requestHeaders.set('X-Dazah-Page-Key', key)
         }
       } catch {
@@ -183,7 +186,7 @@ export async function proxy(request: NextRequest) {
         }
       }
       const key = equipmentConsolePageKey(request.nextUrl.pathname, consoleModule)
-        ?? getPageKeyByPath(request.nextUrl.pathname)
+        ?? getPageKeyByPath(request.nextUrl.pathname, user.page_permissions)
       // 展开旧「车间×功能」叶授权后再查找，避免投影授权被误拒
       const grant = expandEquipmentPagePermissions(user.page_permissions)
         .find((item) => item.page_key === key)

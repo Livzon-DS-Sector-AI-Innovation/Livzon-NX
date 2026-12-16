@@ -1,4 +1,4 @@
-import { normalizeFa450Batch, type Fa450Snapshot, type Fa450SourceRow } from './fa450-source'
+import { comparableKg, normalizeFa450Batch, type Fa450Snapshot, type Fa450SourceRow } from './fa450-source'
 import type { MvFermentationBatch } from './mv-fermentation-detail'
 import { findStatinBatch, statinTanks, statinWorkbookDate } from './statin-batches'
 
@@ -7,7 +7,7 @@ export type LvWorkbookActual = {
   tanks: string[]
   entryDate?: string
   dischargeDate?: string
-  sourceYield?: string
+  yieldKg?: number
   row: number
 }
 
@@ -42,7 +42,7 @@ export function lvWorkbookActuals(rows: Fa450SourceRow[]): LvWorkbookActual[] {
   return rows.filter(row => row.section === 'summary').map(row => ({
     batchNo: normalizeFa450Batch(row.batch), tanks: statinTanks([row.values.V]),
     entryDate: statinWorkbookDate(row.values.W), dischargeDate: statinWorkbookDate(row.values.AR),
-    sourceYield: row.values.BB?.trim(), row: row.row,
+    yieldKg: comparableKg(row.values.BB), row: row.row,
   }))
 }
 
@@ -57,4 +57,23 @@ export function lvTankNeedsReview(batch: MvFermentationBatch, actual: LvWorkbook
   const member = batch.members.find(item => normalizeFa450Batch(item.batch_no) === actual.batchNo)
   const planned = statinTanks(member ? [member.fermenter] : batch.members.map(item => item.fermenter))
   return !!planned.length && actual.tanks.some(tank => !planned.includes(tank))
+}
+
+export function lvBatchYields(batch: MvFermentationBatch, rows: LvWorkbookActual[]) {
+  // A combined batch and each of its members have distinct measurements.
+  function workbookKg(batchNo: string) {
+    const row = rows.find(item => item.batchNo === normalizeFa450Batch(batchNo))
+    if (!row?.tanks.length || lvTankNeedsReview(batch, row)) return undefined
+    return row.yieldKg
+  }
+
+  const total = batch.actual?.yield_kg ?? workbookKg(batch.batch_no)
+  const members = new Map<string, number>()
+  if (batch.members.length > 1) {
+    for (const member of batch.members) {
+      const kg = member.actual?.yield_kg ?? workbookKg(member.batch_no)
+      if (kg != null) members.set(member.batch_no, kg)
+    }
+  }
+  return { total, members }
 }

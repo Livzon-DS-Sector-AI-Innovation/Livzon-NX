@@ -20,7 +20,9 @@ import {
   getFa450WorkbookSnapshot,
   saveFa450BatchLink,
   saveFa450Connection,
+  setFa450WorkbookSchedule,
   syncFa450Workbook,
+  testFa450Connection,
   updateFermentationRecord,
   updateFermentationStatus,
 } from './fermentation'
@@ -143,6 +145,15 @@ describe('FA 450 workbook actions', () => {
     await saveFa450Connection(config)
     await syncFa450Workbook()
     await saveFa450BatchLink(link)
+    const schedule = { auto_sync: true, version: 'version' }
+    await setFa450WorkbookSchedule(schedule)
+    await testFa450Connection(config)
+    expect(fetchMock).toHaveBeenNthCalledWith(7, source + '/source/test', expect.objectContaining({
+      method: 'POST', headers, body: JSON.stringify(config),
+    }))
+    expect(fetchMock).toHaveBeenNthCalledWith(6, source + '/source', expect.objectContaining({
+      method: 'PUT', headers, body: JSON.stringify(schedule),
+    }))
 
     expect(fetchMock).toHaveBeenNthCalledWith(1, source + '/actuals', expect.objectContaining({ headers }))
     expect(fetchMock).toHaveBeenNthCalledWith(2, source + '/source?version=old%2Fversion',

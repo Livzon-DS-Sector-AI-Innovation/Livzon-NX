@@ -3,14 +3,22 @@
 from __future__ import annotations
 
 import uuid
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from app.modules.production import scheduled as plan_scheduled
+from app.modules.production.production_feishu_models import ProductionFeishuConfig
 from app.modules.production.scheduled import ProductionPlanFeishuSyncGenerator
+
+
+@pytest.fixture
+def sync_guard(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """隔离同步策略的独立数据库事务，保留执行结果统计。"""
+    guard = MagicMock()
+    monkeypatch.setattr(plan_scheduled.control, "executing", guard)
+    return guard
 
 
 def test_schedule_is_ten_minute_interval_all_day() -> None:
@@ -49,12 +57,24 @@ async def test_find_due_returns_only_active_plan_configs() -> None:
     assert targets <= param_values
 
 
-@pytest.mark.parametrize("target", ["production_plan", "schedule_excel"])
+@pytest.mark.parametrize(
+    ("target", "name", "source"),
+    [
+        ("production_plan", "生产计划", "production:plan:plan"),
+        ("schedule_excel", "霉酚酸", "production:schedule:MC"),
+    ],
+)
 async def test_execute_one_dispatches_sync_by_target(
-    monkeypatch: Any, target: str,
+    monkeypatch: pytest.MonkeyPatch,
+    sync_guard: MagicMock,
+    target: str,
+    name: str,
+    source: str,
 ) -> None:
     """执行时按配置分发到同步逻辑。"""
-    config = SimpleNamespace(id=uuid.uuid4(), sync_target=target)
+    config = ProductionFeishuConfig(
+        id=uuid.uuid4(), product_name=name, sync_target=target
+    )
     session = MagicMock()
     session.scalar = AsyncMock(return_value=config)
     session.commit = AsyncMock()
@@ -63,20 +83,51 @@ async def test_execute_one_dispatches_sync_by_target(
 
     async def fake_sync(cfg: Any, sess: Any) -> dict[str, Any]:
         called["config_id"] = cfg.id
-        return {}
+        return {"rows": 3}
 
     monkeypatch.setattr(plan_scheduled, "sync_config_by_target", fake_sync)
 
     await ProductionPlanFeishuSyncGenerator().execute_one(session, str(config.id))
 
+    sync_guard.assert_called_once_with(source, plan_scheduled.control.DEFAULT)
+    log = sync_guard.return_value.__aenter__.return_value
+    assert log.rows == 3
+    assert log.success is True
     assert called["config_id"] == config.id
     session.commit.assert_awaited_once()
     if target == "schedule_excel":
         session.begin_nested.assert_not_called()
 
 
-async def test_failed_schedule_rolls_back(monkeypatch: Any) -> None:
-    config = SimpleNamespace(id=uuid.uuid4(), sync_target="schedule_excel")
+async def test_default_schedule_skips_when_guard_declines(
+    monkeypatch: pytest.MonkeyPatch, sync_guard: MagicMock
+) -> None:
+    """已有自定义策略或数据源正在同步时，默认任务不重复执行。"""
+    config = ProductionFeishuConfig(
+        id=uuid.uuid4(), product_name="美伐他汀", sync_target="schedule_excel"
+    )
+    session = MagicMock()
+    session.scalar = AsyncMock(return_value=config)
+    session.commit = AsyncMock()
+    sync_guard.return_value.__aenter__.return_value = None
+    sync = AsyncMock()
+    monkeypatch.setattr(plan_scheduled, "sync_config_by_target", sync)
+
+    await ProductionPlanFeishuSyncGenerator().execute_one(session, str(config.id))
+
+    sync_guard.assert_called_once_with(
+        "production:schedule:MV", plan_scheduled.control.DEFAULT
+    )
+    sync.assert_not_awaited()
+    session.commit.assert_not_awaited()
+
+
+async def test_failed_schedule_rolls_back(
+    monkeypatch: pytest.MonkeyPatch, sync_guard: MagicMock
+) -> None:
+    config = ProductionFeishuConfig(
+        id=uuid.uuid4(), product_name="霉酚酸", sync_target="schedule_excel"
+    )
     session = MagicMock()
     session.scalar = AsyncMock(return_value=config)
     session.rollback = AsyncMock()
@@ -87,6 +138,9 @@ async def test_failed_schedule_rolls_back(monkeypatch: Any) -> None:
 
     with pytest.raises(ValueError, match="模拟排产模板错误"):
         await ProductionPlanFeishuSyncGenerator().execute_one(session, str(config.id))
+    sync_guard.assert_called_once_with(
+        "production:schedule:MC", plan_scheduled.control.DEFAULT
+    )
     session.rollback.assert_awaited_once()
 
 

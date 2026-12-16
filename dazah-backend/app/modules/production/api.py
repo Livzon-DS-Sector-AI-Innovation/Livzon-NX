@@ -1158,6 +1158,12 @@ from app.modules.production.schedule_anomaly_api import (  # noqa: E402
 
 router.include_router(schedule_anomaly_router, tags=["生产管理 - 排产异常记录"])
 
+from app.modules.production.daily_report_api import (  # noqa: E402
+    router as daily_report_router,
+)
+
+router.include_router(daily_report_router, tags=["生产管理 - 生产日报"])
+
 
 from app.modules.production.schedule_todo_api import (  # noqa: E402
     router as schedule_todo_router,
@@ -1212,3 +1218,9 @@ from app.modules.production.chart_thresholds_api import (  # noqa: E402
 )
 
 router.include_router(chart_thresholds_router, tags=["生产管理 - 图表警戒线"])
+
+from app.modules.production.sync_overview import (  # noqa: E402
+    router as sync_overview_router,
+)
+
+router.include_router(sync_overview_router, tags=["生产管理 - 飞书同步管理"])

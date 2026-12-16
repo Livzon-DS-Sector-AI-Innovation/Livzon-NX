@@ -284,6 +284,9 @@ async def update_config(
         db.add(row)
     row.feishu_app_id = app.id
     row.is_enabled = is_enabled
+    from app.shared.sync_control import log_change
+
+    log_change(db, f"equipment:maintenance:{workshop_code}", "保存检修数据源设置")
     row.app_token = app_token
     row.table_id = table_id
     row.base_url = _normalized_base_url(data.base_url)

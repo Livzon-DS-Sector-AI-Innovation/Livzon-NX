@@ -169,6 +169,12 @@ class ScheduleTrackingStep(BaseModel):
 
 
 class ScheduleTrackingBatch(BaseModel):
+    actual_tanks: list[str] | None = None
+    source_kg: float | None = None
+    source_date: str | None = None
+    yield_source: str | None = None
+    review_reason: str | None = None
+    data_status: str | None = None
     batch_no: str
     members: list[str]
     events: list[ScheduleTrackingStep]
@@ -375,6 +381,7 @@ async def _tracking_summary(
     ),
     seed_tank_no: str = Query("", max_length=64, description="一级或二级种子罐号"),
     ferment_tank_no: str = Query("", max_length=64, description="发酵、倒罐或放罐罐号"),
+    data_status: Literal["", "待核对", "产量缺失", "已关联", "仅有实绩", "待录入"] = "",
     only_pending: bool = False,
     hide_blank: bool = False,
     current_user: CurrentUser = None,
@@ -408,6 +415,7 @@ async def _tracking_summary(
         seed_tank_no=seed_tank_no,
         ferment_tank_no=ferment_tank_no,
         only_pending=only_pending,
+        data_status=data_status,
         hide_blank=hide_blank,
     )
     return summary

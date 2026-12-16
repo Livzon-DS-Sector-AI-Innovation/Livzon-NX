@@ -1,5 +1,8 @@
 'use client'
 
+import Link from 'next/link'
+import { useAuthStore } from '@/stores/auth'
+import { hasProductionAnomalyProduct } from './useProductionPermissions'
 import { useState } from 'react'
 import { App, Button, Descriptions, Drawer, Select, Space, Switch, Tabs, Tooltip, Typography } from 'antd'
 import dayjs from 'dayjs'
@@ -7,7 +10,7 @@ import { saveFa450BatchLink } from '@/actions/fermentation'
 import type { Fa450Batch } from '@/lib/fa-450-details'
 import { FA_450_TEMPLATE, type Fa450Sheet } from '@/lib/fa-450-template'
 import { describeFa450Field } from '@/lib/fa450-dictionary'
-import { fa450HandoffCheck, normalizeFa450Batch, type Fa450Snapshot, type Fa450SourceRow } from '@/lib/fa450-source'
+import { fa450Review, fa450HandoffCheck, normalizeFa450Batch, type Fa450Snapshot, type Fa450SourceRow } from '@/lib/fa450-source'
 
 type DetailValue = string | number | null | undefined
 type BatchProps = {
@@ -109,10 +112,14 @@ function BatchFields({ row, rows, snapshot, sourceBatches, canLink, onSnapshot }
   const [mappedBatch, setMappedBatch] = useState<string>()
   const [saving, setSaving] = useState(false)
   const { actual, record } = row
+  const review = fa450Review(row, rows)
+  const canHistory = hasProductionAnomalyProduct(useAuthStore(s => s.user), 'FA')
   const history = snapshot?.version !== snapshot?.versions?.[0]?.version
   const confirmed = snapshot?.links?.[normalizeFa450Batch(row.batch_no)]
   const values: Array<[string, DetailValue]> = [
-    ['发酵罐', record?.fermenter],
+    ['发酵罐（台账）', record?.fermenter],
+    ['发酵罐（飞书）', review.tank],
+    ['数据核对', review.issue ? '待核对 · ' + review.issue : review.tank && actual ? '罐号一致' : undefined],
     ['进罐日期', record?.entry_date],
     ['实际移种时刻', timeLabel(actual?.inoculated_at)],
     ['放罐日期', actual?.dump_date ?? record?.discharge_date],
@@ -150,6 +157,10 @@ function BatchFields({ row, rows, snapshot, sourceBatches, canLink, onSnapshot }
 
   return (
     <Space orientation="vertical" size={14} style={{ width: '100%' }}>
+      {canHistory && (record || actual) && <Space wrap>
+        <Link href={'/production/anomalies?' + new URLSearchParams({ product: 'FA', batch: row.batch_no })}>查看历史记录与异常</Link>
+        {row.discharge_date && <Link href={'/production/daily-report?' + new URLSearchParams({ product: 'FA', day: row.discharge_date })}>查看放罐当日日报</Link>}
+      </Space>}
       {items.length > 0 && <Descriptions
         bordered size="small" column={{ xs: 1, sm: 2, xl: 3 }}
         items={items.map(([label, value]) => ({ key: label, label, children: value }))}

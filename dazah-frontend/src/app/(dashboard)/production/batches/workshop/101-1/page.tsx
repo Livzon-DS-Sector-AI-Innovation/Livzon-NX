@@ -554,6 +554,7 @@ function SeedCultureLedger({
           <>
             <div style={{ flex: 1 }} />
             <SyncSettingsButton
+              syncTarget="seed_culture"
               productName={productName}
               pageKey={PRODUCTION_PAGE_KEYS.workshop1011}
               onSync={() => { void load(); }}

@@ -450,6 +450,9 @@ async def update_config(
     row.history_table_id = table_ids["history_table_id"]
     row.device_table_id = table_ids["device_table_id"]
 
+    from app.shared.sync_control import log_change
+
+    log_change(db, f"equipment:inspection:{workshop_code}", "保存巡检数据源设置")
     await db.commit()
     return await get_config_detail(db, workshop_code)
 

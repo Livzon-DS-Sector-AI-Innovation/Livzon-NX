@@ -55,7 +55,19 @@ export async function getFa450WorkbookSnapshot(version?: string) {
   )
 }
 
+export async function testFa450Connection(body: components['schemas']['Fa450Connection']) {
+  return fetchApi<components['schemas']['Fa450ConnectionCheck']>(`${FA450_SOURCE}/test`, {
+    method: 'POST', headers: { ...FA450_HEADERS, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })
+}
+
 export async function saveFa450Connection(body: components['schemas']['Fa450Connection']) {
+  return fetchApi<components['schemas']['Fa450WorkbookSnapshot']>(FA450_SOURCE, {
+    method: 'PUT', headers: { ...FA450_HEADERS, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })
+}
+
+export async function setFa450WorkbookSchedule(body: components['schemas']['WorkbookSchedule']) {
   return fetchApi<components['schemas']['Fa450WorkbookSnapshot']>(FA450_SOURCE, {
     method: 'PUT', headers: { ...FA450_HEADERS, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   })

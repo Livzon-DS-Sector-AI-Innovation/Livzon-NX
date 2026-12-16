@@ -9,6 +9,7 @@ upsert，删除/修改每轮都对齐，无 8-20 点小时 cron 的夜间空窗�
 from __future__ import annotations
 
 from asyncio import CancelledError
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import and_, or_, select
@@ -23,6 +24,7 @@ from app.modules.production.schedule_feishu_sync import (
     PRODUCT_CODES,
     SCHEDULE_SYNC_TARGET,
 )
+from app.modules.production.sync_keys import config_key
 from app.platform.scheduler import (
     ScheduleConfig,
     SchedulerEngine,
@@ -31,6 +33,7 @@ from app.platform.scheduler import (
     TaskDefinition,
     TaskGenerator,
 )
+from app.shared import sync_control as control
 
 _PERIODIC_TARGETS = ("production_plan", "sales_plan", "fl_batch")
 
@@ -49,6 +52,14 @@ def _periodic_source_filter() -> ColumnElement[bool]:
             config.table_id != "",
         ),
     )
+
+
+async def run_scheduled_fa450_sync() -> None:
+    from app.core.database import async_session_factory
+    from app.modules.production.fa450_feishu import fa450_layout, run_scheduled_workbook
+
+    async with async_session_factory() as db:
+        await run_scheduled_workbook(db, fa450_layout())
 
 
 async def run_scheduled_mv_sync() -> None:
@@ -70,6 +81,7 @@ def create_production_sheet_engines() -> dict[str, SchedulerEngine]:
         "production.mc_feishu_sync": run_scheduled_mc_sync,
         "production.fa_feishu_sync": run_scheduled_fa_sync,
         "production.dr_feishu_sync": run_scheduled_dr_sync,
+        "production.fa450_feishu_sync": run_scheduled_fa450_sync,
         "production.mv_feishu_sync": run_scheduled_mv_sync,
     }
     engines: dict[str, SchedulerEngine] = {}
@@ -122,17 +134,46 @@ class ProductionPlanFeishuSyncGenerator(TaskGenerator):
         )
         if config is None:
             return
+        key = config_key(config.product_name, config.sync_target)
+        async with control.executing(key, control.DEFAULT) as log:
+            if log is None:
+                return
+            summary = await self._run(session, config)
+            control.record_result(log, summary)
+
+    async def _run(
+        self, session: AsyncSession, config: ProductionFeishuConfig
+    ) -> dict[str, Any]:
         if config.sync_target == SCHEDULE_SYNC_TARGET:
             # 排产存档服务自行提交，失败时回滚，保留下一产品的同步机会。
             try:
-                await sync_config_by_target(config, session)
+                summary = await sync_config_by_target(config, session)
                 await session.commit()
             except (Exception, CancelledError):
                 await session.rollback()
                 raise
-            return
+            return summary
         async with session.begin_nested():
             summary = await sync_config_by_target(config, session)
             if "error" in summary:
                 raise RuntimeError("生产飞书定时同步未完成")
         await session.commit()
+        return summary
+
+
+class ProductionSyncOverrides(TaskGenerator):
+    name = "production.source_sync_overrides"
+    schedule = ScheduleConfig(interval_seconds=60)
+
+    async def find_due(self, session: AsyncSession) -> list[str]:
+        return await control.due(session, "production")
+
+    async def execute_one(self, session: AsyncSession, item: str) -> None:
+        from app.modules.production.sync_overview import execute_source
+
+        try:
+            await execute_source(session, item, control.CUSTOM)
+        except (Exception, CancelledError):
+            # The engine reuses this session for the next product.
+            await session.rollback()
+            raise

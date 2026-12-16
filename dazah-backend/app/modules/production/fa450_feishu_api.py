@@ -9,12 +9,17 @@ from app.core.database import get_db
 from app.modules.production.fa450_feishu import (
     Fa450BatchLink,
     Fa450Connection,
+    Fa450ConnectionCheck,
     Fa450WorkbookSnapshot,
+    fa450_layout,
+    probe_connection,
     read_snapshot,
     save_batch_link,
     save_connection,
+    set_workbook_schedule,
     sync_workbook,
 )
+from app.modules.production.workbook_runs import WorkbookSchedule
 from app.shared.module_api import create_module_router
 from app.shared.module_registry import MODULES_BY_CODE
 from app.shared.schemas import ApiResponseEnvelope
@@ -33,10 +38,22 @@ async def get_source(
 
 @router.put(_SOURCE, summary="配置450发酵飞书原表")
 async def put_source(
-    body: Fa450Connection,
+    body: Fa450Connection | WorkbookSchedule,
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponseEnvelope[Fa450WorkbookSnapshot]:
+    if isinstance(body, WorkbookSchedule):
+        return ApiResponseEnvelope(
+            data=await set_workbook_schedule(db, fa450_layout(), body)
+        )
     return ApiResponseEnvelope(data=await save_connection(db, body))
+
+
+@router.post(f"{_SOURCE}/test", summary="只读检查450发酵飞书连接和模板")
+async def test_source(
+    body: Fa450Connection,
+    db: AsyncSession = Depends(get_db),
+) -> ApiResponseEnvelope[Fa450ConnectionCheck]:
+    return ApiResponseEnvelope(data=await probe_connection(db, body))
 
 
 @router.post(f"{_SOURCE}/sync", summary="读取450发酵飞书原表")

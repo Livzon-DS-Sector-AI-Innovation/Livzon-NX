@@ -1,6 +1,8 @@
 'use client'
 
-import {useState, useEffect, useCallback, useMemo} from 'react'
+import {useState, useCallback, useMemo} from 'react'
+import SourceSchedule from '@/components/shared/SourceSchedule'
+import { loadApps, saveApps, type SavedApp } from '@/lib/production-feishu-apps'
 import { invalidLink, linkPlaceholder, parseProductionLink } from '@/lib/production-feishu-link'
 import { Button, Modal, Form, Input, AutoComplete, Typography, App, Space, Tag } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
@@ -19,23 +21,6 @@ import {
 
 const { Text } = Typography
 const API = (p: string) => `/api/v1/production${p}`
-const STORAGE_KEY = 'feishu_saved_apps'
-
-interface SavedApp {
-  id: string
-  name: string
-  app_id: string
-  app_secret: string
-}
-
-function loadApps(): SavedApp[] {
-  if (typeof window === 'undefined') return []
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]') } catch { return [] }
-}
-
-function saveApps(apps: SavedApp[]) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(apps))
-}
 
 async function authFetch(url: string, options?: RequestInit, pageContextHeaders?: HeadersInit) {
   const res = await fetch(url, {
@@ -47,10 +32,10 @@ async function authFetch(url: string, options?: RequestInit, pageContextHeaders?
 
 interface Props {
   productName: string
-  syncTarget?: string
+  syncTarget: 'seed_culture' | 'production_plan' | 'sales_plan' | 'schedule_excel' | 'dr_ledger' | 'fl_batch'
   onSync?: () => void
   onConfigSaved?: () => void
-  autoSync?: boolean
+  buttonText?: string
   /** When supplied, the sync/config controls follow the reviewed page grant. */
   pageKey?: ProductionPageKey
   /** 数据表 ID 选填（留空自动同步多维表格中第一个数据表） */
@@ -59,7 +44,7 @@ interface Props {
   tableIdHelp?: string
 }
 
-export default function SyncSettingsButton({ productName, syncTarget = 'seed_culture', onSync, onConfigSaved, autoSync = false, pageKey, tableIdOptional = false, tableIdHelp }: Props) {
+export default function SyncSettingsButton({ productName, syncTarget, onSync, onConfigSaved, buttonText, pageKey, tableIdOptional = false, tableIdHelp }: Props) {
   const { message, modal } = App.useApp()
   const permissions = useProductionPermissions(pageKey || 'production:overview')
   const isSchedule = syncTarget === 'schedule_excel'
@@ -232,20 +217,12 @@ export default function SyncSettingsButton({ productName, syncTarget = 'seed_cul
     })
   }
 
-  // auto-sync every 5s when enabled
-  const [autoSyncOn] = useState(autoSync)
-  useEffect(() => {
-    if (!autoSyncOn || !configId || dirty || busy) return
-    const timer = setInterval(() => { handleSync().catch(() => {}) }, 5000)
-    return () => clearInterval(timer)
-  }, [autoSyncOn, configId, handleSync, dirty, busy])
-
   return (
     <>
       <Space size={4}>
         {canSync && (
-          <Button size="small" icon={<SyncOutlined spin={autoSyncOn} />} onClick={open} title="同步设置">
-            飞书同步
+          <Button type={buttonText ? 'link' : 'default'} size="small" icon={!buttonText && <SyncOutlined />} onClick={open} title="同步设置">
+            {buttonText ?? '飞书同步'}
           </Button>
         )}
       </Space>
@@ -296,6 +273,8 @@ export default function SyncSettingsButton({ productName, syncTarget = 'seed_cul
             <Input placeholder="粘贴链接自动识别，或手动输入" />
           </Form.Item>
         </Form>
+        {visible && pageKey && permissions.canSync && <SourceSchedule key={configId} page={pageKey}
+          name={productName} disabled={busy || dirty} changed={onConfigSaved} />}
         {lastSync && <Text type="secondary" style={{ fontSize: 12 }}>上次同步：{new Date(lastSync).toLocaleString()}</Text>}
         {testResult && (
           <Alert className="mt-2" type={testResult.ok ? 'success' : 'error'}

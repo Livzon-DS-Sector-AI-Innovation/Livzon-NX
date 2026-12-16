@@ -3090,6 +3090,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/equipment/inspection/feishu/sync-overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 各车间巡检飞书同步概况 */
+        get: operations["inspection_overview_api_v1_equipment_inspection_feishu_sync_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/equipment/inspection/feishu/sync-policy/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 设置车间巡检同步策略 */
+        put: operations["set_inspection_api_v1_equipment_inspection_feishu_sync_policy__code__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/equipment/inspection/feishu/sync-status": {
         parameters: {
             query?: never;
@@ -3842,6 +3876,40 @@ export interface paths {
         put?: never;
         /** 手动触发检修镜像同步 */
         post: operations["trigger_repair_sync_api_v1_equipment_repair_sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/equipment/repair/sync-overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 各车间检修飞书同步概况 */
+        get: operations["maintenance_overview_api_v1_equipment_repair_sync_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/equipment/repair/sync-policy/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 设置车间检修同步策略 */
+        put: operations["set_repair_api_v1_equipment_repair_sync_policy__code__put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -11033,6 +11101,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/production/daily-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查询生产日报及版本 */
+        get: operations["get_daily_report_api_v1_production_daily_reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/daily-reports/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 确认归档生产日报 */
+        post: operations["confirm_daily_report_api_v1_production_daily_reports_archive_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/daily-reports/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 导出生产日报 */
+        get: operations["download_daily_report_api_v1_production_daily_reports_export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/production/decolor1": {
         parameters: {
             query?: never;
@@ -11704,6 +11823,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/production/fa/450-fermentation/source/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 只读检查450发酵飞书连接和模板 */
+        post: operations["test_source_api_v1_production_fa_450_fermentation_source_test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/production/fa/acidification/flat-list": {
         parameters: {
             query?: never;
@@ -12177,6 +12313,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/production/feishu/schedule/{code}/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 设置可见排产表同步方式 */
+        put: operations["update_schedule_policy_api_v1_production_feishu_schedule__code__policy_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/feishu/schedule/{code}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 立即同步可见排产表 */
+        post: operations["run_schedule_now_api_v1_production_feishu_schedule__code__run_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/production/feishu/schedule/{table_id}/sync": {
         parameters: {
             query?: never;
@@ -12188,6 +12358,57 @@ export interface paths {
         put?: never;
         /** 同步产品飞书排产 */
         post: operations["sync_schedule_feishu_table_api_v1_production_feishu_schedule__table_id__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/feishu/sync-overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 当前生产业务可见的飞书同步概况 */
+        get: operations["sync_overview_api_v1_production_feishu_sync_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/feishu/sync-overview/{code}/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 设置生产数据源同步方式 */
+        put: operations["update_policy_api_v1_production_feishu_sync_overview__code__policy_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/feishu/sync-overview/{code}/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 立即同步当前生产业务数据源 */
+        post: operations["run_now_api_v1_production_feishu_sync_overview__code__run_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -32737,6 +32958,24 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ApiResponseEnvelope[DailyReport] */
+        ApiResponseEnvelope_DailyReport_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["DailyReport"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ApiResponseEnvelope[DeclarationProgressEntryResponse] */
         ApiResponseEnvelope_DeclarationProgressEntryResponse_: {
             /**
@@ -33501,6 +33740,24 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["EmployeeTrainingListMemberOut"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[Fa450ConnectionCheck] */
+        ApiResponseEnvelope_Fa450ConnectionCheck_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["Fa450ConnectionCheck"];
             /**
              * Message
              * @default success
@@ -35942,6 +36199,25 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ApiResponseEnvelope[bool] */
+        ApiResponseEnvelope_bool_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            /** Data */
+            data: boolean;
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ApiResponseEnvelope[dict[str, Any]] */
         ApiResponseEnvelope_dict_str__Any__: {
             /**
@@ -36487,6 +36763,25 @@ export interface components {
             code: number;
             /** Data */
             data: components["schemas"]["FeeEntryResponse"][];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[list[FeishuSyncSource]] */
+        ApiResponseEnvelope_list_FeishuSyncSource__: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            /** Data */
+            data: components["schemas"]["FeishuSyncSource"][];
             /**
              * Message
              * @default success
@@ -37241,6 +37536,25 @@ export interface components {
             approve: boolean;
             /** Operator */
             operator?: string | null;
+        };
+        /** ArchiveDailyReport */
+        ArchiveDailyReport: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Digest */
+            digest: string;
+            /** Expected Version */
+            expected_version: number;
+            /** Products */
+            products: string;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
         };
         /** AssignUserRoleRequest */
         AssignUserRoleRequest: {
@@ -45456,6 +45770,51 @@ export interface components {
              */
             name: string;
         };
+        /** DailyContent */
+        DailyContent: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /** Items */
+            items: components["schemas"]["DailyProduct"][];
+        };
+        /** DailyProduct */
+        DailyProduct: {
+            /** Actual */
+            actual: number;
+            /** Anomalies */
+            anomalies: components["schemas"]["ScheduleAnomalyItem"][];
+            /** Batches */
+            batches: components["schemas"]["ScheduleTrackingBatch"][];
+            /** Changes */
+            changes: components["schemas"]["ScheduleDailyChange"][];
+            /** Month Output */
+            month_output: number | null;
+            /** Name */
+            name: string;
+            /** Output */
+            output: number | null;
+            /** Pending */
+            pending: string[];
+            /** Planned */
+            planned: number;
+            /** Product */
+            product: string;
+            /** Workshop */
+            workshop: string;
+        };
+        /** DailyReport */
+        DailyReport: {
+            content: components["schemas"]["DailyContent"];
+            /** Digest */
+            digest: string;
+            /** Version */
+            version?: number | null;
+            /** Versions */
+            versions: components["schemas"]["ReportRevision"][];
+        };
         /** DailyReportBody */
         DailyReportBody: {
             /**
@@ -51829,6 +52188,16 @@ export interface components {
             /** Url */
             url: string;
         };
+        /** Fa450ConnectionCheck */
+        Fa450ConnectionCheck: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "base" | "sheets";
+            /** Matched */
+            matched: number;
+        };
         /** Fa450SheetMeta */
         Fa450SheetMeta: {
             /** Headers */
@@ -52563,6 +52932,44 @@ export interface components {
             status: "ok" | "warning" | "error";
             /** Suggestion */
             suggestion?: string | null;
+        };
+        /** FeishuSyncSource */
+        FeishuSyncSource: {
+            /**
+             * Automatic
+             * @default false
+             */
+            automatic: boolean;
+            /** Cadence */
+            cadence: string;
+            /** Category */
+            category: string;
+            /** Code */
+            code: string;
+            /** Daily At */
+            daily_at?: string | null;
+            /**
+             * Event Only
+             * @default false
+             */
+            event_only: boolean;
+            /** History */
+            history?: components["schemas"]["SyncObservation"][];
+            /** Issue */
+            issue?: string | null;
+            /** Minutes */
+            minutes?: number | null;
+            /** Name */
+            name: string;
+            /** Next Due */
+            next_due?: string | null;
+            /** Records */
+            records?: components["schemas"]["SyncObservation"][];
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "missing" | "disabled" | "configured" | "success" | "failed" | "partial" | "archived";
         };
         /** FeishuValidationListItem */
         FeishuValidationListItem: {
@@ -67135,6 +67542,22 @@ export interface components {
             /** Unit Price */
             unit_price: number | string;
         };
+        /** ReportRevision */
+        ReportRevision: {
+            /** Author */
+            author: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Digest */
+            digest: string;
+            /** Reason */
+            reason: string;
+            /** Version */
+            version: number;
+        };
         /**
          * ReportStatus
          * @description 报备状态枚举
@@ -70046,12 +70469,16 @@ export interface components {
         };
         /** ScheduleTrackingBatch */
         ScheduleTrackingBatch: {
+            /** Actual Tanks */
+            actual_tanks?: string[] | null;
             /** Anomalies */
             anomalies: components["schemas"]["ScheduleAnomalyItem"][];
             /** Batch No */
             batch_no: string;
             /** Changes */
             changes: components["schemas"]["ScheduleDailyChange"][];
+            /** Data Status */
+            data_status?: string | null;
             /** Dumped At */
             dumped_at: string | null;
             /** Events */
@@ -70062,8 +70489,16 @@ export interface components {
             members: string[];
             /** Missing */
             missing: components["schemas"]["ScheduleTodoMissing"][];
+            /** Review Reason */
+            review_reason?: string | null;
+            /** Source Date */
+            source_date?: string | null;
+            /** Source Kg */
+            source_kg?: number | null;
             /** Yield Kg */
             yield_kg: number | null;
+            /** Yield Source */
+            yield_source?: string | null;
         };
         /** ScheduleTrackingStep */
         ScheduleTrackingStep: {
@@ -72478,6 +72913,37 @@ export interface components {
              * @description 更新时间
              */
             updated_at?: string | null;
+        };
+        /** SyncChange */
+        SyncChange: {
+            /** Daily At */
+            daily_at?: string | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Minutes */
+            minutes?: (5 | 10 | 15 | 30 | 60 | 120 | 360 | 720) | null;
+        };
+        /** SyncObservation */
+        SyncObservation: {
+            /** Actor */
+            actor?: string | null;
+            /** At */
+            at: string | null;
+            /** Detail */
+            detail?: string | null;
+            /** Duration Ms */
+            duration_ms?: number | null;
+            /** Issue */
+            issue?: string | null;
+            /** Label */
+            label: string;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "success" | "failed" | "unchanged" | "archived";
+            /** Rows */
+            rows?: number | null;
         };
         /** SyncTriggerRequest */
         SyncTriggerRequest: {
@@ -86220,6 +86686,74 @@ export interface operations {
             };
         };
     };
+    inspection_overview_api_v1_equipment_inspection_feishu_sync_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_list_FeishuSyncSource__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_inspection_api_v1_equipment_inspection_feishu_sync_policy__code__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_bool_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     feishu_sync_status_api_v1_equipment_inspection_feishu_sync_status_get: {
         parameters: {
             query: {
@@ -87839,6 +88373,74 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    maintenance_overview_api_v1_equipment_repair_sync_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_list_FeishuSyncSource__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_repair_api_v1_equipment_repair_sync_policy__code__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_bool_"];
                 };
             };
             /** @description Validation Error */
@@ -105559,6 +106161,112 @@ export interface operations {
             };
         };
     };
+    get_daily_report_api_v1_production_daily_reports_get: {
+        parameters: {
+            query: {
+                day: string;
+                products: string;
+                version?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_DailyReport_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_daily_report_api_v1_production_daily_reports_archive_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArchiveDailyReport"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_DailyReport_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_daily_report_api_v1_production_daily_reports_export_get: {
+        parameters: {
+            query: {
+                format: "xlsx" | "pdf";
+                day: string;
+                products: string;
+                version?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     _list_api_v1_production_decolor1_get: {
         parameters: {
             query?: {
@@ -107153,7 +107861,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["Fa450Connection"];
+                "application/json": components["schemas"]["Fa450Connection"] | components["schemas"]["WorkbookSchedule"];
             };
         };
         responses: {
@@ -107234,6 +107942,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseEnvelope_Fa450WorkbookSnapshot_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    test_source_api_v1_production_fa_450_fermentation_source_test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Fa450Connection"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_Fa450ConnectionCheck_"];
                 };
             };
             /** @description Validation Error */
@@ -108184,6 +108927,76 @@ export interface operations {
             };
         };
     };
+    update_schedule_policy_api_v1_production_feishu_schedule__code__policy_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_bool_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_schedule_now_api_v1_production_feishu_schedule__code__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_bool_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     sync_schedule_feishu_table_api_v1_production_feishu_schedule__table_id__sync_post: {
         parameters: {
             query?: never;
@@ -108204,6 +109017,107 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sync_overview_api_v1_production_feishu_sync_overview_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_list_FeishuSyncSource__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_policy_api_v1_production_feishu_sync_overview__code__policy_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SyncChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_bool_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_now_api_v1_production_feishu_sync_overview__code__run_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                code: string;
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_bool_"];
                 };
             };
             /** @description Validation Error */
@@ -115206,6 +116120,7 @@ export interface operations {
                 seed_tank_no?: string;
                 /** @description 发酵、倒罐或放罐罐号 */
                 ferment_tank_no?: string;
+                data_status?: "" | "待核对" | "产量缺失" | "已关联" | "仅有实绩" | "待录入";
                 only_pending?: boolean;
                 hide_blank?: boolean;
             };
@@ -115251,6 +116166,7 @@ export interface operations {
                 seed_tank_no?: string;
                 /** @description 发酵、倒罐或放罐罐号 */
                 ferment_tank_no?: string;
+                data_status?: "" | "待核对" | "产量缺失" | "已关联" | "仅有实绩" | "待录入";
                 only_pending?: boolean;
                 hide_blank?: boolean;
             };

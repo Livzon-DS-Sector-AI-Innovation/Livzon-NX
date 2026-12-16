@@ -5,7 +5,28 @@ import { registrationProjectLedgerSheets } from "./registration-project-ledger"
 import { warehouseHardwarePages } from "./warehouse-hardware-pages"
 import { formatLoginTarget, parseBusinessLoginTarget } from "./login-target"
 import { canViewWorkshopFermentation, WORKSHOP_STATINS } from "./production-workbench"
-import { STATIN_PRODUCTS, type StatinProduct } from "./statin-batches"
+import type { StatinProduct } from "./statin-batches"
+import { PRODUCTION_OVERVIEW_SECTIONS } from "./production-overview-sections"
+
+const productLabels = new Map(PRODUCTION_OVERVIEW_SECTIONS.map(item => [item.key, item.label]))
+
+export const syncPages = {
+  production: {
+    "production:overview": "他汀发酵与氟苯尼考看板",
+    "production:batches:workshop-103:ws103-phenylalanine": "苯丙氨酸发酵",
+    "production:batches:workshop-201-2": "霉酚酸台账",
+    "production:batches:workshop-201-3": "多拉菌素台账",
+    "production:batches:workshop-203": "苯丙氨酸台账",
+    "production:plan:scheduling": "排产计划",
+    "production:plan:sales-plan": "产销计划",
+    "production:batches:workshop-101-1": "菌种培养",
+    "production:shift-log:shift-log-quality": "中间体质控",
+  },
+  equipment: {
+    "equipment:inspection": "设备巡检",
+    "equipment:maintenance": "设备检修",
+  },
+} as const
 
 export interface SubMenuItem {
   key: string
@@ -125,6 +146,12 @@ export const moduleMenus: ModuleMenu[] = [
         path: "/production/anomalies",
       },
       {
+        key: "daily-report",
+        label: "生产日报",
+        path: "/production/daily-report",
+        anyOfPageKeys: ["production:anomalies"],
+      },
+      {
         key: "shift-log",
         label: "生产日志（开发中）",
         path: "",
@@ -137,6 +164,12 @@ export const moduleMenus: ModuleMenu[] = [
       },
       { key: "label-verification", label: "标签复核（开发中）", path: "/production/label-verification" },
       { key: "pressure", label: "压差统计（开发中）", path: "/production/pressure" },
+      {
+        key: "feishu-sync",
+        label: "飞书同步管理",
+        path: "/production/feishu-sync",
+        anyOfPageKeys: Object.keys(syncPages.production),
+      },
     ],
   },
   {
@@ -173,6 +206,12 @@ export const moduleMenus: ModuleMenu[] = [
         label: "设备台账",
         path: "/equipment?module=assets",
         carryQuery: ["workshop"],
+      },
+      {
+        key: "feishu-sync",
+        label: "飞书同步管理",
+        path: "/equipment/feishu-sync",
+        anyOfPageKeys: Object.keys(syncPages.equipment),
       },
     ],
   },
@@ -1091,7 +1130,7 @@ function filterPageChildren(
     const accessKey = item.children?.length ? pageKey : getPageKeyByPath(item.path) || pageKey
     const anyAllowed = item.anyOfPageKeys?.some((key) => allowedPageKeys.has(key))
     if (!anyAllowed && !allowedPageKeys.has(accessKey) && !children?.length) return []
-    return [{ ...item, label: item.statinProduct ? STATIN_PRODUCTS[item.statinProduct] : item.label, children }]
+    return [{ ...item, label: item.statinProduct ? productLabels.get(item.statinProduct) ?? item.label : item.label, children }]
   })
 }
 
@@ -1099,7 +1138,7 @@ function filterPageChildren(
 export function getAdminNavigationMenus(): ModuleMenu[] {
   const labels = (items: SubMenuItem[]): SubMenuItem[] => items.map(item => ({
     ...item,
-    label: item.statinProduct ? STATIN_PRODUCTS[item.statinProduct] : item.label,
+    label: item.statinProduct ? productLabels.get(item.statinProduct) ?? item.label : item.label,
     children: item.children && labels(item.children),
   }))
   return moduleMenus.map(menu => ({ ...menu, children: labels(menu.children) }))
@@ -1165,7 +1204,7 @@ export function getPostLoginPath(user: ModuleLandingAccess, nextPath?: string | 
   if (!target) return fallback
   if (user.role !== 'admin') {
     const grants = expandEquipmentPagePermissions(user.page_permissions)
-    const pageKey = getPageKeyByPath(target.pathname)
+    const pageKey = getPageKeyByPath(target.pathname, grants)
     // 设备统一工作台按 ?module= 解析具体功能页授权；无参数时按任一模块授权放行
     const grant = pageKey === 'equipment:console'
       ? (target.searchParams.get('module')
@@ -1255,8 +1294,16 @@ const dynamicAliases = Array.from(reviewedAliases)
     ).join('/') + '$'),
   }))
 
-export function getPageKeyByPath(pathname: string): string | undefined {
+export function getPageKeyByPath(pathname: string, permissions?: PageAccessSummary[]): string | undefined {
   const normalized = pathname.replace(/\/$/, "") || "/"
+  // 汇总入口复用可查询的业务页授权，各来源仍需按自己的页面独立查验。
+  if (permissions && (normalized === "/production/feishu-sync" || normalized === "/equipment/feishu-sync")) {
+    const keys = Object.keys(normalized === "/production/feishu-sync" ? syncPages.production : syncPages.equipment)
+    const grants = expandEquipmentPagePermissions(permissions).filter(grant =>
+      keys.includes(grant.page_key) && grant.permissions?.includes("access"),
+    )
+    return (grants.find(grant => grant.permissions?.includes("query")) ?? grants[0])?.page_key
+  }
   if ([
     '/production/process', '/production/records', '/production/balance',
     '/energy/analysis', '/energy/data-quality', '/energy/entry',
