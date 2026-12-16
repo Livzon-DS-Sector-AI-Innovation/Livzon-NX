@@ -18149,6 +18149,50 @@
         "title": "Body_extract_article_from_file_api_v1_registration_knowledge_articles_extract_post",
         "type": "object"
       },
+      "Body_extract_contract_source_api_v1_procurement_contracts_extract_post": {
+        "properties": {
+          "answers": {
+            "default": "",
+            "title": "Answers",
+            "type": "string"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ContractCategory"
+          },
+          "files": {
+            "anyOf": [
+              {
+                "items": {
+                  "contentMediaType": "application/octet-stream",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Files"
+          },
+          "supplier_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Id"
+          }
+        },
+        "required": [
+          "category"
+        ],
+        "title": "Body_extract_contract_source_api_v1_procurement_contracts_extract_post",
+        "type": "object"
+      },
       "Body_extract_exam_document_text_api_v1_hr_ai_exam_extract_text_post": {
         "properties": {
           "file": {
@@ -19464,6 +19508,21 @@
           "file"
         ],
         "title": "Body_upload_certificate_file_api_v1_safety_work_certificates__certificate_id__files_post",
+        "type": "object"
+      },
+      "Body_upload_contract_template_file_api_v1_procurement_contract_templates__category__post": {
+        "properties": {
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "doc 或 docx 合同模板",
+            "title": "File",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_contract_template_file_api_v1_procurement_contract_templates__category__post",
         "type": "object"
       },
       "Body_upload_deviation_ai_session_attachment_api_v1_quality_ai_deviations__deviation_id__session_attachments_post": {
@@ -27196,6 +27255,41 @@
         "title": "ConfirmProductionStatusRequest",
         "type": "object"
       },
+      "ContractAward": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContractDraftItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "supplier_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Id"
+          },
+          "supplier_name": {
+            "default": "",
+            "title": "Supplier Name",
+            "type": "string"
+          }
+        },
+        "title": "ContractAward",
+        "type": "object"
+      },
       "ContractCategory": {
         "enum": [
           "fixed-assets",
@@ -27205,6 +27299,389 @@
         ],
         "title": "ContractCategory",
         "type": "string"
+      },
+      "ContractDraft": {
+        "properties": {
+          "arrival_payment_condition": {
+            "default": "",
+            "title": "Arrival Payment Condition",
+            "type": "string"
+          },
+          "arrival_payment_method": {
+            "default": "",
+            "title": "Arrival Payment Method",
+            "type": "string"
+          },
+          "arrival_payment_ratio": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrival Payment Ratio"
+          },
+          "attached_documents": {
+            "default": "",
+            "title": "Attached Documents",
+            "type": "string"
+          },
+          "attachment_note": {
+            "default": "",
+            "title": "Attachment Note",
+            "type": "string"
+          },
+          "buyer_copies": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Buyer Copies"
+          },
+          "category": {
+            "$ref": "#/components/schemas/ContractCategory"
+          },
+          "contract_date": {
+            "format": "date",
+            "title": "Contract Date",
+            "type": "string"
+          },
+          "copies": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copies"
+          },
+          "delivery_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delivery Date"
+          },
+          "delivery_terms": {
+            "default": "",
+            "title": "Delivery Terms",
+            "type": "string"
+          },
+          "installation_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Installation Days"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContractDraftItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "jurisdiction": {
+            "default": "",
+            "title": "Jurisdiction",
+            "type": "string"
+          },
+          "maintenance_response_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Maintenance Response Hours"
+          },
+          "onsite_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Onsite Hours"
+          },
+          "overdue_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overdue Days"
+          },
+          "payment_terms": {
+            "default": "",
+            "title": "Payment Terms",
+            "type": "string"
+          },
+          "response_hours": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response Hours"
+          },
+          "seller": {
+            "$ref": "#/components/schemas/ContractPartyInfo"
+          },
+          "tax_rate": {
+            "default": "13",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+            "title": "Tax Rate",
+            "type": "string"
+          },
+          "title": {
+            "default": "",
+            "description": "合同标题",
+            "title": "Title",
+            "type": "string"
+          },
+          "warranty_months": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warranty Months"
+          },
+          "warranty_payment_method": {
+            "default": "",
+            "title": "Warranty Payment Method",
+            "type": "string"
+          },
+          "warranty_payment_ratio": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warranty Payment Ratio"
+          }
+        },
+        "required": [
+          "category",
+          "contract_date"
+        ],
+        "title": "ContractDraft",
+        "type": "object"
+      },
+      "ContractDraftItem": {
+        "properties": {
+          "department": {
+            "default": "",
+            "description": "申请部门",
+            "title": "Department",
+            "type": "string"
+          },
+          "item_code": {
+            "default": "",
+            "description": "物料编码",
+            "title": "Item Code",
+            "type": "string"
+          },
+          "manufacturer": {
+            "default": "",
+            "description": "生产厂家",
+            "title": "Manufacturer",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "description": "货物名称",
+            "title": "Name",
+            "type": "string"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "数量",
+            "title": "Quantity"
+          },
+          "remarks": {
+            "default": "",
+            "description": "备注",
+            "title": "Remarks",
+            "type": "string"
+          },
+          "specification": {
+            "default": "",
+            "description": "规格",
+            "title": "Specification",
+            "type": "string"
+          },
+          "unit": {
+            "default": "",
+            "description": "单位",
+            "title": "Unit",
+            "type": "string"
+          },
+          "unit_price": {
+            "anyOf": [
+              {
+                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "单价",
+            "title": "Unit Price"
+          }
+        },
+        "title": "ContractDraftItem",
+        "type": "object"
+      },
+      "ContractExtractApiResponse": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/ContractExtractResult"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ContractExtractApiResponse",
+        "type": "object"
+      },
+      "ContractExtractQuestion": {
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "prompt"
+        ],
+        "title": "ContractExtractQuestion",
+        "type": "object"
+      },
+      "ContractExtractResult": {
+        "properties": {
+          "author_error": {
+            "default": "",
+            "title": "Author Error",
+            "type": "string"
+          },
+          "author_letter": {
+            "default": "",
+            "title": "Author Letter",
+            "type": "string"
+          },
+          "awards": {
+            "items": {
+              "$ref": "#/components/schemas/ContractAward"
+            },
+            "title": "Awards",
+            "type": "array"
+          },
+          "draft": {
+            "$ref": "#/components/schemas/ContractDraft"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/ContractExtractQuestion"
+            },
+            "title": "Questions",
+            "type": "array"
+          },
+          "supplier_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Id"
+          },
+          "supplier_name": {
+            "default": "",
+            "title": "Supplier Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "draft"
+        ],
+        "title": "ContractExtractResult",
+        "type": "object"
       },
       "ContractGenerateRequest": {
         "properties": {
@@ -27237,6 +27714,12 @@
             ],
             "description": "到货款比例",
             "title": "Arrival Payment Ratio"
+          },
+          "assign_contract_number": {
+            "default": false,
+            "description": "按签订日期、登录人和合同号群流水生成合同编号",
+            "title": "Assign Contract Number",
+            "type": "boolean"
           },
           "attached_documents": {
             "default": "",
@@ -27340,6 +27823,14 @@
             "title": "Delivery Terms",
             "type": "string"
           },
+          "highlight_fills": {
+            "description": "按模板红色底色的顺序，页面上改过的填写内容",
+            "items": {
+              "type": "string"
+            },
+            "title": "Highlight Fills",
+            "type": "array"
+          },
           "installation_days": {
             "anyOf": [
               {
@@ -27380,6 +27871,12 @@
             ],
             "description": "质保期满维修响应小时",
             "title": "Maintenance Response Hours"
+          },
+          "notify_contract_group": {
+            "default": false,
+            "description": "生成后把合同号发到合同汇报群",
+            "title": "Notify Contract Group",
+            "type": "boolean"
           },
           "onsite_hours": {
             "anyOf": [
@@ -27429,6 +27926,27 @@
           "seller": {
             "$ref": "#/components/schemas/ContractPartyInfo",
             "description": "卖方信息"
+          },
+          "supplier_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "供应商主数据 ID",
+            "title": "Supplier Id"
+          },
+          "table_widths": {
+            "description": "采购明细表各列宽度百分比，按页面上拖好的列宽",
+            "items": {
+              "type": "number"
+            },
+            "title": "Table Widths",
+            "type": "array"
           },
           "tax_rate": {
             "anyOf": [
@@ -29097,6 +29615,83 @@
           "label"
         ],
         "title": "ContractTemplateField",
+        "type": "object"
+      },
+      "ContractTemplateFile": {
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/ContractCategory"
+          },
+          "filename": {
+            "default": "",
+            "title": "Filename",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "uploaded": {
+            "default": false,
+            "title": "Uploaded",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "category",
+          "label"
+        ],
+        "title": "ContractTemplateFile",
+        "type": "object"
+      },
+      "ContractTemplateFileListResponse": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/ContractTemplateFile"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ContractTemplateFileListResponse",
         "type": "object"
       },
       "ContractTemplateMetadata": {
@@ -98481,6 +99076,12 @@
             "title": "Columns",
             "type": "array"
           },
+          "created_count": {
+            "default": 0,
+            "description": "新增供应商数",
+            "title": "Created Count",
+            "type": "integer"
+          },
           "file_name": {
             "default": "",
             "description": "导入文件名",
@@ -98493,11 +99094,37 @@
             "title": "Imported Count",
             "type": "integer"
           },
+          "recognized_by": {
+            "default": "rules",
+            "description": "rules 或 rules+ai",
+            "title": "Recognized By",
+            "type": "string"
+          },
+          "recognized_fields": {
+            "description": "识别出的字段",
+            "items": {
+              "type": "string"
+            },
+            "title": "Recognized Fields",
+            "type": "array"
+          },
+          "removed_count": {
+            "default": 0,
+            "description": "清洗掉的不完整供应商数",
+            "title": "Removed Count",
+            "type": "integer"
+          },
           "sheet_name": {
             "default": "",
             "description": "导入工作表",
             "title": "Sheet Name",
             "type": "string"
+          },
+          "updated_count": {
+            "default": 0,
+            "description": "补充更新的供应商数",
+            "title": "Updated Count",
+            "type": "integer"
           }
         },
         "title": "SupplierImportResult",
@@ -98710,6 +99337,122 @@
         "title": "SupplierOut",
         "type": "object"
       },
+      "SupplierProfileUpdate": {
+        "properties": {
+          "account_name": {
+            "default": "",
+            "description": "账户名称",
+            "maxLength": 255,
+            "title": "Account Name",
+            "type": "string"
+          },
+          "bank_account": {
+            "default": "",
+            "description": "银行账号",
+            "maxLength": 64,
+            "title": "Bank Account",
+            "type": "string"
+          },
+          "bank_branch_name": {
+            "default": "",
+            "description": "开户行名称",
+            "maxLength": 255,
+            "title": "Bank Branch Name",
+            "type": "string"
+          },
+          "bank_city": {
+            "default": "",
+            "description": "银行城市",
+            "maxLength": 64,
+            "title": "Bank City",
+            "type": "string"
+          },
+          "bank_line_number": {
+            "default": "",
+            "description": "银行行号",
+            "maxLength": 32,
+            "title": "Bank Line Number",
+            "type": "string"
+          },
+          "bank_name": {
+            "default": "",
+            "description": "银行名称",
+            "maxLength": 255,
+            "title": "Bank Name",
+            "type": "string"
+          },
+          "bank_province": {
+            "default": "",
+            "description": "银行省份",
+            "maxLength": 64,
+            "title": "Bank Province",
+            "type": "string"
+          },
+          "business_model": {
+            "default": "",
+            "description": "经营模式",
+            "maxLength": 100,
+            "title": "Business Model",
+            "type": "string"
+          },
+          "business_scope": {
+            "default": "",
+            "description": "营业范围",
+            "title": "Business Scope",
+            "type": "string"
+          },
+          "contact_name": {
+            "default": "",
+            "description": "联系人",
+            "maxLength": 100,
+            "title": "Contact Name",
+            "type": "string"
+          },
+          "contact_phone": {
+            "default": "",
+            "description": "联系方式",
+            "maxLength": 32,
+            "title": "Contact Phone",
+            "type": "string"
+          },
+          "credit_code": {
+            "default": "",
+            "description": "统一社会信用代码",
+            "maxLength": 64,
+            "title": "Credit Code",
+            "type": "string"
+          },
+          "registered_address": {
+            "default": "",
+            "description": "注册地址",
+            "title": "Registered Address",
+            "type": "string"
+          },
+          "short_name": {
+            "default": "",
+            "description": "供应商简称",
+            "maxLength": 255,
+            "title": "Short Name",
+            "type": "string"
+          },
+          "supplier_code": {
+            "default": "",
+            "description": "供应商编码",
+            "maxLength": 100,
+            "title": "Supplier Code",
+            "type": "string"
+          },
+          "supplier_name": {
+            "default": "",
+            "description": "供应商全称",
+            "maxLength": 255,
+            "title": "Supplier Name",
+            "type": "string"
+          }
+        },
+        "title": "SupplierProfileUpdate",
+        "type": "object"
+      },
       "SupplierQualificationListResponse": {
         "properties": {
           "code": {
@@ -98883,8 +99626,114 @@
         "title": "SupplierQualificationResponse",
         "type": "object"
       },
+      "SupplierRecordApiResponse": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "description": "响应状态码",
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SupplierResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "default": "success",
+            "description": "响应消息",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "title": "SupplierRecordApiResponse",
+        "type": "object"
+      },
       "SupplierResponse": {
         "properties": {
+          "account_name": {
+            "default": "",
+            "description": "账户名称",
+            "title": "Account Name",
+            "type": "string"
+          },
+          "bank_account": {
+            "default": "",
+            "description": "银行账号",
+            "title": "Bank Account",
+            "type": "string"
+          },
+          "bank_branch_name": {
+            "default": "",
+            "description": "开户行名称",
+            "title": "Bank Branch Name",
+            "type": "string"
+          },
+          "bank_city": {
+            "default": "",
+            "description": "银行城市",
+            "title": "Bank City",
+            "type": "string"
+          },
+          "bank_line_number": {
+            "default": "",
+            "description": "银行行号",
+            "title": "Bank Line Number",
+            "type": "string"
+          },
+          "bank_name": {
+            "default": "",
+            "description": "银行名称",
+            "title": "Bank Name",
+            "type": "string"
+          },
+          "bank_province": {
+            "default": "",
+            "description": "银行省份",
+            "title": "Bank Province",
+            "type": "string"
+          },
+          "business_model": {
+            "default": "",
+            "description": "经营模式",
+            "title": "Business Model",
+            "type": "string"
+          },
+          "business_scope": {
+            "default": "",
+            "description": "营业范围",
+            "title": "Business Scope",
+            "type": "string"
+          },
+          "contact_name": {
+            "default": "",
+            "description": "联系人",
+            "title": "Contact Name",
+            "type": "string"
+          },
+          "contact_phone": {
+            "default": "",
+            "description": "联系方式",
+            "title": "Contact Phone",
+            "type": "string"
+          },
           "created_at": {
             "anyOf": [
               {
@@ -98897,6 +99746,12 @@
             ],
             "description": "导入时间",
             "title": "Created At"
+          },
+          "credit_code": {
+            "default": "",
+            "description": "统一社会信用代码",
+            "title": "Credit Code",
+            "type": "string"
           },
           "id": {
             "description": "供应商清单记录 ID",
@@ -98983,6 +99838,18 @@
             "description": "原始行数据",
             "title": "Raw Data",
             "type": "object"
+          },
+          "registered_address": {
+            "default": "",
+            "description": "注册地址",
+            "title": "Registered Address",
+            "type": "string"
+          },
+          "short_name": {
+            "default": "",
+            "description": "供应商简称",
+            "title": "Short Name",
+            "type": "string"
           },
           "supplier_code": {
             "default": "",
@@ -163337,6 +164204,237 @@
         ]
       }
     },
+    "/api/v1/procurement/contract-templates": {
+      "get": {
+        "operationId": "list_uploaded_contract_templates_api_v1_procurement_contract_templates_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractTemplateFileListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查看已上传的合同模板",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
+    "/api/v1/procurement/contract-templates/{category}": {
+      "post": {
+        "description": "上传对应类别的 doc 或 docx。正文里红色字体或红色底色是生成时要替换的内容。",
+        "operationId": "upload_contract_template_file_api_v1_procurement_contract_templates__category__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContractCategory"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_contract_template_file_api_v1_procurement_contract_templates__category__post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Upload Contract Template File Api V1 Procurement Contract Templates  Category  Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "上传合同模板",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
+    "/api/v1/procurement/contract-templates/{category}/file": {
+      "get": {
+        "operationId": "download_contract_template_file_api_v1_procurement_contract_templates__category__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContractCategory"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Download Contract Template File Api V1 Procurement Contract Templates  Category  File Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "下载当前合同模板",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
+    "/api/v1/procurement/contract-templates/{category}/layout": {
+      "get": {
+        "operationId": "get_contract_template_layout_api_v1_procurement_contract_templates__category__layout_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "category",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ContractCategory"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Contract Template Layout Api V1 Procurement Contract Templates  Category  Layout Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "识别合同模板原文和填写位置",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
     "/api/v1/procurement/contracts": {
       "get": {
         "description": "查询合同生成产生的合同记录，支持按标题、合同编号和卖方名称检索。",
@@ -163432,6 +164530,66 @@
         ]
       }
     },
+    "/api/v1/procurement/contracts/extract": {
+      "post": {
+        "description": "识别照片、Word、PDF 和表格。不能确定的内容作为问题返回，供应商资料以供应商管理为准。",
+        "operationId": "extract_contract_source_api_v1_procurement_contracts_extract_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_extract_contract_source_api_v1_procurement_contracts_extract_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContractExtractApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "从标书或报价识别合同草稿",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
     "/api/v1/procurement/contracts/generate": {
       "post": {
         "description": "根据合同分类、基础信息、供应商信息和明细行生成 Word 合同。",
@@ -163487,6 +164645,55 @@
           }
         },
         "summary": "生成采购合同",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
+    "/api/v1/procurement/contracts/group-message/recall": {
+      "post": {
+        "operationId": "recall_contract_group_message_route_api_v1_procurement_contracts_group_message_recall_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Recall Contract Group Message Route Api V1 Procurement Contracts Group Message Recall Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "撤回合同号群里最近一条流水消息",
         "tags": [
           "采购管理"
         ]
@@ -166328,9 +167535,21 @@
     },
     "/api/v1/procurement/suppliers/import": {
       "post": {
-        "description": "上传 xlsx、xlsm、csv 或 tsv 表格文件，按文件表头读取字段并替换当前供应商清单。",
+        "description": "上传 xlsx、xlsm、csv 或 tsv。按表头识别供应商主数据，与已有记录按编码、信用代码或全称互补合并，不删除另一份表里的供应商。",
         "operationId": "import_supplier_records_api_v1_procurement_suppliers_import_post",
         "parameters": [
+          {
+            "description": "合并后去掉没有统一社会信用代码或银行账号的供应商",
+            "in": "query",
+            "name": "clean",
+            "required": false,
+            "schema": {
+              "default": true,
+              "description": "合并后去掉没有统一社会信用代码或银行账号的供应商",
+              "title": "Clean",
+              "type": "boolean"
+            }
+          },
           {
             "in": "cookie",
             "name": "auth_token",
@@ -166387,6 +167606,76 @@
           }
         },
         "summary": "导入供应商清单表格",
+        "tags": [
+          "采购管理"
+        ]
+      }
+    },
+    "/api/v1/procurement/suppliers/{supplier_id}": {
+      "put": {
+        "description": "只保留供应商编码、名称、信用代码、经营信息和银行账户。",
+        "operationId": "update_supplier_record_api_v1_procurement_suppliers__supplier_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "supplier_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Supplier Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierProfileUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierRecordApiResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "修改供应商主数据",
         "tags": [
           "采购管理"
         ]

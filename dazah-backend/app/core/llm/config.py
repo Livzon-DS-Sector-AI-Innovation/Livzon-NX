@@ -128,6 +128,28 @@ class LLMConfigModel(BaseModel):
         )
 
 
+def model_supports_vision(model_name: str) -> bool:
+    """模型名已经能确定支持看图时，不依赖一次可能失败的能力探测。"""
+    name = model_name.lower().replace("_", "-")
+    markers = (
+        "qwen3.8",
+        "qwen-vl",
+        "qwen2.5-vl",
+        "qwen3-vl",
+        "gpt-4o",
+        "gpt-4.1",
+    )
+    return any(marker in name for marker in markers)
+
+
+def _usable_for_vision(config: LLMConfigModel) -> bool:
+    if config.config_type == "vision":
+        return True
+    if config.config_type == "text":
+        return False
+    return model_supports_vision(config.model_name)
+
+
 async def get_active_config(config_type: str = "text") -> LLMConfigData | None:
     """Get active LLM config from database.
 
@@ -138,17 +160,19 @@ async def get_active_config(config_type: str = "text") -> LLMConfigData | None:
         LLMConfigData or None if not found
     """
     async with async_session_factory() as session:
-        query = select(LLMConfigModel).where(
-            LLMConfigModel.is_active.is_(True),
-            LLMConfigModel.is_deleted.is_(False),
+        result = await session.execute(
+            select(LLMConfigModel)
+            .where(
+                LLMConfigModel.is_active.is_(True),
+                LLMConfigModel.is_deleted.is_(False),
+            )
+            .order_by(LLMConfigModel.updated_at.desc())
         )
-        if config_type == "vision":
-            query = query.where(LLMConfigModel.config_type == "vision")
-        query = query.order_by(LLMConfigModel.updated_at.desc()).limit(1)
-        result = await session.execute(query)
-        config = result.scalar_one_or_none()
-        if config:
-            return config.to_config_data()
+        configs = list(result.scalars().all())
+    for config in configs:
+        if config_type == "vision" and not _usable_for_vision(config):
+            continue
+        return config.to_config_data()
     return None
 
 
@@ -194,6 +218,11 @@ async def get_config(config_type: str = "text") -> LLMConfigData:
     config = await get_active_config(config_type)
     if config:
         return config
+    # 没有单独的视觉配置时，仍使用当前已启用的模型。
+    if config_type == "vision":
+        config = await get_active_config("text")
+        if config:
+            return config
 
     # Fall back to env config (local dev)
     config = get_env_config()

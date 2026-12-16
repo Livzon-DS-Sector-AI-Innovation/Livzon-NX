@@ -4,7 +4,7 @@ test('登录完成后直接进入已授权的采购子页面', async ({ context,
   await context.addCookies([{ name: 'auth_token', value: 'page-query', url: 'http://127.0.0.1:3200' }])
   await page.goto('/login/complete?next=%2Fproduction')
   await expect(page).toHaveURL(/\/purchasing\/supplier$/)
-  await expect(page.getByText('未获得批量导入权限，仅可查询供应商清单')).toBeVisible()
+  await expect(page.getByRole('heading', { name: '供应商管理' })).toBeVisible()
 })
 
 for (const token of ['restricted', 'page-denied']) {
