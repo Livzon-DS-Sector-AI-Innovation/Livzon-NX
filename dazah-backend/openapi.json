@@ -4174,6 +4174,40 @@
         "title": "ApiResponseEnvelope[AuthorizationProductDetail]",
         "type": "object"
       },
+      "ApiResponseEnvelope_BatchArchive_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/BatchArchive"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[BatchArchive]",
+        "type": "object"
+      },
       "ApiResponseEnvelope_BatchImportDocumentAttachmentsResult_": {
         "properties": {
           "code": {
@@ -6144,6 +6178,74 @@
           "data"
         ],
         "title": "ApiResponseEnvelope[DormitoryRoomRecommendation]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_DowntimeList_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/DowntimeList"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[DowntimeList]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_DowntimeOut_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/DowntimeOut"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[DowntimeOut]",
         "type": "object"
       },
       "ApiResponseEnvelope_EmergencyCardListResponse_": {
@@ -11822,6 +11924,44 @@
         "title": "ApiResponseEnvelope[list[AuthorizationMaterialListItem]]",
         "type": "object"
       },
+      "ApiResponseEnvelope_list_BatchCandidate__": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/BatchCandidate"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[list[BatchCandidate]]",
+        "type": "object"
+      },
       "ApiResponseEnvelope_list_CapaListItem__": {
         "properties": {
           "code": {
@@ -12428,6 +12568,44 @@
           "data"
         ],
         "title": "ApiResponseEnvelope[list[DocumentEntryOut]]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_list_DowntimeEquipment__": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/DowntimeEquipment"
+            },
+            "title": "Data",
+            "type": "array"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[list[DowntimeEquipment]]",
         "type": "object"
       },
       "ApiResponseEnvelope_list_EmployeeTrainingListMemberOut__": {
@@ -14185,6 +14363,85 @@
           "expected_version"
         ],
         "title": "ArchiveDailyReport",
+        "type": "object"
+      },
+      "ArchivePhoto": {
+        "properties": {
+          "batch_id": {
+            "format": "uuid",
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "original_filename": {
+            "title": "Original Filename",
+            "type": "string"
+          },
+          "sheet_number": {
+            "title": "Sheet Number",
+            "type": "integer"
+          },
+          "stage": {
+            "title": "Stage",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "batch_id",
+          "sheet_number",
+          "version",
+          "stage",
+          "original_filename"
+        ],
+        "title": "ArchivePhoto",
+        "type": "object"
+      },
+      "ArchiveRevision": {
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "missing_reason": {
+            "title": "Missing Reason",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "author",
+          "reason",
+          "missing_reason",
+          "created_at",
+          "digest"
+        ],
+        "title": "ArchiveRevision",
         "type": "object"
       },
       "AssignUserRoleRequest": {
@@ -16196,6 +16453,50 @@
         "title": "BatchActualBody",
         "type": "object"
       },
+      "BatchArchive": {
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/BatchContent"
+          },
+          "digest": {
+            "title": "Digest",
+            "type": "string"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/ArchiveRevision"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "content",
+          "digest",
+          "versions",
+          "missing"
+        ],
+        "title": "BatchArchive",
+        "type": "object"
+      },
       "BatchAuditRequest": {
         "properties": {
           "ids": {
@@ -16227,6 +16528,57 @@
           "status"
         ],
         "title": "BatchAuditRequest",
+        "type": "object"
+      },
+      "BatchCandidate": {
+        "properties": {
+          "batch_no": {
+            "title": "Batch No",
+            "type": "string"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "match": {
+            "enum": [
+              "actual",
+              "review"
+            ],
+            "title": "Match",
+            "type": "string"
+          },
+          "product": {
+            "title": "Product",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          }
+        },
+        "required": [
+          "product",
+          "batch_no",
+          "match",
+          "started_at",
+          "ended_at"
+        ],
+        "title": "BatchCandidate",
         "type": "object"
       },
       "BatchCheckFinding": {
@@ -16351,6 +16703,39 @@
           "sheet_name"
         ],
         "title": "BatchCheckSource",
+        "type": "object"
+      },
+      "BatchContent": {
+        "properties": {
+          "batch": {
+            "$ref": "#/components/schemas/ScheduleTrackingBatch"
+          },
+          "downtime": {
+            "items": {
+              "$ref": "#/components/schemas/DowntimeOut"
+            },
+            "title": "Downtime",
+            "type": "array"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/ArchivePhoto"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "product": {
+            "title": "Product",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product",
+          "batch",
+          "photos",
+          "downtime"
+        ],
+        "title": "BatchContent",
         "type": "object"
       },
       "BatchCreate": {
@@ -26742,6 +27127,51 @@
         ],
         "title": "CompletionMethod",
         "type": "string"
+      },
+      "ConfirmArchive": {
+        "properties": {
+          "batch_no": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Batch No",
+            "type": "string"
+          },
+          "digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Digest",
+            "type": "string"
+          },
+          "expected_version": {
+            "minimum": 0.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "missing_reason": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Missing Reason",
+            "type": "string"
+          },
+          "product": {
+            "pattern": "^[A-Z]{2}$",
+            "title": "Product",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product",
+          "batch_no",
+          "digest",
+          "expected_version"
+        ],
+        "title": "ConfirmArchive",
+        "type": "object"
       },
       "ConfirmBody": {
         "properties": {
@@ -40714,6 +41144,258 @@
           "room_no"
         ],
         "title": "DormitoryRoomSummary",
+        "type": "object"
+      },
+      "DowntimeCreate": {
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "equipment_id": {
+            "format": "uuid",
+            "title": "Equipment Id",
+            "type": "string"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "repair_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repair Id"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "equipment_id",
+          "started_at",
+          "reason"
+        ],
+        "title": "DowntimeCreate",
+        "type": "object"
+      },
+      "DowntimeEquipment": {
+        "properties": {
+          "equipment_no": {
+            "title": "Equipment No",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "workshop_code": {
+            "title": "Workshop Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "equipment_no",
+          "name",
+          "workshop_code"
+        ],
+        "title": "DowntimeEquipment",
+        "type": "object"
+      },
+      "DowntimeList": {
+        "properties": {
+          "confirmed_batches": {
+            "title": "Confirmed Batches",
+            "type": "integer"
+          },
+          "confirmed_loss_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Loss Kg"
+          },
+          "event_count": {
+            "title": "Event Count",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DowntimeOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "pending_losses": {
+            "title": "Pending Losses",
+            "type": "integer"
+          },
+          "stopped_minutes": {
+            "title": "Stopped Minutes",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "event_count",
+          "stopped_minutes",
+          "confirmed_batches",
+          "confirmed_loss_kg",
+          "pending_losses"
+        ],
+        "title": "DowntimeList",
+        "type": "object"
+      },
+      "DowntimeOut": {
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "equipment_id": {
+            "format": "uuid",
+            "title": "Equipment Id",
+            "type": "string"
+          },
+          "equipment_name": {
+            "title": "Equipment Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "impacts": {
+            "items": {
+              "$ref": "#/components/schemas/ImpactOut"
+            },
+            "title": "Impacts",
+            "type": "array"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "repair_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repair Id"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "workshop_code": {
+            "title": "Workshop Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "workshop_code",
+          "equipment_id",
+          "equipment_name",
+          "repair_id",
+          "started_at",
+          "ended_at",
+          "reason",
+          "revision"
+        ],
+        "title": "DowntimeOut",
+        "type": "object"
+      },
+      "DowntimeUpdate": {
+        "properties": {
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "expected_revision": {
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "reason": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "started_at",
+          "ended_at",
+          "reason",
+          "expected_revision"
+        ],
+        "title": "DowntimeUpdate",
         "type": "object"
       },
       "DrugCreate": {
@@ -58116,6 +58798,135 @@
           "data"
         ],
         "title": "HrSyncJobStatusEnvelope",
+        "type": "object"
+      },
+      "ImpactConfirmation": {
+        "properties": {
+          "batch_no": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Batch No",
+            "type": "string"
+          },
+          "expected_revision": {
+            "minimum": 1.0,
+            "title": "Expected Revision",
+            "type": "integer"
+          },
+          "loss_kg": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loss Kg"
+          },
+          "note": {
+            "maxLength": 500,
+            "minLength": 1,
+            "title": "Note",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "delayed",
+              "moved",
+              "reduced",
+              "cancelled",
+              "none"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "product": {
+            "pattern": "^[A-Z]{2}$",
+            "title": "Product",
+            "type": "string"
+          }
+        },
+        "required": [
+          "product",
+          "batch_no",
+          "outcome",
+          "note",
+          "expected_revision"
+        ],
+        "title": "ImpactConfirmation",
+        "type": "object"
+      },
+      "ImpactOut": {
+        "properties": {
+          "batch_no": {
+            "title": "Batch No",
+            "type": "string"
+          },
+          "confirmed_by": {
+            "title": "Confirmed By",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "loss_confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loss Confirmed At"
+          },
+          "loss_kg": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loss Kg"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "delayed",
+              "moved",
+              "reduced",
+              "cancelled",
+              "none"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "product": {
+            "title": "Product",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "product",
+          "batch_no",
+          "outcome",
+          "note",
+          "loss_kg",
+          "loss_confirmed_at",
+          "confirmed_by"
+        ],
+        "title": "ImpactOut",
         "type": "object"
       },
       "ImpersonationExit": {
@@ -134994,6 +135805,484 @@
         ]
       }
     },
+    "/api/v1/equipment/repair/downtime": {
+      "get": {
+        "operationId": "list_downtime_api_v1_equipment_repair_downtime_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "required": true,
+            "schema": {
+              "format": "date",
+              "title": "Month",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "workshop",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 10,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Workshop"
+            }
+          },
+          {
+            "in": "query",
+            "name": "equipment_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Equipment Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "open",
+                    "closed"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "State"
+            }
+          },
+          {
+            "in": "query",
+            "name": "event_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Event Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "minimum": 1,
+              "title": "Page",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page_size",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Page Size",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_DowntimeList_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查询设备停机及生产影响",
+        "tags": [
+          "设备管理"
+        ]
+      },
+      "post": {
+        "operationId": "create_downtime_api_v1_equipment_repair_downtime_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DowntimeCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_DowntimeOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "登记设备停机",
+        "tags": [
+          "设备管理"
+        ]
+      }
+    },
+    "/api/v1/equipment/repair/downtime/equipment": {
+      "get": {
+        "operationId": "downtime_equipment_api_v1_equipment_repair_downtime_equipment_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "workshop",
+            "required": true,
+            "schema": {
+              "maxLength": 10,
+              "minLength": 1,
+              "title": "Workshop",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 64,
+              "title": "Keyword",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_list_DowntimeEquipment__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "按车间查找可登记停机的设备",
+        "tags": [
+          "设备管理"
+        ]
+      }
+    },
+    "/api/v1/equipment/repair/downtime/{event_id}": {
+      "put": {
+        "operationId": "update_downtime_api_v1_equipment_repair_downtime__event_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DowntimeUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_DowntimeOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "更新停机时间与恢复状态",
+        "tags": [
+          "设备管理"
+        ]
+      }
+    },
+    "/api/v1/equipment/repair/downtime/{event_id}/candidates": {
+      "get": {
+        "operationId": "candidates_api_v1_equipment_repair_downtime__event_id__candidates_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_list_BatchCandidate__"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查找可能受停机影响的批次",
+        "tags": [
+          "设备管理"
+        ]
+      }
+    },
+    "/api/v1/equipment/repair/downtime/{event_id}/impact": {
+      "put": {
+        "operationId": "confirm_impact_api_v1_equipment_repair_downtime__event_id__impact_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "event_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Event Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImpactConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_DowntimeOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "确认停机对单批的生产影响",
+        "tags": [
+          "设备管理"
+        ]
+      }
+    },
     "/api/v1/equipment/repair/export": {
       "get": {
         "operationId": "export_repair_records_api_v1_equipment_repair_export_get",
@@ -167045,6 +168334,236 @@
         "summary": "生产管理模块信息",
         "tags": [
           "生产管理"
+        ]
+      }
+    },
+    "/api/v1/production/batch-archives": {
+      "get": {
+        "operationId": "get_archive_api_v1_production_batch_archives_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batch_no",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Batch No",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_BatchArchive_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查询生产批次电子档案",
+        "tags": [
+          "生产管理",
+          "生产管理 - 批次电子档案"
+        ]
+      },
+      "post": {
+        "operationId": "archive_batch_api_v1_production_batch_archives_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmArchive"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_BatchArchive_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "确认批次档案归档及修订",
+        "tags": [
+          "生产管理",
+          "生产管理 - 批次电子档案"
+        ]
+      }
+    },
+    "/api/v1/production/batch-archives/export": {
+      "get": {
+        "operationId": "export_archive_api_v1_production_batch_archives_export_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batch_no",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "title": "Batch No",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Version"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "导出批次电子档案 PDF",
+        "tags": [
+          "生产管理",
+          "生产管理 - 批次电子档案"
         ]
       }
     },

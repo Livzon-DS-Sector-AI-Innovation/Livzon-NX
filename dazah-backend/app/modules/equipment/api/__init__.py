@@ -9,6 +9,7 @@ from app.modules.equipment.api.calibration import (
 from app.modules.equipment.api.claim import router as claim_router
 from app.modules.equipment.api.config import router as config_router
 from app.modules.equipment.api.cost import router as cost_router
+from app.modules.equipment.api.downtime import router as downtime_router
 from app.modules.equipment.api.equipment import (
     router as equipment_router,
 )
@@ -92,6 +93,7 @@ router.include_router(knowledge_router, prefix="/repair-knowledge")
 # 车间注册表路由（工作台车间数据源与历史管理入口）
 router.include_router(workshops_router, prefix="/workshops")
 router.include_router(sync_overview_router)
+router.include_router(downtime_router)
 
 # 在模块挂载前筛选 HTTP 入口，子域业务实现仍可由内部调用方使用。
 mounted_routes: list[BaseRoute] = []

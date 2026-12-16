@@ -172,7 +172,7 @@ describe('FlBoardView', () => {
     })
   }
 
-  it('renders KPI cards, arrow progress bar and five-state flow table', async () => {
+  it('renders KPI cards, inbound progress ring and five-state flow table', async () => {
     actions.getFlBoard.mockResolvedValue({
       code: 200,
       message: 'success',
@@ -194,9 +194,10 @@ describe('FlBoardView', () => {
     expect(text).toContain('在制')
     expect(text).toContain('待投料')
     expect(text).not.toContain('已历时')
-    // 箭头进度条复用发酵组件：轨道存在，图例为 FL 文案且不含「待出产量」
-    expect(container.querySelector('[data-testid="batch-progress-track"]')).toBeTruthy()
-    expect(container.querySelector('[data-testid="batch-progress-arrow"]')).toBeTruthy()
+    // 入库量超过计划仍显示真实达成率，批次分布始终按 6 批统计。
+    const gauge = container.querySelector('[role="progressbar"][aria-label="产量达成率"]')
+    expect(gauge?.getAttribute('aria-valuetext')).toContain('113.14%')
+    expect(container.querySelector('[data-testid="batch-seg-done"]')?.closest('li')?.textContent).toContain('2 批')
     expect(text).toContain('已入库')
     expect(text).toContain('未投料')
     expect(text).not.toContain('待出产量')

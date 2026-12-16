@@ -172,6 +172,10 @@ async def export_report(report: DailyReport, kind: str) -> bytes:
                 + "</tr>"
             )
         html += "</tbody></table>"
+    return await render_pdf(html)
+
+
+async def render_pdf(html: str) -> bytes:
     try:
         async with async_playwright() as p:
             browser = await p.chromium.launch()

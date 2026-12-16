@@ -211,6 +211,7 @@ describe('RepairSummaryPage', () => {
     useAuthStore.getState().clearUser()
     container.remove()
     document.querySelectorAll('.ant-message').forEach((node) => node.remove())
+    vi.unstubAllGlobals()
   })
 
   const renderPage = async (hasRegistry = true) => {
@@ -225,6 +226,26 @@ describe('RepairSummaryPage', () => {
     })
     await flush()
   }
+
+  it('opens downtime directly from the repair summary and loads its monthly statistics', async () => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({
+      code: 200, data: { items: [], total: 0, event_count: 0, stopped_minutes: 0,
+        confirmed_batches: 0, confirmed_loss_kg: null, pending_losses: 0 },
+    }))
+    vi.stubGlobal('fetch', fetcher)
+    await renderPage()
+    const button = Array.from(container.querySelectorAll('button'))
+      .find(item => item.textContent === '停机与生产损失')
+    expect(button).toBeDefined()
+    await act(async () => { button?.click() })
+    await flush()
+    expect(fetcher).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/v1\/equipment\/repair\/downtime\?month=/),
+      expect.objectContaining({ headers: { 'X-Dazah-Page-Key': 'equipment:summary' } }),
+    )
+    expect(document.body.textContent).toContain('本月确认损失（kg）')
+    expect(document.body.textContent).toContain('登记停机')
+  })
 
   const buttonNamed = (text: string) =>
     Array.from(container.querySelectorAll('button')).find(

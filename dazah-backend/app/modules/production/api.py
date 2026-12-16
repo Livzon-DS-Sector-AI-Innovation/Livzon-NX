@@ -1164,6 +1164,12 @@ from app.modules.production.daily_report_api import (  # noqa: E402
 
 router.include_router(daily_report_router, tags=["生产管理 - 生产日报"])
 
+from app.modules.production.batch_archive_api import (  # noqa: E402
+    router as batch_archive_router,
+)
+
+router.include_router(batch_archive_router, tags=["生产管理 - 批次电子档案"])
+
 
 from app.modules.production.schedule_todo_api import (  # noqa: E402
     router as schedule_todo_router,

@@ -388,7 +388,10 @@ describe('ProductionHomePage (fermentation board)', () => {
     expect(text).toMatch(/设备利用率\s*\n?\s*\d+(\.\d+)?%/)
     expect(text).not.toContain('当前运行批次')
     expect(text).not.toContain('待启动排产批次')
-    // 本月批次进度条：产能口径（绿色段=已完成产能/计划产能），汇总行已删除
+    // 产量达成率与上方产能一致，批数显示已录产量的 9 批。
+    const gauge = container.querySelector('[role="progressbar"][aria-label="产量达成率"]')
+    expect(gauge?.getAttribute('aria-valuetext')).toContain('32.1%')
+    expect(container.querySelector('[data-testid="batch-seg-done"]')?.closest('li')?.textContent).toContain('9 批')
     expect(text).not.toContain('已放罐 10/31')
     expect(text).toContain('298,531.00 kg')
     // 右侧计划产能：未设置显示 --，有设置显示 kg
