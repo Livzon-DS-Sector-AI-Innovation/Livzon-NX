@@ -2,6 +2,8 @@ import json
 import os
 import shutil
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -35,6 +37,27 @@ def test_backend_development_precompiles_dependencies_before_copying_app() -> No
     dependency_layers, _, _ = backend.partition("COPY --chown=app:app dazah-backend/")
     assert "uv sync --frozen --group dev --compile-bytecode" in dependency_layers
     assert "PYTHONDONTWRITEBYTECODE=1" in backend
+
+
+def test_agent_worker_probe_checks_heartbeat_without_importing_app(tmp_path: Path) -> None:
+    compose = (ROOT / "compose.dev.yml").read_text(encoding="utf-8")
+    worker = compose.split("\n  agent-worker:\n", 1)[1]
+    probe = json.loads(worker.split("test: ", 1)[1].splitlines()[0])
+    assert probe[:4] == ["CMD", ".venv/bin/python", "-I", "-c"]
+    heartbeat = tmp_path / "worker.ready"
+    code = probe[4].replace("'/tmp/dazah-agent-worker.ready'", repr(str(heartbeat)))
+
+    def check() -> int:
+        return subprocess.run(
+            [sys.executable, "-I", "-c", code], check=False, timeout=10
+        ).returncode
+
+    assert check() == 1
+    heartbeat.touch()
+    assert check() == 0
+    stale = time.time() - 61
+    os.utime(heartbeat, (stale, stale))
+    assert check() == 1
 
 
 def test_docker_frontend_uses_turbopack_development_command() -> None:
