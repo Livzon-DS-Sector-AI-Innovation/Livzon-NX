@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import re
+from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 from typing import Any, get_args
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -51,6 +52,7 @@ VALIDITY = timedelta(days=7)
 PRODUCTS: tuple[Product, ...] = get_args(Product)
 FORMAT = "%Y-%m-%d %H:%M"
 TRIAL_TTL = 24 * 3600
+REMARK_LIMIT = 255
 
 
 def _trial_key(product: Product, state: GroupState, key: str) -> str:
@@ -156,13 +158,28 @@ def _plain(text: str) -> dict[str, str]:
     return {"tag": "plain_text", "content": text}
 
 
+@dataclass(frozen=True)
+class YieldReceipt:
+    yield_kg: float
+    submitter: str
+
+
 def card(
-    product: Product, key: str, delivery: Delivery, status: str = ""
+    product: Product,
+    key: str,
+    delivery: Delivery,
+    status: str = "",
+    *,
+    receipt: YieldReceipt | None = None,
 ) -> dict[str, Any]:
+    trial = key.startswith("trial_")
     planned = delivery.planned_at.strftime(FORMAT)
-    elements: list[dict[str, Any]] = [
-        {"tag": "div", "text": _plain(f"批号  {delivery.batch}\n计划放罐  {planned}")}
-    ]
+    details = f"批号  {delivery.batch}\n计划放罐  {planned}"
+    if receipt is not None and not trial:
+        status = "产量已录入"
+        name = " ".join(receipt.submitter.split()) or "未设置姓名"
+        details += f"\n放罐产量  {receipt.yield_kg:,.2f} kg\n提交人  {name}"
+    elements: list[dict[str, Any]] = [{"tag": "div", "text": _plain(details)}]
     if not status:
         elements.append(
             {
@@ -183,6 +200,16 @@ def card(
                         "required": True,
                         "label": _plain("放罐产量（kg）"),
                         "placeholder": _plain("最多两位小数"),
+                    },
+                    {
+                        "tag": "input",
+                        "name": "remark",
+                        "required": False,
+                        "label": _plain("备注（选填）"),
+                        "placeholder": _plain(
+                            "仅供试填，不保存" if trial else "同步到批次产量的备注栏"
+                        ),
+                        "max_length": REMARK_LIMIT,
                     },
                     {
                         "tag": "button",
@@ -207,7 +234,6 @@ def card(
                 ],
             }
         )
-    trial = key.startswith("trial_")
     title = f"{PRODUCT_NAMES[product]} · {status or '放罐产量填报'}"
     if trial:
         title = "【模拟测试】" + title
@@ -444,7 +470,7 @@ class _ActionValue(BaseModel):
 
 class _Action(BaseModel):
     value: _ActionValue
-    form_value: dict[str, str]
+    form_value: dict[str, str | None]
 
 
 class _Event(BaseModel):
@@ -511,11 +537,16 @@ async def submit(db: AsyncSession, app_id: str, event: _Event) -> dict[str, Any]
     if pending.get(item.batch) != item.planned_at:
         return expired
     form = event.action.form_value
-    amount = form.get("yield_kg", "").strip()
+    amount = (form.get("yield_kg") or "").strip()
     if not re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,2})?", amount):
         return _error("请输入非负产量，最多两位小数")
+    remark = (form.get("remark") or "").strip()
+    if len(remark) > REMARK_LIMIT:
+        return _error(f"备注不能超过 {REMARK_LIMIT} 个字")
+    if "\x00" in remark:
+        return _error("备注包含无效字符，请检查后重试")
     try:
-        dumped_at = datetime.strptime(form.get("dumped_at", "").strip(), FORMAT)
+        dumped_at = datetime.strptime((form.get("dumped_at") or "").strip(), FORMAT)
     except ValueError:
         return _error("请按 YYYY-MM-DD HH:mm 填写实际放罐时间")
     if dumped_at > now or abs(dumped_at - item.planned_at) > VALIDITY:
@@ -558,21 +589,26 @@ async def submit(db: AsyncSession, app_id: str, event: _Event) -> dict[str, Any]
         resource_type="production.fermentation_batch_actual",
         extra={"product": product, "batch_no": item.batch, "delivery": key},
     )
-    # 与桌面端共用保存事务，只写发酵侧本次明确填写的字段。
+    receipt = YieldReceipt(yield_kg=float(amount), submitter=user.name)
+    # 旧卡没有备注字段，留空也保留平台上已有的批次备注。
+    provided_fields = {"yield_kg", "dumped_at", "dump_date"}
+    if remark:
+        provided_fields.add("remark")
     await board.upsert_batch_actual(
         db,
         product_code=product,
         batch_no=item.batch,
         created_by=user.id,
-        yield_kg=float(amount),
+        yield_kg=receipt.yield_kg,
         only_if_unrecorded=True,
         dumped_at=dumped_at,
         dump_date=dumped_at.date(),
-        provided_fields={"yield_kg", "dumped_at", "dump_date"},
+        remark=remark or None,
+        provided_fields=provided_fields,
     )
     return {
         "toast": {"type": "success", "content": "产量已保存"},
-        "card": {"type": "raw", "data": card(product, key, item, "产量已录入")},
+        "card": {"type": "raw", "data": card(product, key, item, receipt=receipt)},
     }
 
 
