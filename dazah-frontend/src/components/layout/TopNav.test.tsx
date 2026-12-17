@@ -128,6 +128,11 @@ it('keeps all module links in order as the available width changes', async () =>
     await act(async () => root.render(createElement(TopNav, { user, modules })))
     expect(nav?.hasAttribute('data-stacked')).toBe(true)
     expect(nav?.querySelectorAll('a')).toHaveLength(2)
+    await act(async () => root.render(createElement(TopNav, {
+      user, modules, impersonationNotice: createElement('span', null, '模拟视角'),
+    })))
+    expect(nav?.hasAttribute('data-stacked')).toBe(false)
+    expect(nav?.style.gridTemplateColumns).toBe('repeat(2, minmax(0, 1fr))')
   } finally {
     await act(async () => root.unmount())
   }

@@ -46,6 +46,16 @@
   margin-inline-end: 0;
 }
 
+.modules.separateRow > a {
+  min-height: 36px;
+}
+
+@media (width >= 80rem) {
+  .impersonationHeader {
+    grid-template-columns: 1fr minmax(0, 34rem) 1fr;
+  }
+}
+
 @media (width < 64rem) {
   .modules {
     grid-column: 1 / -1;

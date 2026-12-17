@@ -30,7 +30,7 @@ export function TopNav({ user, modules, impersonationNotice }: TopNavProps) {
   }, [])
 
   // Budget 80px per stacked tab, or 96px with the icon beside the label, including gaps.
-  const stacked = modules.length > 0 && navWidth >= modules.length * 80
+  const stacked = !impersonationNotice && modules.length > 0 && navWidth >= modules.length * 80
   const capacity = Math.max(1, Math.floor(navWidth / 96))
   const rows = stacked ? 1 : Math.max(1, Math.ceil(modules.length / capacity))
   const columns = Math.ceil(modules.length / rows)
@@ -59,7 +59,7 @@ export function TopNav({ user, modules, impersonationNotice }: TopNavProps) {
 
   return (
     <header
-      className="min-h-16 max-h-[65dvh] overflow-y-auto grid grid-cols-[auto_minmax(0,1fr)_auto] gap-y-1 py-1 bg-[var(--color-canvas)] border-b border-[var(--color-hairline)] items-center px-2 sm:px-5 shrink-0"
+      className={`min-h-16 max-h-[65dvh] overflow-y-auto grid grid-cols-[auto_minmax(0,1fr)_auto] gap-y-1 py-1 bg-[var(--color-canvas)] border-b border-[var(--color-hairline)] items-center px-2 sm:px-5 shrink-0 ${impersonationNotice ? styles.impersonationHeader : ''}`}
     >
       {/* Logo */}
       <div className="flex items-center gap-2.5 mr-2 lg:mr-4 shrink-0">
