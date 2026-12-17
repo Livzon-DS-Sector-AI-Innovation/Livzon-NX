@@ -22,6 +22,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.shared.base_model import BaseModel
+from app.shared.metric_history import MetricRecord, metric_table
 
 
 class BatchStatus(StrEnum):
@@ -940,3 +941,7 @@ from app.modules.production.shift_log_models import ShiftLog  # noqa: F401, E402
 from app.modules.production.tank_maintenance_models import (  # noqa: F401, E402
     TankMaintenance,
 )
+
+
+class ProductionMetric(MetricRecord):
+    __table_args__ = metric_table("production")

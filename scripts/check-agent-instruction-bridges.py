@@ -44,9 +44,7 @@ def _instruction_files(root: Path, filename: str) -> list[Path]:
 
 
 def _imports_agents(claude_file: Path) -> bool:
-    return IMPORT_LINE in {
-        line.strip() for line in claude_file.read_text(encoding="utf-8").splitlines()
-    }
+    return claude_file.read_text(encoding="utf-8").splitlines() == [IMPORT_LINE]
 
 
 def validate_bridges(root: Path) -> list[str]:
@@ -65,8 +63,6 @@ def validate_bridges(root: Path) -> list[str]:
             errors.append(f"{relative_claude}: missing exact import line {IMPORT_LINE}")
 
     for claude_file in _instruction_files(root, "CLAUDE.md"):
-        if not _imports_agents(claude_file):
-            continue
         agents_file = claude_file.with_name("AGENTS.md")
         if not agents_file.is_file():
             relative_claude = claude_file.relative_to(root).as_posix()

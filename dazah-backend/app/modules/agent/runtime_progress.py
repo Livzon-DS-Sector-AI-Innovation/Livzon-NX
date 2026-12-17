@@ -1,5 +1,6 @@
 """Active runs and public progress for session history and streaming."""
 
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -30,6 +31,9 @@ class AgentProgress(BaseModel):
     step_id: str = Field(min_length=1, max_length=80)
     stage: ProgressStage
     text: str = Field(min_length=1, max_length=400)
+    occurred_at: datetime | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     status: ProgressStatus | None = Field(
         default=None, exclude_if=lambda value: value is None,
     )

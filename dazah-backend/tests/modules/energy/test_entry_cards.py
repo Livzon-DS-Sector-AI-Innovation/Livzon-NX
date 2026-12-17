@@ -124,8 +124,11 @@ async def test_energy_actions_require_their_own_page_and_grant(monkeypatch):
     batch_id = uuid4()
     import_path = f"{ENERGY_API}/imports/{batch_id}/confirm"
     import_payload = {"reason": "补录台账"}
+    preview_result = ImportResponse(id=batch_id, status="preview", payload={})
     import_result = ImportResponse(id=batch_id, status="imported", payload={})
+    preview_import = AsyncMock(return_value=preview_result)
     confirm_import = AsyncMock(return_value=import_result)
+    monkeypatch.setattr(ledger_api, "preview_import", preview_import)
     monkeypatch.setattr(ledger_api, "confirm_import", confirm_import)
     readings = DirectReadingResponse(reading_date=READING_DAY, dataset="电量", items=[])
     write_readings = AsyncMock(return_value=readings)
@@ -201,18 +204,33 @@ async def test_energy_actions_require_their_own_page_and_grant(monkeypatch):
         assert response.status_code == 200
         assert response.json()["data"] == bot.model_dump(mode="json")
         save_bot.assert_awaited_once()
-        denied_import = await client.post(
-            import_path, json=import_payload, headers=settings_headers
+        import_requests = (
+            (
+                f"{ENERGY_API}/imports/preview",
+                {
+                    "params": {"year": 2026},
+                    "files": {
+                        "file": ("energy.xlsx", b"workbook", "application/octet-stream")
+                    },
+                },
+                preview_result,
+            ),
+            (import_path, {"json": import_payload}, import_result),
         )
-        assert denied_import.status_code == 403
-        assert "高风险" in denied_import.json()["detail"]
-        confirm_import.assert_not_awaited()
         settings.sensitive_actions.append("bulk_import")
-        imported = await client.post(
-            import_path, json=import_payload, headers=settings_headers
-        )
-        assert imported.status_code == 200
-        assert imported.json()["data"] == import_result.model_dump(mode="json")
+        for path, request, _ in import_requests:
+            denied = await client.post(path, headers=settings_headers, **request)
+            assert denied.status_code == 403
+            denied = await client.post(path, headers=report_headers, **request)
+            assert denied.status_code == 403 and "高风险" in denied.json()["detail"]
+        preview_import.assert_not_awaited()
+        confirm_import.assert_not_awaited()
+        reports.sensitive_actions.append("bulk_import")
+        for path, request, result in import_requests:
+            accepted = await client.post(path, headers=report_headers, **request)
+            assert accepted.status_code == 200
+            assert accepted.json()["data"] == result.model_dump(mode="json")
+        preview_import.assert_awaited_once()
         confirm_import.assert_awaited_once()
         reports.sensitive_actions.append("sensitive_export")
         assert (

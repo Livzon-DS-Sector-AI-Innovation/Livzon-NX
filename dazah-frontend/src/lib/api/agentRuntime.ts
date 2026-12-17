@@ -8,15 +8,62 @@ export type AgentRunDetail = components["schemas"]["RunDetail"]
 export type AgentSteeringStatus = NonNullable<AgentRunDetail["steering_status"]>
 export type AgentRunDecision = components["schemas"]["DecisionIn"]
 export type AgentRunInput = components["schemas"]["CreateRun"]
+export type PersonalMemory = components["schemas"]["PersonalMemoryOut"]
+export type ConversationReference = components["schemas"]["ConversationReference"]
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-export async function getAgentRun(id: string, signal?: AbortSignal): Promise<AgentRunDetail> {
-  const response = await fetch(`/api/v1/agent/runs/${encodeURIComponent(id)}`, { cache: "no-store", signal })
-  if (!response.ok) throw new Error(getUserErrorMessage(undefined, undefined, response.status))
+class TransientRunError extends Error {}
+
+async function readTransport<T>(request: Promise<T>): Promise<T> {
+  try {
+    return await request
+  } catch (error) {
+    if (error instanceof TypeError) throw new TransientRunError("连接已中断")
+    throw error
+  }
+}
+
+function checkResponse(response: Response) {
+  if (response.ok) return
+  const message = getUserErrorMessage(undefined, undefined, response.status)
+  if ([408, 502, 503, 504].includes(response.status)) throw new TransientRunError(message)
+  throw new Error(message)
+}
+
+function waitToReconnect(delay: number, signal?: AbortSignal) {
+  signal?.throwIfAborted()
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener("abort", abort)
+      resolve()
+    }, delay)
+    function abort() {
+      clearTimeout(timer)
+      reject(signal?.reason)
+    }
+    signal?.addEventListener("abort", abort, { once: true })
+  })
+}
+
+export async function fetchPersonalMemory(signal?: AbortSignal): Promise<PersonalMemory> {
+  const response = await fetch("/api/v1/agent/memory/personal", { cache: "no-store", signal })
+  checkResponse(response)
   return response.json()
+}
+
+export async function fetchConversationReferences(sessionId: string, signal?: AbortSignal): Promise<ConversationReference[]> {
+  const response = await fetch(`/api/v1/agent/memory/references/${encodeURIComponent(sessionId)}`, { cache: "no-store", signal })
+  checkResponse(response)
+  return response.json()
+}
+
+export async function getAgentRun(id: string, signal?: AbortSignal): Promise<AgentRunDetail> {
+  const response = await readTransport(fetch(`/api/v1/agent/runs/${encodeURIComponent(id)}`, { cache: "no-store", signal }))
+  checkResponse(response)
+  return readTransport(response.json())
 }
 
 export async function enqueueAgentRun(input: AgentRunInput, key = crypto.randomUUID()) {
@@ -34,16 +81,17 @@ export async function followAgentRun(
   signal?: AbortSignal,
 ): Promise<AgentRunDetail> {
   let cursor = 0
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const stream = await fetch(`/api/v1/agent/runs/${encodeURIComponent(run.id)}/events`, {
+  async function readEvents() {
+    const stream = await readTransport(fetch(`/api/v1/agent/runs/${encodeURIComponent(run.id)}/events`, {
       headers: { "Last-Event-ID": String(cursor), Accept: "text/event-stream" }, signal,
-    })
-    if (!stream.ok || !stream.body) throw new Error(getUserErrorMessage(undefined, undefined, stream.status))
+    }))
+    checkResponse(stream)
+    if (!stream.body) throw new TransientRunError()
     const reader = stream.body.pipeThrough(new TextDecoderStream()).getReader()
     let buffer = ""
     try {
       while (!signal?.aborted) {
-        const { value, done } = await reader.read()
+        const { value, done } = await readTransport(reader.read())
         if (done) break
         buffer += value
         const frames = buffer.split(/\r?\n\r?\n/)
@@ -71,15 +119,28 @@ export async function followAgentRun(
         }
       }
     } catch (error) {
-      if (!(error instanceof TypeError) || signal?.aborted) throw error
+      if (!(error instanceof TransientRunError) || signal?.aborted) throw error
     } finally {
       await reader.cancel().catch(() => undefined)
       reader.releaseLock()
     }
-    const latest = await getAgentRun(run.id, signal)
+  }
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    if (attempt) await waitToReconnect(200 * 2 ** (attempt - 1), signal)
+    signal?.throwIfAborted()
+    let latest: AgentRunDetail
+    try {
+      await readEvents()
+      signal?.throwIfAborted()
+      latest = await getAgentRun(run.id, signal)
+    } catch (error) {
+      signal?.throwIfAborted()
+      if (error instanceof TransientRunError) continue
+      throw error
+    }
     if (latest.progress?.length) callbacks.onProgressSnapshot?.(latest.progress)
     if (latest.steering_status) callbacks.onSteeringStatus?.(latest.steering_status)
     if (!["running", "recovering", "queued"].includes(latest.status)) return latest
   }
-  throw new Error("连接已中断，请重新打开此对话查看进展。")
+  throw new Error("连接已中断，请重新连接查看任务进展。")
 }

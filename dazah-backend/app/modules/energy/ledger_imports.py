@@ -305,7 +305,10 @@ async def preview_import(
     )
 
     validate_import_period(start_date, end_date)
-    await service.require_manager()
+    if numbers_only:
+        await service.require_report_import()
+    else:
+        await service.require_manager()
     await service.repo.serialize_write()
     prefix = f"{IMPORT_POLICY_VERSION}:{year}:{start_date}:{end_date}:"
     if numbers_only:
@@ -342,7 +345,10 @@ async def confirm_import(
 ) -> ImportResponse:
     from app.modules.energy.ledger_numbers import NUMBER_IMPORT, count_new_numbers
 
-    await service.require_manager()
+    if isinstance(payload, NumberImportConfirm):
+        await service.require_report_import()
+    else:
+        await service.require_manager()
     await service.repo.serialize_write()
     batch = await service.repo.get(EnergyImportBatch, batch_id)
     if batch.payload.get("import_mode") == NUMBER_IMPORT:

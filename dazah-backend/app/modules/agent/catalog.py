@@ -12,6 +12,7 @@ from app.platform.identity.models import User
 from .access_scope import AgentAccessScopeService
 from .capability_search import capability_score, schema_search_text
 from .models import AgentToolCatalog
+from .scenarios import EXAMPLES
 from .schemas import AgentToolCatalogEntry, AgentToolSearchRequest
 from .tool_registration import ensure_agent_tools_registered
 from .tools import AgentToolSpec, tool_registry
@@ -250,7 +251,11 @@ class ToolCatalogService:
             (
                 await db.execute(
                     select(AgentToolCatalog)
-                    .where(AgentToolCatalog.status == "active")
+                    .where(
+                        AgentToolCatalog.status == "active",
+                        AgentToolCatalog.admin_enabled.is_(True),
+                        AgentToolCatalog.is_deleted.is_(False),
+                    )
                     .order_by(AgentToolCatalog.operation.asc())
                 )
             )
@@ -271,8 +276,10 @@ class ToolCatalogService:
                 and user.role not in spec.required_roles
             ):
                 continue
-            haystack = f"{row.operation} {row.module or ''} {row.summary}".casefold()
-            # Schema descriptions and task examples belong to the Provider.
+            haystack = (
+                f"{row.operation} {row.module or ''} {row.summary} "
+                f"{EXAMPLES.get(row.operation, '')}"
+            ).casefold()
             # Authorization has already filtered candidates before ranking.
             candidates.append(
                 (row, haystack, schema_search_text(row.input_schema or {}))

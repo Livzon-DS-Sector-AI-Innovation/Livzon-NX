@@ -1,9 +1,29 @@
+from unittest.mock import AsyncMock
+
+from app.modules.agent.automation_runner import AgentAutomationRunner
 from app.modules.agent.automation_runtime import apply_transforms, evaluate_condition
 from app.modules.agent.automation_schema import (
+    AnalysisStep,
     ConditionGroup,
     ConditionPredicate,
     TransformOperation,
 )
+from app.modules.agent.models import AgentAutomationRun
+
+
+async def test_analysis_uses_active_provider_with_redaction(monkeypatch) -> None:
+    analyze = AsyncMock(return_value={"output": {"count": 2}})
+    monkeypatch.setattr(
+        "app.modules.agent.automation_runner.llm_client.chat_json", analyze,
+    )
+    output = await AgentAutomationRunner()._execute_analysis_step(
+        run=AgentAutomationRun(),
+        step=AnalysisStep(key="count", type="analysis", instruction="统计记录数"),
+        outputs={},
+    )
+    assert output == {"count": 2}
+    selection = analyze.await_args.kwargs["model_selection"]
+    assert selection.should_redact and not selection.internal_only
 
 
 def test_condition_groups_and_references_are_deterministic() -> None:

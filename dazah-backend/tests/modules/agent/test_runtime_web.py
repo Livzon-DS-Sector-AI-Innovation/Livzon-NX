@@ -70,6 +70,7 @@ async def test_runtime_web_replays_and_resumes_owned_run(
     async def plan(*args, **kwargs):
         model = kwargs["model_selection"]
         assert model.model_name == "task-planner"
+        assert model.should_redact and not model.internal_only
         await model.on_selected(model.model_name)
         return {"calls": []}
 
@@ -79,6 +80,7 @@ async def test_runtime_web_replays_and_resumes_owned_run(
     async def answer(*args, **kwargs):
         assert kwargs["require_complete"] is True
         model = kwargs["model_selection"]
+        assert model.should_redact and not model.internal_only
         await model.on_selected(model.model_name or "platform-default")
         if model.model_name == "missing-model":
             raise LLMProviderError("fake gateway rejects primary", status_code=404)
@@ -92,6 +94,8 @@ async def test_runtime_web_replays_and_resumes_owned_run(
         raise RedisConnectionError("isolated test failure")
 
     monkeypatch.setattr(runtime_wakeup.redis_client, "pipeline", unavailable_redis)
+    monkeypatch.setattr(runtime_wakeup.redis_client, "publish", unavailable_redis)
+    monkeypatch.setattr(runtime_wakeup.redis_client, "pubsub", unavailable_redis)
     monkeypatch.setattr(database, "admit_activity", AsyncMock(return_value="test-run"))
     monkeypatch.setattr(maintenance, "finish_activity", AsyncMock())
     monkeypatch.setattr(AgentAccessScopeService, "get_current_scope", scope)
@@ -213,6 +217,14 @@ async def test_runtime_web_replays_and_resumes_owned_run(
                     in_progress = (await client.get(f"/runs/{run_id}")).json()
                     assert in_progress["status"] == "running"
                     assert in_progress["result"] is None
+                    progress = {
+                        step["step_id"]: step["status"]
+                        for step in in_progress["progress"]
+                    }
+                    assert progress == {
+                        "access": "completed", "plan": "completed", "reply": "started",
+                    }
+                    assert list(progress) == ["access", "plan", "reply"]
                     async with factory() as db:
                         deltas = (await db.scalars(
                             select(RuntimeEvent.data)
@@ -227,6 +239,8 @@ async def test_runtime_web_replays_and_resumes_owned_run(
             complete = await client.get(f"/runs/{run_id}")
             assert complete.status_code == 200
             assert complete.json()["status"] == "completed"
+            assert complete.json()["progress"][-1]["step_id"] == "reply"
+            assert complete.json()["progress"][-1]["status"] == "completed"
             assert complete.json()["result"]["message"]["content"] == "采购流程回复"
             assert {item["kind"] for item in complete.json()["timeline"]} >= {
                 "lease_recovered", "recovering", "recovery_decision",

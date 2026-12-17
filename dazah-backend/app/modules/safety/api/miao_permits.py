@@ -10,15 +10,14 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import date, datetime
 from typing import Any
 from urllib.parse import quote
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import APIRouter, Depends, Query, Response
-from sqlalchemy import ColumnElement, func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -38,23 +37,10 @@ from app.modules.safety.service.miao_permit_sync import (
     load_miao_config,
     sync_miao_permits,
 )
+from app.modules.safety.service.work_permit_ledger import list_mirrored_permits
 from app.shared.schemas import ApiResponseEnvelope
 
 miao_permits_router = APIRouter()
-
-BJ = ZoneInfo("Asia/Shanghai")
-
-# 台账状态筛选全集（无 active：妙搭用 signing=待签字/pending=审批中）
-_PERMIT_STATUSES = (
-    "draft",
-    "signing",
-    "pending",
-    "approved",
-    "rejected",
-    "completed",
-    "cancelled",
-)
-
 
 def _parse_dt(value: Any) -> datetime | None:
     text = str(value or "").strip()
@@ -184,54 +170,10 @@ async def list_work_permits(
 ) -> ApiResponseEnvelope[MiaoPermitListResponse]:
     if current_user is None:
         raise AppException(status_code=401, message="请先登录")
-    conditions: list[ColumnElement[bool]] = [MiaoWorkPermit.is_deleted.is_(False)]
-    if permit_type:
-        conditions.append(MiaoWorkPermit.permit_type == permit_type.strip().upper())
-    if status:
-        normalized = status.strip().lower()
-        if normalized not in _PERMIT_STATUSES:
-            raise AppException(status_code=400, message="状态参数非法")
-        conditions.append(MiaoWorkPermit.status == normalized)
-    if keyword and keyword.strip():
-        pattern = f"%{keyword.strip()}%"
-        conditions.append(
-            or_(
-                MiaoWorkPermit.permit_no.ilike(pattern),
-                MiaoWorkPermit.content.ilike(pattern),
-                MiaoWorkPermit.location.ilike(pattern),
-                MiaoWorkPermit.applicant_name.ilike(pattern),
-            )
-        )
-    if created_from is not None:
-        conditions.append(
-            MiaoWorkPermit.created_at_miao
-            >= datetime.combine(created_from, time.min, tzinfo=BJ)
-        )
-    if created_to is not None:
-        conditions.append(
-            MiaoWorkPermit.created_at_miao
-            <= datetime.combine(created_to, time.max, tzinfo=BJ)
-        )
-    total = (
-        await db.execute(
-            select(func.count()).select_from(MiaoWorkPermit).where(*conditions)
-        )
-    ).scalar_one()
-    rows = (
-        (
-            await db.execute(
-                select(MiaoWorkPermit)
-                .where(*conditions)
-                .order_by(
-                    MiaoWorkPermit.created_at_miao.desc().nulls_last(),
-                    MiaoWorkPermit.permit_no.desc(),
-                )
-                .offset((page - 1) * page_size)
-                .limit(page_size)
-            )
-        )
-        .scalars()
-        .all()
+    rows, total = await list_mirrored_permits(
+        db, permit_type=permit_type, status=status, keyword=keyword,
+        created_from=created_from, created_to=created_to,
+        page=page, page_size=page_size,
     )
     return ApiResponseEnvelope(
         data=MiaoPermitListResponse(

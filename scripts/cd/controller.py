@@ -622,6 +622,10 @@ class Controller:
         except (Refused, OSError, ValueError, subprocess.TimeoutExpired):
             ready = False
         if not ready:
+            # A deployment can hold the lock for several minutes with the gate
+            # already closed. There is no state to change or ownership to claim.
+            if marker.exists():
+                return
             with lock(Path("/var/lock/dazah-deploy.lock")):
                 if not marker.exists():
                     owned.touch()

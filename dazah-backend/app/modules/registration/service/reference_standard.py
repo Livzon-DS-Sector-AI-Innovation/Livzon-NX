@@ -86,6 +86,7 @@ class ReferenceStandardService:
         流程：加载模板 → 填充数据 → 生成 Word → 保存记录
         """
         from app.modules.registration.reference_standard_generator import (
+            CoaFields,
             generate_reference_standard_document,
         )
 
@@ -93,7 +94,7 @@ class ReferenceStandardService:
         template_data = _load_template()
 
         # 2. 构造 COA 数据
-        coa_info = {
+        coa_info: CoaFields = {
             "药品名称": drug_name,
             "对照物质名称": reference_substance_name or drug_name,
             "批号": batch_number or "",

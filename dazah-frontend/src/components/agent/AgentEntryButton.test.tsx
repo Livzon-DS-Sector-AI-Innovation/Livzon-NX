@@ -29,6 +29,7 @@ describe("AgentEntryButton", () => {
 
     const button = host.querySelector<HTMLButtonElement>(".agent-toolbar-entry")
     expect(button?.textContent).toContain("智能助手")
+    expect(host.querySelector(".ant-badge")).toBeNull()
     expect(button?.querySelector(".agent-toolbar-mark")?.getAttribute("aria-hidden")).toBe("true")
     expect(button?.getAttribute("aria-expanded")).toBe("false")
     await act(async () => button?.click())

@@ -5,9 +5,9 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -24,6 +24,13 @@ from .audit_service import AgentAuditService
 from .automation_service import AgentAutomationService
 from .capability_view import AgentCapabilityViewService
 from .catalog import ToolCatalogService
+from .control_scope import (
+    delivery_in_tenant,
+    tenant_session_ids,
+    tenant_user_ids,
+    tool_call_in_tenant,
+    visible_trace,
+)
 from .event_service import AgentDomainEventService
 from .interaction_service import AgentInteractionService
 from .memory_policy import AgentMemoryPolicyService
@@ -41,13 +48,15 @@ from .repository import AgentRepository
 from .run_explanation import AgentRunExplanationService
 from .runtime_api import router as runtime_router
 from .runtime_models import RuntimeRun
-from .runtime_store import runtime_limits, runtime_usage
+from .runtime_store import execution_metrics, runtime_limits, runtime_usage
 from .schemas import (
     AgentAccessScopeOut,
     AgentAuditSessionDetail,
     AgentAuditSessionPage,
     AgentAutomationAuditItem,
     AgentCapabilityViewOut,
+    AgentHistoryResult,
+    AgentHistoryUpdate,
     AgentMemoryTenantPolicyOut,
     AgentMemoryTenantPolicyUpdate,
     AgentModuleCoverageViewOut,
@@ -55,6 +64,7 @@ from .schemas import (
     AgentSessionDetail,
     AgentSessionItem,
     AgentSessionPage,
+    AgentSessionTitle,
     AgentSkillCreate,
     AgentSkillUpdate,
     AgentToolCatalogPage,
@@ -62,8 +72,12 @@ from .schemas import (
     AgentToolEnabledUpdate,
     AgentToolExecuteRequest,
     AgentTrustedSubject,
+    HistoryChannel,
+    HistoryOrder,
+    HistoryView,
 )
 from .service import AgentService
+from .session_title import summarize_session
 from .tools import tool_registry
 from .write_pilot_api import router as write_pilot_router
 
@@ -663,6 +677,10 @@ async def list_automation_run_events(
 async def list_my_agent_sessions(
     page: int = 1,
     page_size: int = 20,
+    q: str = Query(default="", max_length=100, pattern=r"^[^\x00]*$"),
+    view: HistoryView = "recent",
+    channel: HistoryChannel = "all",
+    order: HistoryOrder = "newest",
     db: AsyncSession = Depends(get_db),
     current_user: RequiredUser = None,
     settings: Settings = Depends(get_settings),
@@ -670,9 +688,34 @@ async def list_my_agent_sessions(
     result = await AgentService(settings).list_sessions(
         db,
         current_user=current_user,
+        query=q.strip(), view=view, channel=channel, order=order,
         page=max(1, page),
         page_size=min(max(1, page_size), 50),
     )
+    return success_response(data=result.model_dump(mode="json"))
+
+
+@router.post("/sessions/organize", response_model=AgentHistoryResult)
+async def organize_my_agent_sessions(
+    payload: AgentHistoryUpdate,
+    current_user: RequiredUser,
+    db: AsyncSession = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+) -> JSONResponse:
+    result = await AgentService(settings).organize_sessions(
+        db, current_user=current_user, payload=payload,
+    )
+    if payload.action == "delete":
+        db.add(AuditLog(
+            request_id=current_audit_request_id.get(),
+            user_id=current_user.id,
+            method="POST",
+            path="/api/v1/agent/sessions/organize",
+            status_code=200,
+            resource_type="agent_session",
+            action="delete_archived_agent_sessions",
+            extra={"session_ids": [str(value) for value in payload.session_ids]},
+        ))
     return success_response(data=result.model_dump(mode="json"))
 
 
@@ -686,6 +729,16 @@ async def get_my_agent_session(
     result = await AgentService(settings).get_session_detail(
         db, session_id=session_id, current_user=current_user
     )
+    return success_response(data=result.model_dump(mode="json"))
+
+
+@router.post("/sessions/{session_id}/summarize-title", response_model=AgentSessionTitle)
+async def summarize_my_agent_session(
+    session_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: RequiredUser = None,
+) -> JSONResponse:
+    result = await summarize_session(db, current_user, session_id)
     return success_response(data=result.model_dump(mode="json"))
 
 
@@ -906,6 +959,10 @@ async def get_control_plane_trace(
 ):
     if current_user.role != "admin":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin required")
+    tenant_id = current_user.tenant_key or "default"
+    users = tenant_user_ids(tenant_id)
+    sessions = tenant_session_ids(tenant_id)
+    trace_in_tenant = visible_trace(trace_id, tenant_id)
     tool_calls = list(
         (
             await db.execute(
@@ -913,6 +970,7 @@ async def get_control_plane_trace(
                 .where(
                     AgentToolCall.correlation_id == trace_id,
                     AgentToolCall.is_deleted.is_(False),
+                    tool_call_in_tenant(AgentToolCall, tenant_id),
                 )
                 .order_by(AgentToolCall.created_at.asc())
             )
@@ -927,6 +985,8 @@ async def get_control_plane_trace(
                 .where(
                     AgentMessage.message_metadata["trace_id"].astext == str(trace_id),
                     AgentMessage.is_deleted.is_(False),
+                    AgentMessage.session_id.in_(sessions),
+                    trace_in_tenant,
                 )
                 .order_by(AgentMessage.created_at.asc())
             )
@@ -942,6 +1002,18 @@ async def get_control_plane_trace(
                     AgentConfirmation.request_payload["trace_id"].astext
                     == str(trace_id),
                     AgentConfirmation.is_deleted.is_(False),
+                    or_(
+                        AgentConfirmation.user_id.in_(users),
+                        and_(
+                            AgentConfirmation.user_id.is_(None),
+                            AgentConfirmation.session_id.in_(sessions),
+                        ),
+                    ),
+                    or_(
+                        AgentConfirmation.session_id.is_(None),
+                        AgentConfirmation.session_id.in_(sessions),
+                    ),
+                    trace_in_tenant,
                 )
                 .order_by(AgentConfirmation.created_at.asc())
             )
@@ -956,6 +1028,17 @@ async def get_control_plane_trace(
                 .where(
                     AgentDomainEvent.correlation_id == trace_id,
                     AgentDomainEvent.is_deleted.is_(False),
+                    or_(
+                        AgentDomainEvent.created_by.in_(users),
+                        and_(
+                            AgentDomainEvent.created_by.is_(None),
+                            select(RuntimeRun.id).where(
+                                RuntimeRun.id == trace_id,
+                                RuntimeRun.tenant_id == tenant_id,
+                            ).exists(),
+                        ),
+                    ),
+                    trace_in_tenant,
                 )
                 .order_by(AgentDomainEvent.occurred_at.asc())
             )
@@ -970,6 +1053,8 @@ async def get_control_plane_trace(
                 .where(
                     AgentPushDelivery.run_id == trace_id,
                     AgentPushDelivery.is_deleted.is_(False),
+                    delivery_in_tenant(tenant_id),
+                    trace_in_tenant,
                 )
                 .order_by(AgentPushDelivery.created_at.asc())
             )
@@ -994,6 +1079,8 @@ async def get_control_plane_trace(
                         AuditLog.request_id == str(trace_id),
                         AuditLog.extra["trace_id"].as_string() == str(trace_id),
                     ),
+                    AuditLog.user_id.in_(users),
+                    trace_in_tenant,
                 )
                 .order_by(AuditLog.created_at.asc())
             )
@@ -1172,9 +1259,10 @@ async def get_control_plane_runtime_overview(
 ):
     if current_user.role != "admin":
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin required")
+    tenant_id = current_user.tenant_key or "default"
     count_rows = (await db.execute(
         select(RuntimeRun.status, func.count(RuntimeRun.id)).where(
-            RuntimeRun.tenant_id == (current_user.tenant_key or "default"),
+            RuntimeRun.tenant_id == tenant_id,
             RuntimeRun.is_deleted.is_(False),
         ).group_by(RuntimeRun.status)
     )).tuples().all()
@@ -1185,6 +1273,7 @@ async def get_control_plane_runtime_overview(
             select(func.count(AgentPushDelivery.id)).where(
                 AgentPushDelivery.status == "failed",
                 AgentPushDelivery.is_deleted.is_(False),
+                delivery_in_tenant(tenant_id),
             )
         )
         or 0
@@ -1197,6 +1286,7 @@ async def get_control_plane_runtime_overview(
             recovered_call.status == "succeeded",
             recovered_call.created_at > AgentToolCall.created_at,
             recovered_call.is_deleted.is_(False),
+            tool_call_in_tenant(recovered_call, tenant_id),
         )
         .exists()
     )
@@ -1205,6 +1295,7 @@ async def get_control_plane_runtime_overview(
         .where(
             AgentToolCall.status == "failed",
             AgentToolCall.is_deleted.is_(False),
+            tool_call_in_tenant(AgentToolCall, tenant_id),
             ~has_later_success,
         )
         .order_by(AgentToolCall.created_at.desc())
@@ -1216,9 +1307,10 @@ async def get_control_plane_runtime_overview(
             "queued_runs": counts.get("queued", 0),
             "running_runs": counts.get("running", 0),
             "web_run_usage": (
-                await runtime_usage(db, current_user.tenant_key or "default")
+                await runtime_usage(db, tenant_id)
             ).model_dump(),
             "web_run_limits": runtime_limits().model_dump(),
+            "execution_metrics": await execution_metrics(db, tenant_id),
             "failed_deliveries": failed_deliveries,
             "latest_error_trace_id": str(latest_failed_call.correlation_id)
             if latest_failed_call

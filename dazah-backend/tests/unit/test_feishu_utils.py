@@ -1,5 +1,7 @@
+import re
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
 from app.core.exceptions import AppException
@@ -9,8 +11,55 @@ from app.platform.integrations.feishu.utils import (
     normalize_app_token,
     normalize_table_id,
     parse_bitable_url,
+    parse_feishu_root_token,
     resolve_wiki_bitable_app_token,
 )
+
+
+@pytest.mark.parametrize(
+    "suffix", ["?next=/wiki/Other", "#/wiki/Other", "?next=/base/Other", "#/base/Other"]
+)
+def test_reference_paths_do_not_come_from_query_or_fragment(suffix: str) -> None:
+    url = "https://example.feishu.cn/sheets/doc" + suffix
+    assert extract_wiki_node_token(url) is None
+    assert parse_bitable_url(url).app_token is None
+    assert normalize_app_token(url) is None
+    for kind in ("wiki", "bitable"):
+        with pytest.raises(ValueError):
+            parse_feishu_root_token(url, kind)
+
+
+def test_copied_link_uses_only_the_actual_node_path() -> None:
+    link = "https://tenantlongname.feishu.cn/wiki/Node_3-Z?table=tbl1&next=/base/Other"
+    assert normalize_app_token("链接：" + link) is None
+    assert (
+        normalize_app_token("链接：https://tenantlongname.feishu.cn/sheets/doc") is None
+    )
+    assert parse_bitable_url(link).table_id == "tbl1"
+    assert (
+        extract_wiki_node_token("请看 " + link)
+        == parse_feishu_root_token(link, "wiki")
+        == "Node_3-Z"
+    )
+    base = "https://example.feishu.cn/base/Base_1?next=/wiki/Wrong"
+    assert extract_wiki_node_token(base) is None
+    assert (
+        normalize_app_token(base)
+        == parse_feishu_root_token(base, "bitable")
+        == "Base_1"
+    )
+
+
+def test_all_reference_parsers_share_the_path_grammar(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        feishu_utils, "_ROOT_PATH", re.compile(r"/(?:b/(?P<base>\w+)|w/(?P<wiki>\w+))")
+    )
+    assert extract_wiki_node_token("/w/node") == "node"
+    assert parse_feishu_root_token("/w/node", "wiki") == "node"
+    assert parse_bitable_url("/b/item").app_token == "item"
+    assert parse_feishu_root_token("/b/item", "base") == "item"
 
 
 def test_parse_bitable_url_extracts_base_table_and_view() -> None:
@@ -76,13 +125,13 @@ def test_normalize_table_id_accepts_url_labelled_text_and_raw_id() -> None:
 
 
 class _FakeWikiResponse:
-    def __init__(self, payload: dict) -> None:
+    def __init__(self, payload: dict[str, object]) -> None:
         self._payload = payload
 
     def raise_for_status(self) -> None:
         pass
 
-    def json(self) -> dict:
+    def json(self) -> dict[str, object]:
         return self._payload
 
 
@@ -101,8 +150,8 @@ class _FakeWikiHttpClient:
     async def get(
         self,
         path: str,
-        headers: dict | None = None,
-        params: dict | None = None,
+        headers: dict[str, str] | None = None,
+        params: dict[str, str] | None = None,
     ) -> _FakeWikiResponse:
         assert path == "/wiki/v2/spaces/get_node"
         assert params is not None and params["token"] == "NodeToken123"
@@ -110,9 +159,11 @@ class _FakeWikiHttpClient:
         return self.response
 
 
-def _patch_wiki_http(monkeypatch, payload: dict) -> None:
+def _patch_wiki_http(
+    monkeypatch: pytest.MonkeyPatch, payload: dict[str, object]
+) -> None:
     _FakeWikiHttpClient.response = _FakeWikiResponse(payload)
-    monkeypatch.setattr(feishu_utils.httpx, "AsyncClient", _FakeWikiHttpClient)
+    monkeypatch.setattr(httpx, "AsyncClient", _FakeWikiHttpClient)
     monkeypatch.setattr(
         feishu_utils,
         "get_tenant_access_token",
@@ -121,7 +172,7 @@ def _patch_wiki_http(monkeypatch, payload: dict) -> None:
 
 
 async def test_resolve_wiki_bitable_app_token_returns_obj_token(
-    monkeypatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _patch_wiki_http(
         monkeypatch,
@@ -145,7 +196,7 @@ async def test_resolve_wiki_bitable_app_token_returns_obj_token(
 
 
 async def test_resolve_wiki_bitable_app_token_rejects_non_bitable_node(
-    monkeypatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _patch_wiki_http(
         monkeypatch,
@@ -161,7 +212,7 @@ async def test_resolve_wiki_bitable_app_token_rejects_non_bitable_node(
 
 
 async def test_resolve_wiki_bitable_app_token_maps_api_error(
-    monkeypatch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _patch_wiki_http(monkeypatch, {"code": 131002, "msg": "node not found"})
 

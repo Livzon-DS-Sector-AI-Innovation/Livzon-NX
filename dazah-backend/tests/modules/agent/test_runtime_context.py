@@ -78,6 +78,8 @@ async def test_summary_is_reused_and_extended_only_for_matching_source_and_scope
     scope = context.ContextScope("tenant-a", uuid4(), uuid4(), 4, 2, False)
     built = await context.prepare_reply_context(history, scope, check_access=access)
     assert built.cache_state == "built"
+    selection = model.await_args.kwargs["model_selection"]
+    assert selection.should_redact and not selection.internal_only
     assert built.compressed_count == 8
     assert built.messages[0]["content"] == "message 8"
     assert first_call["conversation"][0]["content"] == "登记代号为 CTX-A-771"
@@ -354,7 +356,8 @@ async def test_runtime_follow_up_uses_same_history_for_planning_and_reply(
             assert payload["evidence"] == []
         if confirmed_schedule:
             assert "继续完成原请求" in messages[0]["content"]
-            assert "工作日上午 9 点" in messages[0]["content"]
+            assert payload["request"] == "工作日上午 9 点"
+            assert "指定了提醒时间和重复规则时沿用这些条件" in messages[0]["content"]
         yield {"type": "content", "text": result}
 
     monkeypatch.setattr(
@@ -375,7 +378,7 @@ async def test_runtime_follow_up_uses_same_history_for_planning_and_reply(
     history.assert_awaited_once_with(
         database, session_id=run.session_id, user_id=user.id,
         grant_version=user.grant_version, exclude_id=run.message_id,
-        limit=96, entry_chars=2000,
+        limit=96, entry_chars=2000, tenant_id=run.tenant_id,
     )
     if operation:
         summarize.assert_not_awaited()
@@ -399,7 +402,8 @@ async def test_web_page_snapshot_reaches_only_the_authorized_turn(
                 session_version=1)
     session = SimpleNamespace(id=uuid4(), user_id=user.id)
     database = SimpleNamespace(
-        execute=AsyncMock(), scalar=AsyncMock(side_effect=[None, 0]), add=Mock(),
+        # Existing request, open run count, then no enrolled personal memory.
+        execute=AsyncMock(), scalar=AsyncMock(side_effect=[None, 0, None]), add=Mock(),
         flush=AsyncMock(), commit=AsyncMock(),
     )
 
@@ -532,6 +536,18 @@ async def test_web_page_snapshot_reaches_only_the_authorized_turn(
     result_plan = await work.plan(question)
     assert not result_plan.calls
     assert result_plan.write is None
+    steps = {
+        event.data["step_id"]: event.data["text"]
+        for call in database.add.call_args_list
+        if isinstance(event := call.args[0], worker.RuntimeEvent)
+        and event.kind == "agent_progress"
+    }
+    assert "权限" in steps["access"]
+    assert ("page" in steps) == granted_at_reply
+    if granted_at_reply:
+        assert "页面" in steps["page"] and "筛选" in steps["page"]
+        assert "S-01" not in str(steps) and "42" not in str(steps)
+        assert "共享页面" in steps["plan"]
     review = await work.review_evidence(question, {
         "evidence": [], "attempts": [], "pending": [], "remaining": 0, "checks": {},
     })
@@ -565,6 +581,10 @@ async def test_runtime_history_reads_only_current_owner_and_grant(db_session):
             ("user", "old grant", {"grant_version": 1}),
             ("tool", "tool data", {"grant_version": 2}),
             ("assistant", "unknown old source", {}),
+            (
+                "assistant", "foreign metric",
+                {"grant_version": 2, "metric_tenant": "foreign"},
+            ),
             ("user", "current history", {"grant_version": 2}),
         )
     ]

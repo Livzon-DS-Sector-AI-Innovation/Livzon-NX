@@ -13,6 +13,10 @@ class LLMConfigError(LLMError):
     pass
 
 
+class LLMEndpointError(LLMConfigError):
+    """The configured endpoint failed URL, DNS or egress validation."""
+
+
 class LLMProviderError(LLMError):
     """Raised when LLM provider returns an error."""
 

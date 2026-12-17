@@ -4,7 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuthStore } from '@/stores/auth'
-import { App as AntApp } from 'antd'
+import { App as AntApp, ConfigProvider, theme } from 'antd'
 import dayjs from 'dayjs'
 
 const api = vi.hoisted(() => ({
@@ -213,14 +213,16 @@ describe('RepairSummaryPage', () => {
     document.querySelectorAll('.ant-message').forEach((node) => node.remove())
   })
 
-  const renderPage = async (hasRegistry = true) => {
+  const renderPage = async (hasRegistry = true, dark = false) => {
     await act(async () => {
       root.render(
-        <AntApp>
-          <RepairSummaryPage workshops={hasRegistry ? summaryFixture().workshops.map((row) => ({
-            code: row.workshop_code, name: row.workshop_name, is_enabled: true,
-          })) : null} />
-        </AntApp>,
+        <ConfigProvider theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm }}>
+          <AntApp>
+            <RepairSummaryPage workshops={hasRegistry ? summaryFixture().workshops.map((row) => ({
+              code: row.workshop_code, name: row.workshop_name, is_enabled: true,
+            })) : null} />
+          </AntApp>
+        </ConfigProvider>,
       )
     })
     await flush()
@@ -252,6 +254,18 @@ describe('RepairSummaryPage', () => {
     expect(container.textContent).toContain('101二车间')
     expect(container.textContent).not.toContain('去配置')
     expect(container.textContent).toContain('维修明细')
+  })
+
+  it.each([false, true])('keeps workshop problems visible without opening a dialog (dark=%s)', async (dark) => {
+    const summary = summaryFixture()
+    summary.workshops[0].status = 'sync_failed'
+    api.fetchRepairSummary.mockResolvedValue(summary)
+    await renderPage(true, dark)
+    const warning = container.querySelector('[data-platform-notice="warning"]')
+    const error = container.querySelector('[data-platform-notice="error"]')
+    expect(warning?.textContent).toContain('展开下方「未接入车间」查看并配置')
+    expect(error?.textContent).toContain('1 个车间同步失败（102一车间）')
+    expect(container.querySelector('[data-platform-notice] button')).toBeNull()
   })
 
   it('renders KPI, workshop comparison, rankings and the not-configured banner', async () => {

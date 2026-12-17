@@ -24,6 +24,12 @@ from app.modules.procurement.analytics_service import (
 from app.modules.procurement.analytics_service import (
     aggregate_analytics,
 )
+from app.modules.procurement.office_revision import (
+    OfficeQuantityEdit as OfficeQuantityEdit,
+)
+from app.modules.procurement.office_revision import (
+    rejected_office_references as rejected_office_references,
+)
 
 
 async def publish_purchase_arrival(

@@ -11,6 +11,13 @@ from app.modules.agent.tools import ToolContext, agent_tool
 from app.modules.production.ipc_schemas import IpcAnalysisInput, IpcAnalysisResult
 from app.modules.production.ipc_service import IpcAnalysisService
 from app.modules.production.label_verification_service import LabelVerificationService
+from app.modules.production.metrics import (
+    DEFINITIONS,
+    MissingPage,
+    MissingPlanQuery,
+    PlanAnalysis,
+    PlanQuery,
+)
 from app.modules.production.nce_schemas import NCEResponse
 from app.modules.production.nce_service import NCEService
 from app.modules.production.pressure_service import PressureService
@@ -30,6 +37,7 @@ from app.modules.production.shift_handover_service import ShiftHandoverService
 from app.modules.production.shift_log_schemas import ShiftLogResponse
 from app.modules.production.shift_log_service import ShiftLogService
 from app.platform.identity.page_policy import PAGES_BY_MODULE
+from app.shared.metric_history import MetricReport
 
 _BATCH_PAGES = tuple(
     p.page_key
@@ -77,6 +85,7 @@ async def list_scheduling_drafts(
 
 @agent_tool(
     name="production.create_plan",
+    runtime_editable=("workshop", "product_name", "plan_date", "remarks"),
     summary="登记生产计划基础信息",
     input_model=ProductionPlanDraftInput,
     write=True, runtime_write="transaction", workflow_allowed=False,
@@ -384,3 +393,38 @@ async def list_label_verifications(
         "data": [row.model_dump(mode="json") for row in rows],
         "meta": {"page": data.page, "page_size": data.page_size, "total": total},
     }
+
+
+@agent_tool(
+    name="production.get_plan_trend",
+    summary="查询车间、产品的月度计划产量、实际产量、达成率趋势、环比、填报完整率及历史版本",
+    input_model=PlanQuery, method="TOOL", path="/production/plans/monthly-summary",
+    page_keys=("production:plan:sales-plan",), write=False, risk_level="low",
+    workflow_allowed=False, result_kind="statistics",
+    output_schema={
+        **MetricReport.model_json_schema(),
+        "x-metrics": DEFINITIONS,
+        "x-metric-scope": "all",
+    },
+    output_hint=(
+        "按相同车间、产品和单位比较连续月份，不跨缺失月份推断趋势。"
+        "缺失不是零。history 查询历史版本。"
+    ),
+)
+async def get_plan_trend(context: ToolContext, data: PlanQuery) -> dict[str, JsonValue]:
+    result = await PlanAnalysis(context.db, context.user).trend(data)
+    return result.model_dump(mode="json")
+
+
+@agent_tool(
+    name="production.list_missing_actuals",
+    summary="按月份、车间、产品查询尚未填写实际产量的生产计划明细",
+    input_model=MissingPlanQuery, method="GET", path="/production/plans",
+    page_keys=("production:plan:sales-plan",), write=False, risk_level="low",
+    output_schema=MissingPage.model_json_schema(),
+)
+async def list_missing_actuals(
+    context: ToolContext, data: MissingPlanQuery,
+) -> dict[str, JsonValue]:
+    result = await PlanAnalysis(context.db, context.user).missing(data)
+    return result.model_dump(mode="json")

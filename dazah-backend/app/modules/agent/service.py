@@ -22,10 +22,13 @@ from app.core.llm import (
     LLMRateLimitError,
     llm_client,
 )
+from app.core.llm.client import ModelSelection
+from app.core.llm.exceptions import LLMEndpointError
 from app.platform.identity.models import User
 
 from .attachment_service import AgentAttachmentService
 from .memory_policy import AgentMemoryPolicyService
+from .metric_access import permitted_metrics, visible_metrics
 from .models import (
     AgentAttachment,
     AgentConfirmation,
@@ -41,6 +44,8 @@ from .schemas import (
     AgentChatRequest,
     AgentChatResponse,
     AgentConfirmationOut,
+    AgentHistoryResult,
+    AgentHistoryUpdate,
     AgentMessageOut,
     AgentSessionDetail,
     AgentSessionItem,
@@ -55,6 +60,9 @@ from .schemas import (
     AgentToolExecuteResponse,
     AgentWorkflowCreate,
     AgentWorkflowUpdate,
+    HistoryChannel,
+    HistoryOrder,
+    HistoryView,
 )
 from .tool_registration import ensure_agent_tools_registered
 from .tools import ToolExecutor, tool_registry
@@ -658,7 +666,13 @@ class AgentService:
                 self._direct_vision_prompt(message, attachments),
                 self._direct_vision_urls(attachments),
                 max_tokens=DIRECT_VISION_MAX_OUTPUT_TOKENS,
+                model_selection=ModelSelection(None, redact_messages=True),
             )
+        except LLMEndpointError as exc:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE,
+                "视觉模型服务地址不可用，请联系管理员检查地址和网络配置。",
+            ) from exc
         except LLMConfigError as exc:
             raise HTTPException(
                 status.HTTP_503_SERVICE_UNAVAILABLE, DIRECT_VISION_CONFIG_ERROR
@@ -824,10 +838,17 @@ class AgentService:
         current_user: User,
         page: int,
         page_size: int,
+        query: str = "",
+        view: HistoryView = "recent",
+        channel: HistoryChannel = "all",
+        order: HistoryOrder = "newest",
     ) -> AgentSessionPage:
         rows, total = await self.repo.list_user_sessions(
             db,
             user_id=current_user.id,
+            tenant=current_user.tenant_key or "default",
+            grant_version=current_user.grant_version,
+            query=query, view=view, channel=channel, order=order,
             page=page,
             page_size=page_size,
         )
@@ -838,7 +859,28 @@ class AgentService:
             total=total,
         )
 
-
+    async def organize_sessions(
+        self, db: AsyncSession, *, current_user: User, payload: AgentHistoryUpdate,
+    ) -> AgentHistoryResult:
+        ids = await self.repo.lock_history_sessions(
+            db, current_user.id, payload.session_ids,
+        )
+        if len(ids) != len(payload.session_ids):
+            raise HTTPException(404, "会话不存在或已不可用")
+        if payload.action == "delete":
+            if not await self.repo.delete_archived_sessions(db, current_user.id, ids):
+                raise HTTPException(409, "仅可删除已归档且没有未结束任务的会话")
+            return AgentHistoryResult(updated=len(ids))
+        patch: dict[str, Any] = {}
+        if payload.action == "rename":
+            patch["_history_name"] = payload.name
+        elif payload.action in ("pin", "unpin"):
+            patch["_history_pin"] = payload.action == "pin"
+        elif payload.action in ("archive", "restore"):
+            # List organization is independent of web/Feishu session lifecycle.
+            patch["_history_archived"] = payload.action == "archive"
+        await self.repo.update_history_context(db, current_user.id, ids, patch)
+        return AgentHistoryResult(updated=len(ids))
 
     async def get_session_detail(
         self,
@@ -860,6 +902,14 @@ class AgentService:
             db, current_user, session_id=session.id,
         )
         messages = await self.repo.list_all_messages(db, session_id=session.id)
+        allowed = await permitted_metrics(
+            db, current_user,
+            ((msg.message_metadata or {}).get("query_sources") for msg in messages),
+        )
+        messages = [
+            msg for msg in messages
+            if visible_metrics(msg.message_metadata or {}, current_user, allowed)
+        ]
         confirmations = await self.repo.list_session_confirmations(
             db, session_id=session.id
         )
@@ -867,6 +917,11 @@ class AgentService:
             item.status == "pending" and item.expires_at > datetime.now(UTC)
             for item in confirmations
         )
+        if active_run:
+            pending_count += await self.repo.count_pending_purchases(
+                db, session_id, current_user.id,
+                current_user.tenant_key or "default", current_user.grant_version,
+            )
         return AgentSessionDetail(
             session=self._session_item(
                 session,
@@ -1744,13 +1799,23 @@ class AgentService:
         message_count: int,
         last_message: str | None,
         pending_confirmation_count: int,
+        match_preview: str | None = None,
+        last_activity_at: datetime | None = None,
     ) -> AgentSessionItem:
         preview = " ".join((last_message or "").split())
         if len(preview) > 100:
             preview = f"{preview[:100]}..."
+        alias = session.context.get("_history_name")
+        custom = alias if isinstance(alias, str) and alias.strip() else None
         return AgentSessionItem(
             id=session.id,
-            title=session.title,
+            title=custom or session.title,
+            title_customized=custom is not None,
+            pinned=session.context.get("_history_pin") is True,
+            history_archived=session.context.get("_history_archived") is True,
+            match_preview=match_preview,
+            last_activity_at=last_activity_at,
+            title_generated=session.context.get("_ai_title") is True,
             status=session.status,
             channel=str(session.context.get("channel") or "web"),
             message_count=message_count,
@@ -1759,7 +1824,6 @@ class AgentService:
             created_at=session.created_at,
             updated_at=session.updated_at,
         )
-
 
     @staticmethod
     def _authorized_history(

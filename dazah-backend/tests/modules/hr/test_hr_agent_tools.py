@@ -10,6 +10,20 @@ from app.modules.hr import agent_tools as tools
 from app.platform.identity.data_scope import DepartmentScope
 
 
+def test_only_annual_plan_inputs_are_editable_before_confirmation():
+    from app.modules.agent.tool_registration import ensure_agent_tools_registered
+    from app.modules.agent.tools import tool_registry
+
+    ensure_agent_tools_registered()
+    assert not tool_registry.require("hr.create_offboarding_record").runtime_editable
+    editable = tool_registry.require(
+        "hr.create_department_training_plan",
+    ).runtime_editable
+    assert set(editable) == {
+        "year", "department", "remarks",
+    }
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("handler", "model", "dependency", "method"),

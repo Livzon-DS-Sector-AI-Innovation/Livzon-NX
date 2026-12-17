@@ -3,7 +3,7 @@
 import {
   enqueueAgentRun, followAgentRun, isRecord, type AgentRun, type AgentRunDetail, type AgentSteeringStatus,
 } from "./agentRuntime"
-import type { components } from "@/types/generated/schema"
+import type { components, operations } from "@/types/generated/schema"
 
 export type AgentRole = "system" | "user" | "assistant" | "tool"
 
@@ -31,6 +31,8 @@ export interface AgentConfirmation {
 }
 
 export type AgentSessionItem = components["schemas"]["AgentSessionItem"]
+type HistoryQuery = NonNullable<operations["list_my_agent_sessions_api_v1_agent_sessions_get"]["parameters"]["query"]>
+export type AgentHistoryFilters = Pick<HistoryQuery, "channel" | "view" | "order" | "q">
 export type AgentSessionPage = components["schemas"]["AgentSessionPage"]
 export type AgentSessionDetail = components["schemas"]["AgentSessionDetail"]
 export type AgentProgress = components["schemas"]["AgentProgress"]
@@ -46,7 +48,9 @@ function readAgentProgress(value: unknown): AgentProgress | undefined {
   if (status == null && sequence == null) return { step_id, stage, text }
   if (status !== "started" && status !== "completed" && status !== "failed") return
   if (typeof sequence !== "number" || !Number.isSafeInteger(sequence) || sequence < 1) return
-  return { step_id, stage, text, status, sequence }
+  const at = value.occurred_at
+  return { step_id, stage, text, status, sequence,
+    ...(typeof at === "string" && Number.isFinite(Date.parse(at)) && { occurred_at: at }) }
 }
 
 export interface LivzonTaskTrigger {
@@ -203,6 +207,7 @@ async function readEnvelope<T>(response: Response): Promise<T> {
 
 export async function sendAgentMessage(input: {
   session_id?: string | null
+  personal_context?: components["schemas"]["PersonalContextIn"]
   message: string
   context?: Record<string, unknown>
   attachments?: AgentAttachmentInput[]
@@ -308,6 +313,14 @@ export async function resumeAgentRun(
     },
   }, options.signal)
   options.signal?.throwIfAborted()
+  if (result.status === "failed") {
+    if (result.fault_code === "business_result_unknown" || result.fault_code === "purchase_result_unknown") {
+      throw new Error("执行结果尚未核实，原操作可能已生效。请先核对业务单据，避免重复提交。")
+    }
+    if (result.fault_code === "access_revoked" || result.fault_code === "grant_changed") {
+      throw new Error("当前权限已变化，任务已停止。请核对访问权限。")
+    }
+  }
   if ((result.status === "waiting_input" || result.status === "waiting_confirmation") && result.interaction) {
     handlers.onWaiting?.(result)
   }
@@ -336,10 +349,15 @@ export async function resumeAgentRun(
     cancelled: "任务已取消。",
   }
   const summary = summaries[result.status]
+  const purchaseId = result.result?.purchase_request_id
+  const receipt = result.status === "waiting_approval" && typeof purchaseId === "string" ? {
+    source: "runtime", business: { page_name: "原辅料采购申请", page_path: "/purchasing/request/raw-auxiliary",
+      record_id: purchaseId, status: result.result?.purchase_status },
+  } : undefined
   if (!summary) throw new Error("此次请求未完成，请查看对话中的执行过程。")
   handlers.onDone?.({
     session_id: result.session_id,
-    message: { role: "assistant", content: summary },
+    message: { role: "assistant", content: summary, ...(receipt && { metadata: receipt }) },
     pending_confirmations: [], tool_trace: [],
   })
 }
@@ -347,9 +365,14 @@ export async function resumeAgentRun(
 export async function fetchAgentSessions(
   page = 1,
   pageSize = 20,
+  filters: AgentHistoryFilters = {},
 ): Promise<AgentSessionPage> {
+  const params = new URLSearchParams({ page: String(page), page_size: String(pageSize) })
+  for (const [key, value] of Object.entries(filters)) {
+    if (value) params.set(key, value)
+  }
   const response = await fetch(
-    `/api/v1/agent/sessions?page=${page}&page_size=${pageSize}`,
+    `/api/v1/agent/sessions?${params}`,
     { credentials: "include", cache: "no-store" },
   )
   return readEnvelope<AgentSessionPage>(response)

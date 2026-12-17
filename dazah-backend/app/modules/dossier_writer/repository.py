@@ -3,7 +3,7 @@
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -55,14 +55,19 @@ class DossierRepository:
         return result.scalar_one_or_none()
 
     async def list_product_dossiers(
-        self, skip: int = 0, limit: int = 100
+        self, skip: int = 0, limit: int = 100, *, keyword: str | None = None
     ) -> tuple[list[ProductDossier], int]:
         """获取品种资料列表"""
+        filters: list[ColumnElement[bool]] = [ProductDossier.is_deleted.is_(False)]
+        if keyword:
+            filters.append(
+                ProductDossier.product_name.icontains(keyword, autoescape=True)
+            )
         # 查询总数
         count_stmt = (
             select(func.count())
             .select_from(ProductDossier)
-            .where(ProductDossier.is_deleted.is_(False))
+            .where(*filters)
         )
         total_result = await self.db.execute(count_stmt)
         total = total_result.scalar() or 0
@@ -70,8 +75,8 @@ class DossierRepository:
         # 查询列表
         stmt = (
             select(ProductDossier)
-            .where(ProductDossier.is_deleted.is_(False))
-            .order_by(ProductDossier.created_at.desc())
+            .where(*filters)
+            .order_by(ProductDossier.created_at.desc(), ProductDossier.id)
             .offset(skip)
             .limit(limit)
             .options(selectinload(ProductDossier.chapters))
@@ -168,9 +173,16 @@ class DossierRepository:
         """获取章节树（扁平列表，前端组装树）"""
         stmt = (
             select(DossierChapter)
-            .where(DossierChapter.product_dossier_id == dossier_id)
-            .order_by(DossierChapter.sort_order)
-            .options(selectinload(DossierChapter.assets))
+            .where(
+                DossierChapter.product_dossier_id == dossier_id,
+                DossierChapter.is_deleted.is_(False),
+            )
+            .order_by(DossierChapter.sort_order, DossierChapter.id)
+            .options(
+                selectinload(
+                    DossierChapter.assets.and_(ChapterAsset.is_deleted.is_(False))
+                )
+            )
         )
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
@@ -203,7 +215,10 @@ class DossierRepository:
         stmt = (
             select(func.count())
             .select_from(DossierChapter)
-            .where(DossierChapter.product_dossier_id == dossier_id)
+            .where(
+                DossierChapter.product_dossier_id == dossier_id,
+                DossierChapter.is_deleted.is_(False),
+            )
         )
         result = await self.db.execute(stmt)
         return result.scalar() or 0

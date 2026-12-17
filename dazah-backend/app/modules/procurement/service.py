@@ -1040,6 +1040,9 @@ async def create_purchase_request(
     )
     if request_id is not None:
         request.id = request_id
+    actor = current_page_actor.get()
+    if data.category == PurchaseRequestCategory.office and actor is not None:
+        request.created_by = actor.id
     created = await repository.create(request, items)
     return await _get_purchase_request_response(repository, created.id)
 

@@ -9,6 +9,13 @@ from app.modules.energy.ledger_workbook import (
     EnergyWorkbookService,
     MonthlyWorkbookSummary,
 )
+from app.modules.energy.metrics import (
+    DEFINITIONS,
+    FORECAST,
+    ElectricityAnalysis,
+    ForecastQuery,
+)
+from app.shared.metric_history import MetricReport, PeriodQuery
 
 
 class MonthlyEnergyReportInput(BaseModel):
@@ -63,4 +70,54 @@ async def get_monthly_report(
         page=data.page,
         page_size=data.page_size,
     )
+    if any(column.key == "6" for column in result.columns):
+        analysis = ElectricityAnalysis(context.db, context.user)
+        analysis.workbook = workbook
+        await analysis.record_report(result)
+    return result.model_dump(mode="json")
+
+
+@agent_tool(
+    name="energy.get_electricity_trend",
+    summary="全厂用电量、月度趋势、环比增长、日均用电、缺失日期和历史指标版本",
+    input_model=PeriodQuery, method="TOOL", path="/energy/reporting/workbook",
+    page_keys=("energy:reports",), write=False, risk_level="low",
+    workflow_allowed=False, result_kind="statistics",
+    output_schema={
+        **MetricReport.model_json_schema(),
+        "x-metrics": DEFINITIONS,
+        "x-metric-scope": "not_applicable",
+    },
+    output_hint=(
+        "只使用日用量第6列，缺日仅报告小计。单位为空时保留原表数值，"
+        "禁止换算。history 查询历史版本。"
+    ),
+)
+async def get_electricity_trend(
+    context: ToolContext, data: PeriodQuery,
+) -> dict[str, JsonValue]:
+    result = await ElectricityAnalysis(context.db, context.user).trend(data)
+    return result.model_dump(mode="json")
+
+
+@agent_tool(
+    name="energy.get_electricity_forecast",
+    summary="统计估算全厂下月用电量，回测、历史预测版本及预测与实际用电误差",
+    input_model=ForecastQuery, method="TOOL", path="/energy/reporting/workbook",
+    page_keys=("energy:reports",), write=False, risk_level="low",
+    workflow_allowed=False, result_kind="statistics",
+    output_schema={
+        **MetricReport.model_json_schema(),
+        "x-metrics": FORECAST,
+        "x-metric-scope": "not_applicable",
+    },
+    output_hint=(
+        "next 为下月统计估算，versions 为历史预测，errors 为已核对误差。"
+        "不可用时列明原因，禁止自行预测或调整计划。"
+    ),
+)
+async def get_electricity_forecast(
+    context: ToolContext, data: ForecastQuery,
+) -> dict[str, JsonValue]:
+    result = await ElectricityAnalysis(context.db, context.user).forecast(data)
     return result.model_dump(mode="json")

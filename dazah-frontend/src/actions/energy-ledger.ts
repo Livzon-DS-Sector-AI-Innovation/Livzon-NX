@@ -18,9 +18,9 @@ import {
 async function write<T>(path: string, payload: unknown, method = 'POST') {
   return actionResult(async () => {
     const headers = await getAuthHeaders()
-    // Workbook imports require the energy settings grant.
-    if (path.startsWith('/imports/')) headers['X-Dazah-Page-Path'] = '/energy/settings'
-    if (path === '/input-readings' || path === '/input-number') headers['X-Dazah-Page-Path'] = '/energy/reports'
+    if (path.startsWith('/imports/') || path === '/input-readings' || path === '/input-number') {
+      headers['X-Dazah-Page-Path'] = '/energy/reports'
+    }
     const result = await ledgerRequest<T>(path, { method, body: JSON.stringify(payload) }, headers)
     revalidatePath('/energy', 'layout')
     return result
@@ -120,7 +120,7 @@ export async function retryEnergyEntryCardReceipt(id: string, page: 'reports' | 
 
 export async function previewLedgerImport(formData: FormData) {
   const headers = await getAuthHeaders()
-  headers['X-Dazah-Page-Path'] = '/energy/settings'
+  headers['X-Dazah-Page-Path'] = '/energy/reports'
   delete headers['Content-Type']
   const query = new URLSearchParams()
   for (const key of ['year', 'start_date', 'end_date']) {

@@ -3,8 +3,10 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import JsonValue
-from sqlalchemy import func, select
+from sqlalchemy import String, func, literal, or_, select, type_coerce, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import InstrumentedAttribute
+from sqlalchemy.sql.elements import ColumnElement
 
 from app.core.correlation import normalize_correlation_id
 
@@ -24,6 +26,10 @@ from .models import (
     AgentWorkflow,
     AgentWorkflowRun,
 )
+from .runtime_models import BUSY, RuntimeInteraction, RuntimeRun
+from .schemas import HistoryChannel, HistoryOrder, HistoryView
+
+HistoryRow = tuple[AgentSession, int, str | None, int, str | None, datetime]
 
 
 class AgentRepository:
@@ -191,14 +197,17 @@ class AgentRepository:
         return result
 
     async def get_automation(
-        self, db: AsyncSession, automation_id: uuid.UUID
+        self, db: AsyncSession, automation_id: uuid.UUID, *, for_update: bool = False,
     ) -> AgentAutomation | None:
-        result = await db.execute(
-            select(AgentAutomation).where(
-                AgentAutomation.id == automation_id,
-                AgentAutomation.is_deleted.is_(False),
-            )
+        statement = select(AgentAutomation).where(
+            AgentAutomation.id == automation_id,
+            AgentAutomation.is_deleted.is_(False),
         )
+        if for_update:
+            statement = statement.with_for_update().execution_options(
+                populate_existing=True,
+            )
+        result = await db.execute(statement)
         return result.scalar_one_or_none()
 
     async def get_automation_version(
@@ -211,6 +220,20 @@ class AgentRepository:
             )
         )
         return result.scalar_one_or_none()
+
+    async def find_owned_automation_ids(
+        self, db: AsyncSession, *, owner_id: uuid.UUID, name: str,
+    ) -> list[uuid.UUID]:
+        result = await db.scalars(
+            select(AgentAutomation.id).where(
+                AgentAutomation.owner_user_id == owner_id,
+                AgentAutomation.name == name,
+                AgentAutomation.scope_type == "mine",
+                AgentAutomation.status.in_(("enabled", "paused")),
+                AgentAutomation.is_deleted.is_(False),
+            ).limit(2)
+        )
+        return list(result)
 
     async def list_automation_versions(
         self, db: AsyncSession, *, automation_id: uuid.UUID
@@ -336,57 +359,227 @@ class AgentRepository:
         )
         return result.scalar_one_or_none()
 
+    async def lock_title_session(
+        self, db: AsyncSession, session_id: uuid.UUID, user_id: uuid.UUID,
+    ) -> AgentSession | None:
+        # Serialize duplicate summary requests, including requests from another tab.
+        result = await db.execute(
+            select(AgentSession).where(
+                AgentSession.id == session_id, AgentSession.user_id == user_id,
+                AgentSession.is_deleted.is_(False),
+            ).with_for_update().execution_options(populate_existing=True)
+        )
+        return result.scalar_one_or_none()
+
+    async def title_messages(
+        self, db: AsyncSession, session_id: uuid.UUID,
+    ) -> list[AgentMessage]:
+        return list(await db.scalars(
+            select(AgentMessage).where(
+                AgentMessage.session_id == session_id,
+                AgentMessage.is_deleted.is_(False),
+                AgentMessage.role.in_(("user", "assistant")),
+            ).order_by(AgentMessage.created_at, AgentMessage.id).limit(4)
+        ))
+
+    async def save_session_title(
+        self, db: AsyncSession, session: AgentSession, title: str,
+    ) -> None:
+        # Summarizing an older thread must not move it to the top of history.
+        await db.execute(update(AgentSession).where(
+            AgentSession.id == session.id, AgentSession.user_id == session.user_id,
+        ).values(
+            title=title, context={**session.context, "_ai_title": True},
+            updated_at=AgentSession.updated_at, updated_by=session.user_id,
+        ))
+
+    async def lock_history_sessions(
+        self, db: AsyncSession, user_id: uuid.UUID, ids: list[uuid.UUID],
+    ) -> list[uuid.UUID]:
+        # Stable lock order also covers overlapping selections from different tabs.
+        return list(await db.scalars(
+            select(AgentSession.id).where(
+                AgentSession.user_id == user_id,
+                AgentSession.id.in_(ids),
+                AgentSession.is_deleted.is_(False),
+            ).order_by(AgentSession.id).with_for_update()
+        ))
+
+    async def delete_archived_sessions(
+        self, db: AsyncSession, user_id: uuid.UUID, ids: list[uuid.UUID],
+    ) -> bool:
+        # The caller holds the session locks. Validate the whole selection before
+        # writing so a restored session or live task blocks the entire batch.
+        live_run = select(RuntimeRun.id).where(
+            RuntimeRun.session_id == AgentSession.id,
+            RuntimeRun.is_deleted.is_(False),
+            RuntimeRun.status.in_(BUSY | {"waiting_approval"}),
+        ).exists()
+        pending = select(AgentConfirmation.id).where(
+            AgentConfirmation.session_id == AgentSession.id,
+            AgentConfirmation.is_deleted.is_(False),
+            AgentConfirmation.status == "pending",
+            AgentConfirmation.expires_at > datetime.now(UTC),
+        ).exists()
+        targets = (
+            AgentSession.id.in_(ids),
+            AgentSession.user_id == user_id,
+            AgentSession.is_deleted.is_(False),
+        )
+        blocked = await db.scalar(select(AgentSession.id).where(
+            *targets,
+            or_(
+                ~AgentSession.context.contains({"_history_archived": True}),
+                live_run,
+                pending,
+            ),
+        ).limit(1))
+        if blocked is not None:
+            return False
+        await db.execute(update(AgentSession).where(*targets).values(
+            is_deleted=True, updated_by=user_id,
+            context=AgentSession.context.op("||")({"_history_deleted": True}),
+        ))
+        return True
+
+    async def update_history_context(
+        self, db: AsyncSession, user_id: uuid.UUID, ids: list[uuid.UUID],
+        patch: dict[str, Any],
+    ) -> None:
+        # Only reset_title removes a key. Merge all other preferences in one write.
+        context = (
+            AgentSession.context.op("||")(patch) if patch
+            else AgentSession.context.op("-")(literal("_history_name", type_=String()))
+        )
+        await db.execute(update(AgentSession).where(
+            AgentSession.id.in_(ids), AgentSession.user_id == user_id,
+            AgentSession.is_deleted.is_(False),
+        ).values(
+            context=context, updated_at=AgentSession.updated_at,
+            updated_by=user_id,
+        ))
+
+    @staticmethod
+    def _pending_purchases(
+        session_id: uuid.UUID | InstrumentedAttribute[uuid.UUID],
+        user_id: uuid.UUID, tenant: str, grant_version: int,
+    ) -> ColumnElement[int]:
+        # Replenishment uses a runtime interaction instead of an AgentConfirmation.
+        return select(func.count()).select_from(RuntimeRun).join(
+            RuntimeInteraction, RuntimeInteraction.run_id == RuntimeRun.id,
+        ).join(AgentMessage, AgentMessage.id == RuntimeRun.message_id).where(
+            RuntimeRun.session_id == session_id, RuntimeRun.user_id == user_id,
+            RuntimeRun.tenant_id == tenant, RuntimeRun.is_deleted.is_(False),
+            RuntimeRun.status == "waiting_confirmation",
+            AgentMessage.session_id == session_id, AgentMessage.is_deleted.is_(False),
+            AgentMessage.message_metadata.contains({"grant_version": grant_version}),
+            RuntimeInteraction.kind == "purchase",
+            RuntimeInteraction.decision.is_(None),
+            RuntimeInteraction.expires_at > datetime.now(UTC),
+            RuntimeInteraction.is_deleted.is_(False),
+        ).scalar_subquery()
+
+    async def count_pending_purchases(
+        self, db: AsyncSession, session_id: uuid.UUID, user_id: uuid.UUID,
+        tenant: str, grant_version: int,
+    ) -> int:
+        return await db.scalar(select(self._pending_purchases(
+            session_id, user_id, tenant, grant_version,
+        ))) or 0
+
     async def list_user_sessions(
         self,
         db: AsyncSession,
         *,
         user_id: uuid.UUID,
+        tenant: str,
+        grant_version: int,
         page: int,
         page_size: int,
-    ) -> tuple[list[tuple[AgentSession, int, str | None, int]], int]:
-        filters = (
+        query: str,
+        view: HistoryView,
+        channel: HistoryChannel,
+        order: HistoryOrder,
+    ) -> tuple[list[HistoryRow], int]:
+        pinned = AgentSession.context.contains({"_history_pin": True})
+        archived = AgentSession.context.contains({"_history_archived": True})
+        messages = (
+            AgentMessage.session_id == AgentSession.id,
+            AgentMessage.is_deleted.is_(False),
+            AgentMessage.role.in_(("user", "assistant")),
+        )
+        newest = (AgentMessage.created_at.desc(), AgentMessage.id.desc())
+        last_time = select(AgentMessage.created_at).where(
+            *messages,
+        ).order_by(*newest).limit(1).scalar_subquery()
+        activity = func.coalesce(last_time, AgentSession.updated_at)
+        pending = select(func.count()).select_from(AgentConfirmation).where(
+            AgentConfirmation.session_id == AgentSession.id,
+            AgentConfirmation.user_id == user_id,
+            AgentConfirmation.status == "pending",
+            AgentConfirmation.expires_at > datetime.now(UTC),
+            AgentConfirmation.is_deleted.is_(False),
+        ).scalar_subquery()
+        pending_count = pending + self._pending_purchases(
+            AgentSession.id, user_id, tenant, grant_version,
+        )
+        filters = [
             AgentSession.user_id == user_id,
             AgentSession.is_deleted.is_(False),
+        ]
+        if view == "pending":
+            filters.append(pending_count > 0)
+        else:
+            filters.append(archived if view == "archived" else ~archived)
+        if view == "pinned":
+            filters.append(pinned)
+        if channel != "all":
+            filters.append(func.coalesce(
+                AgentSession.context["channel"].astext, "web",
+            ) == channel)
+
+        authorized = AgentMessage.message_metadata.contains(
+            {"grant_version": grant_version}
         )
+        excerpt: ColumnElement[str] = literal(None, type_=String())
+        if query:
+            title = func.coalesce(
+                AgentSession.context["_history_name"].astext,
+                AgentSession.title, "未命名对话",
+            )
+            matched = (*messages, authorized,
+                       AgentMessage.content.icontains(query, autoescape=True))
+            filters.append(or_(
+                title.icontains(query, autoescape=True),
+                select(AgentMessage.id).where(*matched).exists(),
+            ))
+            offset = func.strpos(func.lower(AgentMessage.content), func.lower(query))
+            snippet = select(func.substr(
+                AgentMessage.content, func.greatest(offset - 24, 1), 156,
+            )).where(*matched).order_by(*newest).limit(1).scalar_subquery()
+            excerpt = type_coerce(snippet, String())
+
+        count = select(func.count()).select_from(AgentMessage).where(
+            *messages,
+        ).scalar_subquery()
+        # Keep the existing preview for legacy sessions without grant metadata.
+        # Full-text search only inspects messages with the current grant.
+        last_message = select(func.left(AgentMessage.content, 256)).where(
+            *messages,
+            or_(authorized, AgentMessage.message_metadata["grant_version"].is_(None)),
+        ).order_by(*newest).limit(1).scalar_subquery()
         total = await db.scalar(select(func.count(AgentSession.id)).where(*filters))
-        sessions = list(
-            (
-                await db.scalars(
-                    select(AgentSession)
-                    .where(*filters)
-                    .order_by(AgentSession.updated_at.desc())
-                    .offset((page - 1) * page_size)
-                    .limit(page_size)
-                )
-            ).all()
+        result = await db.execute(
+            select(AgentSession, count, last_message, pending_count, excerpt, activity)
+            .where(*filters)
+            .order_by(
+                pinned.desc(), activity.desc() if order == "newest" else activity.asc(),
+                AgentSession.id.desc(),
+            )
+            .offset((page - 1) * page_size)
+            .limit(page_size)
         )
-        rows: list[tuple[AgentSession, int, str | None, int]] = []
-        for session in sessions:
-            message_count = await db.scalar(
-                select(func.count(AgentMessage.id)).where(
-                    AgentMessage.session_id == session.id,
-                    AgentMessage.is_deleted.is_(False),
-                )
-            )
-            last_message = await db.scalar(
-                select(AgentMessage.content)
-                .where(
-                    AgentMessage.session_id == session.id,
-                    AgentMessage.is_deleted.is_(False),
-                )
-                .order_by(AgentMessage.created_at.desc(), AgentMessage.id.desc())
-                .limit(1)
-            )
-            pending_count = await db.scalar(
-                select(func.count(AgentConfirmation.id)).where(
-                    AgentConfirmation.session_id == session.id,
-                    AgentConfirmation.status == "pending",
-                    AgentConfirmation.expires_at > datetime.now(UTC),
-                    AgentConfirmation.is_deleted.is_(False),
-                )
-            )
-            rows.append((session, message_count or 0, last_message, pending_count or 0))
-        return rows, total or 0
+        return [tuple(row) for row in result], total or 0
 
     async def archive_session(
         self,
@@ -408,7 +601,11 @@ class AgentRepository:
         context: dict[str, Any],
         title: str | None,
     ) -> AgentSession:
-        session = AgentSession(user_id=user_id, title=title, context=context)
+        clean = {
+            key: value for key, value in context.items()
+            if not key.startswith("_history_") and key != "_ai_title"
+        }
+        session = AgentSession(user_id=user_id, title=title, context=clean)
         session.created_by = user_id
         session.updated_by = user_id
         db.add(session)
@@ -552,6 +749,7 @@ class AgentRepository:
         exclude_id: uuid.UUID,
         limit: int,
         entry_chars: int,
+        tenant_id: str = "default",
     ) -> list[tuple[uuid.UUID, str, str, JsonValue]]:
         rows = (await db.execute(
             select(
@@ -564,6 +762,10 @@ class AgentRepository:
                 AgentSession.id == session_id,
                 AgentSession.user_id == user_id,
                 AgentSession.is_deleted.is_(False),
+                or_(
+                    AgentMessage.message_metadata["metric_tenant"].astext.is_(None),
+                    AgentMessage.message_metadata["metric_tenant"].astext == tenant_id,
+                ),
                 AgentMessage.id != exclude_id,
                 AgentMessage.is_deleted.is_(False),
                 AgentMessage.role.in_(("user", "assistant")),

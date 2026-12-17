@@ -642,8 +642,7 @@ def _sensitive_actions(
     # cannot be inferred from the short menu label alone. Keep the reviewed
     # action set explicit so a new API binding cannot silently widen a page.
     explicit_actions = {
-        "energy:reports": ("sensitive_export",),
-        "energy:settings": ("bulk_import",),
+        "energy:reports": ("bulk_import", "sensitive_export"),
         # 应急处置卡：删除/撤销已发布的处置卡属于破坏性动作
         "safety:emergency-accident:emergency-card": ("delete",),
         # 安全承诺：删除滚动信息卡（承诺信息/重大危险源信息）属于破坏性动作
@@ -881,11 +880,10 @@ def _sensitive_actions(
             return overview_action_names.get(
                 action_key, f"{action_verbs[action_key]}{page_name}"
             )
-        if page_key == "energy:settings":
-            return {
-                "sync_config": "管理飞书配置和消息发送",
-                "bulk_import": "导入能源 Excel",
-            }[action_key]
+        if page_key == "energy:settings" and action_key == "sync_config":
+            return "管理飞书配置和消息发送"
+        if page_key == "energy:reports" and action_key == "bulk_import":
+            return "导入能源 Excel"
         if page_key in equipment_action_names:
             return equipment_action_names[page_key][action_key]
         if page_key in research_action_names:
@@ -8097,6 +8095,22 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
         ("GET", "/input-number", reports, "query", None, "not_applicable"),
         ("PUT", "/input-number", reports, "operate", None, "not_applicable"),
         (
+            "POST",
+            "/imports/preview",
+            reports,
+            "operate",
+            "bulk_import",
+            "not_applicable",
+        ),
+        (
+            "POST",
+            "/imports/{batch_id}/confirm",
+            reports,
+            "operate",
+            "bulk_import",
+            "not_applicable",
+        ),
+        (
             "GET",
             "/reporting/datasets",
             reads,
@@ -8147,8 +8161,6 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
             ("POST", "/entry-card-sends", "operate", "sync_config"),
             ("GET", "/notification-runs", "query", None),
             ("POST", "/notification-runs/{record_id}/retry", "operate", "sync_config"),
-            ("POST", "/imports/preview", "operate", "bulk_import"),
-            ("POST", "/imports/{batch_id}/confirm", "operate", "bulk_import"),
         )
     )
     return _module_api_bindings("energy", rules)
