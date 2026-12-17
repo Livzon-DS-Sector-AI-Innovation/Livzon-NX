@@ -242,6 +242,16 @@ def test_backend_image_requires_patched_gpgme() -> None:
     assert 'dpkg --compare-versions "$installed_version" ge 1.18.0-3+deb12u1' in backend
 
 
+def test_backend_image_requires_patched_shadow_packages() -> None:
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    backend = dockerfile.split(" AS backend\n", 1)[1].split("\nFROM ", 1)[0]
+    install = backend.split("apt-get install", 1)[1].split("&&", 1)[0]
+    assert {"login", "passwd"} <= set(install.split())
+    check = backend.split("for package in login passwd; do", 1)[1].split("done", 1)[0]
+    assert 'dpkg --compare-versions "$installed_version" ge 1:4.13.1+dfsg1-0+deb12u1' in check
+    assert "exit 1" in check
+
+
 def test_administration_notice_release_records_compatible_transition() -> None:
     policy = json.loads((ROOT / "deploy/migration-policy.json").read_text(encoding="utf-8"))
     transitions = [
