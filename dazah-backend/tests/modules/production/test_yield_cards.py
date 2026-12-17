@@ -84,9 +84,16 @@ async def test_group_delivery_dedup_retry_and_reschedule(gateway):
     form = json.loads(request["content"])["body"]["elements"][1]
     assert form["elements"][0]["default_value"] == "2026-09-03 23:30"
     assert form["elements"][1]["name"] == "yield_kg"
-    assert form["elements"][2]["behaviors"][0]["value"]["yield_card"] == request["uuid"]
+    note = form["elements"][2]
+    assert note["name"] == "remark" and note["required"] is False
+    assert note["max_length"] == 255 and "备注" in note["label"]["content"]
+    submit = form["elements"][-1]
+    assert submit["behaviors"][0]["value"]["yield_card"] == request["uuid"]
     await cards.deliver(state, "DR", "app", "mock", NOW, {})
     assert update.await_args.kwargs["message_id"] == "om_example"
+    closed = json.loads(update.await_args.kwargs["content"])
+    assert "提交人" not in str(closed)
+    assert "放罐产量" not in str(closed["body"])
     assert state.deliveries[request["uuid"]].closed
     expiry = DUMP + timedelta(days=7)
     await cards.deliver(state, "DR", "app", "mock", expiry, {})
@@ -248,13 +255,36 @@ async def test_reminder_retry_and_closure_are_independent(monkeypatch, gateway):
     send.assert_awaited_once()
 
 
-async def test_scheduler_and_verified_callback(monkeypatch, gateway):
+def test_fa_receipt_uses_plain_text_and_never_exposes_an_account_id():
+    item = cards.Delivery(batch="FA-M0", planned_at=DUMP, app_id="app", closed=True)
+    result = cards.card(
+        "FA", "key", item, receipt=cards.YieldReceipt(yield_kg=1200, submitter=" ")
+    )
+    text = result["body"]["elements"][0]["text"]
+    assert text["tag"] == "plain_text"
+    assert "放罐产量  1,200.00 kg" in text["content"]
+    assert "提交人  未设置姓名" in text["content"]
+
+
+@pytest.mark.parametrize(
+    ("amount", "display", "remark"),
+    [
+        ("12.30", "12.30", None),
+        ("12345.67", "12,345.67", "  当班已复核  "),
+        ("0", "0.00", "  "),
+        ("1", "1.00", "注" * 255),
+    ],
+    ids=["legacy", "with-remark", "blank", "max-length"],
+)
+async def test_scheduler_and_verified_callback(
+    monkeypatch, gateway, amount, display, remark
+):
     send, _ = gateway
     row = SimpleNamespace(value=group().model_dump_json())
     db = AsyncMock()
     db.scalars.return_value = []
     db.scalar.return_value = None
-    actor = SimpleNamespace(id=uuid4(), role="user")
+    actor = SimpleNamespace(id=uuid4(), role="user", name="测试填报员")
     row_query = AsyncMock(
         side_effect=lambda db, product, lock: row if product == "DR" else None
     )
@@ -283,7 +313,12 @@ async def test_scheduler_and_verified_callback(monkeypatch, gateway):
     monkeypatch.setattr(
         cards.PagePermissionService, "effective_grants", AsyncMock(return_value=[grant])
     )
-    write, audit = AsyncMock(), AsyncMock()
+    existing = cards.FermentationBatchActual(
+        product_code="DR", batch_no="DR-2617", remark="原台账备注", extract_kg=5
+    )
+    db.execute.return_value = Mock(scalar_one_or_none=Mock(return_value=existing))
+    write = AsyncMock(wraps=cards.board.upsert_batch_actual)
+    audit = AsyncMock()
     monkeypatch.setattr(cards.board, "upsert_batch_actual", write)
     monkeypatch.setattr(cards, "record_audit_log", audit)
 
@@ -322,24 +357,49 @@ async def test_scheduler_and_verified_callback(monkeypatch, gateway):
     for invalid in ("-1", "2.431", "NaN"):
         form["yield_kg"] = invalid
         assert "非负" in (await listener.card_action(envelope))["toast"]["content"]
-    form["yield_kg"] = "12.30"
+    form["yield_kg"] = amount
+    form["submitter"] = "表单伪造姓名"
+    form["remark"] = "注" * 256
+    assert "255" in (await listener.card_action(envelope))["toast"]["content"]
+    form["remark"] = "无效\x00备注"
+    assert "无效字符" in (await listener.card_action(envelope))["toast"]["content"]
+    audit.assert_not_awaited()
+    if remark is None:
+        del form["remark"]
+    else:
+        form["remark"] = remark
     db.scalars.side_effect = [[], [SimpleNamespace(batch_no="DR-2617", yield_kg=0)]]
     assert "已失效" in (await listener.card_action(envelope))["toast"]["content"]
     db.scalars.side_effect = None
     db.scalar.return_value = SimpleNamespace(yield_kg=0)
     assert "已失效" in (await listener.card_action(envelope))["toast"]["content"]
-    db.scalar.return_value = None
+    db.scalar.return_value = existing
     write.assert_not_awaited()
     reply = await listener.card_action(envelope)
     assert reply["toast"]["type"] == "success"
-    assert "12.30" not in str(reply["card"])
-    assert write.await_args.kwargs["yield_kg"] == 12.3
+    receipt = reply["card"]["data"]
+    assert "产量已录入" in receipt["header"]["title"]["content"]
+    elements = receipt["body"]["elements"]
+    assert not any(element["tag"] == "form" for element in elements)
+    text = elements[0]["text"]["content"]
+    assert "DR-2617" in text and "2026-09-03 23:30" in text
+    assert f"放罐产量  {display} kg" in text
+    assert "提交人  测试填报员" in text
+    assert "表单伪造姓名" not in str(receipt)
+    assert str(actor.id) not in str(receipt)
+    assert write.await_args.kwargs["yield_kg"] == float(amount)
     assert write.await_args.kwargs["created_by"] == actor.id
-    assert write.await_args.kwargs["provided_fields"] == {
-        "dump_date",
-        "dumped_at",
-        "yield_kg",
-    }
+    fields = {"dump_date", "dumped_at", "yield_kg"}
+    submitted = (remark or "").strip()
+    if submitted:
+        fields.add("remark")
+    assert write.await_args.kwargs["provided_fields"] == fields
+    actual = cards.board.serialize_batch_actual(existing)
+    assert actual["remark"] == (submitted or "原台账备注")
+    assert actual["yield_kg"] == float(amount)
+    assert actual["extract_kg"] == 5
+    assert "原台账备注" not in str(receipt)
+    assert "备注" not in text
     assert audit.await_args.kwargs["user_id"] == actor.id
     assert (await listener.card_action(envelope))["toast"]["type"] == "error"
     write.assert_awaited_once()
@@ -424,10 +484,13 @@ async def test_trial_uses_latest_schedule_and_never_saves_production(
     event.action.form_value["yield_kg"] = "-1"
     assert "非负产量" in (await cards.submit(db, "app", event))["toast"]["content"]
     event.action.form_value["yield_kg"] = "123.45"
+    event.action.form_value["remark"] = "试填备注"
     result = await cards.submit(db, "app", event)
     assert "测试提交成功" in result["toast"]["content"]
     assert "未写入正式产量" in str(result["card"])
+    assert "提交人" not in str(result["card"])
     assert "123.45" not in str(result) + str(cache)
+    assert "试填备注" not in str(result) + str(cache)
     assert (await cards.submit(db, "app", event))["toast"]["type"] == "error"
     assert row.value == state.model_dump_json()
     save.assert_not_awaited()
