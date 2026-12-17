@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -314,7 +315,7 @@ async def test_manual_title_wins_without_losing_ai_title(
 ):
     client, web, _, _ = history
     chat = AsyncMock(return_value="培训复盘")
-    monkeypatch.setattr(session_title.llm_client, "chat", chat)
+    monkeypatch.setattr(session_title, "llm_client", SimpleNamespace(chat=chat))
     path = f"sessions/{web.id}/summarize-title"
     await db_session.refresh(web)
     original_time = web.updated_at

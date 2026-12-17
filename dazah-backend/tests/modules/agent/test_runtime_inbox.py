@@ -1,6 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -149,7 +150,7 @@ async def test_existing_reminder_and_confirmation_share_the_real_transaction(
     llm = AsyncMock(
         side_effect=AssertionError("The deterministic flow must not use a model")
     )
-    monkeypatch.setattr(worker.llm_client, "chat_json", llm)
+    monkeypatch.setattr(worker, "llm_client", SimpleNamespace(chat_json=llm))
     run = await create_run(
         db_session, request=AgentChatRequest(message="核对业务记录"),
         user=owner, key=str(uuid4()), impersonated=False,

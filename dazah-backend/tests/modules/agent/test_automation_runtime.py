@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 from app.modules.agent.automation_runner import AgentAutomationRunner
@@ -14,7 +15,8 @@ from app.modules.agent.models import AgentAutomationRun
 async def test_analysis_uses_active_provider_with_redaction(monkeypatch) -> None:
     analyze = AsyncMock(return_value={"output": {"count": 2}})
     monkeypatch.setattr(
-        "app.modules.agent.automation_runner.llm_client.chat_json", analyze,
+        "app.modules.agent.automation_runner.llm_client",
+        SimpleNamespace(chat_json=analyze),
     )
     output = await AgentAutomationRunner()._execute_analysis_step(
         run=AgentAutomationRun(),

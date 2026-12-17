@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -40,7 +41,7 @@ async def test_title_errors_are_bounded_and_safe(monkeypatch, problem, status):
         chat.side_effect = problem
     else:
         chat.return_value = problem
-    monkeypatch.setattr(session_title.llm_client, "chat", chat)
+    monkeypatch.setattr(session_title, "llm_client", SimpleNamespace(chat=chat))
     with pytest.raises(HTTPException) as caught:
         await session_title.generate_title("[]")
     assert caught.value.status_code == status
@@ -127,7 +128,7 @@ async def test_title_route_uses_only_first_two_turns_preserves_order_and_caches(
     chat = AsyncMock(
         side_effect=[LLMConfigError("missing config"), "「供应商资质到期核对」"]
     )
-    monkeypatch.setattr(session_title.llm_client, "chat", chat)
+    monkeypatch.setattr(session_title, "llm_client", SimpleNamespace(chat=chat))
     path = f"/agent/sessions/{session.id}/summarize-title"
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"

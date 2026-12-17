@@ -415,7 +415,9 @@ async def test_direct_vision_allows_public_model_and_sanitizes_endpoint_error(
         assert selection.should_redact and not selection.internal_only
         raise LLMEndpointError("synthetic-private-address")
 
-    monkeypatch.setattr("app.modules.agent.service.llm_client.chat_vision", blocked)
+    monkeypatch.setattr(
+        "app.modules.agent.service.llm_client", SimpleNamespace(chat_vision=blocked)
+    )
     with pytest.raises(HTTPException) as exc_info:
         await service._call_direct_vision(message="分析图片", attachments=prepared)
     assert exc_info.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
