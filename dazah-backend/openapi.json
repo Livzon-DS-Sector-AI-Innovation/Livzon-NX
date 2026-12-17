@@ -11892,6 +11892,40 @@
         "title": "ApiResponseEnvelope[ValidationStatistics]",
         "type": "object"
       },
+      "ApiResponseEnvelope_YieldGroupView_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/YieldGroupView"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[YieldGroupView]",
+        "type": "object"
+      },
       "ApiResponseEnvelope_bool_": {
         "properties": {
           "code": {
@@ -118072,6 +118106,121 @@
         "title": "YearSummary",
         "type": "object"
       },
+      "YieldGroupUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "maxLength": 128,
+            "pattern": "^(cli_[a-zA-Z0-9]+)?$",
+            "title": "App Id",
+            "type": "string"
+          },
+          "app_secret": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 256,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "App Secret"
+          },
+          "chat_id": {
+            "maxLength": 128,
+            "pattern": "^(oc_[A-Za-z0-9]+)?$",
+            "title": "Chat Id",
+            "type": "string"
+          },
+          "default_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Time"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "chat_id",
+          "default_time",
+          "revision",
+          "app_id"
+        ],
+        "title": "YieldGroupUpdate",
+        "type": "object"
+      },
+      "YieldGroupView": {
+        "additionalProperties": false,
+        "properties": {
+          "app_id": {
+            "title": "App Id",
+            "type": "string"
+          },
+          "app_ready": {
+            "title": "App Ready",
+            "type": "boolean"
+          },
+          "chat_id": {
+            "maxLength": 128,
+            "pattern": "^(oc_[A-Za-z0-9]+)?$",
+            "title": "Chat Id",
+            "type": "string"
+          },
+          "default_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Time"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "required": [
+          "chat_id",
+          "default_time",
+          "revision",
+          "app_id",
+          "app_ready"
+        ],
+        "title": "YieldGroupView",
+        "type": "object"
+      },
       "app__modules__production__centrifuge1_api__CD": {
         "properties": {
           "batch_no": {
@@ -179487,6 +179636,148 @@
           }
         },
         "summary": "测试产品排产飞书连接",
+        "tags": [
+          "生产管理",
+          "生产管理 - 飞书同步"
+        ]
+      }
+    },
+    "/api/v1/production/feishu/schedule/yield-group/{product}": {
+      "get": {
+        "operationId": "get_yield_group_api_v1_production_feishu_schedule_yield_group__product__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "enum": [
+                "FA",
+                "MC",
+                "LV",
+                "MV",
+                "DR",
+                "TY"
+              ],
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_YieldGroupView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "读取产量填报群",
+        "tags": [
+          "生产管理",
+          "生产管理 - 飞书同步"
+        ]
+      },
+      "put": {
+        "operationId": "put_yield_group_api_v1_production_feishu_schedule_yield_group__product__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "enum": [
+                "FA",
+                "MC",
+                "LV",
+                "MV",
+                "DR",
+                "TY"
+              ],
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/YieldGroupUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_YieldGroupView_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "设置产量填报群",
         "tags": [
           "生产管理",
           "生产管理 - 飞书同步"

@@ -12571,6 +12571,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/production/feishu/schedule/yield-group/{product}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取产量填报群 */
+        get: operations["get_yield_group_api_v1_production_feishu_schedule_yield_group__product__get"];
+        /** 设置产量填报群 */
+        put: operations["put_yield_group_api_v1_production_feishu_schedule_yield_group__product__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/production/feishu/schedule/{code}/policy": {
         parameters: {
             query?: never;
@@ -36602,6 +36620,24 @@ export interface components {
              */
             code: number;
             data: components["schemas"]["ValidationStatistics"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[YieldGroupView] */
+        ApiResponseEnvelope_YieldGroupView_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["YieldGroupView"];
             /**
              * Message
              * @default success
@@ -80020,6 +80056,32 @@ export interface components {
              */
             year: number;
         };
+        /** YieldGroupUpdate */
+        YieldGroupUpdate: {
+            /** App Id */
+            app_id: string;
+            /** App Secret */
+            app_secret?: string | null;
+            /** Chat Id */
+            chat_id: string;
+            /** Default Time */
+            default_time: string | null;
+            /** Revision */
+            revision: string | null;
+        };
+        /** YieldGroupView */
+        YieldGroupView: {
+            /** App Id */
+            app_id: string;
+            /** App Ready */
+            app_ready: boolean;
+            /** Chat Id */
+            chat_id: string;
+            /** Default Time */
+            default_time: string | null;
+            /** Revision */
+            revision: string | null;
+        };
         /** CD */
         app__modules__production__centrifuge1_api__CD: {
             /** Batch No */
@@ -110482,6 +110544,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_yield_group_api_v1_production_feishu_schedule_yield_group__product__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product: "FA" | "MC" | "LV" | "MV" | "DR" | "TY";
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_YieldGroupView_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    put_yield_group_api_v1_production_feishu_schedule_yield_group__product__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product: "FA" | "MC" | "LV" | "MV" | "DR" | "TY";
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["YieldGroupUpdate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_YieldGroupView_"];
                 };
             };
             /** @description Validation Error */

@@ -941,6 +941,7 @@ async def test_missing_credentials_are_rejected(
 async def test_series_and_records_share_one_feishu_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    today = datetime.now(ZoneInfo("Asia/Shanghai")).date()
     session = _Session(
         SimpleNamespace(
             app_token="app",
@@ -979,7 +980,7 @@ async def test_series_and_records_share_one_feishu_read(
                     {
                         "record_id": "r1",
                         "fields": {
-                            "日期": "2026-12-13",
+                            "日期": today.isoformat(),
                             "A炉状态": ["运行正常"],
                         },
                     }

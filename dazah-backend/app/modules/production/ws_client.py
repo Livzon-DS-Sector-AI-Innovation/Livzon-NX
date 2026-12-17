@@ -1,6 +1,7 @@
 """Production Feishu connections and source-scoped change notifications."""
 
 import asyncio
+import hashlib
 import logging
 import re
 from dataclasses import dataclass, field
@@ -50,10 +51,18 @@ class _AppListener:
         self._photo_intake = photo_intake
         self.connection = FeishuWsClient(
             name="production-feishu-ws",
+            card_action_handler=self.card_action,
             other_event_dispatcher=self.dispatch,
             keep_reconnecting=True,
             acknowledge_after_dispatch=True,
         )
+
+    async def card_action(self, envelope: dict[str, Any]) -> dict[str, Any] | None:
+        from app.modules.production.yield_cards import handle_callback
+
+        if self._closing:
+            return None
+        return await handle_callback(self.app_id, envelope)
 
     async def dispatch(self, event_type: str, envelope: dict[str, Any]) -> None:
         if self._closing:
@@ -93,6 +102,32 @@ class _AppListener:
 
 
 _listeners: list[_AppListener] = []
+_yield_listeners: dict[str, tuple[bytes, _AppListener]] = {}
+
+
+async def ensure_yield_listener(app_id: str, secret: str) -> bool:
+    """同一生产应用只建一条长连接，避免表格监听器分走卡片回调。"""
+    async with _lifecycle_lock:
+        existing = next((item for item in _listeners if item.app_id == app_id), None)
+        if existing:
+            return existing.connection.connected
+        fingerprint = hashlib.sha256(secret.encode()).digest()
+        current = _yield_listeners.get(app_id)
+        if current:
+            previous, listener = current
+            if previous == fingerprint and listener.connection.running:
+                return listener.connection.connected
+            await listener.close()
+        listener = _AppListener(app_id, set())
+        listener.connection.start(app_id, secret)
+        _yield_listeners[app_id] = (fingerprint, listener)
+        return listener.connection.connected
+
+
+async def prune_yield_listeners(active: set[str]) -> None:
+    async with _lifecycle_lock:
+        for app_id in _yield_listeners.keys() - active:
+            await _yield_listeners.pop(app_id)[1].close()
 
 
 def _group_sources(
@@ -130,6 +165,9 @@ def route_shared_photo_message(payload: dict[str, Any]) -> bool:
 
 async def _close_listeners() -> None:
     global _shared_photo_intake
+    for _, listener in _yield_listeners.values():
+        await listener.close()
+    _yield_listeners.clear()
     intake = _shared_photo_intake
     _shared_photo_intake = None
     if intake is not None:

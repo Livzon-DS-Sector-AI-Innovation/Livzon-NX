@@ -418,6 +418,18 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         prune_completed_feishu_events,
     )
 
+    from app.modules.production.yield_cards import run_yield_cards
+
+    # 群填报按分钟触发，避免与耗时的表格同步互相阻塞。
+    yield_registry = SchedulerRegistry()
+    yield_registry.register_task(
+        TaskDefinition(
+            name="production.yield_cards",
+            schedule=ScheduleConfig(interval_seconds=60),
+            coro=run_yield_cards,
+            timeout_seconds=55,
+        )
+    )
     production_event_registry = SchedulerRegistry()
     production_event_registry.register_generator(ProductionFeishuEventSyncGenerator())
     production_event_registry.register_task(
@@ -432,6 +444,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         "main": scheduler_engine,
         "access_scope": access_scope_sync_engine,
         "production_events": SchedulerEngine(production_event_registry),
+        "production_yield": SchedulerEngine(yield_registry),
         **create_production_sheet_engines(),
     }
 
@@ -504,10 +517,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
     from app.modules.production.ws_client import stop_ws as stop_production_ws
 
-    await stop_production_ws()
-
     # ── 停止统一调度引擎 ──
-    await drain_scheduler_engines()
+    try:
+        await drain_scheduler_engines()
+    finally:
+        # 产量推送任务会按应用建立监听，调度停止后再关闭生产长连接。
+        await stop_production_ws()
 
     # 停止设备模块 WebSocket
     if equipment_ws_task:

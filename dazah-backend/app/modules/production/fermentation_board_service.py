@@ -776,6 +776,7 @@ def _append_kpi_alerts(
     kpis: dict[str, Any],
     missing_dumps: list[tuple[str, datetime]],
     today: date | None = None,
+    yield_alert_hours: dict[str, int] | None = None,
 ) -> None:
     """漏录提醒与周期末进度预警（FA/DR/MP 看板共用，阈值见模块头部常量）。
 
@@ -796,8 +797,15 @@ def _append_kpi_alerts(
         overdue = now - dump_end
         if overdue > warn_after:
             stale_warn.append(batch_no)
+            hours = YIELD_ENTRY_WARN_HOURS
         elif overdue > grace:
             stale_info.append(batch_no)
+            hours = YIELD_ENTRY_GRACE_HOURS
+        else:
+            continue
+        # 群提醒按批次去重，保留全部批次，不受跑马灯展示条数限制。
+        if yield_alert_hours is not None:
+            yield_alert_hours[batch_no] = hours
     if stale_warn:
         sample = "、".join(stale_warn[:2])
         prefix = "如 " if len(stale_warn) > 1 else ""
@@ -980,6 +988,7 @@ def build_dr_board(
     block: dict[str, Any] | None = None,
     today: date | None = None,
     alert_now: datetime | None = None,
+    yield_alert_hours: dict[str, int] | None = None,
 ) -> dict[str, Any] | None:
     """DR（102车间）看板组装：罐状态按进罐/放罐日期推算，KPI 按批次计。
 
@@ -1257,6 +1266,7 @@ def build_dr_board(
         now=alert_now or now,
         kpis=kpis,
         missing_dumps=missing_dumps,
+        yield_alert_hours=yield_alert_hours,
         today=today,
     )
     _append_schedule_alerts(
@@ -1641,6 +1651,12 @@ def _statin_batch_timeline(
             ):
                 batch = _ensure(dump_no)
                 batch["dump"] = dump_when
+                # 区分表内时刻与看板展示用的 08:00 兜底，供填报调度使用。
+                raw_time = dump_time_row[col] if col < len(dump_time_row) else None
+                batch["dump_time_known"] = (
+                    isinstance(raw_time, (float, int))
+                    and not isinstance(raw_time, bool)
+                ) or bool(re.match(r"^\d{1,2}:\d{2}", str(raw_time or "").strip()))
                 if dump_no in turned:
                     batch["dump_tank"] = _STATIN_TURN_TANK
                 elif batch["dump_tank"] is None:
@@ -1897,6 +1913,10 @@ def _mp_batch_timeline(
             ):
                 batch = _ensure(dump_no)
                 batch["dump"] = dump_when
+                raw_time = dump_time[col] if col < len(dump_time) else None
+                batch["dump_time_known"] = bool(
+                    re.match(r"^\d{1,2}:\d{2}", str(raw_time or "").strip())
+                )
                 if tank:
                     batch["dump_tank"] = tank
     return timeline
@@ -2236,6 +2256,7 @@ def build_mp_board(
     product: str = "MC",
     today: date | None = None,
     alert_now: datetime | None = None,
+    yield_alert_hours: dict[str, int] | None = None,
 ) -> dict[str, Any] | None:
     """MP（101车间）看板组装：批号时间线推算罐状态，KPI 按批次计。
 
@@ -2612,6 +2633,7 @@ def build_mp_board(
         now=alert_now or now,
         kpis=kpis,
         missing_dumps=missing_dumps,
+        yield_alert_hours=yield_alert_hours,
         today=today,
     )
     _append_schedule_alerts(
@@ -3096,6 +3118,7 @@ def build_board(
     block: dict[str, Any] | None = None,
     today: date | None = None,
     alert_now: datetime | None = None,
+    yield_alert_hours: dict[str, int] | None = None,
 ) -> dict[str, Any] | None:
     """由存档行与检修标注组装看板数据；无当前周期返回 None。
 
@@ -3525,6 +3548,7 @@ def build_board(
             "done_with_yield": month_done_with_yield,
         },
         missing_dumps=missing_dumps,
+        yield_alert_hours=yield_alert_hours,
         today=today,
     )
 
@@ -3969,6 +3993,10 @@ async def list_batch_actuals(
     return list(result.scalars().all())
 
 
+class YieldAlreadyRecordedError(Exception):
+    """外部填报只允许补录，不能覆盖已有产量。"""
+
+
 async def upsert_batch_actual(
     session: AsyncSession,
     *,
@@ -3982,6 +4010,7 @@ async def upsert_batch_actual(
     product_code: str = "FA",
     created_by: Any = None,
     provided_fields: set[str] | None = None,
+    only_if_unrecorded: bool = False,
 ) -> FermentationBatchActual:
     """同一产品下批次已存在进行中记录则更新（产品内批号唯一）。
 
@@ -3997,14 +4026,17 @@ async def upsert_batch_actual(
         "extract_kg",
         "remark",
     }
+    query = select(FermentationBatchActual).where(
+        FermentationBatchActual.batch_no == batch_no,
+        FermentationBatchActual.product_code == product_code,
+        FermentationBatchActual.is_deleted.is_(False),
+    )
     result = await session.execute(
-        select(FermentationBatchActual).where(
-            FermentationBatchActual.batch_no == batch_no,
-            FermentationBatchActual.product_code == product_code,
-            FermentationBatchActual.is_deleted.is_(False),
-        )
+        query.with_for_update() if only_if_unrecorded else query
     )
     item = result.scalar_one_or_none()
+    if only_if_unrecorded and item is not None and item.yield_kg is not None:
+        raise YieldAlreadyRecordedError
     if item is None:
         item = FermentationBatchActual(
             batch_no=batch_no,
@@ -4087,6 +4119,34 @@ _SUMMARY_PRODUCTS: tuple[tuple[str, str], ...] = (
     ("TY", "L-色氨酸"),
     ("FL", "2%氟苯尼考预混剂"),
 )
+
+
+def current_yield_alerts(
+    rows: list[list[Any]],
+    product: str,
+    now: datetime,
+    pending: dict[str, datetime | None],
+) -> dict[str, int]:
+    """复用当前周期跑马灯的批次筛选、实际放罐时间和缺时刻规则。"""
+    _, build = _board_functions(product)
+    # 看板按子批计算，他汀倒罐卡按复合批号只填报、提醒一次。
+    owners = {
+        part: batch
+        for batch in pending
+        for part in (_statin_split_batch(batch) or [batch])
+    }
+    actuals = [
+        {"batch_no": part, "dumped_at": dumped.isoformat(), "yield_kg": None}
+        for part, batch in owners.items()
+        if (dumped := pending[batch]) is not None
+    ]
+    levels: dict[str, int] = {}
+    build(rows, [], now, actuals=actuals, yield_alert_hours=levels)
+    result: dict[str, int] = {}
+    for part, batch in owners.items():
+        if part in levels:
+            result[batch] = max(result.get(batch, 0), levels[part])
+    return result
 
 
 def _summary_rate(
