@@ -1,0 +1,495 @@
+import json
+from contextlib import asynccontextmanager
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
+
+import pytest
+
+from app.modules.production import ws_client
+from app.modules.production import yield_cards as cards
+from app.modules.production.yield_group import GroupState, YieldApp, YieldGroupConfig
+from tests.modules.production.test_schedule_planned_events import _mc_rows
+from tests.unit.test_fermentation_board_service import (
+    _dr_rows,
+    _mini_rows,
+    _statin_rows,
+)
+
+DUMP = datetime(2026, 9, 3, 23, 30)
+NOW = DUMP + timedelta(minutes=12)
+
+
+def group(now=NOW):
+    return GroupState(
+        config=YieldGroupConfig(
+            chat_id="oc_test", default_time="23:30", revision=uuid4()
+        ),
+        enabled_at=now - timedelta(hours=2),
+        app=YieldApp(app_id="app", encrypted_app_secret="mock"),
+    )
+
+
+def test_schedule_sends_at_planned_dump_or_default_beijing_time():
+    rows = _dr_rows()
+    state = group()
+    assert not cards.due_batches("DR", rows, state, DUMP - timedelta(seconds=1), [])
+    assert cards.due_batches("DR", rows, state, DUMP, [])["DR-2617"] == DUMP
+    assert "DR-2617" not in cards.due_batches("DR", rows, state, NOW, ["2617"])
+    assert not cards.due_batches("DR", rows, group(NOW + timedelta(days=1)), NOW, [])
+    fa = datetime(2026, 8, 30, 10)
+    assert cards.due_batches("FA", _mini_rows(), group(fa), fa, []) == {"FA-M0": fa}
+    mv = datetime(2026, 6, 12, 16)
+    assert cards.due_batches("MV", _statin_rows(), group(mv), mv, []) == {
+        "MV-26069/070": mv
+    }
+    assert not cards.due_batches("MV", _statin_rows(), group(mv), mv, ["MV-26070"])
+
+
+def test_mc_missing_time_does_not_use_display_default():
+    rows = _mc_rows()
+    rows[11][2] = "MC-26001"
+    event = cards.plan.planned_dumps("MC", rows)[0]
+    assert event.planned_time is None
+    now = datetime.combine(event.planned_date, DUMP.time())
+    state = group(now)
+    assert "MC-26001" in cards.due_batches("MC", rows, state, now, [])
+    state.config.default_time = None
+    assert not cards.due_batches("MC", rows, state, now, [])
+
+
+@pytest.fixture
+def gateway(monkeypatch):
+    monkeypatch.setattr(cards.FeishuAuth, "get_token", AsyncMock(return_value="mock"))
+    result = SimpleNamespace(ok=True, message_id="om_example", code=0)
+    send, update = AsyncMock(return_value=result), AsyncMock(return_value=result)
+    monkeypatch.setattr(cards, "send_feishu_message", send)
+    monkeypatch.setattr(cards, "update_feishu_message", update)
+    return send, update
+
+
+async def test_group_delivery_dedup_retry_and_reschedule(gateway):
+    send, update = gateway
+    state = group()
+    send.side_effect = [TimeoutError(), send.return_value]
+    for _ in range(3):
+        await cards.deliver(state, "DR", "app", "mock", NOW, {"DR-2617": DUMP})
+    assert send.await_count == 2
+    request = send.await_args.kwargs
+    assert request["uuid"] == send.await_args_list[0].kwargs["uuid"]
+    assert (
+        request["receive_id_type"] == "chat_id" and request["receive_id"] == "oc_test"
+    )
+    form = json.loads(request["content"])["body"]["elements"][1]
+    assert form["elements"][0]["default_value"] == "2026-09-03 23:30"
+    assert form["elements"][1]["name"] == "yield_kg"
+    assert form["elements"][2]["behaviors"][0]["value"]["yield_card"] == request["uuid"]
+    await cards.deliver(state, "DR", "app", "mock", NOW, {})
+    assert update.await_args.kwargs["message_id"] == "om_example"
+    assert state.deliveries[request["uuid"]].closed
+    expiry = DUMP + timedelta(days=7)
+    await cards.deliver(state, "DR", "app", "mock", expiry, {})
+    assert state.deliveries
+    await cards.deliver(state, "DR", "app", "mock", expiry + timedelta(seconds=1), {})
+    assert not state.deliveries
+
+
+async def test_reminders_follow_board_and_stop_on_desktop_entry(monkeypatch, gateway):
+    send, update = gateway
+    reply = AsyncMock(return_value=SimpleNamespace(ok=True))
+    monkeypatch.setattr(cards, "reply_feishu_message", reply)
+    monkeypatch.setattr(cards, "decrypt_secret", lambda _: "mock")
+    row = SimpleNamespace(value=group().model_dump_json())
+    monkeypatch.setattr(cards, "group_row", AsyncMock(return_value=row))
+    monkeypatch.setattr(
+        ws_client, "ensure_yield_listener", AsyncMock(return_value=True)
+    )
+    monkeypatch.setattr(cards.board, "get_line_halted_map", AsyncMock(return_value={}))
+    monkeypatch.setattr(
+        cards.board,
+        "load_latest_archive",
+        AsyncMock(return_value=SimpleNamespace(rows=_dr_rows())),
+    )
+    db = AsyncMock()
+    actuals = []
+
+    async def tick(now):
+        db.scalars.side_effect = [[], actuals]
+        await cards.process_product(db, "DR", now, set())
+
+    await tick(DUMP)
+    midnight = datetime(2026, 9, 4)
+    await tick(midnight)
+    reply.assert_not_awaited()
+    actuals.append(SimpleNamespace(batch_no="DR-2617", dumped_at=DUMP, yield_kg=None))
+    await tick(midnight + timedelta(minutes=1))
+    reply.assert_not_awaited()
+    actuals.clear()
+    await tick(midnight + timedelta(minutes=2))
+    await tick(midnight + timedelta(days=2))
+    reply.assert_awaited_once()
+    first = reply.await_args.kwargs
+    assert first["message_id"] == "om_example" and first["msg_type"] == "text"
+    assert "DR-2617" in first["content"] and "24 小时" in first["content"]
+    later = midnight + timedelta(days=2, minutes=1)
+    await tick(later)
+    await tick(later + timedelta(minutes=1))
+    assert reply.await_count == 2
+    assert "72 小时" in reply.await_args.kwargs["content"]
+    assert first["uuid"] != reply.await_args.kwargs["uuid"]
+    send.assert_awaited_once()
+    actuals.append(SimpleNamespace(batch_no="DR-2617", yield_kg=0))
+    await tick(later + timedelta(minutes=2))
+    update.assert_awaited_once()
+    assert reply.await_count == 2
+
+
+async def test_ty_uses_fa_layout_and_its_own_robot_and_group(monkeypatch, gateway):
+    send, _ = gateway
+    planned = datetime(2026, 8, 30, 10)
+    rows = _mini_rows()
+    rows[6][2] = rows[9][5] = "TY-26001"
+    state = group(planned)
+    state.config.default_time = None
+    state.config.chat_id = "oc_ty"
+    state.app = YieldApp(app_id="cli_other", encrypted_app_secret="other")
+    row = SimpleNamespace(value=state.model_dump_json())
+    monkeypatch.setattr(cards, "group_row", AsyncMock(return_value=row))
+    monkeypatch.setattr(cards, "decrypt_secret", lambda value: value)
+    listener = AsyncMock(return_value=True)
+    monkeypatch.setattr(ws_client, "ensure_yield_listener", listener)
+    monkeypatch.setattr(cards.board, "get_line_halted_map", AsyncMock(return_value={}))
+    archive = AsyncMock(return_value=SimpleNamespace(rows=rows))
+    monkeypatch.setattr(cards.board, "load_latest_archive", archive)
+    auth = Mock(return_value=SimpleNamespace(get_token=AsyncMock(return_value="mock")))
+    monkeypatch.setattr(cards, "FeishuAuth", auth)
+    reply = AsyncMock(return_value=SimpleNamespace(ok=True))
+    monkeypatch.setattr(cards, "reply_feishu_message", reply)
+    db = AsyncMock()
+    db.scalars.return_value = []
+    active = {"cli_dr"}
+
+    assert "TY" in cards.PRODUCTS
+    await cards.process_product(db, "TY", planned - timedelta(seconds=1), active)
+    send.assert_not_awaited()
+    await cards.process_product(db, "TY", planned, active)
+    archive.assert_awaited_with(db, "TY")
+    listener.assert_awaited_with("cli_other", "other")
+    assert active == {"cli_dr", "cli_other"}
+    send.assert_awaited_once()
+    assert send.await_args.kwargs["receive_id"] == "oc_ty"
+    assert "TY-26001" in send.await_args.kwargs["content"]
+    assert "L-色氨酸" in send.await_args.kwargs["content"]
+    for count, hours in enumerate((24, 72), start=1):
+        threshold = planned + timedelta(hours=2 + hours)
+        await cards.process_product(db, "TY", threshold, active)
+        assert reply.await_count == count - 1
+        await cards.process_product(db, "TY", threshold + timedelta(minutes=1), active)
+        assert reply.await_count == count
+        assert reply.await_args.kwargs["message_id"] == "om_example"
+        assert f"{hours} 小时" in reply.await_args.kwargs["content"]
+    assert auth.call_count == 3
+    assert all(call.args == ("cli_other", "other") for call in auth.call_args_list)
+
+
+async def test_closed_or_removed_cards_do_not_get_reminders(monkeypatch, gateway):
+    reply = AsyncMock()
+    monkeypatch.setattr(cards, "reply_feishu_message", reply)
+    pending = {"DR-2617": DUMP}
+    for closed in (True, False):
+        state = group()
+        await cards.deliver(state, "DR", "app", "mock", NOW, pending)
+        item = next(iter(state.deliveries.values()))
+        item.closed = closed
+        await cards.deliver(
+            state,
+            "DR",
+            "app",
+            "mock",
+            NOW + timedelta(days=3),
+            pending if closed else {},
+            reminders={"DR-2617": 72},
+        )
+        assert item.closed
+    reply.assert_not_awaited()
+
+
+async def test_reminder_retry_and_closure_are_independent(monkeypatch, gateway):
+    send, update = gateway
+    state, pending = group(), {"DR-2617": DUMP}
+    reply = AsyncMock(side_effect=TimeoutError())
+    monkeypatch.setattr(cards, "reply_feishu_message", reply)
+
+    async def tick(hours, due=pending):
+        await cards.deliver(
+            state,
+            "DR",
+            "app",
+            "mock",
+            NOW + timedelta(hours=hours),
+            due,
+            reminders={"DR-2617": hours},
+        )
+
+    await tick(24)
+    reply.assert_not_awaited()
+    for _ in range(4):
+        await tick(24)
+    assert reply.await_count == 3
+    assert len({call.kwargs["uuid"] for call in reply.await_args_list}) == 1
+    reply.side_effect = None
+    reply.return_value = SimpleNamespace(ok=True)
+    await tick(72)
+    await tick(72)
+    assert reply.await_count == 4
+    await tick(72, {})
+    update.assert_awaited_once()
+    send.assert_awaited_once()
+
+
+async def test_scheduler_and_verified_callback(monkeypatch, gateway):
+    send, _ = gateway
+    row = SimpleNamespace(value=group().model_dump_json())
+    db = AsyncMock()
+    db.scalars.return_value = []
+    db.scalar.return_value = None
+    actor = SimpleNamespace(id=uuid4(), role="user")
+    row_query = AsyncMock(
+        side_effect=lambda db, product, lock: row if product == "DR" else None
+    )
+    monkeypatch.setattr(cards, "group_row", row_query)
+    monkeypatch.setattr(cards, "decrypt_secret", lambda value: value)
+    monkeypatch.setattr(cards, "beijing_now", lambda: NOW)
+    monkeypatch.setattr(
+        cards.board,
+        "load_latest_archive",
+        AsyncMock(return_value=SimpleNamespace(rows=_dr_rows())),
+    )
+    monkeypatch.setattr(cards.board, "get_line_halted_map", AsyncMock(return_value={}))
+    monkeypatch.setattr(
+        ws_client, "ensure_yield_listener", AsyncMock(return_value=True)
+    )
+    monkeypatch.setattr(ws_client, "prune_yield_listeners", AsyncMock())
+    identity = AsyncMock(return_value=actor)
+    monkeypatch.setattr(cards, "active_feishu_user_with_page_permission", identity)
+    grant = SimpleNamespace(
+        page_key=cards.OVERVIEW,
+        permissions=["operate"],
+        source="user",
+        visible_sections=["DR"],
+        data_scope=SimpleNamespace(scope_type="production_extraction"),
+    )
+    monkeypatch.setattr(
+        cards.PagePermissionService, "effective_grants", AsyncMock(return_value=[grant])
+    )
+    write, audit = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(cards.board, "upsert_batch_actual", write)
+    monkeypatch.setattr(cards, "record_audit_log", audit)
+
+    @asynccontextmanager
+    async def session():
+        yield db
+
+    monkeypatch.setattr(cards, "async_session_factory", session)
+    await cards.run_yield_cards()
+    db.commit.assert_awaited_once()
+    ws_client.prune_yield_listeners.assert_awaited_once_with({"app"})
+    key = send.await_args.kwargs["uuid"]
+    form = {"dumped_at": "2026-09-03 23:42", "yield_kg": "12.30"}
+    event = {
+        "context": {"open_chat_id": "oc_wrong", "open_message_id": "om_example"},
+        "operator": {"union_id": "actor"},
+        "action": {"value": {"product": "DR", "yield_card": key}, "form_value": form},
+    }
+    envelope = {"header": {"app_id": "app"}, "event": event}
+    listener = ws_client._AppListener("app", set())
+    assert (await cards.handle_callback("wrong", envelope))["toast"]["type"] == "error"
+    assert (await listener.card_action(envelope))["toast"]["type"] == "error"
+    identity.assert_not_awaited()
+    event["context"]["open_chat_id"] = "oc_test"
+    original = row.value
+    row.value = group().model_dump_json(exclude={"app"})
+    assert "已失效" in (await listener.card_action(envelope))["toast"]["content"]
+    previous = GroupState.model_validate_json(original)
+    previous.app = YieldApp(app_id="other", encrypted_app_secret="mock")
+    row.value = previous.model_dump_json()
+    assert "已失效" in (await listener.card_action(envelope))["toast"]["content"]
+    identity.assert_not_awaited()
+    row.value = original
+    assert "权限" in (await listener.card_action(envelope))["toast"]["content"]
+    grant.data_scope.scope_type = "production_fermentation"
+    for invalid in ("-1", "2.431", "NaN"):
+        form["yield_kg"] = invalid
+        assert "非负" in (await listener.card_action(envelope))["toast"]["content"]
+    form["yield_kg"] = "12.30"
+    db.scalars.side_effect = [[], [SimpleNamespace(batch_no="DR-2617", yield_kg=0)]]
+    assert "已失效" in (await listener.card_action(envelope))["toast"]["content"]
+    db.scalars.side_effect = None
+    db.scalar.return_value = SimpleNamespace(yield_kg=0)
+    assert "已失效" in (await listener.card_action(envelope))["toast"]["content"]
+    db.scalar.return_value = None
+    write.assert_not_awaited()
+    reply = await listener.card_action(envelope)
+    assert reply["toast"]["type"] == "success"
+    assert "12.30" not in str(reply["card"])
+    assert write.await_args.kwargs["yield_kg"] == 12.3
+    assert write.await_args.kwargs["created_by"] == actor.id
+    assert write.await_args.kwargs["provided_fields"] == {
+        "dump_date",
+        "dumped_at",
+        "yield_kg",
+    }
+    assert audit.await_args.kwargs["user_id"] == actor.id
+    assert (await listener.card_action(envelope))["toast"]["type"] == "error"
+    write.assert_awaited_once()
+
+
+async def test_trial_uses_latest_schedule_and_never_saves_production(
+    monkeypatch, gateway
+):
+    send, _ = gateway
+    state = group()
+    state.enabled_at = NOW
+    row = SimpleNamespace(value=state.model_dump_json())
+    db = AsyncMock()
+    db.scalar.return_value = None
+    db.scalars.return_value = []
+    env = SimpleNamespace(APP_ENV="development")
+    monkeypatch.setattr(cards, "get_settings", lambda: env)
+    monkeypatch.setattr(cards, "group_row", AsyncMock(return_value=row))
+    monkeypatch.setattr(cards, "decrypt_secret", lambda value: value)
+    monkeypatch.setattr(cards, "beijing_now", lambda: NOW + timedelta(days=2))
+    monkeypatch.setattr(
+        cards.board,
+        "load_latest_archive",
+        AsyncMock(return_value=SimpleNamespace(rows=_dr_rows())),
+    )
+    monkeypatch.setattr(cards.board, "get_line_halted_map", AsyncMock(return_value={}))
+    cache = {}
+
+    async def put(k, v, **options):
+        if options.get("xx"):
+            assert options["keepttl"] and k in cache
+        else:
+            assert options["ex"] == 86400 and options["nx"]
+        cache[k] = v
+        return True
+
+    monkeypatch.setattr(
+        cards,
+        "redis_client",
+        SimpleNamespace(get=AsyncMock(side_effect=cache.get), set=put),
+    )
+    mock_user = AsyncMock(return_value=None)
+    monkeypatch.setattr(cards, "active_feishu_user_with_page_permission", mock_user)
+    save = AsyncMock()
+    monkeypatch.setattr(cards.board, "upsert_batch_actual", save)
+    req = uuid4()
+    kwargs = {"revision": state.config.revision, "request_id": req}
+    env.APP_ENV = "production"
+    with pytest.raises(RuntimeError):
+        await cards.send_trial(db, "DR", **kwargs)
+    env.APP_ENV = "development"
+    with pytest.raises(ValueError):
+        await cards.send_trial(db, "DR", revision=uuid4(), request_id=req)
+    send.assert_not_awaited()
+    delivery = await cards.send_trial(db, "DR", **kwargs)
+    assert delivery.batch == "DR-2617"
+    assert await cards.send_trial(db, "DR", **kwargs) == delivery
+    send.assert_awaited_once()
+    payload = json.loads(send.await_args.kwargs["content"])
+    assert "模拟测试" in payload["header"]["title"]["content"]
+    button = payload["body"]["elements"][1]["elements"][-1]
+    assert button["text"]["content"] == "提交测试" and "confirm" in button
+    value = button["behaviors"][0]["value"]
+    event = cards._Event.model_validate(
+        {
+            "context": {"open_chat_id": "oc_test", "open_message_id": "om_unrelated"},
+            "operator": {"union_id": "operator"},
+            "action": {
+                "value": value,
+                "form_value": {"dumped_at": "2026-09-03 23:30", "yield_kg": "123.45"},
+            },
+        }
+    )
+    assert (await cards.submit(db, "app", event))["toast"]["type"] == "error"
+    mock_user.assert_not_awaited()
+    event.context.open_message_id = delivery.message_id
+    assert "权限" in (await cards.submit(db, "app", event))["toast"]["content"]
+    mock_user.return_value = SimpleNamespace(role="admin")
+    event.action.value.yield_card = req.hex
+    assert (await cards.submit(db, "app", event))["toast"]["type"] == "error"
+    event.action.value.yield_card = value["yield_card"]
+    event.action.form_value["yield_kg"] = "-1"
+    assert "非负产量" in (await cards.submit(db, "app", event))["toast"]["content"]
+    event.action.form_value["yield_kg"] = "123.45"
+    result = await cards.submit(db, "app", event)
+    assert "测试提交成功" in result["toast"]["content"]
+    assert "未写入正式产量" in str(result["card"])
+    assert "123.45" not in str(result) + str(cache)
+    assert (await cards.submit(db, "app", event))["toast"]["type"] == "error"
+    assert row.value == state.model_dump_json()
+    save.assert_not_awaited()
+    db.commit.assert_not_awaited()
+
+
+async def test_listener_reuse_and_shutdown(monkeypatch):
+    conn = Mock(connected=True, running=True, aclose=AsyncMock())
+    monkeypatch.setattr(ws_client, "FeishuWsClient", Mock(return_value=conn))
+    monkeypatch.setattr(ws_client, "_yield_listeners", {})
+    assert await ws_client.ensure_yield_listener("app", "demo")
+    assert await ws_client.ensure_yield_listener("app", "demo")
+    conn.start.assert_called_once()
+    assert await ws_client.ensure_yield_listener("app", "rotated")
+    assert conn.start.call_count == 2
+    await ws_client.prune_yield_listeners(set())
+    assert conn.aclose.await_count == 2
+
+
+async def test_disabled_and_missing_app_do_not_dispatch(monkeypatch, gateway):
+    monkeypatch.setattr(
+        cards, "get_settings", lambda: SimpleNamespace(APP_ENV="development")
+    )
+    state = group()
+    state.config.chat_id = ""
+    row = SimpleNamespace(value=state.model_dump_json())
+    monkeypatch.setattr(cards, "group_row", AsyncMock(return_value=row))
+    listener = AsyncMock()
+    monkeypatch.setattr(ws_client, "ensure_yield_listener", listener)
+    await cards.process_product(AsyncMock(), "DR", NOW, set())
+    # 旧版配置只有群号，不能回退到排产应用。
+    row.value = group().model_dump_json(exclude={"app"})
+    await cards.process_product(AsyncMock(), "DR", NOW, set())
+    listener.assert_not_awaited()
+    with pytest.raises(ValueError, match="应用"):
+        await cards.send_trial(AsyncMock(), "DR", revision=uuid4(), request_id=uuid4())
+    gateway[0].assert_not_awaited()
+
+
+async def test_delivery_attempts_bounded_and_reuses_shared_listener(
+    monkeypatch, gateway
+):
+    send, _ = gateway
+    send.return_value = SimpleNamespace(ok=False, code=400)
+    state = group()
+    for _ in range(5):
+        await cards.deliver(state, "DR", "app", "mock", NOW, {"DR-2617": DUMP})
+    assert send.await_count == 3
+    assert not next(iter(state.deliveries.values())).message_id
+    shared = SimpleNamespace(app_id="app", connection=Mock(connected=True))
+    monkeypatch.setattr(ws_client, "_listeners", [shared])
+    assert await ws_client.ensure_yield_listener("app", "demo")
+    assert not ws_client._yield_listeners
+
+
+async def test_concurrent_pc_record_protected():
+    db = AsyncMock()
+    db.execute.return_value = Mock(
+        scalar_one_or_none=Mock(return_value=SimpleNamespace(yield_kg=0))
+    )
+    with pytest.raises(cards.board.YieldAlreadyRecordedError):
+        await cards.board.upsert_batch_actual(
+            db, batch_no="DR-2617", yield_kg=1, only_if_unrecorded=True
+        )
+    db.commit.assert_not_awaited()

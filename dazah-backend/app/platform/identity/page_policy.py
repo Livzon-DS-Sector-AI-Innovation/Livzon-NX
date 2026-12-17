@@ -4605,6 +4605,16 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "production.handover",
     )
 
+    for method in ("GET", "PUT"):
+        add(
+            method,
+            "/feishu/schedule/yield-group/{product}",
+            scheduling_page,
+            "operate",
+            "sync_config",
+            "production.feishu",
+        )
+
     # 排产页可见用户可同步可见产品，由排产接口校验配置所属产品。
     add_many(
         "POST",
