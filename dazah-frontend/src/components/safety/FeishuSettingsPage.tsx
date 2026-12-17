@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import {
   ApiOutlined,
@@ -112,6 +112,8 @@ export default function FeishuSettingsPage({
     commitment_user_ids: initialSettings?.commitment_user_ids ?? [],
     commitment_safety_user_ids:
       initialSettings?.commitment_safety_user_ids ?? [],
+    commitment_announce_user_ids:
+      initialSettings?.commitment_announce_user_ids ?? [],
     commitment_summary_push_time:
       initialSettings?.commitment_summary_push_time || '14:00',
     commitment_signers:
@@ -119,6 +121,7 @@ export default function FeishuSettingsPage({
         role: string
         name: string
         open_id: string
+        phone?: string
       }[],
     commitment_remind_interval_minutes:
       initialSettings?.commitment_remind_interval_minutes ?? 30,
@@ -130,16 +133,10 @@ export default function FeishuSettingsPage({
   const [notifyChatIdsText, setNotifyChatIdsText] = useState(
     (initialSettings?.radar_notify_chat_ids ?? []).join('\n')
   )
-  const [notifyUserIdsText, setNotifyUserIdsText] = useState(
-    (initialSettings?.radar_notify_user_ids ?? []).join('\n')
-  )
   const [notifyTesting, setNotifyTesting] = useState(false)
   // 隐患到期提醒推送的目标输入（保存时解析成数组）
   const [dueChatIdsText, setDueChatIdsText] = useState(
     (initialSettings?.hazard_due_notify_chat_ids ?? []).join('\n')
-  )
-  const [dueUserIdsText, setDueUserIdsText] = useState(
-    (initialSettings?.hazard_due_notify_user_ids ?? []).join('\n')
   )
   // 提醒节点输入（如 30,15,7 = 到期前一个月/半个月/一周各提醒一次）
   const [milestonesText, setMilestonesText] = useState(
@@ -150,9 +147,6 @@ export default function FeishuSettingsPage({
   const [fireChatIdsText, setFireChatIdsText] = useState(
     (initialSettings?.fire_expiry_notify_chat_ids ?? []).join('\n')
   )
-  const [fireUserIdsText, setFireUserIdsText] = useState(
-    (initialSettings?.fire_expiry_notify_user_ids ?? []).join('\n')
-  )
   const [fireMilestonesText, setFireMilestonesText] = useState(
     (initialSettings?.fire_expiry_notify_milestones ?? [30, 15, 7]).join(',')
   )
@@ -161,15 +155,9 @@ export default function FeishuSettingsPage({
   const [permitChatIdsText, setPermitChatIdsText] = useState(
     (initialSettings?.permit_notify_chat_ids ?? []).join('\n')
   )
-  const [permitUserIdsText, setPermitUserIdsText] = useState(
-    (initialSettings?.permit_notify_user_ids ?? []).join('\n')
-  )
   // 特种作业证件到期提醒的目标/节点输入
   const [certChatIdsText, setCertChatIdsText] = useState(
     (initialSettings?.cert_expiry_notify_chat_ids ?? []).join('\n')
-  )
-  const [certUserIdsText, setCertUserIdsText] = useState(
-    (initialSettings?.cert_expiry_notify_user_ids ?? []).join('\n')
   )
   const [certMilestonesText, setCertMilestonesText] = useState(
     (initialSettings?.cert_expiry_notify_milestones ?? [30, 15, 7]).join(',')
@@ -177,6 +165,10 @@ export default function FeishuSettingsPage({
   // 安全承诺填报：填报人员（open_id）选择器的远程候选项
   const [commitmentTesting, setCommitmentTesting] = useState(false)
   const [personOptions, setPersonOptions] = useState<
+    { label: string; value: string }[]
+  >([])
+  // 存量推送对象 open_id 回查出的姓名候选（页面加载时批量解析）
+  const [resolvedPersonOptions, setResolvedPersonOptions] = useState<
     { label: string; value: string }[]
   >([])
   const [wsStatus, setWsStatus] = useState<WsStatus | null>(
@@ -236,6 +228,93 @@ export default function FeishuSettingsPage({
     }
   }, [searchPersonnel])
 
+  // 页面加载时把存量推送对象 open_id 批量回查成姓名，供各多选框回显；
+  // 回查失败时退化为直接显示 open_id，不影响保存。
+  useEffect(() => {
+    const storedIds = Array.from(
+      new Set(
+        [
+          initialSettings?.radar_notify_user_ids,
+          initialSettings?.hazard_due_notify_user_ids,
+          initialSettings?.fire_expiry_notify_user_ids,
+          initialSettings?.permit_notify_user_ids,
+          initialSettings?.cert_expiry_notify_user_ids,
+        ]
+          .flatMap((list) => list ?? [])
+          .filter(Boolean)
+          .map(String)
+      )
+    ).slice(0, 100)
+    if (storedIds.length === 0) return
+    let cancelled = false
+    const query = new URLSearchParams({
+      open_ids: storedIds.join(','),
+      limit: '200',
+    })
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/v1/safety/safety-commitment-workshops/person-options?${query.toString()}`
+        )
+        if (!res.ok) return
+        const body = (await res.json()) as {
+          data?: {
+            name?: string
+            department?: string | null
+            feishu_open_id?: string | null
+          }[]
+        }
+        const items = (body.data ?? []).filter((item) => item.feishu_open_id)
+        if (cancelled || items.length === 0) return
+        setResolvedPersonOptions(
+          items.map((item) => ({
+            label: `${item.name ?? ''}${item.department ? `（${item.department}）` : ''}`,
+            value: String(item.feishu_open_id),
+          }))
+        )
+      } catch {
+        // 回显失败时退化为直接显示 open_id
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [initialSettings])
+
+  // 推送对象多选框候选项：存量姓名回显 + 远程搜索结果合并（按 value 去重）
+  const personTargetOptions = useMemo(() => {
+    if (resolvedPersonOptions.length === 0) return personOptions
+    const resolvedValues = new Set(
+      resolvedPersonOptions.map((opt) => opt.value)
+    )
+    return [
+      ...resolvedPersonOptions,
+      ...personOptions.filter((opt) => !resolvedValues.has(opt.value)),
+    ]
+  }, [personOptions, resolvedPersonOptions])
+
+  /** 推送对象多选框：按姓名搜索选人，值仍为 open_id。 */
+  const renderPersonTargetSelect = (
+    value: string[],
+    ariaLabel: string,
+    placeholder: string,
+    onChange: (values: string[]) => void
+  ) => (
+    <Select
+      mode="multiple"
+      showSearch
+      filterOption={false}
+      style={{ width: '100%' }}
+      aria-label={ariaLabel}
+      placeholder={placeholder}
+      value={value}
+      onFocus={() => void searchPersonnel('')}
+      options={personTargetOptions}
+      onChange={(values) => onChange(values as string[])}
+      notFoundContent="无匹配人员"
+    />
+  )
+
   /** 把多行/逗号分隔的目标输入解析为数组。 */
   const parseIds = (text: string) =>
     text.split(/[,，\n]/).map((s) => s.trim()).filter(Boolean)
@@ -245,41 +324,42 @@ export default function FeishuSettingsPage({
       ...form,
       radar_scan_enabled: form.radar_scan_enabled,
       radar_notify_chat_ids: parseIds(notifyChatIdsText),
-      radar_notify_user_ids: parseIds(notifyUserIdsText),
+      radar_notify_user_ids: form.radar_notify_user_ids ?? [],
       hazard_due_notify_enabled: form.hazard_due_notify_enabled,
       hazard_due_notify_milestones: milestonesText
         .split(/[,，\s]+/)
         .map((s) => parseInt(s, 10))
         .filter((n) => Number.isInteger(n) && n > 0 && n <= 365),
       hazard_due_notify_chat_ids: parseIds(dueChatIdsText),
-      hazard_due_notify_user_ids: parseIds(dueUserIdsText),
+      hazard_due_notify_user_ids: form.hazard_due_notify_user_ids ?? [],
       fire_expiry_notify_enabled: form.fire_expiry_notify_enabled,
       fire_expiry_notify_milestones: fireMilestonesText
         .split(/[,，\s]+/)
         .map((s) => parseInt(s, 10))
         .filter((n) => Number.isInteger(n) && n >= 0 && n <= 365),
       fire_expiry_notify_chat_ids: parseIds(fireChatIdsText),
-      fire_expiry_notify_user_ids: parseIds(fireUserIdsText),
+      fire_expiry_notify_user_ids: form.fire_expiry_notify_user_ids ?? [],
       permit_notify_enabled: form.permit_notify_enabled,
       permit_notify_chat_ids: parseIds(permitChatIdsText),
-      permit_notify_user_ids: parseIds(permitUserIdsText),
+      permit_notify_user_ids: form.permit_notify_user_ids ?? [],
       cert_expiry_notify_enabled: form.cert_expiry_notify_enabled,
       cert_expiry_notify_milestones: certMilestonesText
         .split(/[,，\s]+/)
         .map((s) => parseInt(s, 10))
         .filter((n) => Number.isInteger(n) && n >= 0 && n <= 365),
       cert_expiry_notify_chat_ids: parseIds(certChatIdsText),
-      cert_expiry_notify_user_ids: parseIds(certUserIdsText),
+      cert_expiry_notify_user_ids: form.cert_expiry_notify_user_ids ?? [],
       commitment_notify_enabled: form.commitment_notify_enabled,
       commitment_push_time: form.commitment_push_time,
       commitment_user_ids: form.commitment_user_ids,
       commitment_safety_user_ids: form.commitment_safety_user_ids,
+      commitment_announce_user_ids: form.commitment_announce_user_ids,
       commitment_summary_push_time: form.commitment_summary_push_time,
       commitment_signers: form.commitment_signers,
       commitment_remind_interval_minutes:
         form.commitment_remind_interval_minutes,
     }),
-    [form, notifyChatIdsText, notifyUserIdsText, dueChatIdsText, dueUserIdsText, milestonesText, fireChatIdsText, fireUserIdsText, fireMilestonesText]
+    [form, notifyChatIdsText, dueChatIdsText, milestonesText, fireChatIdsText, fireMilestonesText]
   )
 
   const handleSave = useCallback(async () => {
@@ -633,18 +713,21 @@ export default function FeishuSettingsPage({
               onChange={(event) => setNotifyChatIdsText(event.target.value)}
             />
           </Space.Compact>
-          <Space.Compact block>
-            <Button disabled style={{ cursor: 'default', width: 140 }}>
-              个人 open_id
-            </Button>
-            <Input
-              value={notifyUserIdsText}
-              placeholder="个人 open_id，多个用英文逗号分隔（ou_ 开头）"
-              onChange={(event) => setNotifyUserIdsText(event.target.value)}
-            />
-          </Space.Compact>
+          <Space orientation="vertical" size={4} style={{ display: 'flex' }}>
+            <Typography.Text>个人</Typography.Text>
+            {renderPersonTargetSelect(
+              form.radar_notify_user_ids ?? [],
+              '推送通知个人',
+              '搜索姓名选择通知个人（可多选）',
+              (values) =>
+                setForm((current) => ({
+                  ...current,
+                  radar_notify_user_ids: values,
+                }))
+            )}
+          </Space>
           <Typography.Text type="secondary">
-            需先把本应用的机器人拉进目标群；个人通知发给 open_id 对应的用户。
+            需先把本应用的机器人拉进目标群；个人通知发给所选人员。
             修改后请先「保存配置」，再点「发送测试通知」验证。
           </Typography.Text>
           <div>
@@ -701,16 +784,19 @@ export default function FeishuSettingsPage({
               onChange={(event) => setDueChatIdsText(event.target.value)}
             />
           </Space.Compact>
-          <Space.Compact block>
-            <Button disabled style={{ cursor: 'default', width: 140 }}>
-              个人 open_id
-            </Button>
-            <Input
-              value={dueUserIdsText}
-              placeholder="提醒个人 open_id，多个用英文逗号分隔（ou_ 开头）"
-              onChange={(event) => setDueUserIdsText(event.target.value)}
-            />
-          </Space.Compact>
+          <Space orientation="vertical" size={4} style={{ display: 'flex' }}>
+            <Typography.Text>个人</Typography.Text>
+            {renderPersonTargetSelect(
+              form.hazard_due_notify_user_ids ?? [],
+              '到期提醒个人',
+              '搜索姓名选择提醒个人（可多选）',
+              (values) =>
+                setForm((current) => ({
+                  ...current,
+                  hazard_due_notify_user_ids: values,
+                }))
+            )}
+          </Space>
           <Typography.Text type="secondary">
             推送对象与法规雷达通知相互独立；同样需先把本应用的机器人拉进目标群。
             修改后先「保存配置」，再点「发送测试提醒」验证。
@@ -766,16 +852,19 @@ export default function FeishuSettingsPage({
               onChange={(event) => setFireChatIdsText(event.target.value)}
             />
           </Space.Compact>
-          <Space.Compact block>
-            <Button disabled style={{ cursor: 'default', width: 140 }}>
-              个人 open_id
-            </Button>
-            <Input
-              value={fireUserIdsText}
-              placeholder="提醒个人 open_id，多个用英文逗号分隔（ou_ 开头）"
-              onChange={(event) => setFireUserIdsText(event.target.value)}
-            />
-          </Space.Compact>
+          <Space orientation="vertical" size={4} style={{ display: 'flex' }}>
+            <Typography.Text>个人</Typography.Text>
+            {renderPersonTargetSelect(
+              form.fire_expiry_notify_user_ids ?? [],
+              '消防提醒个人',
+              '搜索姓名选择提醒个人（可多选）',
+              (values) =>
+                setForm((current) => ({
+                  ...current,
+                  fire_expiry_notify_user_ids: values,
+                }))
+            )}
+          </Space>
           <Typography.Text type="secondary">
             提醒内容包含器材编号、部门、位置、责任人与到期天数；
             数据来自飞书台账的「有效日期」列（同步后自动更新）。
@@ -888,16 +977,19 @@ export default function FeishuSettingsPage({
               onChange={(event) => setCertChatIdsText(event.target.value)}
             />
           </Space.Compact>
-          <Space.Compact block>
-            <Button disabled style={{ cursor: 'default', width: 140 }}>
-              个人 open_id
-            </Button>
-            <Input
-              value={certUserIdsText}
-              placeholder="提醒个人 open_id，多个用英文逗号分隔（ou_ 开头）"
-              onChange={(event) => setCertUserIdsText(event.target.value)}
-            />
-          </Space.Compact>
+          <Space orientation="vertical" size={4} style={{ display: 'flex' }}>
+            <Typography.Text>个人</Typography.Text>
+            {renderPersonTargetSelect(
+              form.cert_expiry_notify_user_ids ?? [],
+              '证件提醒个人',
+              '搜索姓名选择提醒个人（可多选）',
+              (values) =>
+                setForm((current) => ({
+                  ...current,
+                  cert_expiry_notify_user_ids: values,
+                }))
+            )}
+          </Space>
           <Typography.Text type="secondary">
             每天自动检查证件有效期，进入提醒节点才推送，同一证件同一节点只提醒一次。
           </Typography.Text>
@@ -973,9 +1065,31 @@ export default function FeishuSettingsPage({
               }
             />
           </Space.Compact>
+          <Space orientation="vertical" size={4} style={{ display: 'flex' }}>
+            <Typography.Text>
+              公告推送人员（主要负责人签名后公告生效，推送当日生效公告）
+            </Typography.Text>
+            <Select
+              mode="tags"
+              showSearch
+              filterOption={false}
+              style={{ width: '100%' }}
+              placeholder="搜索姓名选择公告推送人员（可多选）"
+              value={form.commitment_announce_user_ids}
+              onFocus={() => void searchPersonnel('')}
+              options={personOptions}
+              onChange={(values) =>
+                setForm((current) => ({
+                  ...current,
+                  commitment_announce_user_ids: values as string[],
+                }))
+              }
+              notFoundContent="无匹配人员"
+            />
+          </Space>
           <Space orientation="vertical" size={6} style={{ display: 'flex' }}>
             <Typography.Text>
-              承诺签署人（包保三责任人，发布后 3 人都要手写签名，全部签完公告才生效）
+              承诺公示责任人（包保三责任人；主要负责人配置谁显示谁，发布后仅主要负责人手写签名）
             </Typography.Text>
             {(form.commitment_signers ?? []).length === 0 && (
               <Button
@@ -984,9 +1098,9 @@ export default function FeishuSettingsPage({
                   setForm((current) => ({
                     ...current,
                     commitment_signers: [
-                      { role: '主要负责人', name: '', open_id: '' },
-                      { role: '技术负责人', name: '', open_id: '' },
-                      { role: '操作负责人', name: '', open_id: '' },
+                      { role: '主要负责人', name: '', open_id: '', phone: '' },
+                      { role: '技术负责人', name: '', open_id: '', phone: '' },
+                      { role: '操作负责人', name: '', open_id: '', phone: '' },
                     ],
                   }))
                 }
@@ -1053,6 +1167,19 @@ export default function FeishuSettingsPage({
                   }
                   notFoundContent="无匹配人员"
                 />
+                <Input
+                  style={{ width: 150 }}
+                  value={signer.phone ?? ''}
+                  placeholder="公示电话"
+                  onChange={(e) =>
+                    setForm((current) => ({
+                      ...current,
+                      commitment_signers: (current.commitment_signers ?? []).map(
+                        (s, i) => (i === idx ? { ...s, phone: e.target.value } : s)
+                      ),
+                    }))
+                  }
+                />
                 <Button
                   danger
                   onClick={() =>
@@ -1075,7 +1202,7 @@ export default function FeishuSettingsPage({
                   ...current,
                   commitment_signers: [
                     ...(current.commitment_signers ?? []),
-                    { role: '', name: '', open_id: '' },
+                    { role: '', name: '', open_id: '', phone: '' },
                   ],
                 }))
               }
@@ -1083,9 +1210,8 @@ export default function FeishuSettingsPage({
               增加签署人
             </Button>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              安全员在「安全承诺」页发布后，以上签署人各自收到手写签名卡
-              （可复用自己的上次签名）；全部签完公告生效，安全部可在该页
-              下载带签名的承诺公告。
+              三责任人按角色公示在承诺公告里，技术/操作负责人不推送、不签名；
+              安全部确认后只有主要负责人收到手写签名卡（可复用上次签名），签完公告生效。
             </Typography.Text>
           </Space>
           <Typography.Text type="secondary">

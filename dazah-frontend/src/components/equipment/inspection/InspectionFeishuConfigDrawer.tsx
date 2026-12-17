@@ -1,5 +1,6 @@
 'use client'
 
+import SourceSchedule, { announceSyncChange } from '@/components/shared/SourceSchedule'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   App, Button, Drawer, Form, Input, Select, Space, Switch, Tag, Typography,
@@ -178,6 +179,7 @@ function InspectionFeishuConfigDrawerInner({
       await queryClient.invalidateQueries({ queryKey: configQueryKey })
       await queryClient.invalidateQueries({ queryKey: FEISHU_APPS_QUERY_KEY })
       message.success('飞书配置已保存')
+      announceSyncChange('equipment:inspection')
       onSaved()
     } catch (error) {
       message.error((error as Error).message || '保存飞书配置失败')
@@ -244,8 +246,8 @@ function InspectionFeishuConfigDrawerInner({
               {detail.source === 'database' ? '数据库配置' : '环境变量回退'}
             </Tag>
             {detail.enabled
-              ? <span style={{ color: C.green }}>● 同步已启用</span>
-              : <span style={{ color: C.red }}>● 同步未启用</span>}
+              ? <span style={{ color: C.green }}>● 数据源已启用</span>
+              : <span style={{ color: C.red }}>● 数据源未启用</span>}
             {detail.last_test_status && (
               <span>
                 最近测试：
@@ -273,12 +275,13 @@ function InspectionFeishuConfigDrawerInner({
           disabled={configQuery.isFetching && !detail}
         >
           <Form.Item
-            name="is_enabled" label="启用镜像同步"
+            name="is_enabled" label="启用数据源"
             valuePropName="checked"
-            extra="关闭后平台停止自动同步，已同步数据仍可查看"
+            extra="停用后手动和自动同步均不可用，已同步数据仍可查看"
           >
             <Switch />
           </Form.Item>
+          {open && <SourceSchedule key={workshopCode} page="equipment:inspection" code={workshopCode} disabled={saving} />}
           <Form.Item
             name="feishu_app_id"
             label="自建应用"

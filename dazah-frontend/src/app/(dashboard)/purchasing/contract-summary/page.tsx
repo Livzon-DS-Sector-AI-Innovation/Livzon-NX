@@ -1,33 +1,32 @@
-import { ContractSummaryClient } from '@/components/purchasing'
-import { fetchContractRecords } from '@/lib/api/purchasing'
+import { ContractLedgerClient } from '@/components/purchasing'
+import { fetchContractLedger } from '@/lib/api/purchasing'
 import { getAuthHeaders } from '@/lib/auth'
-import type { ContractRecordResponse } from '@/types/purchasing'
+import type { ContractLedgerListResponse } from '@/types/purchasing'
 
 export const dynamic = 'force-dynamic'
 
-const DEFAULT_PAGE_SIZE = 12
-
 export default async function ContractSummaryPage() {
-  let records: ContractRecordResponse[] = []
-  let total = 0
-  let initialLoadFailed = false
+  let ledger: ContractLedgerListResponse | null = null
+  let initialLedgerLoadFailed = false
 
   try {
-    const response = await fetchContractRecords({
-      page: 1,
-      page_size: DEFAULT_PAGE_SIZE,
-    }, await getAuthHeaders())
-    records = response.data ?? []
-    total = Number(response.meta?.total ?? records.length)
+    ledger = await fetchContractLedger({ page: 1, page_size: 20 }, await getAuthHeaders())
   } catch {
-    initialLoadFailed = true
+    initialLedgerLoadFailed = true
   }
 
   return (
-    <ContractSummaryClient
-      initialRecords={records}
-      initialTotal={Number.isFinite(total) ? total : records.length}
-      initialLoadFailed={initialLoadFailed}
-    />
+    <div className="space-y-4">
+      <div>
+        <p className="mb-2 text-[13px] text-[var(--color-stone)]">采购管理 / 合同汇总</p>
+        <h1 className="mb-2 text-[22px] font-semibold text-[var(--color-charcoal)]">
+          合同汇总
+        </h1>
+      </div>
+      <ContractLedgerClient
+        initialResponse={ledger}
+        initialLoadFailed={initialLedgerLoadFailed}
+      />
+    </div>
   )
 }

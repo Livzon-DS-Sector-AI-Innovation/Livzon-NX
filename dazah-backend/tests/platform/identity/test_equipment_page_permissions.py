@@ -24,15 +24,54 @@ from app.platform.identity.page_route_catalog import load_frontend_page_routes
 from app.platform.identity.schemas import EffectivePageGrantOut, PageDataScopeInput
 
 
+@pytest.mark.parametrize(
+    ("method", "path", "page", "permission", "action"),
+    [
+        ("GET", "/equipment/repair/downtime", "equipment:summary", "query", None),
+        ("POST", "/equipment/repair/downtime", "equipment:summary", "operate", None),
+        (
+            "PUT",
+            "/equipment/repair/downtime/{event_id}/impact",
+            "equipment:summary",
+            "operate",
+            None,
+        ),
+        ("POST", "/production/batch-archives", "production:anomalies", "operate", None),
+        (
+            "GET",
+            "/production/batch-archives/export",
+            "production:anomalies",
+            "operate",
+            "sensitive_export",
+        ),
+    ],
+)
+def test_downtime_and_batch_archive_permissions(
+    method: str, path: str, page: str, permission: str, action: str | None
+) -> None:
+    binding = page_policy.api_binding_for_route(method, "/api/v1" + path)
+    assert binding is not None
+    assert binding.page_keys == (page,)
+    assert (binding.permission, binding.sensitive_action) == (permission, action)
+    assert binding.scope_adapter in {"equipment.workshop", "production.plan"}
+
+
 def test_equipment_compatibility_routes_are_deprecated_and_unbound() -> None:
     paths = app.openapi()["paths"]
     actual = page_policy.api_route_catalog("equipment")
     assert actual is not None
     reviewed = {
-        (method, path) for method, path in actual
+        (method, path)
+        for method, path in actual
         if page_policy.api_binding_for_route(method, path) is None
     }
-    assert len(actual) == 81
+    assert len(actual) == 91
+    assert {
+        ("GET", "/api/v1/equipment/inspection/feishu/sync-overview"),
+        ("GET", "/api/v1/equipment/repair/sync-overview"),
+        ("PUT", "/api/v1/equipment/inspection/feishu/sync-policy/{code}"),
+        ("PUT", "/api/v1/equipment/repair/sync-policy/{code}"),
+    } <= set(actual)
     assert len(reviewed) == 33
     assert reviewed == EQUIPMENT_DEPRECATED_ADMIN_ROUTES
     assert len(EQUIPMENT_RETIRED_API_ROUTES) == 88
@@ -40,7 +79,8 @@ def test_equipment_compatibility_routes_are_deprecated_and_unbound() -> None:
     for method, path in EQUIPMENT_RETIRED_API_ROUTES:
         assert method.lower() not in paths.get(path, {})
     deprecated = {
-        (method, path) for method, path in actual
+        (method, path)
+        for method, path in actual
         if paths.get(path, {}).get(method.lower(), {}).get("deprecated", False)
     }
     assert deprecated == reviewed
@@ -58,7 +98,8 @@ def test_equipment_catalog_reports_unknown_stale_duplicate_and_conflicting_route
     active = page_policy.api_binding_for_route("GET", "/api/v1/equipment/workshops")
     assert active is not None
     monkeypatch.setattr(
-        page_policy, "PAGE_API_BINDINGS",
+        page_policy,
+        "PAGE_API_BINDINGS",
         (*page_policy.PAGE_API_BINDINGS, replace(active, route_path=stale[1])),
     )
     assert page_policy.api_binding_for_route(*stale) is None
@@ -80,9 +121,12 @@ async def test_equipment_compatibility_http_requires_admin_even_with_page_grant(
 ) -> None:
     actor = SimpleNamespace(id=uuid4(), role="user")
     grant = EffectivePageGrantOut(
-        page_key="equipment:assets", module_code="equipment",
-        permissions=["access", "query", "operate"], sensitive_actions=["delete"],
-        visible_sections=["201-1"], data_scope=PageDataScopeInput(scope_type="all"),
+        page_key="equipment:assets",
+        module_code="equipment",
+        permissions=["access", "query", "operate"],
+        sensitive_actions=["delete"],
+        visible_sections=["201-1"],
+        data_scope=PageDataScopeInput(scope_type="all"),
         source="user",
     )
     effective_grants = AsyncMock(return_value=[grant])
@@ -91,11 +135,15 @@ async def test_equipment_compatibility_http_requires_admin_even_with_page_grant(
     monkeypatch.setattr(workshops.workshop_service, "list_all", list_all)
     test_app = FastAPI()
     test_app.include_router(api_router, prefix="/api/v1")
-    test_app.dependency_overrides.update({
-        get_db: lambda: None,
-        deps.get_current_user: lambda: actor,
-        deps.get_settings: lambda: SimpleNamespace(effective_module_access_mode="all"),
-    })
+    test_app.dependency_overrides.update(
+        {
+            get_db: lambda: None,
+            deps.get_current_user: lambda: actor,
+            deps.get_settings: lambda: SimpleNamespace(
+                effective_module_access_mode="all"
+            ),
+        }
+    )
 
     async with AsyncClient(
         transport=ASGITransport(app=test_app), base_url="http://test"

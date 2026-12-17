@@ -177,7 +177,9 @@ describe('MaterialPriceClient', () => {
     const text = container.textContent ?? ''
     expect(text).toContain('51069308')
     expect(text).toContain('隔膜垫,DN15卫生级')
-    expect(text).toContain('34.12')
+    // 推荐口径：列表头条是近 3 年含税最高价，区间同口径
+    expect(text).toContain('含税最高价（近3年）')
+    expect(text).toContain('34.51')
     expect(text).toContain('15.04 ~ 34.51')
     expect(text).toContain('共 1 条')
   })
@@ -326,7 +328,7 @@ describe('MaterialPriceClient', () => {
     expect(segment).not.toBeNull()
     const fillLabel = Array.from(
       document.querySelectorAll('.ant-segmented-item-label'),
-    ).find((item) => item.textContent === '表格补价')
+    ).find((item) => item.textContent === '补价+预审')
     expect(fillLabel).not.toBeNull()
     await act(async () => {
       fillLabel!.dispatchEvent(new MouseEvent("click", { bubbles: true }))
@@ -334,7 +336,7 @@ describe('MaterialPriceClient', () => {
     })
     await act(async () => { await Promise.resolve() })
     expect(document.body.textContent).toContain('点击或拖拽表格到此处')
-    // antd Drawer 关闭动画在 happy-dom 不移除 DOM，只断言补价面板已渲染
+    // antd Drawer 关闭动画在 happy-dom 不移除 DOM，只断言合并面板已渲染
   })
 
   it('shows empty state when no records', () => {

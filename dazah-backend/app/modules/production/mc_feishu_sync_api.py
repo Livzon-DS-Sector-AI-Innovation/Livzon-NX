@@ -6,7 +6,7 @@
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import Depends
+from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,7 +58,13 @@ async def trigger_mc_sync(
             status_code=400,
         )
 
-    results = await run_mc_sync(valid_modules, session)
+    from app.shared import sync_control as control
+
+    async with control.executing("production:ledger:MC", control.MANUAL) as log:
+        if log is None:
+            raise HTTPException(409, "同步任务正在执行")
+        results = await run_mc_sync(valid_modules, session)
+        control.record_result(log, results)
 
     now_iso = datetime.now(UTC).isoformat()
     total_created = mc_created_record_count(results)

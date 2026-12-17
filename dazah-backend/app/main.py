@@ -153,12 +153,16 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     except Exception:
         logger.exception("生产飞书长连接启动失败（不阻断启动）")
 
-    # ── 设备模块飞书 WebSocket 长连接（独立交互机器人，原生 WebSocket） ──
+    # ── 设备飞书长连接，同一应用的质控群消息由生产模块处理 ──
     equipment_ws_task: asyncio.Task[None] | None = None
     if settings.EQUIPMENT_FEISHU_APP_ID and settings.EQUIPMENT_FEISHU_APP_SECRET:
         from app.modules.equipment.feishu.ws_client import start_equipment_ws
 
-        equipment_ws_task = asyncio.create_task(start_equipment_ws())
+        from app.modules.production.ws_client import route_shared_photo_message
+
+        equipment_ws_task = asyncio.create_task(
+            start_equipment_ws(message_router=route_shared_photo_message)
+        )
 
     # ── 安全模块专属飞书事件订阅（WebSocket 长连接，独立应用凭据）──
     from app.modules.safety.feishu.event_client import start_ws, stop_ws
@@ -216,6 +220,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         SparePartPurchaseScanGenerator,
         InspectionFeishuMirrorFullSyncGenerator,
         InspectionFeishuMirrorSyncGenerator,
+        EquipmentSyncOverrides,
         SparePartHardwareSyncGenerator,
     )
     from app.modules.energy.scheduler import EnergyCardWorker
@@ -228,6 +233,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     )
     from app.modules.production.scheduled import (
         ProductionPlanFeishuSyncGenerator,
+        ProductionSyncOverrides,
         create_production_sheet_engines,
     )
     from app.modules.quality.read_mirror import register_quality_read_mirror
@@ -263,15 +269,15 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     scheduler_registry.register_generator(AgentAutomationGenerator())
     scheduler_registry.register_generator(AgentPushDeliveryGenerator())
     scheduler_registry.register_generator(ProductionPlanFeishuSyncGenerator())
+    scheduler_registry.register_generator(ProductionSyncOverrides())
+    scheduler_registry.register_generator(EquipmentSyncOverrides())
     scheduler_registry.register_generator(InspectionFeishuMirrorSyncGenerator())
     scheduler_registry.register_generator(InspectionFeishuMirrorFullSyncGenerator())
     scheduler_registry.register_generator(RepairLedgerMirrorSyncGenerator())
     scheduler_registry.register_generator(SparePartHardwareSyncGenerator())
     scheduler_registry.register_generator(EquipmentHealthSnapshotGenerator())
     scheduler_registry.register_generator(SparePartPurchaseScanGenerator())
-    scheduler_registry.register_generator(
-        EquipmentMonthlyHealthReportGenerator()
-    )
+    scheduler_registry.register_generator(EquipmentMonthlyHealthReportGenerator())
     scheduler_registry.register_generator(WarehouseFeishuDailySyncGenerator())
     scheduler_registry.register_generator(WarehouseFeishuAnalysisGenerator())
     register_quality_read_mirror(scheduler_registry, settings, owner="api")
@@ -281,9 +287,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     scheduler_registry.register_generator(TrendAlertEscalationGenerator())
     scheduler_registry.register_generator(TrendAlertMonthlyAnalysisGenerator())
     scheduler_registry.register_generator(AttachmentCacheWarmupGenerator())
-    scheduler_registry.register_generator(
-        SupplierQualificationMirrorSyncGenerator()
-    )
+    scheduler_registry.register_generator(SupplierQualificationMirrorSyncGenerator())
     scheduler_registry.register_generator(
         SupplierQualificationMirrorFullSyncGenerator()
     )
@@ -326,7 +330,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     except Exception:
         logger.exception("注册安全模块消防器材有效期提醒调度任务失败")
 
-
     # ── 安全模块特种作业证件到期提醒（每天 08:40） ──
     try:
         from app.modules.safety.scheduled import (
@@ -356,15 +359,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
             RegulatoryTrackerNotificationRecoveryGenerator,
         )
 
-        scheduler_registry.register_generator(
-            RegulatoryTrackerNightlySyncGenerator()
-        )
-        scheduler_registry.register_generator(
-            RegulatoryTrackerDailyAnalysisGenerator()
-        )
-        scheduler_registry.register_generator(
-            RegulatoryTrackerDailyNotifyGenerator()
-        )
+        scheduler_registry.register_generator(RegulatoryTrackerNightlySyncGenerator())
+        scheduler_registry.register_generator(RegulatoryTrackerDailyAnalysisGenerator())
+        scheduler_registry.register_generator(RegulatoryTrackerDailyNotifyGenerator())
         scheduler_registry.register_generator(
             RegulatoryTrackerNotificationRecoveryGenerator()
         )
@@ -383,6 +380,38 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         scheduler_registry.register_task(warehouse_full_sync_task)
     except Exception:
         logger.exception("Warehouse scheduled sync could not register (non-fatal)")
+
+    try:
+        from app.modules.procurement.contract_ledger_schedule import (
+            contract_ledger_daily_sync_task,
+        )
+
+        scheduler_registry.register_task(contract_ledger_daily_sync_task)
+    except Exception:
+        logger.exception("采购合同台账每日镜像同步未能注册")
+
+    try:
+        from app.modules.environment.hazard_ledger import hazard_snapshot_task
+        from app.modules.environment.inspection_notify import (
+            inspection_notification_task,
+        )
+        from app.modules.environment.monitoring_notify import (
+            environment_notification_task,
+        )
+        from app.modules.environment.monitoring_sync import (
+            environment_daily_sync_task,
+            environment_hourly_sync_task,
+            environment_realtime_sync_task,
+        )
+
+        scheduler_registry.register_task(environment_realtime_sync_task)
+        scheduler_registry.register_task(environment_hourly_sync_task)
+        scheduler_registry.register_task(environment_daily_sync_task)
+        scheduler_registry.register_task(environment_notification_task)
+        scheduler_registry.register_task(inspection_notification_task)
+        scheduler_registry.register_task(hazard_snapshot_task)
+    except Exception:
+        logger.exception("环保监测定时同步未能注册")
 
     from app.modules.production.feishu_sync_events import (
         ProductionFeishuEventSyncGenerator,
@@ -486,6 +515,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
 
         await stop_equipment_ws()
         equipment_ws_task.cancel()
+        await asyncio.gather(equipment_ws_task, return_exceptions=True)
 
     from app.modules.warehouse.ws_client import stop_ws as stop_warehouse_ws
 
@@ -540,6 +570,7 @@ app.add_middleware(AuditMiddleware)
 app.add_middleware(MaintenanceMiddleware, journal=False)
 
 app.include_router(api_router, prefix=settings.API_V1_PREFIX)
+
 
 @app.exception_handler(AppException)
 async def app_exception_handler(request: Request, exc: AppException) -> JSONResponse:

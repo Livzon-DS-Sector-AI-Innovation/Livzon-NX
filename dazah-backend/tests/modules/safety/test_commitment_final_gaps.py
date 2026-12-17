@@ -41,8 +41,8 @@ async def test_submit_signature_bad_base64_returns_400() -> None:
 
 
 
-def test_commitment_card_ai_risk_line() -> None:
-    """承诺信息卡：AI 风险研判行渲染。"""
+def test_commitment_card_risk_level_line() -> None:
+    """签署卡里的公告：风险等级一行（只放等级，不放 AI 研判结论/建议）。"""
     from app.modules.safety.service import commitment_card_forms as forms
 
     md = forms.build_announcement_markdown(
@@ -53,8 +53,27 @@ def test_commitment_card_ai_risk_line() -> None:
             "publisher_name": "张厂长",
         }
     )
-    assert "AI 风险研判" in md
-    assert "较大" in md
-    assert "承诺日期" in md
+    assert "**风险等级**：较大风险" in md
+    assert "罐区动火集中" not in md
+    assert "AI 风险研判" not in md
+    assert "张厂长" not in md
+
+
+def test_commitment_markdown_lists_all_work_types() -> None:
+    """签署卡里的公告：特殊作业逐类列出（与公告同措辞），与总数口径一致。"""
+    from app.modules.safety.service import commitment_card_forms as forms
+
+    md = forms.build_announcement_markdown(
+        {
+            "report_date": "2026-12-09",
+            "enterprise_status": {
+                "special_work_total": 3,
+                "special_work": {"hot_work_special": 1, "lifting": 2},
+            },
+        }
+    )
+    assert "特级动火作业：1处" in md
+    assert "吊装作业：2处" in md and "断路作业：0处" in md
+    assert "进入受限空间作业：0处" in md and "高处作业：0处" in md
 
 

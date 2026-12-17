@@ -15,13 +15,25 @@ export type EnterpriseStatus = {
   shutdown_count: number
   special_work_total: number
   special_work: {
+    hot_work_special?: number
     hot_work_level1: number
     hot_work_level2: number
     height_work: number
     confined_space: number
+    blind_plate?: number
+    lifting?: number
+    temporary_electricity?: number
+    excavation?: number
+    road_breaking?: number
+    maintenance?: number
     other: number
   }
+  /** 是否存在易燃易爆介质的重大危险源罐区防火堤内动火 */
+  dike_hot_work?: boolean | null
   hazard_count: number
+  /** 安全部填报：承诺公告公示用人数 */
+  on_duty_staff_count?: number
+  contractor_staff_count?: number
   hazard_rectified?: boolean | null
   hazard_temp_measures?: boolean | null
   contractor_work?: boolean
@@ -48,6 +60,8 @@ export type SafetyCommitmentReport = {
   report_date: string
   enterprise_status: Partial<EnterpriseStatus>
   commitment_text?: string | null
+  /** 展示用承诺正文：后端已替换模板占位（包保责任人姓名/电话、在岗与承包商人数） */
+  commitment_text_rendered?: string | null
   risk_assessment?: RiskAssessment | null
   status: 'draft' | 'published'
   publisher_name?: string | null
@@ -81,13 +95,23 @@ export function defaultEnterpriseStatus(): EnterpriseStatus {
     shutdown_count: 0,
     special_work_total: 0,
     special_work: {
+      hot_work_special: 0,
       hot_work_level1: 0,
       hot_work_level2: 0,
       height_work: 0,
       confined_space: 0,
+      blind_plate: 0,
+      lifting: 0,
+      temporary_electricity: 0,
+      excavation: 0,
+      road_breaking: 0,
+      maintenance: 0,
       other: 0,
     },
+    dike_hot_work: null,
     hazard_count: 0,
+    on_duty_staff_count: 0,
+    contractor_staff_count: 0,
     hazard_rectified: null,
     hazard_temp_measures: null,
     contractor_work: false,
@@ -124,6 +148,31 @@ const CN_DATETIME = new Intl.DateTimeFormat('zh-CN', {
   minute: '2-digit',
   hour12: false,
 })
+
+const CN_DATETIME_SEC = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Asia/Shanghai',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+  hourCycle: 'h23',
+})
+
+/** 公告落款时间：北京时间，固定 `YYYY-MM-DD HH:mm:ss`（逐段拼接，不受
+ * 各运行时 ICU 日期分隔符影响）。 */
+export function formatCnDateTimeSec(
+  value: string | null | undefined,
+): string {
+  if (!value) return '—'
+  const parsed = new Date(value)
+  if (Number.isNaN(parsed.getTime())) return '—'
+  const parts = CN_DATETIME_SEC.formatToParts(parsed)
+  const pick = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((part) => part.type === type)?.value ?? '00'
+  return `${pick('year')}-${pick('month')}-${pick('day')} ${pick('hour')}:${pick('minute')}:${pick('second')}`
+}
 
 /** 时间戳按北京时间格式化（SSR 与浏览器结果一致，避免水合不一致）。 */
 export function formatCnDateTime(value: string | null | undefined): string {
@@ -180,4 +229,25 @@ export type SignatureStatus = {
   signed_count: number
   total: number
   all_signed: boolean
+}
+
+// 正文模板占位：承诺人（主要负责人）：____ / 承诺日期：2026-11-09
+// （占位字符不含换行，避免替换后吞掉行分隔）
+const SIGNER_PLACEHOLDER_RE =
+  /(承诺人（主要负责人）[:：][ \t]*)[＿_＊*．.、]*/u
+const DATE_PLACEHOLDER_RE =
+  /(承诺日期[:：][ \t]*)\d{4}[-/年.]\d{1,2}[-/月.]\d{1,2}日?/u
+
+/** 渲染承诺正文：把占位承诺人与旧承诺日期替换为当前真值（仅展示层，存储不动）。 */
+export function renderCommitmentText(
+  text: string | null | undefined,
+  publisherName: string | null | undefined,
+  reportDate: string,
+): string {
+  if (!text) return ''
+  let result = text
+  const name = (publisherName ?? '').trim()
+  if (name) result = result.replace(SIGNER_PLACEHOLDER_RE, `$1${name}`)
+  if (reportDate) result = result.replace(DATE_PLACEHOLDER_RE, `$1${reportDate}`)
+  return result
 }

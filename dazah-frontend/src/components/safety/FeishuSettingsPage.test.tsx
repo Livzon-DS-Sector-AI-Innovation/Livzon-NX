@@ -163,6 +163,14 @@ describe('FeishuSettingsPage', () => {
     expect(markup).toContain('发送测试填报卡')
   })
 
+  it('推送个人按姓名搜索选人，不再手填 open_id', () => {
+    const markup = renderToStaticMarkup(<FeishuSettingsPage initialSettings={null} initialWsStatus={null} />)
+
+    expect(markup).toContain('搜索姓名选择通知个人')
+    expect(markup).toContain('搜索姓名选择提醒个人')
+    expect(markup).not.toContain('个人 open_id')
+  })
+
   it('修改汇总推送时间写入表单状态', async () => {
     const container = document.createElement('div')
     document.body.appendChild(container)
@@ -190,6 +198,53 @@ describe('FeishuSettingsPage', () => {
       })
       // 受控值随表单状态更新，说明 onChange 已写入 commitment_summary_push_time
       expect(findInput()!.value).toBe('15:30')
+    } finally {
+      await act(async () => {
+        root.unmount()
+      })
+      container.remove()
+    }
+  })
+
+  it('签署人可填公示电话并写入表单状态', async () => {
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const root = createRoot(container)
+    try {
+      await act(async () => {
+        root.render(
+          <FeishuSettingsPage
+            initialSettings={
+              {
+                commitment_signers: [
+                  {
+                    role: '主要负责人',
+                    name: '王总',
+                    open_id: 'ou-1',
+                    phone: '13900000000',
+                  },
+                ],
+              } as never
+            }
+            initialWsStatus={null}
+          />,
+        )
+      })
+      const findInput = () =>
+        container.querySelector<HTMLInputElement>('input[placeholder="公示电话"]')
+      const input = findInput()
+      expect(input).not.toBeNull()
+      // 已配置的公示电话回显
+      expect(input!.value).toBe('13900000000')
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set
+        setter?.call(input, '13800000000')
+        input!.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      expect(findInput()!.value).toBe('13800000000')
     } finally {
       await act(async () => {
         root.unmount()

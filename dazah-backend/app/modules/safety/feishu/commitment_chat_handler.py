@@ -2,13 +2,13 @@
 
 ``card.action.trigger`` 两个 module 共用同一套分步状态机：
 
-- ``module=commitment``：安全员/负责人 DM 填报 → 当日日报
-  （``safety_commitment`` 服务落库）；
+- ``module=commitment``：安全部全厂汇总填报 → 当日日报
+  （``safety_commitment`` 服务落库；提交即确认并推送签署人）；
 - ``module=commitment_ws``：车间填报 → ``workshop_fills`` 落库，全部
-  启用车间填齐后触发汇总（汇总由通知层到点推安全部）。
+  启用车间填齐后触发汇总（汇总由通知层到点推安全部可编辑表单卡）。
 
 快动作同步回卡（3 秒 ACK 约束），提交为重动作 ACK toast + 后台落库
-+ PATCH 回执。状态机（Redis JSON，30 分钟过期）：
++ PATCH 回执。状态机（Redis JSON，当天有效）：
 ``commitment_form:{open_id}:{date}`` / ``commitment_ws_form:{open_id}:{date}:{ws}``。
 """
 
@@ -26,6 +26,7 @@ from app.modules.safety.feishu.event_client import on_event
 from app.modules.safety.service.commitment_card_forms import (
     MODULE_REPORT,
     MODULE_WORKSHOP,
+    SPECIAL_WORK_BREAKDOWN,
     TOTAL_STEPS,
     build_receipt_card,
     build_reminder_card,
@@ -41,7 +42,16 @@ from app.modules.safety.service.safety_commitment import (
 
 logger = logging.getLogger(__name__)
 
-_FORM_TTL_SECONDS = 1800
+
+def _form_ttl_seconds() -> int:
+    """表单会话当天有效：到当日（东八区）次日零点过期，隔天从新卡重新发起。"""
+    from datetime import datetime, timedelta, timezone
+
+    now = datetime.now(timezone(timedelta(hours=8)))
+    end_of_day = (now + timedelta(days=1)).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    return max(int((end_of_day - now).total_seconds()), 300)
 
 
 def _state_key(
@@ -65,7 +75,6 @@ def _parse_event_action(event: dict[str, Any]) -> dict[str, Any] | None:
     if isinstance(value, dict) and value.get("module") in (
         MODULE_REPORT,
         MODULE_WORKSHOP,
-        "commitment_safety",
     ):
         return value
     # form_submit 按钮回调不回传 value，动作编码在按钮 name
@@ -121,7 +130,7 @@ async def _start_form(db: Any, open_id: str, report_date: str) -> dict[str, Any]
     await cache_set(
         _state_key(open_id, report_date),
         json.dumps(state, ensure_ascii=False),
-        ex=_FORM_TTL_SECONDS,
+        ex=_form_ttl_seconds(),
     )
     values = state.get("values")
     values = values if isinstance(values, dict) else {}
@@ -147,7 +156,7 @@ async def _start_ws_form(
     await cache_set(
         _state_key(open_id, report_date, MODULE_WORKSHOP, ws_name),
         json.dumps(state, ensure_ascii=False),
-        ex=_FORM_TTL_SECONDS,
+        ex=_form_ttl_seconds(),
     )
     values = state.get("values")
     values = values if isinstance(values, dict) else {}
@@ -155,6 +164,26 @@ async def _start_ws_form(
         report_date, 1, values, module=MODULE_WORKSHOP,
         ws_name=ws_name, ws_reporter=reporter,
     )
+
+
+async def start_safety_form_card(
+    db: Any, open_id: str, report_date: str,
+    enterprise_status: dict[str, Any] | None,
+) -> dict[str, Any]:
+    """安全部汇总填报卡起点：预填全厂聚合值（与车间填报卡同结构）。
+
+    与手动发起共用同一状态机 key；推送前校验账号已绑定平台用户，
+    未绑定则抛错由通知层记失败日志。
+    """
+    await _ensure_bound_user(db, open_id)
+    values = initial_values(enterprise_status or {})
+    state = {"date": report_date, "step": 1, "values": values}
+    await cache_set(
+        _state_key(open_id, report_date),
+        json.dumps(state, ensure_ascii=False),
+        ex=_form_ttl_seconds(),
+    )
+    return build_step_card(report_date, 1, values)
 
 
 async def _submit_ws_form(
@@ -171,7 +200,10 @@ async def _submit_ws_form(
     try:
         state = await _load_ws_state(open_id, report_date, ws_name)
         if state is None:
-            raise AppException(message="填报会话已过期，请从提醒卡重新发起")
+            raise AppException(
+                message=f"填报会话已过期（当天有效），"
+                f"请点本卡上方「填报 {ws_name}」按钮重新发起"
+            )
         values = merge_step_form_value(
             dict(state.get("values") or {}), TOTAL_STEPS, form_value
         )
@@ -238,37 +270,6 @@ async def _submit_ws_form(
         await _reply_error(open_id, "提交失败，请稍后重试或联系管理员")
 
 
-async def _process_safety_confirm(
-    open_id: str, event: dict[str, Any], value: dict[str, Any]
-) -> None:
-    """飞书卡片确认：先到生效，平台侧随后失效。"""
-    from app.modules.safety.service.commitment_card_forms import (
-        build_confirm_receipt_card,
-    )
-    from app.modules.safety.service.commitment_notify import confirm_safety
-    from app.modules.safety.service.safety_commitment import (
-        get_report_by_date,
-    )
-
-    report_date = str(value.get("date") or "")
-    try:
-        async with async_session_factory() as db:
-            item = await get_report_by_date(db, report_date)
-            ok, reason = await confirm_safety(
-                db, item["id"], open_id, source="feishu"
-            )
-        if ok:
-            card = build_confirm_receipt_card(
-                report_date, "✅ 已确认，签署卡已推送签署人（平台确认入口已失效）"
-            )
-        else:
-            card = build_confirm_receipt_card(report_date, f"未确认：{reason}")
-        await _patch_open_message(event, card)
-    except Exception:
-        logger.exception("安全部飞书确认失败: date=%s", report_date)
-        await _reply_error(open_id, "确认失败，请稍后重试或改用平台确认")
-
-
 async def _load_ws_state(
     open_id: str, report_date: str, ws_name: str
 ) -> dict[str, Any] | None:
@@ -294,8 +295,8 @@ async def _load_state(open_id: str, report_date: str) -> dict[str, Any] | None:
 
 
 def _to_enterprise_status(values: dict[str, Any]) -> dict[str, Any]:
-    """表单值 → enterprise_status JSONB（yes/no → True/False，unknown → None）。"""
-    tri = {"yes": True, "no": False}
+    """表单值 → enterprise_status JSONB（yes/no → True/False，unknown/na → None）。"""
+    tri = {"yes": True, "no": False, "na": None}  # na=不涉及
     special = values.get("special_work") or {}
 
     def _tri(key: str) -> bool | None:
@@ -312,13 +313,12 @@ def _to_enterprise_status(values: dict[str, Any]) -> dict[str, Any]:
         "shutdown_count": values.get("shutdown_count", 0),
         "special_work_total": values.get("special_work_total", 0),
         "special_work": {
-            "hot_work_level1": special.get("hot_work_level1", 0),
-            "hot_work_level2": special.get("hot_work_level2", 0),
-            "height_work": special.get("height_work", 0),
-            "confined_space": special.get("confined_space", 0),
-            "other": special.get("other", 0),
+            key: special.get(key, 0) for key, _label in SPECIAL_WORK_BREAKDOWN
         },
+        "dike_hot_work": _tri("dike_hot_work"),
         "hazard_count": values.get("hazard_count", 0),
+        "on_duty_staff_count": values.get("on_duty_staff_count", 0),
+        "contractor_staff_count": values.get("contractor_staff_count", 0),
         "hazard_rectified": _tri("hazard_rectified"),
         "hazard_temp_measures": _tri("hazard_temp_measures"),
         "contractor_work": bool(_tri("contractor_work") or False),
@@ -344,7 +344,10 @@ async def _submit_form(
     try:
         state = await _load_state(open_id, report_date)
         if state is None:
-            raise AppException(message="填报会话已过期，请从提醒卡重新发起")
+            raise AppException(
+                message="填报会话已过期（当天有效），"
+                "请从提醒卡点「填报」按钮重新发起"
+            )
         values = merge_step_form_value(
             dict(state.get("values") or {}), TOTAL_STEPS, form_value
         )
@@ -356,17 +359,23 @@ async def _submit_form(
             report = await save_enterprise_status_from_feishu(
                 db, report_date, enterprise_status
             )
-            status = (
-                "已提交，今日承诺公告已发布"
-                if report.status == "published"
-                else "已提交，待负责人在网页端发布承诺公告"
+            # 安全部提交即确认（先到生效）：发布日报并推送主要负责人签署卡
+            from app.modules.safety.service.commitment_notify import (
+                confirm_safety,
             )
-            hint = (
-                f"包保责任人：主要负责人 {values.get('person_main') or '—'} / "
-                f"技术负责人 {values.get('person_tech') or '—'} / "
-                f"操作负责人 {values.get('person_ops') or '—'}"
+
+            confirmed, reason = await confirm_safety(
+                db, report.id, open_id, source="feishu"
             )
-            receipt = build_receipt_card(report_date, status, hint)
+            if confirmed:
+                status = "已提交并确认，签署卡已推送主要负责人"
+                hint = "主要负责人签名后公告生效；如需修正请点下方「重新填报」"
+            else:
+                status = f"已提交更新；{reason}"
+                hint = "公告已确认，本次仅更新填报数据"
+            receipt = build_receipt_card(
+                report_date, status, hint, restart=True
+            )
         await cache_delete(_state_key(open_id, report_date))
         await _patch_open_message(event, receipt)
     except AppException as exc:
@@ -460,7 +469,7 @@ async def _handle_ws_fast_action(
             await cache_set(
                 _state_key(open_id, report_date, MODULE_WORKSHOP, ws_name),
                 json.dumps(new_state, ensure_ascii=False),
-                ex=_FORM_TTL_SECONDS,
+                ex=_form_ttl_seconds(),
             )
             card = build_step_card(
                 report_date, next_step_no, values,
@@ -498,12 +507,6 @@ async def handle_commitment_card_action(
     open_id = _operator_open_id(event)
     report_date = str(value.get("date") or "")
     ws_name = str(value.get("ws") or "")
-    if module == "commitment_safety" and act == "safety_confirm":
-        asyncio.create_task(_process_safety_confirm(open_id, event, value))
-        return {
-            "toast": {"type": "success", "content": "确认中…"},
-            "card": {"type": "raw"},
-        }
     if not report_date:
         return {"toast": {"type": "error", "content": "参数缺失"}}
 
@@ -570,7 +573,7 @@ async def handle_commitment_card_action(
                 await cache_set(
                     _state_key(open_id, report_date),
                     json.dumps(new_state, ensure_ascii=False),
-                    ex=_FORM_TTL_SECONDS,
+                    ex=_form_ttl_seconds(),
                 )
                 card = build_step_card(report_date, next_step_no, values)
             return {**_raw_card_response(card), "toast": {"type": "success"}}

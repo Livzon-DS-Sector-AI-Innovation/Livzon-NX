@@ -33,17 +33,20 @@ PAGE_PERMISSION_SET = frozenset(PAGE_PERMISSION_ORDER)
 PRODUCTION_OVERVIEW_VISIBLE_SECTIONS = frozenset(
     {"MC", "LN", "DR", "FA", "LV", "MV", "TY", "FL", "sales_plan"}
 )
+IPC_PHOTO_PAGE_KEY = "production:shift-log:shift-log-quality"
 PAGE_VISIBLE_SECTIONS = {
+    IPC_PHOTO_PAGE_KEY: PRODUCTION_OVERVIEW_VISIBLE_SECTIONS - {"sales_plan"},
     "production:overview": PRODUCTION_OVERVIEW_VISIBLE_SECTIONS,
     "production:plan:scheduling": PRODUCTION_OVERVIEW_VISIBLE_SECTIONS
     - {"FL", "sales_plan"},
-    "production:anomalies": PRODUCTION_OVERVIEW_VISIBLE_SECTIONS
-    - {"FL", "sales_plan"},
+    "production:anomalies": PRODUCTION_OVERVIEW_VISIBLE_SECTIONS - {"FL", "sales_plan"},
 }
 EQUIPMENT_WORKSHOP_SCOPE_PAGES = frozenset(
     {
-        "equipment:summary", "equipment:inspection",
-        "equipment:maintenance", "equipment:assets",
+        "equipment:summary",
+        "equipment:inspection",
+        "equipment:maintenance",
+        "equipment:assets",
     }
 )
 PAGE_SCOPE_TYPES = frozenset(
@@ -356,7 +359,8 @@ def collect_http_route_catalog(
 def _api_prefixes(module_code: str) -> tuple[str, ...]:
     if module_code == "registration":
         return (
-            "/api/v1/registration", "/api/v1/dossier-writer",
+            "/api/v1/registration",
+            "/api/v1/dossier-writer",
             *REGISTRATION_TRACKER_API_PREFIXES,
         )
     return (f"/api/v1/{module_code}",)
@@ -760,6 +764,7 @@ def _sensitive_actions(
         ),
         "production:plan:auto-scheduling": ("sensitive_export", "delete"),
         "production:shift-log:shift-log-deviation": ("delete",),
+        "production:shift-log:shift-log-quality": ("sync_config",),
         "production:shift-log:shift-log-summary": ("delete",),
         "production:shift-log:shift-log-handover": ("approve", "delete"),
         "production:label-verification": ("delete",),
@@ -930,6 +935,14 @@ def _walk_pages(
                 scopes = ("not_applicable",)
             if page_key == "energy:settings":
                 scopes = ("not_applicable",)
+            if page_key in {
+                "environment:home",
+                "environment:monitoring",
+                "environment:hazards",
+                "environment:inspections",
+                "environment:settings",
+            }:
+                scopes = ("all",)
             if page_key in LEGACY_DEPARTMENT_SCOPE_PAGES or (
                 page_key.startswith("equipment:workshop-")
                 and raw_key.startswith(("maintenance-", "inspection-"))
@@ -1320,6 +1333,25 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
         ("PUT", "/material-source-config", settings, "operate", "sync_config"),
         ("POST", "/material-source-config/test", settings, "operate", "sync_config"),
         ("POST", "/material-source-config/sync", settings, "operate", "sync_config"),
+        ("GET", "/contract-ledger-config", settings, "query", None),
+        ("PUT", "/contract-ledger-config", settings, "operate", "sync_config"),
+        (
+            "POST",
+            "/contract-ledger-config/test",
+            settings,
+            "operate",
+            "sync_config",
+        ),
+        (
+            "POST",
+            "/contract-ledger-config/sync",
+            settings,
+            "operate",
+            "sync_config",
+        ),
+        ("GET", "/contract-ledger", summary, "query", None),
+        ("POST", "/contract-ledger", summary, "operate", None),
+        ("DELETE", "/contract-ledger/{row_id}", summary, "operate", "delete"),
         (
             "POST",
             "/material-prices/history-import/preview",
@@ -1333,6 +1365,20 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
             settings,
             "operate",
             "sync_config",
+        ),
+        (
+            "POST",
+            "/material-prices/plan-review/preview",
+            ("purchasing:material-price",),
+            "operate",
+            None,
+        ),
+        (
+            "POST",
+            "/material-prices/plan-review/download",
+            ("purchasing:material-price",),
+            "operate",
+            None,
         ),
         ("GET", "/material-catalog", ("purchasing:material-library",), "query", None),
         (
@@ -1365,6 +1411,13 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
         ),
         (
             "POST",
+            "/material-prices/fill-review",
+            ("purchasing:material-price",),
+            "operate",
+            None,
+        ),
+        (
+            "POST",
             "/hardware-plan/check",
             ("purchasing:material-price",),
             "query",
@@ -1379,7 +1432,8 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
         ),
         ("GET", "/material-options", requests, "query", None),
         ("GET", "/suppliers", supplier + contracts, "query", None),
-        ("POST", "/suppliers/import", supplier, "operate", "bulk_import"),
+        ("POST", "/suppliers/import", settings, "operate", "sync_config"),
+        ("PUT", "/suppliers/{supplier_id}", supplier, "operate", None),
         ("POST", "/invoices/recognize", invoice, "operate", None),
         ("GET", "/invoices/recognition-records", invoice, "query", None),
         (
@@ -1398,7 +1452,25 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
         ),
         ("GET", "/contracts", contracts + summary, "query", None),
         ("GET", "/contracts/templates/{category}", contracts, "query", None),
+        ("GET", "/contract-templates", settings, "query", None),
+        ("POST", "/contract-templates/{category}", settings, "operate", "sync_config"),
+        (
+            "GET",
+            "/contract-templates/{category}/layout",
+            settings + contracts,
+            "query",
+            None,
+        ),
+        (
+            "GET",
+            "/contract-templates/{category}/file",
+            settings + contracts,
+            "query",
+            None,
+        ),
+        ("POST", "/contracts/extract", contracts, "operate", None),
         ("POST", "/contracts/generate", contracts, "operate", None),
+        ("POST", "/contracts/group-message/recall", contracts, "operate", None),
         ("GET", "/contracts/{contract_id}", contracts + summary, "query", None),
         (
             "GET",
@@ -1416,7 +1488,7 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
             permission=permission,
             sensitive_action=action,
             scope_adapter="procurement.contract_category"
-            if path.startswith("/contracts")
+            if path == "/contracts" or path.startswith("/contracts/")
             else "not_applicable",
         )
         for method, path, pages, permission, action in rules
@@ -3563,6 +3635,7 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
     anomalies_page = ("production:anomalies",)
     auto_scheduling_page = ("production:plan:auto-scheduling",)
     deviation_page = ("production:shift-log:shift-log-deviation",)
+    ipc_quality_page = (IPC_PHOTO_PAGE_KEY,)
     summary_page = ("production:shift-log:shift-log-summary",)
     handover_page = ("production:shift-log:shift-log-handover",)
     label_page = ("production:label-verification",)
@@ -3823,6 +3896,12 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "production.plan",
     )
     add(
+        "POST",
+        "/schedule-excel/batch-number-check",
+        scheduling_page,
+        scope_adapter="production.plan",
+    )
+    add(
         "DELETE",
         "/schedule-excel/{archive_id}",
         scheduling_page,
@@ -3860,9 +3939,92 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "sensitive_export",
         scope_adapter="production.plan",
     )
+    add("GET", "/daily-reports", anomalies_page, scope_adapter="production.plan")
+    add("GET", "/batch-archives", anomalies_page, scope_adapter="production.plan")
+    add(
+        "POST",
+        "/batch-archives",
+        anomalies_page,
+        "operate",
+        scope_adapter="production.plan",
+    )
+    add(
+        "GET",
+        "/batch-archives/export",
+        anomalies_page,
+        "operate",
+        "sensitive_export",
+        scope_adapter="production.plan",
+    )
+    add(
+        "POST",
+        "/daily-reports/archive",
+        anomalies_page,
+        "operate",
+        scope_adapter="production.plan",
+    )
+    add(
+        "GET",
+        "/daily-reports/export",
+        anomalies_page,
+        "operate",
+        "sensitive_export",
+        scope_adapter="production.plan",
+    )
+    # 按日期汇总（当天的安排 / 换表变动 / 异常登记）：只读，与列表同权限口径
+    add(
+        "GET",
+        "/schedule-anomalies/daily",
+        anomalies_page + overview,
+        scope_adapter="production.plan",
+    )
+    # 按日期汇总导出与记录导出同口径：导出是单独授权的敏感操作
+    add(
+        "GET",
+        "/schedule-anomalies/daily/export",
+        anomalies_page + overview,
+        "operate",
+        "sensitive_export",
+        scope_adapter="production.plan",
+    )
+    # 登记/修改/作废都要求 operate；作废保留记录与原因，不做物理删除
     add(
         "POST",
         "/schedule-anomalies",
+        anomalies_page + overview,
+        "operate",
+        scope_adapter="production.plan",
+    )
+    add(
+        "PATCH",
+        "/schedule-anomalies/{anomaly_id}",
+        anomalies_page + overview,
+        "operate",
+        scope_adapter="production.plan",
+    )
+    add(
+        "POST",
+        "/schedule-anomalies/{anomaly_id}/void",
+        anomalies_page + overview,
+        "operate",
+        scope_adapter="production.plan",
+    )
+    # 排产待处理事项（待确认的减批备注 / 待补录原因的变动 / 待补录的进罐）：
+    # 与异常记录同权限口径，看板播报里的提示也走这里
+    add(
+        "GET",
+        "/schedule-todos",
+        anomalies_page + overview,
+        scope_adapter="production.plan",
+    )
+    add_many(
+        "POST",
+        (
+            "/schedule-todos/notes/dismiss",
+            "/schedule-todos/notes/{note_key}/restore",
+            "/schedule-todos/changes/{change_id}/dismiss",
+            "/schedule-todos/changes/{change_id}/restore",
+        ),
         anomalies_page + overview,
         "operate",
         scope_adapter="production.plan",
@@ -4046,6 +4208,12 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "/seed-cultures/{record_id}",
     )
     add_many("GET", simple_bases, batch_context, scope_adapter="production.workshop")
+    add(
+        "GET",
+        "/seed-cultures/material-trace",
+        ("production:batches:workshop-101-1",),
+        scope_adapter="production.workshop",
+    )
     # 人员月度工作统计（绩效依据）：只读，挂在菌种/车间与概览页 query 口径
     add(
         "GET",
@@ -4143,6 +4311,114 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         permission="operate",
         scope_adapter="production.dashboard",
     )
+    add(
+        "GET",
+        "/fa/450-fermentation/actuals",
+        ("production:batches:workshop-103:ws103-phenylalanine",),
+        scope_adapter="production.workshop",
+    )
+    add_many(
+        "GET",
+        ("/mv/fermentation/details", "/lv/fermentation/details"),
+        overview,
+        scope_adapter="production.dashboard",
+    )
+    mv_source = "/mv/fermentation/source"
+    add("GET", mv_source, overview, scope_adapter="production.dashboard")
+    add("PUT", mv_source, overview, "operate", "sync_config", "production.dashboard")
+    add(
+        "POST",
+        f"{mv_source}/sync",
+        overview,
+        "operate",
+        "sync_config",
+        "production.dashboard",
+    )
+    lv_source = "/lv/fermentation/source"
+    add("GET", lv_source, overview, scope_adapter="production.dashboard")
+    add(
+        "POST",
+        f"{lv_source}/sync",
+        overview,
+        "operate",
+        "sync_config",
+        "production.dashboard",
+    )
+    fa450_page = ("production:batches:workshop-103:ws103-phenylalanine",)
+    add(
+        "GET",
+        "/feishu/sync-overview",
+        overview
+        + sales_plan_page
+        + scheduling_page
+        + ipc_quality_page
+        + mc_page
+        + dr_page
+        + fa_page
+        + fa450_page
+        + ("production:batches:workshop-101-1",),
+    )
+    policy_pages = (
+        overview
+        + sales_plan_page
+        + ipc_quality_page
+        + mc_page
+        + dr_page
+        + fa_page
+        + fa450_page
+        + ("production:batches:workshop-101-1",)
+    )
+    add(
+        "PUT",
+        "/feishu/sync-overview/{code}/policy",
+        policy_pages,
+        "operate",
+        "sync_config",
+        "production.feishu",
+    )
+    add(
+        "POST",
+        "/feishu/sync-overview/{code}/run",
+        policy_pages,
+        "operate",
+        "sync_config",
+        "production.feishu",
+    )
+    add(
+        "PUT",
+        "/feishu/schedule/{code}/policy",
+        scheduling_page,
+        "operate",
+        "sync_config",
+        scope_adapter="production.feishu",
+    )
+    add(
+        "POST",
+        "/feishu/schedule/{code}/run",
+        scheduling_page,
+        scope_adapter="production.feishu",
+    )
+    fa450_source = "/fa/450-fermentation/source"
+    add("GET", fa450_source, fa450_page, scope_adapter="production.workshop")
+    add(
+        "PUT", fa450_source, fa450_page, "operate", "sync_config", "production.workshop"
+    )
+    for action in ("test", "sync"):
+        add(
+            "POST",
+            f"{fa450_source}/{action}",
+            fa450_page,
+            "operate",
+            "sync_config",
+            "production.workshop",
+        )
+    add(
+        "PUT",
+        f"{fa450_source}/batch-link",
+        fa450_page,
+        "operate",
+        scope_adapter="production.workshop",
+    )
     # Daily reports use the overview page grant and extraction stage scope.
     add(
         "GET",
@@ -4195,6 +4471,37 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
     )
 
     # Shift logs and handover workflows.
+    for method in ("GET", "PUT"):
+        add(
+            method,
+            "/ipc-photo-batches/settings/feishu",
+            ipc_quality_page,
+            "operate",
+            "sync_config",
+            scope_adapter="production.shift_log",
+        )
+    add_many(
+        "GET",
+        (
+            "/ipc-photo-batches",
+            "/ipc-photo-batches/{batch_id}",
+            "/ipc-photo-batches/{batch_id}/sheets/{sheet_number}/versions",
+            "/ipc-photo-batches/{batch_id}/photos/{photo_id}/image",
+        ),
+        ipc_quality_page,
+        scope_adapter="production.shift_log",
+    )
+    add_many(
+        "POST",
+        (
+            "/ipc-photo-batches",
+            "/ipc-photo-batches/{batch_id}/photos",
+            "/ipc-photo-batches/{batch_id}/archive",
+        ),
+        ipc_quality_page,
+        "operate",
+        scope_adapter="production.shift_log",
+    )
     add_many(
         "GET",
         (
@@ -4294,6 +4601,18 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "operate",
         "approve",
         "production.handover",
+    )
+
+    # 排产页可见用户可同步可见产品，由排产接口校验配置所属产品。
+    add_many(
+        "POST",
+        (
+            "/feishu/schedule/config",
+            "/feishu/schedule/config/test",
+            "/feishu/schedule/{table_id}/sync",
+        ),
+        scheduling_page,
+        scope_adapter="production.feishu",
     )
 
     # Production's Feishu configuration and table-sync controls are exposed
@@ -6226,43 +6545,84 @@ def _regulatory_tracker_api_bindings() -> tuple[PageApiBinding, ...]:
         ("GET", "/sync-jobs", ledger_page, "query", None),
         ("GET", "/regulatory-documents/sync/status", ledger_page, "query", None),
         (
-            "GET", "/regulatory-documents/notification-status", ledger_page,
-            "query", None,
+            "GET",
+            "/regulatory-documents/notification-status",
+            ledger_page,
+            "query",
+            None,
         ),
         ("PATCH", "/regulatory-documents/{doc_id}/read", ledger_page, "operate", None),
         (
-            "POST", "/regulatory-documents/{doc_id}/analyze", ledger_page,
-            "operate", None,
+            "POST",
+            "/regulatory-documents/{doc_id}/analyze",
+            ledger_page,
+            "operate",
+            None,
         ),
         (
-            "GET", "/regulatory-documents/{doc_id}/analysis-jobs/{job_id}", ledger_page,
-            "operate", None,
+            "GET",
+            "/regulatory-documents/{doc_id}/analysis-jobs/{job_id}",
+            ledger_page,
+            "operate",
+            None,
         ),
         ("POST", "/regulatory-documents/sync", ledger_page, "operate", "sync_config"),
         (
-            "POST", "/regulatory-documents/analyze", ledger_page,
-            "operate", "sync_config",
+            "POST",
+            "/regulatory-documents/analyze",
+            ledger_page,
+            "operate",
+            "sync_config",
         ),
         (
-            "GET", "/regulatory-documents/analysis-jobs/{job_id}", ledger_page,
-            "operate", "sync_config",
+            "GET",
+            "/regulatory-documents/analysis-jobs/{job_id}",
+            ledger_page,
+            "operate",
+            "sync_config",
         ),
         (
-            "POST", "/regulatory-documents/backfill-summaries", ledger_page,
-            "operate", "sync_config",
+            "POST",
+            "/regulatory-documents/backfill-summaries",
+            ledger_page,
+            "operate",
+            "sync_config",
         ),
         (
-            "GET", "/regulatory-documents/backfill-summaries/{job_id}", ledger_page,
-            "operate", "sync_config",
+            "GET",
+            "/regulatory-documents/backfill-summaries/{job_id}",
+            ledger_page,
+            "operate",
+            "sync_config",
         ),
-        ("GET", "/regulatory-documents/notification-settings", settings_page,
-         "query", None),
-        ("GET", "/regulatory-documents/notification-recipients", settings_page,
-         "query", None),
-        ("PUT", "/regulatory-documents/notification-settings", settings_page,
-         "operate", "sync_config"),
-        ("POST", "/regulatory-documents/notification-settings/test", settings_page,
-         "operate", "sync_config"),
+        (
+            "GET",
+            "/regulatory-documents/notification-settings",
+            settings_page,
+            "query",
+            None,
+        ),
+        (
+            "GET",
+            "/regulatory-documents/notification-recipients",
+            settings_page,
+            "query",
+            None,
+        ),
+        (
+            "PUT",
+            "/regulatory-documents/notification-settings",
+            settings_page,
+            "operate",
+            "sync_config",
+        ),
+        (
+            "POST",
+            "/regulatory-documents/notification-settings/test",
+            settings_page,
+            "operate",
+            "sync_config",
+        ),
     )
     return tuple(
         PageApiBinding(
@@ -7847,6 +8207,7 @@ def _research_api_bindings() -> tuple[PageApiBinding, ...]:
         ],
     )
 
+
 PAGE_API_BINDINGS += _research_api_bindings()
 
 
@@ -7864,11 +8225,13 @@ def _equipment_workbench_bindings() -> tuple[PageApiBinding, ...]:
                 "/inspection/feishu/today-summary",
                 "/inspection/feishu/today-summaries",
                 "/inspection/feishu/sync-status",
+                "/inspection/feishu/sync-overview",
             ),
             (
                 ("POST", "/inspection/feishu/sync", "sync_config"),
                 ("GET", "/inspection/feishu/config", "sync_config"),
                 ("PUT", "/inspection/feishu/config", "sync_config"),
+                ("PUT", "/inspection/feishu/sync-policy/{code}", "sync_config"),
                 ("POST", "/inspection/feishu/config/test", "sync_config"),
             ),
         ),
@@ -7879,10 +8242,19 @@ def _equipment_workbench_bindings() -> tuple[PageApiBinding, ...]:
         ),
         (
             summary,
-            ("/repair/summary", "/repair/summary/settings"),
+            (
+                "/repair/summary",
+                "/repair/summary/settings",
+                "/repair/downtime",
+                "/repair/downtime/{event_id}/candidates",
+                "/repair/downtime/equipment",
+            ),
             (
                 ("PUT", "/repair/summary/settings", "sync_config"),
                 ("DELETE", "/repair/summary/settings", "delete"),
+                ("POST", "/repair/downtime", None),
+                ("PUT", "/repair/downtime/{event_id}", None),
+                ("PUT", "/repair/downtime/{event_id}/impact", None),
             ),
         ),
         (
@@ -7895,11 +8267,13 @@ def _equipment_workbench_bindings() -> tuple[PageApiBinding, ...]:
             (
                 "/repair/frequency",
                 "/repair/sync-status",
+                "/repair/sync-overview",
             ),
             (
                 ("POST", "/repair/sync", "sync_config"),
                 ("GET", "/repair/config", "sync_config"),
                 ("PUT", "/repair/config", "sync_config"),
+                ("PUT", "/repair/sync-policy/{code}", "sync_config"),
                 ("POST", "/repair/config/test", "sync_config"),
             ),
         ),
@@ -7957,13 +8331,18 @@ def _equipment_workbench_bindings() -> tuple[PageApiBinding, ...]:
     ]
     # These shared reference reads contain no workshop-owned business records.
     references = {
-        "/categories", "/locations", "/departments", "/equipments/import-template",
+        "/categories",
+        "/locations",
+        "/departments",
+        "/equipments/import-template",
         "/maintenance/failure-codes/symptoms",
         "/maintenance/staff/all-users",
     }
     # Shared configuration changes can repoint mirror records to another
     # workshop's source. Knowledge suggestions also search across workshops.
     full_workshop_only = {
+        ("PUT", "/inspection/feishu/sync-policy/{code}"),
+        ("PUT", "/repair/sync-policy/{code}"),
         ("PUT", "/repair/summary/settings"),
         ("DELETE", "/repair/summary/settings"),
         ("GET", "/inspection/feishu/apps"),
@@ -7977,8 +8356,14 @@ def _equipment_workbench_bindings() -> tuple[PageApiBinding, ...]:
     }
     for pages, reads, operations in workbench_pages:
         rules.extend(
-            ("GET", path, pages, "query", None,
-             "equipment.reference" if path in references else "equipment.workshop")
+            (
+                "GET",
+                path,
+                pages,
+                "query",
+                None,
+                "equipment.reference" if path in references else "equipment.workshop",
+            )
             for path in reads
         )
         for method, path, action in operations:
@@ -8127,12 +8512,20 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
             "not_applicable",
         ),
         (
-            "POST", "/reporting/datasets", ("energy:reports",),
-            "operate", None, "not_applicable",
+            "POST",
+            "/reporting/datasets",
+            ("energy:reports",),
+            "operate",
+            None,
+            "not_applicable",
         ),
         (
-            "PUT", "/reporting/workbook", ("energy:reports",),
-            "operate", None, "not_applicable",
+            "PUT",
+            "/reporting/workbook",
+            ("energy:reports",),
+            "operate",
+            None,
+            "not_applicable",
         ),
         (
             "GET",
@@ -8167,6 +8560,177 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
 
 
 PAGE_API_BINDINGS += _energy_ledger_bindings()
+
+
+def _environment_monitoring_bindings() -> tuple[PageApiBinding, ...]:
+    home = ("environment:home",)
+    monitoring = ("environment:monitoring",)
+    hazards = ("environment:hazards",)
+    inspections = ("environment:inspections",)
+    settings = ("environment:settings",)
+    return _module_api_bindings(
+        "environment",
+        [
+            ("GET", "/", home, "query", None, "not_applicable"),
+            ("GET", "/overview", home, "query", None, "not_applicable"),
+            (
+                "GET",
+                "/monitoring/stations",
+                monitoring,
+                "query",
+                None,
+                "not_applicable",
+            ),
+            (
+                "GET",
+                "/monitoring/readings",
+                monitoring,
+                "query",
+                None,
+                "not_applicable",
+            ),
+            (
+                "GET",
+                "/monitoring/trend",
+                monitoring,
+                "query",
+                None,
+                "not_applicable",
+            ),
+            (
+                "POST",
+                "/monitoring/backfill",
+                monitoring,
+                "operate",
+                None,
+                "not_applicable",
+            ),
+            ("GET", "/settings", settings, "query", None, "not_applicable"),
+            ("PUT", "/settings", settings, "operate", "sync_config", "not_applicable"),
+            (
+                "POST",
+                "/settings/test",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
+            (
+                "POST",
+                "/settings/pull",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
+            ("GET", "/settings/pull", settings, "query", None, "not_applicable"),
+            ("GET", "/settings/users", settings, "query", None, "not_applicable"),
+            ("GET", "/hazards/config", settings, "query", None, "not_applicable"),
+            (
+                "PUT",
+                "/hazards/config",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
+            (
+                "POST",
+                "/hazards/resolve",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
+            (
+                "POST",
+                "/hazards/test",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
+            (
+                "POST",
+                "/hazards/sync",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
+            ("GET", "/hazards/tabs", hazards, "query", None, "not_applicable"),
+            ("GET", "/hazards/records", hazards, "query", None, "not_applicable"),
+            (
+                "GET",
+                "/hazards/records/{record_id}/attachments/content",
+                hazards,
+                "query",
+                None,
+                "not_applicable",
+            ),
+            (
+                "GET",
+                "/hazards/records/{record_id}/attachments/thumbnail",
+                hazards,
+                "query",
+                None,
+                "not_applicable",
+            ),
+            ("GET", "/inspections/config", settings, "query", None, "not_applicable"),
+            (
+                "PUT",
+                "/inspections/config",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
+            (
+                "POST",
+                "/inspections/resolve",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
+            (
+                "POST",
+                "/inspections/test",
+                settings,
+                "operate",
+                "sync_config",
+                "not_applicable",
+            ),
+            ("GET", "/inspections/tabs", inspections, "query", None, "not_applicable"),
+            (
+                "GET",
+                "/inspections/records",
+                inspections,
+                "query",
+                None,
+                "not_applicable",
+            ),
+            (
+                "GET",
+                "/inspections/series",
+                inspections,
+                "query",
+                None,
+                "not_applicable",
+            ),
+            (
+                "GET",
+                "/inspections/analysis",
+                inspections,
+                "query",
+                None,
+                "not_applicable",
+            ),
+        ],
+    )
+
+
+PAGE_API_BINDINGS += _environment_monitoring_bindings()
 
 
 # ── 8 大特殊作业票（新版作业票）+ 特种作业证件 ──

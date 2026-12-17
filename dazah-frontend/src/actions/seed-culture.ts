@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { getAuthHeaders } from '@/lib/auth'
 import type { PersonMonthlyRow, SeedCultureRecord, SeedCultureCreate, SeedCultureUpdate } from '@/types/seed-culture'
 import type { ApiResponse } from '@/types/production'
+import type { components } from '@/types/generated/schema'
 
 const API_BASE = process.env.API_BASE_URL || 'http://localhost:8000'
 
@@ -25,6 +26,13 @@ export async function getSeedCultures(params: { page?: number; page_size?: numbe
   if (params.product_name) sp.set('product_name', params.product_name)
   const qs = sp.toString()
   return fetchApi<SeedCultureRecord[]>(`/api/v1/production/seed-cultures${qs ? `?${qs}` : ''}`)
+}
+
+export async function getSeedMaterialTrace(lotNo: string, page: number) {
+  const sp = new URLSearchParams({ lot_no: lotNo, page: String(page) })
+  return fetchApi<components['schemas']['SeedMaterialTraceItem'][]>(
+    `/api/v1/production/seed-cultures/material-trace?${sp}`,
+  )
 }
 
 export async function createSeedCulture(data: SeedCultureCreate) {

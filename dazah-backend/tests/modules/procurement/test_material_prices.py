@@ -340,6 +340,71 @@ async def test_material_prices_api_lists_and_returns_detail(price_http):
 
 
 @pytest.mark.anyio
+async def test_search_limits_price_aggregates_to_recent_three_years(
+    db_session: AsyncSession,
+) -> None:
+    """推荐口径：列表单价统计只取近 3 年（最新年度-2 起），计数保留全历史。"""
+    code = "51069399"
+    for year, price in [
+        (2021, "5.00"),
+        (2022, "6.00"),
+        (2024, "10.00"),
+        (2025, "20.00"),
+        (2026, "40.00"),
+    ]:
+        db_session.add(
+            MaterialPriceRecord(
+                material_code=code,
+                material_name="三年窗口物料",
+                unit="个",
+                data_year=year,
+                unit_price=Decimal(price),
+                quantity=Decimal("1"),
+                row_key=uuid4().hex,
+            )
+        )
+    await db_session.flush()
+
+    repository = MaterialPriceRepository(db_session)
+    rows, total = await repository.search(keyword="三年窗口", page=1, page_size=10)
+    assert total == 1
+    row = rows[0]
+    assert row["batch_count"] == 5
+    assert int(row["latest_year"]) == 2026
+    # 近 3 年 = 2024-2026：10.00 / 20.00 / 40.00
+    assert Decimal(str(row["min_price"])) == Decimal("10.00")
+    assert Decimal(str(row["max_price"])) == Decimal("40.00")
+    assert round(Decimal(str(row["avg_price"])), 4) == Decimal("23.3333")
+
+
+@pytest.mark.anyio
+async def test_latest_prices_by_unit_returns_recent_three_year_max(
+    db_session: AsyncSession,
+) -> None:
+    """补价推荐价 = 近 3 年最高价（不含税原值），旧年度不参与。"""
+    code = "51069400"
+    for year, price in [(2021, "100.00"), (2025, "12.00"), (2026, "18.00")]:
+        db_session.add(
+            MaterialPriceRecord(
+                material_code=code,
+                material_name="补价窗口物料",
+                unit="个",
+                data_year=year,
+                unit_price=Decimal(price),
+                quantity=Decimal("1"),
+                row_key=uuid4().hex,
+            )
+        )
+    await db_session.flush()
+
+    repository = MaterialPriceRepository(db_session)
+    prices = await repository.latest_prices_by_unit({code})
+    entry = prices[code]["个"]
+    assert entry.unit_price == Decimal("18.00")
+    assert entry.material_name == "补价窗口物料"
+
+
+@pytest.mark.anyio
 async def test_material_price_apis_keep_units_separate(
     price_http: AsyncClient,
     db_session: AsyncSession,

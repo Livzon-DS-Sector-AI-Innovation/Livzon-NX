@@ -166,6 +166,99 @@ class TestCommitmentChatHandlerPure:
         assert status["workshop_total"] == 8
         assert status["special_work"]["hot_work_level1"] == 1
 
+    def test_to_enterprise_status_na_mapping(self) -> None:
+        """「不涉及」与「未确认」同为中性值，落 None。"""
+        from app.modules.safety.feishu import commitment_chat_handler as h
+
+        status = h._to_enterprise_status(
+            {
+                "contractor_work": "yes",
+                "contractor_trained": "na",
+                "responsibility_implemented": "na",
+            }
+        )
+        assert status["contractor_trained"] is None
+        assert status["responsibility_implemented"] is None
+
+        status = h._to_enterprise_status(
+            {"contractor_trained": "yes", "responsibility_implemented": "no"}
+        )
+        assert status["contractor_trained"] is True
+        assert status["responsibility_implemented"] is False
+
+    def test_to_enterprise_status_all_work_types_and_dike(self) -> None:
+        """参考图全部作业类型都落 enterprise_status；堤内动火按三态转换。"""
+        from app.modules.safety.feishu import commitment_chat_handler as h
+        from app.modules.safety.service import commitment_card_forms as forms
+
+        status = h._to_enterprise_status(
+            {
+                "special_work": {
+                    "hot_work_special": 1, "blind_plate": 2, "road_breaking": 1,
+                },
+                "dike_hot_work": "yes",
+            }
+        )
+        assert status["special_work"]["hot_work_special"] == 1
+        assert status["special_work"]["blind_plate"] == 2
+        assert status["special_work"]["road_breaking"] == 1
+        assert set(status["special_work"]) == {
+            key for key, _label in forms.SPECIAL_WORK_BREAKDOWN
+        }
+        assert status["dike_hot_work"] is True
+        assert h._to_enterprise_status({"dike_hot_work": "na"})[
+            "dike_hot_work"
+        ] is None
+
+        counts = h._to_enterprise_status(
+            {"on_duty_staff_count": 248, "contractor_staff_count": 8}
+        )
+        assert counts["on_duty_staff_count"] == 248
+        assert counts["contractor_staff_count"] == 8
+
+    def test_ws_card_offers_na_option_and_no_person_inputs(self) -> None:
+        """车间卡：承包商培训/包保责任制提供「不涉及」；不含三责任人输入。"""
+        from app.modules.safety.feishu import commitment_chat_handler as h
+
+        values = h.initial_values(None)
+        for step in (3, 4):
+            card = h.build_step_card(
+                "2026-12-07", step, values,
+                module=h.MODULE_WORKSHOP, ws_name="201一车间",
+            )
+            form = next(
+                el for el in card["body"]["elements"]
+                if el.get("tag") == "form"
+            )
+            text = str(form["elements"])
+            assert "不涉及" in text
+            if step == 4:
+                assert "主要负责人" not in text
+                assert "技术负责人" not in text
+                assert "操作负责人" not in text
+
+    def test_ws_card_hides_derived_totals(self) -> None:
+        """车间卡不显示总数输入格（填不出全厂数）；安全部汇总卡保留。"""
+        from app.modules.safety.feishu import commitment_chat_handler as h
+
+        values = h.initial_values(None)
+        for step in (1, 2):
+            ws_card = h.build_step_card(
+                "2026-12-09", step, values,
+                module=h.MODULE_WORKSHOP, ws_name="201一车间",
+            )
+            text = json.dumps(ws_card, ensure_ascii=False)
+            # 字段名与承诺公告同措辞（装置套数）
+            assert "生产装置总套数" not in text
+            assert "特殊作业总数" not in text
+
+            safety_card = h.build_step_card("2026-12-09", step, values)
+            safety_text = json.dumps(safety_card, ensure_ascii=False)
+            if step == 1:
+                assert "生产装置总套数" in safety_text
+            else:
+                assert "特殊作业总数" in safety_text
+
 
 class TestCommitmentScheduledGenerator:
     """承诺填报推送生成器：非生产跳过/未启用跳过/启用执行。"""

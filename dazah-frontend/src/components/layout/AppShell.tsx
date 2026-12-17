@@ -12,7 +12,7 @@ import {
   getAuthorizedPageMenus,
   getModuleByKey,
   getPageKeyByPath,
-  moduleMenus,
+  getAdminNavigationMenus,
   type ModuleMenu,
 } from "@/lib/menu-config"
 import { hasAnyEquipmentModuleAccess } from "@/lib/equipment-page-permissions"
@@ -73,7 +73,7 @@ export function AppShell({ children, user }: AppShellProps) {
   const currentModule = getModuleByKey(moduleKey)
   // 系统管理员不依赖逐项授权；普通用户缺失授权仍保持默认拒绝。
   const authorizedModules = user.role === 'admin'
-    ? moduleMenus
+    ? getAdminNavigationMenus()
     : getAuthorizedPageMenus(
         user.module_codes,
         user.page_permissions,
@@ -85,7 +85,7 @@ export function AppShell({ children, user }: AppShellProps) {
         (module) => module.moduleCode === currentModule.moduleCode,
       ),
   )
-  const currentPageKey = getPageKeyByPath(pathname)
+  const currentPageKey = getPageKeyByPath(pathname, user.page_permissions)
   const nativeEnergyPage = currentModule?.moduleCode === 'energy' && new Set([
     'energy:ledger-overview', 'energy:reports',
     'energy:settings',

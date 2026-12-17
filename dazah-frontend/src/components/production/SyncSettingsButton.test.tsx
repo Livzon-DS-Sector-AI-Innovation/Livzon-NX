@@ -2,10 +2,20 @@
 
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { App } from 'antd'
+import { App, ConfigProvider, theme } from 'antd'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import SyncSettingsButton from './SyncSettingsButton'
+import { useAuthStore } from '@/stores/auth'
+
+const scheduleActions = vi.hoisted(() => ({
+  runProductionSourceAction: vi.fn(),
+  syncProductionSource: vi.fn(),
+  saveScheduleFeishuConnection: vi.fn(),
+  testScheduleFeishuConnection: vi.fn(),
+  syncScheduleFeishuConnection: vi.fn(),
+}))
+vi.mock('@/actions/production', () => scheduleActions)
 
 function jsonResponse(body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -30,8 +40,100 @@ describe('SyncSettingsButton', () => {
     container?.remove()
     vi.unstubAllGlobals()
     vi.clearAllMocks()
+    useAuthStore.getState().clearUser()
     localStorage.clear()
   })
+
+  it.each([['浅色', theme.defaultAlgorithm], ['深色', theme.darkAlgorithm]])(
+    '%s模式下按当前排产产品保存并确认同步',
+    async (_, algorithm) => {
+      const onSync = vi.fn()
+      const configId = '10000000-0000-4000-8000-000000000001'
+      useAuthStore.getState().setUser({
+        id: 'workshop-operator',
+        name: '车间用户',
+        role: 'user',
+        page_permissions: [{
+          page_key: 'production:plan:scheduling',
+          module_code: 'production',
+          source: 'user',
+          permissions: ['access', 'query'],
+          visible_sections: ['LN'],
+          data_scope: { scope_type: 'all' },
+        }],
+      })
+      vi.stubGlobal('fetch', vi.fn(plainFetchConfigs))
+      scheduleActions.saveScheduleFeishuConnection.mockResolvedValue({
+        code: 200, data: { id: configId, updated_at: '2026-12-10T00:00:00' },
+      })
+      scheduleActions.syncScheduleFeishuConnection.mockResolvedValue({ code: 200 })
+      scheduleActions.testScheduleFeishuConnection.mockResolvedValue({
+        code: 200, data: { ok: true, steps: [] },
+      })
+      container = document.createElement('div')
+      document.body.append(container)
+      root = createRoot(container)
+      await act(async () => {
+        root.render(
+          <ConfigProvider theme={{ algorithm }}>
+            <App>
+              <SyncSettingsButton
+                productName="盐酸林可霉素"
+                syncTarget="schedule_excel"
+                pageKey="production:plan:scheduling"
+                onSync={onSync}
+              />
+            </App>
+          </ConfigProvider>,
+        )
+      })
+      const button = (label: string) =>
+        Array.from(document.body.querySelectorAll('button')).find(
+          (candidate) => candidate.textContent?.replace(/\s/g, '') === label,
+        )
+      await act(async () => { container.querySelector('button[title="同步设置"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+      expect(document.body.textContent).toContain('盐酸林可霉素 · 飞书同步设置')
+      expect(button('同步')?.disabled).toBe(true)
+
+      const fill = (placeholder: string, value: string) => {
+        const input = Array.from(document.body.querySelectorAll('input')).find(
+          (candidate) => candidate.placeholder.includes(placeholder),
+        )
+        if (!input) throw new Error(`找不到表单控件 ${placeholder}`)
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      await act(async () => {
+        fill('粘贴飞书表格链接', 'https://fixture.feishu.cn/sheets/WorkBook?sheet=LineSheet')
+        fill('飞书应用 App ID', 'cli_fixture')
+        fill('飞书应用 App Secret', 'fixture-secret')
+      })
+      const config = {
+        product_name: '盐酸林可霉素',
+        app_id: 'cli_fixture',
+        app_secret: 'fixture-secret',
+        source_url: 'https://fixture.feishu.cn/sheets/WorkBook?sheet=LineSheet',
+        bitable_app_token: 'WorkBook',
+        table_id: 'LineSheet',
+      }
+      await act(async () => { button('测试连接')?.click() })
+      expect(scheduleActions.testScheduleFeishuConnection).toHaveBeenCalledWith(config)
+      await act(async () => { button('保存')?.click() })
+      expect(scheduleActions.saveScheduleFeishuConnection).toHaveBeenCalledWith(config)
+      expect(localStorage.getItem('feishu_saved_apps')).toBeNull()
+
+      await act(async () => {
+        button('同步')?.click()
+        await new Promise((resolve) => setTimeout(resolve, 40))
+      })
+      expect(scheduleActions.syncScheduleFeishuConnection).not.toHaveBeenCalled()
+      expect(document.body.textContent).toContain('同步盐酸林可霉素排产？')
+      expect(button('同步排产')).toBeDefined()
+      await act(async () => { button('同步排产')?.click() })
+      expect(scheduleActions.syncScheduleFeishuConnection).toHaveBeenCalledWith(configId)
+      expect(onSync).toHaveBeenCalledOnce()
+    },
+  )
 
   it('opens settings modal and renders config form', async () => {
     vi.stubGlobal('fetch', vi.fn(plainFetchConfigs))
@@ -244,7 +346,7 @@ describe('SyncSettingsButton 交互增补覆盖', () => {
 
   const cfgData = [
     { id: 'cfg-1', product_name: '霉酚酸', sync_target: 'seed_culture',
-      app_id: 'cli_x', app_secret: 'secret', bitable_app_token: 'tok',
+      app_id: 'cli_x', app_secret_configured: true, bitable_app_token: 'tok',
       table_id: 'tbl', updated_at: '2026-08-21T00:00:00' },
   ]
 
@@ -276,9 +378,14 @@ describe('SyncSettingsButton 交互增补覆盖', () => {
       return Promise.resolve(jsonResponse({ code: 200, message: 'success', data: null }))
     }
     vi.stubGlobal('fetch', vi.fn(handler))
+    scheduleActions.runProductionSourceAction.mockImplementation(async (action, input) =>
+      (await handler(action === 'test' ? '/feishu-configs/test' : '/feishu-configs', {
+        method: action === 'test' ? 'POST' : 'PUT', body: JSON.stringify(input),
+      })).json())
+    scheduleActions.syncProductionSource.mockResolvedValue({ code: 200, data: null })
   }
 
-  const renderButton = (withCfg = false, onSync?: () => void) => {
+  const renderButton = (onSync?: () => void) => {
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)
@@ -318,7 +425,7 @@ describe('SyncSettingsButton 交互增补覆盖', () => {
       })
     }
     expect(bodyText()).toContain('多维表格')
-    const appName = findInput('输入名称或点开')
+    const appName = document.body.querySelector<HTMLInputElement>('input#app_name')
     if (appName) {
       await act(async () => {
         setVal(appName, '全新应用')
@@ -348,7 +455,10 @@ describe('SyncSettingsButton 交互增补覆盖', () => {
       })
     }
     expect(bodies.length).toBeGreaterThan(0)
-    expect(bodyText()).toContain('上次同步')
+    expect(JSON.parse(bodies[0])).toMatchObject({ source_url: 'https://xxx.feishu.cn/base/BaseTok7?table=tbl7', table_id: 'tbl7' })
+    const history = JSON.parse(localStorage.getItem('feishu_saved_apps') || '[]')
+    expect(history).toMatchObject([{ name: '全新应用', app_id: 'cli_new', app_secret: '' }])
+    expect(bodyText()).not.toContain('上次同步')
   })
 
   it('测试连接成功展示结果步骤', async () => {
@@ -383,10 +493,29 @@ describe('SyncSettingsButton 交互增补覆盖', () => {
     expect(bodyText()).toContain('连接测试通过')
   })
 
+  it('同一应用粘贴新 Wiki 后直接同步，拒绝访问时不使用旧来源', async () => {
+    makeFetch(true)
+    renderButton()
+    await openModal()
+    const link = 'https://x.feishu.cn/wiki/test?table=tbl1'
+    await act(async () => { setVal(findInput('粘贴飞书表格链接')!, link) })
+    expect(bodyText()).toContain('知识库')
+    scheduleActions.runProductionSourceAction.mockResolvedValueOnce({ code: 502, message: '需要 wiki:node:read' })
+    await act(async () => { findButton('同步')!.click() })
+    expect(bodyText()).toContain('wiki:node:read')
+    expect(scheduleActions.syncProductionSource).not.toHaveBeenCalled()
+    scheduleActions.runProductionSourceAction.mockResolvedValueOnce({ code: 200, data: { id: 'next' } })
+    await act(async () => { findButton('同步')!.click() })
+    expect(scheduleActions.runProductionSourceAction).toHaveBeenLastCalledWith('save', expect.objectContaining({
+      source_url: link, app_secret: '', bitable_app_token: '', table_id: 'tbl1',
+    }), 'production:overview')
+    expect(scheduleActions.syncProductionSource).toHaveBeenCalledWith('next', 'production:overview', undefined)
+  })
+
   it('已存在配置时触发同步并通知父组件', async () => {
     const onSync = vi.fn()
     makeFetch(true)
-    renderButton(true, onSync)
+    renderButton(onSync)
     await openModal()
     const syncBtn = Array.from(document.body.querySelectorAll('.ant-modal button')).find((b) => b.textContent?.trim() === '同步') as HTMLButtonElement | undefined
     if (syncBtn) {
@@ -398,7 +527,7 @@ describe('SyncSettingsButton 交互增补覆盖', () => {
 
 it('关闭弹窗再重新打开；同步入口只保留单个带字按钮（自动同步开关已移除）', async () => {
   makeFetch(true)
-  renderButton(true)
+  renderButton()
   await openModal()
   // 点击取消关闭弹窗（触发模态 onCancel）
   const cancelBtn = findButton('取消')

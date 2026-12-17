@@ -1,7 +1,7 @@
 """安全承诺日报 AI 风险研判测试。
 
 mock llm_client：正常输出、无配置、限流、输出格式无效、供应商故障、
-风险档位非法。数据采集函数用真实测试库（无数据时也应有界返回）。
+风险档位非法。研判只基于企业状态填报，不关联外部台账。
 """
 
 from __future__ import annotations
@@ -71,7 +71,8 @@ async def test_generate_success(
     assert assessment["risk_level"] == "中"
     assert assessment["summary"].startswith("当日")
     assert assessment["key_risks"] == ["动火作业火花飞溅"]
-    assert assessment["data_basis"]["ops_report_total"] >= 0
+    # 只基于企业状态研判：不再写外部台账的数据依据
+    assert "data_basis" not in assessment
     assert assessment["edited"] is False
 
 
@@ -150,13 +151,28 @@ async def test_generate_missing_summary(
     assert reason is not None and "研判结论" in reason
 
 
-async def test_collect_daily_context_bounded(db_session: AsyncSession) -> None:
-    """空库下数据采集也有界返回，不抛异常。"""
-    context = await safety_commitment_risk.collect_daily_context(
-        db_session, date.today()
+async def test_prompt_only_uses_enterprise_status(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """研判输入只含企业状态，不引入报备/隐患/超储/事故等外部内容。"""
+    report = _report()
+    db_session.add(report)
+    await db_session.flush()
+
+    captured: dict[str, str] = {}
+
+    async def _capture(messages, *, expected_keys=None):
+        captured["prompt"] = str(messages[0]["content"])
+        return dict(_GOOD_RAW)
+
+    fake = SimpleNamespace(chat_json=_capture)
+    monkeypatch.setattr(safety_commitment_risk, "llm_client", fake)
+    updated, reason = await safety_commitment_risk.generate_risk_assessment(
+        db_session, report
     )
-    assert context["ops_report_total"] == 0
-    assert context["risk_report_total"] == 0
-    assert context["hazard_total"] >= 0
-    assert isinstance(context["over_limit_items"], list)
-    assert isinstance(context["accidents"], list)
+    assert reason is None and updated is not None
+    prompt = captured["prompt"]
+    assert "车间填报汇总" in prompt
+    assert "special_work_total" in prompt
+    for banned in ("特殊作业报备", "未关闭隐患", "危化品超储", "当日事故"):
+        assert banned not in prompt

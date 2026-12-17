@@ -423,6 +423,22 @@ def _dr_norm_tank(value: Any) -> str | None:
     return tanks[0] if tanks else None
 
 
+def _pair_tanks(batches: list[str], value: Any) -> list[tuple[str, str]]:
+    """批号与复合罐号按位置配对：「26246/47」+「A304/311」→ 各进各的罐。
+
+    一个种子罐接了两批再分到两台发酵罐时，排产表就这样写。罐号只写一个
+    （或少于批号数）时沿用最后那个罐；罐号无法识别时留空。
+    """
+    tanks = _dr_split_tank(value)
+    return [
+        (
+            batch_no,
+            tanks[index] if index < len(tanks) else (tanks[-1] if tanks else ""),
+        )
+        for index, batch_no in enumerate(batches)
+    ]
+
+
 def find_dr_period_block(
     rows: list[list[Any]], now: datetime
 ) -> dict[str, Any] | None:
@@ -742,9 +758,7 @@ def _append_schedule_alerts(
     if note_text:
         alerts.append({"level": "info", "text": f"【排产备注】{note_text}"})
     if not alerts:
-        alerts.append(
-            {"level": "info", "text": "车间运行正常，无待处理播报"}
-        )
+        alerts.append({"level": "info", "text": NO_ALERT_TEXT})
 
 
 def _fmt_batches(value: float | int) -> str:
@@ -1353,6 +1367,8 @@ _STATIN_TITLE_RE = re.compile(
     r"\s*103发酵(洛伐/美伐|美伐|洛伐)计划"
 )
 _STATIN_KEYWORD = {"LV": "洛伐", "MV": "美伐"}
+# 看板没有任何播报时的兜底文案；有待处理提示时由接口层换成提示
+NO_ALERT_TEXT = "车间运行正常，无待处理播报"
 _STATIN_TURN_TANK = "301A"  # 倒罐目的罐（450kl），倒罐后批号跟随此罐
 # 批次折算基数（标准接种量）：洛伐单批 100；美伐复合批每子批 200
 #（复合接种量 400 ÷ 2）。折算小数批仅用于洛伐 KPI 计数（如接种量 65
@@ -1534,6 +1550,12 @@ def _statin_batch_timeline(
             None,
         )
         block_end = following if following is not None else len(rows)
+
+        def row_after(index: int | None, offset: int = 1) -> list[Any]:
+            if index is None or index + offset >= block_end:
+                return []
+            return rows[index + offset] or []
+
         labeled: dict[str, tuple[int, list[Any]]] = {}
         for r in range(block["start_row"] + 1, block_end):
             row = rows[r] or []
@@ -1548,15 +1570,15 @@ def _statin_batch_timeline(
         shift_row = labeled.get("移种", (None, []))[1]
         dump_idx, dump_row = labeled.get("放罐", (None, []))
         dump_time_row = labeled.get("放罐时间", (None, []))[1]
-        ferm_tank_row = rows[ferm_idx + 1] if ferm_idx is not None else []
-        dump_tank_row = rows[dump_idx + 1] if dump_idx is not None else []
+        ferm_tank_row = row_after(ferm_idx)
+        dump_tank_row = row_after(dump_idx)
         # 种子接种量 → 批次折算数：复合批均摊到子批，再除以标准接种量
         seed_row = labeled.get("种子罐", (None, []))[1]
         inoc_row = labeled.get("接种量", (None, []))[1]
         # 倒罐行 + 罐序行 + 实际倒罐时刻行（时刻行无标签，紧随罐序行）
         turn_idx, turn_row = labeled.get("倒罐", (None, []))
-        turn_tank_row = rows[turn_idx + 1] if turn_idx is not None else []
-        turn_time_row = rows[turn_idx + 2] if turn_idx is not None else []
+        turn_tank_row = row_after(turn_idx)
+        turn_time_row = row_after(turn_idx, 2)
         for col, col_date in col_dates.items():
             seed_batches = _statin_split_batch(
                 seed_row[col] if col < len(seed_row) else None
@@ -1817,7 +1839,7 @@ def _mp_batch_timeline(
 
     返回 {批号: {"inoculate": datetime, "ferm_tank", "dump": datetime|None,
     "dump_tank"}}；跨块流转的批（上月发酵、本月放罐）自然补齐。
-    复合批号（26246/47 等）拆分为独立批次后分别计数。
+    复合批号（26246/47 等）拆分为独立批次后分别计数，罐号按位置配对。
     """
     timeline: dict[str, dict[str, Any]] = {}
 
@@ -1851,14 +1873,15 @@ def _mp_batch_timeline(
                     "14:00",
                 ),
             )
-            # 复合批号拆分（26246/47 → MC-26246、MC-26247）后逐批记录
-            for ferm_no in _mp_split_batch(
-                ferm_b[col] if col < len(ferm_b) else None
+            # 复合批号拆分（26246/47 → MC-26246、MC-26247）后逐批记录，
+            # 罐号按位置配对（A304/311 → 两批各进各的罐）
+            ferm_nos = _mp_split_batch(ferm_b[col] if col < len(ferm_b) else None)
+            for ferm_no, tank in _pair_tanks(
+                ferm_nos, ferm_t[col] if col < len(ferm_t) else None
             ):
                 batch = _ensure(ferm_no)
                 if batch["inoculate"] is None or ferm_when < batch["inoculate"]:
                     batch["inoculate"] = ferm_when
-                tank = _dr_norm_tank(ferm_t[col] if col < len(ferm_t) else None)
                 if tank and batch["ferm_tank"] is None:
                     batch["ferm_tank"] = tank
             dump_when = datetime.combine(
@@ -1868,12 +1891,12 @@ def _mp_batch_timeline(
                     "08:00",
                 ),
             )
-            for dump_no in _mp_split_batch(
-                dump_b[col] if col < len(dump_b) else None
+            dump_nos = _mp_split_batch(dump_b[col] if col < len(dump_b) else None)
+            for dump_no, tank in _pair_tanks(
+                dump_nos, dump_t[col] if col < len(dump_t) else None
             ):
                 batch = _ensure(dump_no)
                 batch["dump"] = dump_when
-                tank = _dr_norm_tank(dump_t[col] if col < len(dump_t) else None)
                 if tank:
                     batch["dump_tank"] = tank
     return timeline
@@ -3506,7 +3529,7 @@ def build_board(
     )
 
     if not alerts:
-        alerts = [{"level": "info", "text": "车间运行正常，无待处理播报"}]
+        alerts = [{"level": "info", "text": NO_ALERT_TEXT}]
 
     return {
         "now": now.isoformat(),
@@ -4104,6 +4127,7 @@ async def build_production_summary(
     has_extract: bool,
     today: date | None = None,
     alert_now: datetime | None = None,
+    product_stages: dict[str, tuple[bool, bool]] | None = None,
 ) -> dict[str, Any]:
     """生产汇总：七条产线的发酵/提炼关键指标。
 
@@ -4138,6 +4162,12 @@ async def build_production_summary(
     rows: list[dict[str, Any]] = []
     period: dict[str, str] | None = None
     for code, name in _SUMMARY_PRODUCTS:
+        can_ferment, can_extract = (
+            product_stages.get(code, (False, False)) if product_stages is not None
+            else (has_ferm and code != "FL", has_extract)
+        )
+        if not (can_ferment or can_extract):
+            continue
         ferment: dict[str, Any] = {
             "planned_batches": None,
             "planned_capacity_kg": None,
@@ -4165,7 +4195,7 @@ async def build_production_summary(
                         "end": block["end"].isoformat(),
                         "label": block["label"],
                     }
-                if has_ferm:
+                if can_ferment:
                     actuals = await list_batch_actuals(
                         db,
                         period_start=block["start"],
@@ -4203,7 +4233,7 @@ async def build_production_summary(
                         ferment["done_yield_kg"],
                         ferment["planned_capacity_kg"],
                     )
-        if has_extract:
+        if can_extract:
             # 提炼口径与计划一致按扎帐周期：有存档用存档块周期，
             # 无存档（新产品排产未上传）用统一扎帐周期（27日～26日）
             if extract_period is None:
@@ -4230,7 +4260,7 @@ async def build_production_summary(
                 "ferment": ferment,
                 "extract": extract,
                 # 该产线的排产播报（发酵权限可见）；未覆盖产线为空
-                "alerts": board_alerts if has_ferm else [],
+                "alerts": board_alerts if can_ferment else [],
             }
         )
     # 停产产线仅在查看当前月汇总时隐藏（历史月份照常显示全部产线）

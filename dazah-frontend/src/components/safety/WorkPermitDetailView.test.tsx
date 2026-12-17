@@ -236,6 +236,46 @@ describe('作业票详情（妙搭只读）', () => {
     expect(text).toContain('节点「安全交底」通过')
   })
 
+  it('rendered 整票全文存在时逐条渲染措施条文（原文/勾选态/签字人）', async () => {
+    await renderDetail({
+      rendered: {
+        measureSections: [
+          {
+            title: '工艺风险防范',
+            items: [
+              {
+                order: 1,
+                text: '断开与动火设备相连接的所有管线：设备隔断（拆除管道） 2 处',
+                checked: true,
+                signs: [],
+              },
+              {
+                order: 2,
+                text: '与动火设备相连接的所有管线加盲板：加盲板 ___处',
+                checked: false,
+                signs: [],
+              },
+              {
+                order: 7,
+                text: '工艺技术人员确认条件签字： 年 月 日 时 分',
+                checked: true,
+                signs: [
+                  { signerName: '王某', cert: null, signedAt: '2026-12-03 10:41' },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    })
+    const text = document.body.textContent ?? ''
+    expect(text).toContain('工艺风险防范')
+    expect(text).toContain('☑ 第 1 条 断开与动火设备相连接的所有管线：设备隔断（拆除管道） 2 处')
+    expect(text).toContain('☐ 第 2 条 与动火设备相连接的所有管线加盲板：加盲板 ___处')
+    expect(text).toContain('☑ 第 7 条 工艺技术人员确认条件签字')
+    expect(text).toContain('（王某 · 2026-12-03 10:41）')
+  })
+
   it('下载 PDF：带页面键请求代理端点并触发保存', async () => {
     const fetchMock = vi.fn(() =>
       Promise.resolve(

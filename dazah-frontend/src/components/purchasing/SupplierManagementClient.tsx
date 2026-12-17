@@ -1,37 +1,35 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { App, Button, Input, Select, Statistic, Table, Tag, Upload } from 'antd'
+import { App, Button, Form, Input, Modal, Table } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
-import type { TableProps, UploadProps } from 'antd'
-import {
-  InboxOutlined,
-  ReloadOutlined,
-  SearchOutlined,
-  UploadOutlined,
-} from '@ant-design/icons'
-import { importSupplierTable } from '@/actions/purchasing'
+import type { TableProps } from 'antd'
+import { ReloadOutlined, SearchOutlined } from '@ant-design/icons'
+import { updateSupplierProfile } from '@/actions/purchasing'
 import { getActionErrorMessage, unwrapServerActionResult } from '@/lib/server-action-result'
 import { fetchSuppliers } from '@/lib/api/purchasing'
-import type { SupplierListResponse, SupplierResponse } from '@/types/purchasing'
+import type { SupplierResponse } from '@/types/purchasing'
 import { useAuthStore } from '@/stores/auth'
 import { useListUrlState } from '@/lib/useListUrlState'
+import {
+  supplierProfileFields,
+  supplierProfileForm,
+  supplierProfileValue,
+  type SupplierProfileKey,
+} from './supplierProfile'
 
-const { Dragger } = Upload
 const { Search } = Input
-const MAX_SUPPLIER_UPLOAD_SIZE_MB = 50
-const MAX_SUPPLIER_UPLOAD_SIZE_BYTES = MAX_SUPPLIER_UPLOAD_SIZE_MB * 1024 * 1024
-const SUPPLIER_FILE_EXTENSIONS = ['.xlsx', '.xlsm', '.csv', '.tsv']
-const FALLBACK_COLUMNS = [
-  '供应商代码',
-  '供应商名称',
-  '物料编码',
-  '物料名称',
-  '生产厂家编码',
-  '生产厂家名称',
-  '采购品类名称',
-  '最后更新人',
-  '最后更新日期',
+
+const detailRows: Array<SupplierProfileKey | [SupplierProfileKey, SupplierProfileKey]> = [
+  ['supplier_code', 'supplier_name'],
+  ['short_name', 'credit_code'],
+  ['contact_name', 'contact_phone'],
+  ['business_model', 'registered_address'],
+  'business_scope',
+  ['bank_name', 'bank_branch_name'],
+  ['bank_account', 'account_name'],
+  ['bank_line_number', 'bank_province'],
+  'bank_city',
 ]
 
 type SupplierManagementClientProps = {
@@ -41,175 +39,119 @@ type SupplierManagementClientProps = {
   initialLoadFailed?: boolean
 }
 
-function displayValue(value: unknown) {
-  if (value === null || value === undefined || value === '') return '-'
-  return String(value)
+function displayValue(value: string) {
+  return value || '-'
 }
 
-function isSupportedSupplierFile(fileName: string) {
-  const normalized = fileName.toLowerCase()
-  return SUPPLIER_FILE_EXTENSIONS.some((extension) =>
-    normalized.endsWith(extension)
-  )
-}
-
-function getResponseColumns(response: SupplierListResponse) {
-  const columns = response.meta?.columns
-  if (!Array.isArray(columns)) return []
-  return columns.filter((column): column is string => typeof column === 'string')
+function fieldLabel(key: SupplierProfileKey) {
+  return supplierProfileFields.find((field) => field.key === key)?.label ?? key
 }
 
 export function SupplierManagementClient({
   initialRecords,
   initialTotal,
-  initialColumns,
   initialLoadFailed = false,
 }: SupplierManagementClientProps) {
-  const { message, modal } = App.useApp()
+  const { message } = App.useApp()
   const { page, pageSize, params, setListQuery } = useListUrlState(20)
-  const canImport = useAuthStore((state) => state.hasPagePermission('purchasing:supplier', 'operate', 'bulk_import'))
+  const canEdit = useAuthStore((state) => state.hasPagePermission('purchasing:supplier', 'operate'))
   const [records, setRecords] = useState(initialRecords)
-  const [columns, setColumns] = useState(
-    initialColumns.length ? initialColumns : FALLBACK_COLUMNS
-  )
   const [total, setTotal] = useState(initialTotal)
   const [keyword, setKeyword] = useState(params.get('keyword') || '')
   const [supplierName, setSupplierName] = useState(params.get('supplier_name') || '')
-  const [materialName, setMaterialName] = useState(params.get('material_name') || '')
-  const [purchaseCategory, setPurchaseCategory] = useState<string | undefined>(params.get('purchase_category') || undefined)
   const [loading, setLoading] = useState(false)
-  const [uploading, setUploading] = useState(false)
+  const [active, setActive] = useState<SupplierResponse | null>(null)
+  const [saving, setSaving] = useState(false)
+  const [form] = Form.useForm<Record<SupplierProfileKey, string>>()
 
-  const categoryOptions = useMemo(() => {
-    const values = new Set(
-      records
-        .map((record) => record.purchase_category)
-        .filter((value): value is string => Boolean(value))
+  const applyFilter = (nextKeyword: string, nextName: string) => {
+    const keywordValue = nextKeyword.trim()
+    const nameValue = nextName.trim()
+    setKeyword(keywordValue)
+    setSupplierName(nameValue)
+    setListQuery(
+      {
+        keyword: keywordValue || null,
+        supplier_name: nameValue || null,
+        material_name: null,
+        purchase_category: null,
+      },
+      true,
     )
-    return Array.from(values).map((value) => ({ label: value, value }))
-  }, [records])
-
-  const latestFileName = records[0]?.import_file_name || '-'
-  const latestImportTime = records[0]?.created_at
-    ? records[0].created_at.replace('T', ' ').slice(0, 16)
-    : '-'
-
-  const loadRecords = async () => {
-    setLoading(true)
-    try {
-      const response = await fetchSuppliers({
-        keyword: params.get('keyword') || undefined,
-        supplier_name: params.get('supplier_name') || undefined,
-        material_name: params.get('material_name') || undefined,
-        purchase_category: params.get('purchase_category') || undefined,
-        page,
-        page_size: pageSize,
-      })
-      setRecords(response.data ?? [])
-      setTotal(Number(response.meta?.total ?? response.data?.length ?? 0))
-      const nextColumns = getResponseColumns(response)
-      if (nextColumns.length) {
-        setColumns(nextColumns)
-      }
-    } catch {
-      message.error('供应商清单加载失败')
-    } finally {
-      setLoading(false)
-    }
   }
 
-  const handleImport: UploadProps['beforeUpload'] = (file) => {
-    if (!canImport) {
-      message.warning('未获得供应商清单的批量导入权限')
-      return Upload.LIST_IGNORE
-    }
-    if (!isSupportedSupplierFile(file.name)) {
-      message.error('请上传 xlsx、xlsm、csv 或 tsv 文件')
-      return Upload.LIST_IGNORE
-    }
-    if (file.size > MAX_SUPPLIER_UPLOAD_SIZE_BYTES) {
-      message.error(`表格文件不能超过 ${MAX_SUPPLIER_UPLOAD_SIZE_MB}MB`)
-      return Upload.LIST_IGNORE
-    }
-
-    modal.confirm({ title: '确认覆盖供应商清单？',
-      content: `将使用“${file.name}”替换当前供应商清单，共 ${total} 条现有记录可能被覆盖。`,
-      okText: '确认覆盖导入', cancelText: '取消', onOk: () => {
-        setUploading(true)
-        const formData = new FormData()
-        formData.append('file', file)
-        return importSupplierTable(formData)
-          .then(async (result) => {
-            const response = unwrapServerActionResult(result)
-            if (response.code >= 200 && response.code < 300) {
-              const importedCount = response.data?.imported_count ?? 0
-              const importedColumns = response.data?.columns ?? []
-              message.success(`已导入 ${importedCount} 条供应商记录`)
-              setKeyword('')
-              setSupplierName('')
-              setMaterialName('')
-              setPurchaseCategory(undefined)
-              setColumns(importedColumns.length ? importedColumns : columns)
-              setListQuery({ page: 1, keyword: null, supplier_name: null, material_name: null, purchase_category: null })
-            } else {
-              message.error(response.message || '供应商清单导入失败')
-            }
-          })
-          .catch((error: unknown) => {
-            message.error(getActionErrorMessage(error, '供应商清单导入'))
-          })
-          .finally(() => {
-            setUploading(false)
-          })
+  const showAll = () => {
+    setKeyword('')
+    setSupplierName('')
+    setListQuery(
+      {
+        keyword: null,
+        supplier_name: null,
+        material_name: null,
+        purchase_category: null,
+        page: 1,
       },
-    })
+      true,
+    )
+  }
 
-    return Upload.LIST_IGNORE
+  const openRecord = (record: SupplierResponse) => {
+    setActive(record)
+    form.setFieldsValue(supplierProfileForm(record))
+  }
+
+  const saveProfile = async () => {
+    if (!active) return
+    const values = await form.validateFields()
+    setSaving(true)
+    try {
+      const result = await updateSupplierProfile(active.id, values)
+      const response = unwrapServerActionResult(result)
+      if (response.code < 200 || response.code >= 300 || !response.data) {
+        message.error(response.message || '供应商保存失败')
+        return
+      }
+      message.success('供应商资料已保存')
+      const saved = response.data
+      setRecords((current) => current.map((item) => (item.id === saved.id ? saved : item)))
+      setActive(saved)
+    } catch (error: unknown) {
+      message.error(getActionErrorMessage(error, '供应商保存'))
+    } finally {
+      setSaving(false)
+    }
   }
 
   const tableColumns = useMemo<TableProps<SupplierResponse>['columns']>(
     () =>
-      columns.map((column) => ({
-        title: column,
-        key: column,
-        dataIndex: ['raw_data', column],
-        width: column.includes('名称') ? 220 : 150,
-        ellipsis: true,
-        render: (value: unknown, record) => {
-          const displayed = displayValue(value)
-          if (column === '采购品类名称' && displayed !== '-') {
-            return <Tag color="processing">{displayed}</Tag>
-          }
-          if (column === '供应商名称' && displayed === '-') {
-            return displayValue(record.supplier_name)
-          }
-          return displayed
-        },
-      })),
-    [columns]
+      supplierProfileFields
+        .filter((field) => field.summary)
+        .map((field) => ({
+          title: field.label,
+          key: field.key,
+          ellipsis: true,
+          width: field.key === 'business_scope' ? 320 : 180,
+          render: (_value: unknown, record: SupplierResponse) =>
+            displayValue(supplierProfileValue(record, field.key)),
+        })),
+    [],
+  )
+
+  const renderCell = (key: SupplierProfileKey) => (
+    <Form.Item
+      name={key}
+      noStyle
+      rules={key === 'supplier_name' ? [{ required: true, message: '请填写供应商全称' }] : undefined}
+    >
+      {key === 'business_scope' ? <Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} /> : <Input />}
+    </Form.Item>
   )
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <p className="mb-2 text-[13px] text-[var(--color-stone)]">
-            采购管理 / 供应商管理
-          </p>
-          <h1 className="mb-2 text-[22px] font-semibold text-[var(--color-charcoal)]">
-            供应商管理
-          </h1>
-          <p className="max-w-[760px] text-[14px] leading-6 text-[var(--color-steel)]">
-            导入供应商清单表格后，系统按文件表头读取字段并展示，支持按供应商、物料和品类检索。
-          </p>
-        </div>
-        <Button
-          icon={<ReloadOutlined />}
-          loading={loading}
-          onClick={() => void loadRecords()}
-        >
-          刷新
-        </Button>
+      <div>
+        <p className="mb-1 text-[13px] text-[var(--color-stone)]">采购管理 / 供应商管理</p>
+        <h1 className="text-[22px] font-semibold text-[var(--color-charcoal)]">供应商管理</h1>
       </div>
 
       {initialLoadFailed && (
@@ -221,120 +163,142 @@ export function SupplierManagementClient({
         />
       )}
 
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
-        <section className="rounded-[12px] border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-4">
-          <Statistic title="供应商记录" value={total} suffix="条" />
-        </section>
-        <section className="rounded-[12px] border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-4">
-          <Statistic title="展示字段" value={columns.length} suffix="列" />
-        </section>
-        <section className="rounded-[12px] border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-4">
-          <p className="text-[13px] text-[var(--color-stone)]">当前文件</p>
-          <p className="mt-2 truncate text-[16px] font-semibold text-[var(--color-charcoal)]">
-            {latestFileName}
-          </p>
-        </section>
-        <section className="rounded-[12px] border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-4">
-          <p className="text-[13px] text-[var(--color-stone)]">导入时间</p>
-          <p className="mt-2 text-[16px] font-semibold text-[var(--color-charcoal)]">
-            {latestImportTime}
-          </p>
-        </section>
+      <div className="flex flex-nowrap items-center gap-3">
+        <Search
+          allowClear
+          style={{ width: 360 }}
+          placeholder="搜索编码、名称、信用代码或银行账号"
+          value={keyword}
+          onChange={(event) => {
+            const value = event.target.value
+            setKeyword(value)
+            if (!value) applyFilter('', supplierName)
+          }}
+          onSearch={(value) => applyFilter(value, supplierName)}
+        />
+        <Input
+          allowClear
+          style={{ width: 220 }}
+          placeholder="供应商全称"
+          value={supplierName}
+          onChange={(event) => {
+            const value = event.target.value
+            setSupplierName(value)
+            if (!value && params.get('supplier_name')) applyFilter(keyword, '')
+          }}
+          onPressEnter={() => applyFilter(keyword, supplierName)}
+        />
+        <Button type="primary" icon={<SearchOutlined />} onClick={() => applyFilter(keyword, supplierName)}>
+          检索
+        </Button>
+        <Button icon={<ReloadOutlined />} loading={loading} onClick={showAll}>
+          刷新
+        </Button>
       </div>
 
-      <section className="rounded-[12px] border border-[var(--color-hairline)] bg-[var(--color-canvas)]">
-        <div className="border-b border-[var(--color-hairline)] bg-[var(--color-surface-soft)] px-4 py-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-[16px] font-semibold text-[var(--color-charcoal)]">
-                导入清单
-              </h2>
-              <p className="mt-1 text-[13px] text-[var(--color-stone)]">
-                支持 xlsx、xlsm、csv、tsv，导入后替换当前供应商清单。
-              </p>
-            </div>
-            <Tag icon={<UploadOutlined />}>表格导入</Tag>
-          </div>
-        </div>
-        <div className="p-4">
-          <Dragger
-            accept=".xlsx,.xlsm,.csv,.tsv"
-            beforeUpload={handleImport}
-            disabled={uploading || !canImport}
-            maxCount={1}
-            showUploadList={false}
-          >
-            <p className="ant-upload-drag-icon">
-              <InboxOutlined />
-            </p>
-            <p className="ant-upload-text">{canImport ? '点击或拖拽供应商表格到此处' : '未获得批量导入权限，仅可查询供应商清单'}</p>
-            <p className="ant-upload-hint">
-              系统将按第一行表头读取字段，并保留原始列顺序。
-            </p>
-          </Dragger>
-        </div>
-      </section>
+      <Table<SupplierResponse>
+        className="supplier-sheet-table"
+        bordered
+        size="middle"
+        columns={tableColumns}
+        dataSource={records}
+        loading={loading}
+        rowKey="id"
+        scroll={{ x: 980 }}
+        onRow={(record) => ({ onClick: () => openRecord(record), style: { cursor: 'pointer' } })}
+        pagination={{
+          current: page,
+          pageSize,
+          total,
+          showSizeChanger: true,
+          showTotal: (value) => `共 ${value} 家`,
+          onChange: (nextPage, nextPageSize) =>
+            setListQuery({ page: nextPageSize !== pageSize ? 1 : nextPage, page_size: nextPageSize }),
+        }}
+      />
+      <style jsx global>{`
+        .supplier-sheet-table .ant-table-thead > tr > th {
+          background: #f4f1ea;
+          color: #3f3a36;
+          font-size: 13px;
+          font-weight: 600;
+          text-align: center;
+          border-color: #e4ddd2 !important;
+        }
+        .supplier-sheet-table .ant-table-tbody > tr > td {
+          border-color: #e4ddd2 !important;
+          color: #2c2825;
+          font-size: 13px;
+        }
+        .supplier-sheet-table .ant-table-tbody > tr:nth-child(even) > td {
+          background: #fbfaf7;
+        }
+        .supplier-sheet-table .ant-table-tbody > tr:hover > td {
+          background: #f3efe6 !important;
+        }
+      `}</style>
 
-      <section className="rounded-[12px] border border-[var(--color-hairline)] bg-[var(--color-canvas)]">
-        <div className="border-b border-[var(--color-hairline)] bg-[var(--color-surface-soft)] px-4 py-4">
-          <div className="grid gap-3 lg:grid-cols-[minmax(220px,1.3fr)_minmax(180px,1fr)_minmax(180px,1fr)_180px_104px]">
-            <Search
-              allowClear
-              enterButton={<SearchOutlined />}
-              placeholder="搜索供应商、物料、厂家或任意原始字段"
-              value={keyword}
-              onChange={(event) => setKeyword(event.target.value)}
-              onSearch={() => setListQuery({ keyword, supplier_name: supplierName, material_name: materialName, purchase_category: purchaseCategory }, true)}
-            />
-            <Input
-              allowClear
-              placeholder="供应商名称"
-              value={supplierName}
-              onChange={(event) => setSupplierName(event.target.value)}
-              onPressEnter={() => setListQuery({ keyword, supplier_name: supplierName, material_name: materialName, purchase_category: purchaseCategory }, true)}
-            />
-            <Input
-              allowClear
-              placeholder="物料名称"
-              value={materialName}
-              onChange={(event) => setMaterialName(event.target.value)}
-              onPressEnter={() => setListQuery({ keyword, supplier_name: supplierName, material_name: materialName, purchase_category: purchaseCategory }, true)}
-            />
-            <Select
-              allowClear
-              showSearch
-              optionFilterProp="label"
-              options={categoryOptions}
-              placeholder="采购品类"
-              value={purchaseCategory}
-              onChange={setPurchaseCategory}
-            />
-            <Button
-              type="primary"
-              icon={<SearchOutlined />}
-              loading={loading}
-              onClick={() => setListQuery({ keyword, supplier_name: supplierName, material_name: materialName, purchase_category: purchaseCategory }, true)}
-            >
-              检索
-            </Button>
-          </div>
-        </div>
-        <Table<SupplierResponse>
-          columns={tableColumns}
-          dataSource={records}
-          loading={loading || uploading}
-          rowKey="id"
-          scroll={{ x: Math.max(columns.length * 150, 1080) }}
-          pagination={{
-            current: page,
-            pageSize,
-            total,
-            showSizeChanger: true,
-            showTotal: (value) => `共 ${value} 条`,
-            onChange: (nextPage, nextPageSize) => setListQuery({ page: nextPageSize !== pageSize ? 1 : nextPage, page_size: nextPageSize }),
-          }}
-        />
-      </section>
+      <Modal
+        title={active ? supplierProfileValue(active, 'supplier_name') || '供应商' : '供应商'}
+        open={active !== null}
+        width={980}
+        centered
+        okText="保存"
+        cancelText="关闭"
+        confirmLoading={saving}
+        okButtonProps={{ disabled: !canEdit }}
+        onCancel={() => setActive(null)}
+        onOk={() => void saveProfile()}
+      >
+        {!canEdit ? (
+          <Alert className="mb-3" type="info" showIcon message="当前账号只能查看，不能修改供应商资料。" />
+        ) : null}
+        <Form form={form} component={false} disabled={!canEdit}>
+          <table className="w-full border-collapse text-[13px]">
+            <tbody>
+              {detailRows.map((row) => {
+                if (typeof row === 'string') {
+                  return (
+                    <tr key={row}>
+                      <th className="w-[128px] border border-[var(--color-hairline)] bg-[var(--color-surface-soft)] px-3 py-2 text-left font-medium">
+                        {fieldLabel(row)}
+                      </th>
+                      <td className="border border-[var(--color-hairline)] px-3 py-2" colSpan={3}>
+                        {renderCell(row)}
+                      </td>
+                    </tr>
+                  )
+                }
+                const [left, right] = row
+                if (left === right) {
+                  return (
+                    <tr key={left}>
+                      <th className="w-[128px] border border-[var(--color-hairline)] bg-[var(--color-surface-soft)] px-3 py-2 text-left font-medium">
+                        {fieldLabel(left)}
+                      </th>
+                      <td className="border border-[var(--color-hairline)] px-3 py-2" colSpan={3}>
+                        {renderCell(left)}
+                      </td>
+                    </tr>
+                  )
+                }
+                return (
+                  <tr key={`${left}-${right}`}>
+                    <th className="w-[128px] border border-[var(--color-hairline)] bg-[var(--color-surface-soft)] px-3 py-2 text-left font-medium">
+                      {fieldLabel(left)}
+                    </th>
+                    <td className="w-[34%] border border-[var(--color-hairline)] px-3 py-2">{renderCell(left)}</td>
+                    <th className="w-[128px] border border-[var(--color-hairline)] bg-[var(--color-surface-soft)] px-3 py-2 text-left font-medium">
+                      {fieldLabel(right)}
+                    </th>
+                    <td className="border border-[var(--color-hairline)] px-3 py-2">{renderCell(right)}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </Form>
+      </Modal>
     </div>
   )
 }

@@ -90,21 +90,30 @@ vi.mock('antd', async () => {
     Password: (props: AnyProps) => textInput(props, { type: 'password' }),
   })
   const InputNumber = (props: AnyProps) => textInput(props)
-  // Select 简化为输入框：mode=tags 逗号分隔多值；单选按选项值回调
+  // Select 简化为输入框：mode=tags/multiple 逗号分隔多值；单选按选项值回调
   const Select = (props: AnyProps) => {
-    const { value, onChange, placeholder, mode, options, onFocus } = props
+    const {
+      value,
+      onChange,
+      placeholder,
+      mode,
+      options,
+      onFocus,
+      'aria-label': ariaLabel,
+    } = props
     const opts = (options as { label?: string; value?: string }[] | undefined) ?? []
     return createElement('input', {
       value: Array.isArray(value)
         ? (value as string[]).join(',')
         : ((value as string) ?? ''),
       placeholder: placeholder as string,
-      'data-select': mode === 'tags' ? 'tags' : 'single',
+      'data-select': mode === 'tags' || mode === 'multiple' ? 'tags' : 'single',
+      'aria-label': ariaLabel as string | undefined,
       ref: (node: HTMLInputElement | null) => {
         if (!node) return
         node.onfocus = () => (onFocus as (() => void) | undefined)?.()
         node.onchange = () => {
-          if (mode === 'tags') {
+          if (mode === 'tags' || mode === 'multiple') {
             (onChange as ((values: string[]) => void) | undefined)?.(
               node.value.split(',').map((s) => s.trim()).filter(Boolean)
             )
@@ -426,7 +435,7 @@ describe('FeishuSettingsPage interactions', () => {
     await settle()
 
     setInput(rendered.container, '飞书群 chat_id', 'oc_group1, oc_group2')
-    setInput(rendered.container, '个人 open_id', 'ou_group9')
+    setInput(rendered.container, '搜索姓名选择通知个人', 'ou_group9')
     const notifySwitch = rendered.container.querySelector(
       'input[aria-label="推送扫描结果通知"]'
     ) as HTMLInputElement | null
@@ -450,13 +459,52 @@ describe('FeishuSettingsPage interactions', () => {
     expect(payload.radar_notify_user_ids).toEqual(['ou_group9'])
   })
 
+  it('mount 时批量回查存量推送对象姓名（open_ids 参数）', async () => {
+    const fetchMock = vi.fn(async (url: string | URL | RequestInfo) => {
+      if (String(url).includes('open_ids=')) {
+        return {
+          ok: true,
+          json: async () => ({
+            data: [
+              { name: '张三', department: '安全科', feishu_open_id: 'ou_stored' },
+            ],
+          }),
+        }
+      }
+      return { ok: true, json: async () => ({ data: [] }) }
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    try {
+      rendered = renderPage({
+        initialSettings: {
+          ...settingsDetail,
+          radar_notify_user_ids: ['ou_stored'],
+          hazard_due_notify_user_ids: ['ou_stored', 'ou_gone'],
+        },
+        initialWsStatus: null,
+      })
+      await settle()
+
+      const resolveCall = fetchMock.mock.calls.find(([url]) =>
+        String(url).includes('open_ids=')
+      )
+      expect(resolveCall).toBeDefined()
+      const url = String(resolveCall?.[0])
+      expect(url).toContain('open_ids=ou_stored')
+      expect(url).toContain('ou_gone')
+      expect(url).toContain('person-options')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('edits fire expiry notify fields', async () => {
     rendered = renderPage({ initialSettings: settingsDetail, initialWsStatus: null })
     await settle()
 
     setInput(rendered!.container, '提醒天数', '30,15,7')
     setInput(rendered!.container, 'chat_id', 'oc_x')
-    setInput(rendered!.container, 'open_id', 'ou_y')
+    setInput(rendered!.container, '搜索姓名选择提醒个人', 'ou_y')
     await settle()
 
     const fireSwitch = document.body.querySelector(

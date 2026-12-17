@@ -165,8 +165,10 @@ async def feishu_sync_now(
     require_workshop(workshop)
     if not await config_service.is_mirror_enabled(db, workshop):
         raise AppException(message="巡检飞书镜像同步未配置（缺少应用凭据或表格 ID）")
-    results = await mirror.sync_all(db, workshop, incremental=True)
-    await db.commit()
+    from app.modules.equipment.scheduled import run_mirror
+    from app.shared.sync_control import MANUAL
+
+    results = await run_mirror(db, "inspection", workshop, MANUAL)
     return success_response(data=results)
 
 

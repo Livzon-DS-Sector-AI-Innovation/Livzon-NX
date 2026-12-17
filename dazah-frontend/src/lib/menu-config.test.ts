@@ -13,6 +13,18 @@ import {
 import { EQUIPMENT_MODULES } from './equipment-page-permissions'
 
 describe('page permission menu boundary', () => {
+  it('shows the 103 product entries independently while preserving the workshop permission key', () => {
+    const workshopKey = 'production:batches:workshop-103:ws103-lovastatin'
+    const workshop = { page_key: workshopKey, module_code: 'production', permissions: ['access', 'query'] } satisfies PageAccessSummary
+    const overview = { page_key: 'production:overview', module_code: 'production', permissions: ['access', 'query'],
+      data_scope: { scope_type: 'production_fermentation' }, visible_sections: ['MV'] } satisfies PageAccessSummary
+    const workshopMenus = getAuthorizedPageMenus([], [workshop, overview])[0]?.children
+      .find(item => item.key === 'batches')?.children?.find(item => item.key === 'workshop-103')?.children ?? []
+    expect(workshopMenus.map(item => item.label)).toEqual(['美伐他汀'])
+    expect(workshopMenus[0]?.path).toBe('/production/batches/workshop/103/lovastatin?product=MV')
+    expect(getPageKeyByPath('/production/batches/workshop/103/lovastatin')).toBe(workshopKey)
+  })
+
   it.each([
     ['/hr/employee-fill', 'hr:employee-management:profile'],
     ['/hr/recruitment/candidate-1', 'hr:recruitment'],
@@ -64,6 +76,15 @@ describe('page permission menu boundary', () => {
   it('names the energy landing page consistently without changing its permission key', () => {
     expect(moduleMenus.find(menu => menu.moduleCode === 'energy')?.children.find(item => item.path === '/energy')?.label).toBe('能源仪表盘')
     expect(getPageKeyByPath('/energy')).toBe('energy:ledger-overview')
+  })
+  it('shows production history at the existing authorized route', () => {
+    const path = '/production/anomalies'
+    const page = moduleMenus.find(menu => menu.moduleCode === 'production')?.children.find(item => item.path === path)
+    expect(page?.label).toBe('历史记录')
+    const report = moduleMenus.find(menu => menu.moduleCode === 'production')?.children.find(item => item.path === '/production/daily-report')
+    expect(report?.label).toBe('生产日报')
+    expect(getPageKeyByPath('/production/daily-report')).toBe('production:anomalies')
+    expect(getPageKeyByPath(path)).toBe('production:anomalies')
   })
   it('removes energy historical pages even when a user still has their old grants', () => {
     const paths = ['/energy/sources', '/energy/data', '/energy/sync-runs', '/energy/feishu-config', '/energy/sources/sheet-1']
@@ -423,12 +444,13 @@ describe('equipment menu structure', () => {
       ['inspection', '设备巡检', '/equipment?module=inspection'],
       ['maintenance', '设备检修', '/equipment?module=maintenance'],
       ['assets', '设备台账', '/equipment?module=assets'],
+      ['feishu-sync', '飞书同步管理', '/equipment/feishu-sync'],
     ])
     // 汇总页是跨车间视角，不携带车间；其余功能入口切换时沿用当前车间
     expect(equipment?.children[0].carryQuery).toBeUndefined()
-    expect(equipment?.children.slice(1).every((item) => item.carryQuery?.includes('workshop'))).toBe(true)
+    expect(equipment?.children.slice(1, 4).every((item) => item.carryQuery?.includes('workshop'))).toBe(true)
     // 与工作台功能模块定义保持同一顺序与文案（汇总复用设备检修授权 key）
-    expect(equipment?.children.map((item) => item.label)).toEqual(EQUIPMENT_MODULES.map((item) => item.label))
+    expect(equipment?.children.filter(item => !item.anyOfPageKeys).map((item) => item.label)).toEqual(EQUIPMENT_MODULES.map((item) => item.label))
   })
 
   it.each([
@@ -480,8 +502,8 @@ describe('equipment menu structure', () => {
       { page_key: 'equipment:workshop-201-1:inspection-201-1', module_code: 'equipment', permissions: ['access', 'query', 'operate'] },
     ])
     const equipment = menus.find((menu) => menu.key === 'equipment')
-    // 巡检叶授权投影到 equipment:inspection，左侧只出现对应的「设备巡检」入口
-    expect(equipment?.children?.map((item) => item.key)).toEqual(['inspection'])
+    // 巡检叶授权投影到 equipment:inspection，仅出现巡检和同步管理入口
+    expect(equipment?.children?.map((item) => item.key)).toEqual(['inspection', 'feishu-sync'])
     expect(getFirstAuthorizedModulePath({
       role: 'user',
       page_permissions: [
@@ -554,4 +576,18 @@ describe('legacy equipment grant boundaries', () => {
     expect(getAuthorizedPageMenus([], grants)).toEqual([])
     expect(getFirstAuthorizedModulePath({ role: 'user', page_permissions: grants })).toBe('/no-access')
   })
+})
+
+it.each([
+  ['equipment', 'equipment:maintenance'],
+  ['production', 'production:plan:scheduling'],
+])('resolves the %s sync page using an authorized business permission', (module, page) => {
+  const path = '/' + module + '/feishu-sync'
+  expect(moduleMenus.find(menu => menu.moduleCode === module)?.children.at(-1)?.path).toBe(path)
+  const grants: PageAccessSummary[] = [{ module_code: module, page_key: page, permissions: ['access', 'query'] }]
+  expect(getPageKeyByPath(path, grants)).toBe(page)
+  expect(getPostLoginPath({ role: 'user', page_permissions: grants }, path)).toBe(path)
+  expect(getPageKeyByPath(path, [])).toBeUndefined()
+  expect(getAuthorizedPageMenus([], grants).flatMap(menu => menu.children.map(item => item.path))
+    .filter(route => route.endsWith('/feishu-sync'))).toEqual([path])
 })

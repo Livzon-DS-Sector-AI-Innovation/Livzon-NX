@@ -1,6 +1,41 @@
 {
   "version": 1,
   "pages": {
+    "environment:home": {
+      "status": "active",
+      "module_code": "environment",
+      "route_path": "/environment",
+      "actions": {}
+    },
+    "environment:monitoring": {
+      "status": "active",
+      "module_code": "environment",
+      "route_path": "/environment/monitoring",
+      "actions": {}
+    },
+    "environment:hazards": {
+      "status": "active",
+      "module_code": "environment",
+      "route_path": "/environment/hazards",
+      "actions": {}
+    },
+    "environment:inspections": {
+      "status": "active",
+      "module_code": "environment",
+      "route_path": "/environment/inspections",
+      "actions": {}
+    },
+    "environment:settings": {
+      "status": "active",
+      "module_code": "environment",
+      "route_path": "/environment/settings",
+      "actions": {
+        "sync_config": {
+          "status": "active",
+          "category": "integration_admin"
+        }
+      }
+    },
     "admin:notice": {
       "status": "active",
       "module_code": "administration",
@@ -1515,7 +1550,12 @@
       "status": "active",
       "module_code": "production",
       "route_path": "/production/shift-log/quality",
-      "actions": {}
+      "actions": {
+        "sync_config": {
+          "status": "active",
+          "category": "integration_admin"
+        }
+      }
     },
     "production:shift-log:shift-log-summary": {
       "status": "active",

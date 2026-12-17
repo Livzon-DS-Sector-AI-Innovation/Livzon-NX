@@ -109,3 +109,102 @@ export type PriceImportPreviewApiResponse =
 export type PriceImportResult = components['schemas']['PriceImportResult']
 export type PriceImportResultApiResponse =
   components['schemas']['PriceImportResultApiResponse']
+export type PlanReviewRow = components['schemas']['PlanReviewRow']
+export type PlanReviewPreview = components['schemas']['PlanReviewPreview']
+export type PlanReviewPreviewApiResponse =
+  components['schemas']['PlanReviewPreviewApiResponse']
+
+export type ContractLedgerSheetInfo = {
+  sheet_id: string
+  sheet_name: string
+  recognized: boolean
+  row_count: number
+}
+
+export type ContractLedgerConfigResponse = {
+  id: string
+  source_url: string
+  spreadsheet_title: string
+  sheets: ContractLedgerSheetInfo[]
+  last_test_status: string
+  last_test_error: string
+  last_tested_at: string | null
+  sync_status: string
+  sync_error: string
+  sync_started_at: string | null
+  last_synced_at: string | null
+  synced_row_count: number
+}
+
+export type ContractLedgerConfigApiResponse = {
+  code: number
+  message: string
+  data: ContractLedgerConfigResponse | null
+}
+
+export type ContractLedgerProbeResponse = {
+  spreadsheet_title: string
+  sheets: ContractLedgerSheetInfo[]
+}
+
+export type ContractLedgerProbeApiResponse = {
+  code: number
+  message: string
+  data: ContractLedgerProbeResponse | null
+}
+
+export type ContractLedgerSyncApiResponse = {
+  code: number
+  message: string
+  data: { config: ContractLedgerConfigResponse } | null
+}
+
+export type ContractLedgerRow = {
+  id: string
+  sheet_id: string
+  sheet_name: string
+  source_row: number
+  serial_no: string
+  signed_on: string | null
+  signed_on_text: string
+  year: number | null
+  month: number | null
+  contract_name: string
+  counterparty: string
+  contract_number: string
+  total_amount: string
+  amount_excluding_tax: string
+  taxpayer_id: string
+  signer: string
+  remark: string
+  tax_rate: string
+}
+
+export type ContractLedgerListMeta = {
+  page?: number
+  page_size?: number
+  total?: number
+  configured?: boolean
+  selected_year?: number | null
+  all_years?: boolean
+  years?: number[]
+  months?: number[]
+  signers?: string[]
+  spreadsheet_title?: string
+  synced_at?: string | null
+  synced_row_count?: number
+  sync_status?: string
+}
+
+export type ContractLedgerEntryApiResponse = {
+  code: number
+  message: string
+  data: ContractLedgerRow | null
+}
+
+export type ContractLedgerListResponse = {
+  code: number
+  message: string
+  data: ContractLedgerRow[]
+  meta: ContractLedgerListMeta | null
+}

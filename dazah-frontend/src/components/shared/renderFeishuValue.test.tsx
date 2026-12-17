@@ -41,6 +41,28 @@ it('replaces and releases the thumbnail when the owning table changes for the sa
   expect(revoke).toHaveBeenCalledWith('blob:second')
 })
 
+it('loads a same-origin content url without a feishu file token', async () => {
+  vi.stubGlobal('IntersectionObserver', undefined)
+  const fetchMock = vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob(['photo']) })
+  vi.stubGlobal('fetch', fetchMock)
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:content')
+  const container = document.createElement('div')
+  const root = createRoot(container)
+
+  try {
+    await act(async () => root.render(renderFeishuValue(
+      [{ name: '整改前.jpg', content_url: '/api/v1/environment/hazards/records/rec1/attachments/content?index=0' }],
+      { error: vi.fn() },
+    )))
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/v1/environment/hazards/records/rec1/attachments/thumbnail?index=0',
+    )
+    expect(container.querySelector('img')?.getAttribute('src')).toBe('blob:content')
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
+
 it('uses a caller-supplied direct URL when no domain proxy is provided', async () => {
   const fetchMock = vi.fn()
   const open = vi.fn()

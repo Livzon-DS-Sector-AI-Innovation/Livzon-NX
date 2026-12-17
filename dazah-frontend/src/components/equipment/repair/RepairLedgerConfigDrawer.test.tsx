@@ -20,6 +20,11 @@ vi.mock('@/lib/api/inspection-feishu', () => ({ fetchFeishuApps: api.fetchFeishu
 
 // 保留真实的 Drawer / Form / Input；下拉与开关换成原生控件，便于在 happy-dom 里操作。
 // Form.Item 仍会把 value / onChange 注入到这些子组件，校验与取值逻辑走真实表单。
+vi.mock('@/components/shared/SourceSchedule', () => ({
+  announceSyncChange: vi.fn(),
+  default: ({ page, code }: { page: string; code: string }) => <span data-policy={page}>{code}</span>,
+}))
+
 vi.mock('antd', async (importOriginal) => {
   const actual = await importOriginal<typeof import('antd')>()
   type Option = { value?: string | number; label?: ReactNode }
@@ -217,8 +222,9 @@ describe('RepairLedgerConfigDrawer', () => {
     expect(inputOf('检修表链接')?.value).toBe('bascnabc')
     expect(inputOf('数据表 Table ID')?.value).toBe('tblXYZ')
     expect(selectOf('飞书自建应用')?.value).toBe('app-2')
-    expect(inputOf('启用自动同步')?.checked).toBe(true)
-    expect(drawerText()).toContain('同步已启用')
+    expect(inputOf('启用数据源')?.checked).toBe(true)
+    expect(drawerText()).toContain('数据源已启用')
+    expect(document.querySelector('[data-policy="equipment:maintenance"]')).toBeTruthy()
     expect(drawerText()).toContain('失败')
     expect(drawerText()).toContain('飞书多维表格访问失败')
     // 已登记应用与「手动输入新应用」都在下拉里
@@ -270,8 +276,8 @@ describe('RepairLedgerConfigDrawer', () => {
     await selectOption('飞书自建应用', 'app-1')
     await typeInto('检修表链接', 'https://x.feishu.cn/base/bascn777?table=tbl777')
     await blur('检修表链接')
-    await toggle('启用自动同步')
-    expect(inputOf('启用自动同步')?.checked).toBe(true)
+    await toggle('启用数据源')
+    expect(inputOf('启用数据源')?.checked).toBe(true)
     await clickButton('保存配置')
 
     expect(api.updateRepairConfig).toHaveBeenCalledWith('201-1', {
@@ -284,7 +290,7 @@ describe('RepairLedgerConfigDrawer', () => {
     expect(props.onSaved).toHaveBeenCalledOnce()
     // 保存后重新拉取配置，状态行随之刷新
     expect(api.fetchRepairConfig).toHaveBeenCalledTimes(2)
-    expect(drawerText()).toContain('同步已启用')
+    expect(drawerText()).toContain('数据源已启用')
     expect(notices().at(-1)).toContain('检修表配置已保存')
   })
 
@@ -312,7 +318,7 @@ describe('RepairLedgerConfigDrawer', () => {
     await typeInto('App Secret', 's3cret')
     await typeInto('检修表链接', 'bascn000')
     await typeInto('数据表 Table ID', 'tbl000')
-    await toggle('启用自动同步')
+    await toggle('启用数据源')
     await clickButton('保存配置')
 
     expect(api.updateRepairConfig).toHaveBeenCalledWith('201-1', {
@@ -337,7 +343,7 @@ describe('RepairLedgerConfigDrawer', () => {
     await selectOption('飞书自建应用', 'app-1')
     await typeInto('检修表链接', 'bascn111')
     await typeInto('数据表 Table ID', 'vew111')
-    await toggle('启用自动同步')
+    await toggle('启用数据源')
     await clickButton('保存配置')
 
     expect(api.updateRepairConfig).toHaveBeenCalledOnce()

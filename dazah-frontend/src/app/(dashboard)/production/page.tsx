@@ -1,12 +1,16 @@
 'use client'
 
+import { useSearchParams } from 'next/navigation'
+import { getOverviewProductStages, isProductionProductCode } from '@/lib/production-workbench'
+import Link from 'next/link'
+import { isStatinProduct, statinBatchHref } from '@/lib/statin-batches'
 import ProductionConfirmButton from '@/components/production/ProductionConfirmButton'
 
 // 发酵车间生产实时看板（生产管理概览页，一期：计划驱动）
 // 数据源：最新排产 Excel 存档（当前扎帐周期块）+ 人工检修标注。
 // 实际完成/收率/合格率等指标待实际数据接入后启用（当前显示 --）。
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Card, Row, Col, Typography, Button, Tag, Table, App, Modal, Input, InputNumber, DatePicker, Drawer, Select, Statistic, Empty, Space, Tooltip } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
 import {
@@ -24,6 +28,8 @@ import ThemedSeriesChart from '@/components/shared/ThemedSeriesChart'
 import BoardNavBlocks from '@/components/production/board-nav-blocks'
 import ScheduleAnomalyLedger from '@/components/production/ScheduleAnomalyLedger'
 import BatchProgressBar from '@/components/production/batch-progress-bar'
+import { ActualTimeMark, fmtShort } from '@/components/production/board-time'
+import BatchStatusTable from '@/components/production/BatchStatusTable'
 import FlBoardView from '@/components/production/FlBoardView'
 import ProductionSummary from '@/components/production/production-summary'
 import SalesPlanCard from '@/components/production/sales-plan-card'
@@ -34,7 +40,6 @@ import { useProductContextStore } from '@/stores/product-context'
 import { PRODUCTION_OVERVIEW_PRODUCT_CODES, PRODUCTION_SCHEDULING_SECTIONS } from '@/lib/production-overview-sections'
 import { useAuthStore } from '@/stores/auth'
 import {
-  hasProductionOverviewStage,
   PRODUCTION_PAGE_KEYS,
   hasProductionOverviewSection,
   useProductionPermissions,
@@ -55,6 +60,7 @@ import {
 } from '@/actions/production'
 import type {
   FermentationBoard,
+  BoardBatch,
   BoardTank,
   FermentationBatchActual,
   FermentationBatchActualFormData,
@@ -121,81 +127,6 @@ function SystemClock() {
   return <Text type="secondary">系统时间：{clock}</Text>
 }
 
-function fmtShort(value?: string | null): string {
-  // 纯日期字符串（如计划放罐日期）直接截取，避免 Date 按 UTC 解析产生时区偏移
-  if (!value) return '-'
-  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
-  if (dateOnly) return `${dateOnly[2]}-${dateOnly[3]}`
-  const d = new Date(value)
-  if (Number.isNaN(d.getTime())) return '-'
-  const p = (n: number) => String(n).padStart(2, '0')
-  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
-}
-
-// 罐行时间解析：date-only（排产日粒度）按本地零点，避免 UTC 偏移
-function parseBoardTime(value?: string | null): Date | null {
-  if (!value) return null
-  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
-  if (dateOnly) {
-    return new Date(
-      Number(dateOnly[1]),
-      Number(dateOnly[2]) - 1,
-      Number(dateOnly[3]),
-    )
-  }
-  const d = new Date(value)
-  return Number.isNaN(d.getTime()) ? null : d
-}
-
-/** 实际与计划时刻的偏差文案：早/晚 N h M m（分钟精度） */
-function fmtDeviation(
-  actual?: string | null,
-  plan?: string | null,
-): string | null {
-  const a = parseBoardTime(actual)
-  const p = parseBoardTime(plan)
-  if (!a || !p) return null
-  const diffMin = Math.round((a.getTime() - p.getTime()) / 60000)
-  if (diffMin === 0) return '准点'
-  const abs = Math.abs(diffMin)
-  const h = Math.floor(abs / 60)
-  const m = abs % 60
-  const span = h ? (m ? `${h}h${m}m` : `${h}h`) : `${m}m`
-  return diffMin > 0 ? `晚 ${span}` : `早 ${span}`
-}
-
-/** 实际时刻来源角标：悬停展示计划值、实际值与偏差（计划/实际分离标记） */
-function ActualTimeMark({
-  actual,
-  plan,
-}: {
-  actual?: string | null
-  plan?: string | null
-}) {
-  const lines = [
-    plan ? `计划：${fmtShort(plan)}` : null,
-    `实际：${fmtShort(actual)}`,
-    `偏差：${fmtDeviation(actual, plan) ?? '无计划值对照'}`,
-  ].filter(Boolean)
-  return (
-    <Tooltip
-      title={<div style={{ whiteSpace: 'pre-line' }}>{lines.join('\n')}</div>}
-    >
-      <sup
-        data-testid="actual-time-mark"
-        style={{
-          color: 'var(--color-primary)',
-          cursor: 'help',
-          fontSize: 12,
-          marginInlineStart: 2,
-        }}
-      >
-        实
-      </sup>
-    </Tooltip>
-  )
-}
-
 // 批次顺序号 = 批次号后三位（如 FA26234 → 234）；无法解析时返回 null，排序时置于末尾
 function batchSeqNo(batchNo: string | null): number | null {
   if (!batchNo) return null
@@ -214,6 +145,35 @@ function primaryBatchNo(record: BoardTank): string | null {
   return record.batch_no || record.batch_nos?.[0] || null
 }
 
+// 确认移种弹窗的操作对象：罐号、提交用批号（两批一组为复合批号）、计划与实际移种时刻。
+// 罐状态表和批次实时状态表都归一到它，弹窗与提交逻辑只认这一种入参。
+interface InoculateTarget {
+  tankNo: string
+  batchNo: string
+  planAt: string | null
+  actualAt: string | null
+}
+
+// 罐行的确认移种对象：倒罐对优先提交复合批号，常规行取首个批号
+function inoculateTargetOf(record: BoardTank): InoculateTarget {
+  return {
+    tankNo: record.tank_no,
+    batchNo: record.composite_batch_no || primaryBatchNo(record) || '',
+    planAt: record.inoculate_plan_at ?? record.inoculate_at ?? null,
+    actualAt: record.inoculate_actual_at ?? null,
+  }
+}
+
+// 批次行的确认移种对象：后端只在可确认时给出提交批号（两批一组为复合批号）
+function batchInoculateTarget(batch: BoardBatch): InoculateTarget {
+  return {
+    tankNo: batch.tank?.tank_no ?? batch.action_tank_no ?? '',
+    batchNo: batch.confirm_batch_no ?? batch.batch_no,
+    planAt: batch.ferment?.plan_at ?? null,
+    actualAt: batch.ferment?.actual_at ?? null,
+  }
+}
+
 const STATUS_META: Record<string, { label: string; color: string }> = {
   running: { label: '运行中', color: 'success' },
   dumping: { label: '放罐中', color: 'processing' },
@@ -222,7 +182,11 @@ const STATUS_META: Record<string, { label: string; color: string }> = {
   dumped: { label: '已放罐', color: 'default' },
 }
 
-export default function ProductionDashboard() {
+export default function ProductionDashboardPage() {
+  return <Suspense><ProductionDashboard /></Suspense>
+}
+
+function ProductionDashboard() {
   const { message } = App.useApp()
   const productionUser = useAuthStore((state) => state.user)
   const { canOperate, canDelete, canExport } = useProductionPermissions(PRODUCTION_PAGE_KEYS.overview)
@@ -232,12 +196,18 @@ export default function ProductionDashboard() {
   )
   // 工段数据权限：发酵模块挂发酵权限，提炼汇总挂提炼权限，收率需双权限；
   // 概览页授权用户按页面数据范围（production_fermentation/extraction/all）解析
-  const canFerm = hasProductionOverviewStage(productionUser, 'fermentation')
-  const canExtract = hasProductionOverviewStage(productionUser, 'extraction')
+  const requestedProduct = useSearchParams()?.get('product')
+  const productCode = useProductContextStore((s) => s.productCode)
+  const { fermentation: canFerm, extraction: canExtract } = getOverviewProductStages(productionUser, productCode)
+  const statinProduct = canFerm && isStatinProduct(productCode) ? productCode : undefined
+  const batchHref = statinProduct ? (batchNo: string) => statinBatchHref(statinProduct, batchNo) : undefined
+  const displayBatch = (batchNo: string | null | undefined) => batchNo && batchHref
+    ? <Link href={batchHref(batchNo)}>{batchNo}</Link> : batchNo || '-'
   const hiddenOverviewCodes = useMemo(
-    () => PRODUCTION_OVERVIEW_PRODUCT_CODES.filter(
-      (code) => !hasProductionOverviewSection(productionUser, code),
-    ),
+    () => PRODUCTION_OVERVIEW_PRODUCT_CODES.filter((code) => {
+      const { fermentation, extraction } = getOverviewProductStages(productionUser, code)
+      return !hasProductionOverviewSection(productionUser, code) || (!fermentation && !extraction)
+    }),
     [productionUser],
   )
   const canViewSalesPlan = hasProductionOverviewSection(productionUser, 'sales_plan')
@@ -254,7 +224,6 @@ export default function ProductionDashboard() {
   // 周期回看：空串 = 今天所在周期；否则为所选周期内任意日期
   // 当前产品上下文（导航块切换），看板按此产品取数；
   // SUMMARY 为汇总视图（五产线聚合），非单一产品
-  const productCode = useProductContextStore((s) => s.productCode)
   // 查看月份按视图（产品 Tab / 汇总）各自独立，互不联动；
   // 会话内记住各自的月份，刷新后回到当月（'' = 当月）
   const [viewDateMap, setViewDateMap] = useState<Record<string, string>>({})
@@ -316,13 +285,14 @@ export default function ProductionDashboard() {
     return () => clearTimeout(timer)
   }, [avgPilotIncl, avgNote])
   const [maintModalOpen, setMaintModalOpen] = useState(false)
-  const [maintTank, setMaintTank] = useState<BoardTank | null>(null)
+  // 标记检修对着的罐号（罐状态表与批次实时状态表共用）
+  const [maintTankNo, setMaintTankNo] = useState('')
   const [maintReason, setMaintReason] = useState('')
   // 预计恢复日期（可选）：排产校验据此把检修窗口内的空位判为合法扰动
   const [maintRecovery, setMaintRecovery] = useState<dayjs.Dayjs | null>(null)
   // 确认移种：记录实际移种时刻（默认当前时刻，可改，支持补录）
   const [inoculateModalOpen, setInoculateModalOpen] = useState(false)
-  const [inoculateTank, setInoculateTank] = useState<BoardTank | null>(null)
+  const [inoculateTarget, setInoculateTarget] = useState<InoculateTarget | null>(null)
   const [inoculateAt, setInoculateAt] = useState<dayjs.Dayjs | null>(null)
   const [actualsOpen, setActualsOpen] = useState(false)
   const [actuals, setActuals] = useState<FermentationBatchActual[]>([])
@@ -495,19 +465,25 @@ export default function ProductionDashboard() {
     [planMemoryKey],
   )
 
+  const openMaintenanceModal = (tankNo: string) => {
+    setMaintTankNo(tankNo)
+    setMaintReason('')
+    setMaintModalOpen(true)
+  }
+
   const submitMaintenance = async () => {
     if (!canOperate) return
-    if (!maintTank || !maintReason.trim()) {
+    if (!maintTankNo || !maintReason.trim()) {
       message.warning('请填写检修原因')
       return
     }
     const res = await markTankMaintenance(
-      maintTank.tank_no,
+      maintTankNo,
       maintReason.trim(),
       maintRecovery ? maintRecovery.format('YYYY-MM-DD') : null,
     )
     if (res.code === 200) {
-      message.success(`${maintTank.tank_no} 已标记检修`)
+      message.success(`${maintTankNo} 已标记检修`)
       setMaintModalOpen(false)
       setMaintReason('')
       setMaintRecovery(null)
@@ -517,13 +493,13 @@ export default function ProductionDashboard() {
     }
   }
 
-  const releaseMaintenance = async (tank: BoardTank) => {
+  const releaseMaintenance = async (tankNo: string) => {
     if (!canDelete) return
-    const record = board?.maintenance.find((m) => m.tank_no === tank.tank_no)
+    const record = board?.maintenance.find((m) => m.tank_no === tankNo)
     if (!record) return
     const res = await removeTankMaintenance(record.id)
     if (res.code === 200) {
-      message.success(`${tank.tank_no} 已解除检修`)
+      message.success(`${tankNo} 已解除检修`)
       await loadBoard()
     } else {
       message.error(res.message || '解除失败')
@@ -531,35 +507,31 @@ export default function ProductionDashboard() {
   }
 
   // 确认移种：默认当前时刻；已确认过的回填原实际值便于修改（支持补录）
-  const openInoculateModal = (record: BoardTank) => {
+  const openInoculateModal = (target: InoculateTarget) => {
     if (!canOperate) return
-    setInoculateTank(record)
-    setInoculateAt(
-      record.inoculate_actual_at ? dayjs(record.inoculate_actual_at) : dayjs(),
-    )
+    setInoculateTarget(target)
+    setInoculateAt(target.actualAt ? dayjs(target.actualAt) : dayjs())
     setInoculateModalOpen(true)
   }
 
   const submitInoculate = async () => {
-    if (!canOperate || !inoculateTank) return
+    if (!canOperate || !inoculateTarget) return
     if (!inoculateAt) {
       message.warning('请选择实际移种时刻')
       return
     }
-    // 倒罐对优先提交复合批号（后端拒绝单批号录倒罐对）；常规行取首个
-    // 主批号挂靠实际时刻；后端按显式字段部分更新，不触碰已录产量与放罐日期
-    const confirmBatchNo =
-      inoculateTank.composite_batch_no || primaryBatchNo(inoculateTank)
-    if (!confirmBatchNo) return
+    // 两批一组提交复合批号（后端拒绝单批号录倒罐对）；后端按显式字段部分更新，
+    // 不触碰已录产量与放罐日期
+    if (!inoculateTarget.batchNo) return
     const res = await upsertFermentationBatchActual(
       {
-        batch_no: confirmBatchNo,
+        batch_no: inoculateTarget.batchNo,
         inoculated_at: inoculateAt.format('YYYY-MM-DDTHH:mm:00'),
       },
       productCode,
     )
     if (res.code === 200) {
-      message.success(`${inoculateTank.tank_no} 已记录实际移种时刻`)
+      message.success(`${inoculateTarget.tankNo} 已记录实际移种时刻`)
       setInoculateModalOpen(false)
       await loadBoard()
     } else {
@@ -579,10 +551,10 @@ export default function ProductionDashboard() {
       if (res.code === 200) {
         setActuals(res.data || [])
       } else {
-        message.error(res.message || '历史数据加载失败')
+        message.error(res.message || '批次产量加载失败')
       }
     } catch {
-      message.error('历史数据加载失败')
+      message.error('批次产量加载失败')
     } finally {
       setActualsLoading(false)
     }
@@ -680,6 +652,8 @@ export default function ProductionDashboard() {
   // 周期回看：写操作（检修、产能设置）仅当前扎帐月开放
   // FL 视图无扎帐周期概念：所选月即当月（viewDate 空）视为当前
   const isCurrent = isFlView ? !viewDate : (board?.is_current_period ?? true)
+  // 批次实时状态表：后端按排产给出时间线数据时启用（没有排产事件的产品退回罐状态表）
+  const showBatchTimeline = board?.batch_timeline === true
   const dash = '--'
   // 「提炼已出成品（仓储成品入库）」：当期仓储入库合计；仅接入产品有值
   const extractInboundKg = board?.extract_finished_inbound_kg ?? null
@@ -764,7 +738,6 @@ export default function ProductionDashboard() {
   const yieldPending = kpi?.yield_pending ?? 0
   const runningCount = kpi?.running ?? 0
   const notStarted = kpi?.pending ?? 0
-  const capacityMode = plannedCapacityKg != null && plannedCapacityKg > 0
 
   // 理论批次：按排产计划，截至今天应放罐的批次数（放罐日期已到期的计划批次）。
   // 后端 month_done_planned 即该口径；设备利用率 = 实际已放罐（已录产量）
@@ -838,7 +811,7 @@ export default function ProductionDashboard() {
       dataIndex: 'batch_no',
       key: 'batch_no',
       width: 110,
-      render: (v: string | null) => v || '-',
+      render: displayBatch,
     },
     {
       title: '移种时间',
@@ -930,14 +903,14 @@ export default function ProductionDashboard() {
             (record.status === 'idle' &&
               Boolean(record.batch_nos?.length) &&
               isBoardTimeToday(inoculatePlan))) ? (
-            <Button size="small" onClick={() => openInoculateModal(record)}>
+            <Button size="small" onClick={() => openInoculateModal(inoculateTargetOf(record))}>
               {record.inoculate_actual_at ? '改移种时间' : '确认移种'}
             </Button>
           ) : null
         let maintenanceBtn: React.ReactNode = null
         if (record.status === 'maintenance' && canDelete) {
           maintenanceBtn = (
-            <Button size="small" onClick={() => void releaseMaintenance(record)}>
+            <Button size="small" onClick={() => void releaseMaintenance(record.tank_no)}>
               解除检修
             </Button>
           )
@@ -946,11 +919,7 @@ export default function ProductionDashboard() {
             <Button
               size="small"
               icon={<ToolOutlined />}
-              onClick={() => {
-                setMaintTank(record)
-                setMaintReason('')
-                setMaintModalOpen(true)
-              }}
+              onClick={() => openMaintenanceModal(record.tank_no)}
             >
               标记检修
             </Button>
@@ -976,7 +945,7 @@ export default function ProductionDashboard() {
       width: 64,
       render: (v: string | null | undefined) => v || '-',
     },
-    { title: '批次号', dataIndex: 'batch_no', key: 'batch_no' },
+    { title: '批次号', dataIndex: 'batch_no', key: 'batch_no', render: displayBatch },
     {
       title: '放罐日期',
       dataIndex: 'dump_date',
@@ -1036,7 +1005,7 @@ export default function ProductionDashboard() {
       // 直观区分，避免整行 "-" 被误读为数据丢失
       render: (v: string, record: FermentationBatchActual) => (
         <span>
-          {v}
+          {displayBatch(v)}
           {record.dump_date == null && record.yield_kg == null ? (
             <Tag style={{ marginInlineStart: 6 }}>未放罐</Tag>
           ) : record.yield_kg == null ? (
@@ -1296,7 +1265,9 @@ export default function ProductionDashboard() {
     <div className="p-4 flex flex-col gap-3">
       {/* 顶部导航块：第 4 位为当前产品 L-苯丙氨酸，第 5/6 位洛伐他汀/美伐他汀
           （复用 MP 管线），首位为汇总 Tab（原地切换五产线聚合视图） */}
-      <BoardNavBlocks hideCodes={hiddenOverviewCodes} />
+      <BoardNavBlocks hideCodes={hiddenOverviewCodes}
+        initialProduct={isProductionProductCode(requestedProduct) && !hiddenOverviewCodes.includes(requestedProduct)
+          ? requestedProduct : undefined} />
 
       {/* 顶部标题卡：汇总态标题切换、单产品操作按钮隐藏 */}
       <Card
@@ -1324,6 +1295,11 @@ export default function ProductionDashboard() {
                 停产历史
               </Button>
             )}
+            {!isSummaryView && statinProduct && (
+              <Button size="small" type="text" href={statinBatchHref(statinProduct)}>
+                发酵批次详情
+              </Button>
+            )}
             {/* 当前产线的计划外异常台账入口：屏幕居中弹出悬浮大卡片，
                 浮于页面之上就地查看/登记，不跳转页面 */}
             {!isSummaryView && visibleAnomalyProducts.some(({ key }) => key === productCode) && (
@@ -1333,7 +1309,7 @@ export default function ProductionDashboard() {
                 data-testid="anomaly-ledger-entry"
                 onClick={() => setAnomalyOpen(true)}
               >
-                异常记录
+                异常台账
               </Button>
             )}
             {!isSummaryView && (
@@ -1418,7 +1394,7 @@ export default function ProductionDashboard() {
                     icon={<DatabaseOutlined />}
                     onClick={() => void openActuals()}
                   >
-                    历史数据
+                    批次产量
                   </Button>
                 )}
                 <Button
@@ -1806,18 +1782,8 @@ export default function ProductionDashboard() {
             className="shadow-sm"
             styles={{ body: { padding: '12px 20px' } }}
           >
-            <div className="flex items-center justify-between flex-wrap gap-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <Text strong>{isCurrent ? '本月发酵进度' : '历史发酵进度'}</Text>
-                {!isCurrent && <Tag color="orange">历史周期</Tag>}
-              </div>
-              {!capacityMode && isCurrent && (
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  未设置计划产能，进度暂按批次数展示；请编辑「本月计划产能」后切换产能口径
-                </Text>
-              )}
-            </div>
             <BatchProgressBar
+              title={isCurrent ? '本月发酵进度' : <>历史发酵进度<Tag color="orange">历史周期</Tag></>}
               doneCount={doneWithYield}
               pendingCount={yieldPending}
               runningCount={runningCount}
@@ -1828,13 +1794,31 @@ export default function ProductionDashboard() {
             />
           </Card>
 
-          {/* 三台罐状态 */}
+          {/* 批次实时状态：一行一个在途批号；后端没给时间线数据时退回按罐展示 */}
           <Card
-            title="发酵罐实时状态"
+            title={showBatchTimeline ? '批次实时状态' : '发酵罐实时状态'}
             variant="borderless"
             className="shadow-sm"
             styles={{ body: { padding: 8 } }}
           >
+            {showBatchTimeline ? (
+              <BatchStatusTable
+                batches={board?.batches ?? []}
+                batchHref={batchHref}
+                isCurrent={isCurrent}
+                canOperate={canOperate}
+                canDelete={canDelete}
+                onConfirmInoculation={(batch: BoardBatch) =>
+                  openInoculateModal(batchInoculateTarget(batch))
+                }
+                onMarkMaintenance={(batch: BoardBatch) =>
+                  openMaintenanceModal(batch.action_tank_no ?? '')
+                }
+                onReleaseMaintenance={(batch: BoardBatch) =>
+                  void releaseMaintenance(batch.action_tank_no ?? '')
+                }
+              />
+            ) : (
             <Table
               rowKey={(t: BoardTank) =>
                 t.status === 'dumped' ? `dumped-${t.batch_no}` : t.tank_no
@@ -1844,6 +1828,7 @@ export default function ProductionDashboard() {
               dataSource={renderTanks}
               pagination={false}
             />
+            )}
           </Card>
             </>
           )}
@@ -1893,7 +1878,7 @@ export default function ProductionDashboard() {
                   <ThemedSeriesChart option={trendOption} style={{ height: 270 }} />
                 ) : (
                   <Empty
-                    description="暂无录入数据，请点击右上角「历史数据」录入批次产量"
+                    description="暂无产量记录，可在右上角「批次产量」中录入"
                     style={{ padding: '70px 0' }}
                   />
                 )}
@@ -1928,7 +1913,7 @@ export default function ProductionDashboard() {
 
       {/* 检修标注弹窗 */}
       <Modal
-        title={`标记检修：${maintTank?.tank_no || ''}`}
+        title={`标记检修：${maintTankNo}`}
         open={maintModalOpen}
         onOk={() => void submitMaintenance()}
         onCancel={() => setMaintModalOpen(false)}
@@ -1955,7 +1940,7 @@ export default function ProductionDashboard() {
 
       {/* 确认移种弹窗：记录实际移种时刻（分钟精度，支持补录） */}
       <Modal
-        title={`确认移种：${inoculateTank?.tank_no || ''}`}
+        title={`确认移种：${inoculateTarget?.tankNo || ''}`}
         open={inoculateModalOpen && canOperate}
         onOk={canOperate ? () => void submitInoculate() : undefined}
         onCancel={() => setInoculateModalOpen(false)}
@@ -1963,16 +1948,8 @@ export default function ProductionDashboard() {
         cancelText="取消"
       >
         <Space direction="vertical" style={{ width: '100%' }} size={12}>
-          <Text>
-            批次号：
-            {inoculateTank
-              ? (inoculateTank.composite_batch_no || primaryBatchNo(inoculateTank) || '-')
-              : '-'}
-          </Text>
-          <Text type="secondary">
-            排产移种时间：
-            {fmtShort(inoculateTank?.inoculate_plan_at ?? inoculateTank?.inoculate_at)}
-          </Text>
+          <Text>批次号：{inoculateTarget ? inoculateTarget.batchNo || '-' : '-'}</Text>
+          <Text type="secondary">排产移种时间：{fmtShort(inoculateTarget?.planAt)}</Text>
           <DatePicker
             showTime={{ format: 'HH:mm' }}
             format="YYYY-MM-DD HH:mm"
@@ -1989,7 +1966,7 @@ export default function ProductionDashboard() {
 
       {/* 历史数据抽屉：批次实际产量 */}
       <Drawer
-        title="批次产量历史数据"
+        title="批次产量"
         size={640}
         open={actualsOpen}
         onClose={() => setActualsOpen(false)}
@@ -2105,15 +2082,17 @@ export default function ProductionDashboard() {
           按当前扎帐月保存；输入 310000 表示 310 吨。留空保存则清除设置。
         </Text>
       </Modal>
-      {/* 产线异常悬浮卡：屏幕居中、浮于页面之上，就地查看/登记当前产线的计划外异常 */}
+      {/* 产线异常悬浮卡：屏幕居中、浮于页面之上，就地查看/登记当前产线的计划外异常。
+          关闭即销毁内容，重开时重新拉取，避免看到的是上次打开时的旧列表 */}
       <Modal
-        title={`${PRODUCT_NAMES[productCode] ?? PRODUCT_NAMES.FA}异常记录`}
+        title={`${PRODUCT_NAMES[productCode] ?? PRODUCT_NAMES.FA}异常台账`}
         open={anomalyOpen && visibleAnomalyProducts.some(({ key }) => key === productCode)}
         onCancel={() => setAnomalyOpen(false)}
         footer={null}
         centered
         width="min(1120px, calc(100vw - 48px))"
         mask={{ closable: true }}
+        destroyOnHidden
         styles={{
           body: {
             maxHeight: 'min(64vh, 620px)',

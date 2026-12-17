@@ -1,7 +1,10 @@
 import { notFound, redirect } from 'next/navigation'
 import { IdentityUnavailable } from '@/components/auth/IdentityUnavailable'
 import { ProcurementSettingsTabs } from '@/components/purchasing'
-import { fetchMaterialSourceConfig } from '@/lib/api/purchasing'
+import {
+  fetchContractLedgerConfig,
+  fetchMaterialSourceConfig,
+} from '@/lib/api/purchasing'
 import { getAuthHeaders, getCurrentSession } from '@/lib/auth'
 
 export const dynamic = 'force-dynamic'
@@ -12,13 +15,18 @@ export default async function ProcurementSettingsPage() {
   if (!user) redirect('/login')
   if (user.role !== 'admin') notFound()
 
-  const response = await fetchMaterialSourceConfig(await getAuthHeaders()).catch(() => null)
-  const initialLoadFailed = response === null
+  const headers = await getAuthHeaders()
+  const [response, ledgerResponse] = await Promise.all([
+    fetchMaterialSourceConfig(headers).catch(() => null),
+    fetchContractLedgerConfig(headers).catch(() => null),
+  ])
 
   return (
     <ProcurementSettingsTabs
       initialConfig={response?.data ?? null}
-      initialLoadFailed={initialLoadFailed}
+      initialLoadFailed={response === null}
+      initialLedgerConfig={ledgerResponse?.data ?? null}
+      initialLedgerLoadFailed={ledgerResponse === null}
     />
   )
 }

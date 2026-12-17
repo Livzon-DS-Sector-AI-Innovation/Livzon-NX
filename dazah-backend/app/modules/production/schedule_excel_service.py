@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import date, datetime, time, timedelta, timezone
 from io import BytesIO
@@ -17,8 +18,11 @@ import xlrd  # type: ignore[import-untyped]
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.production import fermentation_board_service
+from app.modules.production import fermentation_board_service, schedule_change_service
+from app.modules.production.schedule_change_service import PlanChange
 from app.modules.production.schedule_excel_models import ScheduleExcelArchive
+
+logger = logging.getLogger(__name__)
 
 
 def _serialize_cell(value: Any) -> Any:
@@ -262,6 +266,8 @@ async def create_archive(
         "discarded_changes": [],
         "truncated": False,
         "corrected": False,
+        "plan_changes": 0,
+        "plan_change_skipped": False,
     }
     if latest is not None and latest.rows:
         merged, report = (
@@ -305,6 +311,30 @@ async def create_archive(
         created_by=created_by,
     )
     session.add(archive)
+    await session.flush()
+    # 同产品换表：把新旧存档的安排逐项比对并记下少了 / 挪了 / 加了哪些批，
+    # 供按日期汇总提示补录。比对只是附带记录，出错不能挡住存档。
+    plan_changes: list[PlanChange] = []
+    if latest is not None and latest.rows:
+        try:
+            plan_changes = schedule_change_service.diff_archive_rows(
+                product_code=product_code,
+                old_rows=latest.rows,
+                new_rows=rows,
+            )
+        except Exception:
+            logger.exception(
+                "%s 排产变动比对失败，已跳过（存档照常保存）", product_code
+            )
+            report["plan_change_skipped"] = True
+    await schedule_change_service.save_plan_changes(
+        session,
+        plan_changes,
+        product_code=product_code,
+        source_archive_id=archive.id,
+        recorded_by=created_by,
+    )
+    report["plan_changes"] = len(plan_changes)
     await session.commit()
     await session.refresh(archive)
     return archive, report

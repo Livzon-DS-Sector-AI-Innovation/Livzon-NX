@@ -3,7 +3,7 @@
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, Literal, Self
 from uuid import UUID
 
 from pydantic import (
@@ -13,6 +13,7 @@ from pydantic import (
     Field,
     ValidationInfo,
     field_validator,
+    model_validator,
 )
 
 from app.modules.procurement.request_amounts import (
@@ -100,8 +101,50 @@ class SupplierResponse(BaseModel):
     import_row_number: int = Field(..., description="导入文件行号")
     import_columns: list[str] = Field(default_factory=list, description="导入字段")
     raw_data: dict[str, Any] = Field(default_factory=dict, description="原始行数据")
+    short_name: str = Field("", description="供应商简称")
+    credit_code: str = Field("", description="统一社会信用代码")
+    business_model: str = Field("", description="经营模式")
+    registered_address: str = Field("", description="注册地址")
+    business_scope: str = Field("", description="营业范围")
+    bank_name: str = Field("", description="银行名称")
+    bank_branch_name: str = Field("", description="开户行名称")
+    bank_account: str = Field("", description="银行账号")
+    account_name: str = Field("", description="账户名称")
+    bank_line_number: str = Field("", description="银行行号")
+    bank_province: str = Field("", description="银行省份")
+    bank_city: str = Field("", description="银行城市")
+    contact_name: str = Field("", description="联系人")
+    contact_phone: str = Field("", description="联系方式")
     created_at: datetime | None = Field(None, description="导入时间")
     updated_at: datetime | None = Field(None, description="更新时间")
+
+    @model_validator(mode="after")
+    def fill_profile_from_raw(self) -> Self:
+        raw = self.raw_data or {}
+        pairs = (
+            ("short_name", "供应商简称"),
+            ("credit_code", "统一社会信用代码"),
+            ("business_model", "经营模式"),
+            ("registered_address", "注册地址"),
+            ("business_scope", "营业范围"),
+            ("bank_name", "银行名称"),
+            ("bank_branch_name", "开户行名称"),
+            ("bank_account", "银行账号"),
+            ("account_name", "账户名称"),
+            ("bank_line_number", "银行行号"),
+            ("bank_province", "银行省份"),
+            ("bank_city", "银行城市"),
+            ("contact_name", "联系人"),
+            ("contact_phone", "联系方式"),
+        )
+        for field_name, label in pairs:
+            if not getattr(self, field_name) and raw.get(label) not in (None, ""):
+                setattr(self, field_name, str(raw[label]))
+        if not self.supplier_code and raw.get("供应商编码"):
+            self.supplier_code = str(raw["供应商编码"])
+        if not self.supplier_name and raw.get("供应商全称"):
+            self.supplier_name = str(raw["供应商全称"])
+        return self
 
 
 class SupplierListResponse(BaseModel):
@@ -111,11 +154,44 @@ class SupplierListResponse(BaseModel):
     meta: dict[str, Any] | None = None
 
 
+class SupplierRecordApiResponse(BaseModel):
+    code: int = Field(200, description="响应状态码")
+    message: str = Field("success", description="响应消息")
+    data: SupplierResponse | None = None
+    meta: dict[str, Any] | None = None
+
+
 class SupplierImportResult(BaseModel):
     imported_count: int = Field(0, description="导入记录数")
+    created_count: int = Field(0, description="新增供应商数")
+    updated_count: int = Field(0, description="补充更新的供应商数")
+    removed_count: int = Field(0, description="清洗掉的不完整供应商数")
     columns: list[str] = Field(default_factory=list, description="导入字段")
+    recognized_fields: list[str] = Field(
+        default_factory=list, description="识别出的字段"
+    )
+    recognized_by: str = Field("rules", description="rules 或 rules+ai")
     file_name: str = Field("", description="导入文件名")
     sheet_name: str = Field("", description="导入工作表")
+
+
+class SupplierProfileUpdate(BaseModel):
+    supplier_code: str = Field("", max_length=100, description="供应商编码")
+    supplier_name: str = Field("", max_length=255, description="供应商全称")
+    short_name: str = Field("", max_length=255, description="供应商简称")
+    credit_code: str = Field("", max_length=64, description="统一社会信用代码")
+    business_model: str = Field("", max_length=100, description="经营模式")
+    registered_address: str = Field("", description="注册地址")
+    business_scope: str = Field("", description="营业范围")
+    bank_name: str = Field("", max_length=255, description="银行名称")
+    bank_branch_name: str = Field("", max_length=255, description="开户行名称")
+    bank_account: str = Field("", max_length=64, description="银行账号")
+    account_name: str = Field("", max_length=255, description="账户名称")
+    bank_line_number: str = Field("", max_length=32, description="银行行号")
+    bank_province: str = Field("", max_length=64, description="银行省份")
+    bank_city: str = Field("", max_length=64, description="银行城市")
+    contact_name: str = Field("", max_length=100, description="联系人")
+    contact_phone: str = Field("", max_length=32, description="联系方式")
 
 
 class SupplierImportResponse(BaseModel):
@@ -517,6 +593,92 @@ class ContractGenerateRequest(BaseModel):
         description="质保金比例",
     )
     warranty_payment_method: str = Field("", description="质保金支付方式")
+    supplier_id: UUID | None = Field(None, description="供应商主数据 ID")
+    assign_contract_number: bool = Field(
+        False,
+        description="按签订日期、登录人和合同号群流水生成合同编号",
+    )
+    notify_contract_group: bool = Field(
+        False,
+        description="生成后把合同号发到合同汇报群",
+    )
+    highlight_fills: list[str] = Field(
+        default_factory=list,
+        description="按模板红色底色的顺序，页面上改过的填写内容",
+    )
+    table_widths: list[float] = Field(
+        default_factory=list,
+        description="采购明细表各列宽度百分比，按页面上拖好的列宽",
+    )
+
+
+class ContractDraftItem(BaseModel):
+    name: str = Field("", description="货物名称")
+    specification: str = Field("", description="规格")
+    quantity: Decimal | None = Field(None, description="数量")
+    unit: str = Field("", description="单位")
+    unit_price: Decimal | None = Field(None, description="单价")
+    item_code: str = Field("", description="物料编码")
+    manufacturer: str = Field("", description="生产厂家")
+    department: str = Field("", description="申请部门")
+    remarks: str = Field("", description="备注")
+
+
+class ContractDraft(BaseModel):
+    title: str = Field("", description="合同标题")
+    category: ContractCategory
+    contract_date: date
+    delivery_date: date | None = None
+    delivery_terms: str = ""
+    payment_terms: str = ""
+    tax_rate: Decimal = Decimal("13")
+    seller: ContractPartyInfo = Field(default_factory=ContractPartyInfo)
+    items: list[ContractDraftItem] = Field(default_factory=list)
+    attached_documents: str = ""
+    installation_days: int | None = None
+    warranty_months: int | None = None
+    response_hours: int | None = None
+    onsite_hours: int | None = None
+    maintenance_response_hours: int | None = None
+    overdue_days: int | None = None
+    jurisdiction: str = ""
+    attachment_note: str = ""
+    copies: int | None = None
+    buyer_copies: int | None = None
+    arrival_payment_condition: str = ""
+    arrival_payment_method: str = ""
+    arrival_payment_ratio: Decimal | None = None
+    warranty_payment_ratio: Decimal | None = None
+    warranty_payment_method: str = ""
+
+
+class ContractExtractQuestion(BaseModel):
+    field: str
+    prompt: str
+
+
+class ContractAward(BaseModel):
+    supplier_name: str = ""
+    supplier_id: UUID | None = None
+    reason: str = ""
+    items: list[ContractDraftItem] = Field(default_factory=list)
+
+
+class ContractExtractResult(BaseModel):
+    draft: ContractDraft
+    questions: list[ContractExtractQuestion] = Field(default_factory=list)
+    supplier_id: UUID | None = None
+    supplier_name: str = ""
+    author_letter: str = ""
+    author_error: str = ""
+    awards: list[ContractAward] = Field(default_factory=list)
+
+
+class ContractExtractApiResponse(BaseModel):
+    code: int = 200
+    message: str = "success"
+    data: ContractExtractResult
+    meta: dict[str, Any] | None = None
 
 
 class ContractTemplateField(BaseModel):
@@ -531,6 +693,21 @@ class ContractTemplateMetadata(BaseModel):
     category: ContractCategory
     label: str
     fields: list[ContractTemplateField]
+
+
+class ContractTemplateFile(BaseModel):
+    category: ContractCategory
+    label: str
+    uploaded: bool = False
+    filename: str = ""
+    updated_at: datetime | None = None
+
+
+class ContractTemplateFileListResponse(BaseModel):
+    code: int = 200
+    message: str = "success"
+    data: list[ContractTemplateFile]
+    meta: dict[str, Any] | None = None
 
 
 class ContractRecordResponse(BaseModel):
@@ -903,6 +1080,45 @@ class MaterialPriceDetailApiResponse(BaseModel):
     meta: dict[str, Any] | None = None
 
 
+class PlanReviewRow(BaseModel):
+    """单行预审结论。"""
+
+    row_number: int = Field(..., description="行号（含表头偏移）")
+    material_code: str = Field("", description="申报物料编码")
+    material_name: str = Field("", description="申报物料名称")
+    spec: str = Field("", description="申报规格型号")
+    unit: str = Field("", description="申报单位")
+    category: str = Field(
+        ..., description="分类：valve=阀门 flange=法兰 instrument=仪表 plain=普通五金"
+    )
+    conclusion: str = Field(
+        ..., description="结论：skip/ok=通过 warn=需补项 bad=不通过"
+    )
+    issues: list[str] = Field(default_factory=list, description="缺项/问题清单")
+    suggestion: str = Field("", description="缺项提示（可照抄的补法）")
+    notes: list[str] = Field(default_factory=list, description="补充说明")
+
+
+class PlanReviewPreview(BaseModel):
+    """申购单预审结果。"""
+
+    file_name: str = Field(..., description="来源文件名或表格标题")
+    sheet_name: str = Field("", description="工作表名")
+    header_row: int = Field(0, description="表头行号（0 表示链接来源）")
+    rows: list[PlanReviewRow] = Field(default_factory=list, description="逐行结论")
+    skipped_rows: int = Field(0, description="空行数量")
+    counts: dict[str, int] = Field(
+        default_factory=dict, description="结论计数（skip/ok/warn/bad）"
+    )
+
+
+class PlanReviewPreviewApiResponse(BaseModel):
+    code: int = Field(200, description="响应状态码")
+    message: str = Field("success", description="响应消息")
+    data: PlanReviewPreview
+    meta: dict[str, Any] | None = None
+
+
 class MaterialPriceFillMapping(BaseModel):
     """表格补价的列映射；不传时由后端自动识别。"""
 
@@ -1043,9 +1259,7 @@ class HardwarePlanCheckResult(BaseModel):
     sheet_name: str = Field(..., description="核对的工作表")
     title: str = Field("", description="表格标题")
     period: str | None = Field(None, description="计划年月，如 2026-12")
-    recognized_by: HardwarePlanRecognizedBy = Field(
-        ..., description="列标题识别方式"
-    )
+    recognized_by: HardwarePlanRecognizedBy = Field(..., description="列标题识别方式")
     rows: list[HardwarePlanGroupRow] = Field(
         default_factory=list, description="按物料编码汇总的核对结果"
     )
@@ -1069,6 +1283,7 @@ class HardwarePlanCheckApiResponse(BaseModel):
     message: str = Field("success", description="响应消息")
     data: HardwarePlanCheckResult
     meta: dict[str, Any] | None = None
+
 
 class PriceImportSampleRow(BaseModel):
     """预览样例行：识别结果的关键字段。"""
@@ -1148,4 +1363,131 @@ class PriceImportResultApiResponse(BaseModel):
     code: int = Field(200, description="响应状态码")
     message: str = Field("success", description="响应消息")
     data: PriceImportResult
+    meta: dict[str, Any] | None = None
+
+
+class ContractLedgerSheetInfo(BaseModel):
+    sheet_id: str = Field(..., description="子表 ID")
+    sheet_name: str = Field(..., description="子表名称")
+    recognized: bool = Field(..., description="是否识别为合同台账")
+    row_count: int = Field(0, description="已同步的合同行数；测试连接时为 0")
+
+
+class ContractLedgerConfigUpsert(BaseModel):
+    source_url: str = Field(
+        ...,
+        min_length=1,
+        max_length=1024,
+        description="飞书电子表格链接",
+    )
+
+
+class ContractLedgerConfigResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID = Field(..., description="配置 ID")
+    source_url: str = Field(..., description="飞书电子表格链接")
+    spreadsheet_title: str = Field("", description="电子表格标题")
+    sheets: list[ContractLedgerSheetInfo] = Field(
+        default_factory=list,
+        description="可见子表",
+    )
+    last_test_status: str = Field("", description="最近测试状态")
+    last_test_error: str = Field("", description="最近测试错误")
+    last_tested_at: datetime | None = Field(None, description="最近测试时间")
+    sync_status: str = Field("", description="同步状态")
+    sync_error: str = Field("", description="最近同步错误")
+    sync_started_at: datetime | None = Field(None, description="本次同步开始时间")
+    last_synced_at: datetime | None = Field(None, description="最近成功同步时间")
+    synced_row_count: int = Field(0, description="最近成功同步的合同行数")
+
+
+class ContractLedgerConfigApiResponse(BaseModel):
+    code: int = Field(200, description="响应状态码")
+    message: str = Field("success", description="响应消息")
+    data: ContractLedgerConfigResponse | None = None
+    meta: dict[str, Any] | None = None
+
+
+class ContractLedgerProbeResponse(BaseModel):
+    spreadsheet_title: str = Field(..., description="电子表格标题")
+    sheets: list[ContractLedgerSheetInfo] = Field(
+        default_factory=list,
+        description="识别到的子表",
+    )
+
+
+class ContractLedgerProbeApiResponse(BaseModel):
+    code: int = Field(200, description="响应状态码")
+    message: str = Field("success", description="响应消息")
+    data: ContractLedgerProbeResponse
+    meta: dict[str, Any] | None = None
+
+
+class ContractLedgerSyncResult(BaseModel):
+    config: ContractLedgerConfigResponse = Field(..., description="同步启动后的配置")
+
+
+class ContractLedgerSyncApiResponse(BaseModel):
+    code: int = Field(200, description="响应状态码")
+    message: str = Field("success", description="响应消息")
+    data: ContractLedgerSyncResult
+    meta: dict[str, Any] | None = None
+
+
+class ContractLedgerRowResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID = Field(..., description="台账行 ID")
+    sheet_id: str = Field(..., description="来源子表 ID")
+    sheet_name: str = Field("", description="来源子表名称")
+    source_row: int = Field(..., description="来源行号")
+    serial_no: str = Field("", description="序号")
+    signed_on: date | None = Field(None, description="签订日期")
+    signed_on_text: str = Field("", description="签订日期原文")
+    year: int | None = Field(None, description="签订年份")
+    month: int | None = Field(None, description="签订月份")
+    contract_name: str = Field("", description="合同名称")
+    counterparty: str = Field("", description="合同对象")
+    contract_number: str = Field("", description="合同号")
+    total_amount: str = Field("", description="合同总价")
+    amount_excluding_tax: str = Field("", description="不含税金额")
+    taxpayer_id: str = Field("", description="纳税人识别号")
+    signer: str = Field("", description="签订人")
+    remark: str = Field("", description="备注")
+    tax_rate: str = Field("", description="税率")
+
+
+class ContractLedgerCreate(BaseModel):
+    signed_on: date = Field(..., description="签订日期")
+    contract_name: str = Field(
+        ...,
+        min_length=1,
+        max_length=255,
+        description="合同名称",
+    )
+    counterparty: str = Field("", max_length=255, description="合同对象")
+    contract_number: str = Field(
+        ...,
+        min_length=1,
+        max_length=128,
+        description="合同号",
+    )
+    total_amount: str = Field("", max_length=64, description="合同总价")
+    amount_excluding_tax: str = Field("", max_length=64, description="合同列不含税金额")
+    signer: str = Field("", max_length=64, description="签订人")
+    remark: str = Field("", max_length=2000, description="备注")
+
+
+class ContractLedgerEntryApiResponse(BaseModel):
+    code: int = Field(200, description="响应状态码")
+    message: str = Field("success", description="响应消息")
+    data: ContractLedgerRowResponse
+    meta: dict[str, Any] | None = None
+
+
+class ContractLedgerListResponse(BaseModel):
+    code: int = Field(200, description="响应状态码")
+    message: str = Field("success", description="响应消息")
+    data: list[ContractLedgerRowResponse]
     meta: dict[str, Any] | None = None

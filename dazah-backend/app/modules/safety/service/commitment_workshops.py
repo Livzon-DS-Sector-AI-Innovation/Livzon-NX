@@ -13,7 +13,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
@@ -23,6 +23,9 @@ from app.modules.safety.models import (
     SafetyCommitmentWorkshopFill,
 )
 from app.modules.safety.service import safety_commitment_risk
+from app.modules.safety.service.commitment_card_forms import (
+    SPECIAL_WORK_BREAKDOWN,
+)
 from app.modules.safety.service.safety_commitment import (
     get_or_create_report,
 )
@@ -56,30 +59,26 @@ WORKSHOP_SEED_NAMES: tuple[str, ...] = (
 
 
 async def ensure_seed(db: AsyncSession) -> None:
-    """按名称补齐缺失的车间种子（幂等）：已有同名车间保留，不覆盖配置。"""
-    existing = {
-        row
-        for row in (
-            await db.execute(
-                select(SafetyCommitmentWorkshopConfig.workshop_name).where(
-                    SafetyCommitmentWorkshopConfig.is_deleted.is_(False)
-                )
-            )
-        ).scalars()
-    }
-    added = False
+    """仅在配置表从未初始化（含软删行为空）时播种一次种子车间。
+
+    之后完全以用户在「车间填报配置」保存的内容为准：增删改均不回填，
+    删掉的车间不会被种子自动加回（设置多少，显示多少）。
+    """
+    total = await db.scalar(
+        select(func.count())
+        .select_from(SafetyCommitmentWorkshopConfig)
+        .where(SafetyCommitmentWorkshopConfig.is_deleted.is_(False))
+    )
+    if total:
+        return
     for idx, name in enumerate(WORKSHOP_SEED_NAMES):
-        if name in existing:
-            continue
         db.add(
             SafetyCommitmentWorkshopConfig(
                 id=uuid4(), workshop_name=name, sort_order=idx, is_enabled=True
             )
         )
-        added = True
-    if added:
-        await db.commit()
-        logger.info("安全承诺车间配置已补齐种子（%s 个）", len(WORKSHOP_SEED_NAMES))
+    await db.commit()
+    logger.info("安全承诺车间配置已初始化种子（%s 个）", len(WORKSHOP_SEED_NAMES))
 
 
 async def list_configs(
@@ -128,6 +127,10 @@ async def save_configs(
         row.reporter_name = str(payload.get("reporter_name") or "").strip() or None
         row.sort_order = int(payload.get("sort_order") or idx)
         row.is_enabled = bool(payload.get("is_enabled", True))
+    # 保存内容即最终配置：提交里没有的既有行按用户删除处理（软删）
+    for ws_id, row in existing.items():
+        if ws_id not in seen_ids:
+            row.is_deleted = True
     await db.commit()
     return await list_configs(db, ensure=False)
 
@@ -210,17 +213,146 @@ async def save_workshop_fill(
     return fill
 
 
-def _merge_latest(fills: list[SafetyCommitmentWorkshopFill]) -> dict[str, Any]:
-    """汇总草稿：以最近提交的车间填报为基线（各车间填全厂口径全套）。"""
-    ordered = sorted(
-        fills, key=lambda row: row.filled_at or datetime.min.replace(tzinfo=UTC)
-    )
-    baseline: dict[str, Any] = {}
-    for row in ordered:
+# 全厂汇总：数字类字段按各车间填报求和
+_AGG_SUM_KEYS = (
+    "workshop_running",
+    "workshop_stopped",
+    "workshop_maintenance",
+    "trial_production_count",
+    "startup_count",
+    "shutdown_count",
+    "hazard_count",
+)
+# 特殊作业子项清单与表单共用同一份（承诺公告「生产企业状态」口径）；
+# 总数 = 各子项相加（派生值）
+_AGG_SPECIAL_WORK_KEYS = tuple(key for key, _label in SPECIAL_WORK_BREAKDOWN)
+# 状态类字段从严汇总：任一车间「否」→全厂「否」，全部「是」→「是」
+_AGG_STRICT_KEYS = (
+    "hazard_rectified",
+    "hazard_temp_measures",
+    "major_hazard_safe",
+    "responsibility_implemented",
+)
+
+
+def _aggregate_fills(
+    fills: list[SafetyCommitmentWorkshopFill],
+) -> dict[str, Any]:
+    """各车间填报数据 → 全厂汇总 enterprise_status。
+
+    车间按装置六态互斥填报（每套装置只计一种：运行/停产/检修/试生产/开车/
+    停车）。明细数字按各车间求和；状态类从严（任一车间「否」→全厂「否」，
+    全部「是」→「是」，未填/不涉及→None）；承包商作业任一车间有即全厂
+    「有」，培训仅在今日确有承包商作业的车间中从严；罐区防火堤内动火
+    任一车间「是」即全厂「是」（「不涉及」按「否」计）；人数由安全部填，
+    车间填报不涉及。
+
+    装置套数按承诺公告注行换算（公告原文：生产装置总套数(包括试生产
+    装置数)=正在运行装置套数+已停产装置套数+正在停车装置套数+正在开车
+    装置套数）：
+
+    - 正在运行装置套数 = 运行 + 试生产（试生产装置计入运行）；
+    - 已停产装置套数 = 停产 + 检修（检修中的装置按已停产计）；
+    - 生产装置总套数 = 以上两项 + 正在停车 + 正在开车（派生值，不取各
+      车间填的总数格）；检修、试生产套数另存供「其他填报项」展示。
+    特殊作业总数 = 各类子项相加（派生值）。
+    """
+    totals = {key: 0 for key in _AGG_SUM_KEYS}
+    totals["special_work_total"] = 0
+    special_work = {key: 0 for key in _AGG_SPECIAL_WORK_KEYS}
+    tri_values: dict[str, list[bool]] = {key: [] for key in _AGG_STRICT_KEYS}
+    dike_values: list[bool] = []
+    contractor_any = False
+    contractor_trainings: list[bool] = []
+
+    for row in fills:
         fields = row.fields if isinstance(row.fields, dict) else {}
-        if fields:
-            baseline = fields
-    return baseline
+        if not fields:
+            continue
+
+        def _norm_tri(value: Any) -> str:
+            """兼容两种存储形态：表单字符串 yes/no/na 与企业状态布尔。"""
+            text = str(value if value is not None else "").strip().lower()
+            if text in ("yes", "true"):
+                return "yes"
+            if text in ("no", "false"):
+                return "no"
+            if text == "na":
+                return "na"
+            return "unknown"
+
+        for key in _AGG_SUM_KEYS:
+            totals[key] += max(int(fields.get(key) or 0), 0)
+        # 特殊作业子项嵌套在 special_work 字典下；总数 = 子项相加（派生）
+        row_sw = fields.get("special_work")
+        row_sw = row_sw if isinstance(row_sw, dict) else {}
+        totals["special_work_total"] += sum(
+            max(int(row_sw.get(key) or 0), 0) for key in _AGG_SPECIAL_WORK_KEYS
+        )
+        for key in _AGG_SPECIAL_WORK_KEYS:
+            special_work[key] += max(int(row_sw.get(key) or 0), 0)
+        if _norm_tri(fields.get("contractor_work")) == "yes":
+            contractor_any = True
+            # 培训统计只纳入今日确有承包商作业的车间（无/不涉及的车间跳过）
+            trained = _norm_tri(fields.get("contractor_trained"))
+            if trained in ("yes", "no"):
+                contractor_trainings.append(trained == "yes")
+        for key in _AGG_STRICT_KEYS:
+            raw = _norm_tri(fields.get(key))
+            if raw in ("yes", "no"):
+                tri_values[key].append(raw == "yes")
+        # 罐区防火堤内动火：任一车间「是」→全厂「是」；「不涉及」= 无此作业
+        raw_dike = _norm_tri(fields.get("dike_hot_work"))
+        if raw_dike in ("yes", "no", "na"):
+            dike_values.append(raw_dike == "yes")
+
+    def _strict(values: list[bool]) -> bool | None:
+        if not values:
+            return None
+        return False if False in values else True
+
+    contractor_trained: bool | None = None
+    if contractor_any and contractor_trainings:
+        contractor_trained = False if False in contractor_trainings else True
+    # 「是否存在」类问题与从严相反：任一车间「是」即全厂「是」
+    dike_hot_work: bool | None = None
+    if dike_values:
+        dike_hot_work = True if True in dike_values else False
+
+    # 公告口径：运行含试生产、停产含检修；总套数 = 运行 + 已停产 + 停车 + 开车
+    units_running = (
+        totals["workshop_running"] + totals["trial_production_count"]
+    )
+    units_stopped = (
+        totals["workshop_stopped"] + totals["workshop_maintenance"]
+    )
+    return {
+        "workshop_total": (
+            units_running + units_stopped
+            + totals["startup_count"] + totals["shutdown_count"]
+        ),
+        "workshop_running": units_running,
+        "workshop_stopped": units_stopped,
+        "workshop_maintenance": totals["workshop_maintenance"],
+        "trial_production_count": totals["trial_production_count"],
+        "startup_count": totals["startup_count"],
+        "shutdown_count": totals["shutdown_count"],
+        "special_work_total": totals["special_work_total"],
+        "special_work": dict(special_work),
+        "dike_hot_work": dike_hot_work,
+        "hazard_count": totals["hazard_count"],
+        "hazard_rectified": _strict(tri_values["hazard_rectified"]),
+        "hazard_temp_measures": _strict(tri_values["hazard_temp_measures"]),
+        "contractor_work": contractor_any,
+        "contractor_trained": contractor_trained,
+        "major_hazard_safe": _strict(tri_values["major_hazard_safe"]),
+        "responsibility_implemented": _strict(
+            tri_values["responsibility_implemented"]
+        ),
+        "person_main": "",
+        "person_tech": "",
+        "person_ops": "",
+    }
 
 
 def _summary_snapshot(
@@ -264,7 +396,7 @@ async def summarize_if_complete(
     if report.workshop_summary:
         return False, report
     report.workshop_summary = _summary_snapshot(fills)
-    report.enterprise_status = _merge_latest(fills)
+    report.enterprise_status = _aggregate_fills(fills)
     report.fill_source = "feishu_summary"
     try:
         await record_audit_log(
@@ -341,12 +473,17 @@ async def fills_progress(db: AsyncSession, report_date: date | str) -> dict[str,
 
 
 async def search_person_options(
-    db: AsyncSession, keyword: str = "", limit: int = 50
+    db: AsyncSession,
+    keyword: str = "",
+    limit: int = 50,
+    open_ids: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """全厂已绑定飞书的人员候选（车间填报人/安全部/签署人选人用）。
 
     与 identity/personnel 不同：这里按安全承诺页权限放行，直接返回
     open_id，避免普通账号因无 identity:read 拿不到联系人字段而搜不到人。
+    open_ids 传入时按 open_id 精确回查（设置页回显存量推送对象的姓名），
+    此时忽略 keyword。
     """
     from app.platform.identity.models import User
 
@@ -359,7 +496,9 @@ async def search_person_options(
         .order_by(User.name.asc())
         .limit(max(1, min(limit, 200)))
     )
-    if keyword.strip():
+    if open_ids:
+        stmt = stmt.where(User.feishu_open_id.in_(open_ids))
+    elif keyword.strip():
         stmt = stmt.where(User.name.ilike(f"%{keyword.strip()}%"))
     rows = (await db.execute(stmt)).all()
     return [

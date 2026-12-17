@@ -1,4 +1,5 @@
 {
+  "/equipment/feishu-sync": "equipment:inspection",
   "/equipment/assets/[workshop]": "equipment:assets",
   "/equipment/inspection/[workshop]": "equipment:inspection",
   "/hr/contract-approval-results": "hr:contracts:contract-approval-results",
@@ -12,6 +13,8 @@
   "/hr/training/ledger/new": "hr:training:training-ledger",
   "/hr/training/new-employee/[planId]": "hr:training:new-employee-training",
   "/hr/training/notification": "hr:training:sign-in-sheet",
+  "/production/feishu-sync": "production:overview",
+  "/production/daily-report": "production:anomalies",
   "/production/batches": "production:overview",
   "/production/batches/data/doramectin": "production:overview",
   "/production/batches/data/l-phenylalanine": "production:overview",
@@ -51,6 +54,8 @@
   "/production/batches/workshop/203/qc-inspection": "production:batches:workshop-203",
   "/production/batches/workshop/203/traceability": "production:batches:workshop-203",
   "/production/fermentation": "production:overview",
+  "/production/workbench": "production:overview",
+  "/production/workbench/intermediate": "production:shift-log:shift-log-quality",
   "/production/pressure/audit": "production:pressure",
   "/production/pressure/manual-input": "production:pressure",
   "/production/pressure/ocr-input": "production:pressure",

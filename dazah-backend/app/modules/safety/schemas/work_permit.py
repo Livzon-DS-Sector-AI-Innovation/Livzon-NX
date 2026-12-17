@@ -80,6 +80,10 @@ class MiaoPermitDetailResponse(MiaoPermitItem):
     gas_records: list[dict[str, Any]] = Field(default_factory=list)
     measure_signs: list[dict[str, Any]] = Field(default_factory=list)
     logs: list[dict[str, Any]] = Field(default_factory=list)
+    rendered: dict[str, Any] = Field(
+        default_factory=dict,
+        description="妙搭整票全文（rendered.measureSections 含条文原文/勾选态/签字人）",
+    )
     detail_fetched_at: datetime | None = None
 
 

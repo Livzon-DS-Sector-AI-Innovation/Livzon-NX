@@ -113,6 +113,28 @@ def _apply_temperature(
         body["temperature"] = temperature
 
 
+def _model_uses_qwen_thinking(model_name: str) -> bool:
+    normalized = model_name.strip().lower()
+    return "qwen3" in normalized or "qwen-3" in normalized
+
+
+def _apply_thinking(
+    body: JsonObject,
+    enabled: bool,
+    model_name: str,
+    budget: int | None = None,
+) -> None:
+    """Qwen3 思考用 enable_thinking，并用 thinking_budget 限制长度。"""
+    if _model_uses_qwen_thinking(model_name):
+        if enabled:
+            body["enable_thinking"] = True
+            if budget is not None:
+                body["thinking_budget"] = budget
+        return
+    if enabled:
+        body["thinking"] = {"type": "enabled"}
+
+
 class LLMClient:
     """Unified LLM client for all modules.
 
@@ -151,6 +173,7 @@ class LLMClient:
         custom_context: str | None = None,
         timeout: int | None = None,
         *,
+        thinking_budget: int | None = None,
         model_selection: ModelSelection | None = None,
     ) -> str:
         """Send a chat completion request and return the response text.
@@ -216,8 +239,7 @@ class LLMClient:
             _apply_temperature(body, temp, config.model_name)
             if response_format:
                 body["response_format"] = {"type": response_format}
-            if thinking:
-                body["thinking"] = {"type": "enabled"}
+            _apply_thinking(body, thinking, config.model_name, thinking_budget)
 
             try:
                 resp = await client.post("/chat/completions", json=body)
@@ -281,8 +303,7 @@ class LLMClient:
             }
             _set_max_tokens(body, max_tokens, config.model_name)
             _apply_temperature(body, temperature, config.model_name)
-            if thinking:
-                body["thinking"] = {"type": "enabled"}
+            _apply_thinking(body, thinking, config.model_name)
             try:
                 response = await client.post("/chat/completions", json=body)
             except httpx.TimeoutException as exc:
@@ -318,7 +339,9 @@ class LLMClient:
         config_type: str = "text",
         enable_thinking: bool | None = None,
         timeout: int | None = None,
+        max_tokens: int = 16384,
         *,
+        thinking_budget: int | None = None,
         model_selection: ModelSelection | None = None,
     ) -> JsonObject:
         """Chat + parse JSON response.
@@ -339,9 +362,11 @@ class LLMClient:
             messages,
             response_format="json_object",
             temperature=temperature,
+            max_tokens=max_tokens,
             config_type=config_type,
             enable_thinking=enable_thinking,
             timeout=timeout,
+            thinking_budget=thinking_budget,
             model_selection=model_selection,
         )
 
@@ -402,7 +427,10 @@ class LLMClient:
         image_urls: list[str],
         temperature: float | None = None,
         max_tokens: int = 16384,
+        timeout: int | None = None,
+        enable_thinking: bool | None = None,
         *,
+        thinking_budget: int | None = None,
         model_selection: ModelSelection | None = None,
     ) -> str:
         """Send a multimodal chat request with images.
@@ -417,9 +445,24 @@ class LLMClient:
             Response text from LLM
         """
         client, config = await self._get_client_and_config("vision", model_selection)
+        if timeout is not None:
+            await client.aclose()
+            client = provider_client(
+                base_url=config.api_base_url.rstrip("/"),
+                headers={
+                    "Authorization": f"Bearer {config.api_key}",
+                    "Content-Type": "application/json",
+                },
+                timeout=timeout,
+            )
 
         try:
             temp = temperature if temperature is not None else config.temperature
+            thinking = (
+                getattr(config, "enable_thinking", False)
+                if enable_thinking is None
+                else enable_thinking
+            )
 
             image_parts: list[JsonObject] = []
             for url in image_urls:
@@ -441,6 +484,7 @@ class LLMClient:
             }
             _set_max_tokens(body, max_tokens, config.model_name)
             _apply_temperature(body, temp, config.model_name)
+            _apply_thinking(body, thinking, config.model_name, thinking_budget)
 
             try:
                 resp = await client.post("/chat/completions", json=body)
@@ -469,6 +513,10 @@ class LLMClient:
         image_urls: list[str],
         expected_keys: list[str] | None = None,
         temperature: float | None = None,
+        max_tokens: int = 16384,
+        timeout: int | None = None,
+        enable_thinking: bool | None = None,
+        thinking_budget: int | None = None,
     ) -> JsonObject:
         """Vision chat + parse JSON response.
 
@@ -485,6 +533,10 @@ class LLMClient:
             text_prompt,
             image_urls,
             temperature=temperature,
+            max_tokens=max_tokens,
+            timeout=timeout,
+            enable_thinking=enable_thinking,
+            thinking_budget=thinking_budget,
         )
 
         # Strip markdown code fences
@@ -543,7 +595,8 @@ class LLMClient:
                 await client.aclose()
         except Exception:
             return {
-                "status": "error", "detail": "LLM 服务暂不可用，请检查配置或稍后重试"
+                "status": "error",
+                "detail": "LLM 服务暂不可用，请检查配置或稍后重试",
             }
 
     async def active_model_name(self, config_type: str = "text") -> str:
@@ -601,8 +654,7 @@ class LLMClient:
         }
         _set_max_tokens(body, max_tokens, config.model_name)
         _apply_temperature(body, temp, config.model_name)
-        if thinking:
-            body["thinking"] = {"type": "enabled"}
+        _apply_thinking(body, thinking, config.model_name)
 
         try:
             async with provider_client(

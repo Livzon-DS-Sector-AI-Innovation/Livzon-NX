@@ -87,6 +87,8 @@ def _clean_signers(value: list[dict[str, Any]] | None) -> list[dict[str, str]]:
                 "role": str(item.get("role") or "").strip(),
                 "name": str(item.get("name") or "").strip(),
                 "open_id": open_id,
+                # 承诺公告公示用电话（可空，缺省回退用户资料手机号）
+                "phone": str(item.get("phone") or "").strip(),
             }
         )
     return cleaned
@@ -168,6 +170,9 @@ def _build_detail(
         commitment_signers=list(model.commitment_signers or []),
         commitment_safety_user_ids=list(
             model.commitment_safety_user_ids or []
+        ),
+        commitment_announce_user_ids=list(
+            model.commitment_announce_user_ids or []
         ),
         commitment_summary_push_time=(
             model.commitment_summary_push_time or "14:00"
@@ -263,6 +268,9 @@ async def update_safety_feishu_app_settings(
                 ),
                 commitment_safety_user_ids=list(
                     data.commitment_safety_user_ids or []
+                ),
+                commitment_announce_user_ids=list(
+                    data.commitment_announce_user_ids or []
                 ),
                 commitment_summary_push_time=(
                     _clean_optional(data.commitment_summary_push_time) or "14:00"
@@ -368,6 +376,10 @@ async def update_safety_feishu_app_settings(
             if "commitment_safety_user_ids" in data.model_fields_set:
                 model.commitment_safety_user_ids = list(
                     data.commitment_safety_user_ids or []
+                )
+            if "commitment_announce_user_ids" in data.model_fields_set:
+                model.commitment_announce_user_ids = list(
+                    data.commitment_announce_user_ids or []
                 )
             if "commitment_summary_push_time" in data.model_fields_set:
                 model.commitment_summary_push_time = (

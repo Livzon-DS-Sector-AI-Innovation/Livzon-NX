@@ -17,7 +17,7 @@ from .capabilities import (
     probe_api_base_url,
     probe_model_connection,
 )
-from .config import LLMConfigModel
+from .config import LLMConfigModel, model_supports_vision
 from .encryption import decrypt_api_key, encrypt_api_key, mask_api_key
 from .exceptions import LLMConfigError
 from .http_security import validate_provider_url
@@ -163,12 +163,19 @@ def _detection_response(
     )
 
 
+def _stored_config_type(config: LLMConfigModel) -> str:
+    if config.config_type != "vision" and model_supports_vision(config.model_name):
+        return "vision"
+    return config.config_type
+
+
 def _to_response(config: LLMConfigModel) -> LLMConfigResponse:
+    config_type = _stored_config_type(config)
     return LLMConfigResponse(
         id=str(config.id),
         config_name=config.config_name,
-        config_type=config.config_type,
-        capabilities=_capability_names(config.config_type),
+        config_type=config_type,
+        capabilities=_capability_names(config_type),
         api_base_url=config.api_base_url,
         api_key_masked=mask_api_key(config.encrypted_api_key),
         model_name=config.model_name,
@@ -256,7 +263,7 @@ async def create_config(
 
     config = LLMConfigModel(
         config_name=data.config_name,
-        config_type="unknown",
+        config_type="vision" if model_supports_vision(data.model_name) else "unknown",
         api_base_url=data.api_base_url,
         encrypted_api_key=encrypt_api_key(data.api_key),
         model_name=data.model_name,
@@ -331,7 +338,10 @@ async def update_config(
         )
     ):
         # A changed endpoint, credential or model invalidates the last probe result.
-        update_data["config_type"] = "unknown"
+        model_name = update_data.get("model_name", config.model_name)
+        update_data["config_type"] = (
+            "vision" if model_supports_vision(str(model_name)) else "unknown"
+        )
 
     if data.is_active is True:
         await _deactivate_other_configs(db, exclude_id=config.id)
@@ -473,8 +483,9 @@ async def test_connection(
         )
     except LLMConfigError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    config_type = _stored_config_type(config)
     return LLMCapabilityDetectionResponse(
-        config_type=config.config_type,
-        capabilities=_capability_names(config.config_type),
+        config_type=config_type,
+        capabilities=_capability_names(config_type),
         detail="模型连接正常",
     )

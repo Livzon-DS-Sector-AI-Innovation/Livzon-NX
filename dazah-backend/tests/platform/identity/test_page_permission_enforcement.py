@@ -415,7 +415,26 @@ def test_feishu_sync_config_routes_cover_overview_page():
     assert binding is not None
     assert "production:overview" in binding.page_keys
     assert binding.permission == "operate"
+    assert binding.sensitive_action == "sync_config"
     assert binding.scope_adapter == "production.feishu"
+
+
+@pytest.mark.parametrize(
+    ("method", "suffix"),
+    [
+        ("POST", "/config"),
+        ("POST", "/config/test"),
+        ("POST", "/{table_id}/sync"),
+    ],
+)
+def test_schedule_feishu_routes_follow_scheduling_visibility(method, suffix):
+    binding = page_policy.api_binding_for_route(
+        method, f"/api/v1/production/feishu/schedule{suffix}"
+    )
+    assert binding is not None
+    assert binding.page_keys == ("production:plan:scheduling",)
+    assert binding.permission == "query"
+    assert binding.sensitive_action is None
 
 
 def test_overview_delete_action_name_is_batch_specific():

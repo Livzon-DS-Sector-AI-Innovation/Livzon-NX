@@ -98,4 +98,20 @@ async def submit_commitment_signature(request: Request) -> JSONResponse:
             image_key=image_key,
             reused=False,
         )
+        # 全部签署人签完 → 公告生效，向公告接收人推当日生效公告卡
+        # （推送失败只记日志，不影响签名提交结果）
+        try:
+            from app.modules.safety.service.commitment_notify import (
+                push_announcement_if_effective,
+            )
+
+            await push_announcement_if_effective(
+                db, str(payload.get("rdate") or "")
+            )
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception(
+                "承诺公告生效推送失败: date=%s", payload.get("rdate")
+            )
     return JSONResponse(content={"code": 200, "message": "签名成功，承诺公告已生效"})

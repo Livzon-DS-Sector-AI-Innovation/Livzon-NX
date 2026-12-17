@@ -291,6 +291,20 @@ it('lets an enforced module root render when its overview entry is authorized', 
   expect(response.headers.get('location')).toBeNull()
 })
 
+it('restores the workshop landing while keeping the plant-wide trace restricted', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(JSON.stringify({ data: {
+    role: 'user', page_permissions: [{
+      page_key: 'production:batches:workshop-203', module_code: 'production', permissions: ['access', 'query'],
+    }],
+  } }))))
+  const root = 'http://frontend.test/production'
+  const workshop = root + '/batches/workshop/203'
+  expect((await proxy(sessionRequest(root + '/workbench?product=FA'))).headers.get('location')).toBe(root)
+  expect((await proxy(sessionRequest(root))).headers.get('location')).toBe(workshop)
+  expect((await proxy(sessionRequest(workshop))).headers.get('x-middleware-next')).toBe('1')
+  expect((await proxy(sessionRequest(workshop + '/traceability'))).status).toBe(403)
+})
+
 it('rewrites an access-only overview and denies a write to it', async () => {
   vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(JSON.stringify({ data: {
     role: 'user', page_permissions: [{
@@ -371,4 +385,20 @@ it.each([
     : null)
   expect(response.headers.get('cache-control')).toContain('no-store')
   expect(new Headers(fetchMock.mock.calls[0][1].headers).get('Authorization')).toBe('Bearer simulation-fixture')
+})
+
+it.each([
+  ['equipment', 'equipment:maintenance'],
+  ['production', 'production:plan:scheduling'],
+])('guards the %s sync route with the user’s own queryable pages', async (module, page) => {
+  const path = 'http://frontend.test/' + module + '/feishu-sync'
+  const request = async (key: string, permissions: string[]) => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ data: {
+      role: 'user', page_permissions: [{ page_key: key, module_code: module, permissions }],
+    } })))
+    return proxy(sessionRequest(path))
+  }
+  expect((await request(page, ['access', 'query'])).headers.get('x-middleware-next')).toBe('1')
+  expectAccessNotice(await request(page, ['access']))
+  expect((await request(module + ':unrelated', ['access', 'query'])).status).toBe(403)
 })

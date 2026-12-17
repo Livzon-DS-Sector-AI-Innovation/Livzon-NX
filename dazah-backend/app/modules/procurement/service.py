@@ -2,6 +2,7 @@
 
 import csv
 import json
+import logging
 import re
 from collections.abc import Iterator, Sequence
 from datetime import UTC, date, datetime, timedelta
@@ -27,7 +28,6 @@ from openpyxl.styles import (
 )
 from openpyxl.utils import get_column_letter
 from openpyxl.utils.exceptions import InvalidFileException
-from openpyxl.worksheet._read_only import ReadOnlyWorksheet
 from openpyxl.worksheet.hyperlink import Hyperlink
 from openpyxl.worksheet.page import PageMargins
 from openpyxl.worksheet.properties import (
@@ -90,9 +90,12 @@ from app.modules.procurement.schemas import (
     PurchaseRequestStatus,
     PurchaseRequestUpdate,
     SupplierImportResult,
+    SupplierProfileUpdate,
     SupplierResponse,
 )
 from app.platform.identity.data_scope import current_page_actor
+
+logger = logging.getLogger(__name__)
 
 MONEY_PATTERN = r"[¥￥]?\s*([0-9]+(?:\.[0-9]+)?)"
 NUMBER_PATTERN = r"[0-9]+(?:\.[0-9]+)?"
@@ -504,6 +507,7 @@ async def import_supplier_table_file(
     file_bytes: bytes,
     *,
     file_name: str,
+    clean: bool = True,
 ) -> SupplierImportResult:
     if not file_bytes:
         raise ValueError("上传文件为空")
@@ -521,20 +525,43 @@ async def import_supplier_table_file(
         raise ProcurementOperationError(
             422, "无法读取供应商清单", ProcurementErrorCode.INVALID_TABLE
         ) from exc
+    from app.modules.procurement.supplier_profile import (
+        PROFILE_LABELS,
+        collapse_profiles,
+        recognize_columns,
+    )
+
+    recognition = await recognize_columns(columns, rows)
+    profiles = collapse_profiles(rows, recognition.mapping)
+    if not profiles:
+        raise ProcurementOperationError(
+            422,
+            "表格中没有可识别的供应商",
+            ProcurementErrorCode.INVALID_TABLE,
+        )
     suppliers = [
-        _build_supplier_from_row(
-            raw_data=row_data,
-            columns=columns,
+        _supplier_from_profile(
+            profile,
             file_name=file_name,
             sheet_name=sheet_name,
-            row_number=row_number,
+            row_number=index,
         )
-        for row_number, row_data in rows
+        for index, profile in enumerate(profiles, start=2)
     ]
-    imported_count = await SupplierRepository(db).replace_all(suppliers)
+    created_count, updated_count = await SupplierRepository(db).merge_suppliers(
+        suppliers
+    )
+    removed_count = 0
+    if clean:
+        removed_count = await SupplierRepository(db).remove_incomplete_suppliers()
     return SupplierImportResult(
-        imported_count=imported_count,
-        columns=columns,
+        imported_count=created_count + updated_count,
+        created_count=created_count,
+        updated_count=updated_count,
+        removed_count=removed_count,
+        columns=list(PROFILE_LABELS),
+        recognized_fields=list(recognition.labels),
+        recognized_by=recognition.recognized_by,
         file_name=file_name,
         sheet_name=sheet_name,
     )
@@ -871,9 +898,7 @@ def _build_import_item(
         if item_category is None:
             raise ValueError("加急单明细缺少申请类型")
     elif item_category is not None and item_category.value != category_value:
-        raise ValueError(
-            f"申请类型“{item_category.value}”与采购分类不一致"
-        )
+        raise ValueError(f"申请类型“{item_category.value}”与采购分类不一致")
 
     item_uses_material_fields = (
         item_category.value if item_category is not None else category_value
@@ -1219,13 +1244,126 @@ async def export_purchase_order_lines_xlsx(
     return output.getvalue()
 
 
+async def update_supplier_profile(
+    db: AsyncSession,
+    supplier_id: UUID,
+    payload: SupplierProfileUpdate,
+) -> SupplierResponse:
+    from app.modules.procurement.supplier_profile import PROFILE_LABELS
+
+    supplier = await SupplierRepository(db).get_active(supplier_id)
+    if supplier is None:
+        raise ValueError("供应商不存在")
+    raw = {
+        "供应商编码": payload.supplier_code.strip(),
+        "供应商全称": payload.supplier_name.strip(),
+        "供应商简称": payload.short_name.strip(),
+        "统一社会信用代码": payload.credit_code.strip(),
+        "经营模式": payload.business_model.strip(),
+        "注册地址": payload.registered_address.strip(),
+        "营业范围": payload.business_scope.strip(),
+        "银行名称": payload.bank_name.strip(),
+        "开户行名称": payload.bank_branch_name.strip(),
+        "银行账号": payload.bank_account.strip(),
+        "账户名称": payload.account_name.strip(),
+        "银行行号": payload.bank_line_number.strip(),
+        "银行省份": payload.bank_province.strip(),
+        "银行城市": payload.bank_city.strip(),
+        "联系人": payload.contact_name.strip(),
+        "联系方式": payload.contact_phone.strip(),
+    }
+    supplier.supplier_code = raw["供应商编码"]
+    supplier.supplier_name = raw["供应商全称"]
+    supplier.import_columns = list(PROFILE_LABELS)
+    supplier.raw_data = raw
+    await db.flush()
+    return SupplierResponse.model_validate(supplier)
+
+
+async def _prepare_generated_contract(
+    db: AsyncSession,
+    payload: ContractGenerateRequest,
+    *,
+    actor_name: str,
+) -> ContractGenerateRequest:
+    updates: dict[str, Any] = {}
+    if payload.supplier_id is not None:
+        from app.modules.procurement.contract_extract import (
+            overlay_supplier,
+            supplier_profile_by_id,
+        )
+        from app.modules.procurement.schemas import ContractDraft
+
+        _, profile = await supplier_profile_by_id(db, payload.supplier_id)
+        draft = ContractDraft(
+            title=payload.title,
+            category=payload.category,
+            contract_date=payload.contract_date,
+            seller=payload.seller,
+        )
+        overlaid = overlay_supplier(draft, profile)
+        updates["seller"] = overlaid.seller
+        if not payload.title.strip() and overlaid.seller.name:
+            updates["title"] = f"{overlaid.seller.name}合同"
+    if payload.assign_contract_number:
+        from app.modules.procurement.contract_numbering import (
+            ContractNumberSourceError,
+            UnknownContractAuthorError,
+            allocate_contract_number,
+        )
+
+        try:
+            number = await allocate_contract_number(
+                db,
+                contract_date=payload.contract_date,
+                author_name=actor_name,
+            )
+        except UnknownContractAuthorError as exc:
+            raise ValueError(str(exc)) from exc
+        except ContractNumberSourceError as exc:
+            raise ValueError(str(exc)) from exc
+        updates["contract_number"] = number
+    if not updates:
+        return payload
+    return payload.model_copy(update=updates)
+
+
+def _contract_record_payload(payload: ContractGenerateRequest) -> dict[str, Any]:
+    return payload.model_dump(mode="json")
+
+
+async def _notify_generated_contract(
+    db: AsyncSession,
+    payload: ContractGenerateRequest,
+) -> tuple[str, str]:
+    if not payload.notify_contract_group:
+        return "skipped", ""
+    from app.modules.procurement.contract_numbering import (
+        ContractNumberSourceError,
+        publish_contract_number,
+    )
+
+    try:
+        await publish_contract_number(
+            db,
+            payload.contract_number,
+            payload.seller.name,
+        )
+    except ContractNumberSourceError as exc:
+        return "failed", str(exc)
+    return "sent", "已发到合同号群"
+
+
 async def generate_and_store_contract(
     db: AsyncSession,
     payload: ContractGenerateRequest,
-) -> tuple[BytesIO, str, str, ContractRecord]:
+    *,
+    actor_name: str = "",
+) -> tuple[BytesIO, str, str, ContractRecord, str, str]:
     from app.modules.procurement.page_access import constrain_contract_category
 
     constrain_contract_category(payload.category.value)
+    payload = await _prepare_generated_contract(db, payload, actor_name=actor_name)
     buffer, filename, content_type = generate_contract(payload)
     file_bytes = buffer.getvalue()
     record_id = uuid4()
@@ -1246,10 +1384,39 @@ async def generate_and_store_contract(
         file_path=stored_path,
         content_type=content_type,
         file_size=len(file_bytes),
-        payload=payload.model_dump(mode="json"),
+        payload=_contract_record_payload(payload),
     )
     created = await ContractRecordRepository(db).create(record)
-    return BytesIO(file_bytes), filename, content_type, created
+    ledger_status = "skipped"
+    ledger_message = "合同台账尚未绑定，未写入飞书表格"
+    try:
+        from app.modules.procurement.contract_ledger import (
+            ContractLedgerError,
+            append_generated_contract_to_ledger,
+        )
+
+        ledger_status = await append_generated_contract_to_ledger(db, payload)
+        if ledger_status == "written":
+            ledger_message = "已写入飞书合同台账"
+        elif ledger_status == "skipped":
+            ledger_message = "合同台账尚未绑定，未写入飞书表格"
+    except ContractLedgerError as exc:
+        logger.warning("Contract ledger append failed: %s", exc.public_message)
+        ledger_status = "failed"
+        ledger_message = exc.public_message
+    notify_status, notify_message = await _notify_generated_contract(db, payload)
+    stored_payload = dict(created.payload)
+    stored_payload["notify_status"] = notify_status
+    stored_payload["notify_message"] = notify_message
+    created.payload = stored_payload
+    return (
+        BytesIO(file_bytes),
+        filename,
+        content_type,
+        created,
+        ledger_status,
+        ledger_message,
+    )
 
 
 async def list_contract_records(
@@ -2163,10 +2330,11 @@ def _parse_supplier_table_file(
 def _parse_supplier_workbook(
     file_bytes: bytes,
 ) -> tuple[list[str], list[tuple[int, dict[str, object]]], str]:
-    workbook = load_workbook(BytesIO(file_bytes), read_only=True, data_only=True)
+    # 不使用 read_only：部分导出行数很多，但维度记录只有第一列。
+    workbook = load_workbook(BytesIO(file_bytes), data_only=True)
     try:
         worksheet = workbook.active
-        if not isinstance(worksheet, ReadOnlyWorksheet):
+        if worksheet is None:
             raise ValueError("请选择供应商数据工作表")
         table_rows = list(worksheet.iter_rows(values_only=True))
         return _build_supplier_rows(table_rows, worksheet.title)
@@ -2431,6 +2599,26 @@ def _deduplicate_headers(raw_headers: list[str]) -> list[str]:
         seen[header] = next_count
         columns.append(header if next_count == 1 else f"{header}_{next_count}")
     return columns
+
+
+def _supplier_from_profile(
+    profile: dict[str, str],
+    *,
+    file_name: str,
+    sheet_name: str,
+    row_number: int,
+) -> Supplier:
+    from app.modules.procurement.supplier_profile import PROFILE_LABELS
+
+    return Supplier(
+        supplier_code=profile.get("供应商编码", ""),
+        supplier_name=profile.get("供应商全称", ""),
+        import_file_name=file_name,
+        import_sheet_name=sheet_name,
+        import_row_number=row_number,
+        import_columns=list(PROFILE_LABELS),
+        raw_data=dict(profile),
+    )
 
 
 def _build_supplier_from_row(

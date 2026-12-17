@@ -6,7 +6,7 @@ import { App, Button, Checkbox, ConfigProvider, Drawer, Empty, Input, Radio, Seg
 import Alert from '@/components/shared/PlatformNotice'
 import { ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons'
 import { getPermissionModuleName } from '@/lib/menu-config'
-import { productionPageSections } from '@/lib/production-overview-sections'
+import { IPC_PHOTO_PAGE_KEY, productionPageSections } from '@/lib/production-overview-sections'
 import {
   highRiskPageKeys, PAGE_DATA_SCOPE_VISIBLE, pageGrantChanges, pagePermissionTier,
   pageGrantChangeKind, pagePermissionTierLabel, pagePermissionTierOptions, permissionsForTier,
@@ -74,7 +74,7 @@ export function initialPageEditableState(result: UserPagePermissionsOut): Record
       sensitiveActions: grant?.sensitive_actions || [],
       scopeType: grant?.data_scope.scope_type || definition.supported_scope_types?.[0] || 'all',
       departmentIds: grant?.data_scope.department_ids || [],
-      visibleSections: grant?.visible_sections ?? null,
+      visibleSections: grant?.visible_sections ?? (definition.page_key === IPC_PHOTO_PAGE_KEY ? [] : null),
     }]
   }))
 }
@@ -500,11 +500,11 @@ export default function ModulePermissionsDrawer({ user, open, onClose }: {
           const actions = definition.sensitive_actions || []
           const sections = productionPageSections(definition.page_key)
           return <div className="px-3 py-2">{sections.length > 0 && <div className="mb-3">
-            <Text strong>页面内可见项</Text>
-            <Checkbox.Group className="mt-2 flex flex-wrap gap-3" value={state?.visibleSections ?? sections.map((section) => section.key)}
+            <Text strong>{definition.page_key === IPC_PHOTO_PAGE_KEY ? '可见产品' : '页面内可见项'}</Text>
+            <Checkbox.Group className="mt-2 flex flex-wrap gap-3" value={state?.visibleSections ?? (definition.page_key === IPC_PHOTO_PAGE_KEY ? [] : sections.map((section) => section.key))}
               disabled={systemAdmin || saving || state?.mode !== 'custom' || !state?.permissions.includes('query')}
               onChange={(values) => updateGrant(definition.page_key, { visibleSections:
-                values.length === sections.length ? null : values as string[] })}>
+                definition.page_key !== IPC_PHOTO_PAGE_KEY && values.length === sections.length ? null : values as string[] })}>
               {sections.map((section) => <Checkbox key={section.key} value={section.key}>{section.label}</Checkbox>)}
             </Checkbox.Group>
           </div>}{actions.length ? <><Space wrap size={6}>

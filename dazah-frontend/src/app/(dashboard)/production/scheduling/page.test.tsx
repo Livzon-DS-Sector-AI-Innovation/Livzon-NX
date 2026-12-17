@@ -9,6 +9,7 @@ const actions = vi.hoisted(() => ({
   uploadScheduleExcel: vi.fn(),
   syncScheduleFromFeishu: vi.fn(),
   getScheduleExcelArchives: vi.fn(),
+  getScheduleFeishuConnectionStatus: vi.fn().mockResolvedValue({ kind: 'unconfigured' }),
   getScheduleExcelArchive: vi.fn(),
   deleteScheduleExcelArchive: vi.fn(),
   getScheduleValidation: vi.fn(),
@@ -17,6 +18,9 @@ const actions = vi.hoisted(() => ({
 }))
 
 vi.mock('@/actions/production', () => actions)
+
+const batchCheck = vi.hoisted(() => vi.fn())
+vi.mock('@/actions/schedule-batch-number-check', () => ({ checkScheduleBatchNumbers: batchCheck }))
 
 // Mock antd Upload so tests can drive beforeUpload deterministically.
 const fakeUpload = vi.hoisted(() => ({
@@ -133,6 +137,42 @@ describe('SchedulingPage archive flow', () => {
     })
   }
 
+  it('checks a draft against the latest archive without using the archive upload action', async () => {
+    useProductContextStore.getState().setProductCode('FA')
+    batchCheck.mockResolvedValueOnce({ ok: true, data: {
+      checked_batch_count: 1,
+      checked_reductions: true,
+      sources: [
+        { kind: 'archive', file_name: '飞书计划.xlsx', sheet_name: '当期', batch_count: 1, archived_at: '2026-12-01T05:00:00Z', archived_by: '排产员' },
+        { kind: 'draft', file_name: '草稿.xlsx', sheet_name: '试排', batch_count: 1 },
+      ],
+      findings: [{
+        batch_no: 'FA26099', conflicting_placements: true, reduction_date: '2026-12-02',
+        occurrences: [
+          { source_index: 0, planned_date: '2026-12-15', tank_no: '302A' },
+          { source_index: 1, planned_date: '2026-12-16', tank_no: '303A' },
+        ],
+      }],
+    } })
+    await render()
+    await act(async () => {
+      Array.from(container.querySelectorAll('button')).find((button) => button.textContent === '批号查重')?.click()
+    })
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="排产草稿 Excel"]')
+    expect(input).not.toBeNull()
+    Object.defineProperty(input, 'files', { value: [new File(['draft'], '草稿.xlsx')] })
+    await act(async () => input?.dispatchEvent(new Event('change', { bubbles: true })))
+    await act(async () => {
+      const dialog = document.querySelector('[role="dialog"]')
+      Array.from(dialog?.querySelectorAll('button') ?? []).find((button) => button.textContent === '开始查重')?.click()
+    })
+    const payload = batchCheck.mock.calls.at(-1)?.[0] as FormData
+    expect((payload.get('draft_files') as File).name).toBe('草稿.xlsx')
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('FA26099')
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('有减批记录')
+    expect(actions.uploadScheduleExcel).not.toHaveBeenCalled()
+  })
+
   it('loads and renders the archive history list', async () => {
     await render()
     expect(actions.getScheduleExcelArchives).toHaveBeenCalled()
@@ -145,11 +185,104 @@ describe('SchedulingPage archive flow', () => {
     expect(text).toContain('不设行数上限')
   })
 
-  function setVisibleProducts(sections: string[] | null, permissions: ('access' | 'query')[] = ['access', 'query']) {
+  it('identifies Feishu workbook exports, snapshots, and uploaded originals on the download links', async () => {
+    useProductContextStore.getState().setProductCode('DR')
+    actions.getScheduleExcelArchives.mockResolvedValue({
+      code: 200,
+      data: [
+        ...ARCHIVE_SUMMARY,
+        { ...ARCHIVE_SUMMARY[0], id: 'exported', file_name: '飞书排产导出_20261210.xlsx', created_by_name: null },
+        { ...ARCHIVE_SUMMARY[0], id: 'snapshot', file_name: '飞书排产快照_20261210.xlsx', created_by_name: null },
+        { ...ARCHIVE_SUMMARY[0], id: 'legacy', file_name: '飞书排产同步_20261209.xlsx', created_by_name: null },
+        { ...ARCHIVE_SUMMARY[0], id: 'reuploaded', file_name: '飞书排产导出_20261210.xlsx' },
+      ],
+    })
+    await render()
+    const links = [...container.querySelectorAll('a[href$="/file"]')]
+    expect(links.map(link => [link.getAttribute('href')?.split('/').at(-2), link.textContent?.trim()])).toEqual([
+      ['a-1', '下载原件'],
+      ['exported', '下载飞书 Excel'],
+      ['snapshot', '下载快照'],
+      ['legacy', '下载快照'],
+      ['reuploaded', '下载原件'],
+    ])
+  })
+
+  function setVisibleProducts(
+    sections: string[] | null,
+    permissions: ('access' | 'query')[] = ['access', 'query'],
+  ) {
     useAuthStore.getState().setUser({ id: 'scheduling-user', name: '排产用户', role: 'user',
       page_permissions: [{ page_key: 'production:plan:scheduling', module_code: 'production',
-        source: 'user', permissions, visible_sections: sections, data_scope: { scope_type: 'all' } }] })
+        source: 'user', permissions, sensitive_actions: [],
+        visible_sections: sections, data_scope: { scope_type: 'all' } }] })
   }
+
+  it('shows sync and setup progress to any user who can view the product', async () => {
+    setVisibleProducts(['LN'])
+    await render()
+    expect(actions.getScheduleFeishuConnectionStatus).toHaveBeenCalledWith('盐酸林可霉素', 'LN')
+    expect(container.textContent).toContain('待关联飞书排产表')
+    expect(container.textContent).toContain('可在「飞书同步」中自行关联')
+    expect(container.textContent).toContain('批次变动留痕待车间提供模板后适配')
+    expect(container.querySelector('[data-testid="feishu-sync-entry"]')).not.toBeNull()
+    expect(syncEntry.props).toMatchObject({ productName: '盐酸林可霉素', syncTarget: 'schedule_excel' })
+  })
+
+  it.each([
+    ['飞书排产导出_20261210.xlsx', null, '已同步，整本 Excel 已存档'],
+    ['飞书排产快照_20261210.xlsx', null, '已同步排产，整本导出未成功'],
+    ['飞书排产导出_20261210.xlsx', '张工', '已关联，等待同步结果'],
+  ])('shows connection progress for %s', async (fileName, creator, status) => {
+    actions.getScheduleFeishuConnectionStatus.mockResolvedValueOnce({
+      kind: 'configured', updatedAt: '2026-12-10T09:00:00+08:00',
+    })
+    actions.getScheduleExcelArchives.mockResolvedValueOnce({
+      code: 200,
+      data: [{
+        ...ARCHIVE_SUMMARY[0], created_at: '2026-12-10T10:00:00+08:00',
+        file_name: fileName, created_by_name: creator,
+      }],
+    })
+    await render()
+    expect(container.textContent).toContain(status)
+  })
+
+  it('does not treat an older Feishu file as a successful sync of a new configuration', async () => {
+    actions.getScheduleFeishuConnectionStatus.mockResolvedValueOnce({
+      kind: 'configured', updatedAt: '2026-12-10T11:00:00+08:00',
+    })
+    actions.getScheduleExcelArchives.mockResolvedValueOnce({
+      code: 200,
+      data: [{
+        ...ARCHIVE_SUMMARY[0],
+        created_at: '2026-12-10T10:00:00+08:00',
+        file_name: '飞书排产导出_20261210.xlsx',
+        created_by_name: null,
+      }],
+    })
+    await render()
+    expect(container.textContent).toContain('已关联，等待同步结果')
+  })
+
+  it('refreshes the connection status after saving the linked worksheet', async () => {
+    await render()
+    expect(container.textContent).toContain('待关联飞书排产表')
+    actions.getScheduleFeishuConnectionStatus.mockResolvedValueOnce({
+      kind: 'configured', updatedAt: '2026-12-10T11:00:00+08:00',
+    })
+    const onConfigSaved = syncEntry.props?.onConfigSaved
+    expect(typeof onConfigSaved).toBe('function')
+    await act(async () => { if (typeof onConfigSaved === 'function') onConfigSaved() })
+    expect(container.textContent).toContain('已关联，等待同步结果')
+  })
+
+  it('reports a status request failure without labeling the product unconfigured', async () => {
+    actions.getScheduleFeishuConnectionStatus.mockRejectedValueOnce(new Error('Request failed'))
+    await render()
+    expect(container.textContent).toContain('暂时无法获取接入状态')
+    expect(container.textContent).not.toContain('待关联飞书排产表')
+  })
 
   it('shows only authorized products and never queries a hidden restored product', async () => {
     setVisibleProducts(['LN', 'TY'])
@@ -302,6 +435,43 @@ describe('SchedulingPage archive flow', () => {
     })
     const text = (container.textContent || '') + (document.body.textContent || '')
     expect(text).toContain('Excel 解析失败：bad')
+  })
+
+  const uploadWithPlanChanges = (planChanges: number) => ({
+    ...UPLOAD_RESULT,
+    data: {
+      ...UPLOAD_RESULT.data,
+      merge: { recognized: true, plan_changes: planChanges },
+    },
+  })
+
+  it('mentions plan changes after archiving a new sheet (a prompt, not a modal)', async () => {
+    actions.uploadScheduleExcel.mockResolvedValue(uploadWithPlanChanges(3))
+    await render()
+
+    await act(async () => {
+      fakeUpload.trigger?.(new File(['fake'], 'plan.xlsx'))
+      await new Promise((r) => setTimeout(r, 60))
+    })
+    const text = (container.textContent || '') + (document.body.textContent || '')
+    expect(text).toContain('已存档：9月排产.xlsx')
+    expect(text).toContain('与上一版相比有 3 处排产变动')
+    expect(text).toContain('历史记录 → 按日期汇总')
+    // 只提一句去哪处理：不弹窗打断上传
+    expect(document.querySelector('.ant-modal-wrap:not([style*="display: none"])')).toBeNull()
+  })
+
+  it('stays quiet when the new sheet changes nothing', async () => {
+    actions.uploadScheduleExcel.mockResolvedValue(uploadWithPlanChanges(0))
+    await render()
+
+    await act(async () => {
+      fakeUpload.trigger?.(new File(['fake'], 'same.xlsx'))
+      await new Promise((r) => setTimeout(r, 60))
+    })
+    const text = (container.textContent || '') + (document.body.textContent || '')
+    expect(text).toContain('已存档：9月排产.xlsx')
+    expect(text).not.toContain('处排产变动')
   })
 
   const UPLOAD_WITH_HISTORY_CHANGES = {
@@ -727,7 +897,7 @@ vi.mock('@/components/production/SyncSettingsButton', () => ({
   },
 }))
 
-describe('DR 排产飞书同步入口', () => {
+describe('排产飞书同步入口', () => {
   let root: Root
   let container: HTMLElement
 
@@ -751,7 +921,16 @@ describe('DR 排产飞书同步入口', () => {
     vi.clearAllMocks()
   })
 
-  it('DR 排产页渲染飞书同步入口并传入产品与同步目标', async () => {
+  it.each([
+    ['DR', '多拉菌素'],
+    ['MC', '霉酚酸'],
+    ['FA', 'L-苯丙氨酸'],
+    ['LN', '盐酸林可霉素'],
+    ['LV', '洛伐他汀'],
+    ['MV', '美伐他汀'],
+    ['TY', 'L-色氨酸'],
+  ])('%s 排产页把同步入口绑定到当前产品', async (code, productName) => {
+    useProductContextStore.getState().setProductCode(code)
     act(() => {
       root.render(<App><SchedulingPage /></App>)
     })
@@ -761,23 +940,10 @@ describe('DR 排产飞书同步入口', () => {
     const entry = container.querySelector('[data-testid="feishu-sync-entry"]')
     expect(entry).toBeTruthy()
     expect(syncEntry.props).toMatchObject({
-      productName: '多拉菌素',
+      productName,
       syncTarget: 'schedule_excel',
+      pageKey: 'production:plan:scheduling',
     })
-  })
-
-  it('非 DR 产品不渲染飞书同步入口', async () => {
-    useProductContextStore.getState().setProductCode('MC')
-    act(() => {
-      root.render(<App><SchedulingPage /></App>)
-    })
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 60))
-    })
-    expect(container.querySelector('[data-testid="feishu-sync-entry"]')).toBeNull()
-    const syncBtn = Array.from(container.querySelectorAll('button')).find((b) =>
-      (b.textContent || '').includes('飞书同步'),
-    )
-    expect(syncBtn).toBeUndefined()
+    expect(actions.getScheduleExcelArchives).toHaveBeenCalledWith(1, 50, code)
   })
 })

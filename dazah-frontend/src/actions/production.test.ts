@@ -11,9 +11,22 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/auth', () => ({ getAuthHeaders: mocks.getAuthHeaders }))
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 
+import type {
+  ScheduleAnomalyInput,
+  ScheduleAnomalyUpdateInput,
+} from '@/types/production'
 import { BatchStatus, OperationType, ProcessSpecStatus } from '@/types/production'
 import {
   getBatches,
+  getStatinFermentationDetails,
+  getMvFermentationDetails,
+  getMvWorkbookSnapshot,
+  getLvWorkbookSnapshot,
+  saveMvWorkbookConnection,
+  updateMvIntegrity,
+  setMvWorkbookSchedule,
+  syncMvWorkbook,
+  syncLvWorkbook,
   getBatch,
   createBatch,
   updateBatch,
@@ -78,6 +91,23 @@ import {
   getScheduleFeishuSyncConfig,
   listScheduleFeishuSyncSheets,
   saveScheduleFeishuSyncConfig,
+  saveScheduleFeishuConnection,
+  testScheduleFeishuConnection,
+  syncScheduleFeishuConnection,
+  getScheduleFeishuConnectionStatus,
+  getScheduleAnomalies,
+  createScheduleAnomaly,
+  updateScheduleAnomaly,
+  voidScheduleAnomaly,
+  getDailyReport,
+  getTankBatchHistory,
+  archiveDailyReport,
+  getScheduleDailySummary,
+  getScheduleTodos,
+  dismissScheduleNote,
+  restoreScheduleNote,
+  dismissScheduleChange,
+  restoreScheduleChange,
 } from './production'
 
 const API_BASE = process.env.API_BASE_URL || 'http://localhost:8000'
@@ -93,6 +123,80 @@ describe('production actions', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.clearAllMocks()
+  })
+
+  it('returns only the current product’s schedule connection state', async () => {
+    const ready = {
+      product_name: '霉酚酸',
+      sync_target: 'schedule_excel',
+      app_id: 'cli_fixture',
+      bitable_app_token: 'demo-workbook',
+      table_id: 'demo-sheet',
+      app_secret_configured: true,
+      is_active: true,
+      updated_at: '2026-12-10T10:00:00+08:00',
+    }
+    const activeOther = { ...ready, product_name: '多拉菌素' }
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ code: 200, data: [
+        activeOther,
+        { ...ready, sync_target: 'production_plan' },
+        ready,
+      ] }))
+      .mockResolvedValueOnce(jsonResponse({ code: 200, data: [activeOther] }))
+      .mockResolvedValueOnce(jsonResponse({ code: 200, data: [{ ...ready, product_name: 'MC', is_active: false }] }))
+      .mockResolvedValueOnce(jsonResponse({ code: 200, data: [{ ...ready, table_id: '' }] }))
+      .mockResolvedValueOnce(jsonResponse({ code: 403 }, 403))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(getScheduleFeishuConnectionStatus('霉酚酸', 'MC')).resolves.toEqual({
+      kind: 'configured', updatedAt: ready.updated_at,
+    })
+    for (const kind of ['unconfigured', 'disabled', 'incomplete', 'unavailable']) {
+      await expect(getScheduleFeishuConnectionStatus('霉酚酸', 'MC')).resolves.toEqual({ kind })
+    }
+    expect(fetchMock).toHaveBeenCalledWith(`${API_BASE}/api/v1/production/feishu-configs`, expect.objectContaining({
+      headers: expect.objectContaining({
+        Authorization: 'Bearer test-token',
+        'X-Dazah-Page-Key': 'production:plan:scheduling',
+      }),
+      cache: 'no-store',
+    }))
+  })
+
+  it('binds Feishu schedule writes to the scheduling page and the selected product', async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(jsonResponse({ code: 200 })))
+    vi.stubGlobal('fetch', fetchMock)
+    const config = {
+      product_name: '霉酚酸',
+      app_id: 'cli_fixture',
+      app_secret: 'fixture-secret',
+      bitable_app_token: 'fixture-workbook',
+      table_id: 'MCSheet',
+    }
+    const configId = '10000000-0000-4000-8000-000000000001'
+
+    await saveScheduleFeishuConnection(config)
+    await testScheduleFeishuConnection(config)
+    await syncScheduleFeishuConnection(configId)
+    expect(fetchMock.mock.calls.map(([url, options]) => [url, options.method])).toEqual([
+      [`${API_BASE}/api/v1/production/feishu/schedule/config`, 'POST'],
+      [`${API_BASE}/api/v1/production/feishu/schedule/config/test`, 'POST'],
+      [`${API_BASE}/api/v1/production/feishu/schedule/${configId}/sync`, 'POST'],
+    ])
+    for (const [, options] of fetchMock.mock.calls) {
+      expect(options.headers).toMatchObject({
+        Authorization: 'Bearer test-token',
+        'X-Dazah-Page-Key': 'production:plan:scheduling',
+      })
+      if (options.body) {
+        expect(JSON.parse(options.body)).toMatchObject({ ...config, sync_target: 'schedule_excel' })
+      }
+    }
+    fetchMock.mockClear()
+    await expect(syncScheduleFeishuConnection('../other')).rejects.toThrow('排产同步配置无效')
+    await expect(saveScheduleFeishuConnection({ ...config, table_id: '' })).rejects.toThrow('工作表信息')
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it('lists batches with query params', async () => {
@@ -961,5 +1065,239 @@ describe('production actions', () => {
     const [url, init] = fetchMock.mock.calls[0] ?? []
     expect(String(url)).toContain('/feishu-sync/config')
     expect(JSON.parse(String(init?.body)).app_secret).toBe('')
+  })
+})
+
+describe('schedule anomaly, daily summary and to-do actions', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.clearAllMocks()
+  })
+
+  function stubFetch() {
+    const fetchMock = vi.fn<typeof fetch>(async () =>
+      jsonResponse({ code: 200, message: 'success', data: { id: 'a1' } }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    return fetchMock
+  }
+
+  it('lists schedule anomalies with every filter and does not revalidate', async () => {
+    const fetchMock = stubFetch()
+
+    await expect(
+      getScheduleAnomalies({
+        product: 'FA',
+        page: 2,
+        page_size: 50,
+        batch_no: 'FA26314',
+        anomaly_type: 'reduced',
+        date_from: '2026-11-01',
+        date_to: '2026-11-30',
+        include_voided: true,
+      }),
+    ).resolves.toMatchObject({ code: 200 })
+    const [url, init] = fetchMock.mock.calls[0] ?? []
+    expect(url).toBe(
+      `${API_BASE}/api/v1/production/schedule-anomalies?product=FA&page=2&page_size=50&batch_no=FA26314&anomaly_type=reduced&date_from=2026-11-01&date_to=2026-11-30&include_voided=true`,
+    )
+    expect(((init?.headers ?? {}) as Record<string, string>).Authorization).toBe(
+      'Bearer test-token',
+    )
+    expect(mocks.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('leaves the filters that were not set out of the anomaly list request', async () => {
+    const fetchMock = stubFetch()
+
+    await getScheduleAnomalies({ product: 'DR' })
+
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      `${API_BASE}/api/v1/production/schedule-anomalies?product=DR`,
+    )
+  })
+
+  it('creates, updates and voids a schedule anomaly, revalidating the page each time', async () => {
+    const fetchMock = stubFetch()
+
+    const input: ScheduleAnomalyInput = {
+      product_code: 'FA',
+      event_date: '2026-12-05',
+      anomaly_type: 'reduced',
+      reason: '303A异常，5号减一批',
+    }
+    await expect(createScheduleAnomaly(input)).resolves.toMatchObject({ code: 200 })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE}/api/v1/production/schedule-anomalies`,
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }),
+    )
+
+    const patch: ScheduleAnomalyUpdateInput = {
+      event_date: '2026-12-05',
+      anomaly_type: 'reduced',
+      reason: '改过的原因',
+    }
+    await expect(updateScheduleAnomaly('a1', patch)).resolves.toMatchObject({ code: 200 })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE}/api/v1/production/schedule-anomalies/a1`,
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify(patch) }),
+    )
+
+    await expect(voidScheduleAnomaly('a1', '登记重复')).resolves.toMatchObject({
+      code: 200,
+    })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE}/api/v1/production/schedule-anomalies/a1/void`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ void_reason: '登记重复' }),
+      }),
+    )
+    expect(mocks.revalidatePath).toHaveBeenCalledTimes(3)
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/production/anomalies')
+  })
+
+  it('uses history grants for report revisions, tank history and data status filters', async () => {
+    const fetchMock = stubFetch()
+    await getDailyReport('2026-09-20', 'LV', 1)
+    await archiveDailyReport({ day: '2026-09-20', products: 'LV', digest: 'a'.repeat(64), expected_version: 0, reason: '' })
+    await getTankBatchHistory('LV', '301B')
+    await getScheduleDailySummary({ product: 'LV', data_status: '待核对' })
+    expect(fetchMock.mock.calls[0][0]).toContain('/daily-reports?day=2026-09-20&products=LV&version=1')
+    expect(fetchMock.mock.calls[1][0]).toContain('/daily-reports/archive')
+    expect(fetchMock.mock.calls[2][0]).toContain('ferment_tank_no=301B')
+    for (const call of fetchMock.mock.calls.slice(0, 3)) {
+      expect(call[1]).toMatchObject({ headers: { 'X-Dazah-Page-Key': 'production:anomalies' } })
+    }
+    expect(decodeURIComponent(String(fetchMock.mock.calls[3][0]))).toContain('data_status=待核对')
+  })
+
+  it('fetches the daily summary for a product and date range', async () => {
+    const fetchMock = stubFetch()
+
+    await expect(
+      getScheduleDailySummary({
+        product: 'FA',
+        date_from: '2026-12-01',
+        date_to: '2026-12-31',
+        batch_no: 'MV-26087/088', only_pending: true, hide_blank: true,
+      }),
+    ).resolves.toMatchObject({ code: 200 })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      `${API_BASE}/api/v1/production/schedule-anomalies/daily?product=FA&date_from=2026-12-01&date_to=2026-12-31&batch_no=MV-26087%2F088&only_pending=true&hide_blank=true`,
+    )
+    expect(mocks.revalidatePath).not.toHaveBeenCalled()
+  })
+
+  it('searches tank history without sending a date range', async () => {
+    const fetchMock = stubFetch()
+    await getScheduleDailySummary({ product: 'MC', tank_no: 'A304' })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      `${API_BASE}/api/v1/production/schedule-anomalies/daily?product=MC&tank_no=A304`,
+    )
+  })
+
+  it('sends separate seed and fermentation tank filters', async () => {
+    const fetchMock = stubFetch()
+    await getScheduleDailySummary({ product: 'FA', seed_tank_no: '201A', ferment_tank_no: '304A' })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      `${API_BASE}/api/v1/production/schedule-anomalies/daily?product=FA&seed_tank_no=201A&ferment_tank_no=304A`,
+    )
+  })
+
+  it('lists the to-do items of a product', async () => {
+    const fetchMock = stubFetch()
+
+    await expect(getScheduleTodos('FA')).resolves.toMatchObject({ code: 200 })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      `${API_BASE}/api/v1/production/schedule-todos?product=FA`,
+    )
+  })
+
+  it('dismisses and restores a note, then dismisses and restores a change', async () => {
+    const fetchMock = stubFetch()
+
+    await expect(
+      dismissScheduleNote({ product: 'FA', note_key: '9f2c', text: '303A异常' }),
+    ).resolves.toMatchObject({ code: 200 })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE}/api/v1/production/schedule-todos/notes/dismiss`,
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ product_code: 'FA', note_key: '9f2c', text: '303A异常' }),
+      }),
+    )
+
+    await expect(restoreScheduleNote('FA', '9f2c')).resolves.toMatchObject({ code: 200 })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE}/api/v1/production/schedule-todos/notes/9f2c/restore?product=FA`,
+      expect.objectContaining({ method: 'POST' }),
+    )
+
+    await expect(dismissScheduleChange('FA', 'c-7')).resolves.toMatchObject({ code: 200 })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE}/api/v1/production/schedule-todos/changes/c-7/dismiss?product=FA`,
+      expect.objectContaining({ method: 'POST' }),
+    )
+
+    await expect(restoreScheduleChange('FA', 'c-7')).resolves.toMatchObject({ code: 200 })
+    expect(fetchMock).toHaveBeenLastCalledWith(
+      `${API_BASE}/api/v1/production/schedule-todos/changes/c-7/restore?product=FA`,
+      expect.objectContaining({ method: 'POST' }),
+    )
+    // 四个写操作各刷新一次页面
+    expect(mocks.revalidatePath).toHaveBeenCalledTimes(4)
+  })
+})
+
+
+describe('statin workbook actions', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('queries the correct product and keeps batch and version filters', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ code: 200, data: {} }))
+    vi.stubGlobal('fetch', fetchMock)
+    const root = `${API_BASE}/api/v1/production`
+    const options = expect.objectContaining({ cache: 'no-store',
+      headers: expect.objectContaining({ 'X-Dazah-Page-Key': 'production:overview' }) })
+
+    await getStatinFermentationDetails('LV', { include_history: true, batch_no: 'LV-7/8' })
+    await getMvFermentationDetails()
+    await getLvWorkbookSnapshot('version/old')
+    await getMvWorkbookSnapshot('version/new')
+
+    expect(fetchMock).toHaveBeenNthCalledWith(1, root + '/lv/fermentation/details?include_history=true&batch_no=LV-7%2F8', options)
+    expect(fetchMock).toHaveBeenNthCalledWith(2, root + '/mv/fermentation/details', options)
+    expect(fetchMock).toHaveBeenNthCalledWith(3, root + '/lv/fermentation/source?version=version%2Fold', options)
+    expect(fetchMock).toHaveBeenNthCalledWith(4, root + '/mv/fermentation/source?version=version%2Fnew', options)
+  })
+
+  it('sends integrity edits, sync setup and per-product sync to their own endpoints', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ code: 200, data: {} }))
+    vi.stubGlobal('fetch', fetchMock)
+    const root = `${API_BASE}/api/v1/production`
+    const config = { url: 'https://example.feishu.cn/sheets/sample', app_id: 'cli_example' }
+    const version = '00000000-0000-0000-0000-000000000001'
+    const schedule = { auto_sync: false, version }
+    const link = { action: 'integrity_link' as const, version, revision: 2, source_batch: 'MV-26089', system_batch: null }
+
+    await saveMvWorkbookConnection(config)
+    await updateMvIntegrity(link)
+    await setMvWorkbookSchedule(schedule)
+    await syncMvWorkbook()
+    await syncLvWorkbook(config)
+
+    for (const [index, payload] of [config, link, schedule].entries()) {
+      expect(fetchMock).toHaveBeenNthCalledWith(index + 1, root + '/mv/fermentation/source',
+        expect.objectContaining({ method: 'PUT', body: JSON.stringify(payload) }))
+    }
+    expect(fetchMock).toHaveBeenNthCalledWith(4, root + '/mv/fermentation/source/sync',
+      expect.objectContaining({ method: 'POST', body: undefined }))
+    expect(fetchMock).toHaveBeenNthCalledWith(5, root + '/lv/fermentation/source/sync',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(config) }))
+    await expect(setMvWorkbookSchedule({ auto_sync: true, version: 'old' })).rejects.toThrow('请刷新原表版本')
+    await expect(syncMvWorkbook({ url: '', app_id: 'cli_example' })).rejects.toThrow('请填写链接和应用')
+    await expect(syncLvWorkbook({ url: ' ', app_id: 'cli_example' })).rejects.toThrow('请填写链接和应用')
+    expect(fetchMock).toHaveBeenCalledTimes(5)
   })
 })

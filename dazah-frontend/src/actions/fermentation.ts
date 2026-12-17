@@ -4,6 +4,8 @@ import { revalidatePath } from 'next/cache'
 import { getAuthHeaders } from '@/lib/auth'
 import type { FermentationRecord, FermentationCreate, FermentationUpdate } from '@/types/fermentation'
 import type { ApiResponse } from '@/types/production'
+import type { components } from '@/types/generated/schema'
+import { FA_FERMENTATION_PAGE_KEY } from '@/lib/production-workbench'
 
 const API_BASE = process.env.API_BASE_URL || 'http://localhost:8000'
 
@@ -34,6 +36,55 @@ export async function getFermentationRecords(params: {
   if (params.fermenter) sp.set('fermenter', params.fermenter)
   const qs = sp.toString()
   return fetchApi<FermentationRecord[]>(`/api/v1/production/fermentation${qs ? `?${qs}` : ''}`)
+}
+
+export async function getFa450BatchActuals() {
+  return fetchApi<components['schemas']['Fa450BatchActual'][]>(
+    '/api/v1/production/fa/450-fermentation/actuals',
+    { headers: { 'X-Dazah-Page-Key': FA_FERMENTATION_PAGE_KEY } },
+  )
+}
+
+const FA450_SOURCE = '/api/v1/production/fa/450-fermentation/source'
+const FA450_HEADERS = { 'X-Dazah-Page-Key': FA_FERMENTATION_PAGE_KEY }
+
+export async function getFa450WorkbookSnapshot(version?: string) {
+  return fetchApi<components['schemas']['Fa450WorkbookSnapshot']>(
+    version ? `${FA450_SOURCE}?version=${encodeURIComponent(version)}` : FA450_SOURCE,
+    { headers: FA450_HEADERS, cache: 'no-store' },
+  )
+}
+
+export async function testFa450Connection(body: components['schemas']['Fa450Connection']) {
+  return fetchApi<components['schemas']['Fa450ConnectionCheck']>(`${FA450_SOURCE}/test`, {
+    method: 'POST', headers: { ...FA450_HEADERS, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })
+}
+
+export async function saveFa450Connection(body: components['schemas']['Fa450Connection']) {
+  return fetchApi<components['schemas']['Fa450WorkbookSnapshot']>(FA450_SOURCE, {
+    method: 'PUT', headers: { ...FA450_HEADERS, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })
+}
+
+export async function setFa450WorkbookSchedule(body: components['schemas']['WorkbookSchedule']) {
+  return fetchApi<components['schemas']['Fa450WorkbookSnapshot']>(FA450_SOURCE, {
+    method: 'PUT', headers: { ...FA450_HEADERS, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })
+}
+
+export async function syncFa450Workbook(body?: components['schemas']['Fa450Connection']) {
+  if (body && (!body.url?.trim() || !body.app_id?.trim())) throw new Error('请填写链接和应用')
+  return fetchApi<components['schemas']['Fa450WorkbookSnapshot']>(`${FA450_SOURCE}/sync`, {
+    method: 'POST', headers: { ...FA450_HEADERS, 'Content-Type': 'application/json' },
+    body: body && JSON.stringify(body),
+  })
+}
+
+export async function saveFa450BatchLink(body: components['schemas']['Fa450BatchLink']) {
+  return fetchApi<components['schemas']['Fa450WorkbookSnapshot']>(`${FA450_SOURCE}/batch-link`, {
+    method: 'PUT', headers: { ...FA450_HEADERS, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  })
 }
 
 export async function getFermentationRecord(id: string) {

@@ -63,6 +63,24 @@ type MeasureSignItem = {
   signature_url: string | null
 }
 
+type RenderedMeasureSign = {
+  signerName?: string | null
+  cert?: string | null
+  signedAt?: string | null
+}
+
+type RenderedMeasureItem = {
+  order?: number | null
+  text?: string | null
+  checked?: boolean
+  signs?: RenderedMeasureSign[]
+}
+
+type RenderedMeasureSection = {
+  title?: string | null
+  items?: RenderedMeasureItem[]
+}
+
 type LogItem = {
   action: string | null
   operator_id: string | null
@@ -94,6 +112,7 @@ export type MiaoPermitDetailShape = {
   gas_records: Record<string, unknown>[]
   measure_signs: MeasureSignItem[]
   logs: LogItem[]
+  rendered?: { measureSections?: RenderedMeasureSection[] } | null
 }
 
 const STATUS_COLORS: Record<string, string> = {
@@ -301,24 +320,15 @@ export function WorkPermitDetailView({
     }))
   }, [gasRows])
 
-  // 措施填空（measure.<分组>.<序号>.fill*）按分组汇总显示
-  const measureFills = useMemo(() => {
-    const grouped: Record<string, { index: number; fills: string }[]> = {}
-    for (const [key, value] of Object.entries(detail.form_data)) {
-      const match = key.match(/^measure\.([^.]+)\.(\d+)\.fill(?:\.\d+)?$/)
-      if (!match || !value) continue
-      const [, section, indexText] = match
-      const list = grouped[section] ?? (grouped[section] = [])
-      const index = Number(indexText)
-      const existing = list.find((item) => item.index === index)
-      if (existing) {
-        existing.fills += ` / ${value}`
-      } else {
-        list.push({ index, fills: value })
-      }
-    }
-    return grouped
-  }, [detail.form_data])
+  // 妙搭整票全文（rendered.measureSections）：条文原文已嵌入填空值，
+  // 并带勾选态与签字人；缺失时回退按序号摘要显示
+  const renderedSections = useMemo(
+    () =>
+      (detail.rendered?.measureSections ?? []).filter(
+        (section) => (section.items?.length ?? 0) > 0
+      ),
+    [detail.rendered]
+  )
 
   const handleDownloadPdf = useCallback(async () => {
     setDownloading(true)
@@ -569,9 +579,39 @@ export function WorkPermitDetailView({
       </Card>
 
       <Card title="安全措施确认">
-        {Object.keys(detail.measures).length === 0 &&
-        Object.keys(measureFills).length === 0 ? (
+        {renderedSections.length === 0 &&
+        Object.keys(detail.measures).length === 0 ? (
           <Typography.Text type="secondary">未确认</Typography.Text>
+        ) : renderedSections.length > 0 ? (
+          <Space direction="vertical" style={{ display: 'flex' }}>
+            {renderedSections.map((section, sectionIndex) => (
+              <div key={section.title ?? `section-${sectionIndex}`}>
+                <Typography.Text strong>{section.title}</Typography.Text>
+                <div style={{ display: 'grid', gap: 4, marginTop: 4 }}>
+                  {(section.items ?? []).map((item, itemIndex) => {
+                    const signText = (item.signs ?? [])
+                      .map((sign) =>
+                        [sign.signerName, sign.cert, sign.signedAt]
+                          .filter((part) => part && String(part).trim() !== '')
+                          .join(' · ')
+                      )
+                      .filter(Boolean)
+                      .join('、')
+                    return (
+                      <Typography.Text
+                        key={`${sectionIndex}-${item.order ?? itemIndex}`}
+                        type={item.checked ? undefined : 'secondary'}
+                      >
+                        {item.checked ? '☑' : '☐'} 第 {item.order ?? itemIndex + 1}{' '}
+                        条 {item.text || '-'}
+                        {signText ? `（${signText}）` : ''}
+                      </Typography.Text>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
+          </Space>
         ) : (
           <Space direction="vertical" style={{ display: 'flex' }}>
             {Object.entries(detail.measures).map(([section, indexes]) => (
@@ -579,14 +619,6 @@ export function WorkPermitDetailView({
                 {SECTION_LABELS[section] ?? section}：已确认 {indexes.length} 项
                 {indexes.length > 0 &&
                   `（第 ${indexes.map((i) => i + 1).join('、')} 条）`}
-              </Typography.Text>
-            ))}
-            {Object.entries(measureFills).map(([section, items]) => (
-              <Typography.Text key={`fills-${section}`} type="secondary">
-                {SECTION_LABELS[section] ?? section} 填空：
-                {items
-                  .map((item) => `第 ${item.index + 1} 条 = ${item.fills}`)
-                  .join('；')}
               </Typography.Text>
             ))}
           </Space>

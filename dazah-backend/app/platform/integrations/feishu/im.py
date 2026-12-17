@@ -4,11 +4,13 @@ import json
 import logging
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
+from urllib.parse import quote
 
 import httpx
 
-from app.platform.integrations.feishu.auth import FeishuAuth
+from app.core.exceptions import AppException
+from app.platform.integrations.feishu.auth import FeishuAuth, open_feishu_client
 from app.platform.integrations.feishu.utils import OPEN_API_BASE_URL
 
 logger = logging.getLogger(__name__)
@@ -227,7 +229,7 @@ async def send_feishu_message(
     uuid: str | None = None,
 ) -> FeishuMessageSendResult:
     """Send one Feishu IM message with an explicit tenant access token."""
-    async with httpx.AsyncClient(timeout=15.0) as client:
+    async with open_feishu_client(timeout=15.0) as client:
         resp = await client.post(
             f"{OPEN_API_BASE_URL}/im/v1/messages",
             headers={
@@ -268,6 +270,7 @@ async def reply_feishu_message(
     message_id: str,
     msg_type: str,
     content: str,
+    uuid: str | None = None,
 ) -> FeishuMessageSendResult:
     """Reply to one existing Feishu message with an explicit tenant token."""
     async with httpx.AsyncClient(timeout=15.0) as client:
@@ -277,7 +280,11 @@ async def reply_feishu_message(
                 "Authorization": f"Bearer {tenant_access_token}",
                 "Content-Type": "application/json; charset=utf-8",
             },
-            json={"msg_type": msg_type, "content": content},
+            json={
+                "msg_type": msg_type,
+                "content": content,
+                **({"uuid": uuid} if uuid else {}),
+            },
         )
         resp.raise_for_status()
         body = resp.json()
@@ -297,6 +304,37 @@ async def reply_feishu_message(
         error_message=body.get("msg") or str(body),
         raw=body,
     )
+
+
+async def get_feishu_message_resource(
+    *,
+    tenant_access_token: str,
+    message_id: str,
+    resource_key: str,
+    resource_type: Literal["image", "file"],
+    max_bytes: int,
+) -> bytes:
+    """Bound the downloaded original, including responses without Content-Length."""
+    message = quote(message_id, safe="")
+    key = quote(resource_key, safe="")
+    async with (
+        httpx.AsyncClient(timeout=12.0) as client,
+        client.stream(
+            "GET",
+            f"{OPEN_API_BASE_URL}/im/v1/messages/{message}/resources/{key}",
+            headers={"Authorization": f"Bearer {tenant_access_token}"},
+            params={"type": resource_type},
+        ) as response,
+    ):
+        response.raise_for_status()
+        if response.headers.get("content-type", "").startswith("application/json"):
+            raise AppException(502, "飞书暂时无法读取该附件")
+        data = bytearray()
+        async for chunk in response.aiter_bytes(chunk_size=256 * 1024):
+            if len(data) + len(chunk) > max_bytes:
+                raise AppException(413, "照片超过台账允许大小")
+            data.extend(chunk)
+    return bytes(data)
 
 
 async def get_feishu_bot_info(
@@ -502,8 +540,8 @@ class FeishuIM:
 
     async def send_text_message(
         self, receive_id: str, content: str, *, receive_id_type: str = "open_id"
-    ) -> None:
-        """Send text message to a single user."""
+    ) -> str:
+        """Send text message to a single user. Returns the Feishu message id."""
         token = await self._auth.get_token()
         result = await send_feishu_message(
             tenant_access_token=token,
@@ -517,6 +555,7 @@ class FeishuIM:
                 "Feishu send message failed: "
                 f"code={result.code}, msg={result.error_message}"
             )
+        return result.message_id or ""
 
 
 async def upload_image_to_feishu(

@@ -107,12 +107,41 @@ def store_signature_image(png_bytes: bytes) -> str | None:
     return image_key
 
 
+def _flatten_white_background(png: bytes) -> bytes:
+    """透明底签名合成白底。
+
+    签名板 canvas 导出为透明底黑线 PNG：暗色主题/浏览器强制变暗的渲染
+    环境下黑线不可见。合成白底后任何主题下都是白底黑线（网页与 PDF
+    共用本函数，落库的原始文件保持不变）。
+    """
+    import io
+
+    try:
+        from PIL import Image
+
+        with Image.open(io.BytesIO(png)) as img:
+            needs_flatten = img.mode in ("RGBA", "LA") or (
+                img.mode == "P" and "transparency" in img.info
+            )
+            if not needs_flatten:
+                return png
+            rgba = img.convert("RGBA")
+            white = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+            white.alpha_composite(rgba)
+            buf = io.BytesIO()
+            white.convert("RGB").save(buf, format="PNG")
+            return buf.getvalue()
+    except Exception:
+        logger.exception("签名图白底合成失败，返回原图")
+        return png
+
+
 def read_signature_image(image_key: str) -> bytes | None:
     try:
         pair = read_object("safety", image_key)
         if not pair:
             return None
-        return pair[0]
+        return _flatten_white_background(pair[0])
     except Exception:
         logger.exception("读取承诺签名图失败: %s", image_key)
         return None
@@ -234,10 +263,121 @@ def resolve_signers(settings: SafetyFeishuAppSettings | None) -> list[dict[str, 
     return []
 
 
+def resolve_signing_signers(
+    settings: SafetyFeishuAppSettings | None,
+) -> list[dict[str, str]]:
+    """需要手写签名的签署人：只有主要负责人（配置谁推谁）。
+
+    包保三责任人仍全部在设置里配置、公示在公告里；签署卡只推给主要
+    负责人，技术/操作负责人不推送、不签名。
+    """
+    signers = resolve_signers(settings)
+    if not signers:
+        return []
+    return [
+        next(
+            (
+                signer
+                for signer in signers
+                if _PERSON_ROLE_KEYWORDS["main"] in signer["role"]
+            ),
+            signers[0],
+        )
+    ]
+
+
+# 包保三责任人：承诺公告公示槽位与角色关键字
+_PERSON_KEYS = ("main", "tech", "ops")
+_PERSON_ROLE_KEYWORDS = {
+    "main": "主要负责人",
+    "tech": "技术负责人",
+    "ops": "操作负责人",
+}
+
+
+def _normalize_phone(phone: str) -> str:
+    """公示电话：平台用户资料里的手机号带国家码（+8613xxxxxxxxx），
+    公告按国内 11 位展示。"""
+    text = phone.strip()
+    if text.startswith("+86") and len(text) == 14 and text[3:].isdigit():
+        return text[3:]
+    return text
+
+
+async def resolve_commitment_persons(
+    db: AsyncSession,
+) -> dict[str, dict[str, str]]:
+    """包保三责任人公示信息 ``{main|tech|ops: {name, phone}}``。
+
+    取自承诺签署人配置：先按角色关键字匹配，未按关键字命名的签署人按
+    配置顺序补位；电话取配置里填写的 ``phone``，姓名/电话缺省回退平台
+    用户资料（姓名 / 手机号）。
+    """
+    from app.modules.safety.service.commitment_notify import (
+        get_commitment_settings,
+    )
+    from app.platform.identity.models import User
+
+    settings = await get_commitment_settings(db)
+    raw = settings.commitment_signers if settings is not None else None
+    entries: list[dict[str, str]] = []
+    if isinstance(raw, list):
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            open_id = str(item.get("open_id") or "").strip()
+            if open_id:
+                entries.append(
+                    {
+                        "role": str(item.get("role") or "").strip(),
+                        "name": str(item.get("name") or "").strip(),
+                        "phone": str(item.get("phone") or "").strip(),
+                        "open_id": open_id,
+                    }
+                )
+    if not entries:
+        entries = [{**signer, "phone": ""} for signer in resolve_signers(settings)]
+
+    slots: dict[str, dict[str, str]] = {key: {} for key in _PERSON_KEYS}
+    for key in _PERSON_KEYS:
+        matched = next(
+            (
+                entry
+                for entry in entries
+                if _PERSON_ROLE_KEYWORDS[key] in entry["role"]
+            ),
+            None,
+        )
+        if matched is not None:
+            slots[key] = matched
+            entries.remove(matched)
+    for key in _PERSON_KEYS:
+        if not slots[key] and entries:
+            slots[key] = entries.pop(0)
+
+    persons: dict[str, dict[str, str]] = {}
+    for key in _PERSON_KEYS:
+        entry = slots[key]
+        name = entry.get("name", "")
+        phone = entry.get("phone", "")
+        open_id = entry.get("open_id", "")
+        if open_id and not (name and phone):
+            user = (
+                await db.execute(
+                    select(User).where(User.feishu_open_id == open_id)
+                )
+            ).scalar_one_or_none()
+            if user is not None:
+                name = name or str(getattr(user, "name", "") or "").strip()
+                phone = phone or str(getattr(user, "mobile", "") or "").strip()
+        persons[key] = {"name": name, "phone": _normalize_phone(phone)}
+    return persons
+
+
 async def signature_status(
     db: AsyncSession, report_date: date | str
 ) -> dict[str, Any]:
-    """当日签署进度聚合：签署人名单 + 各自签署状态 + 是否全部签完。"""
+    """当日签署进度聚合：签署人（主要负责人）+ 签署状态 + 是否签完。"""
     from app.modules.safety.service.commitment_notify import (
         get_commitment_settings,
     )
@@ -245,7 +385,11 @@ async def signature_status(
 
     report_date = _as_date(report_date)
     settings = await get_commitment_settings(db)
-    signers = resolve_signers(settings)
+    signers = resolve_signing_signers(settings)
+    # 只公示、不签名的签署人（技术/操作负责人）按配置角色标注
+    display_roles = {
+        s["open_id"]: s["role"] for s in resolve_signers(settings)
+    }
     signed_rows = {
         row.signer_open_id: row for row in await list_by_date(db, report_date)
     }
@@ -264,10 +408,10 @@ async def signature_status(
                 ),
             }
         )
-    # 已签但不在当前配置名单里的（签署人名单变更前的历史签名）
+    # 已签但不是签署人的（只公示的负责人、名单调整前的历史签名）
     extra = [
         {
-            "role": "（已调整出名单）",
+            "role": display_roles.get(oid, "（已调整出名单）"),
             "name": row.signer_name,
             "open_id": row.signer_open_id,
             "signed": True,

@@ -10,18 +10,28 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+from zipfile import BadZipFile
 
 from fastapi import Depends, File, Form, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
+from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
+from xlrd.biffh import XLRDError  # type: ignore[import-untyped]
 
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.response import paginated_response, success_response
 from app.core.upload_security import validate_upload_metadata
 from app.modules.production import schedule_excel_service, schedule_validation_service
+from app.modules.production.schedule_batch_number_check import (
+    BatchCheckInput,
+    BatchCheckSource,
+    ScheduleBatchNumberReport,
+    check_batch_numbers,
+)
 from app.platform.audit.service import record_audit_log
 from app.platform.identity.data_scope import (
     current_page_key,
@@ -31,6 +41,7 @@ from app.platform.identity.deps import CurrentUser
 from app.platform.identity.page_permissions import PagePermissionService
 from app.shared.module_api import create_module_router
 from app.shared.module_registry import MODULES_BY_CODE
+from app.shared.schemas import ApiResponseEnvelope
 
 logger = logging.getLogger(__name__)
 
@@ -240,6 +251,86 @@ async def upload_schedule_excel(
             f"{len(merge_report['discarded_changes'])} 处"
         )
     return success_response(data=payload, message=message)
+
+
+@router.post(
+    "/schedule-excel/batch-number-check",
+    summary="检查 FA 排产草稿的批号冲突",
+    response_model=ApiResponseEnvelope[ScheduleBatchNumberReport],
+)
+async def check_schedule_batch_numbers(
+    draft_files: Annotated[list[UploadFile], File(min_length=1, max_length=2)],
+    db: AsyncSession = Depends(get_db),
+    current_user: CurrentUser = None,
+) -> ApiResponseEnvelope[ScheduleBatchNumberReport]:
+    _require_visible_product("FA")
+    items, _ = await schedule_excel_service.list_archives(
+        db, page=1, page_size=1, product_code="FA"
+    )
+    inputs = [
+        BatchCheckInput(
+            source=BatchCheckSource(
+                kind="archive",
+                file_name=archive.file_name,
+                sheet_name=archive.sheet_name,
+                archived_at=archive.created_at,
+                archived_by=owner,
+            ),
+            rows=archive.rows,
+        )
+        for archive, owner in items
+    ]
+
+    for file in draft_files:
+        filename = validate_upload_metadata(
+            file,
+            allowed_extensions=_ALLOWED_EXTENSIONS,
+            allowed_mimes=_ALLOWED_MIMES,
+        )
+        data = await file.read(_MAX_UPLOAD_BYTES + 1)
+        if len(data) > _MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="每份排产草稿不能超过 1MB")
+        try:
+            parsed = await run_in_threadpool(
+                schedule_excel_service.parse_workbook_bytes, data
+            )
+        except (
+            BadZipFile,
+            InvalidFileException,
+            XLRDError,
+            ValueError,
+            TypeError,
+            KeyError,
+            IndexError,
+        ) as exc:
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "error_code": "SCHEDULE_DRAFT_UNREADABLE",
+                    "message": "无法读取排产草稿",
+                },
+            ) from exc
+        inputs.append(
+            BatchCheckInput(
+                source=BatchCheckSource(
+                    kind="draft", file_name=filename, sheet_name=parsed["sheet_name"],
+                ),
+                rows=parsed["rows"],
+            )
+        )
+
+    grants = (
+        await PagePermissionService().effective_grants(db, user=current_user)
+        if current_user is not None else []
+    )
+    check_reductions = any(
+        grant.page_key == "production:anomalies"
+        and {"access", "query"}.issubset(grant.permissions)
+        and (grant.visible_sections is None or "FA" in grant.visible_sections)
+        for grant in grants
+    )
+    report = await check_batch_numbers(db, inputs, check_reductions=check_reductions)
+    return ApiResponseEnvelope(data=report)
 
 
 @router.get("/schedule-excel", summary="排产计划存档列表")
