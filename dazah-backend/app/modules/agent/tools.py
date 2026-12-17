@@ -96,7 +96,10 @@ class AgentToolSpec:
     replacement_operation: str | None = None
     runtime_write: Literal["transaction", "external"] | None = None
     runtime_preview: str | None = None
+    # Owner-approved, user-editable scalar fields. Wildcards address existing rows only.
+    runtime_editable: tuple[str, ...] = ()
     pilot_department: PilotDepartment | None = None
+    model_result_fields: tuple[str, ...] | None = None
 
     def public_dict(self) -> dict[str, Any]:
         return {
@@ -142,6 +145,12 @@ class ToolRegistry:
         self._excluded: dict[str, tuple[AgentToolSpec, str]] = {}
 
     def register(self, spec: AgentToolSpec) -> AgentToolSpec:
+        if spec.runtime_editable and (
+            not spec.write or not spec.confirmation_required or not spec.runtime_write
+            or spec.runtime_preview or spec.human_decision_required
+            or spec.sensitive_action or spec.pilot_department
+        ):
+            raise ValueError("Editable fields require a directly confirmed write")
         if spec.pilot_department is not None and (
             not spec.module or not spec.write or not spec.confirmation_required
             or spec.workflow_allowed or spec.runtime_write != "transaction"
@@ -246,7 +255,9 @@ def agent_tool(
     replacement_operation: str | None = None,
     runtime_write: Literal["transaction", "external"] | None = None,
     runtime_preview: str | None = None,
+    runtime_editable: tuple[str, ...] = (),
     pilot_department: PilotDepartment | None = None,
+    model_result_fields: tuple[str, ...] | None = None,
     registry: ToolRegistry = tool_registry,
 ) -> Callable[[ToolCallable], ToolCallable]:
     def decorator(func: ToolCallable) -> ToolCallable:
@@ -300,7 +311,9 @@ def agent_tool(
             replacement_operation=replacement_operation,
             runtime_write=runtime_write,
             runtime_preview=runtime_preview,
+            runtime_editable=runtime_editable,
             pilot_department=pilot_department,
+            model_result_fields=model_result_fields,
         )
         registry.register(spec)
         return func
@@ -468,11 +481,17 @@ class ToolExecutor:
                 user=user,
                 agent_service=agent_service,
             )
+            response_payload = result.model_dump(mode="json")
+            if spec.model_result_fields is not None and isinstance(result.data, dict):
+                response_payload["data"] = {
+                    key: result.data[key]
+                    for key in spec.model_result_fields if key in result.data
+                }
             await self.repo.finish_tool_call(
                 db,
                 call,
                 status="succeeded",
-                response_payload=result.model_dump(mode="json"),
+                response_payload=response_payload,
             )
             await self._write_audit(
                 db,
@@ -482,7 +501,7 @@ class ToolExecutor:
                 session_id=session_id,
                 user_id=user_id,
                 status_value="succeeded",
-                response_payload=result.model_dump(mode="json"),
+                response_payload=response_payload,
             )
             return result
         except HTTPException as exc:

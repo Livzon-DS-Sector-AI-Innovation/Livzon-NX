@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.correlation import normalize_correlation_id
 from app.core.llm import llm_client
+from app.core.llm.client import ModelSelection
 from app.core.llm.exceptions import LLMError
 from app.core.redaction import redact_sensitive
 from app.modules.agent.access_scope import AgentAccessScopeService
@@ -359,7 +360,7 @@ class AgentAutomationRunner:
         if (
             automation is None
             or automation.active_version_id is None
-            or (item.kind == "trigger" and trigger is None)
+            or (item.kind == "trigger" and (trigger is None or trigger.is_deleted))
         ):
             return None
         if automation.status != AutomationStatus.ENABLED.value:
@@ -826,6 +827,7 @@ class AgentAutomationRunner:
                         }, ensure_ascii=False, default=str)},
                     ],
                     expected_keys=["output"],
+                    model_selection=ModelSelection(None, redact_messages=True),
                 )
             output = result["output"]
             if isinstance(output, dict) and (

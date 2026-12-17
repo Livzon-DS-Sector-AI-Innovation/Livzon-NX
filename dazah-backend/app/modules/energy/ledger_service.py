@@ -173,6 +173,22 @@ class EnergyLedgerService:
         if not await self.is_manager():
             raise AppException(403, "需要能源配置管理操作权限")
 
+    async def require_report_import(self) -> None:
+        if self.actor is not None:
+            if self.actor.role == "admin":
+                return
+            grants = await PagePermissionService().effective_grants(
+                self.db, user=self.actor
+            )
+            if any(
+                grant.page_key == "energy:reports"
+                and "operate" in grant.permissions
+                and "bulk_import" in grant.sensitive_actions
+                for grant in grants
+            ):
+                return
+        raise AppException(403, "需要能源报表的导入能源 Excel 权限")
+
     def revision(
         self,
         kind: str,

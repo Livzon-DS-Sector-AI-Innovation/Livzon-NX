@@ -44,6 +44,7 @@ const securityHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  agentRules: false,
   output: 'standalone',
   poweredByHeader: false,
   compress: true,

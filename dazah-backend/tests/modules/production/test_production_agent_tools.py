@@ -376,9 +376,19 @@ def test_production_tool_bindings_cover_scheduling_and_business_pages():
     from app.platform.identity.page_policy import PAGES_BY_MODULE, api_binding_for_route
 
     ensure_agent_tools_registered()
+    editable = tool_registry.require(
+        "production.create_plan",
+    ).runtime_editable
+    assert set(editable) == {
+        "workshop", "product_name", "plan_date",
+        "remarks",
+    }
     specs = [s for s in tool_registry.list() if s.module == "production"]
     reads = [spec for spec in specs if not spec.write]
-    assert len(reads) == 12
+    assert len(reads) == 14
+    assert tool_registry.require("production.get_plan_trend").page_keys == (
+        "production:plan:sales-plan",
+    )
     assert {spec.name for spec in specs if spec.write} == {"production.create_plan"}
     assert tool_registry.require("production.list_scheduling_drafts").page_keys == (
         "production:plan:auto-scheduling",

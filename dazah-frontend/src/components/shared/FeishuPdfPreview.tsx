@@ -62,7 +62,7 @@ function PdfPage({ pdf, pageNumber, fileName }: {
 }
 
 /** 使用站内阅读器，避免内嵌浏览器缺少 PDF 插件时出现空白。 */
-export function FeishuPdfPreview({ src, fileName }: { src: string; fileName: string }) {
+export function FeishuPdfPreview({ src, fileName }: { src: string | Blob; fileName: string }) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pageNumber, setPageNumber] = useState(1)
@@ -72,8 +72,8 @@ export function FeishuPdfPreview({ src, fileName }: { src: string; fileName: str
     let task: PDFDocumentLoadingTask | undefined
     const load = async () => {
       try {
-        const response = await fetch(src, { signal: controller.signal })
-        if (!response.ok) {
+        const response = typeof src === 'string' ? await fetch(src, { signal: controller.signal }) : src
+        if ('ok' in response && !response.ok) {
           const body = await response.json().catch(() => null)
           throw new Error(body?.message || `文档加载失败（${response.status}）`)
         }
@@ -103,6 +103,7 @@ export function FeishuPdfPreview({ src, fileName }: { src: string; fileName: str
   }, [src])
 
   if (error) {
+    if (typeof src !== 'string') return <p role="status">无法预览此 PDF，请检查文件格式或在本地打开。</p>
     return <Alert type="warning" showIcon title={error} description="请重新打开预览，或下载原文件查看。" />
   }
   if (!pdf) {

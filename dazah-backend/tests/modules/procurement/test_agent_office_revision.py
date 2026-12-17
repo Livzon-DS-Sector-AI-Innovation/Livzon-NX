@@ -4,14 +4,17 @@ from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy import update
 
 from app.modules.procurement.error_contract import ProcurementOperationError
+from app.modules.procurement.models import PurchaseRequest
 from app.modules.procurement.office_revision import (
     OfficeRevisionCommit,
     OfficeRevisionInput,
     OfficeRevisionStaleError,
     apply_office_revision,
     office_revision_pilot_department,
+    rejected_office_references,
     review_office_revision,
 )
 from app.modules.procurement.schemas import (
@@ -31,6 +34,7 @@ from app.modules.procurement.service import (
     submit_purchase_request,
     update_purchase_request,
 )
+from app.platform.identity.models import User
 
 
 async def rejected_office_request(db):
@@ -79,6 +83,25 @@ async def test_office_revision_preview_and_apply_preserve_original_request(db_se
     with pytest.raises(OfficeRevisionStaleError):
         await apply_office_revision(db_session, commit)
     assert await get_purchase_request(db_session, before.id) == after
+
+
+async def test_rejection_reminders_require_attribution_to_the_applicant(db_session):
+    rejected = await rejected_office_request(db_session)
+    owner = User(name="采购待办申购人")
+    db_session.add(owner)
+    await db_session.flush()
+    assert await rejected_office_references(
+        db_session, owner=owner.id, department=rejected.request_department,
+    ) == []
+    await db_session.execute(update(PurchaseRequest).where(
+        PurchaseRequest.id == rejected.id,
+    ).values(created_by=owner.id))
+    assert await rejected_office_references(
+        db_session, owner=owner.id, department=rejected.request_department,
+    ) == [(rejected.id, rejected.status_updated_at)]
+    assert await rejected_office_references(
+        db_session, owner=uuid4(), department=rejected.request_department,
+    ) == []
 
 
 @pytest.mark.parametrize("submit", [False, True])

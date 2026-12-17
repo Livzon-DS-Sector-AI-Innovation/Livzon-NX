@@ -2,6 +2,7 @@
 
 import hashlib
 from io import BytesIO
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import openpyxl
@@ -202,10 +203,9 @@ async def test_ai_fallback_recognizes_unknown_headers(monkeypatch):
             },
         }
 
-    # monkeypatch 管理 mock 的挂载与卸载：llm_client 是进程级单例，
-    # 手动 setattr 实例属性会残留遮蔽其他测试的类级补丁
     monkeypatch.setattr(
-        type(importer.llm_client), "chat_json", AsyncMock(side_effect=fake_chat_json)
+        importer, "llm_client",
+        SimpleNamespace(chat_json=AsyncMock(side_effect=fake_chat_json))
     )
     preview = await importer.preview_price_import(
         fake_db(), content=content, file_name="2023年价格.xlsx"
@@ -226,7 +226,8 @@ async def test_ai_unavailable_raises_503_with_business_code(monkeypatch):
         raise importer.LLMConfigError("no config")
 
     monkeypatch.setattr(
-        type(importer.llm_client), "chat_json", AsyncMock(side_effect=raise_config)
+        importer, "llm_client",
+        SimpleNamespace(chat_json=AsyncMock(side_effect=raise_config))
     )
     with pytest.raises(ProcurementOperationError) as excinfo:
         await importer.preview_price_import(
@@ -245,7 +246,8 @@ async def test_ai_rate_limit_maps_to_429(monkeypatch):
         raise importer.LLMRateLimitError("busy")
 
     monkeypatch.setattr(
-        type(importer.llm_client), "chat_json", AsyncMock(side_effect=raise_rate_limit)
+        importer, "llm_client",
+        SimpleNamespace(chat_json=AsyncMock(side_effect=raise_rate_limit))
     )
     with pytest.raises(ProcurementOperationError) as excinfo:
         await importer.preview_price_import(

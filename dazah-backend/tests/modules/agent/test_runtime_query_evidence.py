@@ -22,6 +22,8 @@ from app.modules.agent.runtime_query_evidence import (
     MAX_QUERY_EVIDENCE_CHARS,
     describe_query_result,
     fit_query_evidence,
+    parse_query_sources,
+    source_with_metrics,
 )
 from app.modules.agent.runtime_store import utcnow
 from app.modules.agent.schemas import AgentToolExecuteResponse
@@ -243,6 +245,80 @@ async def test_scanned_query_returns_partial_evidence_when_budget_is_used(monkey
     assert result["query_source"]["total"] == 3
 
 
+@pytest.mark.parametrize("drift", ["duplicate", "offset", "next_offset"])
+async def test_invalid_page_does_not_inflate_group_counts(monkeypatch, drift):
+    operation = "hr.list_contacts"
+    work, execute = _query_worker(monkeypatch, operation, {})
+    first = _result_page(operation, 1, 4, [
+        {"id": 1, "department": "甲"}, {"id": 2, "department": "乙"},
+    ])
+    second = _result_page(operation, 2, 4, [
+        {"id": 3, "department": "乙"},
+        {"id": 3 if drift == "duplicate" else 4, "department": "乙"},
+    ])
+    if drift != "duplicate":
+        second.data["meta"][drift] = 1
+    execute.side_effect = [first, second]
+    evidence = await work.read(
+        Candidate(operation=operation), read_all_pages=True, group_by="department",
+    )
+    assert evidence["query_source"]["coverage"]["status"] == "inconsistent"
+    groups = json.loads(evidence["facts"])["data"]
+    assert sum(row["record_count"] for row in groups) == 2
+
+
+@pytest.mark.parametrize("metadata", [
+    {"total": 0, "has_more": True}, {"total": 7}, {"total": None},
+    {"total": 0, "page": None}, {"total": 0, "page": 2},
+])
+async def test_unverifiable_first_page_is_not_a_completed_scan(monkeypatch, metadata):
+    operation = "hr.list_contacts"
+    work, execute = _query_worker(monkeypatch, operation, {})
+    first = _result_page(operation, 1, 0, [])
+    first.data["meta"].update(metadata)
+    execute.return_value = first
+    evidence = await work.read(Candidate(operation=operation), read_all_pages=True)
+    execute.assert_awaited_once()
+    source = worker.parse_query_sources([evidence["query_source"]])[0]
+    assert source.coverage is not None
+    assert source.coverage.status == (
+        "unavailable" if None in metadata.values() else "inconsistent"
+    )
+    assert not source.confirms_no_matching_records
+
+
+async def test_exact_compare_preserves_later_identifier_after_many_matches(monkeypatch):
+    operation = "procurement.list_suppliers"
+    work, execute = _query_worker(monkeypatch, operation, {})
+    common = [{"id": i, "code": "SUP-A01", "notes": "x" * 1100} for i in range(10)]
+    target = {"id": 10, "code": "SUP-B02", "notes": "y" * 1100}
+    execute.side_effect = [
+        _result_page(operation, 1, 11, common, size=10),
+        _result_page(operation, 2, 11, [target], size=10),
+    ]
+    message = "对比 SUP-A01 与 SUP-B02"
+    result = await work.read(
+        Candidate(operation=operation), message=message, read_all_pages=True,
+    )
+    for facts in (result["facts"], fit_query_evidence([*common, target], message)[0]):
+        rows = json.loads(facts)
+        items = rows["data"] if isinstance(rows, dict) else rows
+        assert {row["code"] for row in items} == {"SUP-A01", "SUP-B02"}
+        assert len(facts) <= MAX_QUERY_EVIDENCE_CHARS
+
+
+async def test_scanned_exact_miss_does_not_substitute_unrelated_preview(monkeypatch):
+    operation = "procurement.list_suppliers"
+    work, execute = _query_worker(monkeypatch, operation, {})
+    execute.return_value = _result_page(operation, 1, 1, [{"id": "SUP-A01"}])
+    result = await work.read(
+        Candidate(operation=operation), message="查找 SUP-X01", read_all_pages=True,
+    )
+    assert json.loads(result["facts"])["data"] == []
+    assert result["result_window"]["selection"] == "exact_identifiers"
+    assert result["query_source"]["rows_presented"] == 0
+
+
 async def test_explicit_later_page_stays_a_single_page(monkeypatch):
     operation = "procurement.list_suppliers"
     work, execute = _query_worker(monkeypatch, operation, {})
@@ -254,6 +330,29 @@ async def test_explicit_later_page_stays_a_single_page(monkeypatch):
     execute.assert_awaited_once()
     assert result["query_source"]["page"] == 2
     assert "coverage" not in result["query_source"]
+
+
+@pytest.mark.parametrize("reported_page,size", [(1, 2), (3, 5), (3, 2)])
+async def test_continuation_checks_the_result_page(
+    monkeypatch, reported_page, size,
+):
+    operation = "procurement.list_suppliers"
+    work, execute = _query_worker(monkeypatch, operation, {})
+    execute.return_value = _result_page(
+        operation, reported_page, 11, [{"id": 3}, {"id": 4}], size=size,
+    )
+    page_key = tool_registry.require(operation).page_keys[0]
+    candidate = Candidate(
+        operation=operation, arguments={"page": 3, "page_size": 2}, page_key=page_key,
+    )
+    message = "请查询同一来源第 3 页，每页 2 条，沿用原筛选条件。"
+    if (reported_page, size) != (3, 2):
+        with pytest.raises(RecoverableAgentError, match="tool_result_invalid"):
+            await work.read(candidate, message=message)
+    else:
+        evidence = await work.read(candidate, message=message)
+        assert evidence["query_source"]["page"] == 3
+        assert evidence["query_source"]["page_key"] == page_key
 
 
 async def test_revoked_access_during_scan_cannot_return_partial_evidence(monkeypatch):
@@ -461,7 +560,10 @@ async def test_runtime_read_exposes_the_source_and_verified_result_coverage(
 
     execute.assert_awaited_once()
     assert json.loads(evidence["facts"]) == data
-    expected = {"operation": operation, "result_kind": spec.result_kind, **coverage}
+    expected = {
+        "operation": operation, "result_kind": spec.result_kind,
+        "label": worker.query_progress_label(spec), **coverage,
+    }
     if page_key:
         expected["page_key"] = page_key
     assert evidence["query_source"] == expected
@@ -505,17 +607,40 @@ async def test_each_registered_runtime_read_passes_through_the_evidence_contract
     monkeypatch, spec,
 ):
     page_key = spec.page_keys[0] if spec.page_keys else None
+    summaries = {
+        "agent.preview_scheduled_reminder_change": {
+            "summary": "暂停本人提醒", "display_arguments": {"操作": "暂停"},
+        },
+        "hr.review_monthly_training": {"missing_count": 1},
+        "procurement.review_rejected_office_purchase": {
+            "status": "rejected", "item_count": 1,
+        },
+    }
+    summary = summaries.get(spec.name)
     tool_data = {
         "items": [{"sample": 1, "password": "mock-secret"}], "page": 1, "total": 2,
+        **(summary or {}),
     }
     work, execute = _query_worker(monkeypatch, spec.name, tool_data, page_key=page_key)
     evidence = await work.read(Candidate(operation=spec.name))
     assert execute.await_args.kwargs["request"].operation == spec.name
-    assert json.loads(evidence["facts"])["items"] == [{"sample": 1, "password": "***"}]
+    if summary is None:
+        assert json.loads(evidence["facts"])["items"] == [
+            {"sample": 1, "password": "***"},
+        ]
+    else:
+        assert json.loads(evidence["facts"]) == summary
+        assert evidence["result_window"] == {
+            "source_rows": 1, "included_rows": 0, "selection": "field_projection",
+        }
     expected = {
         "operation": spec.name, "result_kind": spec.result_kind,
-        "rows_returned": 1, "rows_presented": 1, "total": 2, "page": 1,
+        "label": worker.query_progress_label(spec),
+        "rows_returned": 1, "rows_presented": 0 if summary is not None else 1,
+        "total": 2, "page": 1,
     }
+    if summary is not None:
+        expected["presentation"] = "field_projection"
     if page_key:
         expected["page_key"] = page_key
     assert evidence["query_source"] == expected
@@ -531,6 +656,20 @@ def test_compact_result_that_fits_is_presented_in_full():
     assert window is None
 
 
+def test_time_period_and_quantity_are_not_treated_as_exact_record_codes():
+    rows = _unrelated_materials()
+    facts, window = fit_query_evidence(rows, "列出 2026-Q4 入库超过 100kg 的物料")
+    assert window["selection"] == "preview"
+    assert json.loads(facts)[0] == rows[0]
+
+
+def test_empty_later_page_cannot_prove_empty_result_even_with_zero_total():
+    source = describe_query_result(
+        "sample.records", "records", None, {"items": [], "page": 4, "total": 0}, None,
+    )
+    assert not source.confirms_no_matching_records
+
+
 @pytest.mark.parametrize(
     "data",
     [{"content": "x" * MAX_QUERY_EVIDENCE_CHARS}, "x" * MAX_QUERY_EVIDENCE_CHARS],
@@ -541,3 +680,30 @@ def test_opaque_oversized_content_is_marked_unavailable(data):
 
     assert facts == "null"
     assert window == {"selection": "unavailable"}
+
+
+@pytest.mark.asyncio
+async def test_forecast_reply_cites_only_validated_tool_data(monkeypatch):
+    operation = "energy.get_electricity_forecast"
+    row = {
+        "revision": str(uuid4()), "generated_at": "2024-01-03T00:00:00Z",
+        "source_digest": "c" * 64, "kind": "forecast", "source": "日用量第6列",
+        "version": "daily-mean-v1", "month": "2024-02-01", "through": "2023-12-31",
+        "unit": "kWh", "status": "complete", "valid": 3, "expected": 3,
+        "basis": [str(uuid4()) for _ in range(3)], "values": {"预测用电量": 290},
+    }
+    data = {
+        "rows": [row], "definitions": {"预测用电量": "三月日均×下月天数"},
+        "page": 1, "page_size": 12, "total": 1, "historical": False, "has_more": False,
+    }
+    work, execute = _query_worker(
+        monkeypatch, operation, data, page_key="energy:reports"
+    )
+    evidence = await work.read(Candidate(operation=operation))
+    execute.assert_awaited_once()
+    sources = parse_query_sources([source_with_metrics(evidence)])
+    assert sources[0].metrics[0].values["预测用电量"] == 290
+    assert str(sources[0].metrics[0].revision) == row["revision"]
+    row["values"]["预测用电量"] = "凭空估计"
+    evidence["facts"] = json.dumps(data)
+    assert "metrics" not in source_with_metrics(evidence)

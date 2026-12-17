@@ -36,6 +36,12 @@
       "backward_compatible": false,
       "forward_only": true,
       "review_reference": "docs/runbooks/production-offline-deployment.md#2026-12-07-前向迁移"
+    },
+    {
+      "from_revision": "4a78c37fb128",
+      "to_revision": "b84c5e29a073",
+      "backward_compatible": true,
+      "review_reference": "docs/dazah-agent-runtime-cutover.md#助手待办试点"
     }
   ]
 }

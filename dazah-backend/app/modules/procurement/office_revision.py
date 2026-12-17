@@ -1,13 +1,16 @@
 """Review and correct quantities on a rejected office purchase request."""
 
+from datetime import datetime
 from decimal import Decimal
 from hashlib import sha256
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from sqlalchemy import String, cast, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .error_contract import ProcurementOperationError
+from .models import PurchaseRequest, PurchaseRequestItem
 from .repository import PurchaseRequestRepository
 from .request_amounts import calculate_purchase_line_amount, normalize_purchase_amount
 from .schemas import (
@@ -76,6 +79,32 @@ class OfficeRevisionReview(BaseModel):
 class OfficeRevisionStaleError(ProcurementOperationError):
     def __init__(self) -> None:
         super().__init__(409, "采购申请明细或状态已变化，请重新核对")
+
+
+async def rejected_office_references(
+    db: AsyncSession, *, owner: UUID, department: str,
+    request_id: UUID | None = None,
+) -> list[tuple[UUID, datetime]]:
+    """Return only source references for the authenticated applicant's reminders."""
+    request = PurchaseRequest
+    statement = select(request.id, request.status_updated_at).where(
+        request.created_by == owner,
+        request.request_department == department,
+        request.category == PurchaseRequestCategory.office,
+        request.status == PurchaseRequestStatus.rejected,
+        request.status_updated_at.is_not(None),
+        request.is_deleted.is_(False),
+    )
+    if request_id is not None:
+        statement = statement.where(request.id == request_id)
+    else:
+        statement = statement.where(~select(PurchaseRequestItem.id).where(
+            PurchaseRequestItem.purchase_request_id == cast(request.id, String),
+            PurchaseRequestItem.is_deleted.is_(False),
+            PurchaseRequestItem.updated_at > request.status_updated_at,
+        ).exists())
+    rows = await db.execute(statement.order_by(request.id))
+    return [(identifier, changed) for identifier, changed in rows.tuples() if changed]
 
 
 def _quantity_change(

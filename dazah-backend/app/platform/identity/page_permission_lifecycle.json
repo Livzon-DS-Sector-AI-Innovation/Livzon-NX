@@ -217,6 +217,10 @@
       "module_code": "energy",
       "route_path": "/energy/reports",
       "actions": {
+        "bulk_import": {
+          "status": "active",
+          "category": "bulk_change"
+        },
         "sensitive_export": {
           "status": "active",
           "category": "sensitive_export"
@@ -229,7 +233,7 @@
       "route_path": "/energy/settings",
       "actions": {
         "bulk_import": {
-          "status": "active",
+          "status": "retired",
           "category": "bulk_change"
         },
         "sync_config": {

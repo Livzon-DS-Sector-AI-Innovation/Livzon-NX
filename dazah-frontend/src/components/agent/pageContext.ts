@@ -110,3 +110,9 @@ export function buildAgentPageHint(location: Pick<Location, "pathname" | "search
     : undefined
   return { route_path: location.pathname, filters, ...(snapshot && { snapshot }) }
 }
+
+export function currentPageHint(path: string) {
+  if (window.location.pathname !== path) return
+  const root = document.querySelector<HTMLElement>("main[data-agent-page]")
+  if (root?.dataset.agentPage === path) return buildAgentPageHint(window.location, root)
+}

@@ -48,7 +48,7 @@ export function AgentClarification({
     ? `我选择「${selected.title}」（${selected.description}），请按这个方向给出下一步方案。`
     : ""
   const confirmation = selection && supplement ? `${selection}\n补充要求：${supplement}` : selection
-  const exceedsLimit = confirmation.length > MAX_MESSAGE_LENGTH
+  const exceedsLimit = Array.from(confirmation).length > MAX_MESSAGE_LENGTH
 
   function submitDraft() {
     if (!busy && supplement) onContinue?.(supplement)
@@ -89,7 +89,8 @@ export function AgentClarification({
               placeholder="补充或重新描述需求…"
               className="min-w-0 flex-1"
               style={{ height: controlHeight }}
-              maxLength={MAX_MESSAGE_LENGTH}
+              count={{ max: MAX_MESSAGE_LENGTH, strategy: (text) => Array.from(text).length,
+                exceedFormatter: (text) => Array.from(text).slice(0, MAX_MESSAGE_LENGTH).join("") }}
               value={draft}
               disabled={blocked}
               onChange={(event) => setDraft(event.target.value)}

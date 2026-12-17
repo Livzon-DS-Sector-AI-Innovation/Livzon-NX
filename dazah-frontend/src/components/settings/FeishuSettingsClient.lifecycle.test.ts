@@ -116,6 +116,7 @@ vi.mock('@/actions/users', () => users)
 
 import FeishuSettingsClient, {
   AuthorizationConfirmation,
+  Overview,
   ToolGovernance,
   TraceDelivery,
 } from './FeishuSettingsClient'
@@ -301,6 +302,25 @@ describe('FeishuSettingsClient governance lifecycle', () => {
     await vi.waitFor(() => expect(actions.getAgentRuntimeOverview).toHaveBeenCalledOnce())
     expect(actions.getLivzonFeishuGatewayStatus).not.toHaveBeenCalled()
     expect(walk(tree).length).toBeGreaterThan(0)
+  })
+
+  it('renders tenant execution outcomes in the runtime overview', () => {
+    const tree = Overview({
+      health: {
+        pending_confirmations: 1, failed_deliveries: 0,
+        execution_metrics: {
+          completion_pct: 75, handoff_pct: 25,
+          duplicate_successful_writes: 0, failed_tool_calls: 2,
+        },
+      },
+      loading: false, refreshErrors: [], refreshedAt: null, onNavigate: vi.fn(),
+    })
+    const outcome = walk(tree).find((node) => node.props?.title === '最近 7 天助手执行情况')
+    expect(outcome?.props?.items).toHaveLength(4)
+    expect(outcome?.props?.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ label: '任务完成率', children: '75%' }),
+      expect.objectContaining({ label: '重复成功写入', children: 0 }),
+    ]))
   })
 
   it('loads tool governance and applies emergency policy changes', async () => {

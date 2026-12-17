@@ -90,6 +90,12 @@ export interface AgentRuntimeOverview {
   running_runs?: number
   pending_confirmations: number
   failed_deliveries: number
+  execution_metrics?: {
+    completion_pct: number | null
+    handoff_pct: number | null
+    duplicate_successful_writes: number
+    failed_tool_calls: number
+  }
   latest_error_trace_id?: string | null
   latest_error_at?: string | null
 }

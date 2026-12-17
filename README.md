@@ -7,9 +7,8 @@ development:
 - `dazah-frontend/` - Next.js App Router frontend.
 - `dazah-agent-runtime/` - Dazah Agent workflows and recovery.
 
-The root only provides development orchestration. Business code, module
-boundaries, Feishu ownership, migrations, and Agent tool rules remain governed
-by each subproject's `AGENTS.md`.
+See [business ownership](docs/business-module-boundaries.md) and
+[repository checks](.github/workflows/ci.yml).
 
 ## Daily Development
 

@@ -382,6 +382,11 @@ export default function LLMConfigClient({ embedded = false }: LLMConfigClientPro
         onCancel={() => setModalOpen(false)}
         confirmLoading={saving}
         width={640}
+        centered
+        styles={{
+          container: { display: 'flex', flexDirection: 'column', maxHeight: 'calc(100dvh - 32px)' },
+          body: { overflowY: 'auto', marginInline: -4, paddingInline: 4 },
+        }}
         okText="保存"
         cancelText="取消"
       >
@@ -467,7 +472,7 @@ export default function LLMConfigClient({ embedded = false }: LLMConfigClientPro
             />
           </Form.Item>
 
-          <Space size="large">
+          <Space size="large" wrap>
             <Form.Item
               label="温度设置"
               extra={useTemperature

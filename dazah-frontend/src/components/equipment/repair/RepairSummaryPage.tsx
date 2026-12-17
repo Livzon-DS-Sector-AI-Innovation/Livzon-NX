@@ -5,7 +5,6 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  Alert,
   App,
   Avatar,
   Button,
@@ -33,6 +32,7 @@ import {
   UndoOutlined,
 } from '@ant-design/icons'
 import dayjs, { type Dayjs } from 'dayjs'
+import PlatformNotice from '@/components/shared/PlatformNotice'
 import DowntimePanel, { type RepairSeed } from './DowntimePanel'
 import {
   exportRepairRecords,
@@ -1011,19 +1011,17 @@ export function RepairSummaryPage({ workshops: registry, initialDowntime, initia
       )}
 
       {notConfigured.length > 0 && (
-        <Alert
+        <PlatformNotice
           type="warning"
-          showIcon
-          title={`${notConfigured.length} 个车间未接入检修表，未计入汇总`}
-          description="展开下方「未接入车间」查看并配置。"
+          showRulesLink={false}
+          title={`${notConfigured.length} 个车间未接入检修表，未计入汇总。展开下方「未接入车间」查看并配置。`}
         />
       )}
       {syncFailed.length > 0 && (
-        <Alert
+        <PlatformNotice
           type="error"
-          showIcon
-          title={`${syncFailed.length} 个车间同步失败`}
-          description={syncFailed.map((item) => item.workshop_name).join('、')}
+          showRulesLink={false}
+          title={`${syncFailed.length} 个车间同步失败（${syncFailed.map((item) => item.workshop_name).join('、')}）`}
         />
       )}
 

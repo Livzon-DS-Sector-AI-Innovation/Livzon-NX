@@ -10,16 +10,24 @@ vi.mock('@/actions/settings', () => ({ getAgentModuleCoverage: mocks.load }))
 const data: AgentModuleCoverageView = {
   generated_at: '2026-10-10T03:00:00Z', registered_count: 32, enabled_count: 31, excluded_count: 9,
   personal_count: 30, total_pages: 3, covered_pages: 1, enabled_pages: 1, coverage_percent: 33.3,
+  web_enabled_count: 1, web_enabled_pages: 1,
+  personal_tools: [{ operation: 'agent.update_automation', summary: '修改自动化定义',
+    state: 'enabled', write: true, human_decision_required: false, web_mode: 'unsupported',
+    web_reason: '普通 Web 对话未开放此操作' }],
   modules: [
     { module_code: 'procurement', module_name: '采购', state: 'partial', registered_count: 2, enabled_count: 1,
       excluded_count: 0, total_pages: 2, covered_pages: 1, enabled_pages: 1, coverage_percent: 50,
-      pages: [{ page_key: 'supplier', page_name: '供应商', route_path: '/purchasing/supplier', registered_count: 2, enabled_count: 1 },
-        { page_key: 'missing', page_name: '未覆盖业务页', route_path: '/purchasing/missing', registered_count: 0, enabled_count: 0 }],
-      tools: [{ operation: 'procurement.read', summary: '供应商查询', state: 'enabled', write: false, human_decision_required: false },
-        { operation: 'procurement.reject', summary: '驳回申请', state: 'disabled', write: true, human_decision_required: true }],
+      web_enabled_count: 1, web_enabled_pages: 1,
+      scenarios: [{ question: '有哪些供应商？', operation: 'procurement.read', available: true,
+        source_pages: ['supplier'], filters: ['keyword'], statistics: false }],
+      pages: [{ query_count: 1, page_key: 'supplier', page_name: '供应商', route_path: '/purchasing/supplier', registered_count: 2, enabled_count: 1, web_enabled_count: 1 },
+        { query_count: 0, gap: '缺少查询工具', priority: 'P2', page_key: 'missing', page_name: '未覆盖业务页', route_path: '/purchasing/missing', registered_count: 0, enabled_count: 0, web_enabled_count: 0 }],
+      tools: [{ operation: 'procurement.read', summary: '供应商查询', state: 'enabled', write: false, human_decision_required: false, web_mode: 'query' },
+        { operation: 'procurement.reject', summary: '驳回申请', state: 'disabled', write: true, human_decision_required: true, web_mode: 'human_only' }],
     },
     { module_code: 'energy', module_name: '能源', state: 'not_integrated', registered_count: 0, enabled_count: 0,
-      excluded_count: 9, total_pages: 1, covered_pages: 0, enabled_pages: 0, coverage_percent: 0, pages: [], tools: [] },
+      excluded_count: 9, total_pages: 1, covered_pages: 0, enabled_pages: 0, coverage_percent: 0,
+      web_enabled_count: 0, web_enabled_pages: 0, pages: [], tools: [] },
   ],
 }
 let cleanup: (() => Promise<void>) | undefined
@@ -41,9 +49,20 @@ describe('management module coverage', () => {
     expect(document.body.textContent).toContain('未接入')
     await act(async () => document.querySelector<HTMLButtonElement>('.ant-table-row-expand-icon')!.click())
     expect(document.body.textContent).toContain('未覆盖业务页')
+    expect(document.body.textContent).toContain('P2 · 缺少查询工具')
+    const scenarios = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find(tab => tab.textContent === '业务场景')!
+    await act(async () => scenarios.click())
+    expect(document.body.textContent).toContain('有哪些供应商？')
+    expect(document.body.textContent).toContain('未评估')
     const tools = [...document.querySelectorAll<HTMLElement>('[role="tab"]')].find((tab) => tab.textContent === '工具明细')!
     await act(async () => tools.click())
     expect(document.body.textContent).toContain('需人工处理')
+    expect(document.body.textContent).toContain('可查询')
+    const personal = [...document.querySelectorAll<HTMLElement>('[aria-expanded="false"]')]
+      .find((item) => item.textContent === '个人基础工具')!
+    await act(async () => personal.click())
+    expect(document.body.textContent).toContain('对话不可调用')
+    expect(document.body.textContent).toContain('普通 Web 对话未开放此操作')
     expect(document.body.textContent).not.toContain('管理员：系统管理员')
     expect(mocks.load).toHaveBeenCalledOnce()
   })

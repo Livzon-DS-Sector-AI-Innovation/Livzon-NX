@@ -24,6 +24,14 @@ OPERATIONS = [
     ("production.list_nonconforming_events", {}),
     ("production.list_shift_logs", {}),
     ("production.list_shift_handovers", {}),
+    ("production.get_plan_trend", {}),
+    ("production.list_missing_actuals", {}),
+    ("research.list_projects", {}),
+    ("registration.list_dossiers", {}),
+    ("registration.list_dossier_chapters", {"dossier_id": str(uuid4())}),
+    ("equipment.get_repeat_repairs", {"workshop": "201-1"}),
+    ("energy.get_electricity_trend", {}),
+    ("energy.get_electricity_forecast", {}),
     ("warehouse.list_page_records", {"page_key": "raw-detail"}),
     ("procurement.list_material_catalog", {}),
     ("hr.list_employees", {}),
@@ -184,13 +192,16 @@ async def test_module_coverage_http_projects_new_providers_and_rejects_non_admin
         for spec in specs
     ]
     db = SimpleNamespace(
+        scalar=AsyncMock(return_value=None),
         execute=AsyncMock(
             return_value=SimpleNamespace(
                 scalars=lambda: SimpleNamespace(all=lambda: rows),
             )
         )
     )
-    actor = SimpleNamespace(role="admin", status="active", is_deleted=False)
+    actor = SimpleNamespace(
+        role="admin", status="active", is_deleted=False, tenant_key="local",
+    )
     monkeypatch.setattr(ToolCatalogService, "synchronize", AsyncMock())
     monkeypatch.setattr(
         PagePermissionService,
@@ -247,15 +258,15 @@ async def test_module_coverage_http_projects_new_providers_and_rejects_non_admin
         assert modules["warehouse"]["registered_count"] == 9
         assert all(page["enabled_count"] > 0 for page in modules["warehouse"]["pages"])
         registration = modules["registration"]
-        assert registration["state"] == "partial"
-        assert registration["covered_pages"] == 20
+        assert registration["state"] == "integrated"
+        assert registration["covered_pages"] == 21
         assert registration["total_pages"] == 21
-        assert registration["coverage_percent"] == 95.2
-        assert registration["registered_count"] == 11
+        assert registration["coverage_percent"] == 100.0
+        assert registration["registered_count"] == 13
         assert {
             page["page_key"] for page in registration["pages"]
-            if page["enabled_count"] == 0
-        } == {"registration:dossier-writer"}
+            if page["query_count"] == 0
+        } == set()
         assert modules["quality"]["state"] == "integrated"
         assert modules["quality"]["covered_pages"] == 59
         assert modules["quality"]["total_pages"] == 59
@@ -277,20 +288,24 @@ async def test_module_coverage_http_projects_new_providers_and_rejects_non_admin
         for code, expected_pages in (
             (
                 "safety",
-                {"safety:risk-hazard:hazard-inspection:hazard-inspection-ledger"},
+                {
+                    "safety:risk-hazard:hazard-inspection:hazard-inspection-ledger",
+                    "safety:training-check:safety-check",
+                    "safety:ops-safety:work-permits",
+                },
             ),
             ("administration", {"admin:notice", "admin:dormitory"}),
         ):
             module = modules[code]
             assert module["state"] == "partial"
-            assert module["registered_count"] == 3
+            assert module["registered_count"] == (5 if code == "safety" else 3)
             assert module["covered_pages"] == module["enabled_pages"]
             assert module["covered_pages"] == len(expected_pages)
             assert {
                 page["page_key"] for page in module["pages"] if page["enabled_count"]
             } == expected_pages
             assert all(not tool["write"] for tool in module["tools"])
-        assert payload["covered_pages"] == 233
+        assert payload["covered_pages"] == 241
         actor.role = "user"
         denied = await client.get("/api/v1/agent/control/module-coverage")
         assert denied.status_code == 403

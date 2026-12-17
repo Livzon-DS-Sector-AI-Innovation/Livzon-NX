@@ -12,14 +12,33 @@ MIGRATION_PATH = (
 )
 
 
-def _load_migration() -> Any:
-    spec = importlib.util.spec_from_file_location(
-        "agent_memory_migration", MIGRATION_PATH
-    )
+def _load_migration(path: Path = MIGRATION_PATH) -> Any:
+    spec = importlib.util.spec_from_file_location("agent_memory_migration", path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def test_encrypted_personal_memory_is_an_optional_additive_column(
+    monkeypatch: Any,
+) -> None:
+    migration = _load_migration(
+        MIGRATION_PATH.with_name("f2ac8619be47_add_encrypted_personal_agent_memory.py")
+    )
+    assert migration.down_revision == "b84c5e29a073"
+    columns = []
+    monkeypatch.setattr(
+        migration.op,
+        "add_column",
+        lambda table, col, schema: columns.append(
+            (schema, table, col.name, col.nullable, col.server_default)
+        ),
+    )
+    migration.upgrade()
+    assert columns == [
+        ("core", "agent_memory_user_preferences", "memory_ciphertext", True, None)
+    ]
 
 
 def test_agent_memory_migration_extends_current_head() -> None:

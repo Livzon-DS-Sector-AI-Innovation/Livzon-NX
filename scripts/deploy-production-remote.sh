@@ -20,6 +20,13 @@ EDGE_COMPOSE_FILE="$ROOT_DIR/compose.edge.yml"
 MAINTENANCE_DIR="/var/lib/dazah-cd/public"
 NOTICE_SECONDS="${4:-180}"
 CONTROL_SCRIPT="$ROOT_DIR/../control/controller.py"
+APPROVED_PLAN=""
+
+release_event() {
+  if [[ -n "$APPROVED_PLAN" ]]; then
+    printf '{"protocol":1,"phase":"%s"}\n' "$1"
+  fi
+}
 
 maintenance_on() {
   mkdir -p "$MAINTENANCE_DIR"
@@ -477,16 +484,24 @@ apply_release() {
   local release_tar before target backup_path forward_backup=""
   release_tar="$(resolve_release_tar "$version" "$release_path" || true)"
   require_file "$CONTROL_SCRIPT"
+  release_event preflight
   python3 "$CONTROL_SCRIPT" release-preflight || return 1
   load_release_images "$version" "$release_tar" || return 1
   before="$(database_revision)" || return 1
   target="$(preflight_release "$version" "$release_path" "$before" "$forward_plan")" || return 1
+  if [[ -n "$APPROVED_PLAN" && "$APPROVED_PLAN" != "$before:$target" ]]; then
+    fail "数据库版本计划与审批记录不符，拒绝切换"
+    return 1
+  fi
   log "发布预检通过，数据库版本计划: $before -> $target"
   if [[ "$action" == preflight ]]; then
     return 0
   fi
+  release_event configuration_backup
   backup_path="$(backup_current_files "$previous_version")" || return 1
+  release_event prepare_release
   python3 "$CONTROL_SCRIPT" prepare-release --notice-seconds "$NOTICE_SECONDS" --lock-held || return 1
+  release_event drain
   quiesce_traffic "$before" || return 1
 
   if ! stage_release_compose "$release_path" || ! set_version "$version" || ! compose config --quiet; then
@@ -494,7 +509,9 @@ apply_release() {
     return 1
   fi
   if [[ -n "$forward_plan" ]]; then forward_backup="$backup_path"; fi
+  release_event migrate
   migrate_release "$target" "$before" "$forward_backup" || return 1
+  release_event start_services
   if ! compose up -d --no-deps app agent-worker frontend \
     || ! wait_for_healthy \
     || ! recreate_nginx \
@@ -508,6 +525,7 @@ apply_release() {
     return 1
   fi
 
+  release_event verify_and_open
   maintenance_off || return 1
   write_success_marker "$version" "$backup_path"
 }
@@ -587,6 +605,12 @@ EOF
 
 action="${1:-}"
 case "$action" in
+  deploy-reviewed-if-current|rollback-reviewed-if-current)
+    [[ $# -eq 6 && "$6" =~ ^[A-Za-z0-9_]+:[A-Za-z0-9_]+$ ]] || die "需要明确的已审批迁移计划"
+    check_expected_version "$5"
+    APPROVED_PLAN="$6"
+    switch_version "${action%-reviewed-if-current}" "$2" "$3"
+    ;;
   deploy-forward-if-current|preflight-forward-if-current)
     [[ $# -eq 6 && "$6" =~ ^[A-Za-z0-9_]+:[A-Za-z0-9_]+$ ]] || die "$action 需要当前版本和精确迁移方案"
     check_expected_version "$5"

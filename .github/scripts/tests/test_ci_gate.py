@@ -133,6 +133,7 @@ class GateTests(unittest.TestCase):
         )
         for command in (
             "scripts/check-agent-instruction-bridges.py",
+            "scripts/check_agent_boundaries.py",
             "pytest .github/scripts/tests scripts/tests -q",
             "scripts/check-test-impact.py",
         ):

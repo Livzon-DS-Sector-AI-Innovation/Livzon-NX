@@ -291,7 +291,7 @@ async def explain_chart_findings(
         for item in chosen
     ]
     try:
-        from app.core.llm.client import llm_client
+        from app.core.llm import llm_client
 
         raw = await llm_client.chat_json(
             [
@@ -379,7 +379,7 @@ async def notify_hits(
 async def explain_hit(hit: RuleHit) -> str:
     """Model text is used only when it names the same station and factor."""
     try:
-        from app.core.llm.client import llm_client
+        from app.core.llm import llm_client
 
         raw = await llm_client.chat_json(
             [

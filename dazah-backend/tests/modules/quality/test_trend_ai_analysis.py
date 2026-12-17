@@ -45,7 +45,7 @@ def _patch_llm(monkeypatch, *, chat_json: AsyncMock) -> None:
         "get_config",
         AsyncMock(return_value=SimpleNamespace(model_name="q-test")),
     )
-    monkeypatch.setattr(type(svc.llm_client), "chat_json", chat_json)
+    monkeypatch.setattr(svc, "llm_client", SimpleNamespace(chat_json=chat_json))
 
 
 def _base_kwargs() -> dict:
@@ -130,7 +130,7 @@ async def test_run_trend_ai_completed(monkeypatch) -> None:
 @pytest.mark.anyio
 async def test_run_trend_ai_no_config(monkeypatch) -> None:
     monkeypatch.setattr(svc, "get_config", AsyncMock(side_effect=LLMConfigError("no")))
-    monkeypatch.setattr(type(svc.llm_client), "chat_json", AsyncMock())
+    monkeypatch.setattr(svc, "llm_client", SimpleNamespace(chat_json=AsyncMock()))
     result = await run_trend_ai_analysis(**_base_kwargs())
     assert result["status"] == "failed"
     assert result["error"] == "no_config"
@@ -311,7 +311,7 @@ async def test_run_product_trend_ai_completed(monkeypatch) -> None:
 @pytest.mark.anyio
 async def test_run_product_trend_ai_no_config(monkeypatch) -> None:
     monkeypatch.setattr(svc, "get_config", AsyncMock(side_effect=LLMConfigError("no")))
-    monkeypatch.setattr(type(svc.llm_client), "chat_json", AsyncMock())
+    monkeypatch.setattr(svc, "llm_client", SimpleNamespace(chat_json=AsyncMock()))
     result = await run_product_trend_ai_analysis(**_product_kwargs())
     assert result["status"] == "failed"
     assert result["error"] == "no_config"

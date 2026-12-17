@@ -2334,6 +2334,17 @@
             "title": "Enabled Count",
             "type": "integer"
           },
+          "gap": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gap"
+          },
           "page_key": {
             "title": "Page Key",
             "type": "string"
@@ -2342,6 +2353,33 @@
             "title": "Page Name",
             "type": "string"
           },
+          "priority": {
+            "anyOf": [
+              {
+                "enum": [
+                  "P1",
+                  "P2"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Priority"
+          },
+          "queries": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Queries",
+            "type": "array"
+          },
+          "query_count": {
+            "default": 0,
+            "title": "Query Count",
+            "type": "integer"
+          },
           "registered_count": {
             "title": "Registered Count",
             "type": "integer"
@@ -2349,6 +2387,10 @@
           "route_path": {
             "title": "Route Path",
             "type": "string"
+          },
+          "web_enabled_count": {
+            "title": "Web Enabled Count",
+            "type": "integer"
           }
         },
         "required": [
@@ -2356,7 +2398,8 @@
           "page_name",
           "route_path",
           "registered_count",
-          "enabled_count"
+          "enabled_count",
+          "web_enabled_count"
         ],
         "title": "AgentCoveragePageOut",
         "type": "object"
@@ -2395,6 +2438,27 @@
             "title": "Summary",
             "type": "string"
           },
+          "web_mode": {
+            "enum": [
+              "query",
+              "confirmed_write",
+              "human_only",
+              "unsupported"
+            ],
+            "title": "Web Mode",
+            "type": "string"
+          },
+          "web_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Web Reason"
+          },
           "write": {
             "title": "Write",
             "type": "boolean"
@@ -2405,9 +2469,72 @@
           "summary",
           "state",
           "write",
-          "human_decision_required"
+          "human_decision_required",
+          "web_mode"
         ],
         "title": "AgentCoverageToolOut",
+        "type": "object"
+      },
+      "AgentHistoryResult": {
+        "properties": {
+          "updated": {
+            "maximum": 50.0,
+            "minimum": 1.0,
+            "title": "Updated",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "updated"
+        ],
+        "title": "AgentHistoryResult",
+        "type": "object"
+      },
+      "AgentHistoryUpdate": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "pin",
+              "unpin",
+              "rename",
+              "reset_title",
+              "archive",
+              "restore",
+              "delete"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "session_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Session Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "session_ids",
+          "action"
+        ],
+        "title": "AgentHistoryUpdate",
         "type": "object"
       },
       "AgentMemoryTenantPolicyOut": {
@@ -2574,9 +2701,34 @@
             "title": "Pages",
             "type": "array"
           },
+          "prerequisite": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prerequisite"
+          },
+          "quality": {
+            "items": {
+              "$ref": "#/components/schemas/QualitySummary"
+            },
+            "title": "Quality",
+            "type": "array"
+          },
           "registered_count": {
             "title": "Registered Count",
             "type": "integer"
+          },
+          "scenarios": {
+            "items": {
+              "$ref": "#/components/schemas/AgentScenarioOut"
+            },
+            "title": "Scenarios",
+            "type": "array"
           },
           "state": {
             "enum": [
@@ -2598,6 +2750,14 @@
           "total_pages": {
             "title": "Total Pages",
             "type": "integer"
+          },
+          "web_enabled_count": {
+            "title": "Web Enabled Count",
+            "type": "integer"
+          },
+          "web_enabled_pages": {
+            "title": "Web Enabled Pages",
+            "type": "integer"
           }
         },
         "required": [
@@ -2610,6 +2770,8 @@
           "total_pages",
           "covered_pages",
           "enabled_pages",
+          "web_enabled_count",
+          "web_enabled_pages",
           "coverage_percent",
           "pages",
           "tools"
@@ -2662,12 +2824,27 @@
             "title": "Personal Count",
             "type": "integer"
           },
+          "personal_tools": {
+            "items": {
+              "$ref": "#/components/schemas/AgentCoverageToolOut"
+            },
+            "title": "Personal Tools",
+            "type": "array"
+          },
           "registered_count": {
             "title": "Registered Count",
             "type": "integer"
           },
           "total_pages": {
             "title": "Total Pages",
+            "type": "integer"
+          },
+          "web_enabled_count": {
+            "title": "Web Enabled Count",
+            "type": "integer"
+          },
+          "web_enabled_pages": {
+            "title": "Web Enabled Pages",
             "type": "integer"
           }
         },
@@ -2680,8 +2857,11 @@
           "total_pages",
           "covered_pages",
           "enabled_pages",
+          "web_enabled_count",
+          "web_enabled_pages",
           "coverage_percent",
-          "modules"
+          "modules",
+          "personal_tools"
         ],
         "title": "AgentModuleCoverageViewOut",
         "type": "object"
@@ -2719,6 +2899,18 @@
       "AgentProgress": {
         "additionalProperties": false,
         "properties": {
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At"
+          },
           "sequence": {
             "anyOf": [
               {
@@ -2921,6 +3113,61 @@
         "title": "AgentRunProgress",
         "type": "object"
       },
+      "AgentScenarioOut": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "filters": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Filters",
+            "type": "array"
+          },
+          "limitation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Limitation"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          },
+          "source_pages": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Source Pages",
+            "type": "array"
+          },
+          "statistics": {
+            "title": "Statistics",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "question",
+          "operation",
+          "available",
+          "source_pages",
+          "filters",
+          "statistics"
+        ],
+        "title": "AgentScenarioOut",
+        "type": "object"
+      },
       "AgentSessionDetail": {
         "properties": {
           "active_run": {
@@ -2976,10 +3223,27 @@
             "title": "Created At",
             "type": "string"
           },
+          "history_archived": {
+            "default": false,
+            "title": "History Archived",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "last_activity_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Activity At"
           },
           "last_message_preview": {
             "anyOf": [
@@ -2992,6 +3256,17 @@
             ],
             "title": "Last Message Preview"
           },
+          "match_preview": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Match Preview"
+          },
           "message_count": {
             "default": 0,
             "title": "Message Count",
@@ -3001,6 +3276,11 @@
             "default": 0,
             "title": "Pending Confirmation Count",
             "type": "integer"
+          },
+          "pinned": {
+            "default": false,
+            "title": "Pinned",
+            "type": "boolean"
           },
           "status": {
             "title": "Status",
@@ -3016,6 +3296,16 @@
               }
             ],
             "title": "Title"
+          },
+          "title_customized": {
+            "default": false,
+            "title": "Title Customized",
+            "type": "boolean"
+          },
+          "title_generated": {
+            "default": false,
+            "title": "Title Generated",
+            "type": "boolean"
           },
           "updated_at": {
             "format": "date-time",
@@ -3080,6 +3370,21 @@
           "message_id"
         ],
         "title": "AgentSessionRun",
+        "type": "object"
+      },
+      "AgentSessionTitle": {
+        "properties": {
+          "title": {
+            "maxLength": 18,
+            "minLength": 2,
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "title": "AgentSessionTitle",
         "type": "object"
       },
       "AgentSkillCreate": {
@@ -27289,6 +27594,43 @@
         "title": "ConfirmProductionStatusRequest",
         "type": "object"
       },
+      "ConfirmationRevision": {
+        "additionalProperties": false,
+        "properties": {
+          "changes": {
+            "maxProperties": 50,
+            "minProperties": 1,
+            "patternProperties": {
+              "^[a-z][a-z_]*(?:\\.[0-9]+\\.[a-z][a-z_]*)?$": {
+                "maxLength": 3000,
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "maxLength": 80
+            },
+            "title": "Changes",
+            "type": "object"
+          },
+          "payload_hash": {
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Payload Hash",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "revision",
+          "payload_hash",
+          "changes"
+        ],
+        "title": "ConfirmationRevision",
+        "type": "object"
+      },
       "ContractAward": {
         "properties": {
           "items": {
@@ -30552,6 +30894,31 @@
         "title": "ContractorWorkRecordUpdate",
         "type": "object"
       },
+      "ConversationReference": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "message_id": {
+            "format": "uuid",
+            "title": "Message Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "text",
+          "created_at"
+        ],
+        "title": "ConversationReference",
+        "type": "object"
+      },
       "CreateAttachmentReviewRequest": {
         "properties": {
           "attachment_url": {
@@ -33604,6 +33971,16 @@
             "minLength": 1,
             "title": "Message",
             "type": "string"
+          },
+          "personal_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PersonalContextIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "replenishment": {
             "anyOf": [
@@ -60734,6 +61111,13 @@
       },
       "InteractionOut": {
         "properties": {
+          "editable_fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Editable Fields",
+            "type": "object"
+          },
           "expires_at": {
             "format": "date-time",
             "title": "Expires At",
@@ -66619,6 +67003,91 @@
           }
         },
         "title": "McRefinementRecordUpdate",
+        "type": "object"
+      },
+      "MemorySearchHit": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "matches": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "message_id": {
+            "format": "uuid",
+            "title": "Message Id",
+            "type": "string"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_id",
+          "text",
+          "created_at",
+          "session_id",
+          "title",
+          "matches"
+        ],
+        "title": "MemorySearchHit",
+        "type": "object"
+      },
+      "MemorySearchIn": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "maxLength": 100,
+            "minLength": 2,
+            "title": "Query",
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "title": "MemorySearchIn",
+        "type": "object"
+      },
+      "MemorySearchOut": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/MemorySearchHit"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "expanded",
+              "local"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "mode"
+        ],
+        "title": "MemorySearchOut",
         "type": "object"
       },
       "MenuCreateRequest": {
@@ -76988,6 +77457,200 @@
         "title": "PersonRef",
         "type": "object"
       },
+      "PersonalContextIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reference_message_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Message Id"
+          },
+          "skip_memory": {
+            "default": false,
+            "title": "Skip Memory",
+            "type": "boolean"
+          }
+        },
+        "title": "PersonalContextIn",
+        "type": "object"
+      },
+      "PersonalMemoryChange": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "auto",
+              "explicit_only",
+              "paused",
+              "add",
+              "edit",
+              "forget",
+              "clear"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "item_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Item Id"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "preference",
+                  "focus"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Kind"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "maxLength": 120,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          },
+          "version": {
+            "minimum": 1.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "action"
+        ],
+        "title": "PersonalMemoryChange",
+        "type": "object"
+      },
+      "PersonalMemoryItem": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "preference",
+              "focus"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "source": {
+            "enum": [
+              "manual",
+              "auto"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "text": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "kind",
+          "source",
+          "updated_at"
+        ],
+        "title": "PersonalMemoryItem",
+        "type": "object"
+      },
+      "PersonalMemoryOut": {
+        "properties": {
+          "ceiling": {
+            "enum": [
+              "auto",
+              "explicit_only",
+              "disabled"
+            ],
+            "title": "Ceiling",
+            "type": "string"
+          },
+          "effective_mode": {
+            "enum": [
+              "auto",
+              "explicit_only",
+              "disabled"
+            ],
+            "title": "Effective Mode",
+            "type": "string"
+          },
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PersonalMemoryItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "mode": {
+            "enum": [
+              "auto",
+              "explicit_only",
+              "paused"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "mode",
+          "ceiling",
+          "effective_mode",
+          "version",
+          "enabled",
+          "items"
+        ],
+        "title": "PersonalMemoryOut",
+        "type": "object"
+      },
       "PersonnelStatus": {
         "description": "人员资质状态枚举",
         "enum": [
@@ -85464,6 +86127,67 @@
           "send_time"
         ],
         "title": "QualityNotificationSettingItem",
+        "type": "object"
+      },
+      "QualitySummary": {
+        "properties": {
+          "assessed_at": {
+            "format": "date-time",
+            "title": "Assessed At",
+            "type": "string"
+          },
+          "expected": {
+            "title": "Expected",
+            "type": "integer"
+          },
+          "issues": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Issues",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "plan",
+              "electricity",
+              "forecast",
+              "error"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "month": {
+            "format": "date",
+            "title": "Month",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "complete",
+              "partial",
+              "invalid",
+              "no_data",
+              "unavailable"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "valid": {
+            "title": "Valid",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "kind",
+          "status",
+          "assessed_at",
+          "month",
+          "expected",
+          "valid",
+          "issues"
+        ],
+        "title": "QualitySummary",
         "type": "object"
       },
       "RawMaterialResponse": {
@@ -124053,6 +124777,234 @@
         ]
       }
     },
+    "/api/v1/agent/memory/personal": {
+      "get": {
+        "operationId": "personal_memory_api_v1_agent_memory_personal_get",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalMemoryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Personal Memory",
+        "tags": [
+          "中枢 Agent"
+        ]
+      },
+      "post": {
+        "operationId": "change_personal_memory_api_v1_agent_memory_personal_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PersonalMemoryChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalMemoryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Change Personal Memory",
+        "tags": [
+          "中枢 Agent"
+        ]
+      }
+    },
+    "/api/v1/agent/memory/references/{session_id}": {
+      "get": {
+        "operationId": "conversation_references_api_v1_agent_memory_references__session_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConversationReference"
+                  },
+                  "title": "Response Conversation References Api V1 Agent Memory References  Session Id  Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Conversation References",
+        "tags": [
+          "中枢 Agent"
+        ]
+      }
+    },
+    "/api/v1/agent/memory/search": {
+      "post": {
+        "operationId": "semantic_search_api_v1_agent_memory_search_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemorySearchIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemorySearchOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Semantic Search",
+        "tags": [
+          "中枢 Agent"
+        ]
+      }
+    },
     "/api/v1/agent/memory/tenant-policy": {
       "get": {
         "operationId": "get_agent_memory_tenant_policy_api_v1_agent_memory_tenant_policy_get",
@@ -125027,6 +125979,103 @@
         ]
       }
     },
+    "/api/v1/agent/runs/{run_id}/interactions/{interaction_id}/revisions": {
+      "post": {
+        "operationId": "revise_api_v1_agent_runs__run_id__interactions__interaction_id__revisions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "interaction_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Interaction Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": true,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "pattern": "^[a-zA-Z0-9_.:-]+$",
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmationRevision"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDetail"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "不能修改此确认或字段"
+          },
+          "409": {
+            "description": "预览已变化、已处理或过期"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revise",
+        "tags": [
+          "中枢 Agent"
+        ]
+      }
+    },
     "/api/v1/agent/runs/{run_id}/steering": {
       "post": {
         "operationId": "steer_run_api_v1_agent_runs__run_id__steering_post",
@@ -125219,6 +126268,63 @@
             }
           },
           {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 100,
+              "pattern": "^[^\\x00]*$",
+              "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "view",
+            "required": false,
+            "schema": {
+              "default": "recent",
+              "enum": [
+                "recent",
+                "pinned",
+                "pending",
+                "archived"
+              ],
+              "title": "View",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "channel",
+            "required": false,
+            "schema": {
+              "default": "all",
+              "enum": [
+                "all",
+                "web",
+                "feishu"
+              ],
+              "title": "Channel",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "default": "newest",
+              "enum": [
+                "newest",
+                "oldest"
+              ],
+              "title": "Order",
+              "type": "string"
+            }
+          },
+          {
             "in": "cookie",
             "name": "auth_token",
             "required": false,
@@ -125258,6 +126364,65 @@
           }
         },
         "summary": "List My Agent Sessions",
+        "tags": [
+          "中枢 Agent"
+        ]
+      }
+    },
+    "/api/v1/agent/sessions/organize": {
+      "post": {
+        "operationId": "organize_my_agent_sessions_api_v1_agent_sessions_organize_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentHistoryUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentHistoryResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Organize My Agent Sessions",
         "tags": [
           "中枢 Agent"
         ]
@@ -125376,6 +126541,65 @@
           }
         },
         "summary": "Archive My Agent Session",
+        "tags": [
+          "中枢 Agent"
+        ]
+      }
+    },
+    "/api/v1/agent/sessions/{session_id}/summarize-title": {
+      "post": {
+        "operationId": "summarize_my_agent_session_api_v1_agent_sessions__session_id__summarize_title_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSessionTitle"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Summarize My Agent Session",
         "tags": [
           "中枢 Agent"
         ]

@@ -1088,6 +1088,20 @@ def test_traffic_guard_rechecks_gate_owner_and_blockers_after_lock(tmp_path, mon
     assert (control.state_dir / "public" / "maintenance").exists()
 
 
+@pytest.mark.parametrize("guard_owned", [False, True])
+def test_traffic_guard_leaves_closed_gate_untouched_while_unready(tmp_path, monkeypatch, guard_owned):
+    control, _ = deployment_control(tmp_path, monkeypatch)
+    control.maintenance_on()
+    owned = control.state_dir / "traffic-guard-owned"
+    if guard_owned:
+        owned.touch()
+    monkeypatch.setattr(control, "containers", lambda: {})
+    monkeypatch.setattr(cd, "lock", lambda _: pytest.fail("closed gate needs no deployment lock"))
+    control.traffic_guard()
+    assert (control.state_dir / "public" / "maintenance").exists()
+    assert owned.exists() is guard_owned
+
+
 def test_traffic_guard_does_not_claim_manual_gate_created_before_close_lock(tmp_path, monkeypatch):
     control, _ = deployment_control(tmp_path, monkeypatch)
     monkeypatch.setattr(control, "containers", lambda: {})

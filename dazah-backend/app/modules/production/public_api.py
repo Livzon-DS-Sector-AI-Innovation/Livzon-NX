@@ -1,4 +1,4 @@
-"""Public production lookups used by equipment downtime."""
+"""Public production lookups for downtime and governance."""
 
 import re
 from collections import defaultdict
@@ -17,6 +17,7 @@ from app.modules.production.fa450_feishu import (
 )
 from app.modules.production.fermentation_board_service import _dr_split_batch
 from app.modules.production.lv_reporting import _date
+from app.modules.production.metrics import plan_history
 from app.modules.production.mv_workbook import MV_WORKBOOK
 from app.modules.production.overview_visibility import PRODUCT_NAMES
 from app.modules.production.production_stage_access import overview_product_stages
@@ -28,6 +29,7 @@ from app.modules.production.schedule_daily_service import build_daily_summary
 from app.platform.identity.models import User
 from app.platform.identity.page_permissions import PagePermissionService
 from app.platform.identity.schemas import EffectivePageGrantOut
+from app.shared.metric_history import QualitySummary
 
 SHANGHAI = ZoneInfo("Asia/Shanghai")
 
@@ -296,3 +298,8 @@ async def find_downtime_candidates(
 
 def batch_product_name(product: str) -> str:
     return PRODUCT_NAMES.get(product, product)
+
+
+async def plan_quality(db: AsyncSession, actor: User) -> list[QualitySummary]:
+    latest = await plan_history(db, actor).latest("plan")
+    return [latest] if latest else []
