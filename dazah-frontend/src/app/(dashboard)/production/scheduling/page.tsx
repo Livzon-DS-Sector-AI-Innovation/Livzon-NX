@@ -31,6 +31,7 @@ import type {
 import BoardNavBlocks from '@/components/production/board-nav-blocks'
 import ScheduleBatchNumberCheck from '@/components/production/ScheduleBatchNumberCheck'
 import SyncSettingsButton from '@/components/production/SyncSettingsButton'
+import YieldGroupSettings from '@/components/production/YieldGroupSettings'
 import { useProductContextStore } from '@/stores/product-context'
 import { useAuthStore } from '@/stores/auth'
 import { PRODUCTION_SCHEDULING_SECTIONS } from '@/lib/production-overview-sections'
@@ -837,6 +838,9 @@ function SchedulingContent({ productCode, productName, hideCodes }: {
                 onConfigSaved={() => { void reloadConnection() }}
                 onSync={refreshScheduling}
               />
+              {canSync && ['FA', 'MC', 'DR', 'LV', 'MV', 'TY'].includes(productCode) && (
+                <YieldGroupSettings key={productCode} product={productCode} name={productName} />
+              )}
             </div>
           </Card>
         </Col>

@@ -209,7 +209,10 @@ def _timeline_events(
 
 
 def _fa_block(
-    rows: list[list[Any]], index: int, span: tuple[date, date]
+    rows: list[list[Any]],
+    index: int,
+    span: tuple[date, date],
+    include_untimed: bool = False,
 ) -> _BlockParse:
     block = {"start_row": index, "start": span[0], "end": span[1], "label": ""}
     days = board.parse_block(rows, block)["days"]
@@ -239,7 +242,7 @@ def _fa_block(
                     item["ferm_time"],
                 )
             )
-        if item["dump_batch"] and item["dump_time"]:
+        if item["dump_batch"] and (item["dump_time"] or include_untimed):
             events.append(
                 PlannedEvent(
                     DUMP, item["dump_batch"], item["dump_tank"], day, item["dump_time"]
@@ -248,7 +251,7 @@ def _fa_block(
     return events, covered
 
 
-def _fa_plan(rows: list[list[Any]]) -> ProductPlan:
+def _fa_plan(rows: list[list[Any]], *, include_untimed: bool = False) -> ProductPlan:
     events: list[PlannedEvent] = []
     covered: set[date] = set()
     for index, row in enumerate(rows):
@@ -258,7 +261,7 @@ def _fa_plan(rows: list[list[Any]]) -> ProductPlan:
         if not span:
             continue
         block_events, block_dates = _guarded(
-            f"FA 第 {index + 1} 行周期块", _fa_block, rows, index, span
+            f"FA 第 {index + 1} 行周期块", _fa_block, rows, index, span, include_untimed
         )
         events.extend(block_events)
         covered.update(block_dates)
@@ -439,6 +442,32 @@ def planned_events(product_code: str, rows: list[list[Any]]) -> ProductPlan:
     if product_code == "FA":
         return _fa_plan(rows)
     return EMPTY_PLAN
+
+
+def planned_dumps(product: str, rows: list[list[Any]]) -> list[PlannedEvent]:
+    """填报用原始放罐安排，缺时刻时保留日期，不能使用看板展示默认值。"""
+    if product in ("FA", "TY"):
+        events = _fa_plan(rows, include_untimed=True).events
+    elif product == "MC" or product in board._STATIN_KEYWORD:
+        timeline = (
+            board._mp_batch_timeline(rows)
+            if product == "MC"
+            else board._statin_batch_timeline(rows)
+        )
+        return [
+            PlannedEvent(
+                DUMP,
+                number,
+                entry["dump_tank"] or "",
+                entry["dump"].date(),
+                entry["dump"].time() if entry["dump_time_known"] else None,
+            )
+            for number, entry in timeline.items()
+            if entry["dump"]
+        ]
+    else:
+        events = planned_events(product, rows).events
+    return [event for event in events if event.stage == DUMP]
 
 
 def group_by_batch(

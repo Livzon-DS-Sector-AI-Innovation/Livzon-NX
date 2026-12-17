@@ -834,6 +834,7 @@ describe('SchedulingPage schedule validation (FA only)', () => {
     })
     await render()
     // 无 operate+sync_config：卡片仍展示配置值，但没有编辑入口
+    expect(container.textContent).not.toContain('产量填报群')
     expect(container.textContent || '').toContain('排产约束')
     expect(container.textContent || '').toContain('61h')
     expect(
@@ -939,6 +940,7 @@ describe('排产飞书同步入口', () => {
     })
     const entry = container.querySelector('[data-testid="feishu-sync-entry"]')
     expect(entry).toBeTruthy()
+    expect(container.textContent?.includes('产量填报群')).toBe(code !== 'LN')
     expect(syncEntry.props).toMatchObject({
       productName,
       syncTarget: 'schedule_excel',

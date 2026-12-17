@@ -9,9 +9,10 @@ from unittest.mock import AsyncMock, MagicMock, call
 import pytest
 
 from app.core.config import Settings
-from app.modules.production import ipc_photo_config
+from app.modules.production import ipc_photo_config, yield_cards
 from app.modules.production import ws_client as ws
 from app.modules.production.ipc_photo_config import IpcPhotoFeishuConfig
+from app.platform.integrations.feishu.ws_client import CardActionHandler
 
 
 class _Connection:
@@ -19,11 +20,13 @@ class _Connection:
         self,
         *,
         name: str,
+        card_action_handler: CardActionHandler,
         other_event_dispatcher: Any,
         keep_reconnecting: bool,
         acknowledge_after_dispatch: bool,
     ) -> None:
         assert keep_reconnecting and acknowledge_after_dispatch
+        self.card_action = card_action_handler
         self.dispatch = other_event_dispatcher
         self.connected = False
         self.running = False
@@ -55,6 +58,7 @@ async def connectors(
     monkeypatch.setattr(ws, "_lifecycle_lock", asyncio.Lock())
     monkeypatch.setattr(ipc_photo_config, "get_settings", lambda: ws.get_settings())
     monkeypatch.setattr(ws, "_listeners", [])
+    monkeypatch.setattr(ws, "_yield_listeners", {})
     monkeypatch.setattr(ws, "_shared_photo_intake", None)
     monkeypatch.setattr(ws, "_enabled", False)
     monkeypatch.setattr(ws, "_last_error", None)
@@ -332,6 +336,22 @@ async def test_credential_conflicts_and_rejected_subscriptions_do_not_block_othe
         call("working", "demo-ok", "base-c"),
         call("working", "demo-ok", "base-d"),
     ]
+
+
+async def test_card_callback_uses_listener_app_and_stops_after_close(
+    connectors: list[_Connection], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    response = {"toast": {"type": "success", "content": "已保存"}}
+    callback = AsyncMock(return_value=response)
+    monkeypatch.setattr(yield_cards, "handle_callback", callback)
+    listener = ws._AppListener("app-one", {"base-a"})
+    payload = {"header": {"app_id": "app-one"}, "event": {"action": {}}}
+    try:
+        assert await connectors[0].card_action(payload) == response
+    finally:
+        await listener.close()
+    assert await connectors[0].card_action(payload) is None
+    callback.assert_awaited_once_with("app-one", payload)
 
 
 async def test_listener_validates_source_and_commits_receipt_before_returning(

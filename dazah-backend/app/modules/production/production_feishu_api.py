@@ -4,8 +4,6 @@ import logging
 from typing import Any
 from uuid import UUID
 
-logger = logging.getLogger(__name__)
-
 from fastapi import Depends, HTTPException, Query  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 from sqlalchemy import select, text  # noqa: E402
@@ -15,6 +13,7 @@ from app.core.database import get_db  # noqa: E402
 from app.core.response import success_response  # noqa: E402
 from app.core.secrets import decrypt_secret, encrypt_secret  # noqa: E402
 from app.modules.production import feishu_links as links  # noqa: E402
+from app.modules.production import yield_group
 from app.modules.production.feishu_sheet_source import read_text_sheet  # noqa: E402
 from app.modules.production.production_feishu_client import (  # noqa: E402
     ProductionFeishuClient,  # noqa: E402
@@ -34,9 +33,11 @@ from app.platform.identity.data_scope import (  # noqa: E402
     current_page_key,
     current_page_visible_sections,
 )
+from app.platform.identity.deps import CurrentUser
 from app.platform.integrations.feishu.client import FeishuClient  # noqa: E402
 from app.shared.module_api import create_module_router  # noqa: E402
 from app.shared.module_registry import MODULES_BY_CODE  # noqa: E402
+from app.shared.schemas import ApiResponseEnvelope
 
 logger = logging.getLogger(__name__)
 router = create_module_router(MODULES_BY_CODE["production"])
@@ -130,6 +131,45 @@ def _config_to_dict(c: ProductionFeishuConfig) -> dict[str, Any]:
         "created_at": c.created_at.isoformat(),
         "updated_at": c.updated_at.isoformat(),
     }
+
+
+def _require_yield_group_product(product: yield_group.Product) -> None:
+    sections = current_page_visible_sections.get()
+    if current_page_key.get() != "production:plan:scheduling" or (
+        sections is not None and product not in sections
+    ):
+        raise HTTPException(403, "无该产品排产配置权限")
+
+
+@router.get(
+    "/feishu/schedule/yield-group/{product}",
+    response_model=ApiResponseEnvelope[yield_group.YieldGroupView],
+    summary="读取产量填报群",
+)
+async def get_yield_group(
+    product: yield_group.Product, session: AsyncSession = Depends(get_db)
+) -> Any:
+    _require_yield_group_product(product)
+    return success_response(await yield_group.read_config(session, product))
+
+
+@router.put(
+    "/feishu/schedule/yield-group/{product}",
+    response_model=ApiResponseEnvelope[yield_group.YieldGroupView],
+    summary="设置产量填报群",
+)
+async def put_yield_group(
+    product: yield_group.Product,
+    body: yield_group.YieldGroupUpdate,
+    current_user: CurrentUser,
+    session: AsyncSession = Depends(get_db),
+) -> Any:
+    _require_yield_group_product(product)
+    if current_user is None:
+        raise HTTPException(401, "请先登录")
+    return success_response(
+        await yield_group.save_config(session, product, body, current_user.id)
+    )
 
 
 @router.get("/feishu-configs", summary="飞书配置列表")

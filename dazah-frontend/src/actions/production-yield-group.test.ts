@@ -1,0 +1,41 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import { getYieldGroup, saveYieldGroup } from './production-yield-group'
+
+vi.mock('@/lib/auth', () => ({ getAuthHeaders: async () => ({ Authorization: 'test' }) }))
+vi.mock('@/lib/server-api', () => ({ getServerApiBaseUrl: () => 'http://backend.test' }))
+
+const config = { chat_id: 'oc_example', default_time: '23:30', revision: null, app_id: 'cli_demo' }
+afterEach(() => vi.unstubAllGlobals())
+
+it.each(['DR', 'TY', 'FA', 'LV', 'MV', 'MC'])('%s 按产品读取和保存，传递排产页面身份并清理空白', async (product) => {
+  const data = { ...config, app_ready: true }
+  const request = vi.fn(async () => Response.json({ data }))
+  vi.stubGlobal('fetch', request)
+  expect(await getYieldGroup(product)).toEqual({ ok: true, data })
+  expect(await saveYieldGroup(product, { ...config, chat_id: ' oc_example ' })).toEqual({ ok: true, data })
+  expect(request).toHaveBeenLastCalledWith('http://backend.test/api/v1/production/feishu/schedule/yield-group/' + product,
+    expect.objectContaining({ method: 'PUT', body: JSON.stringify(config), cache: 'no-store',
+      headers: expect.objectContaining({ 'X-Dazah-Page-Key': 'production:plan:scheduling' }) }))
+})
+
+it('拒绝非法群号、非排产产品和缺少时刻的多拉菌素，保留并发冲突提示', async () => {
+  const request = vi.fn(async () => new Response(null, { status: 409 }))
+  vi.stubGlobal('fetch', request)
+  expect(await getYieldGroup('../')).toMatchObject({ ok: false })
+  for (const change of [{ default_time: null }, { default_time: '24:00' }, { chat_id: 'ou_example' }, { app_id: '' }, { app_id: 'bad' }]) {
+    expect(await saveYieldGroup('DR', { ...config, ...change })).toMatchObject({ ok: false })
+  }
+  expect(request).not.toHaveBeenCalled()
+  expect(await saveYieldGroup('DR', { ...config, chat_id: '', default_time: null }))
+    .toEqual({ ok: false, message: '配置已变更，请重新打开核对' })
+})
+
+it('只向后端提交专用应用密钥，过滤返回数据中的凭据', async () => {
+  const data = { ...config, app_ready: true }
+  const request = vi.fn(async () => Response.json({ data: { ...data, app_secret: 'redacted' } }))
+  vi.stubGlobal('fetch', request)
+  expect(await saveYieldGroup('DR', { ...config, app_secret: ' mock-value ' })).toEqual({ ok: true, data })
+  expect(request).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+    body: JSON.stringify({ ...config, app_secret: 'mock-value' }),
+  }))
+})

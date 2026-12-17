@@ -296,7 +296,7 @@ async def test_employee_statistics_assemble_all_distributions() -> None:
         position="QA",
         status="在职",
         is_deleted=False,
-        contract_end_date=date.today() + timedelta(days=15),
+        contract_end_date=date.today(),
         contract_end_2=None,
         contract_end_3=None,
         contract_end_4=None,
@@ -326,7 +326,7 @@ async def test_employee_statistics_assemble_all_distributions() -> None:
 @pytest.mark.anyio
 async def test_employee_statistics_parses_string_contract_end_5() -> None:
     """合同到期取 6 个合同字段最晚非空日期：contract_end_5 为字符串时需解析。"""
-    expiry = date.today() + timedelta(days=15)
+    expiry = date.today()
     emp = SimpleNamespace(
         employee_number="E002",
         name="李四",
@@ -334,7 +334,7 @@ async def test_employee_statistics_parses_string_contract_end_5() -> None:
         position="QA",
         status="在职",
         is_deleted=False,
-        contract_end_date=date.today() - timedelta(days=15),
+        contract_end_date=expiry - timedelta(days=15),
         contract_end_2=None,
         contract_end_3=None,
         contract_end_4=None,
