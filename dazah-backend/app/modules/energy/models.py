@@ -26,6 +26,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.shared.base_model import BaseModel
+from app.shared.metric_history import MetricRecord, metric_table
 
 
 class EnergyWikiBaseModel(BaseModel):
@@ -741,3 +742,7 @@ class EnergyMetricFact(EnergyWikiBaseModel):
     quality_status: Mapped[str] = mapped_column(
         String(32), nullable=False, default="valid"
     )
+
+
+class EnergyMetric(MetricRecord):
+    __table_args__ = metric_table("energy")

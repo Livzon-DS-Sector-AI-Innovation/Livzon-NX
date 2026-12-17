@@ -3,6 +3,8 @@
 import { useMemo, useState, type ReactNode } from "react"
 import ReactMarkdown, { type Components } from "react-markdown"
 import remarkCjkFriendly from "remark-cjk-friendly"
+import { AgentResultTable } from "./AgentResultTable"
+import { AgentReceipt } from "./AgentReceipt"
 
 import {
   type AgentArtifact,
@@ -109,6 +111,7 @@ function parseBusinessSegments(content: string): MessageSegment[] {
 function isKeyValueTable(table: BusinessTable): boolean {
   if (table.headers.length !== 2) return false
   const [firstHeader, secondHeader] = table.headers.map((header) => header.trim())
+  if (/数量|金额|产量|用量|占比|次数|总计|件数/.test(secondHeader)) return false
   return (
     /字段|项目|名称|属性|类别/.test(firstHeader) ||
     /内容|说明|示例|值|明细/.test(secondHeader)
@@ -194,13 +197,7 @@ function RecordBusinessCards({ table }: { table: BusinessTable }) {
   const hiddenCount = table.rows.length - visibleRows.length
 
   return (
-    <section className="agent-business-panel" aria-label="业务卡片列表">
-      <div className="agent-business-panel-head">
-        <span>查询结果</span>
-        <span>
-          共 {table.rows.length} 条{isLarge && !expanded ? "，已展示前 3 条" : ""}
-        </span>
-      </div>
+    <AgentResultTable headers={table.headers} rows={table.rows}>
       <div className="agent-business-card-list">
         {visibleRows.map((row, rowIndex) => {
           const title = row[0] || `记录 ${rowIndex + 1}`
@@ -234,7 +231,7 @@ function RecordBusinessCards({ table }: { table: BusinessTable }) {
           查看更多 {hiddenCount} 条
         </button>
       )}
-    </section>
+    </AgentResultTable>
   )
 }
 
@@ -276,6 +273,7 @@ export function BusinessMessageContent({
           )}
           {streaming && <span className="agent-stream-cursor" aria-hidden="true" />}
           <AutomationArtifacts artifacts={artifacts} onAction={onArtifactAction} />
+          {!streaming && metadata?.source === "runtime" && <AgentReceipt value={metadata.business} />}
         </>
       ) : streaming && (
         <span className="agent-thinking-dots" aria-label="Livzon助手正在思考">

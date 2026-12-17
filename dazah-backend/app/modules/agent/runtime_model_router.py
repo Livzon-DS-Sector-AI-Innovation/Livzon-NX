@@ -11,6 +11,7 @@ from app.core.config import AgentModelTask
 from app.core.llm.client import ModelSelection
 from app.core.llm.exceptions import (
     LLMConfigError,
+    LLMEndpointError,
     LLMOutputError,
     LLMProviderError,
     LLMRateLimitError,
@@ -24,6 +25,8 @@ def model_failure(
     error: Exception, *, interrupted: bool = False
 ) -> RecoverableAgentError:
     retryable = not interrupted
+    if isinstance(error, LLMEndpointError):
+        return RecoverableAgentError("model_endpoint_invalid")
     if isinstance(error, LLMConfigError):
         return RecoverableAgentError("model_unconfigured")
     if isinstance(error, (LLMOutputError, ValidationError)):
@@ -36,6 +39,9 @@ def model_failure(
 
 
 def _can_fallback(error: Exception) -> bool:
+    if isinstance(error, LLMEndpointError):
+        # All candidates share the same provider endpoint.
+        return False
     if isinstance(error, LLMProviderError):
         status = error.status_code
         return status is None or status in (400, 404, 408, 422, 429) or status >= 500
@@ -63,7 +69,7 @@ class RuntimeModelRouter:
                 "model_attempt", {"stage": task, "model": label, "attempt": attempt}
             )
 
-        return ModelSelection(candidate, selected)
+        return ModelSelection(candidate, selected, redact_messages=True)
 
     async def _fallback(
         self, task: AgentModelTask, attempt: int, total: int, error: Exception

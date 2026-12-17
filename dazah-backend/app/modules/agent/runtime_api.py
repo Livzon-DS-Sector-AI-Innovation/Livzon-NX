@@ -12,12 +12,15 @@ from pydantic import BaseModel, ConfigDict, JsonValue
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.database import async_session_factory, get_db
 from app.platform.identity.deps import RequiredUser
 from app.platform.identity.models import User
 
 from .access_scope import AgentAccessScopeService
+from .metric_access import message_metadata, permitted_metrics, visible_metrics
 from .models import AgentMessage
+from .personal_memory import PersonalMemoryService, references, search_questions
 from .runtime_experience import (
     ExperienceDecision,
     ExperienceOut,
@@ -30,6 +33,7 @@ from .runtime_experience import (
 from .runtime_models import RuntimeEvent, RuntimeRun
 from .runtime_progress import list_run_progress
 from .runtime_purchase import ReplenishmentIn
+from .runtime_revision import ConfirmationRevision, editable_fields, revise_confirmation
 from .runtime_steering import (
     STEERING_EVENTS,
     STEERING_QUEUED,
@@ -58,8 +62,16 @@ from .runtime_store import (
     runtime_usage,
     submit_decision,
 )
-from .runtime_wakeup import wake_worker
-from .schemas import AgentChatRequest
+from .runtime_wakeup import wait_for_events, wake_worker
+from .schemas import (
+    AgentChatRequest,
+    ConversationReference,
+    MemorySearchIn,
+    MemorySearchOut,
+    PersonalContextIn,
+    PersonalMemoryChange,
+    PersonalMemoryOut,
+)
 
 router = APIRouter()
 Database = Annotated[AsyncSession, Depends(get_db)]
@@ -72,7 +84,7 @@ TIMELINE_KINDS = frozenset({
     "waiting_confirmation", "waiting_approval", "finished", "failed", "cancelled",
     "context_compacted", "experience_reused",
     "recovery_attempt", "recovery_verified", "recovery_failed", "recovery_decision",
-    "business_dispatch", "business_decision",
+    "business_dispatch", "business_decision", "confirmation_revised",
     *STEERING_EVENTS,
 })
 
@@ -92,6 +104,48 @@ class CreateRun(AgentChatRequest):
     model_config = ConfigDict(extra="forbid")
 
     replenishment: ReplenishmentIn | None = None
+    personal_context: PersonalContextIn | None = None
+
+
+def _require_personal_identity(request: Request) -> None:
+    if getattr(request.state, "impersonation", None) is not None:
+        raise HTTPException(403, "模拟身份不能使用个人记忆或跨会话引用")
+
+
+@router.get("/memory/personal", response_model=PersonalMemoryOut)
+async def personal_memory(
+    request: Request, user: RequiredUser, db: Database,
+) -> PersonalMemoryOut:
+    _require_personal_identity(request)
+    return await PersonalMemoryService(get_settings()).profile(db, user)
+
+
+@router.post("/memory/personal", response_model=PersonalMemoryOut)
+async def change_personal_memory(
+    request: Request, user: RequiredUser, db: Database, payload: PersonalMemoryChange,
+) -> PersonalMemoryOut:
+    _require_personal_identity(request)
+    return await PersonalMemoryService(get_settings()).change(db, user, payload)
+
+
+@router.post("/memory/search", response_model=MemorySearchOut)
+async def semantic_search(
+    request: Request, user: RequiredUser, db: Database, payload: MemorySearchIn,
+) -> MemorySearchOut:
+    _require_personal_identity(request)
+    await AgentAccessScopeService().get_current_scope(db, user=user)
+    return await search_questions(db, user, payload.query)
+
+
+@router.get(
+    "/memory/references/{session_id}", response_model=list[ConversationReference],
+)
+async def conversation_references(
+    session_id: UUID, request: Request, user: RequiredUser, db: Database,
+) -> list[ConversationReference]:
+    _require_personal_identity(request)
+    await AgentAccessScopeService().get_current_scope(db, user=user)
+    return await references(db, user, session_id=session_id)
 
 
 def _require_direct_identity(request: Request) -> None:
@@ -153,8 +207,9 @@ async def enqueue(
     run = await create_run(
         db,
         request=AgentChatRequest.model_validate(
-            payload.model_dump(exclude={"replenishment"})
+            payload.model_dump(exclude={"replenishment", "personal_context"})
         ),
+        personal_context=payload.personal_context,
         user=user,
         key=idempotency_key,
         replenishment=payload.replenishment.model_dump(mode="json")
@@ -194,8 +249,16 @@ async def list_runs(
     if status is not None:
         query = query.where(RuntimeRun.status == status)
     rows = (await db.scalars(query)).all()
+    allowed = await permitted_metrics(
+        db, user, (message_metadata(r.result).get("query_sources") for r in rows)
+    )
     return RunPage(
-        items=[RunOut.model_validate(row) for row in rows[:limit]],
+        items=[
+            RunOut.model_validate(row) if visible_metrics(
+                message_metadata(row.result), user, allowed,
+            ) else RunOut.model_validate(row).model_copy(update={"result": None})
+            for row in rows[:limit]
+        ],
         has_more=len(rows) > limit,
     )
 
@@ -223,7 +286,9 @@ async def get_run(run_id: UUID, user: RequiredUser, db: Database) -> RunDetail:
     )
     return RunDetail(
         **RunOut.model_validate(run).model_dump(),
-        interaction=InteractionOut.model_validate(current) if current else None,
+        interaction=InteractionOut.model_validate(current).model_copy(update={
+            "editable_fields": editable_fields(run, current),
+        }) if current else None,
         claims=run.claims,
         tool_calls=run.tool_calls,
         lease_until=run.lease_until,
@@ -299,6 +364,27 @@ async def cancel_run(
 
 
 @router.post(
+    "/runs/{run_id}/interactions/{interaction_id}/revisions", response_model=RunDetail,
+    responses={403: {"description": "不能修改此确认或字段"},
+               409: {"description": "预览已变化、已处理或过期"}},
+)
+async def revise(
+    run_id: UUID, interaction_id: UUID, revision: ConfirmationRevision,
+    request: Request, user: RequiredUser, db: Database, idempotency_key: IdempotencyKey,
+) -> RunDetail:
+    run = await owned_run(db, run_id, user, lock=True)
+    if (
+        user.session_version != run.session_version
+        or getattr(request.state, "impersonation", None) is not None
+    ):
+        raise HTTPException(403, "当前身份不能修改确认参数")
+    await revise_confirmation(db, run, user, interaction_id, revision, idempotency_key)
+    await db.flush()
+    await db.refresh(run)
+    return await get_run(run_id, user, db)
+
+
+@router.post(
     "/runs/{run_id}/interactions/{interaction_id}/decisions", response_model=RunOut
 )
 async def decide(
@@ -350,6 +436,7 @@ async def events(
 
     async def stream() -> AsyncIterator[str]:
         cursor = last_event_id
+        empty_polls = 0
         last_output = asyncio.get_running_loop().time()
         while not await request.is_disconnected():
             frames: list[str] = []
@@ -413,7 +500,7 @@ async def events(
                     current.status in (TERMINAL | WAITING | {"waiting_approval"})
                     and cursor >= current.sequence
                 )
-                poll_delay = 0.25 if current.status in ACTIVE else 1
+                base_delay = 0.25 if current.status in ACTIVE else 1.0
             for event in frames:
                 yield event
             if finished:
@@ -425,7 +512,11 @@ async def events(
                 yield ": heartbeat\n\n"
                 last_output = now
             if len(rows) < 100:
-                await asyncio.sleep(poll_delay)
+                if frames:
+                    empty_polls = 0
+                await wait_for_events(run_id, min(2.0, base_delay * 2**empty_polls))
+                if not frames:
+                    empty_polls = min(3, empty_polls + 1)
 
     return StreamingResponse(
         stream(), media_type="text/event-stream", headers=STREAM_HEADERS

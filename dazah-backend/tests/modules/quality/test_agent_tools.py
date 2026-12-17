@@ -205,6 +205,14 @@ def _quality_operation_names() -> set[str]:
 
 
 def test_quality_agent_tools_are_registered() -> None:
+    ensure_agent_tools_registered()
+    editable = tool_registry.require(
+        "quality.create_deviation_draft",
+    ).runtime_editable
+    assert set(editable) == {
+        "title", "description", "department",
+        "affected_items",
+    }
     assert _quality_operation_names() == EXPECTED_QUALITY_OPERATIONS
 
 

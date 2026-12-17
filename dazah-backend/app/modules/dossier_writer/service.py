@@ -118,10 +118,12 @@ class DossierService:
         return dossier
 
     async def list_product_dossiers(
-        self, skip: int = 0, limit: int = 100
+        self, skip: int = 0, limit: int = 100, *, keyword: str | None = None
     ) -> tuple[list[ProductDossier], int]:
         """获取品种资料列表"""
-        items, total = await self.repo.list_product_dossiers(skip, limit)
+        items, total = await self.repo.list_product_dossiers(
+            skip, limit, keyword=keyword
+        )
         # 填充章节数量
         for item in items:
             setattr(item, "chapter_count", await self.repo.count_chapters(item.id))

@@ -2,7 +2,7 @@
 
 import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qs, urlparse
 
 import httpx
@@ -12,8 +12,12 @@ from app.core.redis import cache_get, cache_set
 
 OPEN_API_BASE_URL = "https://open.feishu.cn/open-apis"
 FEISHU_BITABLE_RECORD_CHANGED_EVENT = "feishu.bitable_record_changed"
-_BITABLE_PATH = re.compile(r"/base/([^/?#\s]+)")
-_WIKI_ROOT_PATH = re.compile(r"/wiki/([^/?#\s]+)")
+_ROOT_PATH = re.compile(r"/(?:base/(?P<base>[^/?#\s]+)|wiki/(?P<wiki>[A-Za-z0-9_-]+))")
+
+
+def _path_token(path: str, kind: Literal["base", "wiki"]) -> str | None:
+    match = _ROOT_PATH.search(path)
+    return match.group(kind) if match else None
 
 
 def _first_query_value(query: dict[str, list[str]], key: str) -> str | None:
@@ -50,14 +54,8 @@ def parse_bitable_url(value: str | None) -> BitableReference:
 
     parsed = urlparse(text)
     query = parse_qs(parsed.query)
-    app_token: str | None = None
-
-    base_match = _BITABLE_PATH.search(text)
-    if base_match:
-        app_token = base_match.group(1)
-
     return BitableReference(
-        app_token=app_token,
+        app_token=_path_token(parsed.path, "base"),
         table_id=_first_query_value(query, "table"),
         view_id=_first_query_value(query, "view"),
     )
@@ -66,10 +64,11 @@ def parse_bitable_url(value: str | None) -> BitableReference:
 def parse_feishu_root_token(value: str, source_type: str) -> str:
     """Resolve a saved Bitable or Wiki root from its raw token or copied link."""
     text = value.strip()
-    pattern = _WIKI_ROOT_PATH if source_type == "wiki" else _BITABLE_PATH
-    match = pattern.search(text)
-    if match:
-        return match.group(1)
+    token = _path_token(
+        urlparse(text).path, "wiki" if source_type == "wiki" else "base"
+    )
+    if token:
+        return token
     if text and "/" not in text:
         return text
     raise ValueError("无法从链接解析飞书资源 token")
@@ -80,8 +79,7 @@ def extract_wiki_node_token(value: str | None) -> str | None:
     text = _clean_text(value)
     if not text:
         return None
-    match = re.search(r"/wiki/([A-Za-z0-9_-]+)", text)
-    return match.group(1) if match else None
+    return _path_token(urlparse(text).path, "wiki")
 
 
 def normalize_app_token(value: str | None) -> str | None:
@@ -103,7 +101,7 @@ def normalize_app_token(value: str | None) -> str | None:
         return label_match.group(1)
 
     # 链接（如 /wiki/）本身不含 app_token，禁止退化成链接里的域名或其他 token
-    if extract_wiki_node_token(text) or re.match(r"^https?://", text, re.IGNORECASE):
+    if extract_wiki_node_token(text) or re.search(r"https?://", text, re.IGNORECASE):
         return None
 
     token_match = re.search(r"\b([A-Za-z0-9_-]{10,})\b", text)

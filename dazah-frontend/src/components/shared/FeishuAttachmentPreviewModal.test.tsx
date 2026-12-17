@@ -10,6 +10,7 @@ const pdfMocks = vi.hoisted(() => ({ getDocument: vi.fn(), getPage: vi.fn(), ren
 vi.mock('pdfjs-dist/build/pdf.min.mjs', () => ({ GlobalWorkerOptions: {}, getDocument: pdfMocks.getDocument }))
 
 import { FeishuAttachmentPreviewModal } from './FeishuAttachmentPreviewModal'
+import { FeishuPdfPreview } from './FeishuPdfPreview'
 
 describe('FeishuAttachmentPreviewModal', () => {
   let container: HTMLDivElement
@@ -85,6 +86,17 @@ describe('FeishuAttachmentPreviewModal', () => {
     expect(document.body.querySelector('canvas')?.getAttribute('aria-label')).toBe(`调查报告.${extension} 第 2 页`)
     expect(pdfMocks.cancel).toHaveBeenCalled()
     expect(next?.disabled).toBe(true)
+  })
+
+  it('passes local PDF bytes to the reader without making a request', async () => {
+    const request = vi.fn()
+    vi.stubGlobal('fetch', request)
+    const blob = new Blob([new Uint8Array([37, 80, 68, 70])], { type: 'application/pdf' })
+    await act(async () => root.render(<FeishuPdfPreview src={blob} fileName="本地.pdf" />))
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+    expect(request).not.toHaveBeenCalled()
+    expect(pdfMocks.getDocument).toHaveBeenCalledWith({ data: new Uint8Array([37, 80, 68, 70]) })
+    expect(container.querySelector('canvas')?.getAttribute('aria-label')).toBe('本地.pdf 第 1 页')
   })
 
   it('shows conversion failure instead of an empty document', async () => {

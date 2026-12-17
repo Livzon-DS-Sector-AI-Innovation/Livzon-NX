@@ -155,21 +155,29 @@ def test_registration_tools_cover_reviewed_registration_pages():
     from app.platform.identity.page_policy import PAGES_BY_MODULE
 
     ensure_agent_tools_registered()
+    editable = tool_registry.require(
+        "registration.create_knowledge_draft",
+    ).runtime_editable
+    assert set(editable) == {
+        "title", "content",
+    }
     specs = [s for s in tool_registry.list() if s.module == "registration"]
     expected = {
         p.page_key
         for p in PAGES_BY_MODULE["registration"]
         if p.page_key not in {
             "registration:registration-settings",
-            "registration:dossier-writer",
         }
     }
     reads = [spec for spec in specs if not spec.write]
-    assert len(reads) == 10
+    assert len(reads) == 12
+    assert tool_registry.require("registration.list_dossiers").page_keys == (
+        "registration:dossier-writer",
+    )
     assert {spec.name for spec in specs if spec.write} == {
         "registration.create_knowledge_draft",
     }
     categories = tool_registry.require("registration.list_knowledge_categories")
     assert categories.page_keys == ("registration:knowledge",)
-    assert len(expected) == 20
+    assert len(expected) == 21
     assert {key for spec in reads for key in spec.page_keys} == expected

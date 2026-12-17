@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { describe, expect, it } from "vitest"
 
 import { BusinessMessageContent } from "./BusinessMessageContent"
+import { useAuthStore } from "@/stores/auth"
 
 describe("assistant message presentation", () => {
   it("hides legacy task and evidence details while preserving the answer", () => {
@@ -34,6 +35,35 @@ describe("assistant message presentation", () => {
       expect(html).not.toContain(detail)
     }
     expect(metadata.evidence.sources).toHaveLength(1)
+  })
+
+  it("only links a permitted internal business page from a runtime receipt", () => {
+    const show = (path: string, source = "runtime") => renderToStaticMarkup(createElement(BusinessMessageContent, {
+      content: "已处理", metadata: { source, business: { page_path: path, record_id: "B-01" } },
+    }))
+    const path = "/purchasing/request/raw-auxiliary"
+    const current = useAuthStore.getState().user
+    try {
+      useAuthStore.getState().setUser(null)
+      expect(show(path)).not.toContain("打开业务页面")
+      useAuthStore.getState().setUser({ id: "viewer", name: "测试", role: "admin" })
+      expect(show("//example.invalid")).not.toContain("打开业务页面")
+      expect(show("/api/v1/agent/sessions")).not.toContain("打开业务页面")
+      expect(show(path, "model")).not.toContain("打开业务页面")
+      expect(show(path)).toContain("打开业务页面")
+    } finally {
+      useAuthStore.getState().setUser(current)
+    }
+  })
+
+  it("only offers comparable measures for charting", () => {
+    const render = (column: string, value: string) => renderToStaticMarkup(createElement(BusinessMessageContent, {
+      content: `| 车间 | ${column} |\n|---|---|\n| 甲 | 14 |\n| 乙 | ${value} |`,
+    }))
+    expect(render("数量", "25")).toContain("图表")
+    expect(render("编号", "25")).not.toContain("图表")
+    expect(render("数量", "25%")).not.toContain("图表")
+    expect(render("数量", "待查")).not.toContain("图表")
   })
 
   it("keeps business tables and confirmation warnings", () => {

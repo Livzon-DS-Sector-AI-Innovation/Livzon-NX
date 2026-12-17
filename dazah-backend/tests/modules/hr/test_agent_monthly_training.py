@@ -150,6 +150,7 @@ async def test_monthly_runtime_links_real_review_to_confirmed_write(
         db_session, service, run, user, proposal
     )
     assert prepared is not None
+    assert preview["plan_id"] == str(plan.id)
     assert "缺跟踪记录 1 项" in str(preview["summary"])
     assert "明确的缺项" in str(preview["arguments"])
     assert (

@@ -33,7 +33,7 @@ export function EnergyWorkbookClient({ year, month, dataset, onDirtyChange, onOp
   const [active, setActive] = useState<{ date: string; key: string }[]>([])
   const closeEditor = useCallback((date: string, key: string) => setActive(current => current.filter(cell => cell.date !== date || cell.key !== key)), [])
   const canEdit = useAuthStore(state => state.hasPagePermission('energy:reports', 'operate'))
-  const canImport = useAuthStore(state => state.hasPagePermission('energy:settings', 'operate', 'bulk_import'))
+  const canImport = useAuthStore(state => state.hasPagePermission('energy:reports', 'operate', 'bulk_import'))
   const canExport = useAuthStore(state => state.hasPagePermission('energy:reports', 'operate', 'sensitive_export'))
   const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false)
   const query = reportQuery({ year, month, dataset })

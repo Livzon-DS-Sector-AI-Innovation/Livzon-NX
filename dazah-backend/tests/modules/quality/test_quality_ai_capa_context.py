@@ -57,7 +57,6 @@ async def test_capa_ai_includes_deviation_context_when_linked(
     captured_input: dict[Any, Any] = {}
 
     async def _fake_llm_chat_json(
-        self: Any,  # noqa: ANN001
         messages: list[dict[Any, Any]],
         expected_keys: Any = None,  # noqa: ANN001
         temperature: Any = None,  # noqa: ANN001
@@ -74,8 +73,8 @@ async def test_capa_ai_includes_deviation_context_when_linked(
         }
 
     monkeypatch.setattr(
-        "app.core.llm.client.LLMClient.chat_json",
-        _fake_llm_chat_json,
+        "app.modules.quality.service.quality_ai.llm_client",
+        SimpleNamespace(chat_json=_fake_llm_chat_json),
     )
     monkeypatch.setattr(
         "app.modules.quality.service.quality_ai.get_config",
@@ -111,7 +110,6 @@ async def test_capa_ai_continues_without_deviation_context_when_not_linked(
     captured_input: dict[Any, Any] = {}
 
     async def _fake_llm_chat_json(
-        self: Any,  # noqa: ANN001
         messages: list[dict[Any, Any]],
         expected_keys: Any = None,  # noqa: ANN001
         temperature: Any = None,  # noqa: ANN001
@@ -128,8 +126,8 @@ async def test_capa_ai_continues_without_deviation_context_when_not_linked(
         }
 
     monkeypatch.setattr(
-        "app.core.llm.client.LLMClient.chat_json",
-        _fake_llm_chat_json,
+        "app.modules.quality.service.quality_ai.llm_client",
+        SimpleNamespace(chat_json=_fake_llm_chat_json),
     )
     monkeypatch.setattr(
         "app.modules.quality.service.quality_ai.get_config",

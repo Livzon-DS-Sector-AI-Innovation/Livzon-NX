@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -22,6 +24,54 @@ DEFAULT_SENSITIVE_TOKENS = frozenset(
         "token",
     }
 )
+
+_MODEL_PRIVATE_FIELDS = frozenset({
+    "mobile", "phone", "telephone", "email", "enterprise_email", "id_card",
+    "identity_number", "employee_no", "bank_account", "salary", "employee_name",
+    "applicant_name", "approver_name", "real_name", "姓名", "手机号", "手机号码",
+    "身份证", "身份证号", "员工编号", "工号", "银行卡", "银行卡号",
+    "薪资", "工资", "邮箱",
+})
+_PRIVATE_TEXT = re.compile(
+    r"(?i)(?:\bBearer\s+[\w./+=-]+|\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b"
+    r"|(?<!\d)(?:1[3-9]\d{9}|\d{17}[\dXx])(?!\d))"
+)
+_PRIVATE_LABEL = re.compile(
+    r"(?i)(?:(?<![\w-])(?:api[_ -]?key|access[_ -]?token|password|secret|authorization"
+    r"|cookie|employee[_ -]?(?:no|name)|bank[_ -]?account)"
+    r"|姓名|申请人|审批人|联系人|手机号码?|身份证号?|工号|员工编号"
+    r"|银行卡号?|薪资|工资|邮箱|密码|密钥|令牌)"
+    r"""[\s"']*[:：=]\s*(?:Bearer\s+)?(?:"[^"]*"|'[^']*'|[^\s,，。;；}\]]+)"""
+)
+
+
+def redact_model_text(text: str) -> str:
+    """Mask structured personal fields and common personal/credential text."""
+    try:
+        structured = json.loads(text) if text.lstrip().startswith(("{", "[")) else None
+    except ValueError:
+        structured = None
+    if isinstance(structured, (dict, list)):
+        return json.dumps(_model_value(structured), ensure_ascii=False)
+    return _PRIVATE_TEXT.sub(REDACTED_VALUE, _PRIVATE_LABEL.sub(REDACTED_VALUE, text))
+
+
+def _model_value(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            key: REDACTED_VALUE if (
+                (key not in {"page_key", "step_key"} and is_sensitive_key(key))
+                or key.strip().lower() in _MODEL_PRIVATE_FIELDS
+            ) else _model_value(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_model_value(item) for item in value]
+    if isinstance(value, str):
+        return _PRIVATE_TEXT.sub(
+            REDACTED_VALUE, _PRIVATE_LABEL.sub(REDACTED_VALUE, value),
+        )
+    return value
 
 
 def is_sensitive_key(key: object) -> bool:

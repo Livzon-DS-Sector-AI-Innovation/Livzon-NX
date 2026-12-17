@@ -61,6 +61,7 @@ desktop.ini
 !/scripts/check-diff-coverage.py
 !/scripts/check-agent-v2-residuals.py
 !/scripts/check-agent-instruction-bridges.py
+!/scripts/check_agent_boundaries.py
 !/scripts/check-test-impact.py
 !/scripts/export-livzon-tool-inventory.py
 !/scripts/check-page-permission-lifecycle.py
@@ -69,6 +70,7 @@ desktop.ini
 !/scripts/tests/
 /scripts/tests/*
 !/scripts/tests/test_check_agent_instruction_bridges.py
+!/scripts/tests/test_agent_boundaries.py
 !/scripts/tests/test_check_test_impact.py
 !/scripts/tests/test_production_proxy_deployment.py
 !/scripts/tests/test_poseidon_executor.py

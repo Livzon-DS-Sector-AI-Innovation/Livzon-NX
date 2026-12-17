@@ -103,6 +103,12 @@ def test_summary_input_rejects_scope_or_force_overrides():
 
 def test_warehouse_bindings_cover_all_business_pages_and_exclude_settings():
     ensure_agent_tools_registered()
+    editable = tool_registry.require(
+        "warehouse.update_page_record_remark",
+    ).runtime_editable
+    assert set(editable) == {
+        "remark",
+    }
     specs = [spec for spec in tool_registry.list() if spec.module == "warehouse"]
     covered = {key for spec in specs for key in spec.page_keys}
     expected = {

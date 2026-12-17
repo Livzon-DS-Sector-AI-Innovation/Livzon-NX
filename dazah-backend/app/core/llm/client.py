@@ -3,11 +3,12 @@
 import json
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 
 import httpx
 
-from app.core.llm.http_security import provider_client
+from app.core.llm.http_security import provider_client, require_internal_provider
+from app.core.redaction import redact_model_text
 
 from .capacity import bounded_call, bounded_stream
 from .config import LLMConfigData, get_config
@@ -17,12 +18,22 @@ JsonObject = dict[str, Any]
 Message = Mapping[str, Any]
 
 
+async def _ignore_model_selection(_name: str) -> None:
+    pass
+
+
 @dataclass(frozen=True)
 class ModelSelection:
     """Optional model on the configured platform provider and a selection hook."""
 
     model_name: str | None
-    on_selected: Callable[[str], Awaitable[None]]
+    on_selected: Callable[[str], Awaitable[None]] = _ignore_model_selection
+    internal_only: bool = False
+    redact_messages: bool = False
+
+    @property
+    def should_redact(self) -> bool:
+        return self.redact_messages or self.internal_only
 
 
 async def _resolve_config(
@@ -30,10 +41,32 @@ async def _resolve_config(
 ) -> LLMConfigData:
     config = await get_config(config_type)
     if model_selection is not None:
+        if model_selection.internal_only:
+            require_internal_provider(config.api_base_url)
         if model_selection.model_name is not None:
             config = replace(config, model_name=model_selection.model_name)
         await model_selection.on_selected(config.model_name)
     return config
+
+
+class _ProviderPolicy(TypedDict, total=False):
+    internal_only: bool
+
+
+def _provider_policy(selection: ModelSelection | None) -> _ProviderPolicy:
+    return {"internal_only": True} if selection and selection.internal_only else {}
+
+
+def _model_messages(
+    messages: Sequence[Message], selection: ModelSelection | None,
+) -> list[Message]:
+    if selection is None or not selection.should_redact:
+        return list(messages)
+    return [
+        {**message, "content": redact_model_text(message["content"])}
+        if isinstance(message.get("content"), str) else message
+        for message in messages
+    ]
 
 
 def _response_content(response: httpx.Response) -> str:
@@ -124,6 +157,7 @@ class LLMClient:
                 "Content-Type": "application/json",
             },
             timeout=config.timeout_seconds,
+            **_provider_policy(model_selection),
         )
         return client, config
 
@@ -168,6 +202,7 @@ class LLMClient:
                     "Content-Type": "application/json",
                 },
                 timeout=timeout,
+                **_provider_policy(model_selection),
             )
 
         try:
@@ -198,7 +233,7 @@ class LLMClient:
 
             body: JsonObject = {
                 "model": config.model_name,
-                "messages": msgs,
+                "messages": _model_messages(msgs, model_selection),
             }
             _set_max_tokens(body, max_tokens, config.model_name)
             _apply_temperature(body, temp, config.model_name)
@@ -432,7 +467,10 @@ class LLMClient:
             image_parts: list[JsonObject] = []
             for url in image_urls:
                 image_parts.append({"type": "image_url", "image_url": {"url": url}})
-            text_part = {"type": "text", "text": text_prompt}
+            text_part = {"type": "text", "text": (
+                redact_model_text(text_prompt)
+                if model_selection and model_selection.should_redact else text_prompt
+            )}
             # Kimi's multimodal adapter expects image parts before text.
             content_parts = (
                 image_parts + [text_part]
@@ -611,7 +649,7 @@ class LLMClient:
 
         body: JsonObject = {
             "model": config.model_name,
-            "messages": msgs,
+            "messages": _model_messages(msgs, model_selection),
             "stream": True,
         }
         _set_max_tokens(body, max_tokens, config.model_name)
@@ -626,6 +664,7 @@ class LLMClient:
                     "Content-Type": "application/json",
                 },
                 timeout=config.timeout_seconds,
+                **_provider_policy(model_selection),
             ) as client:
                 async with client.stream(
                     "POST", "/chat/completions", json=body

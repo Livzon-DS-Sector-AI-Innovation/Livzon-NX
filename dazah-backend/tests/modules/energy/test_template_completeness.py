@@ -241,7 +241,7 @@ async def test_excel_preview_and_offline_template_preserve_empty_source(
         async with AsyncClient(
             transport=ASGITransport(app=app),
             base_url="http://test",
-            headers={"X-Dazah-Page-Key": "energy:settings"},
+            headers={"X-Dazah-Page-Key": "energy:reports"},
         ) as client:
             uploaded = await client.post(
                 "/api/v1/energy/imports/preview",

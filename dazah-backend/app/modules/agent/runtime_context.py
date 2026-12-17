@@ -169,7 +169,7 @@ async def prepare_reply_context(
             enable_thinking=False,
             max_tokens=1000,
             timeout=20,
-            model_selection=model,
+            model_selection=model or ModelSelection(None, redact_messages=True),
         )
         return CachedSummary(
             scope_key=scope.cache_key, source_count=len(older),

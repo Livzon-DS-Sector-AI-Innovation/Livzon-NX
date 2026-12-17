@@ -32,6 +32,9 @@ _GRAPH_OPERATIONS = {
 }
 _DIAGNOSES = {
     "model_unconfigured": "当前没有可用的模型配置。恢复后可从失败步骤继续。",
+    "model_endpoint_invalid": (
+        "模型服务地址不可用，请联系管理员检查地址和网络配置。恢复后可从失败步骤继续。"
+    ),
     "model_rate_limited": "模型暂时限流。已保留原任务和已完成的查询。",
     "model_output_invalid": "模型输出未通过校验。已保留原任务和已完成的查询。",
     "tool_unavailable": "当前查询工具不可用。已保留原任务和已完成的查询。",

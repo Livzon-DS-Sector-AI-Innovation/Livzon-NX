@@ -220,7 +220,7 @@ async def test_preview_route_accepts_a_period_and_rejects_an_inverted_period() -
     app = FastAPI()
     app.include_router(router, prefix="/api/v1/energy")
     service = SimpleNamespace(
-        require_manager=AsyncMock(),
+        require_report_import=AsyncMock(),
         repo=SimpleNamespace(serialize_write=AsyncMock()),
         db=SimpleNamespace(
             scalar=AsyncMock(return_value=None),

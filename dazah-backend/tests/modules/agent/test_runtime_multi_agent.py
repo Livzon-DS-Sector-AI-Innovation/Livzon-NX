@@ -307,6 +307,62 @@ async def test_planner_preserves_verified_query_for_page_and_filter_only_changes
     ]
 
 
+@pytest.mark.parametrize("allowed", [True, False])
+async def test_continuation_cannot_switch_source_or_offer_writes(monkeypatch, allowed):
+    page = "hr:employee-management:feishu-contacts"
+    operation = "hr.list_contacts"
+    source = {"operation": operation, "result_kind": "records", "page_key": page}
+    context = ReplyContext([], verified_query_history=[{
+        "messages_ago": 1, "sources": [source],
+    }])
+    model = AsyncMock(return_value={"calls": []})
+    monkeypatch.setattr(worker, "llm_client", SimpleNamespace(chat_json=model))
+    candidates = [{"operation": "hr.list_contact_departments", "page_keys": [page]}]
+    if allowed:
+        candidates.append({"operation": operation, "page_keys": [page]})
+    plan = await worker.Work(uuid4(), 1)._build_plan(
+        "请查询同一来源第 3 页，每页 2 条，沿用原筛选条件。", candidates,
+        worker.ModelSelection(None, AsyncMock()), context=context,
+        writes=[{"operation": "sample.create_record"}],
+    )
+    assert plan.write is None
+    if not allowed:
+        assert not plan.calls
+        model.assert_not_awaited()
+    else:
+        payload = json.loads(model.await_args.args[0][-1]["content"])
+        assert payload["confirmed_writes"] == []
+        offered = [item["operation"] for item in payload["available_queries"]]
+        assert offered == [operation]
+
+
+async def test_child_keeps_explicit_page_size_and_filters_on_continuation(monkeypatch):
+    model = AsyncMock(return_value={
+        "arguments": {"page": 1, "page_size": 20, "status": "1"},
+        "read_all_pages": True, "group_by": "department",
+    })
+    monkeypatch.setattr(worker, "llm_client", SimpleNamespace(chat_json=model))
+    spec = tool_registry.require("hr.list_contacts")
+    work = worker.Work(uuid4(), 1)
+    context = ReplyContext([], verified_query_history=[{
+        "messages_ago": 1, "sources": [{
+            "operation": spec.name, "result_kind": "records", "filtered_by": ["status"],
+        }],
+    }])
+    monkeypatch.setattr(work, "conversation_context", AsyncMock(return_value=context))
+    message = "请查询同一来源第 3 页，每页 2 条，沿用原筛选条件。"
+    candidate = Candidate(operation=spec.name, task="核对在职联系人")
+    selection = worker.ModelSelection(None, AsyncMock())
+    parameters = await work._child_parameters(
+        message, candidate, spec, selection,
+    )
+    assert parameters.arguments == {"page": 3, "page_size": 2, "status": "1"}
+    assert not parameters.read_all_pages and parameters.group_by is None
+    model.return_value = {"arguments": {}}
+    with pytest.raises(LLMOutputError, match="遗漏"):
+        await work._child_parameters(message, candidate, spec, selection)
+
+
 @pytest.mark.parametrize("allow_read", [True, False])
 async def test_explicit_same_source_filter_is_not_dropped_by_empty_plan(
     monkeypatch, allow_read,

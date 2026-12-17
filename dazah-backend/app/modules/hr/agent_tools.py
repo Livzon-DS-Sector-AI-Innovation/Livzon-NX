@@ -101,6 +101,7 @@ async def get_training_plan(
 
 @agent_tool(
     name="hr.create_department_training_plan",
+    runtime_editable=("year", "department", "remarks"),
     summary="创建部门年度培训计划",
     input_model=DepartmentTrainingPlanInput,
     write=True, runtime_write="transaction", workflow_allowed=False,
@@ -613,6 +614,7 @@ async def list_training_plan_tracking(
     method="GET", path="/hr/plan-tracking",
     page_keys=("hr:training:plan-tracking",),
     sensitivity="sensitive",
+    model_result_fields=("missing_count", "finding_counts"),
     output_hint="按部门、年、月核对计划明细、场次和跟踪记录。只读，不隐式补录。",
 )
 async def review_monthly_training(
@@ -654,6 +656,11 @@ async def review_monthly_training(
         "confirmation_arguments": arguments,
         "display_arguments": display,
         "plan_id": str(review.plan_id) if review.plan_id else None,
+        "missing_count": len(missing),
+        "finding_counts": {
+            status: sum(item.status == status for item in review.findings)
+            for status in ("缺跟踪记录", "未完成", "待核实")
+        },
         "data": [item.model_dump(mode="json") for item in review.findings],
     }
 

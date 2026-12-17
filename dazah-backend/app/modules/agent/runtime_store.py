@@ -9,22 +9,36 @@ from uuid import UUID
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
-from sqlalchemy import Interval, case, func, literal, or_, select, update
+from sqlalchemy import (
+    Interval,
+    String,
+    case,
+    cast,
+    distinct,
+    func,
+    literal,
+    or_,
+    select,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.core.config import get_settings
 from app.core.exceptions import AppException
+from app.platform.audit.models import AuditLog
 from app.platform.identity.models import User
 
 from .access_scope import AgentAccessScopeService
-from .models import AgentConfirmation, AgentMessage, AgentSession
+from .metric_access import message_metadata, permitted_metrics, visible_metrics
+from .models import AgentConfirmation, AgentMessage, AgentSession, AgentToolCall
 from .page_context import read_browser_snapshot
+from .personal_memory import PersonalMemoryService, references
 from .runtime_models import ACTIVE as ACTIVE
 from .runtime_models import BUSY, RuntimeEvent, RuntimeInteraction, RuntimeRun
 from .runtime_models import WAITING as WAITING
 from .runtime_progress import AgentProgress
-from .schemas import AgentChatRequest
+from .schemas import AgentChatRequest, PersonalContextIn
 from .service import AgentService
 
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
@@ -98,6 +112,7 @@ class InteractionOut(BaseModel):
     kind: str
     expires_at: datetime
     payload: dict[str, JsonValue]
+    editable_fields: dict[str, str] = Field(default_factory=dict)
 
 
 class RunDetail(RunOut):
@@ -162,6 +177,93 @@ async def runtime_usage(
     return RunUsage.model_validate((await db.execute(query)).mappings().one())
 
 
+async def execution_metrics(
+    db: AsyncSession, tenant_id: str
+) -> dict[str, float | int | None]:
+    """Rolling seven-day counts from tenant-scoped run and audit records."""
+    since = datetime.now(UTC) - timedelta(days=7)
+    cohort = (
+        select(RuntimeRun.id, RuntimeRun.status, RuntimeRun.fault_code)
+        .where(
+            RuntimeRun.tenant_id == tenant_id,
+            RuntimeRun.created_at >= since,
+            RuntimeRun.is_deleted.is_(False),
+            RuntimeRun.impersonated.is_(False),
+        )
+        .subquery()
+    )
+    counts = (
+        await db.execute(
+            select(
+                func.count().label("started"),
+                func.count().filter(cohort.c.status == "completed").label("completed"),
+                func.count()
+                .filter(cohort.c.status.in_(("completed", "failed", "cancelled")))
+                .label("ended"),
+            ).select_from(cohort)
+        )
+    ).one()
+    recovery = (
+        select(RuntimeEvent.id)
+        .where(
+            RuntimeEvent.run_id == cohort.c.id,
+            RuntimeEvent.kind == "waiting_input",
+            RuntimeEvent.data["kind"].as_string() == "recovery",
+        )
+        .exists()
+    )
+    handoffs = await db.scalar(
+        select(func.count())
+        .select_from(cohort)
+        .where(
+            or_(
+                recovery,
+                cohort.c.fault_code.in_(
+                    ("business_result_unknown", "purchase_result_unknown")
+                ),
+            )
+        )
+    )
+    failures = await db.scalar(
+        select(func.count())
+        .select_from(AgentToolCall)
+        .join(
+            cohort,
+            cohort.c.id == AgentToolCall.correlation_id,
+        )
+        .where(AgentToolCall.status == "failed", AgentToolCall.is_deleted.is_(False))
+    )
+    confirmation_id = AuditLog.extra["confirmation_id"].as_string()
+    writes = (
+        await db.execute(
+            select(
+                func.count().label("total"),
+                func.count(distinct(confirmation_id)).label("unique_ids"),
+            )
+            .select_from(AuditLog)
+            .join(
+                cohort,
+                AuditLog.request_id == cast(cohort.c.id, String),
+            )
+            .where(
+                AuditLog.action == "agent_tool_confirm",
+                AuditLog.status_code == 200,
+                confirmation_id.is_not(None),
+            )
+        )
+    ).one()
+    return {
+        "completion_pct": round(100.0 * counts.completed / counts.ended, 1)
+        if counts.ended
+        else None,
+        "handoff_pct": round(100.0 * (handoffs or 0) / counts.started, 1)
+        if counts.started
+        else None,
+        "duplicate_successful_writes": writes.total - writes.unique_ids,
+        "failed_tool_calls": failures or 0,
+    }
+
+
 def payload_hash(value: object) -> str:
     return hashlib.sha256(
         json.dumps(
@@ -198,6 +300,35 @@ def record(
     return event
 
 
+async def pause(
+    db: AsyncSession, run: RuntimeRun, kind: str, payload: dict[str, JsonValue],
+    *,
+    expires_at: datetime | None = None,
+) -> None:
+    previous = await current_interaction(db, run)
+    revision = previous.revision + 1 if previous else 1
+    interaction = RuntimeInteraction(
+        run_id=run.id, revision=revision, kind=kind,
+        expires_at=expires_at or utcnow() + (
+            timedelta(hours=24) if kind == "recovery" else timedelta(minutes=5)
+        ),
+        payload=payload,
+    )
+    db.add(interaction)
+    await db.flush()
+    run.status = (
+        "waiting_confirmation" if kind in {"purchase", "business_write"}
+        else "waiting_input"
+    )
+    record(
+        db, run, run.status,
+        {
+            "interaction_id": str(interaction.id), "revision": revision, "kind": kind,
+            **{key: value for key, value in payload.items() if key != "arguments"},
+        },
+    )
+
+
 async def create_run(
     db: AsyncSession,
     *,
@@ -206,12 +337,16 @@ async def create_run(
     key: str,
     impersonated: bool,
     replenishment: dict[str, JsonValue] | None = None,
+    personal_context: PersonalContextIn | None = None,
 ) -> RuntimeRun:
     if not request.message.strip():
         raise HTTPException(422, "请输入任务内容")
     raw_page_hint = request.context.get("page_context")
     # Any browser page context enrolls the turn in the server-side read-only mode.
-    read_only = isinstance(raw_page_hint, Mapping)
+    reference_id = personal_context.reference_message_id if personal_context else None
+    if reference_id and impersonated:
+        raise HTTPException(403, "模拟身份不能引用历史问题")
+    read_only = isinstance(raw_page_hint, Mapping) or reference_id is not None
     if read_only and replenishment is not None:
         raise HTTPException(422, "共享页面时仅支持数据读取")
     await db.execute(select(User.id).where(User.id == user.id).with_for_update())
@@ -233,6 +368,7 @@ async def create_run(
     digest = payload_hash([
         request.model_dump(mode="json"), replenishment,
         *([snapshot_data] if snapshot_data is not None else []),
+        *([personal_context.model_dump(mode="json")] if personal_context else []),
     ])
     previous = await db.scalar(
         select(RuntimeRun).where(
@@ -244,12 +380,23 @@ async def create_run(
     if previous is not None:
         if previous.request_hash != digest or previous.impersonated != impersonated:
             raise HTTPException(409, "此请求标识已用于其他任务")
+        await require_result_access(db, previous, user)
         return previous
 
+    if reference_id and not await references(db, user, message_id=reference_id):
+        raise HTTPException(409, "引用已失效，请重新选择历史问题")
+    web_session = True
     if request.session_id is not None:
-        session = await db.get(AgentSession, request.session_id)
+        # Serialize continuing a conversation with deletion from archived history.
+        session = await db.get(
+            AgentSession, request.session_id,
+            with_for_update=True, populate_existing=True,
+        )
         if session is None or session.is_deleted or session.user_id != user.id:
             raise HTTPException(404, "会话不存在")
+        web_session = session.context.get("channel", "web") == "web"
+        if not web_session and reference_id:
+            raise HTTPException(403, "仅网页对话可引用历史问题")
         if await db.scalar(
             select(RuntimeRun.id)
             .where(RuntimeRun.session_id == session.id, RuntimeRun.status.in_(BUSY))
@@ -291,6 +438,18 @@ async def create_run(
     checkpoint: dict[str, JsonValue] = (
         {"snapshots": {}, "writes": {}, "page_read_only": True} if read_only else {}
     )
+    if reference_id:
+        checkpoint["reference_message_id"] = str(reference_id)
+    skip_memory = personal_context and personal_context.skip_memory
+    if web_session and not (impersonated or replenishment is not None or skip_memory):
+        memory = PersonalMemoryService(get_settings())
+        if not (request.attachments or reference_id) and await memory.capture(
+            db, user, request.message,
+        ):
+            checkpoint["memory_saved"] = True
+        version = await memory.active_version(db, user)
+        if version:
+            checkpoint["personal_memory_version"] = version
     if resolved_page_hint := request.context.get("page_context"):
         checkpoint.update({
             "snapshots": {}, "writes": {},
@@ -321,6 +480,15 @@ async def create_run(
     return run
 
 
+async def require_result_access(
+    db: AsyncSession, run: RuntimeRun, user: User,
+) -> None:
+    metadata = message_metadata(run.result)
+    allowed = await permitted_metrics(db, user, [metadata.get("query_sources")])
+    if not visible_metrics(metadata, user, allowed):
+        raise HTTPException(403, "指标授权已变化，请重新查询")
+
+
 async def owned_run(
     db: AsyncSession, run_id: UUID, user: User, *, lock: bool = False
 ) -> RuntimeRun:
@@ -340,6 +508,7 @@ async def owned_run(
         or message.message_metadata.get("grant_version") != user.grant_version
     ):
         raise HTTPException(403, "任务的数据授权已变化，请重新发起")
+    await require_result_access(db, run, user)
     return run
 
 
@@ -435,6 +604,7 @@ async def submit_decision(
             db, run, event_kind,
             {
                 "interaction_id": str(current.id),
+                "revision": current.revision,
                 "fault_id": current.payload.get("fault_id"),
                 "decision": decision.choice,
             },

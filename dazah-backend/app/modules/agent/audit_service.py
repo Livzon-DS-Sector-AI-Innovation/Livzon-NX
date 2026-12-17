@@ -32,6 +32,14 @@ _SENSITIVE_FRAGMENTS = (
 _REDACTED = "[REDACTED]"
 
 
+def _auditable_session() -> ColumnElement[bool]:
+    # Removing personal history must not remove the administrator's audit trail.
+    return or_(
+        AgentSession.is_deleted.is_(False),
+        AgentSession.context.contains({"_history_deleted": True}),
+    )
+
+
 def _session_channel_filter(channel: str) -> ColumnElement[bool]:
     return func.coalesce(AgentSession.context["channel"].astext, "web") == channel
 
@@ -96,7 +104,7 @@ class AgentAuditService:
             .scalar_subquery()
         )
         filters: list[ColumnElement[bool]] = [
-            AgentSession.is_deleted.is_(False),
+            _auditable_session(),
             AgentSession.user_id.is_not(None),
         ]
         if keyword:
@@ -154,7 +162,7 @@ class AgentAuditService:
                 .join(User, User.id == AgentSession.user_id)
                 .where(
                     AgentSession.id == session_id,
-                    AgentSession.is_deleted.is_(False),
+                    _auditable_session(),
                 )
             )
         ).one_or_none()

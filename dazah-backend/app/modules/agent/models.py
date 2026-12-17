@@ -78,6 +78,7 @@ class AgentMemoryUserPreference(BaseModel):
         String(32), nullable=False, default="auto", server_default="auto"
     )
     mode_before_pause: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    memory_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
     preference_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default="1"
     )

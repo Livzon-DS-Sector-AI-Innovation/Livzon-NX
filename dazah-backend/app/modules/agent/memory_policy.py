@@ -206,6 +206,13 @@ class AgentMemoryPolicyService:
         tenant_id = getattr(user, "tenant_key", None) or "default"
         tenant = await self._tenant_row(db, tenant_id)
         preference = await self._preference(db, user)
+        return self._effective_policy(tenant, preference)
+
+    def _effective_policy(
+        self,
+        tenant: AgentMemoryTenantPolicy | None,
+        preference: AgentMemoryUserPreference,
+    ) -> AgentMemoryPolicyEnvelope:
         global_mode = getattr(self.settings, "AGENT_USER_MEMORY_MODE", "auto")
         tenant_mode = tenant.mode if tenant else "auto"
         effective = min(
@@ -249,6 +256,11 @@ class AgentMemoryPolicyService:
         self, db: AsyncSession, *, tenant_id: str
     ) -> AgentMemoryTenantPolicyOut:
         row = await self._tenant_row(db, tenant_id)
+        return self._tenant_policy(tenant_id, row)
+
+    def _tenant_policy(
+        self, tenant_id: str, row: AgentMemoryTenantPolicy | None,
+    ) -> AgentMemoryTenantPolicyOut:
         tenant_mode = cast(TenantMode, row.mode if row else "auto")
         global_mode = getattr(self.settings, "AGENT_USER_MEMORY_MODE", "auto")
         effective = min((global_mode, tenant_mode), key=lambda mode: _MODE_RANK[mode])
@@ -379,7 +391,6 @@ class AgentMemoryPolicyService:
                 select(AgentMemoryClearConfirmation).where(
                     AgentMemoryClearConfirmation.tenant_id == tenant_id,
                     AgentMemoryClearConfirmation.user_id == user.id,
-                    AgentMemoryClearConfirmation.is_deleted.is_(False),
                 )
             )
             if confirmation is None:
@@ -392,6 +403,7 @@ class AgentMemoryPolicyService:
                 )
                 db.add(confirmation)
             else:
+                confirmation.is_deleted = False
                 confirmation.expires_at = expires_at
                 confirmation.updated_by = user.id
             await db.flush()
@@ -411,6 +423,7 @@ class AgentMemoryPolicyService:
                 return "清空确认不存在或已过期。请重新发送 `/memory clear`。"
             cleared_at = datetime.now(UTC)
             preference.last_cleared_at = cleared_at
+            preference.memory_ciphertext = None
             preference.preference_version += 1
             preference.updated_by = user.id
             confirmation.is_deleted = True

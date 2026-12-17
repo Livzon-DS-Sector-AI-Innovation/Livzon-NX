@@ -252,6 +252,10 @@ async def list_approval_queue(
 
 @agent_tool(
     name="procurement.create_purchase_draft",
+    runtime_editable=(
+        "request_department", "request_date", "items.*.quantity",
+        "items.*.unit_price", "items.*.purpose", "items.*.remarks",
+    ),
     summary="创建采购申请草稿",
     input_model=PurchaseDraftInput,
     write=True, runtime_write="transaction", workflow_allowed=False,
@@ -483,6 +487,7 @@ async def get_purchase_request_record(
     input_model=OfficeRevisionInput,
     method="GET", path="/procurement/purchase-requests/{request_id}",
     page_keys=_OFFICE_REQUEST_PAGE_KEYS,
+    model_result_fields=("status", "request_date", "item_count"),
     output_hint=(
         "按原申请编号查看驳回意见和明细。只核对时不传 edits。"
         "要求看更改差额时，edits 仅填用户明确给出的明细序号和新数量。"
@@ -578,7 +583,11 @@ async def correct_rejected_office_quantities(
         raise BusinessPreviewChanged() from exc
     except ProcurementOperationError as exc:
         raise HTTPException(exc.status, str(exc)) from exc
-    return {"id": str(request_id)}
+    receipt = await get_purchase_request(context.db, request_id)
+    return {
+        "id": str(receipt.id), "status": receipt.status.value,
+        "total_amount": str(receipt.total_amount),
+    }
 
 
 @agent_tool(

@@ -168,6 +168,7 @@ async def get_raw_material_stock(
 
 @agent_tool(
     name="warehouse.update_page_record_remark",
+    runtime_editable=("remark",),
     summary="修改仓储台账单条记录备注并同步飞书",
     input_model=WarehouseRemarkInput,
     write=True, runtime_write="external", workflow_allowed=False,

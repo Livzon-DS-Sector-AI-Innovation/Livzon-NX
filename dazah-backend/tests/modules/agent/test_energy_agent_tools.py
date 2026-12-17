@@ -21,9 +21,9 @@ OPERATION = "energy.get_monthly_report"
 
 def test_energy_provider_uses_the_current_report_permission():
     ensure_agent_tools_registered()
-    assert [spec.name for spec in tool_registry.list() if spec.module == "energy"] == [
-        OPERATION
-    ]
+    assert {spec.name for spec in tool_registry.list() if spec.module == "energy"} == {
+        OPERATION, "energy.get_electricity_trend", "energy.get_electricity_forecast",
+    }
     assert not [spec for spec, _ in tool_registry.excluded() if spec.module == "energy"]
     spec = query_tool(OPERATION)
     assert spec is not None
