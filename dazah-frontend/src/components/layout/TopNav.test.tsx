@@ -97,6 +97,43 @@ it('renders module navigation and account actions without page search', async ()
   }
 })
 
+it('keeps all module links in order as the available width changes', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  let resize: (width: number) => void = () => { throw new Error('Navigation is not observed') }
+  const disconnect = vi.fn()
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: (entries: { contentRect: { width: number } }[]) => void) {
+      resize = (width) => callback([{ contentRect: { width } }])
+    }
+    observe() {}
+    disconnect = disconnect
+  })
+  const items = Array.from({ length: 12 }, (_, index) => ({
+    ...modules[0], key: String(index), path: `/module-${index}`, label: `模块${index}`,
+  }))
+  const host = document.createElement('div')
+  document.body.append(host)
+  const root = createRoot(host)
+  try {
+    await act(async () => root.render(createElement(TopNav, { user, modules: items })))
+    const nav = host.querySelector('nav')
+    expect(nav?.classList.contains('overflow-x-auto')).toBe(false)
+    for (const [width, columns] of [[1000, 12], [900, 6], [320, 3]]) {
+      await act(async () => resize(width))
+      expect(nav?.style.gridTemplateColumns).toBe(`repeat(${columns}, minmax(0, 1fr))`)
+      expect(nav?.hasAttribute('data-stacked')).toBe(columns === 12)
+      expect(Array.from(host.querySelectorAll('nav a'), link => link.textContent))
+        .toEqual(items.map(item => item.label))
+    }
+    await act(async () => root.render(createElement(TopNav, { user, modules })))
+    expect(nav?.hasAttribute('data-stacked')).toBe(true)
+    expect(nav?.querySelectorAll('a')).toHaveLength(2)
+  } finally {
+    await act(async () => root.unmount())
+  }
+  expect(disconnect).toHaveBeenCalled()
+})
+
 describe('TopNav module feedback', () => {
   it('places the notice inside the existing header during an identity switch', async () => {
     const host = document.createElement('div')

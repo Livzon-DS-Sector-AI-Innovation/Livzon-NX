@@ -1,8 +1,60 @@
-@media (width < 40rem) {
-  .impersonationNavigation {
-    min-inline-size: 44px;
-  }
+.modules {
+  display: grid;
+  min-inline-size: 0;
+  grid-template-columns: repeat(auto-fit, minmax(min(96px, 100%), 1fr));
+  gap: 4px;
+  margin-inline-end: 16px;
+}
 
+.modules > a {
+  justify-content: center;
+  min-inline-size: 0;
+  justify-self: center;
+  inline-size: min(100%, 144px);
+  height: auto;
+  min-height: 40px;
+  padding: 3px 4px;
+  gap: 6px;
+  line-height: 20px;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.modules > a > svg {
+  flex-shrink: 0;
+}
+
+.modules[data-stacked] > a {
+  flex-direction: column;
+  min-height: 52px;
+  gap: 3px;
+}
+
+.modules[data-stacked] > a > svg {
+  width: 18px;
+  height: 18px;
+}
+
+.modules[data-stacked] > a > :global(.anticon) {
+  font-size: 18px;
+}
+
+.modules.separateRow {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin-inline-end: 0;
+}
+
+@media (width < 64rem) {
+  .modules {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    margin-inline-end: 0;
+  }
+}
+
+@media (width < 40rem) {
   .impersonationActions {
     gap: 4px;
     margin-inline-start: 4px;
