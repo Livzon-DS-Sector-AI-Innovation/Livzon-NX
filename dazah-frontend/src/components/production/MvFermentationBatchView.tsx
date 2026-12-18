@@ -1,5 +1,6 @@
 'use client'
 
+import { useViewState, useSaveField, view } from '@/components/shared/PageViewState'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Card, Segmented, Select, Space, Spin, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
@@ -84,7 +85,7 @@ export default function MvFermentationBatchView({ requestedBatch }: { requestedB
   const [data, setData] = useState<MvFermentationDetails>()
   const [snapshot, setSnapshot] = useState<Fa450Snapshot | null>(null)
   const [latest, setLatest] = useState<Fa450Snapshot | null>(null)
-  const [reviewStatus, setReviewStatus] = useState<ReviewStatus>()
+  const [reviewStatus, setReviewStatus] = useViewState<ReviewStatus | undefined>('review', undefined, view.choice(['linked', 'waiting', 'missing', 'review', 'empty', 'unavailable']))
   const [reviewBatch, setReviewBatch] = useState<string>()
   const [panel, setPanel] = useState<'rules' | 'unmatched'>()
   const [saveBusy, setSaveBusy] = useState(false)
@@ -128,9 +129,12 @@ export default function MvFermentationBatchView({ requestedBatch }: { requestedB
   const [sourceError, setSourceError] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<StatinActualFilter>()
+  const [page, setPage] = useViewState<number>('batchPage', 1, view.page)
+  const [size, setSize] = useViewState<number>('batchSize', 20, view.size)
+  const [query, setQuery] = useViewState<string>('batchSearch', '', view.text)
+  const [filter, setFilter] = useViewState<StatinActualFilter | undefined>('actual', undefined, view.choice(['actual', 'planned', 'all']))
   const [active, setActive] = useState(requestedBatch)
+  useSaveField('batch', active, true)
 
   useEffect(() => {
     let current = true
@@ -236,19 +240,20 @@ export default function MvFermentationBatchView({ requestedBatch }: { requestedB
       {error && <PlatformNotice type="error" title={error} showRulesLink={false} />}
       <Card size="small">
         {latest?.version && <div className="mb-4 flex flex-wrap items-center gap-2">
-          <Button size="small" type={!reviewStatus ? 'primary' : 'default'} onClick={() => { setReviewStatus(undefined); setFilter('all'); setQuery('') }}>
+          <Button size="small" type={!reviewStatus ? 'primary' : 'default'} onClick={() => { setPage(1); setReviewStatus(undefined); setFilter('all'); setQuery('') }}>
             批次总数 {source?.length ?? 0}
           </Button>
           {statusGroups.filter(status => status !== 'unavailable').map(status => (
             <Button key={status} size="small" type={reviewStatus === status ? 'primary' : 'default'}
-              onClick={() => { setReviewStatus(status); setFilter('all'); setQuery('') }}>
+              onClick={() => { setPage(1); setReviewStatus(status); setFilter('all'); setQuery('') }}>
               {reviewLabels[status]} {statusCounts.get(status) ?? 0}
             </Button>
           ))}
         </div>}
-        <StatinBatchSearch query={query} onQuery={setQuery} filter={effectiveFilter} onFilter={setFilter}>
+        <StatinBatchSearch query={query} onQuery={value => { setPage(1); setQuery(value) }} filter={effectiveFilter} onFilter={value => { setPage(1); setFilter(value) }}>
           {latest?.version && <>
             <Select<ReviewStatus | 'all'> aria-label="数据状态" style={{ width: 158 }} value={reviewStatus ?? 'all'} onChange={value => {
+              setPage(1)
               setReviewStatus(value === 'all' ? undefined : value)
               if (value !== 'all') setFilter('all')
             }} options={[{ value: 'all', label: '全部数据状态' }, ...statusGroups.filter(s => s !== 'unavailable').map(status => ({ value: status, label: reviewLabels[status] }))]} />
@@ -263,7 +268,7 @@ export default function MvFermentationBatchView({ requestedBatch }: { requestedB
           dataSource={batches}
           columns={columns}
           scroll={{ x: 1120 }}
-          pagination={{ defaultPageSize: 20, showSizeChanger: true, showTotal: total => `共 ${total} 批` }}
+          pagination={{ current: page, pageSize: size, onChange: (next, count) => { setPage(next); setSize(count) }, showSizeChanger: true, showTotal: total => `共 ${total} 批` }}
         />
       </Card>
       {active && source && !activeBatch && (history.loading ? <Spin aria-label="正在查找历史批次" /> : (

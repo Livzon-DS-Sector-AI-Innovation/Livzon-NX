@@ -14,10 +14,7 @@ import { ExperimentOutlined } from '@ant-design/icons'
 import {
   getProductionLineStatus,
 } from '@/actions/production'
-import {
-  restoreProductContext,
-  useProductContextStore,
-} from '@/stores/product-context'
+import { useProductContextStore } from '@/stores/product-context'
 
 const { Text } = Typography
 
@@ -55,13 +52,15 @@ const PRODUCT_TAB_SLOTS: readonly ProductTab[] = [
 
 export default function BoardNavBlocks({
   hideCodes,
-  initialProduct,
+  product, onProduct,
 }: {
   /** 本页不可用的产品 Tab（如排产页无汇总排产，隐藏 SUMMARY） */
   hideCodes?: readonly string[]
-  initialProduct?: string
+  product?: string
+  onProduct?: (code: string) => void
 } = {}) {
-  const productCode = useProductContextStore((s) => s.productCode)
+  const shared = useProductContextStore((s) => s.productCode)
+  const productCode = product ?? shared
   const setProductCode = useProductContextStore((s) => s.setProductCode)
   // 停产产品导航块置灰 + 角标（状态全平台共享；拉取失败不阻塞导航）
   const [haltedLines, setHaltedLines] = useState<string[]>([])
@@ -88,23 +87,6 @@ export default function BoardNavBlocks({
     }
   }, [])
 
-  // 挂载后恢复上次选择的产品 Tab（生产概览/排产计划两页共用）
-  useEffect(() => {
-    if (initialProduct) setProductCode(initialProduct)
-    else restoreProductContext()
-  }, [initialProduct, setProductCode])
-
-  // 恢复出的产品在本页被隐藏时（如排产页残留汇总），回落到首个可见产品，
-  // 避免高亮落在不可用 Tab 上、页面数据按不可用产品取数
-  useEffect(() => {
-    if (hideCodes?.includes(productCode)) {
-      const fallback =
-        PRODUCT_TAB_SLOTS.find((tab) => !hideCodes.includes(tab.code))?.code ??
-        'FA'
-      setProductCode(fallback)
-    }
-  }, [productCode, hideCodes, setProductCode])
-
   const visibleTabs = PRODUCT_TAB_SLOTS.filter(
     (tab) => !hideCodes?.includes(tab.code),
   )
@@ -124,7 +106,7 @@ export default function BoardNavBlocks({
         <Col key={tab.code} flex="1 1 144px">
           <div
             title={`切换到 ${tab.fullName ?? tab.name}${tab.code === 'SUMMARY' ? '（五产线聚合）' : haltedSuffix || ' 生产线与排产数据'}`}
-            onClick={() => setProductCode(tab.code)}
+            onClick={() => onProduct ? onProduct(tab.code) : setProductCode(tab.code)}
             data-testid={`nav-block:${tab.code}`}
             className="flex items-center justify-center gap-2 rounded-lg border bg-white cursor-pointer transition-colors"
             style={{

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useViewState, view } from '@/components/shared/PageViewState'
 import Link from 'next/link'
 import { Button, DatePicker, Drawer, Empty, Flex, Select, Table, Typography, theme } from 'antd'
 import type { Dayjs } from 'dayjs'
@@ -31,12 +31,12 @@ export default function BatchProcessComparison({ selected, snapshot, rows, batch
 }) {
   const { token } = theme.useToken()
   const canReadArchives = useAuthStore(state => hasProductionAnomalyProduct(state.user, 'LV'))
-  const [numbers, setNumbers] = useState(selected)
-  const [stage, setStage] = useState<ProcessStage>('发酵罐')
-  const [metric, setMetric] = useState('ph')
-  const [tank, setTank] = useState<string>()
-  const [dates, setDates] = useState<[Dayjs | null, Dayjs | null] | null>(null)
-  const [showReadings, setShowReadings] = useState(false)
+  const [numbers, setNumbers] = useViewState<string[]>('numbers', selected, view.list(3), true)
+  const [stage, setStage] = useViewState<ProcessStage>('stage', '发酵罐', view.choice(['种子罐', '发酵罐']))
+  const [metric, setMetric] = useViewState<string>('metric', 'ph', view.choice(metrics.map(item => item.key)))
+  const [tank, setTank] = useViewState<string | undefined>('actualTank', undefined, view.text)
+  const [dates, setDates] = useViewState<[Dayjs | null, Dayjs | null] | null>('releaseDates', null, view.range)
+  const [showReadings, setShowReadings] = useViewState<boolean>('readings', false, view.flag)
   const options = batches.filter(batch => numbers.includes(batch.number) ||
     ((!tank || batch.tanks.includes(tank)) &&
       (!dates?.[0] || !!batch.date && batch.date >= dates[0].format('YYYY-MM-DD')) &&

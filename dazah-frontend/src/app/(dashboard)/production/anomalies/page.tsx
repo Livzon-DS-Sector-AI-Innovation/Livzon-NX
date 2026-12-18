@@ -1,8 +1,9 @@
 'use client'
 
+import { useViewState, useViewFields, view } from '@/components/shared/PageViewState'
 import { getOverviewProductStages } from '@/lib/production-workbench'
 
-import { Suspense, useEffect, useMemo, useState } from 'react'
+import { Suspense, useMemo } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import BatchArchiveDrawer from '@/components/production/BatchArchiveDrawer'
 import Alert from '@/components/shared/PlatformNotice'
@@ -14,7 +15,7 @@ import {
   useProductionPermissions,
 } from '@/components/production/useProductionPermissions'
 import { PRODUCTION_SCHEDULING_SECTIONS } from '@/lib/production-overview-sections'
-import { useProductContextStore } from '@/stores/product-context'
+import { useBoardProduct } from '@/components/production/useBoardProduct'
 import { useAuthStore } from '@/stores/auth'
 
 // 历史记录与排产共用产品口径：汇总无排产业务、FL 为合成预混工艺
@@ -31,7 +32,7 @@ function HistoryPage() {
   const { canQuery, canOperate, canExport } = useProductionPermissions(
     PRODUCTION_PAGE_KEYS.anomalies,
   )
-  const [view, setView] = useState<AnomalyView>('batch')
+  const [activeView, setView] = useViewState<AnomalyView>('view', 'batch', view.choice(['batch', 'daily', 'ledger']))
   const visibleProducts = useMemo(
     () =>
       PRODUCTION_SCHEDULING_SECTIONS.filter((section) =>
@@ -39,19 +40,14 @@ function HistoryPage() {
       ),
     [user],
   )
+  const fields = useViewFields()
   const params = useSearchParams()
   const router = useRouter()
   const targetProduct = params.get('product')
   const targetTank = (params.get('tank') ?? '').trim().slice(0, 64)
   const allDates = params.get('all') === '1'
   const targetBatch = (params.get('batch') ?? '').slice(0, 64)
-  useEffect(() => {
-    if (targetProduct && visibleProducts.some(p => p.key === targetProduct)) {
-      useProductContextStore.getState().setProductCode(targetProduct)
-    }
-  }, [visibleProducts, targetProduct, targetBatch])
-  const selected = useProductContextStore((state) => state.productCode)
-  const productCode = visibleProducts.find((p) => p.key === selected)?.key ?? visibleProducts[0]?.key ?? ''
+  const { product: productCode, select } = useBoardProduct(visibleProducts.map(p => p.key), targetProduct)
   const hideCodes = useMemo(
     () => [
       ...ANOMALY_HIDE_CODES,
@@ -76,7 +72,13 @@ function HistoryPage() {
 
   return (
     <div className="p-6" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <BoardNavBlocks hideCodes={hideCodes} />
+      <BoardNavBlocks hideCodes={hideCodes} product={productCode} onProduct={code => {
+        if (code === productCode) return
+        for (const key of ['archive', 'ledgerBatch', 'ledgerDates', 'anomaly', 'voided', 'ledgerPage']) {
+          fields?.save(key, undefined, true)
+        }
+        select(code)
+      }} />
       {params.get('archive') === '1' && targetBatch && targetProduct === productCode &&
         <BatchArchiveDrawer key={productCode + '/' + targetBatch} product={productCode} batch={targetBatch} onClose={() => {
           const remaining = new URLSearchParams(params.toString())
@@ -84,11 +86,11 @@ function HistoryPage() {
           router.replace('/production/anomalies?' + remaining, { scroll: false })
         }} />}
       <ScheduleDailyTable
-        key={productCode + ':' + targetProduct + ':' + targetBatch + ':' + targetTank + ':' + allDates}
+        key={fields ? productCode : [productCode, targetProduct, targetBatch, targetTank, allDates].join(':')}
         initialTank={targetProduct === productCode ? targetTank : ''}
         allDates={targetProduct === productCode && allDates}
         initialBatch={targetProduct === productCode ? targetBatch : ''}
-        mode={view}
+        mode={activeView}
         onViewChange={setView}
         productCode={productCode}
         visibleProducts={visibleProducts}

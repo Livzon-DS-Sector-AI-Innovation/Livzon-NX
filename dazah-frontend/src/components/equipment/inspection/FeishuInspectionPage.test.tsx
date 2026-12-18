@@ -1,5 +1,6 @@
 /* @vitest-environment happy-dom */
 
+import { PageViewState } from '@/components/shared/PageViewState'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { App as AntApp } from 'antd'
@@ -18,6 +19,10 @@ const api = vi.hoisted(() => ({
 }))
 
 vi.mock('@/lib/api/inspection-feishu', () => api)
+vi.mock('next/navigation', () => ({
+  usePathname: () => location.pathname,
+  useSearchParams: () => new URLSearchParams(location.search),
+}))
 
 import { FeishuInspectionPage } from './FeishuInspectionPage'
 
@@ -159,6 +164,26 @@ describe('FeishuInspectionPage', () => {
     useAuthStore.getState().clearUser()
     container.remove()
     vi.clearAllMocks()
+  })
+
+  it('restores the inspection tab and submits only that workshop’s filters', async () => {
+    const path = '/equipment?module=inspection&workshop=201-1&tab=history'
+    history.replaceState(null, '', path + '&historyKeyword=A301&historyDates=2026-12-01,2026-12-05&historyAbnormal=1&historyPage=2')
+    try {
+      await act(async () => root.render(<PageViewState><AntApp>
+        <FeishuInspectionPage workshopCode="201-1" workshopLabel="201一车间" />
+      </AntApp></PageViewState>))
+      expect(container.querySelector('.ant-tabs-tab-active')?.textContent).toContain('巡检记录')
+      expect(container.querySelector<HTMLInputElement>('input[placeholder="搜索设备名称 / 编号"]')?.value).toBe('A301')
+      expect(api.fetchInspectionFeishuRecords).toHaveBeenCalledWith(expect.objectContaining({
+        workshop: '201-1', source: 'history', keyword: 'A301', page: 2,
+        date_from: '2026-12-01', date_to: '2026-12-05', abnormal_only: true,
+      }))
+      expect(api.triggerInspectionFeishuSync).not.toHaveBeenCalled()
+    } finally {
+      history.replaceState(null, '', '/')
+      sessionStorage.clear()
+    }
   })
 
   function renderPage() {

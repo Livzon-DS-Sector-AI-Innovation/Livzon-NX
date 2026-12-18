@@ -35,9 +35,9 @@ export function businessLink({ page, code }: Source) {
     case 'equipment:maintenance':
       return '/equipment?' + new URLSearchParams({ module: page.split(':')[1], workshop: code })
     case 'production:overview':
-      if (code === 'FL') return '/production'
+      if (code === 'FL') return '/production?product=FL'
       return '/production/batches/data/' + (code === 'MV' ? 'mevastatin' : 'lovastatin')
-    case 'production:plan:scheduling': return '/production/scheduling'
+    case 'production:plan:scheduling': return '/production/scheduling?product=' + encodeURIComponent(code)
     case 'production:plan:sales-plan': return '/production/plan?tab=' + code
     case 'production:shift-log:shift-log-quality': return '/production/shift-log/quality'
     case 'production:batches:workshop-101-1':

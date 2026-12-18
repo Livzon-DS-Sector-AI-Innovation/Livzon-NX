@@ -1,5 +1,6 @@
 'use client'
 
+import { useViewFields, useSaveField, view } from '@/components/shared/PageViewState'
 import { useSearchParams } from 'next/navigation'
 import { getOverviewProductStages, isProductionProductCode } from '@/lib/production-workbench'
 import Link from 'next/link'
@@ -36,7 +37,7 @@ import SalesPlanCard from '@/components/production/sales-plan-card'
 import LineStatusConfirmModal, {
   LineHaltHistoryModal,
 } from '@/components/production/line-status-confirm-modal'
-import { useProductContextStore } from '@/stores/product-context'
+import { useBoardProduct } from '@/components/production/useBoardProduct'
 import { PRODUCTION_OVERVIEW_PRODUCT_CODES, PRODUCTION_SCHEDULING_SECTIONS } from '@/lib/production-overview-sections'
 import { useAuthStore } from '@/stores/auth'
 import {
@@ -197,12 +198,6 @@ function ProductionDashboard() {
   // 工段数据权限：发酵模块挂发酵权限，提炼汇总挂提炼权限，收率需双权限；
   // 概览页授权用户按页面数据范围（production_fermentation/extraction/all）解析
   const requestedProduct = useSearchParams()?.get('product')
-  const productCode = useProductContextStore((s) => s.productCode)
-  const { fermentation: canFerm, extraction: canExtract } = getOverviewProductStages(productionUser, productCode)
-  const statinProduct = canFerm && isStatinProduct(productCode) ? productCode : undefined
-  const batchHref = statinProduct ? (batchNo: string) => statinBatchHref(statinProduct, batchNo) : undefined
-  const displayBatch = (batchNo: string | null | undefined) => batchNo && batchHref
-    ? <Link href={batchHref(batchNo)}>{batchNo}</Link> : batchNo || '-'
   const hiddenOverviewCodes = useMemo(
     () => PRODUCTION_OVERVIEW_PRODUCT_CODES.filter((code) => {
       const { fermentation, extraction } = getOverviewProductStages(productionUser, code)
@@ -210,6 +205,15 @@ function ProductionDashboard() {
     }),
     [productionUser],
   )
+  const { product: productCode, select } = useBoardProduct(
+    ['SUMMARY', ...PRODUCTION_OVERVIEW_PRODUCT_CODES.filter(code => !hiddenOverviewCodes.includes(code))],
+    isProductionProductCode(requestedProduct) ? requestedProduct : undefined,
+  )
+  const { fermentation: canFerm, extraction: canExtract } = getOverviewProductStages(productionUser, productCode)
+  const statinProduct = canFerm && isStatinProduct(productCode) ? productCode : undefined
+  const batchHref = statinProduct ? (batchNo: string) => statinBatchHref(statinProduct, batchNo) : undefined
+  const displayBatch = (batchNo: string | null | undefined) => batchNo && batchHref
+    ? <Link href={batchHref(batchNo)}>{batchNo}</Link> : batchNo || '-'
   const canViewSalesPlan = hasProductionOverviewSection(productionUser, 'sales_plan')
   const [board, setBoard] = useState<FermentationBoard | null>(null)
   const [boardMessage, setBoardMessage] = useState<string>('')
@@ -225,9 +229,13 @@ function ProductionDashboard() {
   // 当前产品上下文（导航块切换），看板按此产品取数；
   // SUMMARY 为汇总视图（五产线聚合），非单一产品
   // 查看月份按视图（产品 Tab / 汇总）各自独立，互不联动；
-  // 会话内记住各自的月份，刷新后回到当月（'' = 当月）
-  const [viewDateMap, setViewDateMap] = useState<Record<string, string>>({})
+  const fields = useViewFields()
+  const [viewDateMap, setViewDateMap] = useState<Record<string, string>>(() => {
+    const month = view.month.read(fields?.get('month') ?? '')
+    return month ? { [productCode]: month + '-15' } : {}
+  })
   const viewDate = viewDateMap[productCode] ?? ''
+  useSaveField('month', viewDate.slice(0, 7) || undefined)
   const setViewDate = (value: string) =>
     setViewDateMap((prev) => ({ ...prev, [productCode]: value }))
   // 本地保存的旧产品选择可能已被管理员撤销；恢复期间只展示允许的汇总视图。
@@ -1265,9 +1273,7 @@ function ProductionDashboard() {
     <div className="p-4 flex flex-col gap-3">
       {/* 顶部导航块：第 4 位为当前产品 L-苯丙氨酸，第 5/6 位洛伐他汀/美伐他汀
           （复用 MP 管线），首位为汇总 Tab（原地切换五产线聚合视图） */}
-      <BoardNavBlocks hideCodes={hiddenOverviewCodes}
-        initialProduct={isProductionProductCode(requestedProduct) && !hiddenOverviewCodes.includes(requestedProduct)
-          ? requestedProduct : undefined} />
+      <BoardNavBlocks hideCodes={hiddenOverviewCodes} product={productCode} onProduct={select} />
 
       {/* 顶部标题卡：汇总态标题切换、单产品操作按钮隐藏 */}
       <Card
@@ -2101,7 +2107,7 @@ function ProductionDashboard() {
           },
         }}
       >
-        {visibleAnomalyProducts.length > 0 && <ScheduleAnomalyLedger
+        {visibleAnomalyProducts.length > 0 && <ScheduleAnomalyLedger currentProduct={productCode}
           visibleProducts={visibleAnomalyProducts}
           canOperate={canOperate}
           canExport={canExport}
