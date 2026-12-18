@@ -52,6 +52,28 @@ export function InspectionLedgerSettings() {
   const [picked, setPicked] = useState<Record<string, string[]>>({})
   const [notifyTime, setNotifyTime] = useState('')
 
+  const searchPeople = useCallback(async (keyword: string) => {
+    const query = new URLSearchParams()
+    if (keyword.trim()) query.set('keyword', keyword.trim())
+    try {
+      const response = await fetch(`/api/v1/environment/settings/users?${query}`, {
+        headers: { 'X-Dazah-Page-Key': PAGE_KEY },
+      })
+      const body: { data?: InspectionRecipient[]; message?: string } = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        setStatus(body.message || '人员搜索失败')
+        return
+      }
+      setPeople((current) => {
+        const selected = new Set(Object.values(picked).flat())
+        const kept = current.filter((person) => selected.has(person.feishu_open_id))
+        return mergePeople(kept, body.data || [])
+      })
+    } catch {
+      setStatus('人员搜索失败')
+    }
+  }, [picked])
+
   useEffect(() => {
     void fetch('/api/v1/environment/inspections/config', { headers: { 'X-Dazah-Page-Key': PAGE_KEY } })
       .then((response) => response.json())
@@ -76,29 +98,7 @@ export function InspectionLedgerSettings() {
       })
       .catch(() => setStatus('绑定加载失败'))
     void searchPeople('')
-  }, [])
-
-  const searchPeople = useCallback(async (keyword: string) => {
-    const query = new URLSearchParams()
-    if (keyword.trim()) query.set('keyword', keyword.trim())
-    try {
-      const response = await fetch(`/api/v1/environment/settings/users?${query}`, {
-        headers: { 'X-Dazah-Page-Key': PAGE_KEY },
-      })
-      const body: { data?: InspectionRecipient[]; message?: string } = await response.json().catch(() => ({}))
-      if (!response.ok) {
-        setStatus(body.message || '人员搜索失败')
-        return
-      }
-      setPeople((current) => {
-        const selected = new Set(Object.values(picked).flat())
-        const kept = current.filter((person) => selected.has(person.feishu_open_id))
-        return mergePeople(kept, body.data || [])
-      })
-    } catch {
-      setStatus('人员搜索失败')
-    }
-  }, [picked])
+  }, [searchPeople])
 
   useEffect(() => {
     let timer: number | undefined
