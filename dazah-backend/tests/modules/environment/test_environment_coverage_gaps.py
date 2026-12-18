@@ -1214,9 +1214,12 @@ async def test_settings_search_test_and_create(monkeypatch: pytest.MonkeyPatch) 
     async def credentials(_session: object) -> None:
         return None
 
+    async def no_bound(_session: object, _keyword: str) -> list[dict[str, str]]:
+        return []
+
     monkeypatch.setattr(settings_service, "feishu_app_credentials", credentials)
-    with pytest.raises(AppException):
-        await settings_service.search_users(None, "施")  # type: ignore[arg-type]
+    monkeypatch.setattr(settings_service, "_bound_system_users", no_bound)
+    assert await settings_service.search_users(None, "施") == []  # type: ignore[arg-type]
 
     async def present(_session: object) -> tuple[str, str]:
         return "cli", "secret"
@@ -1241,12 +1244,19 @@ async def test_settings_search_test_and_create(monkeypatch: pytest.MonkeyPatch) 
     async def down(**_kwargs: object) -> list[dict[str, str]]:
         raise RuntimeError("directory")
 
+    async def bound(_session: object, _keyword: str) -> list[dict[str, str]]:
+        return [{"feishu_open_id": "ou_local", "display_name": "李楠"}]
+
     monkeypatch.setattr("app.platform.integrations.feishu.contact.get_all_users", down)
+    monkeypatch.setattr(settings_service, "_bound_system_users", bound)
     cached = await settings_service.search_users(
         _Queue([_Result(rows=[("ou_9", "施阳"), ("", "空")])]),  # type: ignore[arg-type]
         "",
     )
-    assert cached == [{"feishu_open_id": "ou_9", "display_name": "施阳"}]
+    assert cached == [
+        {"feishu_open_id": "ou_9", "display_name": "施阳"},
+        {"feishu_open_id": "ou_local", "display_name": "李楠"},
+    ]
 
 
 @pytest.mark.asyncio

@@ -689,9 +689,11 @@ def _people_from_payload(payload: object) -> list[dict[str, str]]:
 
 
 async def search_people(session: AsyncSession, keyword: str) -> list[dict[str, str]]:
-    """用隐患台账自己的飞书应用搜人，避免把别的应用的 open_id 写进这张表。"""
+    """和安全模块同一批已绑定飞书的员工。飞书搜索失败时仍返回这批人。"""
+    from app.modules.environment.settings_service import _bound_system_users, _merge_people
     from app.platform.integrations.feishu.auth import FeishuAuth, open_feishu_client
 
+    bound = await _bound_system_users(session, keyword) if session is not None else []
     app_id, secret = await _credentials(session)
     token = await _call(FeishuAuth.get_tenant_access_token(app_id, secret))
     needle = keyword.strip()
@@ -716,6 +718,8 @@ async def search_people(session: AsyncSession, keyword: str) -> list[dict[str, s
     try:
         payload = response.json()
     except ValueError as exc:
+        if bound:
+            return bound[:50]
         raise hazard_error(
             502, UPSTREAM_FAILURE, "ENVIRONMENT_HAZARD_UPSTREAM"
         ) from exc
@@ -727,7 +731,7 @@ async def search_people(session: AsyncSession, keyword: str) -> list[dict[str, s
             people = [person for person in people if needle in person["display_name"]]
     elif not needle:
         _people_cache[app_id] = (datetime.now(UTC).timestamp(), people)
-    return people[:20]
+    return _merge_people(bound, people)[:50]
 
 
 async def _people_on_ledger(session: AsyncSession) -> list[dict[str, str]]:
