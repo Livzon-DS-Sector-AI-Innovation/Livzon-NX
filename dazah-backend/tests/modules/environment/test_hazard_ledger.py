@@ -14,6 +14,8 @@ from app.core.exceptions import AppException
 from app.main import app
 from app.modules.environment.hazard_ledger import (
     attachment_at,
+    build_record_fields,
+    describe_fields,
     display_cell,
     hazard_error,
     join_capped,
@@ -152,6 +154,51 @@ def test_oversized_attachment_is_rejected_before_it_is_joined() -> None:
         join_capped([b"a" * 8, b"b"], limit=8)
     assert caught.value.status_code == 413
     assert caught.value.detail_msg["error_code"] == "ENVIRONMENT_HAZARD_ATTACHMENT"
+
+
+def test_create_leaves_the_auto_number_to_feishu() -> None:
+    schema = describe_fields(
+        [
+            {"field_name": "编号", "type": 1005, "ui_type": "AutoNumber"},
+            {"field_name": "日期", "type": 5},
+            {
+                "field_name": "整改进度",
+                "type": 3,
+                "property": {"options": [{"name": "未整改"}, {"name": "已整改"}]},
+            },
+            {"field_name": "隐患内容", "type": 1},
+            {"field_name": "责任人", "type": 11},
+            {"field_name": "父记录", "type": 18},
+            {"field_name": "整改前照片", "type": 17},
+        ]
+    )
+    assert [item["kind"] for item in schema] == [
+        "auto",
+        "date",
+        "select",
+        "text",
+        "person",
+        "attachment",
+    ]
+    payload = build_record_fields(
+        schema,
+        {
+            "编号": "HZ-2026120001",
+            "日期": "2026-12-18",
+            "整改进度": "未整改",
+            "隐患内容": "孔洞未封堵",
+        },
+        {"责任人": ["ou_person_1"]},
+        {"整改前照片": ["boxcnPhoto"]},
+    )
+    assert "编号" not in payload
+    assert payload["隐患内容"] == "孔洞未封堵"
+    assert payload["整改进度"] == "未整改"
+    assert payload["责任人"] == [{"id": "ou_person_1"}]
+    assert payload["整改前照片"] == [{"file_token": "boxcnPhoto"}]
+    assert isinstance(payload["日期"], int)
+    with pytest.raises(AppException):
+        build_record_fields(schema, {"整改进度": "不存在"}, {}, {})
 
 
 def test_upstream_failure_does_not_echo_the_secret() -> None:

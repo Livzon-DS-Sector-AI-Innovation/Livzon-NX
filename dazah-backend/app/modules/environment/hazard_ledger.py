@@ -494,6 +494,423 @@ async def sync_ledger(session: AsyncSession) -> dict[str, object]:
     }
 
 
+_AUTO_TYPES = {24}
+_SKIP_TYPES = {18, 19, 20, 21, 22, 23, 1001, 1002, 1003, 1004, 1006}
+_KIND_BY_TYPE = {
+    1: "text",
+    2: "number",
+    3: "select",
+    4: "multi",
+    5: "date",
+    7: "check",
+    11: "person",
+    13: "text",
+    17: "attachment",
+}
+_OPEN_ID = re.compile(r"^ou_[A-Za-z0-9_-]{4,64}$")
+_UNION_ID = re.compile(r"^on_[A-Za-z0-9_-]{4,64}$")
+_MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+
+
+def _field_type(field: dict[str, object]) -> int | None:
+    raw = field.get("type")
+    try:
+        return int(raw)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+
+
+def _field_name(field: dict[str, object]) -> str:
+    return str(field.get("field_name") or field.get("name") or "").strip()
+
+
+def _option_names(field: dict[str, object]) -> list[str]:
+    prop = field.get("property")
+    if not isinstance(prop, dict):
+        return []
+    names: list[str] = []
+    for option in prop.get("options") or []:
+        if not isinstance(option, dict):
+            continue
+        label = str(option.get("name") or "").strip()
+        if label:
+            names.append(label)
+    return names
+
+
+def describe_fields(fields: Sequence[object]) -> list[dict[str, object]]:
+    """编号是自动编号，不交给页面填写。关联和公式字段也不出现在新建表单里。"""
+    described: list[dict[str, object]] = []
+    for field in fields:
+        if not isinstance(field, dict):
+            continue
+        name = _field_name(field)
+        number = _field_type(field)
+        ui_type = str(field.get("ui_type") or "")
+        if not name or number is None:
+            continue
+        if number in _AUTO_TYPES or ui_type == "AutoNumber" or name == "编号":
+            described.append({"name": name, "kind": "auto", "options": []})
+            continue
+        if number in _SKIP_TYPES:
+            continue
+        kind = _KIND_BY_TYPE.get(number)
+        if kind is None:
+            continue
+        described.append({"name": name, "kind": kind, "options": _option_names(field)})
+    return described
+
+
+def _date_millis(value: str) -> int:
+    moment = datetime.strptime(value, "%Y-%m-%d").replace(tzinfo=_SHANGHAI)
+    return int(moment.timestamp() * 1000)
+
+
+def _person_ids(raw: object) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    chosen: list[str] = []
+    for item in raw:
+        text = str(item or "").strip()
+        if _OPEN_ID.fullmatch(text) or _UNION_ID.fullmatch(text):
+            chosen.append(text)
+    return chosen
+
+
+def build_record_fields(
+    schema: Sequence[object],
+    values: dict[str, str],
+    people: dict[str, list[str]],
+    attachments: dict[str, list[str]],
+) -> dict[str, object]:
+    """按字段类型组装飞书写入值。自动编号一律不写。"""
+    payload: dict[str, object] = {}
+    for field in schema:
+        if not isinstance(field, dict):
+            continue
+        name = str(field.get("name") or "")
+        kind = str(field.get("kind") or "")
+        if not name or kind == "auto" or name == "编号":
+            continue
+        options = field.get("options")
+        allowed = options if isinstance(options, list) else []
+        if kind in {"text", "number", "select", "date", "check"}:
+            raw = values.get(name, "").strip()
+            if not raw:
+                continue
+            if kind == "select" and allowed and raw not in allowed:
+                raise hazard_error(
+                    422, f"{name}不在可选范围内", "ENVIRONMENT_HAZARD_RECORD"
+                )
+            if kind == "date":
+                try:
+                    payload[name] = _date_millis(raw)
+                except ValueError as exc:
+                    raise hazard_error(
+                        422, f"{name}需要选择日期", "ENVIRONMENT_HAZARD_RECORD"
+                    ) from exc
+                continue
+            if kind == "check":
+                payload[name] = raw in {"true", "1", "是"}
+                continue
+            if kind == "number":
+                try:
+                    payload[name] = float(raw)
+                except ValueError as exc:
+                    raise hazard_error(
+                        422, f"{name}需要填写数字", "ENVIRONMENT_HAZARD_RECORD"
+                    ) from exc
+                continue
+            payload[name] = raw
+            continue
+        if kind == "multi":
+            picked = [
+                item.strip() for item in values.get(name, "").split(",") if item.strip()
+            ]
+            if not picked:
+                continue
+            if allowed and any(item not in allowed for item in picked):
+                raise hazard_error(
+                    422, f"{name}不在可选范围内", "ENVIRONMENT_HAZARD_RECORD"
+                )
+            payload[name] = picked
+            continue
+        if kind == "person":
+            ids = _person_ids(people.get(name))
+            if ids:
+                payload[name] = [{"id": item} for item in ids]
+            continue
+        if kind == "attachment":
+            tokens = [item for item in attachments.get(name, []) if item]
+            if tokens:
+                payload[name] = [{"file_token": item} for item in tokens]
+    if not payload:
+        raise hazard_error(422, "请填写隐患内容", "ENVIRONMENT_HAZARD_RECORD")
+    return payload
+
+
+async def form_fields(session: AsyncSession, table_id: str) -> dict[str, object]:
+    model, tables = await _require_binding(session)
+    selected = table_id.strip()
+    if selected not in {item["table_id"] for item in tables}:
+        raise hazard_error(422, "这张表不在已保存的页签里", "ENVIRONMENT_HAZARD_TABLE")
+    app_id, secret = await _credentials(session)
+    client = _client(model.app_token, app_id, secret)
+    listed = await _call(client.list_fields(selected))
+    return {"fields": describe_fields(listed if isinstance(listed, list) else [])}
+
+
+_people_cache: dict[str, tuple[float, list[dict[str, str]]]] = {}
+
+
+def _people_from_payload(payload: object) -> list[dict[str, str]]:
+    if not isinstance(payload, dict) or payload.get("code") != 0:
+        return []
+    data = payload.get("data")
+    raw_items: list[object] = []
+    if isinstance(data, dict):
+        for key in ("users", "items"):
+            value = data.get(key)
+            if isinstance(value, list):
+                raw_items = value
+                break
+    people: list[dict[str, str]] = []
+    for person in raw_items:
+        if not isinstance(person, dict):
+            continue
+        open_id = str(person.get("open_id") or "").strip()
+        name = str(person.get("name") or "").strip()
+        if open_id and name:
+            people.append({"feishu_open_id": open_id, "display_name": name})
+    return people
+
+
+async def search_people(session: AsyncSession, keyword: str) -> list[dict[str, str]]:
+    """用隐患台账自己的飞书应用搜人，避免把别的应用的 open_id 写进这张表。"""
+    from app.platform.integrations.feishu.auth import FeishuAuth, open_feishu_client
+
+    app_id, secret = await _credentials(session)
+    token = await _call(FeishuAuth.get_tenant_access_token(app_id, secret))
+    needle = keyword.strip()
+    headers = {"Authorization": f"Bearer {token}"}
+    async with open_feishu_client(timeout=20) as http:
+        if needle:
+            response = await http.get(
+                "https://open.feishu.cn/open-apis/search/v1/user",
+                params={"query": needle, "page_size": "20"},
+                headers=headers,
+            )
+        else:
+            response = await http.get(
+                "https://open.feishu.cn/open-apis/contact/v3/users/find_by_department",
+                params={
+                    "department_id": "0",
+                    "user_id_type": "open_id",
+                    "page_size": "20",
+                },
+                headers=headers,
+            )
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise hazard_error(
+            502, UPSTREAM_FAILURE, "ENVIRONMENT_HAZARD_UPSTREAM"
+        ) from exc
+    people = _people_from_payload(payload)
+    if not people:
+        people = await _people_on_ledger(session)
+        _people_cache[app_id] = (datetime.now(UTC).timestamp(), people)
+        if needle:
+            people = [person for person in people if needle in person["display_name"]]
+    elif not needle:
+        _people_cache[app_id] = (datetime.now(UTC).timestamp(), people)
+    return people[:20]
+
+
+async def _people_on_ledger(session: AsyncSession) -> list[dict[str, str]]:
+    """通讯录搜索没有权限时，用这本台账里已经出现过的责任人和复核人。"""
+    model, tables = await _require_binding(session)
+    app_id, secret = await _credentials(session)
+    client = _client(model.app_token, app_id, secret)
+    found: dict[str, str] = {}
+    for table in tables:
+        page_token: str | None = None
+        for _ in range(40):
+            page = await _call(
+                client.search_records_page(
+                    table["table_id"],
+                    page_size=200,
+                    page_token=page_token,
+                    timeout=30,
+                )
+            )
+            for item in page["items"]:
+                fields = item.get("fields") if isinstance(item, dict) else None
+                if not isinstance(fields, dict):
+                    continue
+                for value in fields.values():
+                    if not isinstance(value, list):
+                        continue
+                    for person in value:
+                        if not isinstance(person, dict) or "name" not in person:
+                            continue
+                        open_id = str(person.get("id") or "").strip()
+                        name = str(person.get("name") or "").strip()
+                        if open_id and name:
+                            found[open_id] = name
+            if not page["has_more"] or not page["page_token"]:
+                break
+            page_token = page["page_token"]
+    return [
+        {"feishu_open_id": open_id, "display_name": name}
+        for open_id, name in sorted(found.items(), key=lambda item: item[1])
+    ]
+
+
+def _decode_upload(name: str, content_base64: str) -> tuple[str, bytes]:
+    import base64
+
+    cleaned = re.sub(r"[\x00-\x1f\"\\/]", "", name).strip() or "photo.jpg"
+    try:
+        content = base64.b64decode(content_base64, validate=True)
+    except ValueError as exc:
+        raise hazard_error(
+            422, "照片内容无法读取", "ENVIRONMENT_HAZARD_RECORD"
+        ) from exc
+    if not content or len(content) > _MAX_UPLOAD_BYTES:
+        raise hazard_error(422, "单张照片不能超过 2MB", "ENVIRONMENT_HAZARD_RECORD")
+    if guess_mime(content) not in _INLINE_IMAGES:
+        raise hazard_error(
+            422, "请上传 jpg、png、gif 或 webp 照片", "ENVIRONMENT_HAZARD_RECORD"
+        )
+    return cleaned, content
+
+
+async def _upload_photo(
+    app_id: str, secret: str, app_token: str, name: str, content: bytes
+) -> str:
+    from app.platform.integrations.feishu.auth import FeishuAuth, open_feishu_client
+
+    token = await _call(FeishuAuth.get_tenant_access_token(app_id, secret))
+    async with open_feishu_client(timeout=60) as http:
+        response = await http.post(
+            "https://open.feishu.cn/open-apis/drive/v1/medias/upload_all",
+            headers={"Authorization": f"Bearer {token}"},
+            data={
+                "file_name": name,
+                "parent_type": "bitable_file",
+                "parent_node": app_token,
+                "size": str(len(content)),
+            },
+            files={"file": (name, content, guess_mime(content))},
+        )
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        raise hazard_error(
+            502, UPSTREAM_FAILURE, "ENVIRONMENT_HAZARD_UPSTREAM"
+        ) from exc
+    if not isinstance(payload, dict) or payload.get("code") != 0:
+        raise hazard_error(502, UPSTREAM_FAILURE, "ENVIRONMENT_HAZARD_UPSTREAM")
+    data = payload.get("data")
+    file_token = data.get("file_token") if isinstance(data, dict) else None
+    if not isinstance(file_token, str) or not file_token:
+        raise hazard_error(502, UPSTREAM_FAILURE, "ENVIRONMENT_HAZARD_UPSTREAM")
+    return file_token
+
+
+async def _save_snapshot(
+    session: AsyncSession,
+    *,
+    table_id: str,
+    tab_name: str,
+    payload: dict[str, object],
+) -> None:
+    synced_at = datetime.now(UTC)
+    columns = payload.get("columns")
+    rows = _without_secrets(payload.get("rows"))
+    stored = await _snapshot(session, table_id)
+    if stored is None:
+        session.add(
+            HazardLedgerSnapshot(
+                table_id=table_id,
+                tab_name=tab_name,
+                columns=columns if isinstance(columns, list) else [],
+                rows=rows if isinstance(rows, list) else [],
+                synced_at=synced_at,
+            )
+        )
+    else:
+        stored.tab_name = tab_name
+        stored.columns = columns if isinstance(columns, list) else []
+        stored.rows = rows if isinstance(rows, list) else []
+        stored.synced_at = synced_at
+    await session.commit()
+
+
+async def create_record(
+    session: AsyncSession,
+    *,
+    table_id: str,
+    values: dict[str, str],
+    people: dict[str, list[str]],
+    files: dict[str, list[dict[str, str]]],
+) -> dict[str, object]:
+    """新建一行并写入当前子表。编号由飞书按该表的自动编号规则生成。"""
+    from app.platform.integrations.feishu.bitable import fields_need_union_user_id
+
+    model, tables = await _require_binding(session)
+    selected = table_id.strip()
+    matched = next((item for item in tables if item["table_id"] == selected), None)
+    if matched is None:
+        raise hazard_error(422, "这张表不在已保存的页签里", "ENVIRONMENT_HAZARD_TABLE")
+    app_id, secret = await _credentials(session)
+    client = _client(model.app_token, app_id, secret)
+    listed = await _call(client.list_fields(selected))
+    schema = describe_fields(listed if isinstance(listed, list) else [])
+    attachments: dict[str, list[str]] = {}
+    for field_name, items in files.items():
+        tokens: list[str] = []
+        for item in items[:4]:
+            name, content = _decode_upload(
+                item.get("name", ""), item.get("content_base64", "")
+            )
+            tokens.append(
+                await _upload_photo(app_id, secret, model.app_token, name, content)
+            )
+        if tokens:
+            attachments[field_name] = tokens
+    payload = build_record_fields(schema, values, people, attachments)
+    user_id_type = "union_id" if fields_need_union_user_id(payload) else "open_id"
+    try:
+        created = await _call(
+            client.create_record(selected, payload, user_id_type=user_id_type)
+        )
+    except AppException:
+        raise
+    except Exception as exc:
+        raise hazard_error(
+            502, UPSTREAM_FAILURE, "ENVIRONMENT_HAZARD_UPSTREAM"
+        ) from exc
+    record_id = str(created.get("record_id") or "") if isinstance(created, dict) else ""
+    try:
+        refreshed = await fetch_records(session, selected)
+        await _save_snapshot(
+            session,
+            table_id=selected,
+            tab_name=matched["tab_name"],
+            payload=refreshed,
+        )
+    except AppException:
+        pass
+    number = ""
+    if isinstance(created, dict):
+        raw_fields = created.get("fields")
+        if isinstance(raw_fields, dict):
+            number = str(raw_fields.get("编号") or "")
+    return {"record_id": record_id, "number": number}
+
+
 async def run_hazard_snapshot_sync() -> None:
     from app.core.database import async_session_factory
 

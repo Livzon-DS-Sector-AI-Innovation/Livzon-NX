@@ -5,6 +5,7 @@ import { Button, DatePicker, Modal, Segmented, Select, Spin, Table, Tag } from '
 import dayjs, { type Dayjs } from 'dayjs'
 import type { TableColumnsType } from 'antd'
 import { renderFeishuValue } from '@/components/shared/renderFeishuValue'
+import { HazardCreateDialog } from './HazardCreateDialog'
 import styles from './HazardLedger.module.css'
 
 const silentMessage = {
@@ -244,6 +245,7 @@ export function HazardLedger() {
   const [dateAnchor, setDateAnchor] = useState<Dayjs | null>(null)
   const [dateRange, setDateRange] = useState<[Dayjs, Dayjs] | null>(null)
   const [openedId, setOpenedId] = useState<string>()
+  const [creating, setCreating] = useState(false)
 
   const loadRecords = useCallback(async (tableId: string) => {
     setTableState('loading')
@@ -338,6 +340,9 @@ export function HazardLedger() {
                 }}
               />
             </div>
+            <Button type="primary" size="small" disabled={!activeId} onClick={() => setCreating(true)}>
+              新建
+            </Button>
           </div>
           {tableState === 'ready' ? (
             <div className={styles.filters}>
@@ -476,6 +481,14 @@ export function HazardLedger() {
               })}
             />
           ) : null}
+          <HazardCreateDialog
+            open={creating}
+            tableId={activeId}
+            onClose={() => setCreating(false)}
+            onCreated={() => {
+              if (activeId) void loadRecords(activeId)
+            }}
+          />
           <Modal
             title={opened ? cellText(opened.values['编号']) || '隐患详情' : '隐患详情'}
             open={Boolean(opened)}
