@@ -26,6 +26,7 @@ from app.modules.production import (
     schedule_todo_service,
     schedule_tracking,
 )
+from app.modules.production.production_stage_access import overview_product_stages
 from app.modules.production.schedule_anomaly_models import ScheduleAnomalyRecord
 from app.modules.production.schedule_anomaly_service import (
     AnomalyStateError,
@@ -168,6 +169,12 @@ class ScheduleTrackingStep(BaseModel):
 
 
 class ScheduleTrackingBatch(BaseModel):
+    actual_tanks: list[str] | None = None
+    source_kg: float | None = None
+    source_date: str | None = None
+    yield_source: str | None = None
+    review_reason: str | None = None
+    data_status: str | None = None
     batch_no: str
     members: list[str]
     events: list[ScheduleTrackingStep]
@@ -360,13 +367,7 @@ async def _can_read_batch_actuals(
     if user.role == "admin":
         return True
     grants = await PagePermissionService().effective_grants(db, user=user)
-    return any(
-        grant.page_key == "production:overview"
-        and "query" in grant.permissions
-        and (grant.visible_sections is None or product in grant.visible_sections)
-        and grant.data_scope.scope_type in {"all", "production_fermentation"}
-        for grant in grants
-    )
+    return overview_product_stages(grants, product)[0]
 
 
 async def _tracking_summary(
@@ -380,6 +381,7 @@ async def _tracking_summary(
     ),
     seed_tank_no: str = Query("", max_length=64, description="一级或二级种子罐号"),
     ferment_tank_no: str = Query("", max_length=64, description="发酵、倒罐或放罐罐号"),
+    data_status: Literal["", "待核对", "产量缺失", "已关联", "仅有实绩", "待录入"] = "",
     only_pending: bool = False,
     hide_blank: bool = False,
     current_user: CurrentUser = None,
@@ -413,6 +415,7 @@ async def _tracking_summary(
         seed_tank_no=seed_tank_no,
         ferment_tank_no=ferment_tank_no,
         only_pending=only_pending,
+        data_status=data_status,
         hide_blank=hide_blank,
     )
     return summary

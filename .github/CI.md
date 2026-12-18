@@ -72,9 +72,8 @@ Repository Policy、Source Security 和 CI Gate。`.github` Workflow、根配置
 共享脚本与 OpenAPI 契约属于 shared change，会触发全部相关模块。
 
 `Change Scope` 只计算范围。`Repository Policy` 与 `Source Security` 并行启动，
-不等待范围计算。`Repository Policy` 运行仓库脚本回归，检查每个 `AGENTS.md` 都有
-同目录 `CLAUDE.md` 导入桥接，并按 `.ci/test-impact-policy.toml` 检查生产变更是否
-附有对应测试。三项检查均为 CI Gate 必需项。
+不等待范围计算。[仓库策略](workflows/ci.yml)覆盖指令桥接、依赖边界、
+环境示例、仓库脚本回归和[生产变更测试映射](../.ci/test-impact-policy.toml)。
 
 ## 检查内容
 

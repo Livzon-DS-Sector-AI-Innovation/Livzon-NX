@@ -20,10 +20,23 @@ vi.mock('@/lib/server-api', () => ({
 vi.mock('next/cache', () => ({ revalidatePath: mocks.revalidatePath }))
 
 import {
+  extractProcurementContract,
+  getContractTemplateLayout,
+  recallContractGroupMessage,
+  updateSupplierProfile,
+  uploadContractTemplate,
   checkHardwarePlanStock,
+  createProcurementContractLedger,
+  deleteProcurementContractLedger,
+  generateProcurementContract,
+  saveProcurementContractLedger,
+  syncProcurementContractLedger,
+  testProcurementContractLedger,
   deletePurchaseRequest,
   downloadHardwarePlanResult,
+  downloadFillReview,
   generateMaterialPriceFill,
+  importSupplierTable,
   importPriceHistory,
   previewPriceHistoryImport,
   importPurchaseRequestTable,
@@ -466,5 +479,155 @@ describe('procurement actions', () => {
     if (!outcome.ok) {
       expect(outcome.message).toBe('导入确认参数格式不正确')
     }
+  })
+
+  it('creates a contract ledger row and refreshes the summary', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({
+          code: 200,
+          message: 'ok',
+          data: { id: 'row-1', contract_name: '活性炭' },
+        }),
+      ),
+    )
+    const response = await createProcurementContractLedger({
+      signed_on: '2024-03-02',
+      contract_name: '活性炭',
+      contract_number: 'HT-2',
+    })
+    expect(response.code).toBe(200)
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/purchasing/contract-summary')
+  })
+
+  it('deletes a contract ledger row after the caller confirms', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse({ code: 200, message: '合同已从飞书台账删除', data: { id: 'row-1' } }),
+      ),
+    )
+    const response = await deleteProcurementContractLedger('row-1')
+    expect(response.code).toBe(200)
+    expect(String(vi.mocked(fetch).mock.calls[0]?.[0])).toContain(
+      '/api/v1/procurement/contract-ledger/row-1',
+    )
+    expect(vi.mocked(fetch).mock.calls[0]?.[1]).toMatchObject({ method: 'DELETE' })
+    expect(mocks.revalidatePath).toHaveBeenCalledWith('/purchasing/contract-summary')
+  })
+
+  it('tests, saves, and starts a contract ledger sync', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn()
+        .mockResolvedValueOnce(jsonResponse({ code: 200, message: 'ok', data: { sheets: [] } }))
+        .mockResolvedValueOnce(jsonResponse({ code: 200, message: 'ok', data: { id: 'cfg' } }))
+        .mockResolvedValueOnce(jsonResponse({ code: 200, message: 'ok', data: { config: { id: 'cfg' } } })),
+    )
+    await expect(testProcurementContractLedger('https://example.feishu.cn/sheets/t')).resolves.toMatchObject({ code: 200 })
+    await expect(saveProcurementContractLedger('https://example.feishu.cn/sheets/t')).resolves.toMatchObject({ code: 200 })
+    await expect(syncProcurementContractLedger()).resolves.toMatchObject({ code: 200 })
+  })
+
+  it('decodes the ledger message on a generated contract', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(new Uint8Array([1, 2]), {
+          status: 200,
+          headers: {
+            'content-type': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'x-contract-ledger-status': 'failed',
+            'x-contract-ledger-message': '%E5%86%99%E5%85%A5%E5%A4%B1%E8%B4%A5%',
+          },
+        }),
+      ),
+    )
+    const result = await generateProcurementContract({
+      contract_name: '活性炭',
+      contract_number: 'HT-2',
+    } as never)
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.ledgerStatus).toBe('failed')
+      expect(result.ledgerMessage).toBe('%E5%86%99%E5%85%A5%E5%A4%B1%E8%B4%A5%')
+    }
+  })
+
+  it('reads a contract template layout and uploads a template', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ code: 200, message: 'ok', data: { fill_count: 2, blocks: [] } }))
+      .mockResolvedValueOnce(jsonResponse({ code: 200, message: '合同模板已保存' }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(getContractTemplateLayout('fixed-assets')).resolves.toMatchObject({ code: 200 })
+    const formData = new FormData()
+    await expect(uploadContractTemplate('hardware', formData)).resolves.toMatchObject({ ok: true })
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/contract-templates/fixed-assets/layout')
+    expect(String(fetchMock.mock.calls[1][0])).toContain('/contract-templates/hardware')
+  })
+
+  it('extracts a bid and reports the backend message when recognition fails', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(jsonResponse({
+        code: 200,
+        data: {
+          draft: { items: [] },
+          questions: [{ field: 'pay', prompt: '付款方式' }],
+          supplier_id: 's1',
+          supplier_name: '科隆',
+          author_letter: 'Q',
+          awards: [{ supplier_name: '科隆', items: [] }],
+        },
+      }))
+      .mockResolvedValueOnce(jsonResponse({ message: '标书里没有报价' }, 422))
+      .mockResolvedValueOnce(new Response('not-json', { status: 500 })))
+    const ok = await extractProcurementContract(new FormData())
+    expect(ok.ok).toBe(true)
+    if (ok.ok) {
+      expect(ok.supplierName).toBe('科隆')
+      expect(ok.authorLetter).toBe('Q')
+      expect(ok.questions).toHaveLength(1)
+    }
+    await expect(extractProcurementContract(new FormData())).resolves.toMatchObject({
+      ok: false,
+      message: '标书里没有报价',
+    })
+    await expect(extractProcurementContract(new FormData())).resolves.toMatchObject({
+      ok: false,
+      message: '标书识别失败: 500',
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ detail: '订单号不能为空' }, 422)))
+    await expect(extractProcurementContract(new FormData())).resolves.toMatchObject({
+      ok: false,
+      message: '订单号不能为空',
+    })
+  })
+
+  it('recalls the group message and saves a supplier profile', async () => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ code: 200, message: '已撤回' }))
+      .mockResolvedValueOnce(jsonResponse({ message: '群里没有可撤回的流水消息' }, 400))
+      .mockResolvedValueOnce(jsonResponse({ code: 200, message: 'ok', data: { id: 's1' } })))
+    await expect(recallContractGroupMessage()).resolves.toEqual({ ok: true })
+    await expect(recallContractGroupMessage()).resolves.toMatchObject({
+      ok: false,
+      message: '群里没有可撤回的流水消息',
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('nope', { status: 500 })))
+    await expect(recallContractGroupMessage()).resolves.toMatchObject({
+      ok: false,
+      message: '撤回群消息失败: 500',
+    })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ code: 200, message: 'ok', data: { id: 's1' } })))
+    await expect(updateSupplierProfile('s1', { supplier_name: '科隆' })).resolves.toMatchObject({ ok: true })
+  })
+
+  it('imports a supplier table without cleaning and reports fill failures', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(jsonResponse({ code: 200, message: 'ok', data: { created_count: 1 } })))
+    await expect(importSupplierTable(new FormData(), false)).resolves.toMatchObject({ ok: true })
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('bad', { status: 500, statusText: 'ERR' })))
+    await expect(generateMaterialPriceFill(new FormData())).resolves.toMatchObject({ ok: false })
+    await expect(downloadFillReview(new FormData())).resolves.toMatchObject({ ok: false })
   })
 })

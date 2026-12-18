@@ -76,3 +76,23 @@ class RuntimeInteraction(BaseModel):
     payload: Mapped[dict[str, JsonValue]] = mapped_column(JSONB, default=dict)
     decision: Mapped[str | None] = mapped_column(String(32))
     decision_key: Mapped[str | None] = mapped_column(String(120))
+
+
+# Retain the original scope of pending confirmations issued before inbox retirement.
+class AgentInboxItem(BaseModel):
+    __tablename__ = "agent_inbox_items"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "user_id", "kind", "source_key", name="uq_agent_inbox_source"
+        ),
+        Index("ix_agent_inbox_recipient", "tenant_id", "user_id", "updated_at", "id"),
+        {"schema": "core"},
+    )
+
+    tenant_id: Mapped[str] = mapped_column(String(128))
+    user_id: Mapped[UUID]
+    kind: Mapped[str] = mapped_column(String(32))
+    source_key: Mapped[str] = mapped_column(String(200))
+    state: Mapped[str] = mapped_column(String(32))
+    source: Mapped[dict[str, JsonValue]] = mapped_column(JSONB)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

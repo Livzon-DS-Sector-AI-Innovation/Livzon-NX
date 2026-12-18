@@ -33,7 +33,9 @@ PAGE_PERMISSION_SET = frozenset(PAGE_PERMISSION_ORDER)
 PRODUCTION_OVERVIEW_VISIBLE_SECTIONS = frozenset(
     {"MC", "LN", "DR", "FA", "LV", "MV", "TY", "FL", "sales_plan"}
 )
+IPC_PHOTO_PAGE_KEY = "production:shift-log:shift-log-quality"
 PAGE_VISIBLE_SECTIONS = {
+    IPC_PHOTO_PAGE_KEY: PRODUCTION_OVERVIEW_VISIBLE_SECTIONS - {"sales_plan"},
     "production:overview": PRODUCTION_OVERVIEW_VISIBLE_SECTIONS,
     "production:plan:scheduling": PRODUCTION_OVERVIEW_VISIBLE_SECTIONS
     - {"FL", "sales_plan"},
@@ -644,8 +646,7 @@ def _sensitive_actions(
     # cannot be inferred from the short menu label alone. Keep the reviewed
     # action set explicit so a new API binding cannot silently widen a page.
     explicit_actions = {
-        "energy:reports": ("sensitive_export",),
-        "energy:settings": ("bulk_import",),
+        "energy:reports": ("bulk_import", "sensitive_export"),
         # 应急处置卡：删除/撤销已发布的处置卡属于破坏性动作
         "safety:emergency-accident:emergency-card": ("delete",),
         # 安全承诺：删除滚动信息卡（承诺信息/重大危险源信息）属于破坏性动作
@@ -763,6 +764,7 @@ def _sensitive_actions(
         ),
         "production:plan:auto-scheduling": ("sensitive_export", "delete"),
         "production:shift-log:shift-log-deviation": ("delete",),
+        "production:shift-log:shift-log-quality": ("sync_config",),
         "production:shift-log:shift-log-summary": ("delete",),
         "production:shift-log:shift-log-handover": ("approve", "delete"),
         "production:label-verification": ("delete",),
@@ -883,11 +885,10 @@ def _sensitive_actions(
             return overview_action_names.get(
                 action_key, f"{action_verbs[action_key]}{page_name}"
             )
-        if page_key == "energy:settings":
-            return {
-                "sync_config": "管理飞书配置和消息发送",
-                "bulk_import": "导入能源 Excel",
-            }[action_key]
+        if page_key == "energy:settings" and action_key == "sync_config":
+            return "管理飞书配置和消息发送"
+        if page_key == "energy:reports" and action_key == "bulk_import":
+            return "导入能源 Excel"
         if page_key in equipment_action_names:
             return equipment_action_names[page_key][action_key]
         if page_key in research_action_names:
@@ -1332,6 +1333,25 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
         ("PUT", "/material-source-config", settings, "operate", "sync_config"),
         ("POST", "/material-source-config/test", settings, "operate", "sync_config"),
         ("POST", "/material-source-config/sync", settings, "operate", "sync_config"),
+        ("GET", "/contract-ledger-config", settings, "query", None),
+        ("PUT", "/contract-ledger-config", settings, "operate", "sync_config"),
+        (
+            "POST",
+            "/contract-ledger-config/test",
+            settings,
+            "operate",
+            "sync_config",
+        ),
+        (
+            "POST",
+            "/contract-ledger-config/sync",
+            settings,
+            "operate",
+            "sync_config",
+        ),
+        ("GET", "/contract-ledger", summary, "query", None),
+        ("POST", "/contract-ledger", summary, "operate", None),
+        ("DELETE", "/contract-ledger/{row_id}", summary, "operate", "delete"),
         (
             "POST",
             "/material-prices/history-import/preview",
@@ -1412,7 +1432,8 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
         ),
         ("GET", "/material-options", requests, "query", None),
         ("GET", "/suppliers", supplier + contracts, "query", None),
-        ("POST", "/suppliers/import", supplier, "operate", "bulk_import"),
+        ("POST", "/suppliers/import", settings, "operate", "sync_config"),
+        ("PUT", "/suppliers/{supplier_id}", supplier, "operate", None),
         ("POST", "/invoices/recognize", invoice, "operate", None),
         ("GET", "/invoices/recognition-records", invoice, "query", None),
         (
@@ -1431,7 +1452,25 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
         ),
         ("GET", "/contracts", contracts + summary, "query", None),
         ("GET", "/contracts/templates/{category}", contracts, "query", None),
+        ("GET", "/contract-templates", settings, "query", None),
+        ("POST", "/contract-templates/{category}", settings, "operate", "sync_config"),
+        (
+            "GET",
+            "/contract-templates/{category}/layout",
+            settings + contracts,
+            "query",
+            None,
+        ),
+        (
+            "GET",
+            "/contract-templates/{category}/file",
+            settings + contracts,
+            "query",
+            None,
+        ),
+        ("POST", "/contracts/extract", contracts, "operate", None),
         ("POST", "/contracts/generate", contracts, "operate", None),
+        ("POST", "/contracts/group-message/recall", contracts, "operate", None),
         ("GET", "/contracts/{contract_id}", contracts + summary, "query", None),
         (
             "GET",
@@ -1449,7 +1488,7 @@ def _procurement_resource_bindings() -> tuple[PageApiBinding, ...]:
             permission=permission,
             sensitive_action=action,
             scope_adapter="procurement.contract_category"
-            if path.startswith("/contracts")
+            if path == "/contracts" or path.startswith("/contracts/")
             else "not_applicable",
         )
         for method, path, pages, permission, action in rules
@@ -3596,6 +3635,7 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
     anomalies_page = ("production:anomalies",)
     auto_scheduling_page = ("production:plan:auto-scheduling",)
     deviation_page = ("production:shift-log:shift-log-deviation",)
+    ipc_quality_page = (IPC_PHOTO_PAGE_KEY,)
     summary_page = ("production:shift-log:shift-log-summary",)
     handover_page = ("production:shift-log:shift-log-handover",)
     label_page = ("production:label-verification",)
@@ -3856,6 +3896,12 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "production.plan",
     )
     add(
+        "POST",
+        "/schedule-excel/batch-number-check",
+        scheduling_page,
+        scope_adapter="production.plan",
+    )
+    add(
         "DELETE",
         "/schedule-excel/{archive_id}",
         scheduling_page,
@@ -3889,6 +3935,38 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "GET",
         "/schedule-anomalies/export",
         anomalies_page + overview,
+        "operate",
+        "sensitive_export",
+        scope_adapter="production.plan",
+    )
+    add("GET", "/daily-reports", anomalies_page, scope_adapter="production.plan")
+    add("GET", "/batch-archives", anomalies_page, scope_adapter="production.plan")
+    add(
+        "POST",
+        "/batch-archives",
+        anomalies_page,
+        "operate",
+        scope_adapter="production.plan",
+    )
+    add(
+        "GET",
+        "/batch-archives/export",
+        anomalies_page,
+        "operate",
+        "sensitive_export",
+        scope_adapter="production.plan",
+    )
+    add(
+        "POST",
+        "/daily-reports/archive",
+        anomalies_page,
+        "operate",
+        scope_adapter="production.plan",
+    )
+    add(
+        "GET",
+        "/daily-reports/export",
+        anomalies_page,
         "operate",
         "sensitive_export",
         scope_adapter="production.plan",
@@ -4130,6 +4208,12 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "/seed-cultures/{record_id}",
     )
     add_many("GET", simple_bases, batch_context, scope_adapter="production.workshop")
+    add(
+        "GET",
+        "/seed-cultures/material-trace",
+        ("production:batches:workshop-101-1",),
+        scope_adapter="production.workshop",
+    )
     # 人员月度工作统计（绩效依据）：只读，挂在菌种/车间与概览页 query 口径
     add(
         "GET",
@@ -4227,6 +4311,114 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         permission="operate",
         scope_adapter="production.dashboard",
     )
+    add(
+        "GET",
+        "/fa/450-fermentation/actuals",
+        ("production:batches:workshop-103:ws103-phenylalanine",),
+        scope_adapter="production.workshop",
+    )
+    add_many(
+        "GET",
+        ("/mv/fermentation/details", "/lv/fermentation/details"),
+        overview,
+        scope_adapter="production.dashboard",
+    )
+    mv_source = "/mv/fermentation/source"
+    add("GET", mv_source, overview, scope_adapter="production.dashboard")
+    add("PUT", mv_source, overview, "operate", "sync_config", "production.dashboard")
+    add(
+        "POST",
+        f"{mv_source}/sync",
+        overview,
+        "operate",
+        "sync_config",
+        "production.dashboard",
+    )
+    lv_source = "/lv/fermentation/source"
+    add("GET", lv_source, overview, scope_adapter="production.dashboard")
+    add(
+        "POST",
+        f"{lv_source}/sync",
+        overview,
+        "operate",
+        "sync_config",
+        "production.dashboard",
+    )
+    fa450_page = ("production:batches:workshop-103:ws103-phenylalanine",)
+    add(
+        "GET",
+        "/feishu/sync-overview",
+        overview
+        + sales_plan_page
+        + scheduling_page
+        + ipc_quality_page
+        + mc_page
+        + dr_page
+        + fa_page
+        + fa450_page
+        + ("production:batches:workshop-101-1",),
+    )
+    policy_pages = (
+        overview
+        + sales_plan_page
+        + ipc_quality_page
+        + mc_page
+        + dr_page
+        + fa_page
+        + fa450_page
+        + ("production:batches:workshop-101-1",)
+    )
+    add(
+        "PUT",
+        "/feishu/sync-overview/{code}/policy",
+        policy_pages,
+        "operate",
+        "sync_config",
+        "production.feishu",
+    )
+    add(
+        "POST",
+        "/feishu/sync-overview/{code}/run",
+        policy_pages,
+        "operate",
+        "sync_config",
+        "production.feishu",
+    )
+    add(
+        "PUT",
+        "/feishu/schedule/{code}/policy",
+        scheduling_page,
+        "operate",
+        "sync_config",
+        scope_adapter="production.feishu",
+    )
+    add(
+        "POST",
+        "/feishu/schedule/{code}/run",
+        scheduling_page,
+        scope_adapter="production.feishu",
+    )
+    fa450_source = "/fa/450-fermentation/source"
+    add("GET", fa450_source, fa450_page, scope_adapter="production.workshop")
+    add(
+        "PUT", fa450_source, fa450_page, "operate", "sync_config", "production.workshop"
+    )
+    for action in ("test", "sync"):
+        add(
+            "POST",
+            f"{fa450_source}/{action}",
+            fa450_page,
+            "operate",
+            "sync_config",
+            "production.workshop",
+        )
+    add(
+        "PUT",
+        f"{fa450_source}/batch-link",
+        fa450_page,
+        "operate",
+        scope_adapter="production.workshop",
+    )
     # Daily reports use the overview page grant and extraction stage scope.
     add(
         "GET",
@@ -4279,6 +4471,37 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
     )
 
     # Shift logs and handover workflows.
+    for method in ("GET", "PUT"):
+        add(
+            method,
+            "/ipc-photo-batches/settings/feishu",
+            ipc_quality_page,
+            "operate",
+            "sync_config",
+            scope_adapter="production.shift_log",
+        )
+    add_many(
+        "GET",
+        (
+            "/ipc-photo-batches",
+            "/ipc-photo-batches/{batch_id}",
+            "/ipc-photo-batches/{batch_id}/sheets/{sheet_number}/versions",
+            "/ipc-photo-batches/{batch_id}/photos/{photo_id}/image",
+        ),
+        ipc_quality_page,
+        scope_adapter="production.shift_log",
+    )
+    add_many(
+        "POST",
+        (
+            "/ipc-photo-batches",
+            "/ipc-photo-batches/{batch_id}/photos",
+            "/ipc-photo-batches/{batch_id}/archive",
+        ),
+        ipc_quality_page,
+        "operate",
+        scope_adapter="production.shift_log",
+    )
     add_many(
         "GET",
         (
@@ -4378,6 +4601,28 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "operate",
         "approve",
         "production.handover",
+    )
+
+    for method in ("GET", "PUT"):
+        add(
+            method,
+            "/feishu/schedule/yield-group/{product}",
+            scheduling_page,
+            "operate",
+            "sync_config",
+            "production.feishu",
+        )
+
+    # 排产页可见用户可同步可见产品，由排产接口校验配置所属产品。
+    add_many(
+        "POST",
+        (
+            "/feishu/schedule/config",
+            "/feishu/schedule/config/test",
+            "/feishu/schedule/{table_id}/sync",
+        ),
+        scheduling_page,
+        scope_adapter="production.feishu",
     )
 
     # Production's Feishu configuration and table-sync controls are exposed
@@ -7990,11 +8235,13 @@ def _equipment_workbench_bindings() -> tuple[PageApiBinding, ...]:
                 "/inspection/feishu/today-summary",
                 "/inspection/feishu/today-summaries",
                 "/inspection/feishu/sync-status",
+                "/inspection/feishu/sync-overview",
             ),
             (
                 ("POST", "/inspection/feishu/sync", "sync_config"),
                 ("GET", "/inspection/feishu/config", "sync_config"),
                 ("PUT", "/inspection/feishu/config", "sync_config"),
+                ("PUT", "/inspection/feishu/sync-policy/{code}", "sync_config"),
                 ("POST", "/inspection/feishu/config/test", "sync_config"),
             ),
         ),
@@ -8005,10 +8252,19 @@ def _equipment_workbench_bindings() -> tuple[PageApiBinding, ...]:
         ),
         (
             summary,
-            ("/repair/summary", "/repair/summary/settings"),
+            (
+                "/repair/summary",
+                "/repair/summary/settings",
+                "/repair/downtime",
+                "/repair/downtime/{event_id}/candidates",
+                "/repair/downtime/equipment",
+            ),
             (
                 ("PUT", "/repair/summary/settings", "sync_config"),
                 ("DELETE", "/repair/summary/settings", "delete"),
+                ("POST", "/repair/downtime", None),
+                ("PUT", "/repair/downtime/{event_id}", None),
+                ("PUT", "/repair/downtime/{event_id}/impact", None),
             ),
         ),
         (
@@ -8021,11 +8277,13 @@ def _equipment_workbench_bindings() -> tuple[PageApiBinding, ...]:
             (
                 "/repair/frequency",
                 "/repair/sync-status",
+                "/repair/sync-overview",
             ),
             (
                 ("POST", "/repair/sync", "sync_config"),
                 ("GET", "/repair/config", "sync_config"),
                 ("PUT", "/repair/config", "sync_config"),
+                ("PUT", "/repair/sync-policy/{code}", "sync_config"),
                 ("POST", "/repair/config/test", "sync_config"),
             ),
         ),
@@ -8093,6 +8351,8 @@ def _equipment_workbench_bindings() -> tuple[PageApiBinding, ...]:
     # Shared configuration changes can repoint mirror records to another
     # workshop's source. Knowledge suggestions also search across workshops.
     full_workshop_only = {
+        ("PUT", "/inspection/feishu/sync-policy/{code}"),
+        ("PUT", "/repair/sync-policy/{code}"),
         ("PUT", "/repair/summary/settings"),
         ("DELETE", "/repair/summary/settings"),
         ("GET", "/inspection/feishu/apps"),
@@ -8230,6 +8490,22 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
         ("GET", "/input-number", reports, "query", None, "not_applicable"),
         ("PUT", "/input-number", reports, "operate", None, "not_applicable"),
         (
+            "POST",
+            "/imports/preview",
+            reports,
+            "operate",
+            "bulk_import",
+            "not_applicable",
+        ),
+        (
+            "POST",
+            "/imports/{batch_id}/confirm",
+            reports,
+            "operate",
+            "bulk_import",
+            "not_applicable",
+        ),
+        (
             "GET",
             "/reporting/datasets",
             reads,
@@ -8288,8 +8564,6 @@ def _energy_ledger_bindings() -> tuple[PageApiBinding, ...]:
             ("POST", "/entry-card-sends", "operate", "sync_config"),
             ("GET", "/notification-runs", "query", None),
             ("POST", "/notification-runs/{record_id}/retry", "operate", "sync_config"),
-            ("POST", "/imports/preview", "operate", "bulk_import"),
-            ("POST", "/imports/{batch_id}/confirm", "operate", "bulk_import"),
         )
     )
     return _module_api_bindings("energy", rules)

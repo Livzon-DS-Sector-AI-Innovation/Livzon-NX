@@ -156,11 +156,8 @@ async def test_summary_hides_stage_fields_without_permissions(
     payload = await board.build_production_summary(
         _empty_db(), ref_date=date(2026, 9, 16), has_ferm=False, has_extract=False
     )
-    row = payload["rows"][0]
-    # 无工段权限：指标保持 None，告警不出接口
-    assert row["ferment"]["planned_batches"] is None
-    assert row["extract"]["planned_yield_kg"] is None
-    assert row["alerts"] == []
+    # A caller without either stage grant must not receive any product row.
+    assert payload["rows"] == []
 
 
 @pytest.mark.anyio

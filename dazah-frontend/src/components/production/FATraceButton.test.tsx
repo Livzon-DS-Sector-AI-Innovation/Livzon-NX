@@ -3,7 +3,8 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { App } from 'antd'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearProductionAuthForTest, setProductionAdminForTest } from '@/test/production-auth'
 
 import FATraceButton from './FATraceButton'
 
@@ -11,8 +12,11 @@ describe('FATraceButton', () => {
   let root: Root
   let container: HTMLElement
 
+  beforeEach(setProductionAdminForTest)
+
   afterEach(() => {
     act(() => root.unmount())
+    clearProductionAuthForTest()
     container?.remove()
     vi.clearAllMocks()
   })

@@ -27,6 +27,8 @@ from app.modules.energy.ledger_models import (
 from app.modules.energy.ledger_schemas import WorkbookReport
 from app.modules.energy.ledger_service import EnergyLedgerService
 from app.modules.energy.ledger_source_policy import SOURCE_CATEGORIES
+from app.platform.identity.page_permissions import PagePermissionService
+from app.platform.identity.schemas import EffectivePageGrantOut, PageDataScopeInput
 
 BASE = "/api/v1/energy"
 XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -293,8 +295,20 @@ async def test_report_displays_stored_excel_negatives_without_changing_history(
 
 
 @pytest.mark.asyncio
-async def test_import_filters_range_and_rejects_conflict_or_invalid_file(api_state):
+async def test_import_filters_range_and_rejects_conflict_or_invalid_file(
+    api_state, monkeypatch
+):
     app, batches, revisions, actor = api_state
+    reports = EffectivePageGrantOut(
+        page_key="energy:reports",
+        module_code="energy",
+        data_scope=PageDataScopeInput(scope_type="not_applicable"),
+        permissions=["access", "query", "operate"],
+        source="user",
+    )
+    monkeypatch.setattr(
+        PagePermissionService, "effective_grants", AsyncMock(return_value=[reports])
+    )
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
@@ -303,12 +317,11 @@ async def test_import_filters_range_and_rejects_conflict_or_invalid_file(api_sta
         duplicate = await preview(client, workbook_bytes(duplicate=True))
         assert duplicate.status_code == 422
         assert "重复日期" in duplicate.json()["message"]
-        actor.role = "employee"
-        service = app.dependency_overrides[ledger_api.ledger_service]()
-        service.is_manager = AsyncMock(return_value=False)
+        actor.role = "user"
         denied = await preview(client, workbook_bytes())
         assert denied.status_code == 403
-        service.is_manager.return_value = True
+        assert not batches
+        reports.sensitive_actions.append("bulk_import")
         start = {"start_date": "2026-10-01", "end_date": "2026-10-01"}
         result = await preview(client, workbook_bytes(), **start)
         assert result.status_code == 200

@@ -2,7 +2,13 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { fetchInvoiceRecognitionRecords, fetchMaterialCatalog, fetchMaterialOptions } from './purchasing'
+import {
+  fetchContractLedger,
+  fetchContractLedgerConfig,
+  fetchInvoiceRecognitionRecords,
+  fetchMaterialCatalog,
+  fetchMaterialOptions,
+} from './purchasing'
 
 describe('purchasing API client', () => {
   afterEach(() => {
@@ -73,5 +79,27 @@ describe('purchasing API client', () => {
       expect.objectContaining({ cache: 'no-store' }),
     )
     expect(fetchMock.mock.calls[0][1].headers).toBeUndefined()
+  })
+
+  it('reads the contract ledger config and filtered rows', async () => {
+    const payload = { code: 200, message: 'success', data: [] }
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json(payload))
+      .mockResolvedValueOnce(Response.json(payload))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(fetchContractLedgerConfig()).resolves.toMatchObject({ code: 200 })
+    await expect(fetchContractLedger({
+      year: 2024,
+      all_years: false,
+      contract_name: '黄豆',
+      page: 1,
+    })).resolves.toMatchObject({ code: 200 })
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      '/api/v1/procurement/contract-ledger-config',
+      expect.objectContaining({ cache: 'no-store' }),
+    )
+    expect(String(fetchMock.mock.calls[1][0])).toContain('/api/v1/procurement/contract-ledger?')
   })
 })

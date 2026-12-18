@@ -4,6 +4,7 @@ from app.modules.equipment.models.calibration import (
     CalibrationPlan,
     CalibrationRecord,
 )
+from app.modules.equipment.models.downtime import DowntimeEvent, DowntimeImpact
 from app.modules.equipment.models.equipment import (
     Equipment,
     EquipmentCategory,
@@ -71,6 +72,8 @@ from app.modules.equipment.models.work_order_image import WorkOrderImage
 from app.modules.equipment.models.workshop import EquipmentWorkshop
 
 __all__ = [
+    "DowntimeEvent",
+    "DowntimeImpact",
     "CalibrationPlan",
     "CalibrationRecord",
     "Equipment",

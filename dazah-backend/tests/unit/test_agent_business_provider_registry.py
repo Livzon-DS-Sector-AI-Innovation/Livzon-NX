@@ -27,6 +27,10 @@ from app.platform.identity.page_policy import api_binding_for_route, get_page_de
         ("administration.list_notices", "admin:notice", "records"),
         ("administration.get_notice", "admin:notice", "records"),
         ("administration.get_dormitory_stats", "admin:dormitory", "statistics"),
+        ("equipment.list_assets", "equipment:assets", "records"),
+        ("equipment.get_inspection_progress", "equipment:inspection", "statistics"),
+        ("safety.list_checks", "safety:training-check:safety-check", "records"),
+        ("safety.list_work_permit_status", "safety:ops-safety:work-permits", "records"),
     ],
 )
 def test_safety_and_administration_are_discoverable_as_scoped_reads(

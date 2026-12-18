@@ -197,6 +197,27 @@ describe('ProductDataView', () => {
     }
   })
 
+  it('loads remaining API pages within the page-size limit', async () => {
+    const first = Array.from({ length: 200 }, (_, i) => ({
+      ...BATCHES[0], id: 'other-' + i, batch_no: 'other-' + i, product_name: '其他产品',
+    }))
+    actions.getBatches
+      .mockResolvedValueOnce({ code: 200, data: first, meta: { total: 201 } })
+      .mockResolvedValueOnce({ code: 200, data: [BATCHES[0]], meta: { total: 201 } })
+    await act(async () => root.render(<App><ProductDataView productName="霉酚酸" /></App>))
+    expect(actions.getBatches).toHaveBeenNthCalledWith(1, { page: 1, page_size: 200 })
+    expect(actions.getBatches).toHaveBeenNthCalledWith(2, { page: 2, page_size: 200 })
+    expect(container.textContent).toContain('BG-2026-01')
+  })
+
+  it('shows HTTP errors separately from a successful empty registry', async () => {
+    actions.getBatches.mockResolvedValue({ code: 422, message: 'invalid query', data: null })
+    await act(async () => root.render(<App><ProductDataView productName="美伐他汀" /></App>))
+    expect(container.textContent).toContain('加载批次数据失败')
+    expect(container.textContent).not.toContain('台账暂无已登记的批次')
+    expect(container.textContent).not.toContain('计划产量')
+  })
+
   it('shows error message when getBatches rejects', async () => {
     actions.getBatches.mockRejectedValue(new Error('boom'))
     act(() => {
@@ -322,7 +343,7 @@ describe('ProductDataView', () => {
     expect(container.textContent || '').toContain('霉酚酸')
   })
 
-  it('renders the production period label for the >=27 day window', async () => {
+  it('lists registered batches without claiming a monthly filter', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date(2026, 7, 28))
     try {
@@ -332,7 +353,8 @@ describe('ProductDataView', () => {
       await act(async () => {
         await new Promise((r) => setTimeout(r, 50))
       })
-      expect(container.textContent || '').toContain('9月生产批次数据查看与管理')
+      expect(container.textContent).toContain('在此查看已登记的批次数据')
+      expect(container.textContent).not.toContain('9月生产批次数据查看与管理')
     } finally {
       vi.useRealTimers()
     }

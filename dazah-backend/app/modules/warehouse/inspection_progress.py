@@ -9,7 +9,9 @@
 - 从 ``INSPECTION_STATS_START_DATE`` 起统计，上线前的批次不回溯、不统计；
 - 原辅料及包材（inbound-ledger）：检验周期 = 检测结果出结果时刻 − 入库日期；
 - 成品：入库日期（product-inbound-detail 按批号关联）→ 待验开始（行初始
-  状态记录时刻）→ 合格/不合格，分段统计。
+  状态记录时刻）→ 合格/不合格，分段统计；
+- 成品待验批次的库存量 ≤ 0（已全部出库/清零，不会再送检）时不计入统计；
+  已出结果的批次保留检验历史，不因后续出库清零而剔除。
 
 本模块是 warehouse 模块的叶子依赖（仅依赖 models），service.py 与
 repository.py 均从此导入共享常量，避免循环引用。
@@ -84,6 +86,8 @@ SPEC_FIELD = "规格"
 PRODUCT_NAME_FIELD = "产品名称"
 LABEL_BATCH_FIELD = "入库标签批号"
 FRONT_BATCH_FIELD = "对应前台批号"
+# 成品库存明细页的库存量字段（与库存明细列表页隐藏零库存行的字段一致）
+PRODUCT_STOCK_FIELDS = ("库存量", "库存", "库存数量")
 
 SCOPE_LABELS = {
     "raw": "原辅料及包材",
@@ -137,6 +141,29 @@ def cell_datetime(value: object | None) -> datetime | None:
         return datetime.fromtimestamp(float(value) / 1000, tz=CHINA_TIMEZONE)
     except (OverflowError, OSError, ValueError):
         return None
+
+
+def cell_number(value: object | None) -> float | None:
+    """镜像 cells 中的数值取值 → float；兼容带千分位的数字文本，其余返回 None。"""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value)
+    if not isinstance(value, str):
+        return None
+    try:
+        return float(value.replace(",", "").strip())
+    except ValueError:
+        return None
+
+
+def product_stock_cleared(cells: dict[str, Any]) -> bool:
+    """成品库存明细行的库存量是否已清零（≤ 0）；取值缺失或非数字时视为未清零。"""
+    for field in PRODUCT_STOCK_FIELDS:
+        if field in cells:
+            quantity = cell_number(cells.get(field))
+            return quantity is not None and quantity <= 0
+    return False
 
 
 def build_change_transition(
@@ -867,6 +894,13 @@ async def _build_product_overview(
             record_transitions = transitions.get((page_key, item.source_record_id), [])
             if not record_transitions:
                 continue
+            status = inspection_status_text(cells.get(QUALITY_STATUS_FIELD))
+            if (
+                status not in (RESULT_QUALIFIED, RESULT_UNQUALIFIED)
+                and product_stock_cleared(cells)
+            ):
+                # 库存已清零的批次不会再送检，不计入待验统计
+                continue
             initial = record_transitions[0]
             pending_since = initial.occurred_at
             product_label = (
@@ -875,7 +909,6 @@ async def _build_product_overview(
             bucket = breakdown_map[product_label]
             bucket["label"] = product_label
             stage1_hours = _hours_between(inbound, pending_since)
-            status = inspection_status_text(cells.get(QUALITY_STATUS_FIELD))
             if status in (RESULT_QUALIFIED, RESULT_UNQUALIFIED):
                 transition = _latest_result_transition(record_transitions, status)
                 result_at = transition.occurred_at if transition else pending_since

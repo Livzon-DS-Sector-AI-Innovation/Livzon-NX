@@ -1,19 +1,109 @@
+import asyncio
+import socket
 from collections.abc import AsyncGenerator
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from dazah_agent_runtime.workflow import RecoverableAgentError
 from pydantic import ValidationError
 
 from app.core.config import Settings
-from app.core.llm.client import ModelSelection
+from app.core.llm import http_security
+from app.core.llm.client import LLMClient, ModelSelection
 from app.core.llm.exceptions import (
     LLMConfigError,
+    LLMEndpointError,
     LLMOutputError,
     LLMProviderError,
     LLMRateLimitError,
 )
-from app.modules.agent.runtime_model_router import RuntimeModelRouter
+from app.modules.agent.runtime_model_router import RuntimeModelRouter, model_failure
+from app.modules.agent.runtime_recovery import recovery_action
+
+
+@pytest.mark.parametrize("task", ["planner", "summary", "reply", "vision"])
+async def test_public_https_model_keeps_agent_text_redaction(monkeypatch, task):
+    config = SimpleNamespace(
+        api_base_url="https://provider.example/v1", api_key="synthetic",
+        model_name="active", timeout_seconds=2, temperature=0.0,
+    )
+    monkeypatch.setattr(
+        "app.core.llm.client.get_config", AsyncMock(return_value=config),
+    )
+    monkeypatch.setattr(
+        http_security, "get_settings",
+        lambda: SimpleNamespace(LLM_ALLOWED_PRIVATE_API_ORIGINS=""),
+    )
+    monkeypatch.setattr(
+        asyncio.get_running_loop(), "getaddrinfo",
+        AsyncMock(return_value=[
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443)),
+        ]),
+    )
+    response = (
+        httpx.Response(
+            200,
+            text='data: {"choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n',
+        )
+        if task == "reply"
+        else httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+    )
+    dispatch = AsyncMock(return_value=response)
+
+    def client_factory(**kwargs):
+        transport = http_security.ProviderTransport(
+            httpx.MockTransport(dispatch),
+            internal_only=kwargs.get("internal_only", False),
+        )
+        return http_security.provider_client(**kwargs, transport=transport)
+
+    monkeypatch.setattr("app.core.llm.client.provider_client", client_factory)
+    router = RuntimeModelRouter({}, AsyncMock(), AsyncMock())
+    client = LLMClient()
+    prompt = '{"employee_name":"synthetic-person","request":"核对采购状态"}'
+    messages = [{"role": "user", "content": prompt}]
+    if task == "reply":
+        stream = router.stream(
+            task, lambda m: client.stream_chat(messages, model_selection=m),
+        )
+        assert [text async for text in stream] == ["ok"]
+    elif task == "vision":
+        assert await router.complete(task, lambda m: client.chat_vision(
+            prompt, ["data:image/png;base64,AA=="], model_selection=m,
+        )) == "ok"
+    else:
+        assert await router.complete(task, lambda m: client.chat(
+            messages, response_format=None, model_selection=m,
+        )) == "ok"
+    dispatch.assert_awaited_once()
+    payload = dispatch.await_args.args[0].content.decode()
+    assert "synthetic-person" not in payload and "核对采购状态" in payload
+
+
+async def test_blocked_endpoint_is_distinct_from_missing_config(monkeypatch):
+    monkeypatch.setattr(
+        http_security, "get_settings",
+        lambda: SimpleNamespace(LLM_ALLOWED_PRIVATE_API_ORIGINS=""),
+    )
+    check_access = AsyncMock()
+    router = RuntimeModelRouter({"planner": ["first", None]}, check_access, AsyncMock())
+
+    async def blocked(model):
+        http_security.validate_provider_url("https://10.0.0.2/v1")
+
+    with pytest.raises(LLMEndpointError) as error:
+        await router.complete("planner", blocked)
+    check_access.assert_awaited_once()
+    failure = model_failure(error.value)
+    assert failure.code == "model_endpoint_invalid"
+    assert not failure.retryable
+    action = recovery_action("plan", failure.code, failure.retryable)
+    assert not action.automatic and action.manual == "retry"
+    assert "地址" in action.diagnosis and "管理员" in action.diagnosis
+    assert "10.0.0.2" not in action.diagnosis
+    assert model_failure(LLMConfigError("missing")).code == "model_unconfigured"
 
 
 @pytest.mark.parametrize("route", [

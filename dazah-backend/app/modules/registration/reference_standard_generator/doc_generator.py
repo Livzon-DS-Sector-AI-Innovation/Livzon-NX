@@ -4,7 +4,7 @@ import io
 import logging
 import os
 import re
-from typing import Any
+from typing import Any, TypedDict
 
 from docx import Document
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
@@ -13,6 +13,26 @@ from docx.oxml.ns import qn
 from docx.shared import Pt
 
 logger = logging.getLogger(__name__)
+
+CoaFields = TypedDict(
+    "CoaFields",
+    {
+        "药品名称": str,
+        "对照物质名称": str,
+        "批号": str,
+        "生产厂家": str,
+        "英文名": str,
+        "分子式": str,
+        "分子量": str,
+        "CAS号": str,
+        "含量": str,
+        "水分/干燥失重": str,
+        "RSD": str,
+        "有效期": str,
+        "贮存条件": str,
+    },
+    total=False,
+)
 
 # 固定信息（经办人/联系方式由部署方通过环境变量提供，禁止写死个人隐私信息）
 FIXED_INFO = {
@@ -23,8 +43,8 @@ FIXED_INFO = {
 
 
 def _set_cell_format(
-    cell: Any, text: Any, align_center: Any = True, is_formula: Any = False
-) -> Any:
+    cell: Any, text: str, align_center: bool = True, is_formula: bool = False
+) -> None:
     """设置单元格格式，is_formula 为 True 时分子式数字转为下标"""
     cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
 
@@ -56,7 +76,7 @@ def _set_cell_format(
 
 
 def generate_reference_standard_document(
-    coa_data: dict[str, Any],
+    coa_data: CoaFields,
     template_data: bytes,
 ) -> bytes:
     """

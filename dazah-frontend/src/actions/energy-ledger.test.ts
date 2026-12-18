@@ -22,7 +22,7 @@ describe('energy import server action', () => {
     data.set('year', '2026'); data.set('start_date', '2026-06-27'); data.set('end_date', '2026-07-19')
     data.set('file', new Blob(['workbook']), 'energy.xlsx')
     expect((await previewLedgerImport(data)).ok).toBe(true)
-    expect(ledgerRequest).toHaveBeenCalledWith('/imports/preview?year=2026&start_date=2026-06-27&end_date=2026-07-19', { method: 'POST', body: data }, { 'X-Dazah-Page-Path': '/energy/settings' })
+    expect(ledgerRequest).toHaveBeenCalledWith('/imports/preview?year=2026&start_date=2026-06-27&end_date=2026-07-19', { method: 'POST', body: data }, { 'X-Dazah-Page-Path': '/energy/reports' })
     expect(data.get('file')).toBeInstanceOf(Blob)
     expect(data.has('start_date')).toBe(false)
   })
@@ -30,7 +30,7 @@ describe('energy import server action', () => {
     vi.mocked(ledgerRequest).mockRejectedValue(new Error('offline'))
     const data = new FormData(); data.set('year', '2026'); data.set('end_date', '2026-07-19')
     expect((await previewLedgerImport(data)).ok).toBe(false)
-    expect(ledgerRequest).toHaveBeenCalledWith('/imports/preview?year=2026&end_date=2026-07-19', expect.anything(), { 'X-Dazah-Page-Path': '/energy/settings' })
+    expect(ledgerRequest).toHaveBeenCalledWith('/imports/preview?year=2026&end_date=2026-07-19', expect.anything(), { 'X-Dazah-Page-Path': '/energy/reports' })
   })
   it('uses the workbook import default range when the page sends file and year', async () => {
     vi.mocked(ledgerRequest).mockResolvedValue({ id: 'batch', status: 'preview', payload: {} })
@@ -38,7 +38,7 @@ describe('energy import server action', () => {
     data.set('year', '2026')
     data.set('file', new Blob(['workbook']), 'energy.xlsx')
     expect((await previewLedgerImport(data)).ok).toBe(true)
-    expect(ledgerRequest).toHaveBeenCalledWith('/imports/preview?year=2026', { method: 'POST', body: data }, { 'X-Dazah-Page-Path': '/energy/settings' })
+    expect(ledgerRequest).toHaveBeenCalledWith('/imports/preview?year=2026', { method: 'POST', body: data }, { 'X-Dazah-Page-Path': '/energy/reports' })
   })
 })
 
@@ -57,7 +57,7 @@ describe('energy mutation contracts', () => {
   it.each(cases)('$name preserves its payload, authentication and invalidates the energy layout', async ({ invoke, path, method, payload }) => {
     vi.mocked(ledgerRequest).mockResolvedValue({ id: 'saved' })
     expect(await invoke()).toEqual({ ok: true, data: { id: 'saved' } })
-    expect(ledgerRequest).toHaveBeenCalledWith(path, { method, body: JSON.stringify(payload) }, { 'Content-Type': 'application/json', ...(path.startsWith('/imports/') ? { 'X-Dazah-Page-Path': '/energy/settings' } : {}) })
+    expect(ledgerRequest).toHaveBeenCalledWith(path, { method, body: JSON.stringify(payload) }, { 'Content-Type': 'application/json', ...(path.startsWith('/imports/') ? { 'X-Dazah-Page-Path': '/energy/reports' } : {}) })
     expect(revalidatePath).toHaveBeenCalledWith('/energy', 'layout')
   })
   it.each([new EnergyLedgerRequestError('版本已变化，请刷新'), new Error('internal connection detail')])('keeps public failures and hides internal failures without invalidating data', async error => {

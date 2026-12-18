@@ -10,6 +10,53 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def test_reviewed_release_binds_database_plan_before_cutover() -> None:
+    script = (ROOT / "scripts/deploy-production-remote.sh").read_text(encoding="utf-8")
+    branch = script.split("deploy-reviewed-if-current|rollback-reviewed-if-current)", 1)[1].split(";;", 1)[0]
+    assert branch.index('check_expected_version "$5"') < branch.index('APPROVED_PLAN="$6"')
+    assert 'switch_version "${action%-reviewed-if-current}" "$2" "$3"' in branch
+    release = script.split("apply_release() {", 1)[1].split("switch_version() {", 1)[0]
+    guard = release.index('"$APPROVED_PLAN" != "$before:$target"')
+    assert release.index("target=") < guard < release.index("backup_current_files")
+    assert release.index("release_event drain") < release.index("release_event migrate")
+    assert release.index("release_event start_services") < release.index("release_event verify_and_open")
+
+
+def test_reviewed_progress_is_opt_in() -> None:
+    script = (ROOT / "scripts/deploy-production-remote.sh").read_text(encoding="utf-8")
+    event = script.split("release_event() {", 1)[1].split("\n}", 1)[0]
+    assert 'APPROVED_PLAN=""' in script
+    assert 'if [[ -n "$APPROVED_PLAN" ]]' in event
+    assert '{"protocol":1,"phase":"%s"}' in event
+
+
+@pytest.mark.skipif(os.name == "nt" or shutil.which("bash") is None, reason="Linux shell guard")
+def test_reviewed_deploy_rejects_migration_drift_before_any_cutover() -> None:
+    script = (ROOT / "scripts/deploy-production-remote.sh").read_text(encoding="utf-8")
+    functions = "\n".join(
+        re.search(rf"{name}\(\) \{{.*?\n\}}", script, re.DOTALL).group()
+        for name in ("release_event", "apply_release")
+    )
+    shell = f"""
+set -eu
+APPROVED_PLAN=old:approved
+CONTROL_SCRIPT=unused
+resolve_release_tar() {{ :; }}
+require_file() {{ :; }}
+python3() {{ :; }}
+load_release_images() {{ :; }}
+database_revision() {{ printf old; }}
+preflight_release() {{ printf changed; }}
+fail() {{ printf '%s' "$*" >&2; return 1; }}
+{functions}
+apply_release v2 release v1 deploy
+"""
+    result = subprocess.run(["bash", "-c", shell], capture_output=True, text=True)
+    assert result.returncode != 0
+    assert "审批记录不符" in result.stderr
+    assert json.loads(result.stdout) == {"protocol": 1, "phase": "preflight"}
+
+
 def test_manual_release_defaults_to_current_production_site() -> None:
     local = (ROOT / "scripts/deploy-production.ps1").read_text(encoding="utf-8")
     assert re.search(r"\[string\]\$Server\s*=\s*'192\.168\.40\.251'", local)
@@ -197,7 +244,7 @@ def test_release_bundles_gate_and_checks_before_reopening():
 def test_preflight_and_online_drain_refusal_do_not_change_live_release(tmp_path, action):
     script = (ROOT / "scripts/deploy-production-remote.sh").read_text(encoding="utf-8")
     functions = "\n".join(re.search(rf"{name}\(\) \{{.*?\n\}}", script, re.DOTALL).group()
-                          for name in ("apply_release", "switch_version"))
+                          for name in ("release_event", "apply_release", "switch_version"))
     env_file = tmp_path / ".env"
     env_file.write_text("DAZAH_VERSION=v1\n")
     shell = f'''
@@ -206,6 +253,7 @@ ENV_FILE='{env_file}'
 COMPOSE_FILE='compose.yml'
 CONTROL_SCRIPT='controller.py'
 NOTICE_SECONDS=0
+APPROVED_PLAN=""
 log() {{ :; }}
 validate_version() {{ :; }}
 check_release_store() {{ :; }}
@@ -410,7 +458,10 @@ migrate_release new old '{tmp_path}'
 @pytest.mark.parametrize("forward_plan", ["", "old:new"])
 def test_failed_forward_release_does_not_restart_the_old_application(forward_plan):
     script = (ROOT / "scripts/deploy-production-remote.sh").read_text(encoding="utf-8")
-    function = re.search(r"apply_release\(\) \{.*?\n\}", script, re.DOTALL).group()
+    function = 'APPROVED_PLAN=""\n' + "\n".join(
+        re.search(rf"{name}\(\) \{{.*?\n\}}", script, re.DOTALL).group()
+        for name in ("release_event", "apply_release")
+    )
     shell = f'''
 CONTROL_SCRIPT=unused
 NOTICE_SECONDS=180

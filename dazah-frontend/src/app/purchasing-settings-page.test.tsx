@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
   fetchMaterialSourceConfig: vi.fn(),
+  fetchContractLedgerConfig: vi.fn(),
   getAuthHeaders: vi.fn().mockResolvedValue({ Authorization: 'Bearer test' }),
   getCurrentSession: vi.fn(),
 }))
@@ -17,6 +18,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/lib/auth', () => ({ getAuthHeaders: mocks.getAuthHeaders, getCurrentSession: mocks.getCurrentSession }))
 vi.mock('@/lib/api/purchasing', () => ({
   fetchMaterialSourceConfig: mocks.fetchMaterialSourceConfig,
+  fetchContractLedgerConfig: mocks.fetchContractLedgerConfig,
 }))
 vi.mock('@/components/purchasing', () => ({
   ProcurementSettingsTabs: (props: Record<string, unknown>) => (
@@ -44,12 +46,15 @@ describe('procurement settings page permissions', () => {
   it('loads the saved source for an administrator', async () => {
     mocks.getCurrentSession.mockResolvedValue({ status: 'authenticated', user: { role: 'admin' } })
     mocks.fetchMaterialSourceConfig.mockResolvedValue({ data: { id: 'config-1' } })
+    mocks.fetchContractLedgerConfig.mockResolvedValue({ data: { id: 'ledger-1' } })
 
     const result = await ProcurementSettingsPage()
 
     expect(result.props).toMatchObject({
       initialConfig: { id: 'config-1' },
       initialLoadFailed: false,
+      initialLedgerConfig: { id: 'ledger-1' },
+      initialLedgerLoadFailed: false,
     })
     expect(mocks.fetchMaterialSourceConfig).toHaveBeenCalledWith({
       Authorization: 'Bearer test',
@@ -59,9 +64,15 @@ describe('procurement settings page permissions', () => {
   it('preserves the page with a visible load failure state', async () => {
     mocks.getCurrentSession.mockResolvedValue({ status: 'authenticated', user: { role: 'admin' } })
     mocks.fetchMaterialSourceConfig.mockRejectedValue(new Error('network'))
+    mocks.fetchContractLedgerConfig.mockRejectedValue(new Error('network'))
 
     const result = await ProcurementSettingsPage()
 
-    expect(result.props).toMatchObject({ initialConfig: null, initialLoadFailed: true })
+    expect(result.props).toMatchObject({
+      initialConfig: null,
+      initialLoadFailed: true,
+      initialLedgerConfig: null,
+      initialLedgerLoadFailed: true,
+    })
   })
 })

@@ -307,11 +307,16 @@ async def test_actuals_follow_product_and_stage_permissions(
         permissions=["query"],
         visible_sections=products,
         data_scope=SimpleNamespace(scope_type=scope),
+        source="user",
+    )
+    workshop_grant = SimpleNamespace(
+        page_key="production:batches:workshop-103:ws103-phenylalanine",
+        permissions=["query"],
     )
     monkeypatch.setattr(
         anomaly_api.PagePermissionService,
         "effective_grants",
-        AsyncMock(return_value=[grant]),
+        AsyncMock(return_value=[grant, workshop_grant]),
     )
     assert (
         await anomaly_api._can_read_batch_actuals(AsyncMock(), User(role="user"), "FA")

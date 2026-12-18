@@ -60,3 +60,16 @@ async def test_write_pilot_migration_keeps_one_active_grant_per_scope(db_session
         "tenant_id", "user_id", "operation", "department_id",
     ]
     assert "NOT is_deleted" in index["dialect_options"]["postgresql_where"]
+
+
+async def test_inbox_migration_has_unique_recipient_source_key(db_session):
+    connection = await db_session.connection()
+    constraints = await connection.run_sync(
+        lambda conn: inspect(conn).get_unique_constraints(
+            "agent_inbox_items", schema="core",
+        )
+    )
+    key = next(item for item in constraints if item["name"] == "uq_agent_inbox_source")
+    assert key["column_names"] == [
+        "tenant_id", "user_id", "kind", "source_key",
+    ]

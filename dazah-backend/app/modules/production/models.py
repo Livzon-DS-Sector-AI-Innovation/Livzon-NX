@@ -22,6 +22,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.shared.base_model import BaseModel
+from app.shared.metric_history import MetricRecord, metric_table
 
 
 class BatchStatus(StrEnum):
@@ -868,6 +869,9 @@ class LabelVerification(BaseModel):
 
 # ── 导入子模块模型，确保 Alembic 可发现 ──
 from app.modules.production.ai_analysis_models import AiAnalysis  # noqa: F401, E402
+from app.modules.production.batch_archive_models import (  # noqa: F401, E402
+    BatchArchiveVersion,
+)
 from app.modules.production.broth_receive_models import BrothReceive  # noqa: F401, E402
 from app.modules.production.centrifuge1_models import Centrifuge1  # noqa: F401, E402
 from app.modules.production.centrifuge2_models import Centrifuge2  # noqa: F401, E402
@@ -883,6 +887,9 @@ from app.modules.production.chart_threshold_models import (  # noqa: F401, E402
 )
 from app.modules.production.conc1_models import Conc1  # noqa: F401, E402
 from app.modules.production.conc2_models import Conc2  # noqa: F401, E402
+from app.modules.production.daily_report_models import (  # noqa: F401, E402
+    DailyReportVersion,
+)
 from app.modules.production.decolor1_models import Decolor1  # noqa: F401, E402
 from app.modules.production.dry_models import Dry  # noqa: F401, E402
 from app.modules.production.fermentation_models import (  # noqa: F401, E402
@@ -890,6 +897,10 @@ from app.modules.production.fermentation_models import (  # noqa: F401, E402
 )
 from app.modules.production.filter1_models import Filter1  # noqa: F401, E402
 from app.modules.production.filter2_models import Filter2  # noqa: F401, E402
+from app.modules.production.ipc_photo_models import (  # noqa: F401, E402
+    IpcPhotoBatch,
+    IpcPhotoVersion,
+)
 from app.modules.production.mc_blend_models import (  # noqa: F401, E402
     BlendingInput,
     BlendingRecord,
@@ -940,3 +951,7 @@ from app.modules.production.shift_log_models import ShiftLog  # noqa: F401, E402
 from app.modules.production.tank_maintenance_models import (  # noqa: F401, E402
     TankMaintenance,
 )
+
+
+class ProductionMetric(MetricRecord):
+    __table_args__ = metric_table("production")

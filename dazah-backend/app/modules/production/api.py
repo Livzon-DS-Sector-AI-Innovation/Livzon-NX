@@ -281,9 +281,7 @@ async def get_plans(
     date_from_dt = (
         datetime.combine(date_from, time.min) if date_from is not None else None
     )
-    date_to_dt = (
-        datetime.combine(date_to, time.max) if date_to is not None else None
-    )
+    date_to_dt = datetime.combine(date_to, time.max) if date_to is not None else None
     plans, total = await service.get_plans(
         skip, page_size, product_name, workshop, date_from_dt, date_to_dt
     )
@@ -766,6 +764,12 @@ from app.modules.production.shift_log_api import (  # noqa: E402
 
 router.include_router(shift_log_router, tags=["生产管理 - 日志与交接班"])
 
+from app.modules.production.ipc_photo_api import (  # noqa: E402
+    router as ipc_photo_router,
+)
+
+router.include_router(ipc_photo_router, tags=["生产管理 - 中间体质控照片"])
+
 # ============ 班组交接确认路由 ============
 from app.modules.production.shift_handover_api import (  # noqa: E402
     router as shift_handover_router,  # noqa: E402
@@ -927,8 +931,16 @@ router.include_router(mc_feishu_sync_router, tags=["生产管理 - MC飞书同�
 from app.modules.production.mc_lineage_api import (  # noqa: E402
     router as mc_lineage_router,  # noqa: E402
 )
+from app.modules.production.production_stage_access import (  # noqa: E402
+    require_dr_cross_stage,
+    require_mc_cross_stage,
+)
 
-router.include_router(mc_lineage_router, tags=["生产管理 - MC批次血链表"])
+router.include_router(
+    mc_lineage_router,
+    dependencies=[Depends(require_mc_cross_stage)],
+    tags=["生产管理 - MC批次血链表"],
+)
 
 from app.modules.production.ai_analysis_api import (  # noqa: E402
     router as ai_analysis_router,  # noqa: E402
@@ -938,7 +950,11 @@ router.include_router(ai_analysis_router, tags=["生产管理 - MC批次血链�
 
 from app.modules.production.mc_chat_api import router as mc_chat_router  # noqa: E402
 
-router.include_router(mc_chat_router, tags=["生产管理 - MC批次血链表"])
+router.include_router(
+    mc_chat_router,
+    dependencies=[Depends(require_mc_cross_stage)],
+    tags=["生产管理 - MC批次血链表"],
+)
 
 from app.modules.production.mc_yield_anomaly_api import (  # noqa: E402
     router as mc_anomaly_router,  # noqa: E402
@@ -947,6 +963,9 @@ from app.modules.production.mc_yield_anomaly_api import (  # noqa: E402
 router.include_router(mc_anomaly_router, tags=["生产管理 - MC收率异常检测"])
 
 from app.modules.production.fa_api import router as fa_router  # noqa: E402
+from app.modules.production.fa_stage_access import (  # noqa: E402
+    require_fa_cross_stage_access,
+)
 
 router.include_router(fa_router, tags=["生产管理 - FA苯丙氨酸"])
 
@@ -954,23 +973,39 @@ from app.modules.production.fa_lineage_api import (  # noqa: E402
     router as fa_lineage_router,  # noqa: E402
 )
 
-router.include_router(fa_lineage_router, tags=["生产管理 - FA批次血链表"])
+router.include_router(
+    fa_lineage_router,
+    dependencies=[Depends(require_fa_cross_stage_access)],
+    tags=["生产管理 - FA批次血链表"],
+)
 
 from app.modules.production.fa_ai_analysis_api import (  # noqa: E402
     router as fa_ai_router,  # noqa: E402
 )
 
-router.include_router(fa_ai_router, tags=["生产管理 - FA AI分析"])
+router.include_router(
+    fa_ai_router,
+    dependencies=[Depends(require_fa_cross_stage_access)],
+    tags=["生产管理 - FA AI分析"],
+)
 
 from app.modules.production.fa_chat_api import router as fa_chat_router  # noqa: E402
 
-router.include_router(fa_chat_router, tags=["生产管理 - FA AI对话"])
+router.include_router(
+    fa_chat_router,
+    dependencies=[Depends(require_fa_cross_stage_access)],
+    tags=["生产管理 - FA AI对话"],
+)
 
 from app.modules.production.fa_dashboard_api import (  # noqa: E402
     router as fa_dashboard_router,  # noqa: E402
 )
 
-router.include_router(fa_dashboard_router, tags=["生产管理 - FA 收率看板"])
+router.include_router(
+    fa_dashboard_router,
+    dependencies=[Depends(require_fa_cross_stage_access)],
+    tags=["生产管理 - FA 收率看板"],
+)
 
 # ============ DR（多拉菌素）路由 ============
 from app.modules.production.dr_api import router as dr_router  # noqa: E402
@@ -993,7 +1028,11 @@ from app.modules.production.dr_models import (  # noqa: F401, E402
     DrFiltrate,
 )
 
-router.include_router(dr_lineage_router, tags=["生产管理 - DR批次追溯"])
+router.include_router(
+    dr_lineage_router,
+    dependencies=[Depends(require_dr_cross_stage)],
+    tags=["生产管理 - DR批次追溯"],
+)
 
 from app.modules.production.dr_schedule_api import (  # noqa: E402
     router as dr_schedule_router,  # noqa: E402
@@ -1119,6 +1158,18 @@ from app.modules.production.schedule_anomaly_api import (  # noqa: E402
 
 router.include_router(schedule_anomaly_router, tags=["生产管理 - 排产异常记录"])
 
+from app.modules.production.daily_report_api import (  # noqa: E402
+    router as daily_report_router,
+)
+
+router.include_router(daily_report_router, tags=["生产管理 - 生产日报"])
+
+from app.modules.production.batch_archive_api import (  # noqa: E402
+    router as batch_archive_router,
+)
+
+router.include_router(batch_archive_router, tags=["生产管理 - 批次电子档案"])
+
 
 from app.modules.production.schedule_todo_api import (  # noqa: E402
     router as schedule_todo_router,
@@ -1139,6 +1190,13 @@ from app.modules.production.fermentation_board_api import (  # noqa: E402
 )
 
 router.include_router(fermentation_board_router, tags=["生产管理 - 发酵车间看板"])
+
+
+from app.modules.production.fa450_feishu_api import (  # noqa: E402
+    router as fa450_feishu_router,
+)
+
+router.include_router(fa450_feishu_router, tags=["生产管理 - 450发酵实绩"])
 
 
 from app.modules.production.extraction_report_api import (  # noqa: E402
@@ -1166,3 +1224,9 @@ from app.modules.production.chart_thresholds_api import (  # noqa: E402
 )
 
 router.include_router(chart_thresholds_router, tags=["生产管理 - 图表警戒线"])
+
+from app.modules.production.sync_overview import (  # noqa: E402
+    router as sync_overview_router,
+)
+
+router.include_router(sync_overview_router, tags=["生产管理 - 飞书同步管理"])

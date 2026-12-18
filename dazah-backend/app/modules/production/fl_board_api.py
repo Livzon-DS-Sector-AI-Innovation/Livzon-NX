@@ -24,7 +24,7 @@ import re
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
-from fastapi import Depends, Query
+from fastapi import Depends, HTTPException, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -39,6 +39,7 @@ from app.modules.production.fermentation_board_service import (
 )
 from app.modules.production.fl_models import FlBatch
 from app.modules.production.models import ProductionPlan
+from app.platform.identity.data_scope import current_page_actor, current_page_key
 from app.platform.identity.deps import CurrentUser
 from app.shared.module_api import create_module_router
 from app.shared.module_registry import MODULES_BY_CODE
@@ -301,7 +302,13 @@ async def get_fl_board(
         )
 
     # FL 无发酵工段：产量类数值挂提炼（生产）权限
-    _, has_extract = await _stage_permissions(db, current_user)
+    _, has_extract = await _stage_permissions(db, current_user, product="FL")
+    actor = current_page_actor.get()
+    if (
+        current_page_key.get() == "production:overview"
+        and actor is not None and actor.role != "admin" and not has_extract
+    ):
+        raise HTTPException(403, "无氟苯尼考生产数据权限")
 
     batch_prefix = f"FL-{year % 100:02d}{month_no:02d}"
     month_rows = (

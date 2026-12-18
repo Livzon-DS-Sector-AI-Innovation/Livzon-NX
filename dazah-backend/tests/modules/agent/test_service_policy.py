@@ -11,6 +11,7 @@ from docx import Document
 from fastapi import HTTPException, status
 
 from app.core.llm import LLMProviderError
+from app.core.llm.exceptions import LLMEndpointError
 from app.modules.agent.schemas import (
     AgentAttachmentIn,
     AgentBackendV2Event,
@@ -400,6 +401,28 @@ def test_direct_vision_route_is_limited_to_analysis_only_images() -> None:
 
 
 
+
+
+@pytest.mark.anyio
+async def test_direct_vision_allows_public_model_and_sanitizes_endpoint_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service = AgentService(settings=SimpleNamespace(), repo=FakeAgentRepository())
+    _, prepared = _direct_image_request()
+
+    async def blocked(*args: Any, **kwargs: Any) -> str:
+        selection = kwargs["model_selection"]
+        assert selection.should_redact and not selection.internal_only
+        raise LLMEndpointError("synthetic-private-address")
+
+    monkeypatch.setattr(
+        "app.modules.agent.service.llm_client", SimpleNamespace(chat_vision=blocked)
+    )
+    with pytest.raises(HTTPException) as exc_info:
+        await service._call_direct_vision(message="分析图片", attachments=prepared)
+    assert exc_info.value.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+    assert "地址" in exc_info.value.detail
+    assert "synthetic-private-address" not in exc_info.value.detail
 
 
 @pytest.mark.anyio

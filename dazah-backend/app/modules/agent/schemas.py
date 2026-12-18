@@ -2,9 +2,10 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.platform.identity.schemas import EffectivePageGrantOut
+from app.shared.metric_history import QualitySummary
 
 from .automation_schema import (
     AutomationDefinitionV1,
@@ -31,6 +32,72 @@ AGENT_BACKEND_PROTOCOL_VERSION: Literal["2.0"] = "2.0"
 AgentMemoryEffectiveMode = Literal["auto", "explicit_only", "disabled"]
 AgentMemoryTenantMode = Literal["auto", "explicit_only", "disabled"]
 AgentMemoryUserMode = Literal["auto", "explicit_only", "paused"]
+
+
+class PersonalMemoryItem(BaseModel):
+    id: uuid.UUID
+    text: str = Field(min_length=1, max_length=120)
+    kind: Literal["preference", "focus"]
+    source: Literal["manual", "auto"]
+    updated_at: datetime
+
+
+class PersonalMemoryOut(BaseModel):
+    mode: AgentMemoryUserMode
+    ceiling: AgentMemoryEffectiveMode
+    effective_mode: AgentMemoryEffectiveMode
+    version: int
+    enabled: bool
+    items: list[PersonalMemoryItem]
+
+
+class PersonalMemoryChange(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    version: int = Field(ge=1)
+    action: Literal["auto", "explicit_only", "paused", "add", "edit", "forget", "clear"]
+    item_id: uuid.UUID | None = None
+    text: str | None = Field(default=None, min_length=1, max_length=120)
+    kind: Literal["preference", "focus"] | None = None
+
+    @model_validator(mode="after")
+    def validate_change(self) -> "PersonalMemoryChange":
+        if (self.action in {"edit", "forget"}) != (self.item_id is not None):
+            raise ValueError("记忆标识与操作不匹配")
+        writing = self.action in {"add", "edit"}
+        if writing != (self.text is not None) or writing != (self.kind is not None):
+            raise ValueError("请检查记忆内容和分类")
+        return self
+
+
+class PersonalContextIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    skip_memory: bool = False
+    reference_message_id: uuid.UUID | None = None
+
+
+class ConversationReference(BaseModel):
+    message_id: uuid.UUID
+    text: str
+    created_at: datetime
+
+
+class MemorySearchIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    query: str = Field(min_length=2, max_length=100)
+
+
+class MemorySearchHit(ConversationReference):
+    session_id: uuid.UUID
+    title: str
+    matches: list[str]
+
+
+class MemorySearchOut(BaseModel):
+    items: list[MemorySearchHit]
+    mode: Literal["expanded", "local"]
 
 
 class AgentMemoryPolicyEnvelope(BaseModel):
@@ -285,9 +352,50 @@ class AgentConfirmationOut(BaseModel):
     updated_at: datetime | None = None
 
 
+class AgentSessionTitle(BaseModel):
+    title: str = Field(min_length=2, max_length=18)
+
+
+HistoryView = Literal["recent", "pinned", "pending", "archived"]
+HistoryChannel = Literal["all", "web", "feishu"]
+HistoryOrder = Literal["newest", "oldest"]
+
+
+class AgentHistoryUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    session_ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
+    action: Literal[
+        "pin", "unpin", "rename", "reset_title", "archive", "restore", "delete"
+    ]
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+
+    @model_validator(mode="after")
+    def check_target(self) -> "AgentHistoryUpdate":
+        if len(set(self.session_ids)) != len(self.session_ids):
+            raise ValueError("不能重复选择同一会话")
+        if self.action in {"rename", "reset_title"} and len(self.session_ids) != 1:
+            raise ValueError("一次只能重命名一个会话")
+        if (self.action == "rename") != (self.name is not None):
+            raise ValueError("仅重命名时提供会话名称")
+        if self.name and not self.name.isprintable():
+            raise ValueError("会话名称包含无效字符")
+        return self
+
+
+class AgentHistoryResult(BaseModel):
+    updated: int = Field(ge=1, le=50)
+
+
 class AgentSessionItem(BaseModel):
     id: uuid.UUID
     title: str | None = None
+    title_generated: bool = False
+    title_customized: bool = False
+    pinned: bool = False
+    history_archived: bool = False
+    match_preview: str | None = None
+    last_activity_at: datetime | None = None
     status: str
     channel: str = "web"
     message_count: int = 0
@@ -484,12 +592,27 @@ class AgentCapabilityViewOut(BaseModel):
     tools: list[AgentCapabilityOut]
 
 
+class AgentScenarioOut(BaseModel):
+    question: str
+    operation: str
+    available: bool
+    source_pages: list[str]
+    filters: list[str]
+    statistics: bool
+    limitation: str | None = None
+
+
 class AgentCoveragePageOut(BaseModel):
+    query_count: int = 0
+    gap: str | None = None
+    priority: Literal["P1", "P2"] | None = None
+    queries: list[str] = Field(default_factory=list)
     page_key: str
     page_name: str
     route_path: str
     registered_count: int
     enabled_count: int
+    web_enabled_count: int
 
 
 class AgentCoverageToolOut(BaseModel):
@@ -499,9 +622,14 @@ class AgentCoverageToolOut(BaseModel):
     reason: str | None = None
     write: bool
     human_decision_required: bool
+    web_mode: Literal["query", "confirmed_write", "human_only", "unsupported"]
+    web_reason: str | None = None
 
 
 class AgentModuleCoverageOut(BaseModel):
+    scenarios: list[AgentScenarioOut] = Field(default_factory=list)
+    prerequisite: str | None = None
+    quality: list[QualitySummary] = Field(default_factory=list)
     module_code: str
     module_name: str
     state: Literal["not_integrated", "partial", "integrated", "disabled"]
@@ -511,6 +639,8 @@ class AgentModuleCoverageOut(BaseModel):
     total_pages: int
     covered_pages: int
     enabled_pages: int
+    web_enabled_count: int
+    web_enabled_pages: int
     coverage_percent: float | None
     pages: list[AgentCoveragePageOut]
     tools: list[AgentCoverageToolOut]
@@ -525,8 +655,11 @@ class AgentModuleCoverageViewOut(BaseModel):
     total_pages: int
     covered_pages: int
     enabled_pages: int
+    web_enabled_count: int
+    web_enabled_pages: int
     coverage_percent: float | None
     modules: list[AgentModuleCoverageOut]
+    personal_tools: list[AgentCoverageToolOut]
 
 
 class AgentAccessScopeOut(BaseModel):

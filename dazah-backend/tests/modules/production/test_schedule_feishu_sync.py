@@ -1,12 +1,15 @@
 """排产飞书同步单元测试：快照规范化 / merges 映射 / 原件导出 / 存档编排。"""
 
+import json
 import uuid
 from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.styles import PatternFill
 
 from app.modules.production import schedule_excel_service, schedule_feishu_sync
 
@@ -69,16 +72,11 @@ async def test_snapshot_normalizes_none_and_maps_merges(monkeypatch) -> None:
         [None, "DR-26046", None, None],
     ]
     monkeypatch.setattr(
-        schedule_feishu_sync,
-        "_tenant_headers_for",
-        AsyncMock(return_value={"Authorization": "Bearer test"}),
-    )
-    monkeypatch.setattr(
         schedule_feishu_sync.httpx, "AsyncClient", _fake_client(meta_sheets, grid)
     )
 
     snapshot = await schedule_feishu_sync._fetch_schedule_snapshot(
-        "app", "secret", "spreadsheet-token", "EIOdfH"
+        "spreadsheet-token", "EIOdfH", {"Authorization": "Bearer test"}
     )
 
     assert snapshot["sheet_name"] == "2026.11.22"
@@ -100,11 +98,6 @@ async def test_snapshot_rejects_unknown_sheet(monkeypatch) -> None:
     meta_sheets = [{"sheetId": "inWpMB", "title": "2026.10.05",
                     "rowCount": 3, "columnCount": 4}]
     monkeypatch.setattr(
-        schedule_feishu_sync,
-        "_tenant_headers_for",
-        AsyncMock(return_value={"Authorization": "Bearer test"}),
-    )
-    monkeypatch.setattr(
         schedule_feishu_sync.httpx,
         "AsyncClient",
         _fake_client(meta_sheets, []),
@@ -112,7 +105,7 @@ async def test_snapshot_rejects_unknown_sheet(monkeypatch) -> None:
 
     with pytest.raises(schedule_feishu_sync.ScheduleFeishuSyncError) as exc:
         await schedule_feishu_sync._fetch_schedule_snapshot(
-            "app", "secret", "spreadsheet-token", "NOEXIST"
+            "spreadsheet-token", "NOEXIST", {"Authorization": "Bearer test"}
         )
     assert "2026.10.05" in str(exc.value)
 
@@ -140,20 +133,26 @@ def test_export_snapshot_xlsx_roundtrip(tmp_path) -> None:
     assert "A1:D1" in merged
 
 
-def test_product_code_for_maps_doramectin() -> None:
-    """多拉菌素 → DR；未知产品名原样返回。"""
-    assert schedule_feishu_sync._product_code_for(
-        SimpleNamespace(product_name="多拉菌素")
-    ) == "DR"
-    assert schedule_feishu_sync._product_code_for(
-        SimpleNamespace(product_name="未知产品")
-    ) == "未知产品"
-
-
+@pytest.mark.parametrize(
+    ("product_name", "product_code", "mode"),
+    [
+        ("多拉菌素", "DR", "official"),
+        ("霉酚酸", "MC", "official"),
+        ("L-苯丙氨酸", "FA", "official"),
+        ("盐酸林可霉素", "LN", "official"),
+        ("洛伐他汀", "LV", "official"),
+        ("美伐他汀", "MV", "official"),
+        ("L-色氨酸", "TY", "official"),
+        ("MC", "MC", "official"),
+        ("美伐他汀", "MV", "fallback"),
+        ("霉酚酸", "MC", "rejected"),
+        ("未知产品", None, "unsupported"),
+        ("2%氟苯尼考预混剂", None, "unsupported"),
+    ],
+)
 async def test_sync_schedule_excel_writes_archive_and_original(
-    monkeypatch, tmp_path
+    monkeypatch, tmp_path, product_name: str, product_code: str | None, mode: str
 ) -> None:
-    """同步编排：读快照 → 写原件 → 走 create_archive（product_code 派生）。"""
     snapshot = {
         "sheet_name": "2026.11.22",
         "rows": [["102车间", "DR-26046"], ["日期", "1"]],
@@ -163,7 +162,7 @@ async def test_sync_schedule_excel_writes_archive_and_original(
         "col_count": 2,
     }
     config = SimpleNamespace(
-        product_name="多拉菌素",
+        product_name=product_name,
         app_id="cli_test",
         encrypted_app_secret="encrypted",
         bitable_app_token="sheet-token",
@@ -173,6 +172,28 @@ async def test_sync_schedule_excel_writes_archive_and_original(
         schedule_feishu_sync,
         "_fetch_schedule_snapshot",
         AsyncMock(return_value=snapshot),
+    )
+    workbook = Workbook()
+    worksheet = workbook.active
+    assert worksheet is not None
+    worksheet.title = "2026.11.22"
+    worksheet["A1"] = "=1+1"
+    worksheet["A1"].fill = PatternFill(fill_type="solid", fgColor="FFDD00")
+    workbook.create_sheet("其他工作表")
+    buffer = BytesIO()
+    workbook.save(buffer)
+    exported = buffer.getvalue()
+    download = AsyncMock(return_value=exported)
+    if mode == "fallback":
+        download.side_effect = schedule_feishu_sync.ScheduleFeishuSyncError(
+            "无导出权限"
+        )
+    monkeypatch.setattr(
+        schedule_feishu_sync, "_download_feishu_workbook", download
+    )
+    headers = {"Authorization": "Bearer test"}
+    monkeypatch.setattr(
+        schedule_feishu_sync, "_tenant_headers_for", AsyncMock(return_value=headers)
     )
     monkeypatch.setattr(
         schedule_feishu_sync,
@@ -184,9 +205,7 @@ async def test_sync_schedule_excel_writes_archive_and_original(
         "get_settings",
         lambda: SimpleNamespace(UPLOAD_DIR=str(tmp_path)),
     )
-    archive = SimpleNamespace(
-        id=uuid.uuid4(), file_name="飞书排产同步_20261202.xlsx"
-    )
+    archive = SimpleNamespace(id=uuid.uuid4(), file_name="飞书排产导出_20261202.xlsx")
     create_archive = AsyncMock(return_value=(archive, {"recognized": True}))
     monkeypatch.setattr(
         schedule_excel_service,
@@ -194,13 +213,105 @@ async def test_sync_schedule_excel_writes_archive_and_original(
         create_archive,
     )
 
+    if mode == "unsupported":
+        with pytest.raises(ValueError, match="该产品不支持排产同步"):
+            await schedule_feishu_sync.sync_schedule_excel(config, SimpleNamespace())
+        download.assert_not_awaited()
+        create_archive.assert_not_awaited()
+        return
+    if mode == "rejected":
+        create_archive.side_effect = ValueError("排产表校验失败")
+        with pytest.raises(ValueError, match="排产表校验失败"):
+            await schedule_feishu_sync.sync_schedule_excel(config, SimpleNamespace())
+        assert not list(tmp_path.rglob("*.xlsx"))
+        return
+
     result = await schedule_feishu_sync.sync_schedule_excel(config, SimpleNamespace())
 
     assert result["archive_id"] == str(archive.id)
     assert result["sheet"] == "2026.11.22"
     kwargs = create_archive.await_args.kwargs
-    assert kwargs["product_code"] == "DR"
+    assert kwargs["product_code"] == product_code
     assert kwargs["sheet_name"] == "2026.11.22"
-    assert kwargs["file_name"].startswith("飞书排产同步_")
-    # 同步原件已写入配置的上传目录
-    assert any(tmp_path.rglob("feishu-*.xlsx"))
+    assert kwargs["rows"] == snapshot["rows"]
+    stored = (tmp_path / kwargs["original_path"]).read_bytes()
+    download.assert_awaited_once_with("sheet-token", headers)
+    if mode == "official":
+        assert kwargs["file_name"].startswith("飞书排产导出_")
+        assert stored == exported
+    else:
+        assert kwargs["file_name"].startswith("飞书排产快照_")
+        workbook = load_workbook(BytesIO(stored))
+        assert workbook.sheetnames == ["2026.11.22"]
+        workbook.close()
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        (None, None),
+        ("scope", "导出权限"),
+        ("scope-http-400", "未开通导出云文档权限.*99991672"),
+        ("bad-parameter", "创建导出任务失败.*1069904"),
+        ("job", "任务失败"),
+        ("timeout", "导出超时"),
+        ("invalid", "有效的 Excel"),
+        ("size", "超过 32 MB"),
+    ],
+)
+async def test_feishu_workbook_export_protocol(monkeypatch, failure, message) -> None:
+    workbook = Workbook()
+    workbook.create_sheet("第二张工作表")
+    buffer = BytesIO()
+    workbook.save(buffer)
+    content = buffer.getvalue()
+    requests: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert request.headers["authorization"] == "Bearer fixture"
+        path = request.url.path
+        if request.method == "POST":
+            assert path.endswith("/export_tasks")
+            assert json.loads(request.content) == {
+                "type": "sheet", "file_extension": "xlsx", "token": "sheet-fixture",
+            }
+            if failure == "scope":
+                return httpx.Response(403, json={"code": 1069902})
+            if failure == "scope-http-400":
+                return httpx.Response(400, json={"code": 99991672})
+            if failure == "bad-parameter":
+                return httpx.Response(400, json={"code": 1069904})
+            return httpx.Response(200, json={"code": 0, "data": {"ticket": "task-1"}})
+        if path.endswith("/export_tasks/task-1"):
+            assert request.url.params["token"] == "sheet-fixture"
+            if failure == "timeout":
+                raise httpx.ReadTimeout("simulated timeout")
+            status = 3 if failure == "job" else 2 if len(requests) == 2 else 0
+            return httpx.Response(200, json={"code": 0, "data": {"result": {
+                "job_status": status, "file_token": "exported-file",
+            }}})
+        assert path.endswith("/export_tasks/file/exported-file/download")
+        body = b"not an xlsx" if failure == "invalid" else content
+        return httpx.Response(200, content=body)
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        schedule_feishu_sync.httpx,
+        "AsyncClient",
+        lambda **kwargs: real_client(transport=httpx.MockTransport(respond), **kwargs),
+    )
+    monkeypatch.setattr(schedule_feishu_sync, "_EXPORT_POLL_SECONDS", 0)
+    if failure == "size":
+        monkeypatch.setattr(schedule_feishu_sync, "_MAX_EXPORT_BYTES", len(content) - 1)
+    if message:
+        with pytest.raises(schedule_feishu_sync.ScheduleFeishuSyncError, match=message):
+            await schedule_feishu_sync._download_feishu_workbook(
+                "sheet-fixture", {"Authorization": "Bearer fixture"}
+            )
+    else:
+        result = await schedule_feishu_sync._download_feishu_workbook(
+            "sheet-fixture", {"Authorization": "Bearer fixture"}
+        )
+        assert result == content
+        assert [request.method for request in requests] == ["POST", "GET", "GET", "GET"]

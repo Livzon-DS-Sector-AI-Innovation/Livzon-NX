@@ -224,6 +224,25 @@ def _collect_facts(rows: list[list[Any]]) -> _Facts:
     )
 
 
+def scheduled_batch_placements(rows: list[list[Any]]) -> list[tuple[str, date, str]]:
+    """Use the same FA worksheet rows and date rules as schedule validation."""
+    placements: list[tuple[str, date, str]] = []
+    for block in _find_blocks(rows):
+        start = block["start_row"]
+        date_row = start + board._ROW_DATE
+        if date_row >= len(rows):
+            continue
+        dates = board._col_dates(rows[date_row], block["start"])
+        batches = board._row_values(rows, start + board._ROW_FERM_BATCH)
+        tank_values = board._row_values(rows, start + board._ROW_FERM_TANK)
+        tanks = _padded(tank_values, len(dates))
+        slots = zip(dates, batches, tanks, strict=False)
+        for planned_date, batch_no, tank_no in slots:
+            if batch_no:
+                placements.append((str(batch_no).strip(), planned_date, tank_no))
+    return placements
+
+
 @dataclass
 class _MaintenanceWindow:
     tank_no: str

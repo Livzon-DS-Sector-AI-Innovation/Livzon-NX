@@ -9,6 +9,8 @@ import type {
   MaterialPriceDetailApiResponse,
   MaterialPriceSummaryListResponse,
   MaterialSourceConfigApiResponse,
+  ContractLedgerConfigApiResponse,
+  ContractLedgerListResponse,
   PurchaseOrderListResponse,
   PurchaseRequestApiResponse,
   PurchaseRequestListResponse,
@@ -89,6 +91,35 @@ export async function fetchMaterialSourceConfig(
     '/api/v1/procurement/material-source-config',
     requestHeaders,
   )
+}
+
+export async function fetchContractLedgerConfig(
+  requestHeaders?: HeadersInit,
+): Promise<ContractLedgerConfigApiResponse> {
+  return fetchPurchasingJson<ContractLedgerConfigApiResponse>(
+    '/api/v1/procurement/contract-ledger-config',
+    requestHeaders,
+  )
+}
+
+export async function fetchContractLedger(
+  query: {
+    year?: number
+    month?: number
+    signer?: string
+    contract_name?: string
+    counterparty?: string
+    all_years?: boolean
+    page?: number
+    page_size?: number
+  } = {},
+  requestHeaders?: HeadersInit,
+): Promise<ContractLedgerListResponse> {
+  const path = `/api/v1/procurement/contract-ledger${buildQueryString({
+    ...query,
+    all_years: query.all_years ? true : undefined,
+  })}`
+  return fetchPurchasingJson<ContractLedgerListResponse>(path, requestHeaders)
 }
 
 export async function fetchPurchaseOrders(

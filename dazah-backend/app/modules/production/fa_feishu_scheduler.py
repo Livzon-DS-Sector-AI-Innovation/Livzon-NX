@@ -537,7 +537,13 @@ async def run_scheduled_fa_sync() -> None:
     from app.core.database import async_session_factory
 
     async with async_session_factory() as session:
-        results = await run_fa_sync(FA_SYNC_MODULES, session)
+        from app.shared import sync_control as control
+
+        async with control.executing("production:ledger:FA", control.DEFAULT) as log:
+            if log is None:
+                return
+            results = await run_fa_sync(FA_SYNC_MODULES, session)
+            control.record_result(log, results)
     errors = [m for m, r in results.items() if isinstance(r, dict) and "error" in r]
     total_new: int = sum(
         int(r.get("rows", r.get("batches", 0)) or 0)

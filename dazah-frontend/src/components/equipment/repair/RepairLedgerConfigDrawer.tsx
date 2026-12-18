@@ -1,5 +1,6 @@
 'use client'
 
+import SourceSchedule, { announceSyncChange } from '@/components/shared/SourceSchedule'
 import { useCallback, useEffect, useState } from 'react'
 import {
   App, Button, Drawer, Form, Input, Select, Space, Switch, Tag, Typography,
@@ -64,7 +65,7 @@ export function RepairLedgerConfigDrawer({
   useEffect(() => {
     if (!open) return
     let cancelled = false
-    Promise.all([fetchRepairConfig(workshopCode), fetchFeishuApps()])
+    Promise.all([fetchRepairConfig(workshopCode), fetchFeishuApps('equipment:maintenance')])
       .then(([config, appList]) => {
         if (cancelled) return
         setDetail(config)
@@ -147,6 +148,7 @@ export function RepairLedgerConfigDrawer({
       form.setFieldValue('app_secret', '')
       message.success('检修表配置已保存')
       setReloadKey((value) => value + 1)
+      announceSyncChange('equipment:maintenance')
       onSaved()
     } catch (error) {
       message.error((error as Error).message || '保存检修表配置失败')
@@ -205,8 +207,8 @@ export function RepairLedgerConfigDrawer({
         {detail && (
           <div style={{ fontSize: 13, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
             {detail.enabled
-              ? <span style={{ color: '#1aae39' }}>● 同步已启用</span>
-              : <span style={{ color: '#c0392b' }}>● 同步未启用</span>}
+              ? <span style={{ color: '#1aae39' }}>● 数据源已启用</span>
+              : <span style={{ color: '#c0392b' }}>● 数据源未启用</span>}
             {detail.last_test_status && (
               <span>
                 最近测试：
@@ -231,12 +233,13 @@ export function RepairLedgerConfigDrawer({
 
         <Form form={form} layout="vertical" requiredMark={false} disabled={loading}>
           <Form.Item
-            name="is_enabled" label="启用自动同步"
+            name="is_enabled" label="启用数据源"
             valuePropName="checked"
-            extra="关闭后平台停止自动同步，已同步数据仍可查看"
+            extra="停用后手动和自动同步均不可用，已同步数据仍可查看"
           >
             <Switch />
           </Form.Item>
+          {open && <SourceSchedule key={workshopCode} page="equipment:maintenance" code={workshopCode} disabled={saving} />}
           <Form.Item
             name="feishu_app_id" label="飞书自建应用"
             rules={[{ required: true, message: '请选择已登记应用，或选择「手动输入新应用」' }]}

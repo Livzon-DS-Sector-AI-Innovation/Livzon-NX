@@ -27,7 +27,8 @@ function load(source) {
 function node(item) {
   return { key: item.key, name: item.label, path: item.path || '',
     icon: item.icon || null, permission_code: item.permission || null,
-    disabled: Boolean(item.disabled), children: item.children?.map(node) || null }
+    disabled: Boolean(item.disabled),
+    children: item.children?.filter(child => !child.anyOfPageKeys?.length).map(node) || null }
 }
 const { moduleMenus } = load(path.join(root, 'src/lib/menu-config.ts'))
 const reviewedModules = new Set(['production', 'hr', 'warehouse', 'quality', 'procurement', 'equipment', 'energy'])

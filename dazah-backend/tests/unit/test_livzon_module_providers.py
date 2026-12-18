@@ -7,6 +7,7 @@ def test_requested_modules_are_discovered_from_registry():
     ensure_agent_tools_registered()
     for code in (
         "production",
+        "equipment",
         "warehouse",
         "procurement",
         "hr",

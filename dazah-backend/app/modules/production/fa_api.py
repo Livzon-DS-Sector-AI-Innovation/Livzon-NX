@@ -2,7 +2,7 @@
 import logging
 from typing import Any
 
-from fastapi import Depends, Query
+from fastapi import Depends, HTTPException, Query
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +14,12 @@ from app.modules.production.fa_models import (
     FaFermentationBatch,
     FaFermentationSubBatch,
 )
+from app.modules.production.fa_stage_access import (
+    fa_stage_access,
+    require_fa_cross_stage_access,
+    require_fa_cross_stage_operation,
+)
+from app.platform.identity.data_scope import current_page_actor
 from app.shared.module_api import create_module_router
 from app.shared.module_registry import MODULES_BY_CODE
 
@@ -58,7 +64,11 @@ def format_sub(s: FaFermentationSubBatch) -> dict[str, Any]:
 # ========== 主批 API ==========
 
 
-@router.get("/fa/fermentation/batches", summary="发酵液放罐 — 主批列表（含子批）")
+@router.get(
+    "/fa/fermentation/batches",
+    summary="发酵液放罐 — 主批列表（含子批）",
+    dependencies=[Depends(require_fa_cross_stage_access)],
+)
 async def list_batches(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
@@ -122,7 +132,9 @@ async def list_batches(
 
 
 @router.get(
-    "/fa/fermentation/flat-list", summary="发酵液放罐 — 平铺列表（飞书原表格式）"
+    "/fa/fermentation/flat-list",
+    dependencies=[Depends(require_fa_cross_stage_access)],
+    summary="发酵液放罐 — 平铺列表（飞书原表格式）",
 )
 async def list_flat(
     page: int = Query(1, ge=1),
@@ -195,7 +207,11 @@ async def list_flat(
     )
 
 
-@router.get("/fa/fermentation/batches/{tank_no}", summary="发酵液放罐 — 主批详情")
+@router.get(
+    "/fa/fermentation/batches/{tank_no}",
+    summary="发酵液放罐 — 主批详情",
+    dependencies=[Depends(require_fa_cross_stage_access)],
+)
 async def get_batch(
     tank_no: str,
     session: AsyncSession = Depends(get_db),
@@ -234,7 +250,11 @@ async def get_batch(
 # ========== 子批 API ==========
 
 
-@router.put("/fa/fermentation/sub-batches/{sub_id}", summary="更新子批记录")
+@router.put(
+    "/fa/fermentation/sub-batches/{sub_id}",
+    summary="更新子批记录",
+    dependencies=[Depends(require_fa_cross_stage_operation)],
+)
 async def update_sub_batch(
     sub_id: str,
     data: dict[str, Any],
@@ -260,6 +280,22 @@ async def update_sub_batch(
 # ========== 酸化过滤 API ==========
 
 
+_ACIDIFICATION_CROSS_STAGE_FIELDS = frozenset({
+    "发酵液体积（kl)", "发酵液含量（g/L）", "发酵液罐产（kg）",
+    "理论酸化液含量（g/L）", "批收率", "渣损失率（渣苯丙量/罐产）",
+    "渣体积/发酵液体积", "酸化液/发酵液体积", "滤液体积/发酵液体积",
+    "平衡率",
+})
+
+
+async def _can_read_fermentation_in_acidification(db: AsyncSession) -> bool:
+    actor = current_page_actor.get()
+    if actor is None:
+        return False
+    fermentation, _ = await fa_stage_access(db, actor)
+    return fermentation
+
+
 @router.get("/fa/acidification/flat-list", summary="酸化过滤 — 平铺列表")
 async def list_acidification(
     page: int = Query(1, ge=1),
@@ -269,6 +305,7 @@ async def list_acidification(
     session: AsyncSession = Depends(get_db),
 ) -> Any:
     """返回平铺列表，_is_first 标记 rowSpan 起始行"""
+    see_fermentation = await _can_read_fermentation_in_acidification(session)
     q = select(FaAcidificationRecord).order_by(FaAcidificationRecord.id.asc())
     count_q = select(func.count()).select_from(FaAcidificationRecord)
 
@@ -332,6 +369,9 @@ async def list_acidification(
             "平衡率": r.平衡率,
             "消泡剂使用量（L）": r.消泡剂使用量_L,
         }
+        if not see_fermentation:
+            for field in _ACIDIFICATION_CROSS_STAGE_FIELDS:
+                item.pop(field, None)
         item["_is_first"] = str(item["批号"] or "") != last_batch
         last_batch = str(item["批号"] or "")
         items.append(item)
@@ -610,7 +650,11 @@ async def list_decolor_centrifuge(
     )
 
 
-@router.get("/fa/intermediate/list", summary="母液中间体 — 列表")
+@router.get(
+    "/fa/intermediate/list",
+    summary="母液中间体 — 列表",
+    dependencies=[Depends(require_fa_cross_stage_access)],
+)
 async def list_intermediate(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=200),
@@ -688,6 +732,8 @@ async def monthly_averages(
 ) -> Any:
     if table not in AVG_TABLES:
         return success_response(None, message=f"未知表: {table}", status_code=400)
+    if table in {"fermentation_batches", "intermediate_records"}:
+        await require_fa_cross_stage_access(session)
     tbl, date_col = AVG_TABLES[table]
 
     cols_sql = text("""
@@ -699,6 +745,13 @@ async def monthly_averages(
     num_cols = [
         r[0] for r in col_rows if r[0] not in ("created_at", "updated_at", "is_deleted")
     ]
+    if table == "acidification_records" and not await (
+        _can_read_fermentation_in_acidification(session)
+    ):
+        num_cols = [
+            column for column in num_cols
+            if column not in _ACIDIFICATION_CROSS_STAGE_FIELDS
+        ]
     if not num_cols:
         return success_response({"data": [], "columns": []})
 
@@ -718,7 +771,11 @@ async def monthly_averages(
 # ========== 手动同步 API ==========
 
 
-@router.post("/fa/sync/trigger", summary="手动触发 FA 飞书同步")
+@router.post(
+    "/fa/sync/trigger",
+    summary="手动触发 FA 飞书同步",
+    dependencies=[Depends(require_fa_cross_stage_operation)],
+)
 async def trigger_fa_sync(
     data: dict[str, Any] = {},
     session: AsyncSession = Depends(get_db),
@@ -738,8 +795,13 @@ async def trigger_fa_sync(
         ],
     )
     from app.modules.production.fa_feishu_scheduler import run_fa_sync
+    from app.shared import sync_control as control
 
-    results = await run_fa_sync(modules, session)
+    async with control.executing("production:ledger:FA", control.MANUAL) as log:
+        if log is None:
+            raise HTTPException(409, "同步任务正在执行")
+        results = await run_fa_sync(modules, session)
+        control.record_result(log, results)
     errors = [m for m, r in results.items() if isinstance(r, dict) and "error" in r]
     return success_response(
         {"results": results, "errors": len(errors)},

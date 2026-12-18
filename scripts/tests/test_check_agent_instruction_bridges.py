@@ -39,6 +39,18 @@ def test_matching_bridge_passes(instruction_tree: Path) -> None:
     assert checker.validate_bridges(instruction_tree) == []
 
 
+@pytest.mark.parametrize("extra", ["# rules", "@AGENTS.md", "@other.md", ""])
+def test_bridge_must_contain_only_one_import(instruction_tree: Path, extra: str) -> None:
+    (instruction_tree / "AGENTS.md").write_text("# Rules\n", encoding="utf-8")
+    (instruction_tree / "CLAUDE.md").write_text(f"@AGENTS.md\n{extra}\n", encoding="utf-8")
+    assert checker.validate_bridges(instruction_tree)
+
+
+def test_orphan_cannot_hide_by_omitting_import(instruction_tree: Path) -> None:
+    (instruction_tree / "CLAUDE.md").write_text("# Rules", encoding="utf-8")
+    assert checker.validate_bridges(instruction_tree)
+
+
 @pytest.mark.parametrize(
     ("files", "error"),
     [

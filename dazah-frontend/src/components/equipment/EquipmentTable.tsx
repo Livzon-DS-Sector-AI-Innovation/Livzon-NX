@@ -8,6 +8,7 @@ import { useEquipmentStore } from '@/stores/equipment'
 import { linkPrimary, linkWarning } from '@/components/equipment/shared-styles'
 import { EquipmentImportArchiveDrawer } from './EquipmentImportArchiveDrawer'
 import { EquipmentImportModal } from './EquipmentImportModal'
+import EquipmentProductionHistory from './EquipmentProductionHistory'
 import { usePagePermissions } from '@/hooks/usePagePermissions'
 
 const statusOptions: { label: EquipmentStatus; value: EquipmentStatus }[] = (
@@ -54,7 +55,9 @@ export function EquipmentTable({ loading = false, equipments, total, page, pageS
 
   const [importOpen, setImportOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
+  const [history, setHistory] = useState<Equipment>()
   const { canImport, canOperate, canQuery } = usePagePermissions('equipment:assets')
+  const canViewHistory = canQuery && workshopCode === '103'
 
   // 展开行渲染：设备完整信息
   const expandedRowRender = (record: Equipment) => (
@@ -88,16 +91,18 @@ export function EquipmentTable({ loading = false, equipments, total, page, pageS
       title: '状态', dataIndex: 'status', key: 'status', width: 64,
       render: (v: string) => <Tag color={STATUS_TAG_COLOR[v] || 'default'}>{v}</Tag>,
     },
-    ...(canOperate ? [{
-      title: '操作', key: 'action', width: 180, fixed: 'right' as const,
+    ...(canOperate || canViewHistory ? [{
+      title: '操作', key: 'action', width: canViewHistory ? (canOperate ? 220 : 105) : 180, fixed: 'right' as const,
       render: (_: unknown, record: Equipment) => (
-        <Space size={8}>
-          <span role="button" style={linkWarning} onClick={() => openRepairDrawer(record.id)}>
+        <Space size={8} wrap>
+          {canViewHistory && <Button size="small" type="link" style={{ paddingInline: 0 }}
+            onClick={() => setHistory(record)}>生产履历</Button>}
+          {canOperate && <span role="button" style={linkWarning} onClick={() => openRepairDrawer(record.id)}>
             <ToolOutlined />报修
-          </span>
-          <span role="button" style={linkPrimary} onClick={() => openEquipmentDrawer(record)}>
+          </span>}
+          {canOperate && <span role="button" style={linkPrimary} onClick={() => openEquipmentDrawer(record)}>
             <EditOutlined />编辑
-          </span>
+          </span>}
         </Space>
       ),
     }] : []),
@@ -109,6 +114,8 @@ export function EquipmentTable({ loading = false, equipments, total, page, pageS
 
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {canViewHistory && history && <EquipmentProductionHistory key={history.id} equipmentName={history.name} equipmentId={history.id}
+        onClose={() => setHistory(undefined)} />}
       {/* 筛选行 */}
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
         <Input

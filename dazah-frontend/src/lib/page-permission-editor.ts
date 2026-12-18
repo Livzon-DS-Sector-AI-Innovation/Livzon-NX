@@ -1,5 +1,5 @@
 import type { components } from '@/types/generated/schema'
-import { productionPageSections } from '@/lib/production-overview-sections'
+import { IPC_PHOTO_PAGE_KEY, productionPageSections } from '@/lib/production-overview-sections'
 import { getPermissionModuleName } from '@/lib/menu-config'
 
 export type PageLevel = 'access' | 'query' | 'operate'
@@ -113,7 +113,7 @@ export function pageGrantChangeKind(
 ): PageGrantChangeKind {
   const allSections = workshopOptions
     ? ['*', ...Object.keys(workshopOptions), ...(before.visibleSections ?? []), ...(after.visibleSections ?? [])]
-    : productionPageSections(pageKey).map((item) => item.key)
+    : pageKey === IPC_PHOTO_PAGE_KEY ? [] : productionPageSections(pageKey).map((item) => item.key)
   const previous = grantFacts(before, allSections)
   const next = grantFacts(after, allSections)
   const added = [...next].some((fact) => !previous.has(fact))
@@ -155,7 +155,7 @@ export function pageGrantChanges(
         ? '全部生产数据' : scopes[grant.scopeType] || '未配置范围') : '',
       PAGE_DATA_SCOPE_VISIBLE && grant.scopeType === 'departments' ? grant.departmentIds.map((id) => departmentNames.get(id) || '已失效部门').join('、') : '',
       ...grant.sensitiveActions.map((key) => definition.sensitive_actions?.find((action) => action.key === key)?.name || '已失效业务动作'),
-      productionPageSections(definition.page_key).length ? `可见项：${grant.visibleSections == null ? '全部' : grant.visibleSections.map((key) =>
+      productionPageSections(definition.page_key).length ? `可见项：${grant.visibleSections == null ? (definition.page_key === IPC_PHOTO_PAGE_KEY ? '无' : '全部') : grant.visibleSections.map((key) =>
         productionPageSections(definition.page_key).find((item) => item.key === key)?.label || key,
       ).join('、') || '无'}` : '',
       workshops ? (grant.visibleSections === null || grant.visibleSections === undefined

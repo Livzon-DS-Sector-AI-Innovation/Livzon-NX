@@ -12,7 +12,7 @@ const access = vi.hoisted(() => ({ canImport: false, canExport: false, canEnter:
 vi.mock('@/stores/auth', () => ({ useAuthStore: (selector: (state: { hasPagePermission: (page: string, level: string, action?: string) => boolean }) => boolean) => selector({
   hasPagePermission: (page, level, action) => level === 'operate' && (
     (page === 'energy:reports' && !action && access.canEnter) ||
-    (page === 'energy:settings' && action === 'bulk_import' && access.canImport) ||
+    (page === 'energy:reports' && action === 'bulk_import' && access.canImport) ||
     (page === 'energy:reports' && action === 'sensitive_export' && access.canExport)
   ),
 }) }))
@@ -93,11 +93,11 @@ describe('monthly original workbook views', () => {
     expect(node.textContent).toContain('导入 Excel')
     await act(async () => root?.unmount())
   })
-  it.each([false, true])('removes the persistent notice and opens imports only for authorized users (allowed=%s)', async allowed => {
+  it.each([[false, false], [false, true], [true, false], [true, true]])('opens imports only for authorized users (dark=%s, allowed=%s)', async (dark, allowed) => {
     access.canImport = allowed
     const node = document.createElement('div'); document.body.append(node)
     const root = createRoot(node)
-    await act(async () => root.render(<App><EnergyWorkbookClient year={2026} month={7} dataset="日总量" /></App>))
+    await act(async () => root.render(<ConfigProvider theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm }}><App><EnergyWorkbookClient year={2026} month={7} dataset="日总量" /></App></ConfigProvider>))
     expect(node.textContent).not.toContain('按原表逐日查看')
     expect(node.textContent).not.toContain('导出报表')
     expect(node.querySelector('[role=alert]')).toBeNull()

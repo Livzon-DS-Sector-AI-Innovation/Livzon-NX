@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import {Button, Modal, Checkbox, Typography, App, Tag} from 'antd'
 import { SyncOutlined } from '@ant-design/icons'
-import { useProductionPermissions, type ProductionPageKey } from './useProductionPermissions'
+import { PRODUCTION_PAGE_KEYS, useProductionPermissions, type ProductionPageKey } from './useProductionPermissions'
 
 const { Text, Paragraph } = Typography
 const API = (p: string) => `/api/v1/production${p}`
@@ -22,7 +22,9 @@ const MODULES = [
 export default function FASheetsSyncButton({ pageKey }: { pageKey?: ProductionPageKey }) {
   const { message } = App.useApp()
   const permissions = useProductionPermissions(pageKey || 'production:overview')
-  const canSync = !pageKey || permissions.canSync
+  const fermentation = useProductionPermissions(PRODUCTION_PAGE_KEYS.workshop103Phenylalanine)
+  const extraction = useProductionPermissions(PRODUCTION_PAGE_KEYS.workshop203)
+  const canSync = extraction.canSync && fermentation.canOperate && (!pageKey || permissions.canSync)
   const [visible, setVisible] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [selected, setSelected] = useState<string[]>(MODULES.map(m => m.key))

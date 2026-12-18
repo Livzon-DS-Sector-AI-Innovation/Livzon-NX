@@ -181,7 +181,7 @@ function SyncBar({
         </Button>}
       </div>
       <p style={{ fontSize: 12, color: '#b5b1a8', margin: 0 }}>
-        巡检数据在飞书多维表格录入，平台每 5 分钟自动同步
+        巡检数据在飞书多维表格录入，平台按车间同步设置更新
       </p>
     </div>
   )

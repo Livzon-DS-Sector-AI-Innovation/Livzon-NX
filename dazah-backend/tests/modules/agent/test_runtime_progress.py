@@ -39,6 +39,43 @@ CONTRACTS = "procurement.list_contract_records"
 REQUEST = "核对采购供应商及合同情况"
 
 
+@pytest.mark.anyio
+async def test_progress_time_and_verified_receipt_are_persisted(monkeypatch):
+    run = SimpleNamespace(id=uuid4(), session_id=uuid4(), sequence=0, checkpoint={})
+    user = SimpleNamespace(id=uuid4(), grant_version=1)
+    events = []
+    monkeypatch.setattr(
+        worker, "record", lambda _db, _run, kind, data: events.append((kind, data))
+    )
+    worker.record_progress(None, run, "query-1", "query", "completed", "已核对")
+    assert datetime.fromisoformat(events[0][1]["occurred_at"]).tzinfo is not None
+    receipt = {"page_path": "/purchasing/request/office", "record_id": "rec-1"}
+
+    async def save(_db, **values):
+        return SimpleNamespace(
+            id=uuid4(),
+            content=values["content"],
+            created_at=datetime.now(UTC),
+            message_metadata=values["metadata"],
+        )
+
+    monkeypatch.setattr(
+        worker,
+        "AgentService",
+        lambda _s: SimpleNamespace(repo=SimpleNamespace(add_message=save)),
+    )
+    await worker.complete(None, run, user, "已完成", facts={"business": receipt})
+    assert run.result["message"]["metadata"]["business"] == receipt
+    await worker.complete(
+        None,
+        run,
+        user,
+        "已通过",
+        facts={"purchase_request_id": "r1", "purchase_status": "approved"},
+    )
+    assert run.result["message"]["metadata"]["business"]["record_id"] == "r1"
+
+
 def review_input(evidence):
     return ReviewInput(
         evidence=evidence,
@@ -195,6 +232,26 @@ async def test_review_distinguishes_user_input_from_a_complete_empty_result(
             and "向你确认缺少的条件" in call.args[3]
             for call in progress.await_args_list
         )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "gap"), [
+    ("timeout", "coverage"), ("budget_exhausted", "coverage"),
+    ("inconsistent", "conflict"), ("unavailable", "coverage"), ("complete", "none"),
+])
+async def test_review_cannot_clear_a_verified_scan_gap(
+    monkeypatch, review_worker, status, gap,
+):
+    work, _ = review_worker
+    monkeypatch.setattr(work, "publish_progress", AsyncMock())
+    model = AsyncMock(return_value={"action": "answer", "gap": "none"})
+    monkeypatch.setattr(worker, "llm_client", SimpleNamespace(chat_json=model))
+    source = {
+        "operation": SUPPLIERS, "result_kind": "records", "rows_returned": 2,
+        "coverage": {"status": status, "rows_read": 2, "pages_read": 1},
+    }
+    context = review_input([{"operation": SUPPLIERS, "query_source": source}])
+    assert await work.review_evidence(REQUEST, context) == Review(gap=gap)
 
 
 @pytest.mark.asyncio
@@ -490,11 +547,16 @@ async def test_progress_replay_and_history_obey_run_grants(
     actor = owner
     planned = {"step_id": "plan-1", "stage": "plan", "text": "我会先核对供应商。"}
     query = {"step_id": "query-1-1", "stage": "query", "text": "正在查询供应商。"}
+    now = datetime.now(UTC)
+    timestamp = now.isoformat().replace("+00:00", "Z")
+    monkeypatch.setattr(worker, "utcnow", lambda: now)
     latest_query = {
+        "occurred_at": timestamp,
         "step_id": "query-2", "stage": "query", "status": "completed",
         "text": "已取得合同。", "sequence": 5,
     }
     failed_review = {
+        "occurred_at": timestamp,
         "step_id": "review-2", "stage": "review", "status": "failed",
         "text": "未能核对合同。", "sequence": 7,
     }
@@ -614,6 +676,7 @@ async def test_progress_replay_and_history_obey_run_grants(
             ]
             run_progress = (await client.get(run_path)).json()["progress"]
             assert run_progress[-1] == {
+                "occurred_at": timestamp,
                 "step_id": "query-3", "stage": "query", "status": "failed",
                 "text": "正在补查合同（任务已取消，步骤未完成）", "sequence": 8,
             }

@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { usePathname, useSearchParams } from "next/navigation"
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Avatar } from "antd"
 import { LoadingOutlined, UserOutlined } from "@ant-design/icons"
 import { LogoutForm } from "@/components/auth/LogoutForm"
@@ -19,6 +19,22 @@ interface TopNavProps {
 }
 
 export function TopNav({ user, modules, impersonationNotice }: TopNavProps) {
+  const navRef = useRef<HTMLElement>(null)
+  const [navWidth, setNavWidth] = useState(0)
+  useEffect(() => {
+    const nav = navRef.current
+    if (!nav) return
+    const observer = new ResizeObserver(([entry]) => setNavWidth(entry.contentRect.width))
+    observer.observe(nav)
+    return () => observer.disconnect()
+  }, [])
+
+  // Budget 80px per stacked tab, or 96px with the icon beside the label, including gaps.
+  const stacked = !impersonationNotice && modules.length > 0 && navWidth >= modules.length * 80
+  const capacity = Math.max(1, Math.floor(navWidth / 96))
+  const rows = stacked ? 1 : Math.max(1, Math.ceil(modules.length / capacity))
+  const columns = Math.ceil(modules.length / rows)
+
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const activeModule = pathname.split("/")[1] || "production"
@@ -41,56 +57,61 @@ export function TopNav({ user, modules, impersonationNotice }: TopNavProps) {
     return () => window.clearTimeout(timeout)
   }, [pendingNavigation])
 
-
   return (
-    <header className="h-16 bg-[var(--color-canvas)] border-b border-[var(--color-hairline)] flex items-center px-2 sm:px-5 shrink-0">
-      <div className={`flex h-full min-w-0 flex-1 items-center ${impersonationNotice ? styles.impersonationNavigation : ''}`}>
-        {/* Logo */}
-        <div className="flex items-center gap-2.5 mr-2 lg:mr-4 shrink-0">
-          <div className="w-7 h-7 rounded-[var(--rounded-md)] bg-[var(--color-primary-fill)] flex items-center justify-center">
-            <span className="text-white text-xs font-semibold">API</span>
-          </div>
-          <div className="hidden lg:flex flex-col">
-            <span className="text-[var(--color-charcoal)] text-[15px] font-semibold tracking-tight leading-tight">
-              原料药
-            </span>
-            <span className="text-[var(--color-steel)] text-[11px] leading-tight">
-              丽珠集团（宁夏）制药有限公司
-            </span>
-          </div>
+    <header
+      className={`min-h-16 max-h-[65dvh] overflow-y-auto grid grid-cols-[auto_minmax(0,1fr)_auto] gap-y-1 py-1 bg-[var(--color-canvas)] border-b border-[var(--color-hairline)] items-center px-2 sm:px-5 shrink-0 ${impersonationNotice ? styles.impersonationHeader : ''}`}
+    >
+      {/* Logo */}
+      <div className="flex items-center gap-2.5 mr-2 lg:mr-4 shrink-0">
+        <div className="w-7 h-7 rounded-[var(--rounded-md)] bg-[var(--color-primary-fill)] flex items-center justify-center">
+          <span className="text-white text-xs font-semibold">API</span>
         </div>
-
-        {/* Module Tabs */}
-        <nav aria-label="业务模块" className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto scrollbar-hide h-full ml-2">
-          {modules.map((mod) => {
-            const isActive = activeModule === mod.key
-            const isPending = pendingModule === mod.key
-            return (
-              <Link
-                key={mod.key}
-                href={mod.path}
-                className="top-nav-tab"
-                aria-current={isActive ? "location" : undefined}
-                data-pending={isPending || undefined}
-                onClick={(event) => {
-                  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-                  if (!isActive) setPendingNavigation({ fromHref: currentHref, moduleKey: mod.key })
-                }}
-              >
-                {isPending
-                  ? <LoadingOutlined spin aria-hidden className="text-[16px]" />
-                  : <ModuleIcon name={mod.icon} className="w-4 h-4" />}
-                {mod.label}
-              </Link>
-            )
-          })}
-        </nav>
+        <div className="hidden lg:flex flex-col">
+          <span className="text-[var(--color-charcoal)] text-[15px] font-semibold tracking-tight leading-tight">
+            原料药
+          </span>
+          <span className="text-[var(--color-steel)] text-[11px] leading-tight">
+            丽珠集团（宁夏）制药有限公司
+          </span>
+        </div>
       </div>
+
+      {/* Module Tabs */}
+      <nav
+        ref={navRef}
+        aria-label="业务模块"
+        className={`${styles.modules} ${impersonationNotice ? styles.separateRow : ''}`}
+        data-stacked={stacked || undefined}
+        style={navWidth && columns ? { gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` } : undefined}
+      >
+        {modules.map((mod) => {
+          const isActive = activeModule === mod.key
+          const isPending = pendingModule === mod.key
+          return (
+            <Link
+              key={mod.key}
+              href={mod.path}
+              className="top-nav-tab"
+              aria-current={isActive ? "location" : undefined}
+              data-pending={isPending || undefined}
+              onClick={(event) => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                if (!isActive) setPendingNavigation({ fromHref: currentHref, moduleKey: mod.key })
+              }}
+            >
+              {isPending
+                ? <LoadingOutlined spin aria-hidden className="text-[16px]" />
+                : <ModuleIcon name={mod.icon} className="w-4 h-4" />}
+              <span>{mod.label}</span>
+            </Link>
+          )
+        })}
+      </nav>
 
       {impersonationNotice}
 
       {/* Right Section */}
-      <div className={`flex items-center gap-1.5 ml-2 lg:ml-4 shrink-0 ${impersonationNotice ? `${styles.impersonationActions} xl:ml-0 xl:flex-1 xl:justify-end` : ''}`}>
+      <div className={`col-start-3 row-start-1 flex items-center gap-1.5 ml-auto ${impersonationNotice ? styles.impersonationActions : ''}`}>
         <ToolbarActions key={user.id} user={user} />
         <div className={`ml-2 flex items-center gap-2 h-8 px-2 rounded-[var(--rounded-md)] ${impersonationNotice ? styles.impersonationAvatar : ''}`}>
           <Avatar

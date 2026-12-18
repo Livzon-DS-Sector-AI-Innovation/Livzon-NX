@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { resumeAgentRun, streamAgentMessage } from "./agent"
-import { followAgentRun } from "./agentRuntime"
+import { fetchConversationReferences, fetchPersonalMemory, followAgentRun } from "./agentRuntime"
 
 vi.mock("@/actions/agent-runtime", () => ({
   createAgentRun: vi.fn(async () => ({
@@ -23,6 +23,55 @@ function completedReply() {
 
 describe("Web Agent durable stream", () => {
   afterEach(() => vi.unstubAllGlobals())
+
+  it("reads scoped memory and references without caching or leaking denial details", async () => {
+    const request = vi.fn().mockResolvedValueOnce(Response.json({ enabled: false }))
+      .mockResolvedValueOnce(Response.json([]))
+      .mockResolvedValueOnce(Response.json({ detail: "internal" }, { status: 403 }))
+    vi.stubGlobal("fetch", request)
+    expect(await fetchPersonalMemory()).toEqual({ enabled: false })
+    expect(await fetchConversationReferences("a/b")).toEqual([])
+    expect(request).toHaveBeenCalledWith("/api/v1/agent/memory/personal", expect.objectContaining({ cache: "no-store" }))
+    expect(request).toHaveBeenCalledWith("/api/v1/agent/memory/references/a%2Fb", expect.objectContaining({ cache: "no-store" }))
+    await expect(fetchPersonalMemory()).rejects.not.toThrow("internal")
+  })
+
+  it("retries failed connections and detail reads without replaying delivered frames", async () => {
+    const request = vi.fn()
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce(new Response(event("thinking", 1, {})))
+      .mockRejectedValueOnce(new TypeError("offline"))
+      .mockResolvedValueOnce(new Response(""))
+      .mockResolvedValueOnce(completedReply())
+    vi.stubGlobal("fetch", request)
+    const onFrame = vi.fn()
+    await expect(followAgentRun({ id: "run-1" }, { onFrame })).resolves.toMatchObject({ status: "completed" })
+    expect(onFrame).toHaveBeenCalledOnce()
+    expect(request.mock.calls[3][1].headers["Last-Event-ID"]).toBe("1")
+  })
+
+  it("never retries permission errors and aborts backoff immediately", async () => {
+    const request = vi.fn().mockResolvedValueOnce(new Response("", { status: 403 }))
+      .mockRejectedValue(new TypeError("offline"))
+    vi.stubGlobal("fetch", request)
+    await expect(followAgentRun({ id: "run-1" }, { onFrame: vi.fn() })).rejects.toThrow()
+    expect(request).toHaveBeenCalledOnce()
+    const controller = new AbortController()
+    const pending = followAgentRun({ id: "run-1" }, { onFrame: vi.fn() }, controller.signal)
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    controller.abort()
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" })
+    expect(request).toHaveBeenCalledTimes(2)
+  })
+
+  it("rechecks status after a reader failure and retries unavailable gateways", async () => {
+    const request = vi.fn().mockResolvedValueOnce(new Response("", { status: 503 }))
+      .mockResolvedValueOnce(new Response(new ReadableStream({ start(c) { c.error(new TypeError("reset")) } })))
+      .mockResolvedValueOnce(completedReply())
+    vi.stubGlobal("fetch", request)
+    await expect(followAgentRun({ id: "run-1" }, { onFrame: vi.fn() })).resolves.toMatchObject({ status: "completed" })
+    expect(request).toHaveBeenCalledTimes(3)
+  })
 
   it("restores persisted events after disconnect and emits one canonical reply", async () => {
     const fetchMock = vi.fn()
@@ -53,6 +102,29 @@ describe("Web Agent durable stream", () => {
     vi.stubGlobal("fetch", fetchMock)
     await expect(streamAgentMessage({ message: "测试" }, {})).rejects.toThrow("任务事件顺序无效")
     await expect(streamAgentMessage({ message: "测试" }, {})).rejects.toThrow("任务事件顺序无效")
+  })
+
+  it("warns against resubmission after an unknown business outcome", async () => {
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(""))
+      .mockResolvedValueOnce(Response.json({ status: "failed", fault_code: "business_result_unknown" }))
+    vi.stubGlobal("fetch", fetchMock)
+    await expect(resumeAgentRun({ id: "run-1" }, {})).rejects.toThrow("避免重复提交")
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it("keeps progress timestamps and pending purchase receipts", async () => {
+    const step = { step_id: "query-1", status: "completed", stage: "query", text: "已核对", sequence: 1,
+      occurred_at: "2026-12-16T09:00:00Z" }
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response(event("agent_progress", 1, step)))
+      .mockResolvedValueOnce(Response.json({ status: "waiting_approval", session_id: "s",
+        result: { purchase_request_id: "rec-1", purchase_status: "pending_department_head" } })))
+    const onRunProgress = vi.fn()
+    const onDone = vi.fn()
+    await resumeAgentRun({ id: "run-1" }, { onRunProgress, onDone })
+    expect(onRunProgress).toHaveBeenCalledWith([step])
+    expect(onDone.mock.calls[0][0].message.metadata.business).toMatchObject({
+      record_id: "rec-1", page_path: "/purchasing/request/raw-auxiliary",
+    })
   })
 
   it("rebuilds public progress in canonical order after a dropped connection", async () => {

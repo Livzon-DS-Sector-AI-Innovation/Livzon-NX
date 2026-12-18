@@ -1,12 +1,16 @@
 'use client'
 
+import { useSearchParams } from 'next/navigation'
+import { getOverviewProductStages, isProductionProductCode } from '@/lib/production-workbench'
+import Link from 'next/link'
+import { isStatinProduct, statinBatchHref } from '@/lib/statin-batches'
 import ProductionConfirmButton from '@/components/production/ProductionConfirmButton'
 
 // 发酵车间生产实时看板（生产管理概览页，一期：计划驱动）
 // 数据源：最新排产 Excel 存档（当前扎帐周期块）+ 人工检修标注。
 // 实际完成/收率/合格率等指标待实际数据接入后启用（当前显示 --）。
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Card, Row, Col, Typography, Button, Tag, Table, App, Modal, Input, InputNumber, DatePicker, Drawer, Select, Statistic, Empty, Space, Tooltip } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
 import {
@@ -36,7 +40,6 @@ import { useProductContextStore } from '@/stores/product-context'
 import { PRODUCTION_OVERVIEW_PRODUCT_CODES, PRODUCTION_SCHEDULING_SECTIONS } from '@/lib/production-overview-sections'
 import { useAuthStore } from '@/stores/auth'
 import {
-  hasProductionOverviewStage,
   PRODUCTION_PAGE_KEYS,
   hasProductionOverviewSection,
   useProductionPermissions,
@@ -179,7 +182,11 @@ const STATUS_META: Record<string, { label: string; color: string }> = {
   dumped: { label: '已放罐', color: 'default' },
 }
 
-export default function ProductionDashboard() {
+export default function ProductionDashboardPage() {
+  return <Suspense><ProductionDashboard /></Suspense>
+}
+
+function ProductionDashboard() {
   const { message } = App.useApp()
   const productionUser = useAuthStore((state) => state.user)
   const { canOperate, canDelete, canExport } = useProductionPermissions(PRODUCTION_PAGE_KEYS.overview)
@@ -189,12 +196,18 @@ export default function ProductionDashboard() {
   )
   // 工段数据权限：发酵模块挂发酵权限，提炼汇总挂提炼权限，收率需双权限；
   // 概览页授权用户按页面数据范围（production_fermentation/extraction/all）解析
-  const canFerm = hasProductionOverviewStage(productionUser, 'fermentation')
-  const canExtract = hasProductionOverviewStage(productionUser, 'extraction')
+  const requestedProduct = useSearchParams()?.get('product')
+  const productCode = useProductContextStore((s) => s.productCode)
+  const { fermentation: canFerm, extraction: canExtract } = getOverviewProductStages(productionUser, productCode)
+  const statinProduct = canFerm && isStatinProduct(productCode) ? productCode : undefined
+  const batchHref = statinProduct ? (batchNo: string) => statinBatchHref(statinProduct, batchNo) : undefined
+  const displayBatch = (batchNo: string | null | undefined) => batchNo && batchHref
+    ? <Link href={batchHref(batchNo)}>{batchNo}</Link> : batchNo || '-'
   const hiddenOverviewCodes = useMemo(
-    () => PRODUCTION_OVERVIEW_PRODUCT_CODES.filter(
-      (code) => !hasProductionOverviewSection(productionUser, code),
-    ),
+    () => PRODUCTION_OVERVIEW_PRODUCT_CODES.filter((code) => {
+      const { fermentation, extraction } = getOverviewProductStages(productionUser, code)
+      return !hasProductionOverviewSection(productionUser, code) || (!fermentation && !extraction)
+    }),
     [productionUser],
   )
   const canViewSalesPlan = hasProductionOverviewSection(productionUser, 'sales_plan')
@@ -211,7 +224,6 @@ export default function ProductionDashboard() {
   // 周期回看：空串 = 今天所在周期；否则为所选周期内任意日期
   // 当前产品上下文（导航块切换），看板按此产品取数；
   // SUMMARY 为汇总视图（五产线聚合），非单一产品
-  const productCode = useProductContextStore((s) => s.productCode)
   // 查看月份按视图（产品 Tab / 汇总）各自独立，互不联动；
   // 会话内记住各自的月份，刷新后回到当月（'' = 当月）
   const [viewDateMap, setViewDateMap] = useState<Record<string, string>>({})
@@ -726,7 +738,6 @@ export default function ProductionDashboard() {
   const yieldPending = kpi?.yield_pending ?? 0
   const runningCount = kpi?.running ?? 0
   const notStarted = kpi?.pending ?? 0
-  const capacityMode = plannedCapacityKg != null && plannedCapacityKg > 0
 
   // 理论批次：按排产计划，截至今天应放罐的批次数（放罐日期已到期的计划批次）。
   // 后端 month_done_planned 即该口径；设备利用率 = 实际已放罐（已录产量）
@@ -800,7 +811,7 @@ export default function ProductionDashboard() {
       dataIndex: 'batch_no',
       key: 'batch_no',
       width: 110,
-      render: (v: string | null) => v || '-',
+      render: displayBatch,
     },
     {
       title: '移种时间',
@@ -934,7 +945,7 @@ export default function ProductionDashboard() {
       width: 64,
       render: (v: string | null | undefined) => v || '-',
     },
-    { title: '批次号', dataIndex: 'batch_no', key: 'batch_no' },
+    { title: '批次号', dataIndex: 'batch_no', key: 'batch_no', render: displayBatch },
     {
       title: '放罐日期',
       dataIndex: 'dump_date',
@@ -994,7 +1005,7 @@ export default function ProductionDashboard() {
       // 直观区分，避免整行 "-" 被误读为数据丢失
       render: (v: string, record: FermentationBatchActual) => (
         <span>
-          {v}
+          {displayBatch(v)}
           {record.dump_date == null && record.yield_kg == null ? (
             <Tag style={{ marginInlineStart: 6 }}>未放罐</Tag>
           ) : record.yield_kg == null ? (
@@ -1254,7 +1265,9 @@ export default function ProductionDashboard() {
     <div className="p-4 flex flex-col gap-3">
       {/* 顶部导航块：第 4 位为当前产品 L-苯丙氨酸，第 5/6 位洛伐他汀/美伐他汀
           （复用 MP 管线），首位为汇总 Tab（原地切换五产线聚合视图） */}
-      <BoardNavBlocks hideCodes={hiddenOverviewCodes} />
+      <BoardNavBlocks hideCodes={hiddenOverviewCodes}
+        initialProduct={isProductionProductCode(requestedProduct) && !hiddenOverviewCodes.includes(requestedProduct)
+          ? requestedProduct : undefined} />
 
       {/* 顶部标题卡：汇总态标题切换、单产品操作按钮隐藏 */}
       <Card
@@ -1280,6 +1293,11 @@ export default function ProductionDashboard() {
                 onClick={() => setHaltHistoryOpen(true)}
               >
                 停产历史
+              </Button>
+            )}
+            {!isSummaryView && statinProduct && (
+              <Button size="small" type="text" href={statinBatchHref(statinProduct)}>
+                发酵批次详情
               </Button>
             )}
             {/* 当前产线的计划外异常台账入口：屏幕居中弹出悬浮大卡片，
@@ -1764,18 +1782,8 @@ export default function ProductionDashboard() {
             className="shadow-sm"
             styles={{ body: { padding: '12px 20px' } }}
           >
-            <div className="flex items-center justify-between flex-wrap gap-1">
-              <div className="flex items-center gap-2 flex-wrap">
-                <Text strong>{isCurrent ? '本月发酵进度' : '历史发酵进度'}</Text>
-                {!isCurrent && <Tag color="orange">历史周期</Tag>}
-              </div>
-              {!capacityMode && isCurrent && (
-                <Text type="secondary" style={{ fontSize: 12 }}>
-                  未设置计划产能，进度暂按批次数展示；请编辑「本月计划产能」后切换产能口径
-                </Text>
-              )}
-            </div>
             <BatchProgressBar
+              title={isCurrent ? '本月发酵进度' : <>历史发酵进度<Tag color="orange">历史周期</Tag></>}
               doneCount={doneWithYield}
               pendingCount={yieldPending}
               runningCount={runningCount}
@@ -1796,6 +1804,7 @@ export default function ProductionDashboard() {
             {showBatchTimeline ? (
               <BatchStatusTable
                 batches={board?.batches ?? []}
+                batchHref={batchHref}
                 isCurrent={isCurrent}
                 canOperate={canOperate}
                 canDelete={canDelete}

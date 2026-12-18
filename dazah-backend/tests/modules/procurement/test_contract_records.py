@@ -21,9 +21,18 @@ from app.modules.procurement.schemas import (
 SimpleNamespace: Any = _SimpleNamespace
 
 
+class _EmptyResult:
+    def scalar_one_or_none(self: Any) -> None:
+        return None
+
+
 class FakeDb:
     async def flush(self: Any) -> None:
         return None
+
+    async def execute(self: Any, statement: Any) -> _EmptyResult:
+        del statement
+        return _EmptyResult()
 
 
 class FakeContractRecordRepository:
@@ -146,6 +155,8 @@ async def test_generate_and_store_contract_persists_record_and_local_file(
         filename,
         content_type,
         record,
+        ledger_status,
+        ledger_message,
     ) = await procurement_service.generate_and_store_contract(
         cast(Any, FakeDb)(),
         _payload(),
@@ -159,6 +170,8 @@ async def test_generate_and_store_contract_persists_record_and_local_file(
     assert record.seller_name == "测试供应商有限公司"
     assert record.payload["title"] == "测试耗材采购合同"
     assert record.file_size == len(b"contract-bytes")
+    assert ledger_status == "skipped"
+    assert ledger_message == "合同台账尚未绑定，未写入飞书表格"
     assert (
         tmp_path / "procurement" / "contracts" / str(record.id) / filename
     ).read_bytes() == b"contract-bytes"

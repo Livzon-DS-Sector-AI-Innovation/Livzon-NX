@@ -12,6 +12,9 @@ from app.core.exceptions import AppException
 from app.platform.integrations.feishu.client import FeishuApiError, FeishuClient
 
 SHEET_LINK_PATTERN = re.compile(r"/sheets/([A-Za-z0-9]+)")
+# 合同台账实际列停在税率附近；宽表的空列不读，避免一次拉上百列。
+LEDGER_COLUMN_CAP = 20
+VALUE_ROW_CHUNK = 400
 
 
 def parse_sheet_token(link: str) -> str:
@@ -66,8 +69,8 @@ async def read_sheet_grid(
             timeout=60.0,
         )
         grid_raw: list[list[Any]] = (
-            ((values.get("data") or {}).get("valueRange") or {}).get("values") or []
-        )
+            (values.get("data") or {}).get("valueRange") or {}
+        ).get("values") or []
         grid = [
             [("" if cell is None else str(cell)).strip() for cell in row]
             for row in grid_raw
@@ -84,3 +87,148 @@ async def read_sheet_grid(
         raise
     except Exception as exc:  # noqa: BLE001 - 网络/权限类错误统一转友好提示
         raise _friendly_error(exc) from exc
+
+
+def column_letter(count: int) -> str:
+    """把 1 起的列数收成 A1 列字母，最多到台账读取上限。"""
+    index = min(max(count, 1), LEDGER_COLUMN_CAP)
+    letters = ""
+    while index:
+        index, remainder = divmod(index - 1, 26)
+        letters = chr(65 + remainder) + letters
+    return letters
+
+
+def _sheet_text(value: Any) -> str:
+    return "" if value is None else str(value).strip()
+
+
+def _as_int(value: Any) -> int:
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return 0
+
+
+def workbook_sheet_records(meta: dict[str, Any]) -> tuple[str, list[dict[str, Any]]]:
+    """从已解开 data 包装的 metainfo 里取出标题和可见工作表。"""
+    raw_properties = meta.get("properties")
+    properties = raw_properties if isinstance(raw_properties, dict) else {}
+    title = _sheet_text(properties.get("title") or meta.get("title"))
+    raw_sheets = meta.get("sheets")
+    if not isinstance(raw_sheets, list):
+        return title, []
+    visible: list[dict[str, Any]] = []
+    for item in raw_sheets:
+        if not isinstance(item, dict):
+            continue
+        if item.get("hidden") or item.get("isHidden") or item.get("is_hidden"):
+            continue
+        sheet_id = _sheet_text(item.get("sheetId") or item.get("sheet_id"))
+        if not sheet_id:
+            continue
+        grid = item.get("gridProperties") or item.get("grid_properties") or {}
+        if not isinstance(grid, dict):
+            grid = {}
+        visible.append(
+            {
+                "sheet_id": sheet_id,
+                "title": _sheet_text(item.get("title") or item.get("sheet_name"))
+                or "工作表",
+                "row_count": _as_int(
+                    item.get("rowCount")
+                    or item.get("row_count")
+                    or grid.get("row_count")
+                    or grid.get("rowCount")
+                ),
+                "column_count": _as_int(
+                    item.get("columnCount")
+                    or item.get("column_count")
+                    or grid.get("column_count")
+                    or grid.get("columnCount")
+                ),
+            }
+        )
+    return title, visible
+
+
+def normalize_value_grid(payload: dict[str, Any]) -> list[list[str]]:
+    """把 values 接口的 data 收成字符串网格。兼容解开包装前后的两种形状。"""
+    body = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    if not isinstance(body, dict):
+        return []
+    value_range = body.get("valueRange")
+    if not isinstance(value_range, dict):
+        return []
+    raw_rows = value_range.get("values") or []
+    if not isinstance(raw_rows, list):
+        return []
+    grid: list[list[str]] = []
+    for row in raw_rows:
+        if not isinstance(row, list):
+            continue
+        grid.append([_sheet_text(cell) for cell in row])
+    return grid
+
+
+async def list_workbook_sheets(
+    client: FeishuClient,
+    *,
+    token: str,
+) -> tuple[str, list[dict[str, Any]]]:
+    """读取工作簿标题和全部可见子表。client.request 返回的是已解开的 data。"""
+    meta = await client.request(
+        "GET",
+        f"/sheets/v2/spreadsheets/{token}/metainfo",
+        timeout=30.0,
+    )
+    return workbook_sheet_records(meta if isinstance(meta, dict) else {})
+
+
+async def read_sheet_range(
+    client: FeishuClient,
+    *,
+    token: str,
+    sheet_id: str,
+    cell_range: str,
+    timeout: float = 30.0,
+    retry: bool = False,
+) -> list[list[str]]:
+    payload = await client.request(
+        "GET",
+        f"/sheets/v2/spreadsheets/{token}/values/{sheet_id}!{cell_range}",
+        params={
+            "valueRenderOption": "ToString",
+            "dateTimeRenderOption": "FormattedString",
+        },
+        timeout=timeout,
+        retry=retry,
+    )
+    return normalize_value_grid(payload if isinstance(payload, dict) else {})
+
+
+async def read_sheet_rows(
+    client: FeishuClient,
+    *,
+    token: str,
+    sheet_id: str,
+    row_count: int,
+    column_count: int,
+) -> list[list[str]]:
+    """按行窗口读取一张子表，列数封顶，避免宽表把空列也拉下来。"""
+    if row_count <= 0:
+        return []
+    end_column = column_letter(column_count or LEDGER_COLUMN_CAP)
+    rows: list[list[str]] = []
+    start = 1
+    while start <= row_count:
+        end = min(row_count, start + VALUE_ROW_CHUNK - 1)
+        chunk = await read_sheet_range(
+            client,
+            token=token,
+            sheet_id=sheet_id,
+            cell_range=f"A{start}:{end_column}{end}",
+        )
+        rows.extend(chunk)
+        start = end + 1
+    return rows

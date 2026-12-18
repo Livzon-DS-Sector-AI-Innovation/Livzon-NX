@@ -284,6 +284,9 @@ async def update_config(
         db.add(row)
     row.feishu_app_id = app.id
     row.is_enabled = is_enabled
+    from app.shared.sync_control import log_change
+
+    log_change(db, f"equipment:maintenance:{workshop_code}", "保存检修数据源设置")
     row.app_token = app_token
     row.table_id = table_id
     row.base_url = _normalized_base_url(data.base_url)
@@ -917,6 +920,8 @@ async def frequency(
     *,
     workshop: str | None = None,
     date_from: date | None = None,
+    date_to: date | None = None,
+    repeated: bool = False,
     limit: int = 10,
 ) -> list[dict[str, Any]]:
     """设备维修频次排行：按设备名称原文聚合次数与最近维修日期。"""
@@ -928,6 +933,10 @@ async def frequency(
         conditions.append(RepairRecord.workshop_code == workshop)
     if date_from is not None:
         conditions.append(RepairRecord.repaired_at >= date_from)
+    if date_to is not None:
+        conditions.append(RepairRecord.repaired_at <= date_to)
+    if repeated:
+        conditions.append(func.btrim(RepairRecord.equipment_text) != "")
     rows = (
         await db.execute(
             select(
@@ -937,7 +946,10 @@ async def frequency(
             )
             .where(*conditions)
             .group_by(RepairRecord.equipment_text)
-            .order_by(desc("times"), desc("last_repaired_at"))
+            .having(func.count(RepairRecord.id) >= (2 if repeated else 1))
+            .order_by(
+                desc("times"), desc("last_repaired_at"), RepairRecord.equipment_text
+            )
             .limit(limit)
         )
     ).all()

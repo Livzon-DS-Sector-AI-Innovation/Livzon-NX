@@ -628,6 +628,7 @@ async def create_deviation(
 
 @agent_tool(
     name="quality.create_deviation_draft",
+    runtime_editable=("title", "description", "department", "affected_items"),
     summary="登记质量偏差草稿",
     input_model=DeviationDraftInput,
     write=True, runtime_write="transaction", workflow_allowed=False,

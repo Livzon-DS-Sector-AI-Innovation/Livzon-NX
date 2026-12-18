@@ -376,7 +376,7 @@ test.describe('页面最小授权', () => {
     const response = await page.goto('/purchasing/supplier')
     expect(response?.status()).toBe(200)
     await expect(page.getByRole('heading', { name: '暂无页面访问权限' })).toHaveCount(0)
-    await expect(page.locator('input[type="file"]')).toBeEnabled()
+    await expect(page.getByRole('button', { name: '检索' })).toBeEnabled()
     for (const moduleName of ['生产管理', '质量管理', '人事管理', '仓储管理', '采购管理']) {
       await expect(page.getByRole('navigation', { name: '业务模块' }).getByRole('link', { name: moduleName, exact: true })).toBeVisible()
     }
@@ -571,8 +571,8 @@ test.describe('页面最小授权', () => {
     await page.goto('/purchasing')
     await expect(page).toHaveURL(/\/purchasing\/supplier$/)
     await expect(page.getByRole('navigation', { name: '业务模块' }).getByRole('link', { name: '采购管理', exact: true })).toBeVisible()
-    await expect(page.getByText('未获得批量导入权限，仅可查询供应商清单')).toBeVisible()
-    await expect(page.locator('input[type="file"]')).toBeDisabled()
+    await expect(page.getByRole('heading', { name: '供应商管理' })).toBeVisible()
+    await expect(page.locator('input[type="file"]')).toHaveCount(0)
     const response = await page.goto('/purchasing/order')
     expect(response?.status()).toBe(403)
   })

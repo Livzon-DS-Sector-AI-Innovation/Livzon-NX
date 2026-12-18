@@ -18,6 +18,10 @@ import type {
   InvoiceRecognitionRecordDeleteResponse,
   InvoiceRecognitionResponse,
   MaterialPriceFillPreviewApiResponse,
+  ContractLedgerConfigApiResponse,
+  ContractLedgerEntryApiResponse,
+  ContractLedgerProbeApiResponse,
+  ContractLedgerSyncApiResponse,
   MaterialSourceConfigApiResponse,
   MaterialSourceConfigUpsert,
   MaterialSourceProbeApiResponse,
@@ -33,6 +37,7 @@ import type {
   PurchaseRequestImportResponse,
   PurchaseRequestUpdate,
   SupplierImportResponse,
+  SupplierResponse,
 } from '@/types/purchasing'
 
 const API_BASE = getServerApiBaseUrl()
@@ -87,11 +92,118 @@ function invalidTableMessage(message: string) {
   return { 422: codes }
 }
 
-export async function importSupplierTable(formData: FormData) {
+export async function importSupplierTable(formData: FormData, clean = true) {
+  const path = `/suppliers/import${clean ? '' : '?clean=false'}`
   return procurementWrite<SupplierImportResponse>(
-    'supplier.import', '供应商清单导入', '/suppliers/import', '/purchasing/supplier', formData,
+    'supplier.import', '供应商清单导入', path, '/purchasing/supplier', formData,
     invalidTableMessage('无法读取供应商清单，请核对表头和数据后重新上传'),
   )
+}
+
+export async function updateSupplierProfile(
+  supplierId: string,
+  payload: Record<string, string>,
+) {
+  return serverActionResult(
+    'procurement.supplier.update',
+    async () => {
+      const response = await procurementJsonFetch<{
+        code: number
+        message: string
+        data: SupplierResponse | null
+      }>(
+        `/api/v1/procurement/suppliers/${encodeURIComponent(supplierId)}`,
+        { method: 'PUT', body: JSON.stringify(payload) },
+        '供应商保存失败',
+      )
+      revalidatePath('/purchasing/supplier')
+      return response
+    },
+    uncertainWriteMessage('供应商保存'),
+  )
+}
+
+export async function getContractTemplateLayout(category: string) {
+  const response = await fetch(
+    `${API_BASE}/api/v1/procurement/contract-templates/${encodeURIComponent(category)}/layout`,
+    { method: 'GET', headers: await procurementHeaders(), cache: 'no-store' },
+  )
+  return parseJsonResponse<{
+    code: number
+    message: string
+    data: {
+      source: string
+      filename: string
+      fill_count: number
+      blocks: unknown[]
+    } | null
+  }>(response, '读取合同模板失败')
+}
+
+export async function uploadContractTemplate(category: string, formData: FormData) {
+  return serverActionResult('procurement.contractTemplate.upload', async () => {
+    const response = await fetch(
+      `${API_BASE}/api/v1/procurement/contract-templates/${encodeURIComponent(category)}`,
+      { method: 'POST', headers: await procurementHeaders(), body: formData, cache: 'no-store' },
+    )
+    return parseJsonResponse<{ code: number; message: string }>(response, '合同模板上传失败')
+  }, uncertainWriteMessage('合同模板上传'))
+}
+
+export type ContractExtractActionResult =
+  | {
+      ok: true
+      draft: ContractGenerateRequest
+      questions: { field: string; prompt: string }[]
+      supplierId?: string
+      supplierName?: string
+      authorLetter?: string
+      authorError?: string
+      awards?: {
+        supplier_name?: string
+        supplier_id?: string
+        reason?: string
+        items?: ContractGenerateRequest['items']
+      }[]
+    }
+  | { ok: false; message: string }
+
+function readApiErrorMessage(body: unknown, fallback: string) {
+  if (!body || typeof body !== 'object') return fallback
+  const record = body as { message?: unknown; detail?: unknown }
+  if (typeof record.message === 'string' && record.message.trim()) return record.message
+  if (typeof record.detail === 'string' && record.detail.trim()) return record.detail
+  return fallback
+}
+
+export async function extractProcurementContract(formData: FormData): Promise<ContractExtractActionResult> {
+  const response = await fetch(`${API_BASE}/api/v1/procurement/contracts/extract`, {
+    method: 'POST',
+    headers: await procurementHeaders(),
+    body: formData,
+    cache: 'no-store',
+  })
+  if (!response.ok) {
+    let message = '标书识别失败'
+    try {
+      message = readApiErrorMessage(await response.json(), message)
+    } catch {
+      message = `${message}: ${response.status}`
+    }
+    return { ok: false, message }
+  }
+  const body = await response.json()
+  const data = body.data ?? {}
+  return {
+    ok: true,
+    draft: data.draft,
+    questions: Array.isArray(data.questions) ? data.questions : [],
+    supplierId: data.supplier_id || undefined,
+    supplierName: data.supplier_name || undefined,
+    authorLetter: data.author_letter || undefined,
+    authorError: data.author_error || undefined,
+    awards: Array.isArray(data.awards) ? data.awards : [],
+  }
 }
 
 export async function importPurchaseRequestTable(formData: FormData) {
@@ -228,11 +340,34 @@ export type ContractGenerateActionResult =
       contentType: string
       base64: string
       recordId?: string
+      ledgerStatus?: string
+      ledgerMessage?: string
+      contractNumber?: string
+      notifyStatus?: string
+      notifyMessage?: string
     }
   | {
       ok: false
       message: string
     }
+
+export async function recallContractGroupMessage(): Promise<{ ok: true } | { ok: false; message: string }> {
+  const response = await fetch(`${API_BASE}/api/v1/procurement/contracts/group-message/recall`, {
+    method: 'POST',
+    headers: await procurementHeaders(true),
+    cache: 'no-store',
+  })
+  if (!response.ok) {
+    let message = '撤回群消息失败'
+    try {
+      message = readApiErrorMessage(await response.json(), message)
+    } catch {
+      message = `${message}: ${response.status}`
+    }
+    return { ok: false, message }
+  }
+  return { ok: true }
+}
 
 export async function generateProcurementContract(
   payload: ContractGenerateRequest
@@ -249,8 +384,7 @@ export async function generateProcurementContract(
   if (!response.ok) {
     let message = '合同生成失败'
     try {
-      const errorBody = await response.json()
-      message = errorBody.detail || errorBody.message || message
+      message = readApiErrorMessage(await response.json(), message)
     } catch {
       message = `${message}: ${response.status} ${response.statusText}`
     }
@@ -270,6 +404,20 @@ export async function generateProcurementContract(
     contentType,
     base64: Buffer.from(arrayBuffer).toString('base64'),
     recordId: response.headers.get('x-contract-record-id') || undefined,
+      ledgerStatus: response.headers.get('x-contract-ledger-status') || undefined,
+      ledgerMessage: decodeLedgerMessage(response.headers.get('x-contract-ledger-message')),
+      contractNumber: decodeLedgerMessage(response.headers.get('x-contract-number')),
+      notifyStatus: response.headers.get('x-contract-notify-status') || undefined,
+      notifyMessage: decodeLedgerMessage(response.headers.get('x-contract-notify-message')),
+    }
+  }
+
+function decodeLedgerMessage(value: string | null) {
+  if (!value) return undefined
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return value
   }
 }
 
@@ -313,8 +461,7 @@ export async function generateMaterialPriceFill(
   if (!response.ok) {
     let message = '表格补价失败'
     try {
-      const errorBody = await response.json()
-      message = errorBody.detail || errorBody.message || message
+      message = readApiErrorMessage(await response.json(), message)
     } catch {
       message = `${message}: ${response.status} ${response.statusText}`
     }
@@ -358,8 +505,7 @@ export async function downloadFillReview(
   if (!response.ok) {
     let message = '生成失败'
     try {
-      const errorBody = await response.json()
-      message = errorBody.detail || errorBody.message || message
+      message = readApiErrorMessage(await response.json(), message)
     } catch {
       message = `${message}: ${response.status} ${response.statusText}`
     }
@@ -508,6 +654,83 @@ export async function saveProcurementMaterialSource(
     '物料数据源保存失败',
   )
   revalidatePath('/purchasing')
+  revalidatePath('/purchasing/settings')
+  return response
+}
+
+export async function createProcurementContractLedger(payload: {
+  signed_on: string
+  contract_name: string
+  counterparty?: string
+  contract_number: string
+  total_amount?: string
+  amount_excluding_tax?: string
+  signer?: string
+  remark?: string
+}): Promise<ContractLedgerEntryApiResponse> {
+  const response = await procurementJsonFetch<ContractLedgerEntryApiResponse>(
+    '/api/v1/procurement/contract-ledger',
+    {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    },
+    '新建合同失败',
+  )
+  revalidatePath('/purchasing/contract-summary')
+  return response
+}
+
+export async function deleteProcurementContractLedger(
+  rowId: string,
+): Promise<ContractLedgerEntryApiResponse> {
+  const response = await procurementJsonFetch<ContractLedgerEntryApiResponse>(
+    `/api/v1/procurement/contract-ledger/${rowId}`,
+    { method: 'DELETE' },
+    '删除合同失败',
+  )
+  revalidatePath('/purchasing/contract-summary')
+  return response
+}
+
+export async function testProcurementContractLedger(
+  sourceUrl: string,
+): Promise<ContractLedgerProbeApiResponse> {
+  return procurementJsonFetch<ContractLedgerProbeApiResponse>(
+    '/api/v1/procurement/contract-ledger-config/test',
+    {
+      method: 'POST',
+      body: JSON.stringify({ source_url: sourceUrl }),
+    },
+    '合同台账连接测试失败',
+  )
+}
+
+export async function saveProcurementContractLedger(
+  sourceUrl: string,
+): Promise<ContractLedgerConfigApiResponse> {
+  const response = await procurementJsonFetch<ContractLedgerConfigApiResponse>(
+    '/api/v1/procurement/contract-ledger-config',
+    {
+      method: 'PUT',
+      body: JSON.stringify({ source_url: sourceUrl }),
+    },
+    '合同台账保存失败',
+  )
+  revalidatePath('/purchasing/settings')
+  revalidatePath('/purchasing/contract-summary')
+  return response
+}
+
+export async function syncProcurementContractLedger(): Promise<ContractLedgerSyncApiResponse> {
+  const response = await procurementJsonFetch<ContractLedgerSyncApiResponse>(
+    '/api/v1/procurement/contract-ledger-config/sync',
+    {
+      method: 'POST',
+      body: JSON.stringify({}),
+    },
+    '合同台账同步失败',
+  )
+  revalidatePath('/purchasing/contract-summary')
   revalidatePath('/purchasing/settings')
   return response
 }

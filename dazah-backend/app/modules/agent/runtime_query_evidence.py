@@ -9,6 +9,8 @@ from typing import Literal
 from dazah_agent_runtime.workflow import MAX_PRIMARY_STEPS, MAX_SUPPLEMENTAL_STEPS
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, ValidationError
 
+from app.shared.metric_history import MetricRow
+
 from .tools import ResultKind
 
 MAX_QUERY_EVIDENCE_CHARS = 10_000
@@ -42,6 +44,11 @@ class QuerySource(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     operation: str = Field(min_length=1, max_length=120)
+    label: str | None = Field(default=None, min_length=1, max_length=82)
+    presentation: Literal[
+        "exact_identifiers", "preview", "partial_fields", "unavailable",
+        "field_projection", "grouped", "partial_groups",
+    ] | None = None
     result_kind: ResultKind
     page_key: str | None = Field(default=None, min_length=1, max_length=160)
     rows_returned: int | None = Field(default=None, ge=0)
@@ -55,6 +62,7 @@ class QuerySource(BaseModel):
     has_more: bool | None = None
     filtered_by: list[str] | None = Field(default=None, max_length=30)
     coverage: QueryCoverage | None = None
+    metrics: list[MetricRow] | None = Field(default=None, max_length=24)
 
     def prompt_data(self) -> dict[str, JsonValue]:
         return self.model_dump(mode="json", exclude_none=True)
@@ -68,14 +76,37 @@ class QuerySource(BaseModel):
             return False
         if self.coverage is not None:
             return self.coverage.status == "complete" and self.coverage.rows_read == 0
-        if self.total == 0:
-            return True
         if self.page not in (None, 1) or self.offset not in (None, 0):
             return False
+        if self.total == 0:
+            return True
         return self.has_more is False or (
             self.result_kind == "records"
             and self.page is None and self.page_size is None and self.offset is None
         )
+
+
+def source_with_metrics(item: dict[str, JsonValue]) -> JsonValue:
+    """Attach only the bounded, verified rows used to answer, never model prose."""
+    source = item.get("query_source")
+    facts = item.get("facts")
+    if not isinstance(source, dict) or source.get("result_kind") != "statistics":
+        return source
+    if not isinstance(facts, str):
+        return source
+    try:
+        data = json.loads(facts)
+        if not isinstance(data, dict) or not isinstance(data.get("definitions"), dict):
+            return source
+        rows = data.get("rows")
+        if not isinstance(rows, list) or not rows:
+            return source
+        metrics: list[JsonValue] = [
+            MetricRow.model_validate(r).model_dump(mode="json") for r in rows[:24]
+        ]
+    except (ValueError, ValidationError):
+        return source
+    return {**source, "metrics": metrics}
 
 
 def parse_query_sources(value: object) -> list[QuerySource]:
@@ -149,7 +180,11 @@ def describe_query_result(
 def _identifiers(message: str) -> set[str]:
     identifiers: set[str] = set()
     for match in _IDENTIFIER.finditer(message):
-        value = match.group()
+        value = match.group().rstrip(".")
+        if re.fullmatch(
+            r"(?:\d{4}[-/]?Q[1-4]|\d+(?:\.\d+)?(?:kg|g|mg|ml|l|t))", value, re.I,
+        ):
+            continue
         if any(char.isdigit() for char in value) and any(
             char.isalpha() for char in value
         ):
@@ -159,18 +194,55 @@ def _identifiers(message: str) -> set[str]:
     return identifiers
 
 
-def _contains_identifier(value: JsonValue, identifiers: set[str]) -> bool:
+def _matched_identifiers(value: JsonValue, identifiers: set[str]) -> set[str]:
     if isinstance(value, str):
-        return value.strip().casefold() in identifiers
-    if isinstance(value, dict):
-        return any(_contains_identifier(item, identifiers) for item in value.values())
-    if isinstance(value, list):
-        return any(_contains_identifier(item, identifiers) for item in value)
-    return False
+        return {value.strip().casefold()} & identifiers
+    if not isinstance(value, (list, dict)):
+        return set()
+    found: set[str] = set()
+    for item in value.values() if isinstance(value, dict) else value:
+        found.update(_matched_identifiers(item, identifiers))
+        if found == identifiers:
+            break
+    return found
 
 
 def _compact(value: JsonValue) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+class _RecordSample:
+    """Reserve space for distinct requested identifiers before repeated matches."""
+
+    def __init__(self, identifiers: set[str], capacity: int) -> None:
+        self.identifiers = identifiers
+        self.remaining = capacity + 1  # First record needs no comma.
+        self.seen: set[str] = set()
+        self.primary: list[JsonValue] = []
+        self.extra: list[tuple[JsonValue, int]] = []
+        self.extra_size = 0
+
+    def add(self, row: JsonValue) -> None:
+        matches = (
+            _matched_identifiers(row, self.identifiers) if self.identifiers else set()
+        )
+        if self.identifiers and not matches:
+            return
+        size = len(_compact(row)) + 1
+        if size > self.remaining:
+            return
+        if matches - self.seen:
+            self.seen.update(matches)
+            self.primary.append(row)
+            self.remaining -= size
+            while self.extra_size > self.remaining:
+                self.extra_size -= self.extra.pop()[1]
+        elif self.extra_size + size <= self.remaining:
+            self.extra.append((row, size))
+            self.extra_size += size
+
+    def rows(self) -> list[JsonValue]:
+        return self.primary + [row for row, _ in self.extra]
 
 
 class QueryScan:
@@ -185,16 +257,13 @@ class QueryScan:
         self.rows_read = 0
         self.ungrouped = 0
         self.groups: Counter[str] = Counter()
-        self.preview: list[JsonValue] = []
-        self.matches: list[JsonValue] = []
-        self.preview_remaining = MAX_QUERY_EVIDENCE_CHARS - 2
-        self.matches_remaining = MAX_QUERY_EVIDENCE_CHARS - 2
         self.signatures: set[bytes] = set()
         self.record_ids: set[str] = set()
         self.identifiers = (
             (_identifiers(message) or _identifiers(task))
             if source.result_kind == "records" and group_by is None else set()
         )
+        self.sample = _RecordSample(self.identifiers, MAX_QUERY_EVIDENCE_CHARS - 2)
 
     def add_page(self, data: JsonValue, source: QuerySource) -> bool:
         records = _record_list(data) if isinstance(data, dict) else None
@@ -205,23 +274,31 @@ class QueryScan:
             or source.total != total or source.page_size != page_size
             or source.page != self.pages_read + 1
             or source.page_key != self.source.page_key
+            or source.offset not in (None, self.rows_read)
         ):
             return False
         _, rows = records
         expected_count = min(page_size, total - self.rows_read)
         has_more = self.rows_read + len(rows) < total
-        if len(rows) != expected_count or (
-            source.has_more is not None and source.has_more != has_more
+        if (
+            len(rows) != expected_count
+            or (source.has_more is not None and source.has_more != has_more)
+            or (source.next_offset is not None and (
+                not has_more or source.next_offset != self.rows_read + len(rows)
+            ))
         ):
             return False
         serialized_rows = _compact(rows).encode("utf-8", errors="surrogatepass")
         signature = sha256(serialized_rows).digest()
-        record_ids = {
+        record_ids = [
             _compact(value) for row in rows if isinstance(row, dict)
             and type(value := row.get("id")) in (str, int)
             and (not isinstance(value, str) or 0 < len(value) <= MAX_GROUP_LABEL_CHARS)
-        }
-        if signature in self.signatures or record_ids & self.record_ids:
+        ]
+        if (
+            signature in self.signatures or len(record_ids) != len(set(record_ids))
+            or not self.record_ids.isdisjoint(record_ids)
+        ):
             return False
         self.signatures.add(signature)
         self.record_ids.update(record_ids)
@@ -235,19 +312,7 @@ class QueryScan:
                 else:
                     self.ungrouped += 1
                 continue
-            matched = bool(self.identifiers) and _contains_identifier(
-                row, self.identifiers,
-            )
-            if self.preview_remaining > 1 or (matched and self.matches_remaining > 1):
-                size = len(_compact(row))
-                needed = size + bool(self.preview)
-                if needed <= self.preview_remaining:
-                    self.preview.append(row)
-                    self.preview_remaining -= needed
-                needed = size + bool(self.matches)
-                if matched and needed <= self.matches_remaining:
-                    self.matches.append(row)
-                    self.matches_remaining -= needed
+            self.sample.add(row)
         self.pages_read += 1
         self.rows_read += len(rows)
         return True
@@ -272,7 +337,7 @@ class QueryScan:
             facts, window = fit_query_evidence(data, "", result_kind="statistics")
             presented = 0
         else:
-            sample = self.matches or self.preview
+            sample = self.sample.rows()
             data = sample
             if isinstance(first_data, dict) and (records := _record_list(first_data)):
                 envelope = {
@@ -296,7 +361,7 @@ class QueryScan:
                     **(window or {}),
                     "source_rows": self.rows_read,
                     "included_rows": presented,
-                    "selection": "exact_identifiers" if self.matches else "preview",
+                    "selection": "exact_identifiers" if self.identifiers else "preview",
                 }
         coverage = QueryCoverage(
             pages_read=self.pages_read, rows_read=self.rows_read, status=status,
@@ -306,6 +371,7 @@ class QueryScan:
             "rows_returned": self.rows_read,
             "rows_presented": presented,
             "has_more": status != "complete",
+            "next_offset": None,
             "coverage": coverage,
         })
 
@@ -370,15 +436,19 @@ def fit_query_evidence(
         else _identifiers(message) or _identifiers(resolved_task)
     )
     available = MAX_QUERY_EVIDENCE_CHARS - len(_compact(bounded))
-    for row in rows:
-        if identifiers and not _contains_identifier(row, identifiers):
-            continue
-        size = len(_compact(row)) + bool(included)
-        if size <= available:
-            included.append(row)
-            available -= size
-        elif not identifiers and included:
-            break
+    if identifiers:
+        sample = _RecordSample(identifiers, available)
+        for row in rows:
+            sample.add(row)
+        included.extend(sample.rows())
+    else:
+        for row in rows:
+            size = len(_compact(row)) + bool(included)
+            if size <= available:
+                included.append(row)
+                available -= size
+            elif included:
+                break
     window: dict[str, JsonValue] = {
         "source_rows": len(rows),
         "included_rows": len(included),
@@ -387,3 +457,28 @@ def fit_query_evidence(
     if metadata_omitted:
         window["metadata_omitted"] = True
     return _compact(bounded), window
+
+
+def project_query_evidence(
+    data: JsonValue, source: QuerySource, fields: tuple[str, ...], *,
+    message: str, resolved_task: str,
+) -> tuple[str, dict[str, JsonValue] | None, QuerySource]:
+    projected = (
+        {key: data[key] for key in fields if key in data}
+        if isinstance(data, dict) else {}
+    )
+    facts, window = fit_query_evidence(
+        projected, message, resolved_task=resolved_task, result_kind=source.result_kind,
+    )
+    presentation = describe_query_result(
+        source.operation, source.result_kind, source.page_key, projected, window,
+    )
+    presented = presentation.rows_presented or 0
+    if source.rows_returned is not None and presented < source.rows_returned:
+        window = {
+            **(window or {}),
+            "source_rows": source.rows_returned,
+            "included_rows": presented,
+            "selection": "field_projection",
+        }
+    return facts, window, source.model_copy(update={"rows_presented": presented})

@@ -11,6 +11,7 @@ import {
 } from '@/lib/api/equipment-ledger'
 import type { components } from '@/types/generated/schema'
 import type {
+  WorkOrder,
   EquipmentImportArchive,
   EquipmentImportArchiveSummary,
   EfficiencyStatistics,
@@ -476,6 +477,30 @@ export async function fetchEquipmentStatistics(workshop?: string) {
 
 export async function fetchDepartments() {
   return readEquipmentDepartments(await fetchLedgerResource(EQUIPMENT_DEPARTMENTS_PATH))
+}
+
+export async function getHistoryRepairs(name: string, page: number, range: [string, string] | null) {
+  const params = new URLSearchParams({ workshop: '103', equipment: name, page: String(page), page_size: '10' })
+  if (range) {
+    params.set('date_from', range[0])
+    params.set('date_to', range[1])
+  }
+  const response = await fetch(API_BASE_URL + '/api/v1/equipment/repair/records?' + params, {
+    cache: 'no-store', headers: { ...await getAuthHeaders(), 'X-Dazah-Page-Key': 'equipment:maintenance' },
+  })
+  if (!response.ok) return null
+  const result: { data: import('@/lib/api/repair-ledger').RepairRecord[]; meta: { total: number } } = await response.json()
+  return { items: result.data, total: result.meta.total }
+}
+
+export async function getEquipmentHistoryOrders(equipmentId: string, page: number) {
+  const params = new URLSearchParams({ equipment_id: equipmentId, workshop: '103', page: String(page), page_size: '10' })
+  const response = await fetch(API_BASE_URL + '/api/v1/equipment/maintenance/work-orders?' + params, {
+    cache: 'no-store', headers: { ...await getAuthHeaders(), 'X-Dazah-Page-Key': 'equipment:maintenance' },
+  })
+  if (!response.ok) return null
+  const result: { data: WorkOrder[]; meta: { total: number } } = await response.json()
+  return { items: result.data.filter(item => item.equipment_id === equipmentId), total: result.meta.total }
 }
 
 export async function fetchWorkOrders(filters: any = {}): Promise<any> {

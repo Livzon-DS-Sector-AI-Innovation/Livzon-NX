@@ -24,8 +24,8 @@ interface PageResult<T> {
   meta?: { total?: number; page?: number; page_size?: number }
 }
 
-async function getJson<T>(url: string): Promise<PageResult<T>> {
-  const response = await fetch(url)
+async function getJson<T>(url: string, page?: string): Promise<PageResult<T>> {
+  const response = await (page ? fetch(url, { headers: { 'X-Dazah-Page-Key': page } }) : fetch(url))
   if (!response.ok) {
     const body = await response.json().catch(() => null)
     throw new Error(body?.message || `请求失败: ${response.status}`)
@@ -158,8 +158,8 @@ export async function testInspectionFeishuConfig(
 }
 
 /** 飞书自建应用清单（下拉数据源与应用管理区共用） */
-export async function fetchFeishuApps(): Promise<FeishuAppSummary[]> {
-  const json = await getJson<FeishuAppSummary[]>(`${BASE}/apps`)
+export async function fetchFeishuApps(page?: 'equipment:maintenance' | 'equipment:inspection'): Promise<FeishuAppSummary[]> {
+  const json = await getJson<FeishuAppSummary[]>(`${BASE}/apps`, page)
   return json.data ?? []
 }
 

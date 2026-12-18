@@ -62,7 +62,6 @@ def test_entry_card_management_uses_only_energy_settings_permissions() -> None:
     assert settings is not None
     assert {action.key: action.name for action in settings.sensitive_actions} == {
         "sync_config": "管理飞书配置和消息发送",
-        "bulk_import": "导入能源 Excel",
     }
     for method, path, permission, action in (
         ("GET", "/bot-config", "query", None),
@@ -92,17 +91,24 @@ def test_card_receipt_retry_accepts_reports_operators_and_configuration_operator
     assert retry.page_keys == ("energy:reports", "energy:settings")
 
 
-def test_review_permission_is_retired_and_import_keeps_settings_grant() -> None:
+def test_review_permission_is_retired_and_import_belongs_to_reports() -> None:
     for method in ("GET", "PUT"):
         assert api_binding_for_route(method, "/api/v1/energy/usage-reviews") is None
 
+    reports = get_page_definition("energy:reports")
+    assert reports is not None
+    assert {action.key: action.name for action in reports.sensitive_actions}[
+        "bulk_import"
+    ] == "导入能源 Excel"
+    settings_actions = load_ledger()["pages"]["energy:settings"]["actions"]
+    assert settings_actions["bulk_import"]["status"] == "retired"
     for path in (
         "/imports/preview",
         "/imports/{batch_id}/confirm",
     ):
         binding = api_binding_for_route("POST", f"/api/v1/energy{path}")
         assert binding is not None
-        assert binding.page_keys == ("energy:settings",)
+        assert binding.page_keys == ("energy:reports",)
         assert binding.permission == "operate"
         assert binding.sensitive_action == "bulk_import"
 

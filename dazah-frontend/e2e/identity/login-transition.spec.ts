@@ -34,7 +34,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         }
         await expect(page.locator('[data-phase]')).toHaveCount(0)
         await expect(page.locator('[inert]')).toHaveCount(0)
-        await expect(page.getByText('未获得批量导入权限，仅可查询供应商清单')).toBeVisible()
+        await expect(page.getByRole('heading', { name: '供应商管理' })).toBeVisible()
       } finally {
         releaseRoute()
       }
@@ -63,7 +63,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
       await page.goto('/login/complete?next=%2Fproduction')
       await expect(page).toHaveURL(/\/purchasing\/supplier$/)
-      await expect(page.getByText('未获得批量导入权限，仅可查询供应商清单')).toBeVisible()
+      await expect(page.getByRole('heading', { name: '供应商管理' })).toBeVisible()
       expect(errors).toEqual([])
     })
   }

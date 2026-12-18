@@ -11,7 +11,7 @@ import httpx
 
 from app.core.config import get_settings
 
-from .exceptions import LLMConfigError
+from .exceptions import LLMEndpointError
 
 
 def _origin(url: str) -> str:
@@ -34,7 +34,7 @@ def _private_allowed(url: str) -> bool:
             _origin(item.strip()) for item in entries if item.strip()
         }
     except ValueError:
-        raise LLMConfigError("Invalid private provider origin policy") from None
+        raise LLMEndpointError("Invalid private provider origin policy") from None
 
 
 def _check_address(address: str, *, allow_private: bool) -> None:
@@ -43,7 +43,7 @@ def _check_address(address: str, *, allow_private: bool) -> None:
         if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
             ip = ip.ipv4_mapped
     except ValueError:
-        raise LLMConfigError("Provider address is invalid") from None
+        raise LLMEndpointError("Provider address is invalid") from None
     if (
         ip.is_link_local
         or ip.is_multicast
@@ -54,7 +54,7 @@ def _check_address(address: str, *, allow_private: bool) -> None:
             and not (allow_private and (ip.is_private or ip.is_loopback))
         )
     ):
-        raise LLMConfigError("Provider target is not permitted by the egress policy")
+        raise LLMEndpointError("Provider target is not permitted by the egress policy")
 
 
 def validate_provider_url(url: str) -> str:
@@ -88,18 +88,30 @@ def validate_provider_url(url: str) -> str:
         else:
             _check_address(hostname, allow_private=allowed)
     except ValueError:
-        raise LLMConfigError("Provider URL is invalid or not permitted") from None
+        raise LLMEndpointError("Provider URL is invalid or not permitted") from None
     return url.rstrip("/")
+
+
+def require_internal_provider(url: str) -> None:
+    validate_provider_url(url)
+    if not _private_allowed(url):
+        raise LLMEndpointError("An approved internal provider is required")
 
 
 class ProviderTransport(httpx.AsyncBaseTransport):
     """Validate each connection and connect to the checked IP, preventing rebinding."""
 
-    def __init__(self, inner: httpx.AsyncBaseTransport | None = None) -> None:
+    def __init__(
+        self, inner: httpx.AsyncBaseTransport | None = None, *,
+        internal_only: bool = False,
+    ) -> None:
         self._inner = inner or httpx.AsyncHTTPTransport(trust_env=False)
+        self._internal_only = internal_only
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         validate_provider_url(str(request.url))
+        if self._internal_only:
+            require_internal_provider(str(request.url))
         host = request.url.host
         port = request.url.port or (443 if request.url.scheme == "https" else 80)
         try:
@@ -110,12 +122,16 @@ class ProviderTransport(httpx.AsyncBaseTransport):
                 timeout=5,
             )
         except (OSError, TimeoutError) as exc:
-            raise LLMConfigError("Provider DNS resolution failed") from exc
+            raise LLMEndpointError("Provider DNS resolution failed") from exc
         addresses = list(dict.fromkeys(str(item[4][0]) for item in results))
         if not addresses:
-            raise LLMConfigError("Provider DNS returned no addresses")
+            raise LLMEndpointError("Provider DNS returned no addresses")
+        private_only = self._internal_only or request.url.scheme != "https"
+        allow_private = _private_allowed(str(request.url))
         for address in addresses:
-            _check_address(address, allow_private=_private_allowed(str(request.url)))
+            _check_address(address, allow_private=allow_private)
+            if private_only and ipaddress.ip_address(address).is_global:
+                raise LLMEndpointError("Public provider address is not permitted here")
         headers = httpx.Headers(request.headers)
         headers["Host"] = request.url.netloc.decode("ascii")
         pinned = httpx.Request(
@@ -131,21 +147,37 @@ class ProviderTransport(httpx.AsyncBaseTransport):
         await self._inner.aclose()
 
 
+def _egress_proxy() -> str:
+    """本机 Docker 直连部分 HTTPS 会在握手时被掐断，和飞书共用同一条出口代理。"""
+    return get_settings().FEISHU_HTTPS_PROXY.strip()
+
+
 def provider_client(
     *,
     base_url: str = "",
     headers: dict[str, str] | None = None,
     timeout: float | httpx.Timeout = 120,
     transport: httpx.AsyncBaseTransport | None = None,
+    internal_only: bool = False,
 ) -> httpx.AsyncClient:
     """The injected transport is reserved for deterministic, network-free tests."""
     if base_url:
         validate_provider_url(base_url)
+    proxy = "" if transport is not None else _egress_proxy()
+    if proxy:
+        return httpx.AsyncClient(
+            base_url=base_url,
+            headers=headers,
+            timeout=timeout,
+            proxy=proxy,
+            trust_env=False,
+            follow_redirects=False,
+        )
     return httpx.AsyncClient(
         base_url=base_url,
         headers=headers,
         timeout=timeout,
-        transport=transport or ProviderTransport(),
+        transport=transport or ProviderTransport(internal_only=internal_only),
         trust_env=False,
         follow_redirects=False,
     )

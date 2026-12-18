@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useState, useCallback } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { Suspense, useEffect, useState, useCallback } from 'react'
 import {
   Table, Button, Space, Input, Select, Modal, Form, InputNumber,
   Tag, Card, Row, Col, Statistic, Typography, DatePicker, App,
@@ -20,6 +21,9 @@ import {
 import type { FermentationRecord, FermentationCreate } from '@/types/fermentation'
 import { FERMENTATION_STATUS_OPTIONS } from '@/types/fermentation'
 import dayjs from 'dayjs'
+import { Spin } from 'antd'
+import { canViewWorkshopFermentation, isProductionProductCode, type ProductionProductCode } from '@/lib/production-workbench'
+import { useAuthStore } from '@/stores/auth'
 import * as XLSX from 'xlsx'
 import BatchProfileButton from '@/components/production/BatchProfileButton'
 import BatchEventsButton from '@/components/production/BatchEventsButton'
@@ -29,10 +33,10 @@ const { Text, Title } = Typography
 
 // ─── 产品配置 ───
 const PRODUCTS = [
-  { key: 'lincomycin', label: '盐酸林可霉素', productName: '盐酸林可霉素' },
-  { key: 'mycophenolic_acid', label: '霉酚酸', productName: '霉酚酸' },
-  { key: 'lovastatin', label: '洛伐他汀', productName: '洛伐他汀' },
-  { key: 'mevastatin', label: '美伐他汀', productName: '美伐他汀' },
+  { code: 'LN' as const, key: 'lincomycin', label: '盐酸林可霉素', productName: '盐酸林可霉素' },
+  { code: 'MC' as const, key: 'mycophenolic_acid', label: '霉酚酸', productName: '霉酚酸' },
+  { code: 'LV' as const, key: 'lovastatin', label: '洛伐他汀', productName: '洛伐他汀' },
+  { code: 'MV' as const, key: 'mevastatin', label: '美伐他汀', productName: '美伐他汀' },
 ]
 
 const LINE_STORAGE_KEY = 'workshop_1012_active_products'
@@ -65,6 +69,25 @@ const getStatusLabel = (status: string) => {
 }
 
 export default function Workshop1012Page() {
+  return <Suspense fallback={<Spin aria-label="正在加载发酵记录" />}><WorkshopEntry /></Suspense>
+}
+
+function WorkshopEntry() {
+  const requested = useSearchParams()?.get('product')
+  const user = useAuthStore((state) => state.user)
+  const allowed = PRODUCTS.filter(({ code }) => canViewWorkshopFermentation(user, PRODUCTION_PAGE_KEYS.workshop1012, code))
+  if (!user) return <Spin aria-label="正在加载发酵记录" />
+  if (!allowed.length || (requested != null && !allowed.some(({ code }) => code === requested))) {
+    return <Empty description="未获得该产品发酵记录的查看权限" />
+  }
+  return <WorkshopRecords key={`${requested ?? ''}:${allowed.map(({ code }) => code).join(',')}`}
+    allowed={allowed} requested={isProductionProductCode(requested) ? requested : undefined} />
+}
+
+function WorkshopRecords({ allowed, requested }: {
+  allowed: typeof PRODUCTS
+  requested?: ProductionProductCode
+}) {
   const { message, modal } = App.useApp()
   const { canOperate, canDelete, canExport } = useProductionPermissions(PRODUCTION_PAGE_KEYS.workshop1012)
   const [form] = Form.useForm()
@@ -81,18 +104,18 @@ export default function Workshop1012Page() {
   const [tempActive, setTempActive] = useState<Set<string>>(new Set())
 
   // 可见产品列表
-  const visibleProducts = PRODUCTS.filter(p => activeProducts.has(p.key))
+  const visibleProducts = allowed.filter((product) => activeProducts.has(product.key) || product.code === requested)
 
   const [activeKey, setActiveKey] = useState(() => {
-    const first = PRODUCTS.find(p => activeProducts.has(p.key))
-    return first ? first.key : PRODUCTS[0].key
+    const first = visibleProducts.find(({ code }) => code === requested) ?? visibleProducts[0] ?? allowed[0]
+    return first.key
   })
-  const currentProduct = PRODUCTS.find(p => p.key === activeKey) || PRODUCTS[0]
+  const currentProduct = allowed.find(p => p.key === activeKey) ?? allowed[0]
 
   // 当前产品被关掉时自动切换
   useEffect(() => {
-    if (!activeProducts.has(activeKey)) {
-      const first = PRODUCTS.find(p => activeProducts.has(p.key))
+    if (!visibleProducts.some(({ key }) => key === activeKey)) {
+      const first = visibleProducts[0]
       if (first) handleTabChange(first.key)
     }
   }, [activeProducts]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -122,9 +145,10 @@ export default function Workshop1012Page() {
   const [planModalVisible, setPlanModalVisible] = useState(false)
   const [planForm] = Form.useForm()
 
-  const inProgress = records.filter(r => r.status === 'in_progress').length
-  const completed = records.filter(r => r.status === 'completed').length
-  const totalYield = records.filter(r => r.status === 'completed').reduce((s, r) => s + (r.tank_yield || 0), 0)
+  const currentRecords = records.filter((record) => record.product_name === currentProduct.productName)
+  const inProgress = currentRecords.filter(r => r.status === 'in_progress').length
+  const completed = currentRecords.filter(r => r.status === 'completed').length
+  const totalYield = currentRecords.filter(r => r.status === 'completed').reduce((s, r) => s + (r.tank_yield || 0), 0)
   const completionRate = planYield > 0 ? Number(((totalYield / planYield) * 100).toFixed(2)) : 0
 
   const load = useCallback(async (productName: string) => {
@@ -158,8 +182,8 @@ export default function Workshop1012Page() {
 
   // TODO: 替换为101二车间实际发酵罐编号
   const FERMENTER_OPTIONS: string[] = []
-  const busyFementers = new Set(records.filter(r => r.status === 'in_progress').map(r => r.fermenter))
-  const filtered = records.filter(r => {
+  const busyFementers = new Set(currentRecords.filter(r => r.status === 'in_progress').map(r => r.fermenter))
+  const filtered = currentRecords.filter(r => {
     if (statusFilter && r.status !== statusFilter) return false
     if (fermenterFilter && r.fermenter !== fermenterFilter) return false
     if (searchText && !r.batch_no.toLowerCase().includes(searchText.toLowerCase())) return false
@@ -397,7 +421,7 @@ export default function Workshop1012Page() {
         cancelText="取消"
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          {PRODUCTS.map(p => (
+          {allowed.map(p => (
             <div key={p.key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ fontSize: 14 }}>{p.label}</span>
               <Switch

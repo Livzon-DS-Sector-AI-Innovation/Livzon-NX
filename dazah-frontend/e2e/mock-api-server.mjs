@@ -117,6 +117,7 @@ function readJsonBody(request) {
 
 const pendingAgentReplies = new Map()
 const agentRuns = new Map()
+const trainingRequest = '核对本月培训跟踪并补录缺项'
 
 function runtimeEvent(run, type, data = {}) {
   run.sequence += 1
@@ -142,12 +143,42 @@ function finishRun(run, answer, metadata) {
 
 async function runtimeRequest(request, response) {
   const path = new URL(request.url, 'http://localhost').pathname
+  if (/^\/api\/v1\/agent\/sessions\/[a-f0-9-]+\/summarize-title$/.test(path) && request.method === 'POST') {
+    response.end(JSON.stringify({ code: 200, data: { title: '供应商资质核对' } }))
+    return true
+  }
   if (path === '/api/v1/agent/runs' && request.method === 'POST') {
     const input = await readJsonBody(request)
     const run = {
       id: randomUUID(), session_id: input.session_id ?? randomUUID(), status: 'queued',
       version: 0, sequence: 0, created_at: new Date().toISOString(), input,
       streams: new Set(), result: null, fault_code: null, interaction: null,
+    }
+    if (input.message === '创建模拟采购申请草稿') {
+      run.status = 'waiting_confirmation'
+      run.interaction = {
+        id: randomUUID(), revision: 1, kind: 'business_write',
+        expires_at: new Date(Date.now() + 180_000).toISOString(),
+        editable_fields: { request_department: '生产部', request_date: '2026-12-20',
+          'items.0.quantity': '12', 'items.0.unit_price': '16.50', 'items.0.purpose': '日常领用' },
+        payload: {
+          payload_hash: 'c'.repeat(64), operation: 'procurement.create_purchase_draft',
+          summary: '创建采购申请草稿', page_name: '办公用品采购申请', effect: '确认后创建采购草稿。',
+          arguments: { request_department: '生产部', request_date: '2026-12-20',
+            items: [{ product_name: '记录本', quantity: '12', unit: '本', unit_price: '16.50', purpose: '日常领用' }] },
+        },
+      }
+    }
+    if (input.message === trainingRequest) {
+      run.status = 'waiting_confirmation'
+      run.interaction = {
+        id: randomUUID(), revision: 1, kind: 'business_write',
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+        payload: {
+          payload_hash: 'a'.repeat(64), operation: 'hr.backfill_monthly_training',
+          summary: '缺跟踪记录 1 项', arguments: { 待补录: '培训确认测试' },
+        },
+      }
     }
     if (input.replenishment) {
       run.status = 'waiting_confirmation'
@@ -197,11 +228,44 @@ async function runtimeRequest(request, response) {
     const finished = finishRun(run, `已按补充条件核对：${instruction.text}`)
     for (const stream of run.streams) stream.end(accepted + applied + closed + finished)
     return true
+  } else if (suffix.endsWith('/revisions')) {
+    const patch = await readJsonBody(request)
+    const card = run.interaction
+    if (run.input.message !== '创建模拟采购申请草稿' || !card || patch.revision !== 1
+      || patch.payload_hash !== card.payload.payload_hash || suffix !== '/interactions/' + card.id + '/revisions'
+      || Object.keys(patch.changes).join() !== 'items.0.quantity' || patch.choice) {
+      response.statusCode = 409
+      response.end('{}')
+      return true
+    }
+    const quantity = patch.changes['items.0.quantity']
+    if (quantity === '999') {
+      response.statusCode = 422
+      response.end('{}')
+      return true
+    }
+    card.id = randomUUID()
+    card.revision++
+    card.payload.payload_hash = 'd'.repeat(64)
+    card.payload.arguments.items[0].quantity = quantity
+    card.editable_fields['items.0.quantity'] = quantity
+    card.payload.revised_fields = ['items.0.quantity']
+    run.version++
+    runtimeEvent(run, 'waiting_confirmation')
   } else if (suffix.endsWith('/decisions')) {
     const decision = await readJsonBody(request)
+    if (run.input.message === '创建模拟采购申请草稿' && decision.choice === 'confirm'
+      && decision.revision === 2 && decision.payload_hash === 'd'.repeat(64)
+      && suffix === '/interactions/' + run.interaction.id + '/decisions') {
+      finishRun(run, '已创建草稿，记录本数量 ' + run.interaction.payload.arguments.items[0].quantity + ' 本。')
+      run.interaction = null
+    }
     if (decision.choice === 'confirm' && decision.revision === 1 && decision.payload_hash === 'a'.repeat(64)) {
-      run.status = 'waiting_approval'
-      run.result = { purchase_request_id: randomUUID() }
+      if (run.input.message === trainingRequest) finishRun(run, '已完成培训补录，新增 1 条跟踪记录。')
+      else {
+        run.status = 'waiting_approval'
+        run.result = { purchase_request_id: randomUUID() }
+      }
       run.interaction = null
     }
   } else if (suffix === '/events') {
@@ -211,6 +275,21 @@ async function runtimeRequest(request, response) {
     response.on('close', () => run.streams.delete(response))
     const message = run.input.message ?? ''
     const cursor = Number(request.headers['last-event-id'] ?? 0)
+    if (run.input.message === trainingRequest || run.input.message === '创建模拟采购申请草稿') {
+      response.end(runtimeEvent(run, run.status === 'completed' ? 'finished' : 'waiting_confirmation'))
+      return true
+    }
+    if (message === '下月用电预测验收') {
+      response.end(finishRun(run, '已按三个完整月统计估算。', { query_sources: [{
+        operation: 'energy.get_electricity_forecast', label: '用电预测', result_kind: 'statistics',
+        rows_returned: 1, rows_presented: 1, total: 1, page: 1, page_size: 12, has_more: false,
+        metrics: [{ kind: 'forecast', month: '2027-01-01', through: '2026-11-30',
+          version: 'daily-mean-v1', source: '日用量第6列', unit: 'kWh', status: 'complete',
+          expected: 3, valid: 3, issues: [], missing_dates: [], generated_at: '2026-12-17T00:00:00Z',
+          revision: randomUUID(), values: { 预测用电量: 310, 回测MAE: 5 } }],
+      }] }))
+      return true
+    }
     if (message.startsWith('运行中补充指令验收 ')) {
       run.status = 'running'
       run.steering_status = 'available'
@@ -295,6 +374,26 @@ const logoutFixtures = new Map([
 const logoutAttempts = new Set()
 const revokedLogoutTokens = new Set()
 const identityReads = new Map()
+const initialSession = {
+  id: 'b81e8229-7a00-4548-81cc-9a055a462965',
+  title: '飞书历史会话',
+  channel: 'feishu',
+  status: 'active',
+  pinned: false,
+  history_archived: false,
+  title_customized: false,
+  title_generated: false,
+  message_count: 2,
+  pending_confirmation_count: 0,
+  last_message_preview: '历史恢复内容',
+  created_at: '2026-07-31T08:00:00Z',
+  updated_at: '2026-07-31T08:05:00Z',
+}
+let historyItem = { ...initialSession }
+let archivedItems = []
+const initialMemory = { enabled: false, ceiling: 'auto', mode: 'auto', effective_mode: 'disabled', items: [], version: 1 }
+let memory = { ...initialMemory }
+
 const server = createServer(async (request, response) => {
   response.setHeader('Content-Type', 'application/json; charset=utf-8')
   if (recordOperation(request, response)) return
@@ -373,6 +472,23 @@ const server = createServer(async (request, response) => {
 
   if (request.url === '/health') {
     response.end(JSON.stringify({ status: 'ok' }))
+    return
+  }
+
+  if (request.method === 'POST' && request.url === '/__test/agent-reset-history') {
+    memory = { ...initialMemory }
+    historyItem = { ...initialSession }
+    archivedItems = []
+    response.end('{}')
+    return
+  }
+
+  if (request.method === 'POST' && request.url === '/__test/agent-seed-archives') {
+    archivedItems = ['库存核查', '培训记录', '生产日报'].map((title, index) => ({
+      ...initialSession, id: '5db0d234-9935-48f1-839a-d775cd13236' + index,
+      title, history_archived: true, channel: 'web',
+    }))
+    response.end('{}')
     return
   }
 
@@ -779,44 +895,100 @@ const server = createServer(async (request, response) => {
 
   if (await runtimeRequest(request, response)) return
 
+  if (request.url === '/api/v1/agent/memory/personal') {
+    if (request.method === 'POST') {
+      const input = await readJsonBody(request)
+      if (input.version !== memory.version) {
+        response.writeHead(409).end()
+        return
+      }
+      if (input.action === 'clear') memory = { ...initialMemory, version: memory.version }
+      else if (['auto', 'paused', 'explicit_only'].includes(input.action)) {
+        memory.enabled = true
+        memory.mode = input.action
+        memory.effective_mode = input.action === 'paused' ? 'disabled' : input.action
+      } else {
+        memory.items = memory.items.filter(item => item.id !== input.item_id)
+        if (input.action !== 'forget') memory.items.unshift({
+          id: input.item_id || randomUUID(), text: input.text, kind: input.kind, source: 'manual', updated_at: new Date().toISOString(),
+        })
+      }
+      memory.version++
+    }
+    response.end(JSON.stringify(memory))
+    return
+  }
+  if (request.method === 'POST' && request.url === '/api/v1/agent/memory/search') {
+    const { query } = await readJsonBody(request)
+    const session = archivedItems.find(item => item.title === '培训记录' && !item.deleted)
+    response.end(JSON.stringify({
+      mode: query === '员工进修' ? 'expanded' : 'local',
+      items: session && query === '员工进修' ? [{
+        session_id: session.id, title: session.title, matches: ['培训'],
+        message_id: 'ce84ce92-69e0-48ee-a3c6-811a834af00c', text: '整理培训提纲及考核要点', created_at: new Date().toISOString(),
+      }] : [],
+    }))
+    return
+  }
+  if (request.url?.startsWith('/api/v1/agent/memory/references/')) {
+    response.end(JSON.stringify([{
+      message_id: 'ce84ce92-69e0-48ee-a3c6-811a834af00c', text: '整理培训提纲及考核要点', created_at: new Date().toISOString(),
+    }]))
+    return
+  }
+
+  if (request.url === '/api/v1/agent/sessions/organize' && request.method === 'POST') {
+    const { session_ids, action, name } = await readJsonBody(request)
+    if (action === 'delete') {
+      const targets = [historyItem, ...archivedItems].filter(item =>
+        item.history_archived && !item.deleted && session_ids.includes(item.id))
+      if (!targets.length || targets.length !== session_ids.length) {
+        response.writeHead(409).end()
+        return
+      }
+      for (const item of targets) item.deleted = true
+      response.end(JSON.stringify({ code: 200, data: { updated: targets.length } }))
+      return
+    }
+    if (session_ids.length !== 1 || session_ids[0] !== historyItem.id) {
+      response.writeHead(404).end()
+      return
+    }
+    if (action === 'rename' || action === 'reset_title') {
+      historyItem.title = name ?? initialSession.title
+      historyItem.title_customized = action === 'rename'
+    } else if (action === 'pin' || action === 'unpin') {
+      historyItem.pinned = action === 'pin'
+    } else historyItem.history_archived = action === 'archive'
+    response.end(JSON.stringify({ code: 200, data: { updated: 1 } }))
+    return
+  }
+
   if (request.url?.startsWith('/api/v1/agent/sessions?')) {
+    const params = new URL(request.url, 'http://test').searchParams
+    const view = params.get('view') || 'recent'
+    const items = [historyItem, ...archivedItems].filter(item => !item.deleted &&
+      (view === 'archived') === item.history_archived && view !== 'pending' &&
+      (view !== 'pinned' || item.pinned) &&
+      [null, 'all', item.channel].includes(params.get('channel')) &&
+      [item.title, item.last_message_preview].some(text => text.includes(params.get('q') || '')))
     response.end(JSON.stringify({
       code: 200,
       data: {
-        items: [{
-          id: 'session-history',
-          title: '飞书历史会话',
-          channel: 'feishu',
-          status: 'active',
-          message_count: 2,
-          pending_confirmation_count: 0,
-          last_message_preview: '历史恢复内容',
-          created_at: '2026-07-31T08:00:00Z',
-          updated_at: '2026-07-31T08:05:00Z',
-        }],
+        items,
         page: 1,
         page_size: 20,
-        total: 1,
+        total: items.length,
       },
     }))
     return
   }
 
-  if (request.url === '/api/v1/agent/sessions/session-history') {
+  if (request.url === '/api/v1/agent/sessions/' + historyItem.id) {
     response.end(JSON.stringify({
       code: 200,
       data: {
-        session: {
-          id: 'session-history',
-          title: '飞书历史会话',
-          channel: 'feishu',
-          status: 'active',
-          message_count: 2,
-          pending_confirmation_count: 0,
-          last_message_preview: '历史恢复内容',
-          created_at: '2026-07-31T08:00:00Z',
-          updated_at: '2026-07-31T08:05:00Z',
-        },
+        session: historyItem,
         messages: [
           { id: 'history-user', role: 'user', content: '恢复之前的问题' },
           { id: 'history-assistant', role: 'assistant', content: '历史恢复内容' },

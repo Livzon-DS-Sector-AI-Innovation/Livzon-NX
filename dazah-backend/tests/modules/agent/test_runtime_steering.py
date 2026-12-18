@@ -209,9 +209,16 @@ async def test_steering_changes_remaining_read_plan_without_reusing_old_evidence
 
         finish_reply.set()
         await asyncio.wait_for(task, timeout=15)
-        completed = (await client.get(path)).json()
+        response = await client.get(path)
+        assert response.status_code == 200
+        completed = response.json()
         assert completed["status"] == "completed"
         assert completed["result"]["message"]["content"] == "已按高新范围核对。"
+        source, = completed["result"]["message"]["metadata"]["query_sources"]
+        assert source["operation"] == OPERATION
+        assert source["label"] and source["rows_returned"] == 1
+        assert source["filtered_by"] == ["keyword"]
+        assert "高新" not in json.dumps(source, ensure_ascii=False)
         events = await client.get(f"{path}/events")
         assert "event: steering_applied" in events.text
         assert NARROWER not in events.text

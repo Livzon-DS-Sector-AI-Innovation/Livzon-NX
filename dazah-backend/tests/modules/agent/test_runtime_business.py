@@ -1,6 +1,6 @@
 from contextlib import asynccontextmanager
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
@@ -14,14 +14,16 @@ from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.database import get_db
-from app.modules.agent import runtime_api, worker
+from app.modules.agent import automation_runner, runtime_api, worker
 from app.modules.agent.access_scope import AgentAccessScopeService
 from app.modules.agent.models import (
     AgentAutomation,
     AgentAutomationGrant,
+    AgentAutomationRun,
     AgentAutomationTrigger,
     AgentAutomationVersion,
     AgentConfirmation,
+    AgentStepRun,
 )
 from app.modules.agent.runtime_business import (
     business_hash,
@@ -282,6 +284,11 @@ async def test_personal_reminder_is_created_and_enabled_by_one_confirmation(
             db_session, service, run, owner,
             proposal.model_copy(update={"page_key": "production:overview"}),
         )
+    with pytest.raises(RecoverableAgentError, match="tool_parameters_invalid"):
+        await prepare_business_write(
+            db_session, service, run, owner,
+            proposal.model_copy(update={"arguments": {"title": "例行工作检查"}}),
+        )
     payload, confirmation = await prepare_business_write(
         db_session, service, run, owner, proposal,
     )
@@ -355,6 +362,35 @@ async def test_personal_reminder_is_created_and_enabled_by_one_confirmation(
     assert grant.authorization_scope["schedules"] == [
         {"schedule": trigger.schedule, "timezone": trigger.timezone},
     ]
+
+    due_at = trigger.next_fire_at
+
+    class ScheduleClock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            if tz is None:
+                return due_at.replace(tzinfo=None)
+            return due_at.astimezone(tz)
+
+    monkeypatch.setattr(automation_runner, "datetime", ScheduleClock)
+    runner = automation_runner.AgentAutomationRunner()
+    claimed = await runner.claim_due_work(db_session)
+    reminder_work, = [item for item in claimed if item.automation_id == reminder.id]
+    assert reminder_work.scheduled_for == due_at
+    await runner.execute_work(db_session, reminder_work)
+    await db_session.flush()
+    task = (await db_session.scalars(
+        select(AgentStepRun)
+        .join(AgentAutomationRun, AgentAutomationRun.id == AgentStepRun.run_id)
+        .where(AgentAutomationRun.automation_id == reminder.id)
+    )).one()
+    assert task.status == "waiting_manual"
+    assert task.input_summary["title"] == "例行工作检查"
+    assert trigger.next_fire_at is not None and trigger.next_fire_at > due_at
+    assert all(
+        item.automation_id != reminder.id
+        for item in await runner.claim_due_work(db_session)
+    )
 
 
 @pytest.mark.asyncio

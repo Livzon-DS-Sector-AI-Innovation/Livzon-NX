@@ -37,6 +37,7 @@ vi.mock('@/actions/production', () => actions)
 
 const routerMock = vi.hoisted(() => ({ push: vi.fn() }))
 vi.mock('next/navigation', () => ({
+  useSearchParams: () => new URLSearchParams(),
   useRouter: () => routerMock,
 }))
 
@@ -94,6 +95,11 @@ const authStore = vi.hoisted(() => {
 vi.mock('@/stores/auth', () => authStore)
 
 import ProductionHomePage from './page'
+import { FA_EXTRACTION_PAGE_KEY, FA_FERMENTATION_PAGE_KEY } from '@/lib/production-workbench'
+
+const faStageGrant = (page_key: string): typeof authStore.state.user.page_permissions[number] => ({
+  page_key, permissions: ['access', 'query'], data_scope: { scope_type: 'all' },
+})
 import { useProductContextStore } from '@/stores/product-context'
 import type { BoardBatch, BoardTank } from '@/types/production'
 
@@ -382,7 +388,10 @@ describe('ProductionHomePage (fermentation board)', () => {
     expect(text).toMatch(/设备利用率\s*\n?\s*\d+(\.\d+)?%/)
     expect(text).not.toContain('当前运行批次')
     expect(text).not.toContain('待启动排产批次')
-    // 本月批次进度条：产能口径（绿色段=已完成产能/计划产能），汇总行已删除
+    // 产量达成率与上方产能一致，批数显示已录产量的 9 批。
+    const gauge = container.querySelector('[role="progressbar"][aria-label="产量达成率"]')
+    expect(gauge?.getAttribute('aria-valuetext')).toContain('32.1%')
+    expect(container.querySelector('[data-testid="batch-seg-done"]')?.closest('li')?.textContent).toContain('9 批')
     expect(text).not.toContain('已放罐 10/31')
     expect(text).toContain('298,531.00 kg')
     // 右侧计划产能：未设置显示 --，有设置显示 kg
@@ -1046,7 +1055,7 @@ describe('ProductionHomePage (fermentation board)', () => {
       authStore.state.user.page_permissions = [{
         page_key: 'production:overview', permissions: ['access', 'query', 'operate'],
         visible_sections: ['FA'], data_scope: { scope_type: 'all' },
-      }]
+      }, faStageGrant(FA_FERMENTATION_PAGE_KEY)]
     }
     await render()
     const entry = container.querySelector(
@@ -1254,6 +1263,22 @@ describe('ProductionHomePage (fermentation board)', () => {
     expect(actions.removeTankMaintenance).toHaveBeenCalledWith('m-1')
     expect(actions.getFermentationBoard).toHaveBeenCalledTimes(2)
     expect(document.body.textContent || '').toContain('304A 已解除检修')
+  })
+
+  it.each([
+    ['MV', 'mevastatin'],
+    ['LV', 'lovastatin'],
+  ] as const)('opens %s batches directly from the production overview', async (product, productPath) => {
+    act(() => useProductContextStore.setState({ productCode: product }))
+    const batchNo = `${product}-26089`
+    actions.getFermentationBoard.mockResolvedValue({
+      code: 200,
+      data: { ...BOARD, batch_timeline: true, batches: [boardBatch({ batch_no: batchNo })] },
+    })
+    await render()
+    const path = `/production/batches/data/${productPath}`
+    expect(container.querySelector(`a[href="${path}?batch=${batchNo}"]`)?.textContent).toBe(batchNo)
+    expect(container.querySelector(`a[href="${path}"]`)?.textContent).toContain('发酵批次详情')
   })
 
   it('renders the per-batch output chart with average line', async () => {
@@ -2170,7 +2195,7 @@ describe('ProductionHomePage (fermentation board)', () => {
   it('hides the extraction card for fermentation-only role', async () => {
     authStore.state.user.role = 'user'
     authStore.state.user.permissions = []
-    authStore.state.user.page_permissions = [{ page_key: 'production:overview', permissions: ['access', 'query'], data_scope: { scope_type: 'production_fermentation' } }]
+    authStore.state.user.page_permissions = [{ page_key: 'production:overview', permissions: ['access', 'query'], data_scope: { scope_type: 'production_fermentation' } }, faStageGrant(FA_FERMENTATION_PAGE_KEY)]
     actions.getFermentationBoard.mockResolvedValue({
       code: 200,
       message: 'success',
@@ -2192,7 +2217,7 @@ describe('ProductionHomePage (fermentation board)', () => {
   it('shows only extraction summary for extraction-only role', async () => {
     authStore.state.user.role = 'user'
     authStore.state.user.permissions = []
-    authStore.state.user.page_permissions = [{ page_key: 'production:overview', permissions: ['access', 'query'], data_scope: { scope_type: 'production_extraction' } }]
+    authStore.state.user.page_permissions = [{ page_key: 'production:overview', permissions: ['access', 'query'], data_scope: { scope_type: 'production_extraction' } }, faStageGrant(FA_EXTRACTION_PAGE_KEY)]
     actions.getFermentationBoard.mockResolvedValue({
       code: 200,
       message: 'success',
@@ -2239,10 +2264,13 @@ describe('ProductionHomePage (fermentation board)', () => {
     expect(text).not.toContain('成品日报')
   })
 
-  it('shows imported plan data with full overview scope even without legacy stage permissions', async () => {
+  it('shows imported FA plan data when the overview and both FA stages are granted', async () => {
     authStore.state.user.role = 'user'
     authStore.state.user.permissions = []
-    authStore.state.user.page_permissions = [{ page_key: 'production:overview', permissions: ['access', 'query', 'operate'], data_scope: { scope_type: 'all' } }]
+    authStore.state.user.page_permissions = [
+      { page_key: 'production:overview', permissions: ['access', 'query', 'operate'], data_scope: { scope_type: 'all' } },
+      faStageGrant(FA_FERMENTATION_PAGE_KEY), faStageGrant(FA_EXTRACTION_PAGE_KEY),
+    ]
     await render()
     const text = (container.textContent || '') + (document.body.textContent || '')
     expect(text).toContain('本月计划批次')

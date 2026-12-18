@@ -21,6 +21,13 @@ def test_system_admin_approval_uses_authenticated_identity():
 
 def test_procurement_tool_page_bindings_are_valid_and_decisions_stay_human():
     ensure_agent_tools_registered()
+    editable = tool_registry.require(
+        "procurement.create_purchase_draft",
+    ).runtime_editable
+    assert set(editable) == {
+        "request_department", "request_date", "items.*.quantity",
+        "items.*.unit_price", "items.*.purpose", "items.*.remarks",
+    }
     tools = [spec for spec in tool_registry.list() if spec.module == "procurement"]
     assert tools
     for spec in tools:

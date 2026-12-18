@@ -21,6 +21,7 @@ from app.platform.identity.page_permission_repository import (
 )
 from app.platform.identity.page_policy import (
     EQUIPMENT_WORKSHOP_SCOPE_PAGES,
+    IPC_PHOTO_PAGE_KEY,
     PAGE_DEFINITIONS,
     PAGE_PERMISSION_SET,
     PAGE_VISIBLE_SECTIONS,
@@ -180,17 +181,22 @@ class PagePermissionService:
                     after.get("sensitive_actions") or []
                 )
                 if page_key in PAGE_VISIBLE_SECTIONS:
+                    default_sections = (
+                        frozenset()
+                        if page_key == IPC_PHOTO_PAGE_KEY
+                        else PAGE_VISIBLE_SECTIONS[page_key]
+                    )
                     before_sections = before.get("visible_sections")
                     after_sections = after.get("visible_sections")
                     before_values.update(
                         f"section:{item}" for item in (
-                            PAGE_VISIBLE_SECTIONS[page_key]
+                            default_sections
                             if before_sections is None else before_sections
                         )
                     )
                     after_values.update(
                         f"section:{item}" for item in (
-                            PAGE_VISIBLE_SECTIONS[page_key]
+                            default_sections
                             if after_sections is None else after_sections
                         )
                     )
@@ -355,10 +361,12 @@ class PagePermissionService:
             else:
                 item["permissions"].update(grant.permissions or [])
                 item["sensitive_actions"].update(active_actions)
-                if getattr(grant, "visible_sections", None) is None:
-                    item["all_sections"] = True
+                sections = getattr(grant, "visible_sections", None)
+                if sections is None:
+                    if page_key != IPC_PHOTO_PAGE_KEY:
+                        item["all_sections"] = True
                 else:
-                    item["visible_sections"].update(grant.visible_sections)
+                    item["visible_sections"].update(sections)
                 item["scope_types"].add(grant.scope_type)
                 item["department_ids"].update(grant.department_ids or [])
             role = role_by_id.get(grant.role_id)
@@ -457,7 +465,11 @@ class PagePermissionService:
                 module_code=definition.module_code,
                 permissions=permissions,
                 sensitive_actions=sensitive_actions,
-                visible_sections=getattr(override, "visible_sections", None),
+                visible_sections=(
+                    getattr(override, "visible_sections", None) or []
+                    if page_key == IPC_PHOTO_PAGE_KEY
+                    else getattr(override, "visible_sections", None)
+                ),
                 data_scope=PageDataScopeInput(
                     scope_type=override.scope_type,
                     department_ids=list(override.department_ids or []),
@@ -552,7 +564,11 @@ class PagePermissionService:
                     f"{prefix}:action:{item}" for item in grant.sensitive_actions
                 )
                 sections = set(grant.visible_sections or [])
-                if grant.visible_sections is None and prefix in PAGE_VISIBLE_SECTIONS:
+                if (
+                    grant.visible_sections is None
+                    and prefix in PAGE_VISIBLE_SECTIONS
+                    and prefix != IPC_PHOTO_PAGE_KEY
+                ):
                     sections = set(PAGE_VISIBLE_SECTIONS[prefix])
                 elif (
                     prefix in EQUIPMENT_WORKSHOP_SCOPE_PAGES
@@ -944,6 +960,8 @@ class PagePermissionService:
             if grant.sensitive_actions:
                 permissions = list(normalize_permissions([*permissions, "operate"]))
             visible_sections = grant.visible_sections
+            if page_key == IPC_PHOTO_PAGE_KEY and visible_sections is None:
+                visible_sections = []
             if (
                 visible_sections is not None
                 and page_key not in EQUIPMENT_WORKSHOP_SCOPE_PAGES
@@ -958,7 +976,10 @@ class PagePermissionService:
                     raise HTTPException(
                         400, f"未知页面内可见项：{', '.join(sorted(unknown_sections))}"
                     )
-                if set(visible_sections) == allowed_sections:
+                if (
+                    page_key != IPC_PHOTO_PAGE_KEY
+                    and set(visible_sections) == allowed_sections
+                ):
                     visible_sections = None
             if grant.data_scope.scope_type not in definition.supported_scope_types:
                 raise HTTPException(

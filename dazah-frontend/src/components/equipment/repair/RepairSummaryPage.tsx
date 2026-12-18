@@ -5,7 +5,6 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
-  Alert,
   App,
   Avatar,
   Button,
@@ -33,6 +32,8 @@ import {
   UndoOutlined,
 } from '@ant-design/icons'
 import dayjs, { type Dayjs } from 'dayjs'
+import PlatformNotice from '@/components/shared/PlatformNotice'
+import DowntimePanel, { type RepairSeed } from './DowntimePanel'
 import {
   exportRepairRecords,
   fetchRepairFilterOptions,
@@ -298,9 +299,13 @@ function ActiveFilterTag({
 
 const EMPTY_WORKSHOPS: readonly WorkshopSummary[] = []
 
-export function RepairSummaryPage({ workshops: registry }: { workshops: readonly WorkshopSummary[] | null }) {
+export function RepairSummaryPage({ workshops: registry, initialDowntime, initialMonth }: {
+  workshops: readonly WorkshopSummary[] | null; initialDowntime?: string; initialMonth?: string
+}) {
   const { message } = App.useApp()
   const workshops = registry ?? EMPTY_WORKSHOPS
+  const [downtimeId, setDowntimeId] = useState(initialDowntime)
+  const [downtime, setDowntime] = useState<true | RepairSeed | null>(null)
   const canOpenWorkshop = (code: string) => workshops.some((workshop) => workshop.code === code)
 
   const [range, setRange] = useState<RangeValue>('30d')
@@ -336,7 +341,7 @@ export function RepairSummaryPage({ workshops: registry }: { workshops: readonly
     useState<RepairSummarySettings | null>(null)
   const [settingsReady, setSettingsReady] = useState(false)
   const [savingSettings, setSavingSettings] = useState(false)
-  const { canDelete, canExport, canSync } = usePagePermissions('equipment:summary')
+  const { canDelete, canExport, canSync, canOperate } = usePagePermissions('equipment:summary')
 
   const dateFrom = customRange?.[0]
     ? customRange[0].format('YYYY-MM-DD')
@@ -917,9 +922,18 @@ export function RepairSummaryPage({ workshops: registry }: { workshops: readonly
 
   return (
     <div className="flex flex-col gap-3">
+      {(downtime || downtimeId) && <DowntimePanel key={downtimeId ?? 'downtime'} workshops={workshops}
+        seed={typeof downtime === 'object' ? downtime ?? undefined : undefined}
+        eventId={downtimeId} initialMonth={downtimeId ? initialMonth : undefined} onClose={() => {
+          setDowntime(null)
+          setDowntimeId(undefined)
+        }} />}
       <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
         <div>
-          <h2 style={{ margin: 0, fontSize: 18, color: C.ink }}>检修汇总</h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 style={{ margin: 0, fontSize: 18, color: C.ink }}>检修汇总</h2>
+            <Button size="small" onClick={() => setDowntime(true)}>停机与生产损失</Button>
+          </div>
           <div style={{ fontSize: 12, color: C.stone }}>
             全厂 {kpi?.total_workshops ?? registry?.length ?? '—'} 个车间 · 已接入{' '}
             {configuredCount} 个 · 本期 {kpi?.total_count ?? 0} 次维修
@@ -997,19 +1011,17 @@ export function RepairSummaryPage({ workshops: registry }: { workshops: readonly
       )}
 
       {notConfigured.length > 0 && (
-        <Alert
+        <PlatformNotice
           type="warning"
-          showIcon
-          title={`${notConfigured.length} 个车间未接入检修表，未计入汇总`}
-          description="展开下方「未接入车间」查看并配置。"
+          showRulesLink={false}
+          title={`${notConfigured.length} 个车间未接入检修表，未计入汇总。展开下方「未接入车间」查看并配置。`}
         />
       )}
       {syncFailed.length > 0 && (
-        <Alert
+        <PlatformNotice
           type="error"
-          showIcon
-          title={`${syncFailed.length} 个车间同步失败`}
-          description={syncFailed.map((item) => item.workshop_name).join('、')}
+          showRulesLink={false}
+          title={`${syncFailed.length} 个车间同步失败（${syncFailed.map((item) => item.workshop_name).join('、')}）`}
         />
       )}
 
@@ -1489,6 +1501,7 @@ export function RepairSummaryPage({ workshops: registry }: { workshops: readonly
         onClose={() => setDetail(null)}
         size={420}
         title="检修记录详情"
+        extra={detail && canOperate && <Button size="small" onClick={() => { setDowntime(detail); setDetail(null) }}>登记停机影响</Button>}
       >
         {detail && (
           <Descriptions

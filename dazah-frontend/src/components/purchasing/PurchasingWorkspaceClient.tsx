@@ -60,7 +60,7 @@ const entries: ModuleLandingEntry[] = [
   },
   {
     title: '合同汇总',
-    description: '查看采购合同汇总信息。',
+    description: '查看飞书合同台账，生成的合同会写回表格。',
     href: '/purchasing/contract-summary',
     icon: <FileProtectOutlined />,
   },

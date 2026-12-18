@@ -116,6 +116,7 @@ function Overview({ health, loading, refreshErrors, refreshedAt, onNavigate }: {
   onNavigate: (key: string, traceId?: string) => void
 }) {
   const unavailable = loading ? "加载中" : "未获取"
+  const metrics = health?.execution_metrics
   return (
     <Space orientation="vertical" size={16} className="w-full">
       <Text type="secondary">最近刷新 {formatDate(refreshedAt)}</Text>
@@ -125,6 +126,12 @@ function Overview({ health, loading, refreshErrors, refreshedAt, onNavigate }: {
         <Card><Statistic title="执行中" value={health?.running_runs ?? unavailable} /></Card>
         <Card><Statistic title="待确认" value={health?.pending_confirmations ?? unavailable} /></Card>
       </div>
+      {metrics && <Descriptions title="最近 7 天助手执行情况" size="small" column={{ xs: 1, md: 2 }} items={[
+        { key: "completion", label: "任务完成率", children: metrics.completion_pct == null ? "—" : `${metrics.completion_pct}%` },
+        { key: "handoff", label: "人工接管率", children: metrics.handoff_pct == null ? "—" : `${metrics.handoff_pct}%` },
+        { key: "duplicates", label: "重复成功写入", children: metrics.duplicate_successful_writes },
+        { key: "failed", label: "失败工具调用", children: metrics.failed_tool_calls },
+      ]} />}
       {health?.latest_error_trace_id && (
         <Button type="link" onClick={() => onNavigate("trace", health.latest_error_trace_id || undefined)}>
           查看最近失败链路

@@ -1,13 +1,15 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { getOverviewProductStages } from '@/lib/production-workbench'
+
+import { Suspense, useEffect, useMemo, useState } from 'react'
+import { useRouter, useSearchParams } from 'next/navigation'
+import BatchArchiveDrawer from '@/components/production/BatchArchiveDrawer'
 import Alert from '@/components/shared/PlatformNotice'
 import BoardNavBlocks from '@/components/production/board-nav-blocks'
 import ScheduleDailyTable from '@/components/production/ScheduleDailyTable'
 import {
   hasProductionAnomalyProduct,
-  hasProductionOverviewSection,
-  hasProductionOverviewStage,
   PRODUCTION_PAGE_KEYS,
   useProductionPermissions,
 } from '@/components/production/useProductionPermissions'
@@ -21,6 +23,10 @@ const ANOMALY_HIDE_CODES: readonly string[] = ['SUMMARY', 'FL']
 type AnomalyView = 'batch' | 'daily' | 'ledger'
 
 export default function ProductionAnomaliesPage() {
+  return <Suspense><HistoryPage /></Suspense>
+}
+
+function HistoryPage() {
   const user = useAuthStore((state) => state.user)
   const { canQuery, canOperate, canExport } = useProductionPermissions(
     PRODUCTION_PAGE_KEYS.anomalies,
@@ -33,6 +39,17 @@ export default function ProductionAnomaliesPage() {
       ),
     [user],
   )
+  const params = useSearchParams()
+  const router = useRouter()
+  const targetProduct = params.get('product')
+  const targetTank = (params.get('tank') ?? '').trim().slice(0, 64)
+  const allDates = params.get('all') === '1'
+  const targetBatch = (params.get('batch') ?? '').slice(0, 64)
+  useEffect(() => {
+    if (targetProduct && visibleProducts.some(p => p.key === targetProduct)) {
+      useProductContextStore.getState().setProductCode(targetProduct)
+    }
+  }, [visibleProducts, targetProduct, targetBatch])
   const selected = useProductContextStore((state) => state.productCode)
   const productCode = visibleProducts.find((p) => p.key === selected)?.key ?? visibleProducts[0]?.key ?? ''
   const hideCodes = useMemo(
@@ -60,15 +77,24 @@ export default function ProductionAnomaliesPage() {
   return (
     <div className="p-6" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
       <BoardNavBlocks hideCodes={hideCodes} />
+      {params.get('archive') === '1' && targetBatch && targetProduct === productCode &&
+        <BatchArchiveDrawer key={productCode + '/' + targetBatch} product={productCode} batch={targetBatch} onClose={() => {
+          const remaining = new URLSearchParams(params.toString())
+          remaining.delete('archive')
+          router.replace('/production/anomalies?' + remaining, { scroll: false })
+        }} />}
       <ScheduleDailyTable
-        key={productCode}
+        key={productCode + ':' + targetProduct + ':' + targetBatch + ':' + targetTank + ':' + allDates}
+        initialTank={targetProduct === productCode ? targetTank : ''}
+        allDates={targetProduct === productCode && allDates}
+        initialBatch={targetProduct === productCode ? targetBatch : ''}
         mode={view}
         onViewChange={setView}
         productCode={productCode}
         visibleProducts={visibleProducts}
         canOperate={canOperate}
         canExport={canExport}
-        canReadActuals={hasProductionOverviewStage(user, 'fermentation') && hasProductionOverviewSection(user, productCode)}
+        canReadActuals={getOverviewProductStages(user, productCode).fermentation}
       />
     </div>
   )

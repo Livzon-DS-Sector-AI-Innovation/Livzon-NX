@@ -11,11 +11,13 @@ varchar(64) 而非 identity.users 外键，结构与 BaseModel 不同。
 """
 
 import uuid
+from datetime import datetime
 
 from sqlalchemy import (
     Boolean,
     DateTime,
     Index,
+    Integer,
     String,
     Text,
     Uuid,
@@ -62,3 +64,35 @@ class ModuleSetting(Base):
     is_deleted: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
+
+
+class SourceSyncPolicy(Base):
+    """Override for one logical source. Absence preserves the module default."""
+
+    __tablename__ = "source_sync_policies"
+    __table_args__ = (Index("ix_sync_due", "enabled", "next_due"), {"schema": "core"})
+
+    source: Mapped[str] = mapped_column(String(160), primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean)
+    minutes: Mapped[int | None] = mapped_column(Integer)
+    daily_at: Mapped[str | None] = mapped_column(String(5))
+    next_due: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class SourceSyncLog(Base):
+    __tablename__ = "source_sync_logs"
+    __table_args__ = (
+        Index("ix_sync_source_time", "source", "started_at"),
+        {"schema": "core"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    source: Mapped[str] = mapped_column(String(160))
+    trigger: Mapped[str] = mapped_column(String(32))
+    actor: Mapped[str] = mapped_column(String(128))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    ended_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    success: Mapped[bool] = mapped_column(Boolean)
+    rows: Mapped[int | None] = mapped_column(Integer)
+    detail: Mapped[str | None] = mapped_column(String(256))

@@ -98,7 +98,7 @@ async def get_projects(
     total = (await db.execute(count_query)).scalar_one()
 
     query = (
-        query.order_by(ResearchProject.updated_at.desc())
+        query.order_by(ResearchProject.updated_at.desc(), ResearchProject.id)
         .offset((page - 1) * page_size)
         .limit(page_size)
     )

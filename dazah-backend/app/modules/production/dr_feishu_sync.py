@@ -429,18 +429,27 @@ async def run_dr_sync(session: AsyncSession) -> dict[str, Any]:
             )
             if config is None:
                 continue
-            stats = await sync_config_by_target(config, session)
-            if "error" not in stats:
-                await session.commit()
-                logger.info("[DR同步] 配置 %s 已提交：%s", config_id, target)
+            from app.modules.production.sync_keys import config_key
+            from app.shared import sync_control as control
+
+            async with control.executing(
+                config_key(DR_PRODUCT, target), control.DEFAULT
+            ) as log:
+                if log is None:
+                    continue
+                stats = await sync_config_by_target(config, session)
+                control.record_result(log, stats)
+                if log.success:
+                    await session.commit()
+                    logger.info("[DR同步] 配置 %s 已提交：%s", config_id, target)
+                else:
+                    await session.rollback()
         except Exception as exc:
             await session.rollback()
             error = type(exc).__name__
             logger.error("[DR同步] 配置 %s（%s）同步失败：%s", config_id, target, error)
             results[target] = {"error": f"DR 配置同步失败（{error}）"}
         else:
-            if "error" in stats:
-                await session.rollback()
             results[target] = stats
     return results
 

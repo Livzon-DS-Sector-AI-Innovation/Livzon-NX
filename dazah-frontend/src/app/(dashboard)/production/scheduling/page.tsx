@@ -12,11 +12,13 @@ import {
   deleteScheduleExcelArchive,
   getScheduleExcelArchive,
   getScheduleExcelArchives,
+  getScheduleFeishuConnectionStatus,
   getScheduleConstraints,
   getScheduleValidation,
   saveScheduleConstraints,
   uploadScheduleExcel,
 } from '@/actions/production'
+import type { ScheduleFeishuConnectionStatus } from '@/actions/production'
 import type {
   ScheduleConstraintSettings,
   ScheduleExcelArchive,
@@ -27,7 +29,9 @@ import type {
   ScheduleValidationReport,
 } from '@/types/production'
 import BoardNavBlocks from '@/components/production/board-nav-blocks'
+import ScheduleBatchNumberCheck from '@/components/production/ScheduleBatchNumberCheck'
 import SyncSettingsButton from '@/components/production/SyncSettingsButton'
+import YieldGroupSettings from '@/components/production/YieldGroupSettings'
 import { useProductContextStore } from '@/stores/product-context'
 import { useAuthStore } from '@/stores/auth'
 import { PRODUCTION_SCHEDULING_SECTIONS } from '@/lib/production-overview-sections'
@@ -161,6 +165,77 @@ function fileDownloadUrl(archiveId: string) {
   return `/api/v1/production/schedule-excel/${archiveId}/file`
 }
 
+function scheduleFileOrigin(archive: ScheduleExcelArchive) {
+  if (archive.created_by_name) return 'upload'
+  if (/^飞书排产导出_\d{8}\.xlsx$/.test(archive.file_name)) return 'workbook'
+  if (/^飞书排产(?:同步|快照)_\d{8}\.xlsx$/.test(archive.file_name)) return 'snapshot'
+  return 'upload'
+}
+
+const FILE_DOWNLOAD_LABELS = {
+  workbook: '下载飞书 Excel',
+  snapshot: '下载快照',
+  upload: '下载原件',
+}
+
+function fileDownloadLabel(archive: ScheduleExcelArchive) {
+  return FILE_DOWNLOAD_LABELS[scheduleFileOrigin(archive)]
+}
+
+function describeFeishuSync(
+  connection: ScheduleFeishuConnectionStatus | null,
+  archives: ScheduleExcelArchive[],
+  listStatus: 'loading' | 'ready' | 'failed',
+  canBulkImport: boolean,
+  canExport: boolean,
+) {
+  if (!connection) return { label: '正在查询接入状态' }
+  switch (connection.kind) {
+    case 'unavailable':
+      return { label: '暂时无法获取接入状态', detail: '可点击历史存档右上角的「刷新」重试。' }
+    case 'unconfigured':
+      return {
+        label: '待关联飞书排产表',
+        detail: '按现有 Excel 模板建表后，可在「飞书同步」中自行关联工作表。' +
+          (canBulkImport ? ' 在此期间可手工上传 Excel。' : ''),
+      }
+    case 'incomplete':
+      return {
+        label: '配置待补全',
+        detail: '可在「飞书同步」中补全应用和工作表信息。',
+      }
+    case 'disabled':
+      return { label: '飞书同步已停用', detail: '已有排产可在历史存档查看。' }
+  }
+  if (listStatus === 'loading') return { label: '正在查询同步存档' }
+  if (listStatus === 'failed') {
+    return { label: '已关联，暂时无法查询同步存档', detail: '可点击历史存档右上角的「刷新」重试。' }
+  }
+
+  const latest = archives.find((archive) => scheduleFileOrigin(archive) !== 'upload')
+  const lastArchivedAt = latest?.created_at ? Date.parse(latest.created_at) : NaN
+  if (!latest || !Number.isFinite(lastArchivedAt) || lastArchivedAt < Date.parse(connection.updatedAt)) {
+    return {
+      label: '已关联，等待同步结果',
+      detail: '请在「飞书同步」中查看当前同步方式或测试连接。',
+    }
+  }
+
+  const lastSync = new Date(lastArchivedAt).toLocaleString('zh-CN', {
+    timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit',
+  })
+  if (scheduleFileOrigin(latest) === 'snapshot') {
+    return {
+      label: '已同步排产，整本导出未成功',
+      detail: `${lastSync} 已生成单表快照。` + (canExport ? ' 可在历史存档下载快照。' : ''),
+    }
+  }
+  return {
+    label: '已同步，整本 Excel 已存档',
+    detail: `最近存档 ${lastSync}。` + (canExport ? ' 可在历史存档下载飞书 Excel。' : ''),
+  }
+}
+
 export default function SchedulingPage() {
   const user = useAuthStore((state) => state.user)
   const selectedProduct = useProductContextStore((state) => state.productCode)
@@ -174,23 +249,32 @@ export default function SchedulingPage() {
       (item) => !hasProductionSchedulingProduct(user, item.key),
     ).map((item) => item.key),
   ], [user])
-  const productCode = visibleProducts.find((item) => item.key === selectedProduct)?.key
-    ?? visibleProducts[0]?.key
-  if (!productCode) return (
+  const product = visibleProducts.find((item) => item.key === selectedProduct)
+    ?? visibleProducts[0]
+  if (!product) return (
     <div className="p-6">
       <Alert type="warning" showIcon title="暂无可查看的排产产品，请联系管理员配置页面权限。" />
     </div>
   )
-  return <SchedulingContent key={`${productCode}:${authorizationKey}`} productCode={productCode} hideCodes={hideCodes} />
+  return (
+    <SchedulingContent
+      key={`${product.key}:${authorizationKey}`}
+      productCode={product.key}
+      productName={product.key === 'LN' ? '盐酸林可霉素' : product.label}
+      hideCodes={hideCodes}
+    />
+  )
 }
 
-function SchedulingContent({ productCode, hideCodes }: {
+function SchedulingContent({ productCode, productName, hideCodes }: {
   productCode: string
+  productName: string
   hideCodes: readonly string[]
 }) {
   const { message } = App.useApp()
   const [archives, setArchives] = useState<ScheduleExcelArchive[]>([])
-  const [loadingList, setLoadingList] = useState(false)
+  const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
+  const [feishuConnection, setFeishuConnection] = useState<ScheduleFeishuConnectionStatus | null>(null)
   const [uploading, setUploading] = useState(false)
   const [active, setActive] = useState<ScheduleExcelArchive | null>(null)
   const [loadingActive, setLoadingActive] = useState(false)
@@ -218,26 +302,40 @@ function SchedulingContent({ productCode, hideCodes }: {
   const { canDelete, canBulkImport, canExport, canSync, canFixHistory } = useProductionPermissions(
     PRODUCTION_PAGE_KEYS.scheduling,
   )
+  const feishuSync = describeFeishuSync(feishuConnection, archives, listStatus, canBulkImport, canExport)
 
   const reloadList = useCallback(async () => {
-    setLoadingList(true)
+    setListStatus('loading')
     try {
       const res = await getScheduleExcelArchives(1, 50, productCode)
       if (res.code === 200) {
         setArchives(res.data || [])
         setFixTotal(res.meta?.history_fix_total ?? 0)
+        setListStatus('ready')
+        return
       }
     } catch {
       message.error('加载历史存档失败')
-    } finally {
-      setLoadingList(false)
     }
+    setListStatus('failed')
   }, [message, productCode])
 
-  useEffect(() => {
+  const reloadConnection = useCallback(async () => {
+    try {
+      setFeishuConnection(await getScheduleFeishuConnectionStatus(productName, productCode))
+    } catch {
+      setFeishuConnection({ kind: 'unavailable' })
+    }
+  }, [productCode, productName])
+
+  const refreshScheduling = useCallback(() => {
     void reloadList()
-    // 切换产品上下文后重新加载该产品的存档
-  }, [reloadList, productCode])
+    void reloadConnection()
+  }, [reloadConnection, reloadList])
+
+  useEffect(() => {
+    refreshScheduling()
+  }, [refreshScheduling])
 
   // 排产约束（仅 FA）：随产品上下文加载，供卡片展示与编辑预填
   const reloadConstraints = useCallback(async () => {
@@ -569,7 +667,7 @@ function SchedulingContent({ productCode, hideCodes }: {
           <Space size={4}>
             {canExport && (
               <Button size="small" icon={<DownloadOutlined />} href={fileDownloadUrl(active.id)}>
-                下载原件
+                {fileDownloadLabel(active)}
               </Button>
             )}
             <Button size="small" onClick={() => setActive(null)}>
@@ -654,7 +752,7 @@ function SchedulingContent({ productCode, hideCodes }: {
           )}
           {canExport && (
             <Button size="small" icon={<DownloadOutlined />} href={fileDownloadUrl(record.id)}>
-              下载原件
+              {fileDownloadLabel(record)}
             </Button>
           )}
           {canDelete && (
@@ -688,18 +786,22 @@ function SchedulingContent({ productCode, hideCodes }: {
         }
       `}</style>
       <div className="mb-6">
-        <Title level={4} style={{ margin: 0 }}>
-          <ScheduleOutlined className="mr-2" />排产计划
-        </Title>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Title level={4} style={{ margin: 0 }}>
+            <ScheduleOutlined className="mr-2" />排产计划
+          </Title>
+          {isFa && <ScheduleBatchNumberCheck />}
+        </div>
         <Text type="secondary">
-          上传排产 Excel 存档至系统，保留合并单元格与原始排版，可回看历史与下载原件
+          上传 Excel 或同步飞书排产表，可回看历史存档并下载文件
         </Text>
       </div>
 
       {/* 上传 */}
-      <Row gutter={16} className="mb-6">
-        <Col span={12}>
+      <Row gutter={[16, 16]} className="mb-6">
+        <Col xs={24} lg={12} style={{ display: 'flex' }}>
           <Dragger
+            className="w-full"
             accept=".xlsx,.xls"
             multiple={false}
             showUploadList={false}
@@ -718,27 +820,32 @@ function SchedulingContent({ productCode, hideCodes }: {
             </p>
           </Dragger>
         </Col>
-        {productCode === 'DR' && (
-          <Col span={6}>
-            <Card size="small" styles={{ body: { padding: 14, height: '100%' } }}>
-              <div className="flex flex-col items-start gap-2">
-                <p className="text-sm font-bold">飞书排产同步</p>
-                <p className="text-xs text-gray-500">
-                  排产表已在飞书在线维护：配置应用与表格后一键同步，
-                  生成与上传等价的存档（含校验与菌种联动）
-                </p>
-                <SyncSettingsButton
-                  productName="多拉菌素"
-                  syncTarget="schedule_excel"
-                  pageKey={PRODUCTION_PAGE_KEYS.scheduling}
-                  onSync={() => { void reloadList() }}
-                />
+        <Col xs={24} lg={6} style={{ display: 'flex' }}>
+          <Card size="small" className="w-full" styles={{ body: { padding: 14 } }}>
+            <div className="flex flex-col items-start gap-2">
+              <p className="text-sm font-bold">飞书排产同步</p>
+              <div role="status" className="flex flex-col items-start gap-1">
+                <Text strong>{feishuSync.label}</Text>
+                {feishuSync.detail && <Text type="secondary" className="text-xs">{feishuSync.detail}</Text>}
+                {(productCode === 'LN' || productCode === 'TY') && (
+                  <Text type="secondary" className="text-xs">批次变动留痕待车间提供模板后适配。</Text>
+                )}
               </div>
-            </Card>
-          </Col>
-        )}
-        <Col span={productCode === 'DR' ? 6 : 6}>
-          <Card size="small" styles={{ body: { padding: 14 } }}>
+              <SyncSettingsButton
+                productName={productName}
+                syncTarget="schedule_excel"
+                pageKey={PRODUCTION_PAGE_KEYS.scheduling}
+                onConfigSaved={() => { void reloadConnection() }}
+                onSync={refreshScheduling}
+              />
+              {canSync && ['FA', 'MC', 'DR', 'LV', 'MV', 'TY'].includes(productCode) && (
+                <YieldGroupSettings key={productCode} product={productCode} name={productName} />
+              )}
+            </div>
+          </Card>
+        </Col>
+        <Col xs={24} lg={6} style={{ display: 'flex' }}>
+          <Card size="small" className="w-full" styles={{ body: { padding: 14 } }}>
             <div className="text-xs text-gray-500">
               <p className="mb-1 font-bold text-gray-300">使用说明</p>
               <p>上传 .xlsx / .xls 文件，不设行数上限</p>
@@ -792,7 +899,7 @@ function SchedulingContent({ productCode, hideCodes }: {
           </Space>
         }
         extra={
-          <Button size="small" icon={<ReloadOutlined />} onClick={() => reloadList()}>
+          <Button size="small" icon={<ReloadOutlined />} onClick={refreshScheduling}>
             刷新
           </Button>
         }
@@ -801,7 +908,7 @@ function SchedulingContent({ productCode, hideCodes }: {
         <Table
           rowKey="id"
           size="small"
-          loading={loadingList}
+          loading={listStatus === 'loading'}
           columns={listColumns}
           dataSource={archives}
           pagination={{ pageSize: 8, showSizeChanger: false }}

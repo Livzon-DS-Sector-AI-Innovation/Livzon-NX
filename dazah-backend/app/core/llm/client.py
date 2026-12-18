@@ -3,11 +3,12 @@
 import json
 from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any, cast
+from typing import Any, TypedDict, cast
 
 import httpx
 
-from app.core.llm.http_security import provider_client
+from app.core.llm.http_security import provider_client, require_internal_provider
+from app.core.redaction import redact_model_text
 
 from .capacity import bounded_call, bounded_stream
 from .config import LLMConfigData, get_config
@@ -17,12 +18,22 @@ JsonObject = dict[str, Any]
 Message = Mapping[str, Any]
 
 
+async def _ignore_model_selection(_name: str) -> None:
+    pass
+
+
 @dataclass(frozen=True)
 class ModelSelection:
     """Optional model on the configured platform provider and a selection hook."""
 
     model_name: str | None
-    on_selected: Callable[[str], Awaitable[None]]
+    on_selected: Callable[[str], Awaitable[None]] = _ignore_model_selection
+    internal_only: bool = False
+    redact_messages: bool = False
+
+    @property
+    def should_redact(self) -> bool:
+        return self.redact_messages or self.internal_only
 
 
 async def _resolve_config(
@@ -30,10 +41,32 @@ async def _resolve_config(
 ) -> LLMConfigData:
     config = await get_config(config_type)
     if model_selection is not None:
+        if model_selection.internal_only:
+            require_internal_provider(config.api_base_url)
         if model_selection.model_name is not None:
             config = replace(config, model_name=model_selection.model_name)
         await model_selection.on_selected(config.model_name)
     return config
+
+
+class _ProviderPolicy(TypedDict, total=False):
+    internal_only: bool
+
+
+def _provider_policy(selection: ModelSelection | None) -> _ProviderPolicy:
+    return {"internal_only": True} if selection and selection.internal_only else {}
+
+
+def _model_messages(
+    messages: Sequence[Message], selection: ModelSelection | None,
+) -> list[Message]:
+    if selection is None or not selection.should_redact:
+        return list(messages)
+    return [
+        {**message, "content": redact_model_text(message["content"])}
+        if isinstance(message.get("content"), str) else message
+        for message in messages
+    ]
 
 
 def _response_content(response: httpx.Response) -> str:
@@ -80,6 +113,28 @@ def _apply_temperature(
         body["temperature"] = temperature
 
 
+def _model_uses_qwen_thinking(model_name: str) -> bool:
+    normalized = model_name.strip().lower()
+    return "qwen3" in normalized or "qwen-3" in normalized
+
+
+def _apply_thinking(
+    body: JsonObject,
+    enabled: bool,
+    model_name: str,
+    budget: int | None = None,
+) -> None:
+    """Qwen3 思考用 enable_thinking，并用 thinking_budget 限制长度。"""
+    if _model_uses_qwen_thinking(model_name):
+        if enabled:
+            body["enable_thinking"] = True
+            if budget is not None:
+                body["thinking_budget"] = budget
+        return
+    if enabled:
+        body["thinking"] = {"type": "enabled"}
+
+
 class LLMClient:
     """Unified LLM client for all modules.
 
@@ -102,6 +157,7 @@ class LLMClient:
                 "Content-Type": "application/json",
             },
             timeout=config.timeout_seconds,
+            **_provider_policy(model_selection),
         )
         return client, config
 
@@ -117,6 +173,7 @@ class LLMClient:
         custom_context: str | None = None,
         timeout: int | None = None,
         *,
+        thinking_budget: int | None = None,
         model_selection: ModelSelection | None = None,
     ) -> str:
         """Send a chat completion request and return the response text.
@@ -145,6 +202,7 @@ class LLMClient:
                     "Content-Type": "application/json",
                 },
                 timeout=timeout,
+                **_provider_policy(model_selection),
             )
 
         try:
@@ -175,14 +233,13 @@ class LLMClient:
 
             body: JsonObject = {
                 "model": config.model_name,
-                "messages": msgs,
+                "messages": _model_messages(msgs, model_selection),
             }
             _set_max_tokens(body, max_tokens, config.model_name)
             _apply_temperature(body, temp, config.model_name)
             if response_format:
                 body["response_format"] = {"type": response_format}
-            if thinking:
-                body["thinking"] = {"type": "enabled"}
+            _apply_thinking(body, thinking, config.model_name, thinking_budget)
 
             try:
                 resp = await client.post("/chat/completions", json=body)
@@ -246,8 +303,7 @@ class LLMClient:
             }
             _set_max_tokens(body, max_tokens, config.model_name)
             _apply_temperature(body, temperature, config.model_name)
-            if thinking:
-                body["thinking"] = {"type": "enabled"}
+            _apply_thinking(body, thinking, config.model_name)
             try:
                 response = await client.post("/chat/completions", json=body)
             except httpx.TimeoutException as exc:
@@ -283,7 +339,9 @@ class LLMClient:
         config_type: str = "text",
         enable_thinking: bool | None = None,
         timeout: int | None = None,
+        max_tokens: int = 16384,
         *,
+        thinking_budget: int | None = None,
         model_selection: ModelSelection | None = None,
     ) -> JsonObject:
         """Chat + parse JSON response.
@@ -304,9 +362,11 @@ class LLMClient:
             messages,
             response_format="json_object",
             temperature=temperature,
+            max_tokens=max_tokens,
             config_type=config_type,
             enable_thinking=enable_thinking,
             timeout=timeout,
+            thinking_budget=thinking_budget,
             model_selection=model_selection,
         )
 
@@ -367,7 +427,10 @@ class LLMClient:
         image_urls: list[str],
         temperature: float | None = None,
         max_tokens: int = 16384,
+        timeout: int | None = None,
+        enable_thinking: bool | None = None,
         *,
+        thinking_budget: int | None = None,
         model_selection: ModelSelection | None = None,
     ) -> str:
         """Send a multimodal chat request with images.
@@ -382,14 +445,32 @@ class LLMClient:
             Response text from LLM
         """
         client, config = await self._get_client_and_config("vision", model_selection)
+        if timeout is not None:
+            await client.aclose()
+            client = provider_client(
+                base_url=config.api_base_url.rstrip("/"),
+                headers={
+                    "Authorization": f"Bearer {config.api_key}",
+                    "Content-Type": "application/json",
+                },
+                timeout=timeout,
+            )
 
         try:
             temp = temperature if temperature is not None else config.temperature
+            thinking = (
+                getattr(config, "enable_thinking", False)
+                if enable_thinking is None
+                else enable_thinking
+            )
 
             image_parts: list[JsonObject] = []
             for url in image_urls:
                 image_parts.append({"type": "image_url", "image_url": {"url": url}})
-            text_part = {"type": "text", "text": text_prompt}
+            text_part = {"type": "text", "text": (
+                redact_model_text(text_prompt)
+                if model_selection and model_selection.should_redact else text_prompt
+            )}
             # Kimi's multimodal adapter expects image parts before text.
             content_parts = (
                 image_parts + [text_part]
@@ -403,6 +484,7 @@ class LLMClient:
             }
             _set_max_tokens(body, max_tokens, config.model_name)
             _apply_temperature(body, temp, config.model_name)
+            _apply_thinking(body, thinking, config.model_name, thinking_budget)
 
             try:
                 resp = await client.post("/chat/completions", json=body)
@@ -431,6 +513,10 @@ class LLMClient:
         image_urls: list[str],
         expected_keys: list[str] | None = None,
         temperature: float | None = None,
+        max_tokens: int = 16384,
+        timeout: int | None = None,
+        enable_thinking: bool | None = None,
+        thinking_budget: int | None = None,
     ) -> JsonObject:
         """Vision chat + parse JSON response.
 
@@ -447,6 +533,10 @@ class LLMClient:
             text_prompt,
             image_urls,
             temperature=temperature,
+            max_tokens=max_tokens,
+            timeout=timeout,
+            enable_thinking=enable_thinking,
+            thinking_budget=thinking_budget,
         )
 
         # Strip markdown code fences
@@ -505,7 +595,8 @@ class LLMClient:
                 await client.aclose()
         except Exception:
             return {
-                "status": "error", "detail": "LLM 服务暂不可用，请检查配置或稍后重试"
+                "status": "error",
+                "detail": "LLM 服务暂不可用，请检查配置或稍后重试",
             }
 
     async def active_model_name(self, config_type: str = "text") -> str:
@@ -558,13 +649,12 @@ class LLMClient:
 
         body: JsonObject = {
             "model": config.model_name,
-            "messages": msgs,
+            "messages": _model_messages(msgs, model_selection),
             "stream": True,
         }
         _set_max_tokens(body, max_tokens, config.model_name)
         _apply_temperature(body, temp, config.model_name)
-        if thinking:
-            body["thinking"] = {"type": "enabled"}
+        _apply_thinking(body, thinking, config.model_name)
 
         try:
             async with provider_client(
@@ -574,6 +664,7 @@ class LLMClient:
                     "Content-Type": "application/json",
                 },
                 timeout=config.timeout_seconds,
+                **_provider_policy(model_selection),
             ) as client:
                 async with client.stream(
                     "POST", "/chat/completions", json=body

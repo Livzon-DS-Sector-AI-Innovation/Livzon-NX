@@ -4,7 +4,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAuthStore } from '@/stores/auth'
-import { App as AntApp } from 'antd'
+import { App as AntApp, ConfigProvider, theme } from 'antd'
 import dayjs from 'dayjs'
 
 const api = vi.hoisted(() => ({
@@ -211,20 +211,43 @@ describe('RepairSummaryPage', () => {
     useAuthStore.getState().clearUser()
     container.remove()
     document.querySelectorAll('.ant-message').forEach((node) => node.remove())
+    vi.unstubAllGlobals()
   })
 
-  const renderPage = async (hasRegistry = true) => {
+  const renderPage = async (hasRegistry = true, dark = false) => {
     await act(async () => {
       root.render(
-        <AntApp>
-          <RepairSummaryPage workshops={hasRegistry ? summaryFixture().workshops.map((row) => ({
-            code: row.workshop_code, name: row.workshop_name, is_enabled: true,
-          })) : null} />
-        </AntApp>,
+        <ConfigProvider theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm }}>
+          <AntApp>
+            <RepairSummaryPage workshops={hasRegistry ? summaryFixture().workshops.map((row) => ({
+              code: row.workshop_code, name: row.workshop_name, is_enabled: true,
+            })) : null} />
+          </AntApp>
+        </ConfigProvider>,
       )
     })
     await flush()
   }
+
+  it('opens downtime directly from the repair summary and loads its monthly statistics', async () => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({
+      code: 200, data: { items: [], total: 0, event_count: 0, stopped_minutes: 0,
+        confirmed_batches: 0, confirmed_loss_kg: null, pending_losses: 0 },
+    }))
+    vi.stubGlobal('fetch', fetcher)
+    await renderPage()
+    const button = Array.from(container.querySelectorAll('button'))
+      .find(item => item.textContent === '停机与生产损失')
+    expect(button).toBeDefined()
+    await act(async () => { button?.click() })
+    await flush()
+    expect(fetcher).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/v1\/equipment\/repair\/downtime\?month=/),
+      expect.objectContaining({ headers: { 'X-Dazah-Page-Key': 'equipment:summary' } }),
+    )
+    expect(document.body.textContent).toContain('本月确认损失（kg）')
+    expect(document.body.textContent).toContain('登记停机')
+  })
 
   const buttonNamed = (text: string) =>
     Array.from(container.querySelectorAll('button')).find(
@@ -252,6 +275,18 @@ describe('RepairSummaryPage', () => {
     expect(container.textContent).toContain('101二车间')
     expect(container.textContent).not.toContain('去配置')
     expect(container.textContent).toContain('维修明细')
+  })
+
+  it.each([false, true])('keeps workshop problems visible without opening a dialog (dark=%s)', async (dark) => {
+    const summary = summaryFixture()
+    summary.workshops[0].status = 'sync_failed'
+    api.fetchRepairSummary.mockResolvedValue(summary)
+    await renderPage(true, dark)
+    const warning = container.querySelector('[data-platform-notice="warning"]')
+    const error = container.querySelector('[data-platform-notice="error"]')
+    expect(warning?.textContent).toContain('展开下方「未接入车间」查看并配置')
+    expect(error?.textContent).toContain('1 个车间同步失败（102一车间）')
+    expect(container.querySelector('[data-platform-notice] button')).toBeNull()
   })
 
   it('renders KPI, workshop comparison, rankings and the not-configured banner', async () => {

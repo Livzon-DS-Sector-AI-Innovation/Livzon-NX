@@ -1,12 +1,48 @@
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from app.modules.equipment.feishu import ws_client
 from app.modules.equipment.service import inspection_feishu, inspection_session
 from app.modules.equipment.service.inspection_session import SessionState
+from app.modules.production.ipc_photo_feishu import IpcPhotoFeishuIntake
+
+
+@pytest.mark.anyio
+async def test_shared_feishu_connection_routes_only_photo_group_messages(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    enqueue = MagicMock()
+    equipment_message = AsyncMock()
+    equipment_card = AsyncMock()
+    intake = IpcPhotoFeishuIntake("app-photo", "fixture-secret", "oc_photos")
+    monkeypatch.setattr(intake, "enqueue", enqueue)
+    monkeypatch.setattr(ws_client, "_handle_message_event", equipment_message)
+    monkeypatch.setattr(ws_client, "_handle_card_trigger_event", equipment_card)
+
+    photo_reply = {"message": {"chat_id": "oc_photos", "chat_type": "group"}}
+    equipment_payloads = [
+        {"message": {"chat_id": "oc_equipment", "chat_type": "group"}},
+        {"message": {"chat_id": "oc_photos", "chat_type": "p2p"}},
+    ]
+    for payload in [photo_reply, *equipment_payloads]:
+        await ws_client._dispatch_event(
+            {"header": {"event_type": "im.message.receive_v1"}, "event": payload},
+            message_router=intake.route_message,
+        )
+    card = {"action": {"value": {"act": "accept"}}}
+    await ws_client._dispatch_event(
+        {"header": {"event_type": "card.action.trigger"}, "event": card},
+        message_router=intake.route_message,
+    )
+
+    enqueue.assert_called_once_with(photo_reply)
+    routed_to_equipment = [call.args[0] for call in equipment_message.await_args_list]
+    assert routed_to_equipment == equipment_payloads
+    equipment_card.assert_awaited_once_with(card)
 
 
 def _patch_commands(monkeypatch: pytest.MonkeyPatch) -> dict[str, AsyncMock]:

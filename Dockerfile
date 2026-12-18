@@ -18,17 +18,23 @@ RUN rm -f /etc/apt/apt.conf.d/docker-clean
 # impress：.ppt/.pptx 转 PDF（附件预览）；fonts-noto-cjk 中文字体；
 # catdoc/antiword 文本级兜底
 # Debian Bookworm 的 GPGME 安全修复最低版本（CVE-2026-129975）。
+# login 和 passwd 来自 shadow，最低修复版本见 DLA-4990-1（CVE-2026-150246）。
 RUN --mount=type=cache,id=dazah-debian-apt,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,id=dazah-debian-apt-lists,target=/var/lib/apt/lists,sharing=locked \
     apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
         libreoffice-calc libreoffice-impress libreoffice-writer libreoffice-draw \
-        fonts-noto-cjk catdoc antiword libgpgme11 libgpgmepp6 \
+        fonts-noto-cjk catdoc antiword libgpgme11 libgpgmepp6 login passwd \
     && for package in libgpgme11 libgpgmepp6; do \
         installed_version="$(dpkg-query -W -f='${Version}' "$package")" \
         && dpkg --compare-versions "$installed_version" ge 1.18.0-3+deb12u1 \
         || { echo "$package $installed_version is below the GPGME security fix" >&2; exit 1; }; \
+    done \
+    && for package in login passwd; do \
+        installed_version="$(dpkg-query -W -f='${Version}' "$package")" \
+        && dpkg --compare-versions "$installed_version" ge 1:4.13.1+dfsg1-0+deb12u1 \
+        || { echo "$package $installed_version is below the shadow security fix" >&2; exit 1; }; \
     done
 
 RUN pip install --no-cache-dir uv==0.13.4 \

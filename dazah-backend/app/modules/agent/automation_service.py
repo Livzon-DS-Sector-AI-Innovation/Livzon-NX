@@ -310,7 +310,7 @@ class AgentAutomationService:
         request: AgentAutomationUpdate,
     ) -> AgentAutomationOut:
         automation = await self._require_owner(
-            db, user=user, automation_id=automation_id
+            db, user=user, automation_id=automation_id, for_update=True
         )
         if automation.status == AutomationStatus.ARCHIVED:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, "自动化已归档，不能修改")
@@ -357,7 +357,7 @@ class AgentAutomationService:
         self, db: AsyncSession, *, user: User, automation_id: uuid.UUID
     ) -> AgentAutomationOut:
         automation = await self._require_owner(
-            db, user=user, automation_id=automation_id
+            db, user=user, automation_id=automation_id, for_update=True
         )
         await self._revalidate_active_version(db, user=user, automation=automation)
         version = await self._active_version(db, automation)
@@ -422,7 +422,7 @@ class AgentAutomationService:
         enabled: bool,
     ) -> AgentAutomationOut:
         automation = await self._require_owner(
-            db, user=user, automation_id=automation_id
+            db, user=user, automation_id=automation_id, for_update=True
         )
         if enabled:
             await self._revalidate_active_version(db, user=user, automation=automation)
@@ -445,7 +445,7 @@ class AgentAutomationService:
         self, db: AsyncSession, *, user: User, automation_id: uuid.UUID
     ) -> AgentAutomationOut:
         automation = await self._require_owner(
-            db, user=user, automation_id=automation_id
+            db, user=user, automation_id=automation_id, for_update=True
         )
         automation.status = AutomationStatus.ARCHIVED
         await self._revoke_grants(db, automation_id=automation.id, actor_id=user.id)
@@ -866,10 +866,13 @@ class AgentAutomationService:
             grant.updated_by = actor_id
 
     async def _require_owner(
-        self, db: AsyncSession, *, user: User, automation_id: uuid.UUID
+        self, db: AsyncSession, *, user: User, automation_id: uuid.UUID,
+        for_update: bool = False,
     ) -> AgentAutomation:
         await self.access_scope_service.get_current_scope(db, user=user)
-        automation = await self.repo.get_automation(db, automation_id)
+        automation = await self.repo.get_automation(
+            db, automation_id, for_update=for_update,
+        )
         if automation is None or automation.owner_user_id != user.id:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "自动化不存在")
         return automation

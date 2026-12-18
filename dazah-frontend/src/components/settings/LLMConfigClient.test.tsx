@@ -47,6 +47,16 @@ async function click(element?: HTMLButtonElement | null) {
   await act(async () => element?.click())
 }
 
+it('centers the configuration dialog and keeps the actions outside the scrolling form', async () => {
+  await click(button('新建配置'))
+  const dialog = document.querySelector('[role="dialog"]')
+  expect(dialog?.closest('.ant-modal-centered')).toBeTruthy()
+  const body = dialog?.querySelector<HTMLElement>('.ant-modal-body')
+  expect(body?.style.overflowY).toBe('auto')
+  expect(body?.querySelector('form')).toBeTruthy()
+  expect(button('保存')?.closest('.ant-modal-footer')).toBeTruthy()
+})
+
 it('reports probe and connection errors without refreshing or modifying a saved configuration', async () => {
   actions.testLLMConnection.mockRejectedValueOnce(new Error(technicalError))
   actions.testLLMConfig.mockRejectedValueOnce(new Error(technicalError))

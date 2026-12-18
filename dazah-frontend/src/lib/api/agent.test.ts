@@ -2,11 +2,24 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
   fetchAgentInteractions,
+  fetchAgentSessions,
   fetchLivzonTaskRun,
   fetchPlatformLivzonTaskRuns,
   fetchPlatformLivzonTasks,
   submitAgentInteraction,
 } from "./agent"
+
+describe("agent session history", () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it("encodes literal search terms and preserves filters on subsequent pages", async () => {
+    const request = vi.fn().mockResolvedValue(Response.json({ data: { items: [], total: 0 } }))
+    vi.stubGlobal("fetch", request)
+    const filters = { view: "pending", channel: "feishu", order: "oldest", q: "培训 + &%_" } as const
+    await fetchAgentSessions(2, 20, filters)
+    const url = new URL(request.mock.calls[0][0], "http://test")
+    expect(Object.fromEntries(url.searchParams)).toEqual({ ...filters, page: "2", page_size: "20" })
+  })
+})
 
 describe('platform automation audit reads', () => {
   afterEach(() => vi.unstubAllGlobals())

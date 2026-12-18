@@ -1,10 +1,10 @@
 from datetime import UTC, datetime
 from typing import Any, Literal
 from uuid import UUID
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, JsonValue, model_validator
 
 from app.modules.agent.attachment_service import AgentAttachmentService
 from app.modules.agent.automation_schema import AutomationDefinitionV1
@@ -14,6 +14,14 @@ from app.modules.agent.interaction_service import AgentInteractionService
 from app.modules.agent.manual_task_service import AgentManualTaskService
 from app.modules.agent.operations_service import AgentOperationsService
 from app.modules.agent.push_delivery_service import PushDeliveryService
+from app.modules.agent.scheduled_reminder_service import (
+    ConfirmedReminderChange,
+    ReminderChange,
+    ReminderChangeResult,
+    ReminderPreview,
+    ScheduledReminderInput,
+    ScheduledReminderService,
+)
 from app.modules.agent.schemas import (
     AgentAutomationDraftCreate,
     AgentAutomationSimulationRequest,
@@ -92,28 +100,6 @@ class DirectAutomationCreateInput(BaseModel):
     name: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=4000)
     actions: list[DirectAutomationActionInput] = Field(min_length=1, max_length=20)
-
-
-class ScheduledReminderInput(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    title: str = Field(min_length=1, max_length=200, description="用户指定的提醒事项")
-    time: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$", description="HH:mm")
-    repeat: Literal["weekdays", "daily"] = Field(
-        description="工作日（周一至周五）为 weekdays，每天为 daily",
-    )
-    timezone: str = Field(
-        default="Asia/Shanghai", max_length=64, pattern=r"^[A-Za-z_]+/[A-Za-z_]+$",
-    )
-
-    @field_validator("timezone")
-    @classmethod
-    def validate_timezone(cls, value: str) -> str:
-        try:
-            ZoneInfo(value)
-        except ZoneInfoNotFoundError as exc:
-            raise ValueError("无效的提醒时区") from exc
-        return value
 
 
 class DirectScheduledTaskCreateInput(DirectAutomationCreateInput):
@@ -504,6 +490,7 @@ async def create_scheduled_task(
 
 @agent_tool(
     name="agent.create_scheduled_reminder",
+    runtime_editable=("title", "time", "repeat"),
     summary="创建并启用个人定时提醒",
     input_model=ScheduledReminderInput,
     write=True,
@@ -515,8 +502,8 @@ async def create_scheduled_task(
     method="POST",
     path="/agent/automations",
     output_hint=(
-        "用于给本人创建站内定时待办。沿用当前请求或前文确认的事项、时间和重复规则；"
-        "仅在用户明确要求创建时提议。确认后创建并启用，按安排生成待办。"
+        "用于给本人创建定时提醒。沿用当前请求或前文确认的事项、时间和重复规则；"
+        "仅在用户明确要求创建时提议。确认后创建并启用，按安排创建人工任务。"
     ),
 )
 async def create_scheduled_reminder(
@@ -525,8 +512,6 @@ async def create_scheduled_reminder(
     user = _required_user(context)
     if context.confirmation_id is None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "需要先确认定时提醒安排")
-    hour, minute = map(int, data.time.split(":"))
-    days = "1-5" if data.repeat == "weekdays" else "*"
     definition = AutomationDefinitionV1.model_validate({
         "name": data.title,
         "timezone": data.timezone,
@@ -539,15 +524,57 @@ async def create_scheduled_reminder(
         request=AgentAutomationDraftCreate(
             definition=definition,
             source_session_id=context.session_id,
-            triggers=[AgentAutomationTriggerCreate(
-                trigger_type="schedule",
-                schedule={"kind": "cron", "cron": f"{minute} {hour} * * {days}"},
-                timezone=data.timezone,
-            )],
+            triggers=[data.trigger()],
             change_summary="在助手对话中确认创建并启用个人定时提醒",
         ),
     )
     return {"id": str(reminder.id)}
+
+
+@agent_tool(
+    name="agent.preview_scheduled_reminder_change",
+    summary="核对本人提醒当前状态及暂停、恢复或修改的预览",
+    input_model=ReminderChange,
+    write=False,
+    workflow_allowed=False,
+    method="GET",
+    path="/agent/automations/{automation_id}",
+    output_schema=ReminderPreview.model_json_schema(),
+    model_result_fields=("summary", "display_arguments"),
+    output_hint="只核对，不改变提醒。提供原提醒完整标题或本人提醒 ID。",
+)
+async def preview_scheduled_reminder_change(
+    context: ToolContext, data: ReminderChange,
+) -> dict[str, JsonValue]:
+    result = await ScheduledReminderService().preview_reminder_change(
+        context.db, _required_user(context), data,
+    )
+    return result.model_dump(mode="json")
+
+
+@agent_tool(
+    name="agent.change_scheduled_reminder",
+    summary="暂停、恢复或修改本人已创建的个人定时提醒",
+    input_model=ConfirmedReminderChange,
+    write=True,
+    workflow_allowed=False,
+    runtime_write="transaction",
+    runtime_preview="agent.preview_scheduled_reminder_change",
+    output_schema=ReminderChangeResult.model_json_schema(),
+    output_hint=(
+        "按用户明确指令操作。提供原提醒完整标题或查询所得的本人提醒 ID。"
+        "只修改用户指定的字段，暂停或恢复不需要提交时间和重复规则。"
+    ),
+)
+async def change_scheduled_reminder(
+    context: ToolContext, data: ConfirmedReminderChange,
+) -> dict[str, JsonValue]:
+    if context.confirmation_id is None:
+        raise HTTPException(403, "需要先确认提醒设置变更")
+    result = await ScheduledReminderService().change_reminder(
+        context.db, _required_user(context), data,
+    )
+    return result.model_dump(mode="json")
 
 
 @agent_tool(

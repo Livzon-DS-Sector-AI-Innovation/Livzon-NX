@@ -23,6 +23,7 @@ class RuntimeToolPreview(BaseModel):
     summary: str
     confirmation_arguments: dict[str, JsonValue] | None
     display_arguments: dict[str, JsonValue]
+    plan_id: UUID | None = None
 
 
 def write_tool(operation: str) -> AgentToolSpec | None:
@@ -115,6 +116,7 @@ async def prepare_business_write(
         "arguments": preview.display_arguments if preview else arguments,
         "page_key": page_key, "page_name": page.page_name if page else page_key,
         "payload_hash": business_hash(confirmation, user, spec),
+        **({"plan_id": str(preview.plan_id)} if preview and preview.plan_id else {}),
         "effect": (
             "确认后只执行预览中列出的待处理项。"
             if preview else "确认后将按所示参数执行业务操作。"
@@ -126,10 +128,18 @@ async def checked_business_write(
     db: AsyncSession, service: AgentService, run: RuntimeRun,
     interaction: RuntimeInteraction, user: User,
 ) -> tuple[AgentConfirmation, AgentToolExecuteRequest, AgentToolSpec]:
+    if interaction.decision != "confirm":
+        raise RecoverableAgentError("business_write_denied")
+    return await load_business_confirmation(db, service, run, interaction, user)
+
+
+async def load_business_confirmation(
+    db: AsyncSession, service: AgentService, run: RuntimeRun,
+    interaction: RuntimeInteraction, user: User,
+) -> tuple[AgentConfirmation, AgentToolExecuteRequest, AgentToolSpec]:
     value = interaction.payload.get("confirmation_id")
     if (
         run.impersonated or page_sharing_read_only(run)
-        or interaction.decision != "confirm"
         or not isinstance(value, str)
     ):
         raise RecoverableAgentError("business_write_denied")

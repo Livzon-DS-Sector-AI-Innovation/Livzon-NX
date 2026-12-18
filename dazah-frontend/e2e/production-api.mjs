@@ -20,6 +20,17 @@ export function handleProductionOverlays(request, response, token) {
     data = { success: true, success_count: 1 }
   } else if (path.endsWith('/schedule-excel')) data = deleted.has(`${token}:${path}/overlay-archive`) ? [] : [archive]
   else if (path.endsWith('/schedule-excel/overlay-archive')) data = archive
+  else if (path.endsWith('/schedule-anomalies/daily')) data = {
+    product_code: 'FA', date_from: '2026-10-01', date_to: '2026-10-31',
+    plan_uploaded_at: null, days: [],
+    batches: [{
+      batch_no: 'FA-LOCAL-TEST', members: ['FA-LOCAL-TEST'], events: [],
+      changes: [], anomalies: [], missing: [],
+      inoculated_at: null, dumped_at: '2026-10-19T08:00:00', yield_kg: 100,
+    }],
+    summary: { status_counts: {}, pending_days: 0, change_count: 0, anomaly_count: 0 },
+  }
+  else if (path.endsWith('/schedule-todos')) data = { drafts: [], changes: [], missing: [] }
   else if (path.endsWith('/records/merged') || path.endsWith('/pressure/records') || path.endsWith('/point-mappings')) data = [row]
   else if (path.endsWith('/audit/stats')) data = { pending_count: 1, today_approved_count: 0, rejected_count: 0 }
   else if (path.endsWith('/ai-history')) data = { records: [{ id: 'overlay-history',

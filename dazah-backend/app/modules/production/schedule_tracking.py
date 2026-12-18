@@ -32,7 +32,10 @@ def build_tracking(
     *,
     date_from: date,
     date_to: date,
+    details: dict[str, dict[str, Any]] | None = None,
+    all_dates: bool = False,
 ) -> list[dict[str, Any]]:
+    details = details or {}
     by_date = {day["date"]: day for day in days}
     for day in days:
         day["actuals"] = []
@@ -66,7 +69,12 @@ def build_tracking(
             row(event.batch_no)
     for batch, actual in actuals.items():
         dumped = actual.dumped_at or actual.dump_date
-        for stage, at in (("ferment", actual.inoculated_at), ("dump", dumped)):
+        entry = actual.inoculated_at or details.get(batch, {}).get("entry_date")
+        if details.get(batch, {}).get("source_date") in by_date:
+            row(batch)
+        if all_dates and (batch in details or actual.yield_kg is not None):
+            row(batch)
+        for stage, at in (("ferment", entry), ("dump", dumped)):
             if at is None:
                 continue
             actual_day = by_date.get(at.isoformat()[:10])
@@ -124,6 +132,22 @@ def build_tracking(
                 dumped_at=dumped.isoformat() if dumped else None,
                 yield_kg=linked.yield_kg,
             )
+        info = details.get(key, {})
+        target.update({k: v for k, v in info.items() if k != "entry_date"})
+        if not target["inoculated_at"] and info.get("entry_date"):
+            target["inoculated_at"] = info["entry_date"].isoformat()
+        if linked and not info and (linked.yield_kg is not None or target["dumped_at"]):
+            target["yield_source"] = "平台登记"
+        if target.get("review_reason"):
+            target["data_status"] = "待核对"
+        elif target["dumped_at"] and target["yield_kg"] is None:
+            target["data_status"] = "产量缺失"
+        elif target["yield_kg"] is not None and not target["dumped_at"]:
+            target.update(data_status="待核对", review_reason="缺少实际放罐日期")
+        elif not linked or not (target["dumped_at"] or target["inoculated_at"]):
+            target["data_status"] = "待录入"
+        else:
+            target["data_status"] = "已关联" if target["events"] else "仅有实绩"
     return sorted(rows.values(), key=lambda r: r["batch_no"])
 
 
@@ -141,6 +165,7 @@ def filter_tracking(
     ferment_tank_no: str = "",
     only_pending: bool,
     hide_blank: bool,
+    data_status: str = "",
 ) -> None:
     query = batch_no.strip().casefold()
     filters = [
@@ -159,6 +184,8 @@ def filter_tracking(
     }
     missing_by_day: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for item in missing:
+        if by_member.get(item["batch_no"], {}).get("inoculated_at"):
+            continue
         if summary["date_from"] <= item["event_date"] <= summary["date_to"]:
             target = by_member.get(item["batch_no"])
             if target is not None:
@@ -186,6 +213,8 @@ def filter_tracking(
     if filters:
         # 异常允许只填罐号。仅在已有记录能确定罐的类别时将其归入分类筛选。
         for row in summary["batches"]:
+            for tank_no in row.get("actual_tanks") or []:
+                known_stages[tank_no.strip().casefold()].add(FERMENT)
             for field in ("events", "changes", "missing", "anomalies"):
                 for item in row[field]:
                     stage = FERMENT if field == "missing" else item.get("stage")
@@ -212,6 +241,10 @@ def filter_tracking(
         for row in summary["batches"]:
             records = [
                 *row["events"],
+                *(
+                    {"batch_no": row["batch_no"], "stage": FERMENT, "tank_no": t}
+                    for t in row.get("actual_tanks", [])
+                ),
                 *row["changes"],
                 *row["anomalies"],
                 *({**item, "stage": FERMENT} for item in row["missing"]),
@@ -252,6 +285,10 @@ def filter_tracking(
                     ]
 
     def matches(number: str | None) -> bool:
+        if data_status and (
+            not number or by_member.get(number, {}).get("data_status") != data_status
+        ):
+            return False
         if not matches_batch(number):
             return False
         return not filters or number in matched_numbers
@@ -265,7 +302,7 @@ def filter_tracking(
     days = []
     for day in summary["days"]:
         day["missing"] = missing_by_day[day["date"]]
-        if query or filters:
+        if query or filters or data_status:
             for key in ("events", "changes", "anomalies", "actuals", "missing"):
                 day[key] = [
                     item
@@ -273,6 +310,7 @@ def filter_tracking(
                     if matches(item["batch_no"])
                     or (
                         filters
+                        and not data_status
                         and not query
                         and not item["batch_no"]
                         and all(

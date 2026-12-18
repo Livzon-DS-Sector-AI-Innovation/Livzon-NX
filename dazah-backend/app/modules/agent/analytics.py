@@ -32,7 +32,7 @@ async def aggregate_analytics(
     module="procurement",
     page_keys=("purchasing:supplier",),
     data_scope_type="all",
-    summary="通用业务数据聚合统计",
+    summary="采购供应商聚合统计（仅支持供应商数据集）",
     input_model=AnalyticsAggregateInput,
     method="TOOL",
     path="/agent/analytics/aggregate",

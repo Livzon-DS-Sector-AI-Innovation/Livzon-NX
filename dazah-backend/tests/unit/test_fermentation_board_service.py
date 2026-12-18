@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -1018,6 +1018,23 @@ def test_statin_board_parsing() -> None:
     assert all(t != "备注：" for t in texts)
 
 
+def test_statin_truncated_archive_keeps_batches_with_missing_tank_rows() -> None:
+    rows = [
+        ["2026年8月01日～2026年8月31日103发酵美伐计划"],
+        ["", "日期", "5"],
+        ["发酵罐", "", "MV-99501"],
+        ["2026年9月01日～2026年9月30日103发酵洛伐计划"],
+        ["", "日期", "8"],
+        ["发酵罐", "", "LV-99502"],
+    ]
+    timeline = board._statin_batch_timeline(rows)
+
+    assert timeline["MV-99501"]["inoculate"].date() == date(2026, 8, 5)
+    assert timeline["LV-99502"]["inoculate"].date() == date(2026, 9, 8)
+    assert timeline["MV-99501"]["ferm_tank"] is None
+    assert timeline["LV-99502"]["ferm_tank"] is None
+
+
 def test_statin_mv_counts_integer_batches_despite_inoculation() -> None:
     """美伐一批就是一批：复合批拆分后每个子批记 1，接种量不参与计数；
     洛伐保持接种量折算小数批。转产月两种批号混排时逐批按各自规则计。"""
@@ -1469,6 +1486,44 @@ def test_fmt_batches() -> None:
     assert board._fmt_batches(9.65) == "9.65"
     assert board._fmt_batches(9.0) == "9"
     assert board._fmt_batches(0.65) == "0.65"
+
+
+def _mv_june_rows() -> list[list]:
+    rows = _statin_rows()
+    for row in rows:
+        if row and str(row[0]).startswith("2026年6月01日"):
+            row[0] = row[0].replace("洛伐", "美伐")
+    return rows
+
+
+def test_yield_alerts_respect_statin_period_owner():
+    # 洛伐排产表内含美伐转产批，但美伐当月无排产块，跑马灯不播。
+    assert board.current_yield_alerts(
+        _statin_rows(), "MV", datetime(2026, 6, 17), {"MV-26069/070": None}
+    ) == {}
+
+
+@pytest.mark.parametrize(
+    ("rows", "product", "batch", "anchor"),
+    [
+        (_dr_rows, "DR", "DR-2617", datetime(2026, 9, 3)),
+        (_mini_rows, "FA", "FA-PREV", datetime(2026, 8, 27, 12)),
+        (_mp_rows, "MC", "MC-26238", datetime(2026, 9, 2, 10)),
+        (_mv_june_rows, "MV", "MV-26069/070", datetime(2026, 6, 12, 18)),
+        (_statin_rows, "LV", "LV-26016", datetime(2026, 6, 22, 19)),
+    ],
+)
+def test_yield_card_alerts_follow_board_boundaries(rows, product, batch, anchor):
+    def levels(at, actual=None):
+        return board.current_yield_alerts(rows(), product, at, {batch: actual})
+
+    for hours, previous in [(24, {}), (72, {batch: 24})]:
+        threshold = anchor + timedelta(hours=hours)
+        assert levels(threshold) == previous
+        assert levels(threshold + timedelta(seconds=1)) == {batch: hours}
+        actual = anchor + timedelta(hours=1)
+        assert levels(threshold + timedelta(minutes=1), actual) == previous
+    assert levels(anchor + timedelta(days=35)) == {}
 
 
 @pytest.mark.anyio

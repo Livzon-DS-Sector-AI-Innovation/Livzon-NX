@@ -88,6 +88,7 @@ async def list_knowledge_categories(
 
 @agent_tool(
     name="registration.create_knowledge_draft",
+    runtime_editable=("title", "content"),
     summary="创建未发布的注册知识文章草稿",
     input_model=KnowledgeDraftInput,
     write=True, runtime_write="transaction", workflow_allowed=False,
