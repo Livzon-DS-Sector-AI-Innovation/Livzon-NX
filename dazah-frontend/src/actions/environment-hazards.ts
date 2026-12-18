@@ -10,6 +10,7 @@ import {
 } from "@/lib/server-action-result"
 
 const PAGE_KEY = "environment:settings"
+const HAZARD_PAGE = "environment:hazards"
 
 const HAZARD_ERRORS = {
   422: {
@@ -18,6 +19,7 @@ const HAZARD_ERRORS = {
     ENVIRONMENT_HAZARD_UNBOUND: "尚未绑定环保隐患台账",
     ENVIRONMENT_HAZARD_CREDENTIALS: "请先在安全管理中保存飞书应用凭证",
     ENVIRONMENT_HAZARD_TABLE: "这张表不在已保存的页签里",
+    ENVIRONMENT_HAZARD_RECORD: "请按这张表的字段填写后再保存",
   },
   502: {
     ENVIRONMENT_HAZARD_UPSTREAM: "后端连不上飞书，解析没有完成",
@@ -51,6 +53,18 @@ export interface HazardConfigResult {
 export interface HazardTestResult {
   success: boolean
   message: string
+}
+
+export interface HazardCreateInput {
+  table_id: string
+  values: Record<string, string>
+  people: Record<string, string[]>
+  files: Record<string, Array<{ name: string; content_base64: string }>>
+}
+
+export interface HazardCreateResult {
+  record_id: string
+  number: string
 }
 
 export interface HazardSyncResult {
@@ -127,6 +141,27 @@ export async function saveEnvironmentHazardLedger(body: {
       last_test_error: typeof data.last_test_error === "string" ? data.last_test_error : "",
     }
   }, "保存隐患台账绑定未完成，请先刷新核对后再试")
+}
+
+export async function createEnvironmentHazardRecord(
+  body: HazardCreateInput,
+): Promise<ServerActionResult<HazardCreateResult>> {
+  return serverActionResult("createEnvironmentHazardRecord", async () => {
+    const headers = await getAuthHeaders()
+    headers["X-Dazah-Page-Key"] = HAZARD_PAGE
+    const response = await fetch(serverApiUrl("/environment/hazards/records"), {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+      cache: "no-store",
+    })
+    await requireActionResponse(response, HAZARD_ERRORS)
+    const data = readData(await response.json().catch(() => null))
+    return {
+      record_id: typeof data.record_id === "string" ? data.record_id : "",
+      number: typeof data.number === "string" ? data.number : "",
+    }
+  }, "新建隐患未写入飞书，请稍后重试")
 }
 
 export async function syncEnvironmentHazardLedger(): Promise<ServerActionResult<HazardSyncResult>> {

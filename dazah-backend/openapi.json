@@ -56896,6 +56896,64 @@
         "title": "HazardConfigIn",
         "type": "object"
       },
+      "HazardCreateIn": {
+        "properties": {
+          "files": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/HazardFileIn"
+              },
+              "type": "array"
+            },
+            "title": "Files",
+            "type": "object"
+          },
+          "people": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "People",
+            "type": "object"
+          },
+          "table_id": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Table Id",
+            "type": "string"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Values",
+            "type": "object"
+          }
+        },
+        "required": [
+          "table_id"
+        ],
+        "title": "HazardCreateIn",
+        "type": "object"
+      },
+      "HazardFileIn": {
+        "properties": {
+          "content_base64": {
+            "default": "",
+            "title": "Content Base64",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "title": "HazardFileIn",
+        "type": "object"
+      },
       "HazardIdentificationCreate": {
         "description": "创建危险源辨识记录",
         "properties": {
@@ -131079,6 +131137,124 @@
         ]
       }
     },
+    "/api/v1/environment/hazards/fields": {
+      "get": {
+        "operationId": "get_hazard_fields_api_v1_environment_hazards_fields_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "table_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "title": "Table Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Hazard Fields Api V1 Environment Hazards Fields Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "环保隐患新建表单字段",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
+    "/api/v1/environment/hazards/people": {
+      "get": {
+        "operationId": "get_hazard_people_api_v1_environment_hazards_people_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "keyword",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Keyword",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Get Hazard People Api V1 Environment Hazards People Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "搜索可写入隐患台账的人员",
+        "tags": [
+          "环保管理"
+        ]
+      }
+    },
     "/api/v1/environment/hazards/records": {
       "get": {
         "operationId": "get_hazard_records_api_v1_environment_hazards_records_get",
@@ -131133,6 +131309,63 @@
           }
         },
         "summary": "环保隐患台账记录",
+        "tags": [
+          "环保管理"
+        ]
+      },
+      "post": {
+        "operationId": "post_hazard_record_api_v1_environment_hazards_records_post",
+        "parameters": [
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HazardCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Post Hazard Record Api V1 Environment Hazards Records Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "新建环保隐患并写入飞书",
         "tags": [
           "环保管理"
         ]

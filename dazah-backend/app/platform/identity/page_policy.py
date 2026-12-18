@@ -8670,6 +8670,9 @@ def _environment_monitoring_bindings() -> tuple[PageApiBinding, ...]:
             ),
             ("GET", "/hazards/tabs", hazards, "query", None, "not_applicable"),
             ("GET", "/hazards/records", hazards, "query", None, "not_applicable"),
+            ("GET", "/hazards/fields", hazards, "query", None, "not_applicable"),
+            ("GET", "/hazards/people", hazards, "query", None, "not_applicable"),
+            ("POST", "/hazards/records", hazards, "operate", None, "not_applicable"),
             (
                 "GET",
                 "/hazards/records/{record_id}/attachments/content",
