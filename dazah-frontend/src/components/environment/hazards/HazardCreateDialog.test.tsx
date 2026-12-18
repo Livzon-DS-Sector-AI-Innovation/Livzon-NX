@@ -3,10 +3,17 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const createRecord = vi.fn(async () => ({ ok: true, data: { record_id: 'rec', number: 'HZ-1' } }))
+type CreateResult =
+  | { ok: true; data: { record_id: string; number: string } }
+  | { ok: false; message: string }
+
+const createRecord = vi.fn(async (_body: unknown): Promise<CreateResult> => ({
+  ok: true,
+  data: { record_id: 'rec', number: 'HZ-1' },
+}))
 
 vi.mock('@/actions/environment-hazards', () => ({
-  createEnvironmentHazardRecord: (...args: unknown[]) => createRecord(...args),
+  createEnvironmentHazardRecord: (body: unknown) => createRecord(body),
 }))
 
 import { HazardCreateDialog } from './HazardCreateDialog'
@@ -100,8 +107,8 @@ it('renders every field kind and saves text, people and a photo', async () => {
   await act(async () => { save?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
   await act(async () => { await Promise.resolve() })
   expect(createRecord).toHaveBeenCalled()
-  const payload = createRecord.mock.calls[0]?.[0] as { values: Record<string, string> }
-  expect(payload.values['隐患内容']).toBe('孔洞未封堵')
+  const payload = createRecord.mock.calls[0]?.[0] as { values: Record<string, string> } | undefined
+  expect(payload?.values['隐患内容']).toBe('孔洞未封堵')
 })
 
 describe('create dialog failures', () => {
