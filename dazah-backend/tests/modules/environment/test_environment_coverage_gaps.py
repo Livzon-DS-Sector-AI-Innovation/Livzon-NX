@@ -1211,42 +1211,24 @@ async def test_settings_search_test_and_create(monkeypatch: pytest.MonkeyPatch) 
             _Queue([_Result(rows=[])])  # type: ignore[arg-type]
         )
 
-    async def credentials(_session: object) -> None:
-        return None
-
-    monkeypatch.setattr(settings_service, "feishu_app_credentials", credentials)
-    with pytest.raises(AppException):
-        await settings_service.search_users(None, "施")  # type: ignore[arg-type]
-
-    async def present(_session: object) -> tuple[str, str]:
-        return "cli", "secret"
-
-    async def people(**_kwargs: object) -> list[dict[str, str]]:
-        return [
-            {"open_id": "ou_1", "name": "施阳"},
-            {"open_id": "", "name": "空"},
-            {"open_id": "ou_2", "name": "李四"},
-        ]
-
-    monkeypatch.setattr(settings_service, "feishu_app_credentials", present)
-    monkeypatch.setattr(
-        "app.platform.integrations.feishu.contact.get_all_users", people
-    )
     listed = await settings_service.search_users(
-        _Mem(),  # type: ignore[arg-type]
+        _Queue(
+            [
+                _Result(
+                    rows=[
+                        SimpleNamespace(
+                            name="施阳", department="安全科", feishu_open_id="ou_1"
+                        ),
+                        SimpleNamespace(
+                            name="空", department="", feishu_open_id=""
+                        ),
+                    ]
+                )
+            ]
+        ),  # type: ignore[arg-type]
         "施",
     )
-    assert listed == [{"feishu_open_id": "ou_1", "display_name": "施阳"}]
-
-    async def down(**_kwargs: object) -> list[dict[str, str]]:
-        raise RuntimeError("directory")
-
-    monkeypatch.setattr("app.platform.integrations.feishu.contact.get_all_users", down)
-    cached = await settings_service.search_users(
-        _Queue([_Result(rows=[("ou_9", "施阳"), ("", "空")])]),  # type: ignore[arg-type]
-        "",
-    )
-    assert cached == [{"feishu_open_id": "ou_9", "display_name": "施阳"}]
+    assert listed == [{"feishu_open_id": "ou_1", "display_name": "施阳（安全科）"}]
 
 
 @pytest.mark.asyncio
