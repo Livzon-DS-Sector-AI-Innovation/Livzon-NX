@@ -8,6 +8,7 @@ vi.mock('@/lib/server-api', () => ({
 }))
 
 import {
+  createEnvironmentHazardRecord,
   resolveEnvironmentHazardLedger,
   saveEnvironmentHazardLedger,
   syncEnvironmentHazardLedger,
@@ -50,6 +51,30 @@ it('keeps a table id as the name when the catalog omits one', async () => {
   const result = await resolveEnvironmentHazardLedger('https://example.feishu.cn/base/abc')
   expect(result.ok).toBe(true)
   if (result.ok) expect(result.data.tables).toEqual([{ table_id: 'tblOnly', table_name: 'tblOnly' }])
+})
+
+it('creates a hazard record with the hazard page key', async () => {
+  const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+    data: { record_id: 'rec9', number: 'HZ-2026120009' },
+  }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+  vi.stubGlobal('fetch', fetchMock)
+
+  const result = await createEnvironmentHazardRecord({
+    table_id: 'tblDaily',
+    values: { 隐患内容: '孔洞未封堵' },
+    people: { 责任人: ['ou_person_1'] },
+    files: {},
+  })
+
+  expect(result.ok).toBe(true)
+  if (result.ok) expect(result.data.number).toBe('HZ-2026120009')
+  expect(fetchMock).toHaveBeenCalledWith(
+    'http://backend/environment/hazards/records',
+    expect.objectContaining({
+      method: 'POST',
+      headers: expect.objectContaining({ 'X-Dazah-Page-Key': 'environment:hazards' }),
+    }),
+  )
 })
 
 it('syncs a hazard ledger snapshot with the settings page key', async () => {

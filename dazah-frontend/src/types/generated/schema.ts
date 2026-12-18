@@ -2346,6 +2346,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/environment/hazards/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 环保隐患新建表单字段 */
+        get: operations["get_hazard_fields_api_v1_environment_hazards_fields_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environment/hazards/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 搜索可写入隐患台账的人员 */
+        get: operations["get_hazard_people_api_v1_environment_hazards_people_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/environment/hazards/records": {
         parameters: {
             query?: never;
@@ -2356,7 +2390,8 @@ export interface paths {
         /** 环保隐患台账记录 */
         get: operations["get_hazard_records_api_v1_environment_hazards_records_get"];
         put?: never;
-        post?: never;
+        /** 新建环保隐患并写入飞书 */
+        post: operations["post_hazard_record_api_v1_environment_hazards_records_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -54844,6 +54879,36 @@ export interface components {
             /** Tables */
             tables?: components["schemas"]["HazardTabIn"][];
         };
+        /** HazardCreateIn */
+        HazardCreateIn: {
+            /** Files */
+            files?: {
+                [key: string]: components["schemas"]["HazardFileIn"][];
+            };
+            /** People */
+            people?: {
+                [key: string]: string[];
+            };
+            /** Table Id */
+            table_id: string;
+            /** Values */
+            values?: {
+                [key: string]: string;
+            };
+        };
+        /** HazardFileIn */
+        HazardFileIn: {
+            /**
+             * Content Base64
+             * @default
+             */
+            content_base64: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+        };
         /**
          * HazardIdentificationCreate
          * @description 创建危险源辨识记录
@@ -86093,6 +86158,72 @@ export interface operations {
             };
         };
     };
+    get_hazard_fields_api_v1_environment_hazards_fields_get: {
+        parameters: {
+            query: {
+                table_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_hazard_people_api_v1_environment_hazards_people_get: {
+        parameters: {
+            query?: {
+                keyword?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_hazard_records_api_v1_environment_hazards_records_get: {
         parameters: {
             query: {
@@ -86105,6 +86236,41 @@ export interface operations {
             };
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_hazard_record_api_v1_environment_hazards_records_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HazardCreateIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

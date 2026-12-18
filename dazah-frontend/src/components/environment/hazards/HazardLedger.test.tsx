@@ -135,4 +135,21 @@ describe('HazardLedger', () => {
     expect(host.textContent).toContain('已复核')
     expect(host.textContent).toContain('施阳')
   })
+
+  it('opens the create dialog from the ledger', async () => {
+    vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/tabs')) return jsonResponse(tabs)
+      if (url.includes('/fields')) {
+        return jsonResponse({ fields: [{ name: '编号', kind: 'auto', options: [] }, { name: '隐患内容', kind: 'text', options: [] }] })
+      }
+      return jsonResponse({ columns: ['隐患内容'], rows: [] })
+    }))
+    await act(async () => { root.render(<HazardLedger />) })
+    await act(async () => { await Promise.resolve() })
+    const create = [...document.body.querySelectorAll('button')].find((node) => node.textContent?.replace(/\s/g, '').includes('新建'))
+    await act(async () => { create?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    await act(async () => { await Promise.resolve(); await Promise.resolve() })
+    expect(document.body.textContent).toContain('新建隐患')
+  })
 })

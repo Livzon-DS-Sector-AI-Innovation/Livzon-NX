@@ -514,10 +514,13 @@ _MAX_UPLOAD_BYTES = 2 * 1024 * 1024
 
 def _field_type(field: dict[str, object]) -> int | None:
     raw = field.get("type")
-    try:
-        return int(raw)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
+    if isinstance(raw, bool) or raw is None:
         return None
+    if isinstance(raw, int):
+        return raw
+    if isinstance(raw, str) and raw.isdigit():
+        return int(raw)
+    return None
 
 
 def _field_name(field: dict[str, object]) -> str:

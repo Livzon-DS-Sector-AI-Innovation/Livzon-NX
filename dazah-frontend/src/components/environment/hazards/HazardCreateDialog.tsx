@@ -24,9 +24,8 @@ function readFields(data: unknown): HazardField[] {
   return data.fields.flatMap((item) => {
     if (!item || typeof item !== 'object' || !('name' in item) || typeof item.name !== 'string') return []
     const kind = 'kind' in item && typeof item.kind === 'string' ? item.kind : ''
-    const options = 'options' in item && Array.isArray(item.options)
-      ? item.options.filter((option): option is string => typeof option === 'string')
-      : []
+    const rawOptions: unknown[] = 'options' in item && Array.isArray(item.options) ? item.options : []
+    const options = rawOptions.filter((option): option is string => typeof option === 'string')
     return [{ name: item.name, kind, options }]
   })
 }
