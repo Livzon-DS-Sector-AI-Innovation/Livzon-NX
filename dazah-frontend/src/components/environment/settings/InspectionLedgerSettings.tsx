@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Button, Input, Select, Tag } from 'antd'
 import {
   resolveEnvironmentInspectionLedger,
@@ -75,17 +75,46 @@ export function InspectionLedgerSettings() {
         setPeople((current) => mergePeople(current, recipients))
       })
       .catch(() => setStatus('绑定加载失败'))
-    void fetch('/api/v1/environment/settings/users', { headers: { 'X-Dazah-Page-Key': PAGE_KEY } })
-      .then(async (response) => {
-        const body: { data?: InspectionRecipient[]; message?: string } = await response.json().catch(() => ({}))
-        if (!response.ok) {
-          setStatus(body.message || '飞书通讯录读取失败')
-          return
-        }
-        setPeople((current) => mergePeople(current, body.data || []))
-      })
-      .catch(() => setStatus('飞书通讯录读取失败'))
+    void searchPeople('')
   }, [])
+
+  const searchPeople = useCallback(async (keyword: string) => {
+    const query = new URLSearchParams()
+    if (keyword.trim()) query.set('keyword', keyword.trim())
+    try {
+      const response = await fetch(`/api/v1/environment/settings/users?${query}`, {
+        headers: { 'X-Dazah-Page-Key': PAGE_KEY },
+      })
+      const body: { data?: InspectionRecipient[]; message?: string } = await response.json().catch(() => ({}))
+      if (!response.ok) {
+        setStatus(body.message || '人员搜索失败')
+        return
+      }
+      setPeople((current) => {
+        const selected = new Set(Object.values(picked).flat())
+        const kept = current.filter((person) => selected.has(person.feishu_open_id))
+        return mergePeople(kept, body.data || [])
+      })
+    } catch {
+      setStatus('人员搜索失败')
+    }
+  }, [picked])
+
+  useEffect(() => {
+    let timer: number | undefined
+    const onInput = (event: Event) => {
+      const target = event.target
+      if (!(target instanceof HTMLInputElement) || !target.classList.contains('ant-select-input')) return
+      if (!target.closest('.inspection-recipient-select')) return
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => void searchPeople(target.value), 300)
+    }
+    document.addEventListener('input', onInput, true)
+    return () => {
+      document.removeEventListener('input', onInput, true)
+      window.clearTimeout(timer)
+    }
+  }, [searchPeople])
 
   const options = useMemo(() => {
     const named = new Map(catalog.map((table) => [table.table_id, table.table_name]))
@@ -206,11 +235,13 @@ export function InspectionLedgerSettings() {
           {table.tab_name}通知接收人
           <Select
             mode="multiple"
-            className="mt-1 w-full"
-            placeholder="从飞书通讯录选择，可多选"
-            optionFilterProp="label"
+            className="inspection-recipient-select mt-1 w-full"
+            showSearch
+            placeholder="输入姓名搜索，可多选"
+            filterOption={false}
             value={picked[table.table_id] || []}
             options={people.map((person) => ({ value: person.feishu_open_id, label: person.display_name }))}
+            onSearch={(value) => void searchPeople(value)}
             onChange={(value) => setPicked({ ...picked, [table.table_id]: value })}
           />
         </label>
