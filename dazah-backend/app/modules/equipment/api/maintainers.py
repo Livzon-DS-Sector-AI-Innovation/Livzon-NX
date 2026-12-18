@@ -2,13 +2,14 @@
 
 import logging
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.response import success_response
+from app.modules.equipment.api.workshop_params import OptionalWorkshopQuery
 from app.modules.equipment.models.personnel import EquipmentPersonnel
 from app.platform.identity.models import User
 
@@ -19,11 +20,7 @@ router = APIRouter()
 
 @router.get("/maintainers", summary="获取设备模块维修人员列表")
 async def list_maintainers(
-    workshop: str | None = Query(
-        None,
-            pattern=r"^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$",
-            description="车间代码（如 101-1 / dlz）"
-    ),
+    workshop: OptionalWorkshopQuery = None,
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
     """从人员配置中获取所有在岗人员，供工单指派维修人时选择。"""

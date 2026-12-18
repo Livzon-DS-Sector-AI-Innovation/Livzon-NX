@@ -17,6 +17,7 @@ from app.modules.equipment.models.repair_ledger import (
     RepairSyncState,
 )
 from app.modules.equipment.service import inspection_feishu_config, workshop
+from app.modules.equipment.workshop_codes import WorkshopCode
 from app.platform.identity.data_scope import current_page_visible_sections
 from app.shared import sync_control as control
 from app.shared.feishu_sync_status import (
@@ -143,13 +144,13 @@ async def _set(
 
 @router.put("/inspection/feishu/sync-policy/{code}", summary="设置车间巡检同步策略")
 async def set_inspection(
-    code: str, body: SyncChange, db: AsyncSession = Depends(get_db)
+    code: WorkshopCode, body: SyncChange, db: AsyncSession = Depends(get_db)
 ) -> ApiResponseEnvelope[bool]:
     return await _set(db, code, body, inspection=True)
 
 
 @router.put("/repair/sync-policy/{code}", summary="设置车间检修同步策略")
 async def set_repair(
-    code: str, body: SyncChange, db: AsyncSession = Depends(get_db)
+    code: WorkshopCode, body: SyncChange, db: AsyncSession = Depends(get_db)
 ) -> ApiResponseEnvelope[bool]:
     return await _set(db, code, body, inspection=False)

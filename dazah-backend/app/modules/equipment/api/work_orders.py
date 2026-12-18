@@ -16,6 +16,7 @@ from app.core.deps import CurrentUser
 from app.core.exceptions import AppException
 from app.core.response import paginated_response, success_response
 from app.modules.equipment import service
+from app.modules.equipment.api.workshop_params import OptionalWorkshopQuery
 from app.modules.equipment.models.equipment import Equipment
 from app.modules.equipment.models.work_order import WorkOrder
 from app.modules.equipment.models.workshop import EquipmentWorkshop
@@ -154,11 +155,7 @@ async def list_work_orders(
     equipment_id: uuid.UUID | None = Query(None, description="设备ID"),
     priority: str | None = Query(None, description="优先级"),
     order_type: str | None = Query(None, description="工单类型"),
-    workshop: str | None = Query(
-        None,
-            pattern=r"^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$",
-            description="车间代码（如 101-1 / dlz）"
-    ),
+    workshop: OptionalWorkshopQuery = None,
     page: int = Query(1, ge=1, description="页码"),
     page_size: int = Query(20, ge=1, le=200, description="每页数量"),
     db: AsyncSession = Depends(get_db),

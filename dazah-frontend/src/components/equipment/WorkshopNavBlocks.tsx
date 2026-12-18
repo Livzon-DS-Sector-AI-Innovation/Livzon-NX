@@ -4,7 +4,7 @@ import { useEffect } from 'react'
 import Link from 'next/link'
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import { ApartmentOutlined } from '@ant-design/icons'
-import type { WorkshopSummary } from '@/types/equipment-workshops'
+import { equipmentWorkshopCode, type WorkshopSummary } from '@/types/equipment-workshops'
 
 // 车间专属色（与生产产线块同一套调色板；未列出的新车间用默认色）
 const WORKSHOP_COLORS: Record<string, string> = {
@@ -14,7 +14,7 @@ const WORKSHOP_COLORS: Record<string, string> = {
   '102-2': '#389e0d',
   '103': '#c41d7f',
   '201-1': '#5645d4',
-  '201-2': '#08979c',
+  '201-2-mc': '#08979c',
   '201-3': '#cf1322',
   '203': '#d4b106',
 }
@@ -47,12 +47,19 @@ export function WorkshopNavBlocks({ workshops, selectedCode, restoreSelection }:
 
   // A saved choice is only applied when it is present in the authorized snapshot.
   useEffect(() => {
+    const requested = new URLSearchParams(query).get('workshop')
+    if (requested && requested !== selectedCode && equipmentWorkshopCode(requested) === selectedCode) {
+      router.replace(workshopHref(pathname, query, selectedCode), { scroll: false })
+      return
+    }
     if (!restoreSelection) return
     try {
       const saved = window.localStorage.getItem(WORKSHOP_STORAGE_KEY)
-      if (saved && saved !== selectedCode && workshops.some(({ code }) => code === saved)) {
-        router.replace(workshopHref(pathname, query, saved), { scroll: false })
-      }
+      if (!saved) return
+      const code = equipmentWorkshopCode(saved)
+      if (!workshops.some((workshop) => workshop.code === code)) return
+      if (code !== selectedCode) router.replace(workshopHref(pathname, query, code), { scroll: false })
+      if (code !== saved) window.localStorage.setItem(WORKSHOP_STORAGE_KEY, code)
     } catch {
       // Use the server selection when browser storage is unavailable.
     }

@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
 from app.modules.equipment.models.spare_part import SparePart, SparePartStock
+from app.modules.equipment.workshop_codes import MC, canonical_workshop
 from app.modules.warehouse import public_api as warehouse_public_api
 
 logger = logging.getLogger(__name__)
@@ -29,7 +30,7 @@ WORKSHOP_HARDWARE_PAGE_KEYS: dict[str, str] = {
     "102-1": "hardware-102-workshop",
     "103": "hardware-103-workshop",
     "201-1": "hardware-201-1-workshop",
-    "201-2": "hardware-201-2-workshop",
+    MC: "hardware-201-2-workshop",
     "201-3": "hardware-201-3-workshop",
     "203": "hardware-203-workshop",
 }
@@ -104,6 +105,7 @@ def _aggregate_rows(rows: list[dict[str, Any]]) -> dict[str, _AggregatedPart]:
 
 async def sync_workshop(db: AsyncSession, workshop_code: str) -> dict[str, Any]:
     """同步一个车间的五金库存到备件台账；无对应表的车间跳过。"""
+    workshop_code = canonical_workshop(workshop_code)
     page_key = WORKSHOP_HARDWARE_PAGE_KEYS.get(workshop_code)
     if not page_key:
         return {"skipped": "no-hardware-page"}

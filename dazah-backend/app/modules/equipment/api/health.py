@@ -12,6 +12,7 @@ from app.core.database import get_db
 from app.core.deps import CurrentUser
 from app.core.exceptions import AppException
 from app.core.response import success_response
+from app.modules.equipment.api.workshop_params import OptionalWorkshopQuery
 from app.modules.equipment.schemas import (
     HealthBoardResponse,
     HealthSnapshotResponse,
@@ -62,11 +63,7 @@ async def get_equipment_health(
 
 @router.get("/board", summary="健康度榜单（按车间/分档筛选）")
 async def get_board(
-    workshop: str | None = Query(
-        None,
-        pattern=r"^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$",
-        description="车间代码（如 101-1 / dlz）",
-    ),
+    workshop: OptionalWorkshopQuery = None,
     grade: str | None = Query(None, pattern="^[GYR]$", description="分档 G/Y/R"),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
