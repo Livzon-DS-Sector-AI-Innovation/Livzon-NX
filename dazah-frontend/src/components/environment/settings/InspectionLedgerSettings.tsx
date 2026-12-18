@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Input, Select, Tag } from 'antd'
 import {
   resolveEnvironmentInspectionLedger,
@@ -51,6 +51,8 @@ export function InspectionLedgerSettings() {
   const [people, setPeople] = useState<InspectionRecipient[]>([])
   const [picked, setPicked] = useState<Record<string, string[]>>({})
   const [notifyTime, setNotifyTime] = useState('')
+  const pickedRef = useRef(picked)
+  pickedRef.current = picked
 
   const searchPeople = useCallback(async (keyword: string) => {
     const query = new URLSearchParams()
@@ -65,14 +67,14 @@ export function InspectionLedgerSettings() {
         return
       }
       setPeople((current) => {
-        const selected = new Set(Object.values(picked).flat())
+        const selected = new Set(Object.values(pickedRef.current).flat())
         const kept = current.filter((person) => selected.has(person.feishu_open_id))
         return mergePeople(kept, body.data || [])
       })
     } catch {
       setStatus('人员搜索失败')
     }
-  }, [picked])
+  }, [])
 
   useEffect(() => {
     void fetch('/api/v1/environment/inspections/config', { headers: { 'X-Dazah-Page-Key': PAGE_KEY } })
@@ -97,6 +99,9 @@ export function InspectionLedgerSettings() {
         setPeople((current) => mergePeople(current, recipients))
       })
       .catch(() => setStatus('绑定加载失败'))
+  }, [])
+
+  useEffect(() => {
     void searchPeople('')
   }, [searchPeople])
 
