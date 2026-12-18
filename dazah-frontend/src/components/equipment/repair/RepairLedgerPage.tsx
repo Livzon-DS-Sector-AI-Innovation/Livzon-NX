@@ -3,6 +3,7 @@
 // 设备检修：飞书维修记录表镜像的只读查询 + 维修频次排行。
 // 记录按表内原文展示，不与设备台账关联；频次按「设备名称/型号」原文聚合。
 
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { useEffect, useState, type Key } from 'react'
 import {
   App, Avatar, Button, DatePicker, Descriptions, Empty, Input, Segmented, Select, Table, Tag, Tooltip,
@@ -222,17 +223,17 @@ export function RepairLedgerPage({
   workshopLabel: string
 }) {
   const { message } = App.useApp()
-  const [range, setRange] = useState<RangeValue>('30d')
+  const [range, setRange] = useViewState<RangeValue>('range', '30d', view.choice(RANGES.map(item => item.value)))
   // 自定义日期范围：设定后优先于预设时段（近30天等），清空即回落
-  const [customRange, setCustomRange] = useState<[Dayjs | null, Dayjs | null] | null>(null)
-  const [keywordInput, setKeywordInput] = useState('')
-  const [keyword, setKeyword] = useState('')
-  const [resultFilter, setResultFilter] = useState<string | undefined>()
-  const [equipmentFilter, setEquipmentFilter] = useState<string | null>(null)
-  const [personFilter, setPersonFilter] = useState<string | undefined>()
-  const [faultFilter, setFaultFilter] = useState<string | undefined>()
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [customRange, setCustomRange] = useViewState<[Dayjs | null, Dayjs | null] | null>('dates', null, view.range)
+  const [keyword, setKeyword] = useViewState<string>('keyword', '', view.text)
+  const [keywordInput, setKeywordInput] = useState(keyword)
+  const [resultFilter, setResultFilter] = useViewState<string | undefined>('result', undefined, view.text)
+  const [equipmentFilter, setEquipmentFilter] = useViewState<string | null>('equipment', null, view.text)
+  const [personFilter, setPersonFilter] = useViewState<string | undefined>('person', undefined, view.text)
+  const [faultFilter, setFaultFilter] = useViewState<string | undefined>('fault', undefined, view.text)
+  const [page, setPage] = useViewState<number>('page', 1, view.page)
+  const [pageSize, setPageSize] = useViewState<number>('size', 20, view.size)
   const [records, setRecords] = useState<RepairRecord[]>([])
   const [total, setTotal] = useState(0)
   const [loadedKey, setLoadedKey] = useState('')

@@ -1,5 +1,6 @@
 'use client'
 
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { useEffect, useState } from 'react'
 import {
   Table, Button, Space, Input, Select, Modal, Form, InputNumber,
@@ -64,11 +65,11 @@ export default function DoramectinPage() {
   const [records, setRecords] = useState<FermentationRecord[]>([])
   const [modalVisible, setModalVisible] = useState(false)
   const [editing, setEditing] = useState<FermentationRecord | null>(null)
-  const [searchText, setSearchText] = useState('')
-  const [statusFilter, setStatusFilter] = useState<string | undefined>()
-  const [fermenterFilter, setFermenterFilter] = useState<string | undefined>()
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [searchText, setSearchText] = useViewState<string>('search', '', view.text)
+  const [statusFilter, setStatusFilter] = useViewState<string | undefined>('status', undefined, view.text)
+  const [fermenterFilter, setFermenterFilter] = useViewState<string | undefined>('fermenter', undefined, view.text)
+  const [page, setPage] = useViewState<number>('page', 1, view.page)
+  const [pageSize, setPageSize] = useViewState<number>('size', 20, view.size)
   const [editingStatusId, setEditingStatusId] = useState<string | null>(null)
 
   // 月度计划值（页面手动设置，localStorage 持久化）

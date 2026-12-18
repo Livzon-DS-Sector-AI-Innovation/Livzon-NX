@@ -1,5 +1,6 @@
 'use client'
 
+import { useViewFields } from '@/components/shared/PageViewState'
 import overlayStyles from '@/components/production/production-overlays.module.css'
 // 全链路追溯页面 — 批次血链表横向流程图 + 收率递推 + 分析面板
 
@@ -209,9 +210,10 @@ function TraceabilityPage() {
   const { canOperate, canExport } = useProductionPermissions(PRODUCTION_PAGE_KEYS.workshop2012)
 
   // URL 参数自动追溯
-  const urlStage = searchParams.get('stage') || ''
-  const urlBatch = searchParams.get('batch_no') || ''
-
+  const fields = useViewFields()
+  const requested = fields?.get('stage') ?? searchParams.get('stage')
+  const urlStage = BATCH_TYPES.find(item => item.value === requested)?.value
+  const urlBatch = (fields?.get('batch_no') ?? searchParams.get('batch_no') ?? '').slice(0, 128)
   const [stage, setStage] = useState<string>(urlStage || 'sub_tank')
   const [batchNo, setBatchNo] = useState(urlBatch)
   const [loading, setLoading] = useState(false)
@@ -253,7 +255,9 @@ function TraceabilityPage() {
   // ── 全链路追溯 ──
   const doTrace = useCallback(async () => {
     if (!batchNo.trim()) return
-        setLoading(true)
+    fields?.save('stage', stage, false)
+    fields?.save('batch_no', batchNo.trim(), false)
+    setLoading(true)
     try {
       const r = await fetch(`${BASE}/lineage/trace?stage=${stage}&batch_no=${encodeURIComponent(batchNo.trim())}`)
       const json = await r.json()
@@ -267,7 +271,7 @@ function TraceabilityPage() {
     } finally {
       setLoading(false)
     }
-  }, [batchNo, stage, message])
+  }, [fields, batchNo, stage, message])
 
   // ── AI 分析 ──
   const doAiAnalysis = useCallback(async () => {

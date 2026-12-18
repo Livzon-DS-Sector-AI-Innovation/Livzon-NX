@@ -1,4 +1,5 @@
 'use client'
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { useEffect, useState } from 'react'
 import { Table, Select, Card, Typography, Button, Space } from 'antd'
 import {ArrowLeftOutlined,} from '@ant-design/icons'
@@ -28,9 +29,9 @@ export default function MotherLiquorPage() {
   const [data, setData] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
   const [total, setTotal] = useState(0)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
-  const [month, setMonth] = useState<number>(0)
+  const [page, setPage] = useViewState<number>('page', 1, view.page)
+  const [pageSize, setPageSize] = useViewState<number>('size', 20, view.size)
+  const [month, setMonth] = useViewState<number>('month', 0, view.integer(0, 12))
   const [avgData, setAvgData] = useState<any[]>([])
   const [avgCols, setAvgCols] = useState<string[]>([])
 
@@ -47,7 +48,7 @@ export default function MotherLiquorPage() {
    
    
    
-  useEffect(() => { load() }, [month]) // eslint-disable-line react-hooks/set-state-in-effect, react-hooks/exhaustive-deps
+  useEffect(() => { load(page, pageSize) }, [month]) // eslint-disable-line react-hooks/set-state-in-effect, react-hooks/exhaustive-deps
 useEffect(() => {    fetch(`/api/v1/production/fa/monthly-averages?table=mother_liquor_records`)      .then(r => r.json()).then(j => { if(j.code===200){setAvgData(j.data.data||[]);setAvgCols(j.data.columns||[])} }).catch(()=>{})  }, [])
 
   return (

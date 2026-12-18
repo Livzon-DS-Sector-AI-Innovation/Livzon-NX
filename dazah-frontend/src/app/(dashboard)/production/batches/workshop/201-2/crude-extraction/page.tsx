@@ -1,6 +1,7 @@
 'use client'
 // 粗提工段 — 台账 + 仪表盘（4层嵌套扁平化 + 合并单元格 + 失焦保存 + 自动计算）
 
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import { Table, Button, Space, Modal, Form, Input, InputNumber, DatePicker, Card, Typography, App, Row, Col, Select } from 'antd'
@@ -127,7 +128,7 @@ export default function CrudeExtractionPage() {
   const { values: lineValues } = useChartThresholds('workshop-201-2/crude-extraction')
   const yieldLine = lineValues['yield'] ?? 92
   const [data, setData] = useState<CrudeItem[]>([]); const [loading, setLoading] = useState(false); const [saving, setSaving] = useState(false)
-  const [month, setMonth] = useState<number>(dayjs().month() + 1) // 默认当前月份
+  const [month, setMonth] = useViewState<number>('month', dayjs().month() + 1, view.integer(0, 12)) // 默认当前月份
   const [createVisible, setCreateVisible] = useState(false); const [createForm] = Form.useForm()
   const [flVisible, setFlVisible] = useState(false); const [flForm] = Form.useForm()
   const [flOptions, setFlOptions] = useState<{ batch_no: string }[]>([])

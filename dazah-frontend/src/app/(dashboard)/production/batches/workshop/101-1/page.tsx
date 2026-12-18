@@ -1,5 +1,6 @@
 'use client'
 
+import { useViewState, view, useSaveField, useViewFields } from '@/components/shared/PageViewState'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Avatar, Table, Button, Space, Input, Modal, Form, InputNumber,
@@ -242,7 +243,7 @@ function CardTabs({ items, value, onChange, itemClassName }: {
 
 function PersonMonthlyStats({ productName }: { productName: string }) {
   const { message } = App.useApp()
-  const [month, setMonth] = useState<string>(dayjs().format('YYYY-MM'))
+  const [month, setMonth] = useViewState<string>('month', dayjs().format('YYYY-MM'), view.month)
   const [rows, setRows] = useState<PersonMonthlyRow[]>([])
   const [loading, setLoading] = useState(false)
 
@@ -363,12 +364,15 @@ function SeedCultureLedger({
   const [records, setRecords] = useState<SeedCultureRecord[]>([])
   const [modalVisible, setModalVisible] = useState(false)
   const [editing, setEditing] = useState<SeedCultureRecord | null>(null)
-  const [searchText, setSearchText] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [searchText, setSearchText] = useViewState<string>('search', '', view.text)
+  const [page, setPage] = useViewState<number>('page', 1, view.page)
+  const [pageSize, setPageSize] = useViewState<number>('size', 20, view.size)
   const [detailVisible, setDetailVisible] = useState(false)
   const [detailRecord, setDetailRecord] = useState<SeedCultureRecord | null>(null)
-  const [materialTraceOpen, setMaterialTraceOpen] = useState(false)
+  const traceFields = useViewFields()
+  const [materialTraceOpen, setMaterialTraceOpen] = useState(() =>
+    productName === '多拉菌素' && traceFields?.get('materialTrace') === '1')
+  useSaveField('materialTrace', materialTraceOpen ? '1' : undefined, true)
   // 表格吸顶/悬浮滚动条的滚动容器：应用布局在 <main> 内部滚动（非 window）
   const tableWrapRef = useRef<HTMLDivElement | null>(null)
 
@@ -622,7 +626,7 @@ function SeedCultureLedger({
               </Descriptions>
             )}
           </Modal>
-          {materialTraceOpen && <SeedMaterialTraceModal onClose={() => setMaterialTraceOpen(false)} />}
+          {materialTraceOpen && productName === '多拉菌素' && <SeedMaterialTraceModal onClose={() => setMaterialTraceOpen(false)} />}
         </>
       ) : (
         <div className="flex flex-1 items-center justify-center">
@@ -636,8 +640,9 @@ function SeedCultureLedger({
 function SeedCulturePageInner() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const urlProduct = searchParams.get('product') || ''
-  const urlView = searchParams.get('view') || ''
+  const fields = useViewFields()
+  const urlProduct = fields?.get('product') ?? searchParams.get('product') ?? ''
+  const urlView = fields?.get('view') ?? searchParams.get('view') ?? ''
 
   // 品种：URL 参数有效则用之，否则默认第一个品种
   // 状态从 URL 参数初始化；切换后写入 URL，刷新/分享链接都能恢复
@@ -653,7 +658,10 @@ function SeedCulturePageInner() {
     isValidView(urlView) ? (urlView as 'ledger' | 'stats' | 'schedule') : 'ledger',
   )
 
+  useSaveField('product', activeProduct)
+  useSaveField('view', viewMode)
   const syncUrl = (product: string, view: string) => {
+    if (fields) return
     router.replace(
       `/production/batches/workshop/101-1?product=${encodeURIComponent(product)}&view=${view}`,
       { scroll: false },
@@ -663,6 +671,7 @@ function SeedCulturePageInner() {
   const switchProduct = (key: string) => {
     // 与 antd Tabs 行为对齐：点击已激活品种不触发切换（避免重置视图模式）
     if (key === activeProduct) return
+    for (const field of ['page', 'search', 'materialTrace', 'lot', 'lotPage']) fields?.save(field, undefined, true)
     setActiveProduct(key)
     setViewMode('ledger')
     syncUrl(key, 'ledger')

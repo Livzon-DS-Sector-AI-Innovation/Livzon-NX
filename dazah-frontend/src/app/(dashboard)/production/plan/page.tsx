@@ -1,5 +1,6 @@
 'use client'
 
+import { useViewFields, useSaveField, useViewState, view } from '@/components/shared/PageViewState'
 import { useCallback, useEffect, useState } from 'react'
 import dayjs from 'dayjs'
 import { BarChartOutlined, ExclamationCircleOutlined } from '@ant-design/icons'
@@ -52,13 +53,14 @@ const SALES_SYNC_LOGIC_TIP =
 // ═══════════════════════════════════════════
 export default function PlanPage() {
   // 当前模块 Tab：持久化到本地，刷新/重开页面后停留在上次所在模块
-  const [activeTab, setActiveTab] = useState('plan')
-  const [month, setMonth] = useState(dayjs().format('YYYY-MM'))
+  const fields = useViewFields()
+  const [activeTab, setActiveTab] = useState(() => fields?.get('tab') === 'sales' ? 'sales' : 'plan')
+  const [month, setMonth] = useState(() => view.month.read(fields?.get('month') ?? '') ?? dayjs().format('YYYY-MM'))
   // 月份恢复完成后再发起加载，避免先按当月请求再按记住的月份返工
-  const [selectionRestored, setSelectionRestored] = useState(false)
+  const [selectionRestored, setSelectionRestored] = useState(Boolean(fields))
   const [plans, setPlans] = useState<ProductionPlan[]>([])
   const [loading, setLoading] = useState(true)
-  const [page, setPage] = useState(1)
+  const [page, setPage] = useViewState<number>('page', 1, view.page)
   const [total, setTotal] = useState(0)
 
   const load = useCallback(async (p: number, m: string) => {
@@ -82,10 +84,16 @@ export default function PlanPage() {
 
   const [salesPlans, setSalesPlans] = useState<SalesPlanDetail[]>([])
   const [salesLoading, setSalesLoading] = useState(true)
-  const [salesPage, setSalesPage] = useState(1)
+  const [salesPage, setSalesPage] = useViewState<number>('salesPage', 1, view.page)
   const [salesTotal, setSalesTotal] = useState(0)
   // 数据月份筛选：初始当月（会话内记住所选），清空 = 全部月份
-  const [salesMonth, setSalesMonth] = useState(dayjs().format('YYYY-MM'))
+  const [salesMonth, setSalesMonth] = useState(() => {
+    const saved = fields?.get('salesMonth')
+    return saved === 'all' ? '' : view.month.read(saved ?? '') ?? dayjs().format('YYYY-MM')
+  })
+  useSaveField('tab', activeTab)
+  useSaveField('month', month)
+  useSaveField('salesMonth', salesMonth || 'all')
 
   const loadSales = useCallback(async (p: number, m: string) => {
     setSalesLoading(true)
@@ -126,6 +134,8 @@ export default function PlanPage() {
     const m = d ? d.format('YYYY-MM') : ''
     setSalesMonth(m)
     setSalesPage(1)
+    if (fields) return
+    if (fields) return
     try {
       window.sessionStorage.setItem(PLAN_PAGE_SALES_MONTH_STORAGE_KEY, m)
     } catch {
@@ -134,6 +144,7 @@ export default function PlanPage() {
   }
 
   useEffect(() => {
+    if (fields) return
     // 挂载后恢复会话内记住的月份（SSR 首帧保持默认当月，避免水合错位）；
     // 两个月份各自独立记忆，与 Tab 恢复同模式
     try {
@@ -150,9 +161,10 @@ export default function PlanPage() {
       // 存储不可用时保持默认当月
     }
     setSelectionRestored(true)
-  }, [])
+  }, [fields])
 
   useEffect(() => {
+    if (fields) return
     // 挂载后恢复上次所在模块（SSR 首帧保持默认，避免水合错位）
     try {
       const tab = new URLSearchParams(window.location.search).get('tab')
@@ -164,10 +176,11 @@ export default function PlanPage() {
     } catch {
       // 存储不可用时保持默认
     }
-  }, [])
+  }, [fields])
 
   const handleTabChange = (key: string) => {
     setActiveTab(key)
+    if (fields) return
     try {
       window.localStorage.setItem(PLAN_PAGE_TAB_STORAGE_KEY, key)
     } catch {

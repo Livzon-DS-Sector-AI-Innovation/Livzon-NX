@@ -1,5 +1,6 @@
 'use client'
 
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { useCallback, useEffect, useState } from 'react'
 import {
   App, Button, DatePicker, Space, Table, Typography,
@@ -53,7 +54,7 @@ export default function SeedCultureScheduleView({ productName }: { productName: 
   const [rows, setRows] = useState<SeedScheduleTask[]>([])
   const [loading, setLoading] = useState(false)
   const [generating, setGenerating] = useState(false)
-  const [month, setMonth] = useState<string>(dayjs().format('YYYY-MM'))
+  const [month, setMonth] = useViewState<string>('scheduleMonth', dayjs().format('YYYY-MM'), view.month)
 
   const load = useCallback(async () => {
     setLoading(true)

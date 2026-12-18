@@ -1,10 +1,11 @@
 'use client'
 
+import { useSaveField, useViewFields, useViewState, view } from '@/components/shared/PageViewState'
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useEffect, useCallback, useMemo, useState } from 'react'
 import { App, Button } from 'antd'
 import { QrcodeOutlined, ReloadOutlined } from '@ant-design/icons'
-import type { EquipmentListResponse, EquipmentStatistics, DepartmentOption } from '@/types/equipment'
+import type { EquipmentStatus, EquipmentListResponse, EquipmentStatistics, DepartmentOption } from '@/types/equipment'
 import { useEquipmentStore } from '@/stores/equipment'
 import { fetchEquipmentsClient, fetchEquipmentStatisticsClient, fetchCategoriesClient, fetchLocationsClient, fetchDepartmentsClient } from '@/lib/api/equipment-client'
 
@@ -67,6 +68,30 @@ const STATUS_FILTERS = [
   { key: '停用' as const, label: '停用', dotColor: '#787671' },
 ]
 
+function useLedgerFilters() {
+  const fields = useViewFields()
+  const store = useEquipmentStore()
+  const [keyword, setKeyword] = useViewState<string>('keyword', '', view.text)
+  const [selectedCategory, setSelectedCategory] = useViewState<string | null>('category', null, view.text)
+  const [selectedLocation, setSelectedLocation] = useViewState<string | null>('location', null, view.text)
+  const [departmentFilter, setDepartmentFilter] = useViewState<string | null>('department', null, view.text)
+  const [statusFilter, setStatusFilter] = useViewState<EquipmentStatus | ''>('status', '', {
+    ...view.choice(['在用', '备用', '维修中', '停用', '报废']), write: value => value || undefined,
+  })
+  if (!fields) return store
+  return {
+    keyword, selectedCategory, selectedLocation, departmentFilter, statusFilter,
+    setKeyword, setSelectedCategory, setSelectedLocation, setDepartmentFilter, setStatusFilter,
+    resetFilters() {
+      setKeyword('')
+      setSelectedCategory(null)
+      setSelectedLocation(null)
+      setDepartmentFilter(null)
+      setStatusFilter('')
+    },
+  }
+}
+
 export function EquipmentPage({
   workshopCode,
   initialLedger,
@@ -75,20 +100,16 @@ export function EquipmentPage({
 }: EquipmentPageProps) {
   const {
     failureCodes,
-    selectedCategory,
-    selectedLocation,
-    statusFilter,
-    departmentFilter,
-    keyword,
-    setStatusFilter,
     setDepartments,
     setCategories,
     setLocations,
-    resetFilters,
     closeEquipmentDrawer,
     closeRepairDrawer,
   } = useEquipmentStore()
 
+  const fields = useViewFields()
+  const controls = useLedgerFilters()
+  const { selectedCategory, selectedLocation, departmentFilter, statusFilter, keyword, setStatusFilter, resetFilters } = controls
   const filters = useMemo<EquipmentLedgerFilters>(() => ({
     workshop: workshopCode,
     category_id: selectedCategory,
@@ -99,9 +120,15 @@ export function EquipmentPage({
   }), [workshopCode, selectedCategory, selectedLocation, departmentFilter, statusFilter, keyword])
   const scope = equipmentLedgerPath(filters)
   const hasActiveFilters = Boolean(selectedCategory || selectedLocation || departmentFilter || statusFilter || keyword)
-  const [pagination, setPagination] = useState({ scope, page: 1, pageSize: EQUIPMENT_LEDGER_PAGE_SIZE })
+  const [pagination, setPagination] = useState(() => ({
+    scope,
+    page: view.page.read(fields?.get('page') ?? '') ?? 1,
+    pageSize: view.size.read(fields?.get('size') ?? '') ?? EQUIPMENT_LEDGER_PAGE_SIZE,
+  }))
   const { pageSize } = pagination
   const page = pagination.scope === scope ? pagination.page : 1
+  useSaveField('page', page > 1 ? String(page) : undefined)
+  useSaveField('size', pageSize !== EQUIPMENT_LEDGER_PAGE_SIZE ? String(pageSize) : undefined)
   if (pagination.scope !== scope) setPagination({ scope, page: 1, pageSize })
 
   const [ledgerRevision, setLedgerRevision] = useState(0)
@@ -236,6 +263,7 @@ export function EquipmentPage({
 
       {/* 表格（含搜索/下拉筛选/操作按钮） */}
       <EquipmentTable
+        controls={controls}
         loading={ledger.loading}
         equipments={equipments}
         total={total}

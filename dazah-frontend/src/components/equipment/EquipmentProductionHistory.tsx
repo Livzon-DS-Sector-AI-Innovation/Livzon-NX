@@ -1,5 +1,7 @@
 'use client'
 
+import { useViewState, view } from '@/components/shared/PageViewState'
+import dayjs from 'dayjs'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { Button, DatePicker, Drawer, Empty, Radio, Select, Space, Table, Tabs, Tag, Typography } from 'antd'
@@ -175,10 +177,19 @@ export default function EquipmentProductionHistory({ equipmentName, equipmentId,
   const canReadOrders = getQueryableEquipmentTabs(user).some(t => t.module === 'maintenance') &&
     hasEquipmentWorkshopAccess(user, 'equipment:maintenance', '103')
   const tank = normalizeFa450Batch(equipmentName)
-  const [usage, setUsage] = useState<Usage>('all')
-  const [product, setProduct] = useState<StatinProduct | 'FA' | 'all'>('all')
-  const [range, setRange] = useState<DateRange | null>(null)
-  const [page, setPage] = useState(1)
+  const [tab, setTab] = useViewState<string>('historyTab', 'batches', view.choice([
+    'batches', ...(historyLv || historyMv || historyFa ? ['anomalies'] : []),
+    ...(canReadOrders ? ['repairs'] : []), ...(equipmentId && user?.role === 'admin' ? ['orders'] : []),
+  ]), true)
+  const [usage, setUsage] = useViewState<Usage>('usage', 'all', view.choice(['all', 'plan', 'actual']), true)
+  const [product, setProduct] = useViewState<StatinProduct | 'FA' | 'all'>('historyProduct', 'all', view.choice([
+    'all', ...(canFa ? ['FA' as const] : []), ...(canLv ? ['LV' as const] : []), ...(canMv ? ['MV' as const] : []),
+  ]), true)
+  const [range, setRange] = useViewState<DateRange | null>('historyDates', null, {
+    read: raw => view.dates(raw) ? [raw.slice(0, 10), raw.slice(11)] : undefined,
+    write: value => value?.join(','),
+  }, true)
+  const [page, setPage] = useViewState<number>('historyPage', 1, view.page, true)
   const [result, setResult] = useState<HistoryResult>()
   const [retry, setRetry] = useState(0)
   const canRead = canMv || canLv || canFa
@@ -207,7 +218,7 @@ export default function EquipmentProductionHistory({ equipmentName, equipmentId,
     {!canRead ? <Empty description="当前账号没有 103 车间发酵记录的查询权限" /> : (
       <>
         <Space wrap size={8} style={{ marginBottom: 12 }}>
-          <DatePicker.RangePicker size="small" aria-label="生产日期范围" placeholder={['生产开始日期', '生产结束日期']}
+          <DatePicker.RangePicker value={range ? [dayjs(range[0]), dayjs(range[1])] : null} size="small" aria-label="生产日期范围" placeholder={['生产开始日期', '生产结束日期']}
             onChange={(_, [start, end]) => { setRange(start && end ? [start, end] : null); setPage(1) }} />
           <Select size="small" aria-label="产品" value={product} style={{ width: 104 }}
             options={[
@@ -223,7 +234,7 @@ export default function EquipmentProductionHistory({ equipmentName, equipmentId,
         {!!result?.unavailable.length && <Typography.Paragraph type="warning" role="status">
           暂时无法读取{result.unavailable.join('、')}
         </Typography.Paragraph>}
-        <Tabs items={[
+        <Tabs activeKey={tab} onChange={setTab} items={[
           { key: 'batches', label: '生产批次 ' + rows.length, children: <>
             {historyFa && rows.some(r => r.product === 'FA') && <Link href={'/production/anomalies?' + new URLSearchParams({ product: 'FA', tank })}>苯丙氨酸历史与产量趋势</Link>}
             {registeredFa.length > 0 && <Typography.Paragraph>

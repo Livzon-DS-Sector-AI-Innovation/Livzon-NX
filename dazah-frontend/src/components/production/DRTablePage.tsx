@@ -1,6 +1,7 @@
 'use client'
 // DR 多拉菌素 — 通用台账表格组件（带列定义 + 单元格合并）
 
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { useEffect, useMemo, useState } from 'react'
 import { Table, Card, Typography, Button, Space, Pagination, App } from 'antd'
 import { ArrowLeftOutlined } from '@ant-design/icons'
@@ -25,8 +26,8 @@ export default function DRTablePage({ tableKey, title, columns: columnDefs, stag
   const [data, setData] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
   const [total, setTotal] = useState(0)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [page, setPage] = useViewState<number>('page', 1, view.page)
+  const [pageSize, setPageSize] = useViewState<number>('size', 20, view.size)
 
   const load = async (p = 1, ps = 20) => {
     setLoading(true)
@@ -45,7 +46,7 @@ export default function DRTablePage({ tableKey, title, columns: columnDefs, stag
    
    
    
-  useEffect(() => { load() }, []) // eslint-disable-line react-hooks/set-state-in-effect, react-hooks/exhaustive-deps
+  useEffect(() => { load(page, pageSize) }, []) // eslint-disable-line react-hooks/set-state-in-effect, react-hooks/exhaustive-deps
 
   // ── 合并单元格：相邻行 mergeKeys 全相同时，第一行 rowSpan=组大小，其余为 0 ──
   const computedData = useMemo(() => {
