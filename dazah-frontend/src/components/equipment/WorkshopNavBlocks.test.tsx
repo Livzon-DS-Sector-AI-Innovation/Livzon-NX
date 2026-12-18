@@ -63,6 +63,24 @@ it('renders the provided names and selects a workshop while preserving existing 
   expect(fetchMock).not.toHaveBeenCalled()
 })
 
+it('rewrites a legacy MC URL and keeps its module and filters', () => {
+  navigation.query = 'workshop=201-2&module=maintenance&tab=records'
+  const mc = { code: '201-2-mc', name: '201二车间（MC）', is_enabled: true }
+  act(() => root.render(<WorkshopNavBlocks workshops={[mc]} selectedCode={mc.code} />))
+  expect(navigation.replace).toHaveBeenCalledWith('/equipment?workshop=201-2-mc&module=maintenance&tab=records', { scroll: false })
+})
+
+it('restores the legacy MC selection only when authorized', () => {
+  navigation.query = 'module=inspection'
+  window.localStorage.setItem(storageKey, '201-2')
+  const mc = { code: '201-2-mc', name: '201二车间（MC）', is_enabled: true }
+  act(() => root.render(<WorkshopNavBlocks workshops={workshops} selectedCode="201-1" restoreSelection />))
+  expect(navigation.replace).not.toHaveBeenCalled()
+  act(() => root.render(<WorkshopNavBlocks workshops={[...workshops, mc]} selectedCode="201-1" restoreSelection />))
+  expect(navigation.replace).toHaveBeenCalledWith('/equipment?module=inspection&workshop=201-2-mc', { scroll: false })
+  expect(window.localStorage.getItem(storageKey)).toBe('201-2-mc')
+})
+
 it('restores a newly registered workshop when the server snapshot authorizes it', () => {
   navigation.query = 'module=inspection'
   window.localStorage.setItem(storageKey, 'new-1')

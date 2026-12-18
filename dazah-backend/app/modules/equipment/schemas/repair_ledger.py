@@ -6,7 +6,9 @@ import uuid
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.modules.equipment.workshop_codes import canonical_workshop
 
 
 class RepairPerson(BaseModel):
@@ -271,3 +273,10 @@ class RepairSummarySettingsUpdate(BaseModel):
     workshops: list[Annotated[str, Field(pattern=WORKSHOP_CODE_PATTERN)]] | None = (
         Field(default=None, description="默认车间筛选；null/空 = 全部")
     )
+
+    @field_validator("workshops")
+    @classmethod
+    def resolve_workshops(cls, codes: list[str] | None) -> list[str] | None:
+        if codes is None:
+            return None
+        return list(dict.fromkeys(canonical_workshop(code) for code in codes))

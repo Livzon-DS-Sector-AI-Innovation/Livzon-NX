@@ -13,6 +13,7 @@ from app.core.database import get_db
 from app.core.deps import CurrentUser
 from app.core.exceptions import AppException
 from app.core.response import paginated_response, success_response
+from app.modules.equipment.api.workshop_params import CrossWorkshopQuery, WorkshopQuery
 from app.modules.equipment.page_scope import require_workshop
 from app.modules.equipment.schemas.inspection import (
     EquipmentInspectionFeishuConfigUpdateRequest,
@@ -25,19 +26,6 @@ from app.modules.equipment.service import inspection_feishu_mirror as mirror
 
 router = APIRouter()
 
-# 车间代码形如 101 / 101-1 / dlz（小写字母/数字，可带 -序号）
-WORKSHOP_QUERY = Query(
-    ...,
-    pattern=r"^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$",
-    description="车间代码（如 101-1 / dlz）",
-)
-# records 支持缺省车间：设备详情抽屉按设备编号跨车间聚合
-WORKSHOP_QUERY_OPTIONAL = Query(
-    None,
-    pattern=r"^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$",
-    description="车间代码；缺省跨车间查询",
-)
-
 
 def _require_user(current_user: CurrentUser) -> None:
     if current_user is None:
@@ -46,7 +34,7 @@ def _require_user(current_user: CurrentUser) -> None:
 
 @router.get("/feishu/records", summary="巡检记录（飞书镜像）")
 async def list_feishu_records(
-    workshop: str | None = WORKSHOP_QUERY_OPTIONAL,
+    workshop: CrossWorkshopQuery = None,
     source: str | None = Query(
         None,
         description="来源：today=今日巡检（仅当天）/ history=历史记录，缺省全部",
@@ -115,7 +103,7 @@ async def list_feishu_records(
 
 @router.get("/feishu/devices", summary="巡检设备清单（飞书镜像 + 台账关联）")
 async def list_feishu_devices(
-    workshop: str = WORKSHOP_QUERY,
+    workshop: WorkshopQuery,
     keyword: str | None = Query(None, description="设备名称/编号搜索"),
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
@@ -127,7 +115,7 @@ async def list_feishu_devices(
 
 @router.get("/feishu/today-summary", summary="今日巡检进度")
 async def feishu_today_summary(
-    workshop: str = WORKSHOP_QUERY,
+    workshop: WorkshopQuery,
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
     require_workshop(workshop)
@@ -143,7 +131,7 @@ async def feishu_today_summaries(
 
 @router.get("/feishu/sync-status", summary="镜像同步状态")
 async def feishu_sync_status(
-    workshop: str = WORKSHOP_QUERY,
+    workshop: WorkshopQuery,
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
     require_workshop(workshop)
@@ -157,7 +145,7 @@ async def feishu_sync_status(
 
 @router.post("/feishu/sync", summary="手动触发飞书同步")
 async def feishu_sync_now(
-    workshop: str = WORKSHOP_QUERY,
+    workshop: WorkshopQuery,
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser = None,
 ) -> JSONResponse:
@@ -174,7 +162,7 @@ async def feishu_sync_now(
 
 @router.get("/feishu/config", summary="获取设备巡检飞书镜像配置")
 async def get_feishu_config(
-    workshop: str = WORKSHOP_QUERY,
+    workshop: WorkshopQuery,
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser = None,
 ) -> JSONResponse:
@@ -202,7 +190,7 @@ async def list_feishu_configs(
 @router.put("/feishu/config", summary="保存设备巡检飞书镜像配置")
 async def save_feishu_config(
     data: EquipmentInspectionFeishuConfigUpdateRequest,
-    workshop: str = WORKSHOP_QUERY,
+    workshop: WorkshopQuery,
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser = None,
 ) -> JSONResponse:
@@ -215,7 +203,7 @@ async def save_feishu_config(
 
 @router.post("/feishu/config/test", summary="测试设备巡检飞书镜像连接")
 async def test_feishu_config(
-    workshop: str = WORKSHOP_QUERY,
+    workshop: WorkshopQuery,
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser = None,
 ) -> JSONResponse:

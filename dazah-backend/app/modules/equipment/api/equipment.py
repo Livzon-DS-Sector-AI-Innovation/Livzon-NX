@@ -26,6 +26,11 @@ from app.core.response import paginated_response, success_response
 from app.core.upload_security import validate_upload_metadata
 from app.modules.equipment import repository as repo
 from app.modules.equipment import service
+from app.modules.equipment.api.workshop_params import (
+    ImportWorkshopForm,
+    OptionalWorkshopQuery,
+    QrWorkshopQuery,
+)
 from app.modules.equipment.models.equipment import Equipment
 from app.modules.equipment.page_scope import require_workshop
 from app.modules.equipment.schemas import (
@@ -50,13 +55,6 @@ from app.modules.equipment.service import (
 )
 
 router = APIRouter()
-
-# 车间代码形如 101 / 101-1 / dlz；列表缺省 = 跨车间查询
-WORKSHOP_QUERY = Query(
-    None,
-    pattern=r"^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$",
-    description="车间代码（如 101-1 / dlz）",
-)
 
 
 async def _equipment_to_response(
@@ -243,7 +241,7 @@ async def get_equipments(
     department_id: uuid.UUID | None = Query(None, description="归属部门ID"),
     status: str | None = Query(None, description="设备状态"),
     keyword: str | None = Query(None, description="关键词搜索"),
-    workshop: str | None = WORKSHOP_QUERY,
+    workshop: OptionalWorkshopQuery = None,
     page: int = Query(1, ge=1, description="页码"),
     page_size: int = Query(20, ge=1, le=200, description="每页数量"),
     db: AsyncSession = Depends(get_db),
@@ -274,7 +272,7 @@ async def get_equipments(
 
 @router.get("/equipments/statistics", summary="获取设备统计")
 async def get_equipment_statistics(
-    workshop: str | None = WORKSHOP_QUERY,
+    workshop: OptionalWorkshopQuery = None,
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
     """获取设备统计"""
@@ -285,11 +283,7 @@ async def get_equipment_statistics(
 
 @router.get("/equipments/qrcode-pdf", summary="导出车间设备报修二维码 PDF")
 async def export_equipment_qrcode_pdf(
-    workshop: str = Query(
-        ...,
-        pattern=r"^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$",
-        description="车间代码（必填，如 101-1 / dlz）",
-    ),
+    workshop: QrWorkshopQuery,
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     """按车间导出设备报修二维码 PDF（A4 一页 12 枚，打印覆膜张贴）。
@@ -384,9 +378,7 @@ async def import_equipments(
     default_location_id: uuid.UUID | None = Form(
         None, description="默认安装地点（台账安装地点无法匹配时使用）"
     ),
-    workshop: str | None = Form(
-        "201-1", pattern=r"^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$", description="归属车间代码"
-    ),
+    workshop: ImportWorkshopForm = "201-1",
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser = None,
 ) -> JSONResponse:
@@ -472,7 +464,7 @@ async def import_equipments(
 async def list_equipment_import_archives(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
-    workshop: str | None = WORKSHOP_QUERY,
+    workshop: OptionalWorkshopQuery = None,
     db: AsyncSession = Depends(get_db),
 ) -> JSONResponse:
     """历次台账上传存档（新在前）；列表项不含大字段，点详情回看完整表格"""

@@ -7,7 +7,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
@@ -18,14 +18,19 @@ from app.modules.equipment.schemas.workshop import (
     WorkshopSummary,
     WorkshopUpdateRequest,
 )
+from app.modules.equipment.workshop_codes import LEGACY_MC, MC, canonical_workshop
 
-_ORDER = (EquipmentWorkshop.code, EquipmentWorkshop.id)
+# 保持原有车间排列，MC 紧邻且排在 DR 之前。
+_ORDER = (
+    case((EquipmentWorkshop.code == MC, LEGACY_MC), else_=EquipmentWorkshop.code),
+    EquipmentWorkshop.id,
+)
 
 
 async def _get_row(db: AsyncSession, code: str) -> EquipmentWorkshop | None:
     result = await db.execute(
         select(EquipmentWorkshop).where(
-            EquipmentWorkshop.code == code,
+            EquipmentWorkshop.code == canonical_workshop(code),
             EquipmentWorkshop.is_deleted == False,  # noqa: E712
         )
     )
@@ -74,7 +79,7 @@ async def list_all(db: AsyncSession) -> list[WorkshopAdminSummary]:
 async def create_workshop(
     db: AsyncSession, data: WorkshopCreateRequest
 ) -> WorkshopAdminSummary:
-    code = data.code.strip()
+    code = canonical_workshop(data.code.strip())
     name = data.name.strip()
     if not name:
         raise AppException(message="车间名称不能为空")

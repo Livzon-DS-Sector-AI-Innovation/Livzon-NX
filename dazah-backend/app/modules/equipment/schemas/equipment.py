@@ -6,6 +6,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.modules.equipment.workshop_codes import WorkshopCode
+
 EquipmentStatus = Literal["在用", "备用", "维修中", "停用", "报废"]
 EquipmentImportance = Literal["高", "中", "低"]
 
@@ -108,7 +110,7 @@ class EquipmentCreate(BaseModel):
     equipment_no: str = Field(
         ..., min_length=1, max_length=50, description="设备编号（手动输入，需唯一）"
     )
-    workshop_code: str = Field(
+    workshop_code: WorkshopCode = Field(
         default="201-1",
         pattern=r"^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$",
         description="归属车间代码（如 101-1 / dlz）",

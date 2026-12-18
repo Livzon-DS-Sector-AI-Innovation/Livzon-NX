@@ -11,11 +11,19 @@ test('设备台账切换车间和刷新后保持当前台账及记录', async ({
   await expect(page.getByRole('complementary', { name: '设备管理侧边栏' })).toBeVisible()
   await expect(page.getByTitle('切换到 201一车间')).toBeVisible()
   await page.getByTitle('切换到 201二车间（MC）').click()
-  await expect(page).toHaveURL(/workshop=201-2&module=assets$/)
+  await expect(page).toHaveURL(/workshop=201-2-mc&module=assets$/)
   await expect(page.getByRole('row', { name: /二车间测试反应釜/ })).toBeVisible()
   await expect(page.getByRole('row', { name: /一车间测试真空泵/ })).toHaveCount(0)
   await page.reload()
   await expect(page.getByRole('row', { name: /二车间测试反应釜/ })).toBeVisible()
+})
+
+test('设备台账旧链接保留模块和筛选条件并打开 MC 台账', async ({ context, page, baseURL }) => {
+  await openCriticalBusinessSession(context, baseURL, 'equipment-reader')
+  await page.goto('/equipment?workshop=201-2&module=assets&tab=records')
+  await expect(page).toHaveURL(/workshop=201-2-mc&module=assets&tab=records$/)
+  await expect(page.getByRole('row', { name: /E2E-201-2-mc.*二车间测试反应釜/ })).toBeVisible()
+  await expect(page.getByRole('row', { name: /一车间测试真空泵/ })).toHaveCount(0)
 })
 
 test('客户端组件尚未接管时可使用车间链接切换首屏记录', async ({ context, page, baseURL }) => {
@@ -25,9 +33,9 @@ test('客户端组件尚未接管时可使用车间链接切换首屏记录', as
   await page.goto('/equipment?workshop=201-1&module=assets')
   await expect(page.getByRole('row', { name: /一车间测试真空泵/ })).toBeVisible()
   const workshop = page.getByTitle('切换到 201二车间（MC）')
-  await expect(workshop).toHaveAttribute('href', '/equipment?workshop=201-2&module=assets')
+  await expect(workshop).toHaveAttribute('href', '/equipment?workshop=201-2-mc&module=assets')
   await workshop.press('Enter')
-  await expect(page).toHaveURL(/workshop=201-2&module=assets$/)
+  await expect(page).toHaveURL(/workshop=201-2-mc&module=assets$/)
   await expect(page.getByRole('row', { name: /二车间测试反应釜/ })).toBeVisible()
   await expect(page.getByRole('row', { name: /一车间测试真空泵/ })).toHaveCount(0)
 })
@@ -100,7 +108,7 @@ test('刷新后采用最新的启用车间并停止查询已停用车间的明�
   const probe = await context.request.get('/api/v1/equipment/__test/workshop-reads')
   const { registry, ledgerWorkshops } = (await probe.json()).data
   expect(registry).toBe(3)
-  expect(new Set(ledgerWorkshops.slice(firstSnapshot.ledgerWorkshops.length))).toEqual(new Set(['201-2']))
+  expect(new Set(ledgerWorkshops.slice(firstSnapshot.ledgerWorkshops.length))).toEqual(new Set(['201-2-mc']))
 })
 
 test('复用首屏预取并在筛选请求逆序返回时保留最新结果', async ({ context, page, baseURL }) => {

@@ -14,6 +14,7 @@ from app.core.database import get_db
 from app.core.deps import CurrentUser
 from app.core.exceptions import AppException
 from app.core.response import paginated_response, success_response
+from app.modules.equipment.api.workshop_params import CrossWorkshopQuery, WorkshopQuery
 from app.modules.equipment.page_scope import require_workshop, scoped_workshops
 from app.modules.equipment.schemas.repair_ledger import (
     RepairConfigDetail,
@@ -28,24 +29,13 @@ from app.modules.equipment.schemas.repair_ledger import (
     RepairSyncStateResponse,
 )
 from app.modules.equipment.service import repair_ledger as service
+from app.modules.equipment.workshop_codes import canonical_workshop
 from app.platform.identity.data_scope import (
     current_page_key,
     current_page_visible_sections,
 )
 
 router = APIRouter()
-
-# 车间代码形如 101 / 101-1 / dlz（小写字母/数字，可带 -序号）
-WORKSHOP_QUERY = Query(
-    ...,
-    pattern=r"^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$",
-    description="车间代码（如 101-1 / dlz）",
-)
-WORKSHOP_QUERY_OPTIONAL = Query(
-    None,
-    pattern=r"^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$",
-    description="车间代码；缺省跨车间查询",
-)
 
 _WORKSHOP_CODE_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$")
 
@@ -61,7 +51,7 @@ def _parse_workshops(value: str | None) -> list[str] | None:
     for code in codes:
         if not _WORKSHOP_CODE_RE.fullmatch(code):
             raise AppException(message="车间代码格式不正确", status_code=400)
-    return codes or None
+    return list(dict.fromkeys(canonical_workshop(code) for code in codes)) or None
 
 
 def _require_repair_workshop(
@@ -87,7 +77,7 @@ def _repair_workshops(
 
 @router.get("/records", summary="检修记录（飞书镜像）")
 async def list_repair_records(
-    workshop: str | None = WORKSHOP_QUERY_OPTIONAL,
+    workshop: CrossWorkshopQuery = None,
     workshops: str | None = Query(None, description="逗号分隔的车间代码"),
     date_from: date | None = Query(None, description="维修日期起"),
     date_to: date | None = Query(None, description="维修日期止"),
@@ -130,7 +120,7 @@ async def list_repair_records(
 
 @router.get("/frequency", summary="设备维修频次排行")
 async def repair_frequency(
-    workshop: str | None = WORKSHOP_QUERY_OPTIONAL,
+    workshop: CrossWorkshopQuery = None,
     date_from: date | None = Query(None, description="统计起点（维修日期）"),
     limit: int = Query(10, ge=1, le=50),
     db: AsyncSession = Depends(get_db),
@@ -251,7 +241,7 @@ async def reset_repair_summary_settings(
 
 @router.get("/export", summary="导出检修记录 Excel（当前筛选的全部记录）")
 async def export_repair_records(
-    workshop: str | None = WORKSHOP_QUERY_OPTIONAL,
+    workshop: CrossWorkshopQuery = None,
     workshops: str | None = Query(None, description="逗号分隔的车间代码"),
     date_from: date | None = Query(None, description="维修日期起"),
     date_to: date | None = Query(None, description="维修日期止"),
@@ -291,7 +281,7 @@ async def export_repair_records(
 
 @router.get("/results", summary="维修后状态去重列表（筛选项）")
 async def repair_distinct_results(
-    workshop: str | None = WORKSHOP_QUERY_OPTIONAL,
+    workshop: CrossWorkshopQuery = None,
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser = None,
 ) -> JSONResponse:
@@ -304,7 +294,7 @@ async def repair_distinct_results(
 
 @router.get("/filter-options", summary="筛选下拉选项（人员/故障/设备）")
 async def repair_filter_options(
-    workshop: str | None = WORKSHOP_QUERY_OPTIONAL,
+    workshop: CrossWorkshopQuery = None,
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser = None,
 ) -> JSONResponse:
@@ -318,7 +308,7 @@ async def repair_filter_options(
 
 @router.get("/sync-status", summary="检修镜像同步状态")
 async def repair_sync_status(
-    workshop: str = WORKSHOP_QUERY,
+    workshop: WorkshopQuery,
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser = None,
 ) -> JSONResponse:
@@ -332,7 +322,7 @@ async def repair_sync_status(
 
 @router.post("/sync", summary="手动触发检修镜像同步")
 async def trigger_repair_sync(
-    workshop: str | None = WORKSHOP_QUERY_OPTIONAL,
+    workshop: CrossWorkshopQuery = None,
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser = None,
 ) -> JSONResponse:
@@ -349,7 +339,7 @@ async def trigger_repair_sync(
 
 @router.get("/config", summary="获取检修飞书镜像配置")
 async def get_repair_config(
-    workshop: str = WORKSHOP_QUERY,
+    workshop: WorkshopQuery,
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser = None,
 ) -> JSONResponse:
@@ -364,7 +354,7 @@ async def get_repair_config(
 @router.put("/config", summary="保存检修飞书镜像配置")
 async def update_repair_config(
     payload: RepairConfigUpdateRequest,
-    workshop: str = WORKSHOP_QUERY,
+    workshop: WorkshopQuery,
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser = None,
 ) -> JSONResponse:
@@ -378,7 +368,7 @@ async def update_repair_config(
 
 @router.post("/config/test", summary="测试检修飞书镜像连接")
 async def test_repair_config(
-    workshop: str = WORKSHOP_QUERY,
+    workshop: WorkshopQuery,
     db: AsyncSession = Depends(get_db),
     current_user: CurrentUser = None,
 ) -> JSONResponse:
