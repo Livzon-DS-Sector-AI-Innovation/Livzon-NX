@@ -191,28 +191,79 @@ async def test_settings(session: AsyncSession) -> dict[str, object]:
 
 
 async def search_users(session: AsyncSession, keyword: str) -> list[dict[str, str]]:
+    """和安全模块同一批人：系统里已绑定飞书的在职员工。
+
+    飞书「列出全部用户」权限很窄，容器里也经常拉失败。失败时不再把下拉清空，
+    仍返回这批已绑定人员；拉成功时再并进去。
+    """
     from app.platform.integrations.feishu.contact import get_all_users
 
+    bound = await _bound_system_users(session, keyword)
     credentials = await feishu_app_credentials(session)
-    if credentials is None:
-        raise AppException(status_code=422, message="请先保存飞书应用凭证")
-    app_id, app_secret = credentials
-    try:
-        people = await get_all_users(app_id=app_id, app_secret=app_secret)
-        await _cache_directory(session, people)
-    except Exception:
-        people = await _cached_directory(session)
+    remote: list[dict[str, str]] = []
+    if credentials is not None:
+        app_id, app_secret = credentials
+        try:
+            people = await get_all_users(app_id=app_id, app_secret=app_secret)
+            await _cache_directory(session, people)
+            remote = _filter_directory(people, keyword)
+        except Exception:
+            remote = _filter_directory(await _cached_directory(session), keyword)
+    return _merge_people(bound, remote)
+
+
+async def _bound_system_users(
+    session: AsyncSession, keyword: str
+) -> list[dict[str, str]]:
+    stmt = (
+        select(User.name, User.feishu_open_id)
+        .where(User.is_deleted.is_(False))
+        .where(User.status == "active")
+        .where(User.feishu_open_id.is_not(None))
+        .where(User.feishu_open_id != "")
+        .order_by(User.name.asc())
+        .limit(5000)
+    )
+    needle = keyword.strip()
+    if needle:
+        stmt = stmt.where(User.name.ilike(f"%{needle}%"))
+    rows = (await session.execute(stmt)).all()
+    people = []
+    for name, open_id in rows:
+        shown = str(name or "").strip()
+        identity = str(open_id or "").strip()
+        if shown and identity:
+            people.append({"feishu_open_id": identity, "display_name": shown})
+    return people
+
+
+def _filter_directory(
+    people: list[dict[str, str]], keyword: str
+) -> list[dict[str, str]]:
     needle = keyword.strip()
     listed = []
     for person in people:
-        open_id = str(person.get("open_id") or "").strip()
-        name = str(person.get("name") or "").strip()
+        open_id = str(
+            person.get("open_id") or person.get("feishu_open_id") or ""
+        ).strip()
+        name = str(person.get("name") or person.get("display_name") or "").strip()
         if not open_id or not name:
             continue
         if needle and needle not in name:
             continue
         listed.append({"feishu_open_id": open_id, "display_name": name})
     return listed
+
+
+def _merge_people(*groups: list[dict[str, str]]) -> list[dict[str, str]]:
+    merged: dict[str, str] = {}
+    for group in groups:
+        for person in group:
+            merged.setdefault(person["feishu_open_id"], person["display_name"])
+    return [
+        {"feishu_open_id": open_id, "display_name": name}
+        for open_id, name in sorted(merged.items(), key=lambda item: item[1])
+    ]
 
 
 async def _replace_recipients(

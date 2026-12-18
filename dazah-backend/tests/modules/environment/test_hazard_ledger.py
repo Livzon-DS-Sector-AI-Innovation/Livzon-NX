@@ -861,6 +861,13 @@ async def test_search_people_falls_back_to_names_already_on_the_ledger(
         await hazard_ledger.search_people(None, "施")  # type: ignore[arg-type]
     assert caught.value.status_code == 502
 
+    class _Users:
+        async def execute(self, *_args: object, **_kwargs: object) -> object:
+            return SimpleNamespace(all=lambda: [("李楠", "ou_li")])
+
+    kept = await hazard_ledger.search_people(_Users(), "李")  # type: ignore[arg-type]
+    assert kept == [{"feishu_open_id": "ou_li", "display_name": "李楠"}]
+
 
 @pytest.mark.asyncio
 async def test_people_on_the_ledger_are_read_from_saved_tables(
