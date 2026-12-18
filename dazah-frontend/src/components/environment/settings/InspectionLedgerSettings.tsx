@@ -52,7 +52,9 @@ export function InspectionLedgerSettings() {
   const [picked, setPicked] = useState<Record<string, string[]>>({})
   const [notifyTime, setNotifyTime] = useState('')
   const pickedRef = useRef(picked)
-  pickedRef.current = picked
+  useEffect(() => {
+    pickedRef.current = picked
+  }, [picked])
 
   const searchPeople = useCallback(async (keyword: string) => {
     const query = new URLSearchParams()
