@@ -690,7 +690,10 @@ def _people_from_payload(payload: object) -> list[dict[str, str]]:
 
 async def search_people(session: AsyncSession, keyword: str) -> list[dict[str, str]]:
     """和安全模块同一批已绑定飞书的员工。飞书搜索失败时仍返回这批人。"""
-    from app.modules.environment.settings_service import _bound_system_users, _merge_people
+    from app.modules.environment.settings_service import (
+        _bound_system_users,
+        _merge_people,
+    )
     from app.platform.integrations.feishu.auth import FeishuAuth, open_feishu_client
 
     bound = await _bound_system_users(session, keyword) if session is not None else []

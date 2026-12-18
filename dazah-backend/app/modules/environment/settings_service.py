@@ -237,11 +237,15 @@ async def _bound_system_users(
     return people
 
 
-def _filter_directory(people: list[dict[str, str]], keyword: str) -> list[dict[str, str]]:
+def _filter_directory(
+    people: list[dict[str, str]], keyword: str
+) -> list[dict[str, str]]:
     needle = keyword.strip()
     listed = []
     for person in people:
-        open_id = str(person.get("open_id") or person.get("feishu_open_id") or "").strip()
+        open_id = str(
+            person.get("open_id") or person.get("feishu_open_id") or ""
+        ).strip()
         name = str(person.get("name") or person.get("display_name") or "").strip()
         if not open_id or not name:
             continue
