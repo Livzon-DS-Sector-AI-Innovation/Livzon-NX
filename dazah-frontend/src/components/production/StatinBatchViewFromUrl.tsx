@@ -1,6 +1,6 @@
 'use client'
 
-import { Suspense } from 'react'
+import { Suspense, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { Spin } from 'antd'
 import LvFermentationBatchView from './LvFermentationBatchView'
@@ -9,8 +9,8 @@ import type { StatinProduct } from '@/lib/statin-batches'
 
 function BatchView({ product }: { product: StatinProduct }) {
   const params = useSearchParams()
-  const batch = params?.get('batch')?.trim().slice(0, 64) || undefined
-  const compare = params?.get('compare') === '1'
+  const [batch] = useState(() => params?.get('batch')?.trim().slice(0, 64) || undefined)
+  const [compare] = useState(() => params?.get('compare') === '1')
   return product === 'MV' ? <MvFermentationBatchView key={batch ?? ''} requestedBatch={batch} />
     : <LvFermentationBatchView key={`${batch ?? ''}:${compare}`} requestedBatch={batch} openComparison={compare} />
 }

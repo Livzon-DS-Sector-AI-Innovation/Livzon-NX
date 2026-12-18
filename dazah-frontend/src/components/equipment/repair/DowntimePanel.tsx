@@ -1,5 +1,6 @@
 'use client'
 
+import { useViewState, useSaveField, view } from '@/components/shared/PageViewState'
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import dayjs, { type Dayjs } from 'dayjs'
@@ -193,14 +194,15 @@ export default function DowntimePanel({ workshops, seed, eventId, initialMonth, 
 }) {
   const { canOperate } = usePagePermissions('equipment:summary')
   const { canOperate: canConfirmProduction } = usePagePermissions('production:anomalies')
-  const [month, setMonth] = useState(initialMonth ? dayjs(initialMonth) : dayjs())
-  const [workshop, setWorkshop] = useState<string>()
-  const [equipmentFilter, setEquipmentFilter] = useState<string>()
+  const [month, setMonth] = useViewState<dayjs.Dayjs>('lossMonth', initialMonth ? dayjs(initialMonth) : dayjs(), view.calendar)
+  const [workshop, setWorkshop] = useViewState<string | undefined>('lossShop', undefined, view.text)
+  const [equipmentFilter, setEquipmentFilter] = useViewState<string | undefined>('lossDevice', undefined, view.text)
   const [equipmentSearch, setEquipmentSearch] = useState('')
   const [equipmentChoices, setEquipmentChoices] = useState<Equipment[]>([])
-  const [state, setState] = useState<string>()
+  const [state, setState] = useViewState<string | undefined>('lossStatus', undefined, view.choice(['open', 'closed']))
   const [eventFilter, setEventFilter] = useState(eventId)
-  const [page, setPage] = useState(1)
+  useSaveField('downtime', eventFilter, true)
+  const [page, setPage] = useViewState<number>('lossPage', 1, view.page)
   const [data, setData] = useState<Schemas['DowntimeList']>()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)

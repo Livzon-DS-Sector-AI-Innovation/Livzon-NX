@@ -1,5 +1,6 @@
 'use client'
 
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { useRef, useState } from 'react'
 import { updateSource } from '@/actions/feishu-sync'
 import { announceSyncChange, Frequency, useSyncChanges } from './SourceSchedule'
@@ -13,7 +14,6 @@ import {
   syncAccess, intervalName, type Change, type Domain, type Observation, type Source,
 } from '@/lib/feishu-sync-dashboard'
 import { useAuthStore, type AuthUser } from '@/stores/auth'
-import { useProductContextStore } from '@/stores/product-context'
 
 const clock = new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
@@ -77,9 +77,10 @@ function Dashboard({ domain, user }: { domain: Domain; user: AuthUser }) {
   const [checked, setChecked] = useState<React.Key[]>([])
   const [busy, setBusy] = useState<string[]>([])
   const pending = useRef(new Set<string>())
-  const [text, setText] = useState('')
-  const [category, setCategory] = useState<string>()
-  const [filter, setFilter] = useState('all')
+  const [page, setPage] = useViewState<number>('page', 1, view.page)
+  const [text, setText] = useViewState<string>('search', '', view.text)
+  const [category, setCategory] = useViewState<string | undefined>('business', undefined, view.text)
+  const [filter, setFilter] = useViewState<string>('sync', 'all', view.choice(['all', ...Object.keys(states)]))
   const [detail, setDetail] = useState<string>()
   const loading = queries.some(query => query.isFetching)
   const errors = pages.filter((_, i) => queries[i].isError).map(([, name]) => name)
@@ -92,7 +93,7 @@ function Dashboard({ domain, user }: { domain: Domain; user: AuthUser }) {
       .map(([key, [label]]) => ({ key, label: `${label} (${counts(key)})` })),
   ]
   const filtered = filter === 'all' ? matched : matched.filter(row => row.state === filter)
-  const reset = () => { setFilter('all'); setText(''); setCategory(undefined); setChecked([]) }
+  const reset = () => { setPage(1); setFilter('all'); setText(''); setCategory(undefined); setChecked([]) }
   const refresh = (page: string) => queries[pages.findIndex(([key]) => key === page)]?.refetch()
   useSyncChanges(page => { void refresh(page) })
   const canSelect = (row: Source) => syncAccess(user, row).edit || syncAccess(user, row).run
@@ -146,10 +147,10 @@ function Dashboard({ domain, user }: { domain: Domain; user: AuthUser }) {
       <Flex gap="small" align="center" wrap>
         <Select aria-label="业务类型" placeholder="全部业务" allowClear style={{ width: 150 }}
           value={category} options={Array.from(new Set(rows.map(row => row.category)), value => ({ value, label: value }))}
-          onChange={value => { setCategory(value); setChecked([]) }} />
+          onChange={value => { setPage(1); setCategory(value); setChecked([]) }} />
         <Input allowClear prefix={<SearchOutlined />} style={{ width: 230, maxWidth: '100%' }}
           value={text} placeholder={equipment ? '车间名称或编号' : '产品名称、代号或业务'}
-          onChange={event => { setText(event.target.value); setChecked([]) }} />
+          onChange={event => { setPage(1); setText(event.target.value); setChecked([]) }} />
         <Button onClick={reset}>重置</Button>
         {filtered.some(canSelect) && <Button type="link" disabled={!!busy.length}
           onClick={() => setChecked(filtered.filter(canSelect).map(rowKey))}>全选筛选结果</Button>}
@@ -163,7 +164,7 @@ function Dashboard({ domain, user }: { domain: Domain; user: AuthUser }) {
           <Button type="link" onClick={() => setChecked([])}>取消选择</Button>
         </Space>}
       </Flex>
-      <Tabs activeKey={filter} onChange={key => { setFilter(key); setChecked([]) }} items={tabs} />
+      <Tabs activeKey={filter} onChange={key => { setPage(1); setFilter(key); setChecked([]) }} items={tabs} />
       {errors.length > 0 && <Typography.Paragraph type="danger" role="status">
         {errors.join('、')}的状态加载失败，请刷新重试。
       </Typography.Paragraph>}
@@ -172,7 +173,7 @@ function Dashboard({ domain, user }: { domain: Domain; user: AuthUser }) {
           selectedRowKeys: checked, onChange: setChecked, columnWidth: 42,
           getCheckboxProps: row => ({ disabled: !canSelect(row) || working(row) }),
         } : undefined}
-        dataSource={filtered} pagination={{ pageSize: 12, hideOnSinglePage: true, showSizeChanger: false }}
+        dataSource={filtered} pagination={{ current: page, onChange: setPage, pageSize: 12, hideOnSinglePage: true, showSizeChanger: false }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={
           !pages.length ? '暂无可查询的业务权限' : errors.length && !rows.length ? '暂时无法读取同步状态' :
             rows.length ? '没有符合条件的数据源' : '当前授权范围内暂无数据源'
@@ -212,11 +213,7 @@ function Dashboard({ domain, user }: { domain: Domain; user: AuthUser }) {
               <Button type="link" style={{ padding: 0 }} disabled={!row.records?.length && !row.history?.length}
                 onClick={() => setDetail(rowKey(row))}>查看记录</Button>
               {syncAccess(user, row).settings && !working(row) && <SourceSettings row={row} refresh={() => void refresh(row.page)} />}
-              <Link href={businessLink(row)} prefetch={false} onClick={() => {
-                if (row.page === 'production:plan:scheduling' || row.code === 'FL') {
-                  useProductContextStore.getState().setProductCode(row.code)
-                }
-              }}>前往业务页</Link>
+              <Link href={businessLink(row)} prefetch={false}>前往业务页</Link>
             </Space> },
         ]} />
       {selected && <SyncDetails source={selected} close={() => setDetail(undefined)} />}

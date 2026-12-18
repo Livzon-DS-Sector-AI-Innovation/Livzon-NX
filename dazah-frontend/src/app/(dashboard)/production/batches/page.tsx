@@ -1,5 +1,6 @@
 'use client'
 
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { BatchWorkshopField } from '@/components/production/BatchWorkshopField'
 
 import { useEffect, useState } from 'react'
@@ -92,23 +93,29 @@ export default function BatchesPage() {
   const [loading, setLoading] = useState(false)
   const [modalVisible, setModalVisible] = useState(false)
   const [editingBatch, setEditingBatch] = useState<Batch | null>(null)
-  const [searchText, setSearchText] = useState('')
-  const [productNameSearch, setProductNameSearch] = useState('')
-  const [productionLineFilter, setProductionLineFilter] = useState<string | undefined>()
-  const [statusFilter, setStatusFilter] = useState<BatchStatus | undefined>()
+  const [searchText, setSearchText] = useViewState<string>('search', '', view.text)
+  const [productNameSearch, setProductNameSearch] = useViewState<string>('productName', '', view.text)
+  const [productionLineFilter, setProductionLineFilter] = useViewState<string | undefined>('line', undefined, view.text)
+  const [statusFilter, setStatusFilter] = useViewState<BatchStatus | undefined>('status', undefined, view.choice(BATCH_STATUS_OPTIONS.map(item => item.value)))
   const [exportLoading, setExportLoading] = useState(false)
 
   const {
     batches,
     batchTotal,
-    batchQueryParams,
     setBatches,
     setBatchTotal,
-    setBatchQueryParams,
     addBatch,
     updateBatch: updateBatchInStore,
     removeBatch,
   } = useProductionStore()
+
+  const [page, setPage] = useViewState<number>('page', 1, view.page)
+  const [size, setSize] = useViewState<number>('size', 20, view.size)
+  const batchQueryParams = { page, page_size: size }
+  const setBatchQueryParams = (next: { page: number; page_size?: number }) => {
+    setPage(next.page)
+    if (next.page_size) setSize(next.page_size)
+  }
 
   const loadBatches = async () => {
     setLoading(true)

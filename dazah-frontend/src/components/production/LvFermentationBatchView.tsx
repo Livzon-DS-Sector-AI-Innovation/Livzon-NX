@@ -1,5 +1,6 @@
 'use client'
 
+import { useViewState, useSaveField, useViewFields, view } from '@/components/shared/PageViewState'
 import { useEffect, useMemo, useState } from 'react'
 import { Button, Card, Empty, Segmented, Select, Space, Spin, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
@@ -54,11 +55,16 @@ export default function LvFermentationBatchView({ requestedBatch, openComparison
   const [sourceError, setSourceError] = useState(false)
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<StatinActualFilter>('all')
-  const [reviewStatus, setReviewStatus] = useState<LvDataStatus | 'all'>('all')
+  const [page, setPage] = useViewState<number>('batchPage', 1, view.page)
+  const [size, setSize] = useViewState<number>('batchSize', 20, view.size)
+  const [query, setQuery] = useViewState<string>('batchSearch', '', view.text)
+  const [filter, setFilter] = useViewState<StatinActualFilter>('actual', 'all', view.choice(['actual', 'planned', 'all']))
+  const [reviewStatus, setReviewStatus] = useViewState<LvDataStatus | 'all'>('review', 'all', view.choice(['all', ...lvDataStatuses]))
   const [active, setActive] = useState(openComparison ? undefined : requestedBatch)
+  const fields = useViewFields()
   const [comparison, setComparison] = useState<string[] | null>(openComparison ? (requestedBatch ? [requestedBatch] : []) : null)
+  useSaveField('compare', comparison ? '1' : undefined, true)
+  useSaveField('batch', active, true)
   const [measurement, setMeasurement] = useState(lvProcessSheets[0].key)
 
   function acceptSnapshot(value: Fa450Snapshot) {
@@ -212,21 +218,21 @@ export default function LvFermentationBatchView({ requestedBatch, openComparison
       <Card size="small">
         {latest?.version && <div className="mb-4 flex flex-wrap items-center gap-2">
           <Button size="small" type={reviewStatus === 'all' ? 'primary' : 'default'}
-            onClick={() => { setReviewStatus('all'); setFilter('all'); setQuery('') }}>批次总数 {sourceBatches?.length ?? 0}</Button>
+            onClick={() => { setPage(1); setReviewStatus('all'); setFilter('all'); setQuery('') }}>批次总数 {sourceBatches?.length ?? 0}</Button>
           {lvDataStatuses.map(status => <Button key={status} size="small" type={reviewStatus === status ? 'primary' : 'default'}
-            onClick={() => { setReviewStatus(status); setFilter('all'); setQuery('') }}>
+            onClick={() => { setPage(1); setReviewStatus(status); setFilter('all'); setQuery('') }}>
             {reviewLabels[status]} {statusCounts[status]}
           </Button>)}
         </div>}
-        <StatinBatchSearch query={query} onQuery={setQuery} filter={filter} onFilter={setFilter}>
+        <StatinBatchSearch query={query} onQuery={value => { setPage(1); setQuery(value) }} filter={filter} onFilter={value => { setPage(1); setFilter(value) }}>
           {latest?.version && <Select<LvDataStatus | 'all'> aria-label="数据状态" style={{ width: 158 }} value={reviewStatus}
-            onChange={value => { setReviewStatus(value); if (value !== 'all') setFilter('all') }} options={[
+            onChange={value => { setPage(1); setReviewStatus(value); if (value !== 'all') setFilter('all') }} options={[
               { value: 'all', label: '全部数据状态' },
               ...lvDataStatuses.map(status => ({ value: status, label: reviewLabels[status] })),
             ]} />}
         </StatinBatchSearch>
         <Table rowKey="batch_no" size="small" loading={!data && !error} dataSource={batches} columns={columns}
-          scroll={{ x: 1120 }} pagination={{ defaultPageSize: 20, showSizeChanger: true, showTotal: total => `共 ${total} 批` }}
+          scroll={{ x: 1120 }} pagination={{ current: page, pageSize: size, onChange: (next, count) => { setPage(next); setSize(count) }, showSizeChanger: true, showTotal: total => `共 ${total} 批` }}
           locale={{ emptyText: error ? <Empty description={error}><Button onClick={() => { setError(''); setAttempt(value => value + 1) }}>重新加载</Button></Empty>
             : query || filter !== 'all' || reviewStatus !== 'all' ? '未找到符合条件的批次' : '暂无发酵批次' }} />
       </Card>
@@ -238,7 +244,10 @@ export default function LvFermentationBatchView({ requestedBatch, openComparison
           {history.failed && <Button size="small" onClick={history.retry}>重新加载</Button>}
         </Space>
       ))}
-      {comparison && comparisonData && <BatchProcessComparison snapshot={latest} rows={comparisonData.rows} selected={comparison} onClose={() => setComparison(null)}
+      {comparison && comparisonData && <BatchProcessComparison snapshot={latest} rows={comparisonData.rows} selected={comparison} onClose={() => {
+          fields?.save('numbers', undefined, true)
+          setComparison(null)
+        }}
         batches={comparisonData.choices.map(batch => {
           const sourceRows = comparisonData.rows.get(batch.batch_no) ?? []
           const rows = lvWorkbookActuals(sourceRows)

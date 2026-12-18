@@ -1,4 +1,5 @@
 'use client'
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import type { ReactNode } from 'react'
 import { Table, Button, Space, Modal, Form, Input, InputNumber, DatePicker, Card, Typography, App, Row, Col, Select } from 'antd'
@@ -97,7 +98,7 @@ export default function McRefinementPage() {
   const { canOperate, canDelete } = useProductionPermissions(PRODUCTION_PAGE_KEYS.workshop2012)
   const [form] = Form.useForm()
   const [records, setRecords] = useState<RefinementRecord[]>([]); const [loading, setLoading] = useState(false); const [saving, setSaving] = useState(false)
-  const [month, setMonth] = useState<number>(dayjs().month() + 1)
+  const [month, setMonth] = useViewState<number>('month', dayjs().month() + 1, view.integer(0, 12))
   const [createVisible, setCreateVisible] = useState(false)
 
   const load = useCallback(async () => {

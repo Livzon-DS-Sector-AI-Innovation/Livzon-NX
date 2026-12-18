@@ -1,3 +1,4 @@
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { createContext, memo, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import Link from 'next/link'
@@ -234,9 +235,9 @@ function TrendWindow({ data, query, compare, mode, monthly }: TrendProps & Displ
 }
 
 export default memo(function ScheduleYieldTrend({ data, query }: TrendProps) {
-  const [mode, setMode] = useState<YieldMode>('batch')
-  const [monthly, setMonthly] = useState(false)
-  const [compare, setCompare] = useState(false)
+  const [mode, setMode] = useViewState<YieldMode>('trend', 'batch', view.choice(['batch', 'sum', 'average']))
+  const [monthly, setMonthly] = useViewState<boolean>('monthly', false, view.flag)
+  const [compare, setCompare] = useViewState<boolean>('yearCompare', false, view.flag)
   const [legendHost, setLegendHost] = useState<HTMLDivElement | null>(null)
   const canCompare = !query.batch_no
   return (

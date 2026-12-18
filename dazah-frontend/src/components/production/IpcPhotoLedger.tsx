@@ -1,5 +1,6 @@
 'use client'
 
+import { useViewFields, useSaveField, view } from '@/components/shared/PageViewState'
 import PlatformNotice from '@/components/shared/PlatformNotice'
 import { useEffect, useState } from 'react'
 import { App, Button, Card, Empty, Form, Image, Input, Modal, Pagination, Select, Space, Spin, Table, Tabs, Tag, Typography, Upload } from 'antd'
@@ -328,10 +329,16 @@ export default function IpcPhotoLedger({ canOperate, operableProducts, canSync, 
   canSync: boolean
   products: typeof IPC_PHOTO_PRODUCTS
 }) {
-  const [batchNo, setBatchNo] = useState('')
-  const [query, setQuery] = useState({
-    product: products[0]?.key, batchNo: '', page: 1,
-  })
+  const fields = useViewFields()
+  const [query, setQuery] = useState(() => ({
+    product: products.find(item => item.key === fields?.get('product'))?.key ?? products[0]?.key,
+    batchNo: fields?.get('batch')?.slice(0, 64) ?? '',
+    page: view.page.read(fields?.get('page') ?? '') ?? 1,
+  }))
+  const [batchNo, setBatchNo] = useState(query.batchNo)
+  useSaveField('product', query.product)
+  useSaveField('batch', query.batchNo || undefined)
+  useSaveField('page', String(query.page))
   const canEditProduct = canOperate && Boolean(query.product)
     && (!operableProducts || operableProducts.some((code) => code === query.product))
   const [revision, setRevision] = useState(0)

@@ -32,7 +32,7 @@ import BoardNavBlocks from '@/components/production/board-nav-blocks'
 import ScheduleBatchNumberCheck from '@/components/production/ScheduleBatchNumberCheck'
 import SyncSettingsButton from '@/components/production/SyncSettingsButton'
 import YieldGroupSettings from '@/components/production/YieldGroupSettings'
-import { useProductContextStore } from '@/stores/product-context'
+import { useBoardProduct } from '@/components/production/useBoardProduct'
 import { useAuthStore } from '@/stores/auth'
 import { PRODUCTION_SCHEDULING_SECTIONS } from '@/lib/production-overview-sections'
 import {
@@ -238,7 +238,6 @@ function describeFeishuSync(
 
 export default function SchedulingPage() {
   const user = useAuthStore((state) => state.user)
-  const selectedProduct = useProductContextStore((state) => state.productCode)
   const { authorizationKey } = useProductionPermissions(PRODUCTION_PAGE_KEYS.scheduling)
   const visibleProducts = PRODUCTION_SCHEDULING_SECTIONS.filter(
     (item) => hasProductionSchedulingProduct(user, item.key),
@@ -249,6 +248,7 @@ export default function SchedulingPage() {
       (item) => !hasProductionSchedulingProduct(user, item.key),
     ).map((item) => item.key),
   ], [user])
+  const { product: selectedProduct, select } = useBoardProduct(visibleProducts.map(item => item.key))
   const product = visibleProducts.find((item) => item.key === selectedProduct)
     ?? visibleProducts[0]
   if (!product) return (
@@ -261,12 +261,14 @@ export default function SchedulingPage() {
       key={`${product.key}:${authorizationKey}`}
       productCode={product.key}
       productName={product.key === 'LN' ? '盐酸林可霉素' : product.label}
+      onProduct={select}
       hideCodes={hideCodes}
     />
   )
 }
 
-function SchedulingContent({ productCode, productName, hideCodes }: {
+function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
+  onProduct: (code: string) => void
   productCode: string
   productName: string
   hideCodes: readonly string[]
@@ -771,7 +773,7 @@ function SchedulingContent({ productCode, productName, hideCodes }: {
 
   return (
     <div className="p-6">
-      <BoardNavBlocks hideCodes={hideCodes} />
+      <BoardNavBlocks hideCodes={hideCodes} product={productCode} onProduct={onProduct} />
       <style>{`
         .scheduling-table .ant-table-cell {
           padding: 6px 8px !important;
