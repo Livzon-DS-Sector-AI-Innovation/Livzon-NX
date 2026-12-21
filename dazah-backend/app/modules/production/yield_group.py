@@ -10,9 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.exceptions import AppException
 from app.core.models import ModuleSetting
-from app.core.secrets import ENCRYPTED_SECRET_PREFIX, encrypt_secret
+from app.core.secrets import ENCRYPTED_SECRET_PREFIX, decrypt_secret, encrypt_secret
 from app.modules.production import schedule_excel_service
 from app.modules.production.schedule_feishu_sync import BEIJING_TZ
 from app.platform.audit.service import record_audit_log
@@ -33,6 +34,7 @@ class YieldGroupConfig(BaseModel):
 class YieldGroupUpdate(YieldGroupConfig):
     push_time: str | None = Field(default=None, pattern=TIME_PATTERN)
     app_id: str = Field(max_length=128, pattern=r"^(cli_[a-zA-Z0-9]+)?$")
+    auto_send: bool | None = None
     app_secret: SecretStr | None = Field(default=None, max_length=256)
 
 
@@ -40,6 +42,13 @@ class YieldGroupView(YieldGroupConfig):
     push_time: str | None = Field(default=None, pattern=TIME_PATTERN)
     app_id: str
     app_ready: bool
+    auto_send: bool = True
+    active_count: int = 0
+    active_batches: list[str] = Field(default_factory=list)
+    allowed: bool = False
+    development: bool = False
+    connected: bool = False
+    default_batches: list[str] = Field(default_factory=list)
     updated_by_name: str | None = None
     updated_at: datetime | None = None
 
@@ -59,6 +68,18 @@ class Delivery(BaseModel):
     reminder_attempts: int = 0
     attempts: int = 0
     closed: bool = False
+    status: str = ""
+    reason: str = ""
+    tank: str = ""
+    sent_at: datetime | None = None
+    retry_at: datetime | None = None
+    last_reminder: datetime | None = None
+    manual_until: datetime | None = None
+    use_default: bool | None = None
+    submitter: str = ""
+    quantity: float | None = None
+    reported_at: datetime | None = None
+    needs_update: bool = False
 
 
 class GroupState(BaseModel):
@@ -67,6 +88,7 @@ class GroupState(BaseModel):
     push_time: str | None = Field(
         default=None, pattern=TIME_PATTERN, exclude_if=lambda value: value is None
     )
+    auto_send: bool = True
     enabled_at: datetime
     app: YieldApp | None = None
     deliveries: dict[str, Delivery] = Field(default_factory=dict)
@@ -88,6 +110,30 @@ def beijing_now() -> datetime:
     return datetime.now(BEIJING_TZ).replace(tzinfo=None)
 
 
+def permitted(app_id: str, chat_id: str) -> bool:
+    """Only the local deployment can designate a test pair, never a copied DB."""
+    settings = get_settings()
+    if not app_id or not chat_id:
+        return False
+    if settings.APP_ENV == "production":
+        return True
+    return (
+        settings.APP_ENV == "development"
+        and app_id == settings.YIELD_TEST_APP_ID
+        and chat_id == settings.YIELD_TEST_CHAT_ID
+    )
+
+
+def allowed(state: GroupState) -> bool:
+    return bool(state.app and permitted(state.app.app_id, state.config.chat_id))
+
+
+def default_dependent(item: Delivery, state: GroupState) -> bool:
+    if item.use_default is not None:
+        return item.use_default
+    return state.config.default_time == item.planned_at.strftime("%H:%M")
+
+
 async def _resolve_app(
     body: YieldGroupUpdate, previous: YieldApp | None
 ) -> YieldApp | None:
@@ -100,6 +146,13 @@ async def _resolve_app(
         if previous and previous.app_id == body.app_id:
             return previous
         raise AppException(422, "请输入新应用的 App Secret")
+    if previous and previous.app_id == body.app_id:
+        try:
+            if decrypt_secret(previous.encrypted_app_secret) == secret:
+                return previous
+        except RuntimeError:
+            # 旧凭据已不可解密时仍允许用验证通过的新凭据修复。
+            pass
     try:
         await FeishuAuth(body.app_id, secret).get_token()
     except (httpx.HTTPError, RuntimeError, ValueError):
@@ -141,11 +194,27 @@ async def _view(db: AsyncSession, row: ModuleSetting | None) -> YieldGroupView:
         else YieldGroupConfig(chat_id="", default_time=None, revision=None)
     )
     app = state.app if state else None
+    from app.modules.production.ws_client import yield_connected
+
+    active = (
+        [i for i in state.deliveries.values() if i.message_id and not i.closed]
+        if state
+        else []
+    )
     return YieldGroupView(
         **current.model_dump(),
         push_time=state.push_time if state else None,
         app_id=app.app_id if app else "",
         app_ready=app is not None,
+        auto_send=state.auto_send if state else get_settings().is_production,
+        development=not get_settings().is_production,
+        allowed=bool(state and allowed(state)),
+        connected=bool(app and yield_connected(app.app_id)),
+        active_count=len(active),
+        active_batches=sorted(i.batch for i in active),
+        default_batches=sorted(
+            i.batch for i in active if state and default_dependent(i, state)
+        ),
         updated_by_name=editor,
         updated_at=row.updated_at if row else None,
     )
@@ -165,6 +234,10 @@ async def save_config(
     state = GroupState.model_validate_json(row.value) if row else None
     if body.revision != (state.config.revision if state else None):
         raise AppException(409, "配置已变更，请重新打开")
+    if body.chat_id and body.app_id and not permitted(body.app_id, body.chat_id):
+        raise AppException(
+            403, "开发环境仅允许专用测试应用和群", {"error_code": "yield_test_only"}
+        )
     app = await _resolve_app(body, state.app if state else None)
     push_time = (
         state.push_time
@@ -181,16 +254,50 @@ async def save_config(
             module="production", key=PREFIX + product, created_by=str(actor_id)
         )
         db.add(row)
-    # 只调整推送时刻时沿用原卡。换群、换应用或修改放罐依据仍使旧卡失效。
-    keep_cards = state is not None and state.config == config and state.app == app
-    if not state or not keep_cards or state.push_time != push_time:
+    auto = (
+        body.auto_send
+        if body.auto_send is not None
+        else (state.auto_send if state else get_settings().is_production)
+    )
+    changes: list[str] = []
+    if not state or state.config.chat_id != body.chat_id:
+        changes.append("填报群")
+    if not state or state.app != app:
+        changes.append(
+            "填报应用"
+            if not state or not app or not state.app or app.app_id != state.app.app_id
+            else "应用凭据已更新"
+        )
+    if not state or state.config.default_time != body.default_time:
+        changes.append("默认放罐时刻")
+    if not state or state.push_time != push_time:
+        changes.append("推送时间")
+    if not state or auto != state.auto_send:
+        changes.append("自动推送")
+    if changes:
+        from app.modules.production.yield_cards import retire_binding
+
+        rebound = (
+            not state
+            or state.config.chat_id != body.chat_id
+            or (state.app.app_id if state.app else "") != body.app_id
+        )
+        if state and rebound:
+            await retire_binding(db, product, state)
+        now = beijing_now()
         config.revision = uuid4()
         state = GroupState(
             config=config,
             push_time=push_time,
-            enabled_at=beijing_now(),
+            auto_send=auto,
+            enabled_at=now
+            if not state
+            or rebound
+            or (auto and not state.auto_send)
+            or state.push_time != push_time
+            else state.enabled_at,
             app=app,
-            deliveries=state.deliveries if state and keep_cards else {},
+            deliveries=state.deliveries if state and not rebound else {},
         )
         row.value = state.model_dump_json()
         row.updated_by = str(actor_id)
@@ -209,6 +316,8 @@ async def save_config(
             new_value={
                 "product": product,
                 "enabled": bool(body.chat_id),
+                "changes": changes,
+                "auto_send": auto,
                 "group_suffix": body.chat_id[-4:],
                 "app_suffix": body.app_id[-4:],
                 "default_time": body.default_time,

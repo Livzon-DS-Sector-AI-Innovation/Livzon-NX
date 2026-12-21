@@ -23,9 +23,12 @@ from datetime import date, datetime, time, timedelta
 from functools import partial
 from typing import Any, cast
 
+from pydantic import ValidationError
 from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.exceptions import AppException
 from app.modules.production.fermentation_batch_actual_models import (
     FermentationBatchActual,
 )
@@ -980,6 +983,21 @@ def _apply_batch_actual_times(
     return tanks
 
 
+async def dr_dump_time(db: AsyncSession) -> time | None:
+    from app.modules.production.yield_group import GroupState, group_row
+
+    row = await group_row(db, "DR")
+    if row is None:
+        return None
+    try:
+        default = GroupState.model_validate_json(row.value).config.default_time
+    except ValidationError:
+        # 仅看板沿用未配置时的口径，发卡与提交仍须通过完整配置校验。
+        logger.warning("多拉菌素填报群配置无效，看板按未设置放罐时刻处理")
+        return None
+    return time.fromisoformat(default) if default else None
+
+
 def build_dr_board(
     rows: list[list[Any]],
     maintenance: list[dict[str, Any]],
@@ -989,6 +1007,7 @@ def build_dr_board(
     today: date | None = None,
     alert_now: datetime | None = None,
     yield_alert_hours: dict[str, int] | None = None,
+    default_time: time | None = None,
 ) -> dict[str, Any] | None:
     """DR（102车间）看板组装：罐状态按进罐/放罐日期推算，KPI 按批次计。
 
@@ -1050,18 +1069,18 @@ def build_dr_board(
         key=lambda b: (b["dump"], b["batch_no"]),
         reverse=True,
     )
-    # 已放罐未录产量批次（供漏录提醒；DR 排产无放罐时刻，按当日零点折算）
+    # 已放罐未录产量批次（供漏录提醒；DR 优先用配置时刻，未配置时沿用零点）
     missing_dumps = [
         (
             b["batch_no"],
             _missing_dump_anchor(
                 b["batch_no"],
-                datetime.combine(b["dump"], time(0, 0)),
+                datetime.combine(b["dump"], default_time or time.min),
                 actual_by_batch,
             ),
         )
         for b in done_all
-        if not actual_by_batch.get(b["batch_no"], {}).get("yield_kg")
+        if actual_by_batch.get(b["batch_no"], {}).get("yield_kg") is None
     ]
     # 运行中/未开始按「本周期计划放罐」口径（放罐日期在周期内）：
     # 跨周期放罐的在制罐不计入 KPI，保证四段进度之和 = 计划放罐数
@@ -1200,7 +1219,7 @@ def build_dr_board(
     with_yield = [
         b
         for b in done_all
-        if actual_by_batch.get(b["batch_no"], {}).get("yield_kg")
+        if actual_by_batch.get(b["batch_no"], {}).get("yield_kg") is not None
     ]
     total_yield_kg = sum(
         float(actual_by_batch[b["batch_no"]]["yield_kg"]) for b in with_yield
@@ -1208,14 +1227,14 @@ def build_dr_board(
     formal_with_yield = [
         b
         for b in done
-        if actual_by_batch.get(b["batch_no"], {}).get("yield_kg")
+        if actual_by_batch.get(b["batch_no"], {}).get("yield_kg") is not None
     ]
     kpis = {
         "month_planned": len(planned_dump),
         "month_done_planned": len(done),
         "done_with_yield": len(formal_with_yield),
         "yield_pending": len(done) - len(formal_with_yield),
-        "month_done_yield_kg": total_yield_kg or None,
+        "month_done_yield_kg": total_yield_kg if with_yield else None,
         "running": len(running),
         "pending": len(pending),
     }
@@ -1241,8 +1260,10 @@ def build_dr_board(
         {
             "batch_no": b["batch_no"],
             "dump_date": b["dump"].isoformat(),
-            # DR 排产无放罐时刻，默认值按放罐日 10:00 折算（录入时可改）
-            "dump_plan_at": datetime.combine(b["dump"], time(10, 0)).isoformat(),
+            # DR 排产无放罐时刻，未设置时沿用 10:00 作为网页录入初值。
+            "dump_plan_at": datetime.combine(
+                b["dump"], default_time or time(10, 0)
+            ).isoformat(),
         }
         for b in done_all
         if b["dump"]
@@ -1705,22 +1726,24 @@ def composite_batch_no_required(
     非他汀产品、批号不在时间线、直放批或无兄弟批的倒罐批返回 None 不拦截；
     复合批号本身（含 "/"）不在时间线键中，天然放行。
     """
+    return composite_batch_numbers(rows, product).get(batch_no)
+
+
+def composite_batch_numbers(rows: list[list[Any]], product: str) -> dict[str, str]:
+    """与网页录入共用倒罐配对规则，一次解析整张表。"""
     if product not in _STATIN_KEYWORD:
-        return None
-    timeline = _statin_batch_timeline(rows)
-    entry = timeline.get(batch_no)
-    if entry is None or not entry.get("turn_to") or not entry.get("dump"):
-        return None
-    siblings = sorted(
-        no
-        for no, item in timeline.items()
-        if no != batch_no
-        and item.get("turn_to") == entry["turn_to"]
-        and item.get("dump") == entry["dump"]
-    )
-    if not siblings:
-        return None
-    return _compact_statin_batch_nos([batch_no, *siblings])
+        return {}
+    groups: dict[tuple[str, datetime], list[str]] = {}
+    for number, item in _statin_batch_timeline(rows).items():
+        if item.get("turn_to") and item.get("dump"):
+            pair = (item["turn_to"], item["dump"])
+            groups.setdefault(pair, []).append(number)
+    mapping: dict[str, str] = {}
+    for members in groups.values():
+        if len(members) >= 2:
+            combined = _compact_statin_batch_nos(members)
+            mapping.update(dict.fromkeys(members, combined))
+    return mapping
 
 
 def _find_statin_period_block(
@@ -2312,7 +2335,7 @@ def build_mp_board(
             ),
         )
         for b in done
-        if not actual_by_batch.get(b["batch_no"], {}).get("yield_kg")
+        if actual_by_batch.get(b["batch_no"], {}).get("yield_kg") is None
     ]
     # 运行中/未开始按「本周期计划放罐」口径（放罐日期在周期内）：
     # 跨周期放罐的在制罐不计入 KPI，保证四段进度之和 = 计划放罐数
@@ -2454,7 +2477,7 @@ def build_mp_board(
     with_yield = [
         b
         for b in done
-        if actual_by_batch.get(b["batch_no"], {}).get("yield_kg")
+        if actual_by_batch.get(b["batch_no"], {}).get("yield_kg") is not None
     ]
     if product in _STATIN_KEYWORD:
         # 他汀批次计数（对齐排产表备注口径）：洛伐按种子接种量折算小数批
@@ -2477,10 +2500,9 @@ def build_mp_board(
         "done_with_yield": len(with_yield),
         "yield_pending": len(done) - len(with_yield),
         "month_done_yield_kg": (
-            sum(
-                actual_by_batch[b["batch_no"]]["yield_kg"] for b in with_yield
-            )
-            or None
+            sum(actual_by_batch[b["batch_no"]]["yield_kg"] for b in with_yield)
+            if with_yield
+            else None
         ),
         "running": len(running),
         "pending": len(pending),
@@ -3941,9 +3963,14 @@ async def next_period_coverage_alert(
 # ═══════════════════ 批次实际产量（历史数据） ═══════════════════
 
 
+def _actual_version(item: FermentationBatchActual) -> str:
+    return f"{item.id}@{getattr(item, 'updated_at', None)}"
+
+
 def serialize_batch_actual(item: FermentationBatchActual) -> dict[str, Any]:
     return {
         "id": str(item.id),
+        "version": _actual_version(item),
         "batch_no": item.batch_no,
         "dump_date": item.dump_date.isoformat() if item.dump_date else None,
         "inoculated_at": (
@@ -4011,6 +4038,7 @@ async def upsert_batch_actual(
     created_by: Any = None,
     provided_fields: set[str] | None = None,
     only_if_unrecorded: bool = False,
+    expected_version: str | None = None,
 ) -> FermentationBatchActual:
     """同一产品下批次已存在进行中记录则更新（产品内批号唯一）。
 
@@ -4032,9 +4060,13 @@ async def upsert_batch_actual(
         FermentationBatchActual.is_deleted.is_(False),
     )
     result = await session.execute(
-        query.with_for_update() if only_if_unrecorded else query
+        query.with_for_update() if only_if_unrecorded or expected_version else query
     )
     item = result.scalar_one_or_none()
+    if expected_version is not None and expected_version != (
+        _actual_version(item) if item is not None else "new"
+    ):
+        raise AppException(409, "批次记录已更新，请刷新核对后再保存")
     if only_if_unrecorded and item is not None and item.yield_kg is not None:
         raise YieldAlreadyRecordedError
     if item is None:
@@ -4064,7 +4096,13 @@ async def upsert_batch_actual(
         if "remark" in fields:
             item.remark = remark
         item.updated_by = created_by
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        if expected_version is None:
+            raise
+        raise AppException(409, "批次记录已变更，请重新核对") from exc
     await session.refresh(item)
     return item
 
@@ -4262,6 +4300,10 @@ async def build_production_summary(
                         period_end=block["end"],
                         product_code=code,
                     )
+                    if code == "DR":
+                        build_board_fn = partial(
+                            build_board_fn, default_time=await dr_dump_time(db)
+                        )
                     payload = build_board_fn(
                         archive.rows,
                         [],

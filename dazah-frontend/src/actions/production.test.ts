@@ -929,6 +929,18 @@ describe('production actions', () => {
     expect(res.code).toBe(200)
   })
 
+  it('surfaces a stale batch conflict without retrying the write', async () => {
+    const request = vi.fn(async () => Response.json({}, { status: 409 }))
+    vi.stubGlobal('fetch', request)
+    const res = await upsertFermentationBatchActual({ batch_no: 'FA26231', expected_version: 'new', yield_kg: null })
+    expect(res.code).toBe(409)
+    expect(res.message).toContain('已更新')
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+      body: expect.stringContaining('"expected_version":"new"'),
+    }))
+  })
+
   it('deletes a fermentation batch actual by id', async () => {
     const fetchMock = vi.fn(() => jsonResponse({ code: 200, data: null }))
     vi.stubGlobal('fetch', fetchMock)

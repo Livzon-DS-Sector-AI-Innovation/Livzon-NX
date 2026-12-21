@@ -11,6 +11,7 @@ from app.modules.production import (
     production_feishu_api,
     schedule_excel_service,
     yield_group,
+    yield_operations,
 )
 from app.platform.identity import deps
 from app.platform.identity.page_policy import api_binding_for_route
@@ -20,9 +21,20 @@ PAGE = "production:plan:scheduling"
 PATH = "/api/v1/production/feishu/schedule/yield-group/"
 
 
-@pytest.mark.parametrize("method", ["GET", "PUT"])
-def test_group_policy(method):
-    binding = api_binding_for_route(method, PATH + "{product}")
+@pytest.fixture(autouse=True)
+def production_pair(monkeypatch):
+    monkeypatch.setattr(
+        "app.modules.production.yield_group.get_settings",
+        lambda: SimpleNamespace(APP_ENV="production", is_production=True),
+    )
+
+
+@pytest.mark.parametrize(
+    "method,suffix",
+    [("GET", ""), ("PUT", ""), ("GET", "/records"), ("POST", "/command")],
+)
+def test_group_policy(method, suffix):
+    binding = api_binding_for_route(method, PATH + "{product}" + suffix)
     assert binding.page_keys == (PAGE,)
     assert binding.permission == "operate"
     assert binding.sensitive_action == "sync_config"
@@ -181,12 +193,26 @@ async def test_yield_group_route(monkeypatch, allowed):
         headers={"X-Dazah-Page-Key": PAGE},
     ) as client:
         result = await client.get(PATH + "DR")
+        command = {
+            "action": "check",
+            "revision": str(uuid4()),
+            "request_id": str(uuid4()),
+        }
+        assert (await client.get(PATH + "FA/records")).status_code == 403
+        assert (await client.post(PATH + "FA/command", json=command)).status_code == 403
         if not allowed:
+            assert (await client.get(PATH + "DR/records")).status_code == 403
+            assert (
+                await client.post(PATH + "DR/command", json=command)
+            ).status_code == 403
             assert result.status_code == 403
             assert (await client.put(PATH + "DR", json=data)).status_code == 403
             return
         assert result.status_code == 200
         assert result.json()["data"]["chat_id"] == ""
+        db.scalars = AsyncMock(return_value=[])
+        assert (await client.get(PATH + "DR/records")).json()["data"]["rows"] == []
+        assert (await client.post(PATH + "DR/command", json=command)).status_code == 409
         assert (await client.get(PATH + "FA")).status_code == 403
         assert (await client.put(PATH + "FA", json=data)).status_code == 403
         for change in [
@@ -215,6 +241,30 @@ async def test_yield_group_route(monkeypatch, allowed):
             yield_group.record_audit_log.await_args
         )
         assert (await client.get(PATH + "DR")).json()["data"] == view
+        with monkeypatch.context() as patch:
+            patch.setattr(yield_operations, "decrypt_secret", lambda _: "mock")
+            listener = AsyncMock(return_value=True)
+            patch.setattr(yield_operations, "ensure_yield_listener", listener)
+            patch.setattr(
+                yield_operations,
+                "get_feishu_bot_info",
+                AsyncMock(return_value=SimpleNamespace(ok=True, app_name="测试机器人")),
+            )
+            check = command | {"revision": view["revision"]}
+            response = await client.post(PATH + "DR/command", json=check)
+            assert response.status_code == 200
+            result = response.json()["data"]
+            assert result["ok"] and "已连接" in result["message"]
+            assert "mock" not in response.text
+            listener.assert_awaited_once()
+            for change, status in [
+                ({"action": "trial"}, 403),
+                ({"action": "delete"}, 422),
+                ({"request_id": "invalid"}, 422),
+            ]:
+                rejected = await client.post(PATH + "DR/command", json=check | change)
+                assert rejected.status_code == status
+            listener.assert_awaited_once()
         assert (await client.put(PATH + "DR", json=data)).status_code == 409
         edit = {**data, "revision": view["revision"], "app_secret": None}
         assert (

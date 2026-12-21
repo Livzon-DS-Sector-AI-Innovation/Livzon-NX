@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.modules.production import schedule_planned_events as plan
 from app.modules.production import ws_client
 from app.modules.production import yield_cards as cards
 from app.modules.production.yield_group import GroupState, YieldApp, YieldGroupConfig
@@ -19,6 +20,14 @@ from tests.unit.test_fermentation_board_service import (
 
 DUMP = datetime(2026, 9, 3, 23, 30)
 NOW = DUMP + timedelta(minutes=12)
+
+
+@pytest.fixture(autouse=True)
+def production_pair(monkeypatch):
+    monkeypatch.setattr(
+        "app.modules.production.yield_group.get_settings",
+        lambda: SimpleNamespace(APP_ENV="production", is_production=True),
+    )
 
 
 def group(now=NOW):
@@ -64,10 +73,8 @@ def test_custom_push_uses_dump_date_without_replacing_plan(monkeypatch, product)
     planned = datetime(2026, 8, 30, 10)
     push = planned.replace(hour=14)
     batch = product + "-26001"
-    event = cards.plan.PlannedEvent(
-        cards.plan.DUMP, batch, "", planned.date(), planned.time()
-    )
-    monkeypatch.setattr(cards.plan, "planned_dumps", lambda *_: [event])
+    event = plan.PlannedEvent(plan.DUMP, batch, "", planned.date(), planned.time())
+    monkeypatch.setattr(plan, "planned_dumps", lambda *_: [event])
     state = group(push)  # 放罐后、推送前绑定
     state.push_time = "14:00"
     assert not cards.due_batches(product, [], state, push - timedelta(seconds=1), [])
@@ -101,7 +108,7 @@ def test_early_and_late_push_keep_fallback_and_combined_batches():
 def test_mc_missing_time_does_not_use_display_default():
     rows = _mc_rows()
     rows[11][2] = "MC-26001"
-    event = cards.plan.planned_dumps("MC", rows)[0]
+    event = plan.planned_dumps("MC", rows)[0]
     assert event.planned_time is None
     now = datetime.combine(event.planned_date, DUMP.time())
     state = group(now)
@@ -169,6 +176,7 @@ async def test_group_delivery_dedup_retry_and_reschedule(gateway):
     assert note["name"] == "remark" and note["required"] is False
     assert note["max_length"] == 255 and "备注" in note["label"]["content"]
     submit = form["elements"][-1]
+    assert "备注将在群内显示" in submit["confirm"]["text"]["content"]
     assert submit["behaviors"][0]["value"]["yield_card"] == request["uuid"]
     await cards.deliver(state, "DR", "app", "mock", NOW, {})
     assert update.await_args.kwargs["message_id"] == "om_example"
@@ -200,6 +208,7 @@ async def test_reminders_follow_board_and_stop_on_desktop_entry(monkeypatch, gat
         AsyncMock(return_value=SimpleNamespace(rows=_dr_rows())),
     )
     db = AsyncMock()
+    db.add = Mock()
     actuals = []
 
     async def tick(now):
@@ -207,10 +216,14 @@ async def test_reminders_follow_board_and_stop_on_desktop_entry(monkeypatch, gat
         await cards.process_product(db, "DR", now, set())
 
     await tick(DUMP)
-    midnight = datetime(2026, 9, 4)
+    midnight = DUMP + timedelta(days=1)
     await tick(midnight)
     reply.assert_not_awaited()
-    actuals.append(SimpleNamespace(batch_no="DR-2617", dumped_at=DUMP, yield_kg=None))
+    actuals.append(
+        SimpleNamespace(
+            batch_no="DR-2617", dumped_at=DUMP + timedelta(hours=1), yield_kg=None
+        )
+    )
     await tick(midnight + timedelta(minutes=1))
     reply.assert_not_awaited()
     actuals.clear()
@@ -255,6 +268,7 @@ async def test_ty_uses_fa_layout_and_its_own_robot_and_group(monkeypatch, gatewa
     reply = AsyncMock(return_value=SimpleNamespace(ok=True))
     monkeypatch.setattr(cards, "reply_feishu_message", reply)
     db = AsyncMock()
+    db.add = Mock()
     db.scalars.return_value = []
     active = {"cli_dr"}
 
@@ -345,6 +359,22 @@ def test_fa_receipt_uses_plain_text_and_never_exposes_an_account_id():
     assert text["tag"] == "plain_text"
     assert "放罐产量  1,200.00 kg" in text["content"]
     assert "提交人  未设置姓名" in text["content"]
+    assert "备注" not in text["content"]
+
+
+@pytest.mark.parametrize("product", ["FA", "MC", "LV", "MV", "DR", "TY"])
+def test_yield_receipt_shows_submitted_remark_as_plain_text(product):
+    item = cards.Delivery(batch="B1", planned_at=DUMP, app_id="app", closed=True)
+    remark = "交班复核\n<at id=all></at> **已核对**"
+    result = cards.card(
+        product,
+        "key",
+        item,
+        receipt=cards.YieldReceipt(yield_kg=5, submitter="填报员", remark=remark),
+    )
+    text = result["body"]["elements"][0]["text"]
+    assert text["tag"] == "plain_text"
+    assert text["content"].endswith(f"\n备注  {remark}")
 
 
 @pytest.mark.parametrize(
@@ -366,6 +396,7 @@ async def test_scheduler_and_verified_callback(
         state.push_time = "23:40"
     row = SimpleNamespace(value=state.model_dump_json())
     db = AsyncMock()
+    db.add = Mock()
     db.scalars.return_value = []
     db.scalar.return_value = None
     actor = SimpleNamespace(id=uuid4(), role="user", name="测试填报员")
@@ -490,7 +521,10 @@ async def test_scheduler_and_verified_callback(
     assert actual["yield_kg"] == float(amount)
     assert actual["extract_kg"] == 5
     assert "原台账备注" not in str(receipt)
-    assert "备注" not in text
+    if submitted:
+        assert text.endswith(f"\n备注  {submitted}")
+    else:
+        assert "备注" not in text
     assert audit.await_args.kwargs["user_id"] == actor.id
     assert (await listener.card_action(envelope))["toast"]["type"] == "error"
     write.assert_awaited_once()
@@ -505,6 +539,7 @@ async def test_trial_uses_latest_schedule_and_never_saves_production(
     state.push_time = "23:59"
     row = SimpleNamespace(value=state.model_dump_json())
     db = AsyncMock()
+    db.add = Mock()
     db.scalar.return_value = None
     db.scalars.return_value = []
     env = SimpleNamespace(APP_ENV="development")
@@ -640,6 +675,7 @@ async def test_delivery_attempts_bounded_and_reuses_shared_listener(
 
 async def test_concurrent_pc_record_protected():
     db = AsyncMock()
+    db.add = Mock()
     db.execute.return_value = Mock(
         scalar_one_or_none=Mock(return_value=SimpleNamespace(yield_kg=0))
     )

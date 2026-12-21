@@ -97,6 +97,7 @@ class ProductionLineStatusBody(BaseModel):
 
 
 class BatchActualBody(BaseModel):
+    expected_version: str | None = Field(None, min_length=1, max_length=128)
     batch_no: str = Field(..., min_length=1, max_length=64, description="批次号")
     dump_date: date | None = Field(None, description="放罐日期")
     inoculated_at: datetime | None = Field(None, description="实际移种时刻（分钟精度）")
@@ -316,9 +317,12 @@ async def get_fermentation_board(
         )
     # FA / DR / MP(及他汀 LV/MV，复用 MP 管线+103自然月块解析) 排产表
     # 格式不同：块定位与看板组装按产品分派
+    build_board_fn: Any
     if product == "DR":
         find_block = board.find_dr_period_block
-        build_board_fn = board.build_dr_board
+        build_board_fn = partial(
+            board.build_dr_board, default_time=await board.dr_dump_time(db)
+        )
     elif product in ("MC", "LV", "MV"):
         find_block = partial(board.find_mp_period_block, product=product)
         build_board_fn = partial(board.build_mp_board, product=product)
@@ -763,7 +767,11 @@ async def upsert_fermentation_batch_actual(
     has_ferm, has_extract = await _stage_permissions(
         db, current_user, product=product, write=True
     )
-    provided = set(body.model_fields_set) - {"batch_no", "product_code"}
+    provided = set(body.model_fields_set) - {
+        "batch_no",
+        "product_code",
+        "expected_version",
+    }
     if provided & _FERM_FIELDS and not has_ferm:
         raise HTTPException(
             status_code=403, detail="无发酵产量权限，不能修改放罐产量信息"
@@ -802,6 +810,7 @@ async def upsert_fermentation_batch_actual(
         product_code=product,
         created_by=current_user.id if current_user else None,
         provided_fields=provided,
+        expected_version=body.expected_version,
     )
     return success_response(
         data=_filter_actual_payload(
