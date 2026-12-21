@@ -242,6 +242,17 @@ def test_backend_image_requires_patched_gpgme() -> None:
     assert 'dpkg --compare-versions "$installed_version" ge 1.18.0-3+deb12u1' in backend
 
 
+def test_backend_image_requires_patched_expat() -> None:
+    dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
+    backend = dockerfile.split(" AS backend\n", 1)[1].split("\nFROM ", 1)[0]
+    install = backend.split("apt-get install", 1)[1].split("&&", 1)[0]
+    assert "libexpat1" in install.split()
+    check = backend.split("dpkg-query -W -f='${Version}' libexpat1", 1)[1]
+    check = check.split("\n\n", 1)[0]
+    assert 'dpkg --compare-versions "$installed_version" ge 2.5.0-1+deb12u6' in check
+    assert "exit 1" in check
+
+
 def test_backend_image_requires_patched_shadow_packages() -> None:
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     backend = dockerfile.split(" AS backend\n", 1)[1].split("\nFROM ", 1)[0]

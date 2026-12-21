@@ -25,7 +25,7 @@ RUN --mount=type=cache,id=dazah-debian-apt,target=/var/cache/apt,sharing=locked 
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
         libreoffice-calc libreoffice-impress libreoffice-writer libreoffice-draw \
-        fonts-noto-cjk catdoc antiword libgpgme11 libgpgmepp6 login passwd \
+        fonts-noto-cjk catdoc antiword libgpgme11 libgpgmepp6 login passwd libexpat1 \
     && for package in libgpgme11 libgpgmepp6; do \
         installed_version="$(dpkg-query -W -f='${Version}' "$package")" \
         && dpkg --compare-versions "$installed_version" ge 1.18.0-3+deb12u1 \
@@ -36,6 +36,11 @@ RUN --mount=type=cache,id=dazah-debian-apt,target=/var/cache/apt,sharing=locked 
         && dpkg --compare-versions "$installed_version" ge 1:4.13.1+dfsg1-0+deb12u1 \
         || { echo "$package $installed_version is below the shadow security fix" >&2; exit 1; }; \
     done
+
+# Debian Bookworm 的 Expat 安全更新，允许使用后续修复版本。
+RUN installed_version="$(dpkg-query -W -f='${Version}' libexpat1)" \
+    && dpkg --compare-versions "$installed_version" ge 2.5.0-1+deb12u6 \
+    || { echo "libexpat1 $installed_version is below the Expat security fix" >&2; exit 1; }
 
 RUN pip install --no-cache-dir uv==0.13.4 \
     && groupadd --system app \
