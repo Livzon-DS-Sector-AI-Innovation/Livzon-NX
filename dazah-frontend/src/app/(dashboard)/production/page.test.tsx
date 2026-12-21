@@ -411,6 +411,18 @@ describe('ProductionHomePage (fermentation board)', () => {
     expect(text).toContain('暂无产量记录，可在右上角「批次产量」中录入')
   })
 
+  it('林可保留批次产量但不提供不支持的飞书填报管理', async () => {
+    useProductContextStore.setState({ productCode: 'LN' })
+    actions.getFermentationBatchActuals.mockResolvedValue({ code: 200, data: [] })
+    await render()
+    expect(container.textContent).toContain('盐酸林可霉素生产线')
+    const button = Array.from(container.querySelectorAll('button')).find(b => b.textContent?.trim() === '批次产量')
+    await act(async () => button?.click())
+    const drawer = document.querySelector('.ant-drawer')
+    expect(drawer?.textContent).toContain('批次产量')
+    expect(drawer?.textContent).not.toContain('产量填报管理')
+  })
+
   it('opens the history drawer and lists batch actuals', async () => {
     actions.getFermentationBatchActuals.mockResolvedValue({
       code: 200,
@@ -456,6 +468,7 @@ describe('ProductionHomePage (fermentation board)', () => {
     })
     const drawerText = document.body.textContent || ''
     expect(document.querySelector('.ant-drawer-title')?.textContent).toBe('批次产量')
+    expect(drawerText).toContain('产量填报管理')
     expect(drawerText).toContain('FA26231')
     // 抽屉表含罐号列
     expect(drawerText).toContain('罐号')
@@ -1538,6 +1551,7 @@ describe('ProductionHomePage (fermentation board)', () => {
     expect(actions.upsertFermentationBatchActual).toHaveBeenCalledWith(
       {
         batch_no: 'FA26230',
+        expected_version: 'new',
         // 单一「放罐时间」控件：选批次默认带出排产放罐时刻，未改动直接保存
         dump_date: '2026-09-07',
         dumped_at: '2026-09-07T10:00:00',
@@ -1556,6 +1570,7 @@ describe('ProductionHomePage (fermentation board)', () => {
         {
           id: 'a-1',
           batch_no: 'FA26231',
+          version: 'a-1@revision',
           dump_date: '2026-09-08',
           dumped_at: '2026-09-08T09:30:00',
           yield_kg: 100,
@@ -1605,6 +1620,7 @@ describe('ProductionHomePage (fermentation board)', () => {
     expect(actions.upsertFermentationBatchActual).toHaveBeenCalledWith(
       expect.objectContaining({
         batch_no: 'FA26231',
+        expected_version: 'a-1@revision',
         yield_kg: 105,
         remark: '复检合格',
         // 放罐时间回填原实际时刻，未改动原样保存

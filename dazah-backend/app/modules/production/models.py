@@ -25,6 +25,26 @@ from app.shared.base_model import BaseModel
 from app.shared.metric_history import MetricRecord, metric_table
 
 
+class YieldCardEvent(BaseModel):
+    """填报历史。当前卡片状态仍由产品配置行锁保护。"""
+
+    __tablename__ = "yield_card_events"
+    __table_args__ = (
+        Index("ix_yield_event_batch", "product", "batch", "occurred_at"),
+        Index("ix_yield_event_product", "product", "occurred_at"),
+        {"schema": "production"},
+    )
+    product: Mapped[str] = mapped_column(String(8))
+    batch: Mapped[str] = mapped_column(String(64))
+    planned_at: Mapped[datetime] = mapped_column(DateTime)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime)
+    kind: Mapped[str] = mapped_column(String(32))
+    environment: Mapped[str] = mapped_column(String(24))
+    note: Mapped[str] = mapped_column(String(500))
+    actor: Mapped[str] = mapped_column(String(255))
+    tank: Mapped[str] = mapped_column(String(128))
+
+
 class BatchStatus(StrEnum):
     """批次状态枚举"""
 
@@ -285,9 +305,7 @@ class ProductionLineStatus(BaseModel):
 
     __tablename__ = "production_line_status"
     __table_args__ = (
-        UniqueConstraint(
-            "product_code", name="uq_production_line_status_product"
-        ),
+        UniqueConstraint("product_code", name="uq_production_line_status_product"),
         {"schema": "production"},
     )
 

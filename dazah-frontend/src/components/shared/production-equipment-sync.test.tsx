@@ -9,9 +9,11 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, expect, it, vi } from 'vitest'
 import { authorizedPages, businessLink, latestRecord, matchingSources, readSources, type Source } from '@/lib/feishu-sync-dashboard'
 import { useAuthStore } from '@/stores/auth'
+import ProductionSyncPage from '@/app/(dashboard)/production/feishu-sync/page'
 import FeishuSyncDashboard from './FeishuSyncDashboard'
 
 vi.mock('@/actions/feishu-sync', () => ({ updateSource: vi.fn() }))
+vi.mock('@/actions/production-yield-cards', () => ({ getYieldRecords: vi.fn(), runYieldCommand: vi.fn() }))
 
 const sample: Source = { automatic: true, event_only: false, name: '多拉菌素', category: '排产计划', code: 'DR', page: 'production:plan:scheduling',
   state: 'archived', cadence: '每 10 分钟', records: [{ label: '排产快照', at: null, result: 'archived', rows: 5 }] }
@@ -60,6 +62,28 @@ it('sends explicit page context and rejects unusable results', async () => {
   expect(fetcher).toHaveBeenCalledWith('/api/v1/production/feishu/sync-overview',
     expect.objectContaining({ headers: { 'X-Dazah-Page-Key': sample.page } }))
   await expect(readSources(sample.page, signal)).rejects.toThrow()
+})
+
+it('shows yield management only on the production dashboard with scheduling authorization', async () => {
+  vi.stubGlobal('fetch', async () => Response.json({ code: 200, data: [] }))
+  useAuthStore.getState().setUser(admin)
+  const container = document.createElement('div')
+  const root = createRoot(container)
+  try {
+    await act(async () => { root.render(<App><ProductionSyncPage /></App>) })
+    expect(container.textContent).toContain('产量填报管理')
+    await act(async () => {
+      useAuthStore.getState().setUser({ ...admin, role: 'user', page_permissions: [] })
+    })
+    expect(container.textContent).not.toContain('产量填报管理')
+    await act(async () => {
+      useAuthStore.getState().setUser(admin)
+      root.render(<App><FeishuSyncDashboard domain="equipment" /></App>)
+    })
+    expect(container.textContent).not.toContain('产量填报管理')
+  } finally {
+    await act(async () => root.unmount())
+  }
 })
 
 it('keeps inspection visible if maintenance fails and refreshes without triggering sync', async () => {

@@ -105,6 +105,15 @@ _listeners: list[_AppListener] = []
 _yield_listeners: dict[str, tuple[bytes, _AppListener]] = {}
 
 
+def yield_connected(app_id: str) -> bool:
+    return any(
+        listener.app_id == app_id and listener.connection.connected
+        for listener in _listeners
+    ) or bool(
+        app_id in _yield_listeners and _yield_listeners[app_id][1].connection.connected
+    )
+
+
 async def ensure_yield_listener(app_id: str, secret: str) -> bool:
     """同一生产应用只建一条长连接，避免表格监听器分走卡片回调。"""
     async with _lifecycle_lock:
@@ -181,6 +190,30 @@ async def _close_listeners() -> None:
     _listeners.clear()
 
 
+async def _excluded_yield_apps() -> set[str]:
+    """本地数据库可能来自备份，避免借同一应用的表格连接接走正式群回调。"""
+    from app.core.models import ModuleSetting
+    from app.modules.production.yield_group import PREFIX, GroupState
+
+    settings = get_settings()
+    if getattr(settings, "APP_ENV", "") != "development":
+        return set()
+    async with async_session_factory() as session:
+        rows = await session.scalars(
+            select(ModuleSetting.value).where(
+                ModuleSetting.module == "production",
+                ModuleSetting.key.startswith(PREFIX, autoescape=True),
+                ModuleSetting.is_deleted.is_(False),
+            )
+        )
+        states = [GroupState.model_validate_json(value) for value in rows]
+    return {
+        s.app.app_id
+        for s in states
+        if s.app and s.app.app_id != settings.YIELD_TEST_APP_ID
+    }
+
+
 async def start_ws_from_db() -> dict[str, Any]:
     global _enabled, _last_error, _shared_photo_intake
     async with _lifecycle_lock:
@@ -252,7 +285,11 @@ async def start_ws_from_db() -> dict[str, Any]:
                         photo_error = "质控照片飞书应用与生产表格应用的密钥不一致"
                         intake_app = None
             subscription_errors = 0
+            excluded = await _excluded_yield_apps() if groups else set()
             for app_id, group in groups.items():
+                if app_id in excluded:
+                    logger.warning("开发环境已隔离非测试填报应用的生产长连接")
+                    continue
                 subscribed = set()
                 for base in sorted(group.bases):
                     try:

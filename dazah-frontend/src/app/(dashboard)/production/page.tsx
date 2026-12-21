@@ -32,6 +32,7 @@ import BatchProgressBar from '@/components/production/batch-progress-bar'
 import { ActualTimeMark, fmtShort } from '@/components/production/board-time'
 import BatchStatusTable from '@/components/production/BatchStatusTable'
 import FlBoardView from '@/components/production/FlBoardView'
+import YieldRecords from '@/components/production/YieldRecords'
 import ProductionSummary from '@/components/production/production-summary'
 import SalesPlanCard from '@/components/production/sales-plan-card'
 import LineStatusConfirmModal, {
@@ -43,6 +44,7 @@ import { useAuthStore } from '@/stores/auth'
 import {
   PRODUCTION_PAGE_KEYS,
   hasProductionOverviewSection,
+  hasProductionSchedulingProduct,
   useProductionPermissions,
 } from '@/components/production/useProductionPermissions'
 import {
@@ -191,6 +193,7 @@ function ProductionDashboard() {
   const { message } = App.useApp()
   const productionUser = useAuthStore((state) => state.user)
   const { canOperate, canDelete, canExport } = useProductionPermissions(PRODUCTION_PAGE_KEYS.overview)
+  const { canSync: canManageYield } = useProductionPermissions(PRODUCTION_PAGE_KEYS.scheduling)
   const visibleAnomalyProducts = useMemo(
     () => PRODUCTION_SCHEDULING_SECTIONS.filter(({ key }) => hasProductionOverviewSection(productionUser, key)),
     [productionUser],
@@ -568,8 +571,10 @@ function ProductionDashboard() {
     }
   }
 
+  const actualVersions = useRef(new Map<string, string | undefined>())
   const openActualModal = (item: FermentationBatchActual | null) => {
     if (!canOperate) return
+    actualVersions.current = new Map(actuals.map(actual => [actual.batch_no, actual.version]))
     setEditingActual(item)
     setActualBatchNo(item?.batch_no ?? '')
     // 编辑回填：有实际放罐时刻用完整时刻；老记录只有放罐日期按当日 00:00
@@ -594,6 +599,7 @@ function ProductionDashboard() {
     // 仅提交当前账号有权限的字段：后端按显式字段更新，跨工段数据互不清除
     const payload: FermentationBatchActualFormData = {
       batch_no: actualBatchNo.trim(),
+      expected_version: actualVersions.current.get(actualBatchNo.trim()) ?? 'new',
     }
     if (canFerm) {
       // 一个控件拆两个字段：日期 → 放罐日期（账务口径），
@@ -1976,7 +1982,11 @@ function ProductionDashboard() {
         size={640}
         open={actualsOpen}
         onClose={() => setActualsOpen(false)}
-        extra={canOperate ? <Button
+        extra={<Space>
+          {canManageYield && hasProductionSchedulingProduct(productionUser, productCode) && (
+            <YieldRecords key={productCode} product={productCode} />
+          )}
+          {canOperate ? <Button
             type="primary"
             size="small"
             icon={<PlusOutlined />}
@@ -1984,6 +1994,7 @@ function ProductionDashboard() {
           >
             录入批次产量
           </Button> : null}
+        </Space>}
       >
         <Table
           rowKey="id"

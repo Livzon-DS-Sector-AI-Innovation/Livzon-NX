@@ -11926,6 +11926,74 @@
         "title": "ApiResponseEnvelope[YieldGroupView]",
         "type": "object"
       },
+      "ApiResponseEnvelope_YieldRecords_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/YieldRecords"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[YieldRecords]",
+        "type": "object"
+      },
+      "ApiResponseEnvelope_YieldResult_": {
+        "properties": {
+          "code": {
+            "default": 200,
+            "title": "Code",
+            "type": "integer"
+          },
+          "data": {
+            "$ref": "#/components/schemas/YieldResult"
+          },
+          "message": {
+            "default": "success",
+            "title": "Message",
+            "type": "string"
+          },
+          "meta": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Meta"
+          }
+        },
+        "required": [
+          "data"
+        ],
+        "title": "ApiResponseEnvelope[YieldResult]",
+        "type": "object"
+      },
       "ApiResponseEnvelope_bool_": {
         "properties": {
           "code": {
@@ -16732,6 +16800,19 @@
             ],
             "description": "实际放罐时刻（分钟精度）",
             "title": "Dumped At"
+          },
+          "expected_version": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Version"
           },
           "extract_kg": {
             "anyOf": [
@@ -118164,6 +118245,114 @@
         "title": "YearSummary",
         "type": "object"
       },
+      "YieldCommand": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "check",
+              "trial",
+              "resend",
+              "remind",
+              "cancel"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "batch": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Batch",
+            "type": "string"
+          },
+          "expected_key": {
+            "default": "",
+            "maxLength": 64,
+            "title": "Expected Key",
+            "type": "string"
+          },
+          "planned_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned At"
+          },
+          "reason": {
+            "default": "",
+            "maxLength": 200,
+            "pattern": "^[^\\x00]*$",
+            "title": "Reason",
+            "type": "string"
+          },
+          "request_id": {
+            "format": "uuid",
+            "title": "Request Id",
+            "type": "string"
+          },
+          "revision": {
+            "format": "uuid",
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "revision",
+          "request_id"
+        ],
+        "title": "YieldCommand",
+        "type": "object"
+      },
+      "YieldEventView": {
+        "properties": {
+          "actor": {
+            "title": "Actor",
+            "type": "string"
+          },
+          "batch": {
+            "title": "Batch",
+            "type": "string"
+          },
+          "environment": {
+            "title": "Environment",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "note": {
+            "title": "Note",
+            "type": "string"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "tank": {
+            "title": "Tank",
+            "type": "string"
+          }
+        },
+        "required": [
+          "batch",
+          "occurred_at",
+          "kind",
+          "actor",
+          "note",
+          "tank",
+          "environment"
+        ],
+        "title": "YieldEventView",
+        "type": "object"
+      },
       "YieldGroupUpdate": {
         "additionalProperties": false,
         "properties": {
@@ -118186,6 +118375,17 @@
               }
             ],
             "title": "App Secret"
+          },
+          "auto_send": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auto Send"
           },
           "chat_id": {
             "maxLength": 128,
@@ -118242,6 +118442,23 @@
       "YieldGroupView": {
         "additionalProperties": false,
         "properties": {
+          "active_batches": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Active Batches",
+            "type": "array"
+          },
+          "active_count": {
+            "default": 0,
+            "title": "Active Count",
+            "type": "integer"
+          },
+          "allowed": {
+            "default": false,
+            "title": "Allowed",
+            "type": "boolean"
+          },
           "app_id": {
             "title": "App Id",
             "type": "string"
@@ -118250,11 +118467,28 @@
             "title": "App Ready",
             "type": "boolean"
           },
+          "auto_send": {
+            "default": true,
+            "title": "Auto Send",
+            "type": "boolean"
+          },
           "chat_id": {
             "maxLength": 128,
             "pattern": "^(oc_[A-Za-z0-9]+)?$",
             "title": "Chat Id",
             "type": "string"
+          },
+          "connected": {
+            "default": false,
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "default_batches": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Default Batches",
+            "type": "array"
           },
           "default_time": {
             "anyOf": [
@@ -118267,6 +118501,11 @@
               }
             ],
             "title": "Default Time"
+          },
+          "development": {
+            "default": false,
+            "title": "Development",
+            "type": "boolean"
           },
           "push_time": {
             "anyOf": [
@@ -118324,6 +118563,252 @@
           "app_ready"
         ],
         "title": "YieldGroupView",
+        "type": "object"
+      },
+      "YieldRecords": {
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "auto_send": {
+            "title": "Auto Send",
+            "type": "boolean"
+          },
+          "connected": {
+            "title": "Connected",
+            "type": "boolean"
+          },
+          "development": {
+            "title": "Development",
+            "type": "boolean"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/YieldEventView"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "group_suffix": {
+            "title": "Group Suffix",
+            "type": "string"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          },
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/YieldRow"
+            },
+            "title": "Rows",
+            "type": "array"
+          }
+        },
+        "required": [
+          "revision",
+          "connected",
+          "allowed",
+          "auto_send",
+          "development",
+          "group_suffix",
+          "rows",
+          "events",
+          "more"
+        ],
+        "title": "YieldRecords",
+        "type": "object"
+      },
+      "YieldResult": {
+        "properties": {
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "ok",
+          "message"
+        ],
+        "title": "YieldResult",
+        "type": "object"
+      },
+      "YieldRow": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "batch": {
+            "title": "Batch",
+            "type": "string"
+          },
+          "can_send": {
+            "title": "Can Send",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "last_reminder": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Reminder"
+          },
+          "planned_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planned At"
+          },
+          "push_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push At"
+          },
+          "quantity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "reported": {
+            "title": "Reported",
+            "type": "boolean"
+          },
+          "resend_block_reason": {
+            "title": "Resend Block Reason",
+            "type": "string"
+          },
+          "retry_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry At"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "submitted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submitted At"
+          },
+          "submitter": {
+            "title": "Submitter",
+            "type": "string"
+          },
+          "tank": {
+            "title": "Tank",
+            "type": "string"
+          }
+        },
+        "required": [
+          "batch",
+          "tank",
+          "status",
+          "reason",
+          "key",
+          "planned_at",
+          "push_at",
+          "sent_at",
+          "expires_at",
+          "last_reminder",
+          "retry_at",
+          "submitted_at",
+          "submitter",
+          "quantity",
+          "reported",
+          "can_send",
+          "resend_block_reason",
+          "active"
+        ],
+        "title": "YieldRow",
         "type": "object"
       },
       "app__modules__production__centrifuge1_api__CD": {
@@ -180058,6 +180543,161 @@
           }
         },
         "summary": "设置产量填报群",
+        "tags": [
+          "生产管理",
+          "生产管理 - 飞书同步"
+        ]
+      }
+    },
+    "/api/v1/production/feishu/schedule/yield-group/{product}/command": {
+      "post": {
+        "operationId": "execute_yield_command_api_v1_production_feishu_schedule_yield_group__product__command_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "enum": [
+                "FA",
+                "MC",
+                "LV",
+                "MV",
+                "DR",
+                "TY"
+              ],
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/YieldCommand"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_YieldResult_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "检测产量填报连接、模拟试发、补发、提醒或撤销",
+        "tags": [
+          "生产管理",
+          "生产管理 - 飞书同步"
+        ]
+      }
+    },
+    "/api/v1/production/feishu/schedule/yield-group/{product}/records": {
+      "get": {
+        "operationId": "get_yield_records_api_v1_production_feishu_schedule_yield_group__product__records_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "product",
+            "required": true,
+            "schema": {
+              "enum": [
+                "FA",
+                "MC",
+                "LV",
+                "MV",
+                "DR",
+                "TY"
+              ],
+              "title": "Product",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batch",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 64,
+              "title": "Batch",
+              "type": "string"
+            }
+          },
+          {
+            "in": "cookie",
+            "name": "auth_token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Auth Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseEnvelope_YieldRecords_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "查看产量填报和发送记录",
         "tags": [
           "生产管理",
           "生产管理 - 飞书同步"

@@ -60,12 +60,12 @@ function SyncDetails({ source, close }: { source: Source; close: () => void }) {
   )
 }
 
-function ScopedDashboard({ domain, user }: { domain: Domain; user: AuthUser }) {
+function ScopedDashboard({ domain, user, extra }: { domain: Domain; user: AuthUser; extra?: React.ReactNode }) {
   const [client] = useState(() => new QueryClient())
-  return <QueryClientProvider client={client}><Dashboard domain={domain} user={user} /></QueryClientProvider>
+  return <QueryClientProvider client={client}><Dashboard domain={domain} user={user} extra={extra} /></QueryClientProvider>
 }
 
-function Dashboard({ domain, user }: { domain: Domain; user: AuthUser }) {
+function Dashboard({ domain, user, extra }: { domain: Domain; user: AuthUser; extra?: React.ReactNode }) {
   const equipment = domain === 'equipment'
   const pages = authorizedPages(domain, user)
   const queries = useQueries({ queries: pages.map(([page]) => ({
@@ -140,10 +140,10 @@ function Dashboard({ domain, user }: { domain: Domain; user: AuthUser }) {
   const timed = editable.filter(row => !row.event_only)
   const runnable = selection.filter(row => syncAccess(user, row).run)
   return (
-    <Card title="飞书同步管理" extra={
+    <Card title="飞书同步管理" extra={<Space>{extra}
       <Button icon={<ReloadOutlined />} loading={loading}
         onClick={() => queries.forEach(query => { void query.refetch() })}>刷新状态</Button>
-    }>
+    </Space>}>
       <Flex gap="small" align="center" wrap>
         <Select aria-label="业务类型" placeholder="全部业务" allowClear style={{ width: 150 }}
           value={category} options={Array.from(new Set(rows.map(row => row.category)), value => ({ value, label: value }))}
@@ -221,9 +221,9 @@ function Dashboard({ domain, user }: { domain: Domain; user: AuthUser }) {
   )
 }
 
-export default function FeishuSyncDashboard({ domain }: { domain: Domain }) {
+export default function FeishuSyncDashboard({ domain, extra }: { domain: Domain; extra?: React.ReactNode }) {
   const user = useAuthStore(state => state.user)
   if (!user) return <Spin />
   return <ScopedDashboard key={JSON.stringify([domain, user.id, user.role, user.grant_version, user.page_permissions])}
-    domain={domain} user={user} />
+    domain={domain} user={user} extra={extra} />
 }

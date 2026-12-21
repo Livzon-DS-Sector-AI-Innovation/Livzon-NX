@@ -18,6 +18,18 @@ it.each(['DR', 'TY', 'FA', 'LV', 'MV', 'MC'])('%s 按产品读取和保存，传
       headers: expect.objectContaining({ 'X-Dazah-Page-Key': 'production:plan:scheduling' }) }))
 })
 
+it('暂停推送不解除绑定，隔离与生效状态回显时不返回凭据', async () => {
+  const status = { ...config, app_ready: true, auto_send: false, connected: true, development: true,
+    allowed: true, active_count: 1, active_batches: ['FA-TEST'], default_batches: [] }
+  const request = vi.fn(async () => Response.json({ data: { ...status, app_secret: 'unexpected' } }))
+  vi.stubGlobal('fetch', request)
+  expect(await saveYieldGroup('FA', { ...config, auto_send: false })).toEqual({ ok: true, data: status })
+  expect(request).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+    body: expect.stringContaining('"auto_send":false'),
+  }))
+  expect(await getYieldGroup('FA')).toEqual({ ok: true, data: status })
+})
+
 it('允许清空推送时间，非法推送时间不发送请求', async () => {
   const body = { ...config, default_time: null, push_time: null }
   const data = { ...body, app_ready: true }

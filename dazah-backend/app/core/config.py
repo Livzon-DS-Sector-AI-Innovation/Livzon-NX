@@ -91,6 +91,9 @@ class Settings(BaseSettings):
     FRONTEND_URL: str = ""
     BACKEND_PUBLIC_URL: str = ""
     FEISHU_WS_ENABLED: bool = True
+    # 本机专用应用及群必须同时匹配，不能从业务库复制获得授权。
+    YIELD_TEST_APP_ID: str = ""
+    YIELD_TEST_CHAT_ID: str = ""
     PRODUCTION_IPC_FEISHU_CHAT_ID: str = ""
     PRODUCTION_IPC_FEISHU_APP_ID: str = ""
     PRODUCTION_IPC_FEISHU_APP_SECRET: str = Field(default="", repr=False)

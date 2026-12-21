@@ -694,6 +694,8 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
     )
   }, [active, loadingActive, canExport])
 
+  // 查看及单元格内边距，另按可见按钮预留间距。下载以「下载飞书 Excel」为准。
+  const archiveActionsWidth = 96 + (isFa ? 72 : 0) + (canExport ? 144 : 0) + (canDelete ? 40 : 0)
   const listColumns = [
     {
       // 弹性列：吸收剩余宽度，其余固定宽列贴表格右侧
@@ -734,11 +736,9 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
         value ? new Date(value).toLocaleString() : '',
     },
     {
-      // 「查看+校验+下载原件+删除」四按钮合计约 270px，
-      // 列宽不足会把删除按钮顶出单元格，留足余量
-      title: '操作', key: 'actions', width: 310,
+      title: '操作', key: 'actions', width: archiveActionsWidth,
       render: (_: unknown, record: ScheduleExcelArchive) => (
-        <Space size={4} wrap onClick={(e) => e.stopPropagation()}>
+        <Space size={4} onClick={(e) => e.stopPropagation()}>
           <Button size="small" icon={<EyeOutlined />} onClick={() => openArchive(record.id)}>
             查看
           </Button>
@@ -913,6 +913,7 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
           loading={listStatus === 'loading'}
           columns={listColumns}
           dataSource={archives}
+          scroll={{ x: 760 + archiveActionsWidth }}
           pagination={{ pageSize: 8, showSizeChanger: false }}
           onRow={(record) => ({
             onClick: () => openArchive(record.id),

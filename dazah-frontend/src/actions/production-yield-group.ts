@@ -24,6 +24,7 @@ async function requestGroup(product: string, body?: Config): Promise<View> {
   })
   if (response.status === 409) throw new UserFacingError('配置已变更，请重新打开核对')
   await requireActionResponse(response, {
+    403: { yield_test_only: '本机仅允许绑定指定的测试应用和测试群' },
     422: { yield_app_invalid: '飞书应用校验失败，请核对 App ID 和 App Secret' },
   })
   const { data }: components['schemas']['ApiResponseEnvelope_YieldGroupView_'] = await response.json()
@@ -34,7 +35,9 @@ async function requestGroup(product: string, body?: Config): Promise<View> {
     || (data.updated_at != null && (typeof data.updated_at !== 'string' || !Number.isFinite(Date.parse(data.updated_at))))
     || (data.revision !== null && typeof data.revision !== 'string')) throw new Error('Invalid configuration')
   const { app_id, app_ready, chat_id, default_time, push_time, revision, updated_by_name, updated_at } = data
-  return { app_id, app_ready, chat_id, default_time, push_time, revision, updated_by_name, updated_at }
+  const { active_batches, default_batches, active_count, allowed, auto_send, connected, development } = data
+  return { app_id, app_ready, chat_id, default_time, push_time, revision, updated_by_name, updated_at,
+    active_batches, default_batches, active_count, allowed, auto_send, connected, development }
 }
 
 export async function getYieldGroup(product: string) {
@@ -64,6 +67,7 @@ export async function saveYieldGroup(product: string, input: Config) {
         || !/^[a-f\d-]{36}$/i.test(input.revision))) throw new UserFacingError('请重新打开设置')
     return requestGroup(product, {
       chat_id: chatId, default_time: time, push_time: input.push_time, revision: input.revision,
+      ...(typeof input.auto_send === 'boolean' && { auto_send: input.auto_send }),
       app_id: appId, ...(secret && { app_secret: secret }),
     })
   })
