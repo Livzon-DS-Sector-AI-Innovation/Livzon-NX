@@ -23,6 +23,7 @@ from datetime import date, datetime, time, timedelta
 from functools import partial
 from typing import Any, cast
 
+from pydantic import ValidationError
 from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -986,9 +987,14 @@ async def dr_dump_time(db: AsyncSession) -> time | None:
     from app.modules.production.yield_group import GroupState, group_row
 
     row = await group_row(db, "DR")
-    default = (
-        GroupState.model_validate_json(row.value).config.default_time if row else None
-    )
+    if row is None:
+        return None
+    try:
+        default = GroupState.model_validate_json(row.value).config.default_time
+    except ValidationError:
+        # 仅看板沿用未配置时的口径，发卡与提交仍须通过完整配置校验。
+        logger.warning("多拉菌素填报群配置无效，看板按未设置放罐时刻处理")
+        return None
     return time.fromisoformat(default) if default else None
 
 
@@ -1254,7 +1260,7 @@ def build_dr_board(
         {
             "batch_no": b["batch_no"],
             "dump_date": b["dump"].isoformat(),
-            # DR 排产无放罐时刻，默认值按放罐日 10:00 折算（录入时可改）
+            # DR 排产无放罐时刻，未设置时沿用 10:00 作为网页录入初值。
             "dump_plan_at": datetime.combine(
                 b["dump"], default_time or time(10, 0)
             ).isoformat(),
