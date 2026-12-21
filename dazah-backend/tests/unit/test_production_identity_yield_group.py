@@ -2,11 +2,17 @@
 
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from app.modules.production import production_feishu_api, yield_group
+from app.modules.production import (
+    production_feishu_api,
+    schedule_excel_service,
+    yield_group,
+)
+from app.platform.identity import deps
 from app.platform.identity.page_policy import api_binding_for_route
 from tests.modules.production.test_page_permission_acceptance import acceptance_app
 
@@ -35,6 +41,7 @@ async def test_ty_config_is_separate_from_fa_and_needs_no_default_time(monkeypat
     )
     db.add = Mock()
     db.flush = AsyncMock()
+    db.scalar = AsyncMock(return_value="测试用户")
     monkeypatch.setattr(yield_group, "record_audit_log", AsyncMock())
     monkeypatch.setattr(yield_group, "encrypt_secret", lambda _: "fernet:v1:mock")
     monkeypatch.setattr(
@@ -61,6 +68,80 @@ async def test_ty_config_is_separate_from_fa_and_needs_no_default_time(monkeypat
         assert db.add.call_args.args[0].key == "yield_group.TY"
 
 
+async def test_shared_group_keeps_credentials_and_reports_real_editor(monkeypatch):
+    app, db = acceptance_app(
+        production_feishu_api.router,
+        monkeypatch,
+        PAGE,
+        actions=["sync_config"],
+        visible_sections=["FA"],
+    )
+    first = SimpleNamespace(id=uuid4(), role="user", name="甲班")
+    second = SimpleNamespace(id=uuid4(), role="user", name="乙班")
+    editor = first
+    app.dependency_overrides[deps.get_current_user] = lambda: editor
+    names = {first.id: first.name, second.id: second.name}
+    monkeypatch.setattr(
+        schedule_excel_service,
+        "get_user_name",
+        AsyncMock(side_effect=lambda db, user_id: names.get(user_id)),
+    )
+    rows = []
+    db.add = rows.append
+    db.flush = AsyncMock()
+    monkeypatch.setattr(
+        yield_group,
+        "group_row",
+        AsyncMock(side_effect=lambda *_a, **_k: next(iter(rows), None)),
+    )
+    audit = AsyncMock()
+    auth = AsyncMock(return_value="mock")
+    monkeypatch.setattr(yield_group, "record_audit_log", audit)
+    monkeypatch.setattr(yield_group.FeishuAuth, "get_token", auth)
+    monkeypatch.setattr(yield_group, "encrypt_secret", lambda _: "fernet:v1:mock")
+    data = {
+        "chat_id": "oc_shared",
+        "default_time": "10:00",
+        "push_time": "14:00",
+        "app_id": "cli_shared",
+        "revision": None,
+    }
+    path = PATH + "FA"
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers={"X-Dazah-Page-Key": PAGE},
+    ) as client:
+        initial = (await client.get(path)).json()["data"]
+        assert initial["updated_at"] is None and initial["updated_by_name"] is None
+        saved = await client.put(path, json=data | {"app_secret": "test-only"})
+        assert saved.status_code == 200
+        editor = second
+        view = (await client.get(path)).json()["data"]
+        assert view == saved.json()["data"]
+        assert view["updated_by_name"] == first.name and view["updated_at"]
+        assert view["app_ready"] and "app_secret" not in saved.text
+        edit = data | {"revision": view["revision"]}
+        assert (await client.put(path, json=edit)).json()["data"] == view
+        changed = await client.put(path, json=edit | {"push_time": "16:00"})
+        assert changed.status_code == 200
+        editor = first
+        latest = (await client.get(path)).json()["data"]
+        assert latest == changed.json()["data"]
+        assert latest["updated_by_name"] == second.name
+        assert latest["push_time"] == "16:00" and latest["default_time"] == "10:00"
+        assert latest["chat_id"] == "oc_shared" and latest["app_id"] == "cli_shared"
+        assert latest["app_ready"] and "app_secret" not in changed.text
+        assert "fernet:" not in changed.text and "test-only" not in rows[0].value
+        assert yield_group.GroupState.model_validate_json(rows[0].value).app
+        auth.assert_awaited_once()
+        assert audit.await_count == 2 and str(second.id) == rows[0].updated_by
+        assert (await client.put(path, json=edit)).status_code == 409
+        rows[0].updated_by = "legacy"
+        legacy = (await client.get(path)).json()["data"]
+        assert legacy["updated_by_name"] is None and legacy["app_ready"]
+
+
 @pytest.mark.parametrize("allowed", [True, False])
 async def test_yield_group_route(monkeypatch, allowed):
     app, db = acceptance_app(
@@ -73,6 +154,7 @@ async def test_yield_group_route(monkeypatch, allowed):
     rows = []
     db.add = rows.append
     db.flush = AsyncMock()
+    db.scalar = AsyncMock(return_value="测试用户")
     monkeypatch.setattr(yield_group, "record_audit_log", AsyncMock())
     monkeypatch.setattr(yield_group, "encrypt_secret", lambda _: "fernet:v1:mock")
     auth = AsyncMock(return_value="mock")
@@ -113,6 +195,8 @@ async def test_yield_group_route(monkeypatch, allowed):
             {"chat_id": "ou_example"},
             {"default_time": None},
             {"default_time": "24:00"},
+            {"push_time": "24:00"},
+            {"push_time": "9:05"},
         ]:
             assert (
                 await client.put(PATH + "DR", json=data | change)
@@ -139,9 +223,30 @@ async def test_yield_group_route(monkeypatch, allowed):
         assert (await client.put(PATH + "DR", json=edit)).json()["data"] == view
         old = yield_group.GroupState.model_validate_json(rows[0].value)
         old.deliveries["prior"] = yield_group.Delivery(
-            batch="DR-example", app_id="cli_yield", planned_at=old.enabled_at
+            batch="DR-example",
+            app_id="cli_yield",
+            planned_at=old.enabled_at,
+            message_id="om_example",
         )
         rows[0].value = old.model_dump_json()
+        timed = await client.put(PATH + "DR", json=edit | {"push_time": "14:00"})
+        assert timed.status_code == 200
+        clock = timed.json()["data"]
+        assert clock["push_time"] == "14:00" and clock["default_time"] == "23:30"
+        assert clock["revision"] != view["revision"]
+        assert (await client.get(PATH + "DR")).json()["data"] == clock
+        assert (
+            yield_group.record_audit_log.await_args.kwargs["new_value"]["push_time"]
+            == "14:00"
+        )
+        assert (await client.put(PATH + "DR", json=edit)).status_code == 409
+        edit["revision"] = clock["revision"]
+        assert (await client.put(PATH + "DR", json=edit)).json()["data"] == clock
+        cleared = await client.put(PATH + "DR", json=edit | {"push_time": None})
+        assert cleared.json()["data"]["push_time"] is None
+        edit["revision"] = cleared.json()["data"]["revision"]
+        kept = yield_group.GroupState.model_validate_json(rows[0].value)
+        assert kept.deliveries == old.deliveries
         changed = await client.put(
             PATH + "DR",
             json=edit | {"app_id": "cli_other", "app_secret": "mock-replacement"},
@@ -162,4 +267,4 @@ async def test_yield_group_route(monkeypatch, allowed):
             },
         )
         assert disabled.json()["data"]["chat_id"] == ""
-        assert yield_group.record_audit_log.await_count == 3
+        assert yield_group.record_audit_log.await_count == 5

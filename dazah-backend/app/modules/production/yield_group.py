@@ -5,7 +5,7 @@ from typing import Literal
 from uuid import UUID, uuid4
 
 import httpx
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,29 +13,35 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.exceptions import AppException
 from app.core.models import ModuleSetting
 from app.core.secrets import ENCRYPTED_SECRET_PREFIX, encrypt_secret
+from app.modules.production import schedule_excel_service
 from app.modules.production.schedule_feishu_sync import BEIJING_TZ
 from app.platform.audit.service import record_audit_log
 from app.platform.integrations.feishu.auth import FeishuAuth
 
 Product = Literal["FA", "MC", "LV", "MV", "DR", "TY"]
 PREFIX = "yield_group."
+TIME_PATTERN = r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
 
 
 class YieldGroupConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     chat_id: str = Field(max_length=128, pattern=r"^(oc_[A-Za-z0-9]+)?$")
-    default_time: str | None = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    default_time: str | None = Field(pattern=TIME_PATTERN)
     revision: UUID | None
 
 
 class YieldGroupUpdate(YieldGroupConfig):
+    push_time: str | None = Field(default=None, pattern=TIME_PATTERN)
     app_id: str = Field(max_length=128, pattern=r"^(cli_[a-zA-Z0-9]+)?$")
     app_secret: SecretStr | None = Field(default=None, max_length=256)
 
 
 class YieldGroupView(YieldGroupConfig):
+    push_time: str | None = Field(default=None, pattern=TIME_PATTERN)
     app_id: str
     app_ready: bool
+    updated_by_name: str | None = None
+    updated_at: datetime | None = None
 
 
 class YieldApp(BaseModel):
@@ -57,9 +63,25 @@ class Delivery(BaseModel):
 
 class GroupState(BaseModel):
     config: YieldGroupConfig
+    # 旧版对 config 禁止额外字段，但允许忽略外层新增的调度选项。
+    push_time: str | None = Field(
+        default=None, pattern=TIME_PATTERN, exclude_if=lambda value: value is None
+    )
     enabled_at: datetime
     app: YieldApp | None = None
     deliveries: dict[str, Delivery] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def read_nested_push_time(cls, data: object) -> object:
+        """兼容已在开发环境保存过的嵌套推送时刻。"""
+        if isinstance(data, dict):
+            config = data.get("config")
+            if isinstance(config, dict) and "push_time" in config:
+                fields = config.copy()
+                push = fields.pop("push_time")
+                return {"push_time": push, **data, "config": fields}
+        return data
 
 
 def beijing_now() -> datetime:
@@ -102,7 +124,17 @@ async def group_row(
     return result.scalar_one_or_none()
 
 
-def _view(state: GroupState | None) -> YieldGroupView:
+async def _view(db: AsyncSession, row: ModuleSetting | None) -> YieldGroupView:
+    state = GroupState.model_validate_json(row.value) if row else None
+    # 配置表的修改人是文本，历史记录可能没有可关联的用户。
+    editor = None
+    if row and row.updated_by:
+        try:
+            actor_id = UUID(row.updated_by)
+        except ValueError:
+            pass
+        else:
+            editor = await schedule_excel_service.get_user_name(db, actor_id)
     current = (
         state.config
         if state
@@ -111,14 +143,17 @@ def _view(state: GroupState | None) -> YieldGroupView:
     app = state.app if state else None
     return YieldGroupView(
         **current.model_dump(),
+        push_time=state.push_time if state else None,
         app_id=app.app_id if app else "",
         app_ready=app is not None,
+        updated_by_name=editor,
+        updated_at=row.updated_at if row else None,
     )
 
 
 async def read_config(db: AsyncSession, product: Product) -> YieldGroupView:
     row = await group_row(db, product)
-    return _view(GroupState.model_validate_json(row.value) if row else None)
+    return await _view(db, row)
 
 
 async def save_config(
@@ -131,17 +166,32 @@ async def save_config(
     if body.revision != (state.config.revision if state else None):
         raise AppException(409, "配置已变更，请重新打开")
     app = await _resolve_app(body, state.app if state else None)
+    push_time = (
+        state.push_time
+        if state and "push_time" not in body.model_fields_set
+        else body.push_time
+    )
     config = YieldGroupConfig(
-        chat_id=body.chat_id, default_time=body.default_time, revision=body.revision
+        chat_id=body.chat_id,
+        default_time=body.default_time,
+        revision=body.revision,
     )
     if not row:
         row = ModuleSetting(
             module="production", key=PREFIX + product, created_by=str(actor_id)
         )
         db.add(row)
-    if not state or state.config != config or state.app != app:
+    # 只调整推送时刻时沿用原卡。换群、换应用或修改放罐依据仍使旧卡失效。
+    keep_cards = state is not None and state.config == config and state.app == app
+    if not state or not keep_cards or state.push_time != push_time:
         config.revision = uuid4()
-        state = GroupState(config=config, enabled_at=beijing_now(), app=app)
+        state = GroupState(
+            config=config,
+            push_time=push_time,
+            enabled_at=beijing_now(),
+            app=app,
+            deliveries=state.deliveries if state and keep_cards else {},
+        )
         row.value = state.model_dump_json()
         row.updated_by = str(actor_id)
         row.updated_at = datetime.now(BEIJING_TZ)
@@ -162,6 +212,7 @@ async def save_config(
                 "group_suffix": body.chat_id[-4:],
                 "app_suffix": body.app_id[-4:],
                 "default_time": body.default_time,
+                "push_time": push_time,
             },
         )
-    return _view(state)
+    return await _view(db, row)

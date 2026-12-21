@@ -80131,6 +80131,8 @@ export interface components {
             chat_id: string;
             /** Default Time */
             default_time: string | null;
+            /** Push Time */
+            push_time?: string | null;
             /** Revision */
             revision: string | null;
         };
@@ -80144,8 +80146,14 @@ export interface components {
             chat_id: string;
             /** Default Time */
             default_time: string | null;
+            /** Push Time */
+            push_time?: string | null;
             /** Revision */
             revision: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Updated By Name */
+            updated_by_name?: string | null;
         };
         /** CD */
         app__modules__production__centrifuge1_api__CD: {
