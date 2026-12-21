@@ -31,6 +31,18 @@ def group(now=NOW):
     )
 
 
+@pytest.mark.parametrize("fixed", [None, "14:00"])
+def test_stored_group_config_remains_readable_by_previous_release(fixed):
+    # 上一版只允许 config 中存在这三个字段，连新增的空值也会拒绝。
+    source = json.loads(group().model_dump_json())
+    source["config"]["push_time"] = fixed
+    saved = GroupState.model_validate(source).model_dump_json()
+    data = json.loads(saved)
+    assert set(data["config"]) == {"chat_id", "default_time", "revision"}
+    assert data.get("push_time") == fixed
+    assert GroupState.model_validate_json(saved).model_dump_json() == saved
+
+
 def test_schedule_sends_at_planned_dump_or_default_beijing_time():
     rows = _dr_rows()
     state = group()
@@ -47,6 +59,45 @@ def test_schedule_sends_at_planned_dump_or_default_beijing_time():
     assert not cards.due_batches("MV", _statin_rows(), group(mv), mv, ["MV-26070"])
 
 
+@pytest.mark.parametrize("product", ["FA", "TY", "LV", "MV", "MC", "DR"])
+def test_custom_push_uses_dump_date_without_replacing_plan(monkeypatch, product):
+    planned = datetime(2026, 8, 30, 10)
+    push = planned.replace(hour=14)
+    batch = product + "-26001"
+    event = cards.plan.PlannedEvent(
+        cards.plan.DUMP, batch, "", planned.date(), planned.time()
+    )
+    monkeypatch.setattr(cards.plan, "planned_dumps", lambda *_: [event])
+    state = group(push)  # 放罐后、推送前绑定
+    state.push_time = "14:00"
+    assert not cards.due_batches(product, [], state, push - timedelta(seconds=1), [])
+    assert cards.due_batches(product, [], state, push, []) == {batch: planned}
+    assert not cards.due_batches(product, [], state, push, [batch])
+    assert not cards.due_batches(product, [], state, push + cards.VALIDITY, [])
+    state.enabled_at = push + timedelta(seconds=1)
+    assert not cards.due_batches(product, [], state, state.enabled_at, [])
+
+
+def test_early_and_late_push_keep_fallback_and_combined_batches():
+    state = group(DUMP)
+    state.push_time = "23:59"
+    rows = _dr_rows()
+    assert not cards.due_batches("DR", rows, state, DUMP, [])
+    assert (
+        cards.due_batches("DR", rows, state, DUMP + timedelta(minutes=30), [])[
+            "DR-2617"
+        ]
+        == DUMP
+    )
+    midnight = datetime(2026, 6, 12)
+    state = group(midnight)
+    state.push_time = "00:00"
+    state.config.default_time = None
+    assert cards.due_batches("MV", _statin_rows(), state, midnight, []) == {
+        "MV-26069/070": midnight.replace(hour=16)
+    }
+
+
 def test_mc_missing_time_does_not_use_display_default():
     rows = _mc_rows()
     rows[11][2] = "MC-26001"
@@ -56,6 +107,7 @@ def test_mc_missing_time_does_not_use_display_default():
     state = group(now)
     assert "MC-26001" in cards.due_batches("MC", rows, state, now, [])
     state.config.default_time = None
+    state.push_time = "23:30"
     assert not cards.due_batches("MC", rows, state, now, [])
 
 
@@ -67,6 +119,35 @@ def gateway(monkeypatch):
     monkeypatch.setattr(cards, "send_feishu_message", send)
     monkeypatch.setattr(cards, "update_feishu_message", update)
     return send, update
+
+
+async def test_push_change_keeps_sent_card_open_without_resending(gateway):
+    send, update = gateway
+    planned = datetime(2026, 8, 30, 10)
+    state = group(planned)
+    state.config.default_time = None
+    state.push_time = "14:00"
+    rows = _mini_rows()
+    push = planned.replace(hour=14)
+    assert not cards.due_batches("FA", rows, state, push - timedelta(seconds=1), [])
+    due = cards.due_batches("FA", rows, state, push, [])
+    await cards.deliver(state, "FA", "app", "mock", push, due)
+    elements = json.loads(send.await_args.kwargs["content"])["body"]["elements"]
+    assert "计划放罐  2026-08-30 10:00" in elements[0]["text"]["content"]
+    assert elements[1]["elements"][0]["default_value"] == "2026-08-30 10:00"
+    state.enabled_at = push + timedelta(minutes=10)
+    state.config.revision = uuid4()
+    state.push_time = "15:00"
+    for now in [state.enabled_at, planned.replace(hour=15)]:
+        pending = cards.due_batches("FA", rows, state, now, [])
+        assert pending == {"FA-M0": planned}
+        await cards.deliver(state, "FA", "app", "mock", now, pending)
+    send.assert_awaited_once()
+    update.assert_not_awaited()
+    assert list(state.deliveries) == [send.await_args.kwargs["uuid"]]
+    assert not cards.due_batches("FA", rows, state, now, ["FA-M0"])
+    await cards.deliver(state, "FA", "app", "mock", now, {})
+    update.assert_awaited_once()
 
 
 async def test_group_delivery_dedup_retry_and_reschedule(gateway):
@@ -280,7 +361,10 @@ async def test_scheduler_and_verified_callback(
     monkeypatch, gateway, amount, display, remark
 ):
     send, _ = gateway
-    row = SimpleNamespace(value=group().model_dump_json())
+    state = group()
+    if remark is not None:
+        state.push_time = "23:40"
+    row = SimpleNamespace(value=state.model_dump_json())
     db = AsyncMock()
     db.scalars.return_value = []
     db.scalar.return_value = None
@@ -331,6 +415,13 @@ async def test_scheduler_and_verified_callback(
     db.commit.assert_awaited_once()
     ws_client.prune_yield_listeners.assert_awaited_once_with({"app"})
     key = send.await_args.kwargs["uuid"]
+    sent = GroupState.model_validate_json(row.value)
+    assert sent.deliveries[key].planned_at == DUMP
+    if remark is not None:
+        sent.enabled_at = NOW
+        sent.push_time = "23:55"
+        sent.config.revision = uuid4()
+        row.value = sent.model_dump_json()
     form = {"dumped_at": "2026-09-03 23:42", "yield_kg": "12.30"}
     event = {
         "context": {"open_chat_id": "oc_wrong", "open_message_id": "om_example"},
@@ -411,6 +502,7 @@ async def test_trial_uses_latest_schedule_and_never_saves_production(
     send, _ = gateway
     state = group()
     state.enabled_at = NOW
+    state.push_time = "23:59"
     row = SimpleNamespace(value=state.model_dump_json())
     db = AsyncMock()
     db.scalar.return_value = None

@@ -63,7 +63,13 @@ async def _trial_batches(
     db: AsyncSession, product: Product, state: GroupState, now: datetime
 ) -> dict[str, datetime]:
     # 试填允许选择启用前已到放罐时间的批次，保留停产、弃种、产量校验。
-    window = state.model_copy(update={"enabled_at": now - VALIDITY})
+    window = state.model_copy(
+        update={
+            "enabled_at": now - VALIDITY,
+            "push_time": None,
+            "deliveries": {},
+        }
+    )
     return await pending_batches(db, product, window, now)
 
 
@@ -74,12 +80,18 @@ def due_batches(
     now: datetime,
     abandoned: list[str],
 ) -> dict[str, datetime]:
-    """北京时间。一次配置仅发送启用之后到期的任务，保留七天的可填报窗口。"""
+    """按北京时间决定何时发卡，返回原计划放罐时间供卡片和回调核对。"""
     default = (
         time.fromisoformat(state.config.default_time)
         if state.config.default_time
         else None
     )
+    push = time.fromisoformat(state.push_time) if state.push_time else None
+    sent = {
+        (item.batch, item.planned_at)
+        for item in state.deliveries.values()
+        if item.message_id and not item.closed
+    }
     result: dict[str, datetime] = {}
     skipped: set[str] = set()
     for event in plan.planned_dumps(product, rows):
@@ -89,12 +101,16 @@ def due_batches(
         if product in ("LV", "MV") and not event.batch_no.startswith(product + "-"):
             continue
         planned = datetime.combine(event.planned_date, at)
-        if not max(state.enabled_at, now - VALIDITY) <= planned <= now:
+        if planned < now - VALIDITY or event.planned_date > now.date():
             continue
         batch = (
             board.composite_batch_no_required(rows, product, event.batch_no)
             or event.batch_no
         )
+        # 推送时间只约束首次发送。改时间后，仍按原批号和计划时间核对已发卡。
+        push_at = datetime.combine(event.planned_date, push) if push else planned
+        if not state.enabled_at <= push_at <= now and (batch, planned) not in sent:
+            continue
         if any(plan.batch_matches(p, event.batch_no) for p in abandoned):
             skipped.add(batch)
         result[batch] = planned
@@ -353,12 +369,18 @@ async def deliver(
 ) -> None:
     """配置行持锁期间按确定性 UUID 去重。失败仅在后续轮次重试，限制尝试次数。"""
     deliveries = state.deliveries
+    # 仅推送时间调整也会更新配置版本，沿用同一放罐计划的消息标识去重。
+    existing = {
+        (item.batch, item.planned_at): key
+        for key, item in deliveries.items()
+        if item.app_id == app_id
+    }
     active = set()
     for batch, planned in pending.items():
-        key = uuid5(
-            NAMESPACE_URL,
-            f"production:{product}:{state.config.revision}:{app_id}:{batch}:{planned}",
-        ).hex
+        key = existing.get((batch, planned))
+        if not key:
+            identity = f"production:{product}:{state.config.revision}:{app_id}"
+            key = uuid5(NAMESPACE_URL, f"{identity}:{batch}:{planned}").hex
         active.add(key)
         deliveries.setdefault(
             key, Delivery(batch=batch, planned_at=planned, app_id=app_id)

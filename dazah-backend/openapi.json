@@ -118205,6 +118205,18 @@
             ],
             "title": "Default Time"
           },
+          "push_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Time"
+          },
           "revision": {
             "anyOf": [
               {
@@ -118256,6 +118268,18 @@
             ],
             "title": "Default Time"
           },
+          "push_time": {
+            "anyOf": [
+              {
+                "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Push Time"
+          },
           "revision": {
             "anyOf": [
               {
@@ -118267,6 +118291,29 @@
               }
             ],
             "title": "Revision"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
+          },
+          "updated_by_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By Name"
           }
         },
         "required": [

@@ -35,6 +35,7 @@ it.each([theme.defaultAlgorithm, theme.darkAlgorithm])('加载失败可重试，
     expect(document.body.textContent).toContain('加载失败')
     await click('重试')
     expect(document.body.textContent).toContain('按计划放罐时间发送')
+    expect(document.body.textContent).not.toContain('最近修改')
     const input = document.querySelector<HTMLInputElement>('input[placeholder="oc_…"]')
     expect(input?.value).toBe('oc_demo')
     expect(document.querySelector<HTMLInputElement>('input[placeholder="cli_…"]')?.value).toBe('cli_demo')
@@ -53,12 +54,70 @@ it.each([theme.defaultAlgorithm, theme.darkAlgorithm])('加载失败可重试，
     expect(saveYieldGroup).not.toHaveBeenCalled()
     await click('确认保存')
     expect(saveYieldGroup).toHaveBeenCalledWith('DR', {
-      chat_id: 'oc_new', default_time: '23:30', revision: null, app_id: 'cli_demo',
+      chat_id: 'oc_new', default_time: '23:30', push_time: null, revision: null, app_id: 'cli_demo',
     })
     expect(input?.value).toBe('oc_new')
     await click('保存')
     await click('确认保存')
     expect(saveYieldGroup).toHaveBeenCalledTimes(2)
+  } finally {
+    await act(async () => root.unmount())
+    el.remove()
+  }
+})
+
+it.each([
+  { algorithm: theme.defaultAlgorithm, before: null, after: '14:00' },
+  { algorithm: theme.darkAlgorithm, before: null, after: '14:00' },
+  { algorithm: theme.defaultAlgorithm, before: '14:00', after: null },
+  { algorithm: theme.darkAlgorithm, before: '14:00', after: null },
+])('苯丙氨酸单独调整推送时间 $before → $after，保留已发正式卡 (%#)', async ({ algorithm, before, after }) => {
+  const el = document.createElement('div')
+  document.body.append(el)
+  const root = createRoot(el)
+  const data = {
+    ...config, default_time: null, push_time: before, updated_by_name: '甲班',
+    updated_at: '2026-12-21T01:15:00Z',
+  }
+  vi.mocked(getYieldGroup).mockResolvedValue({ ok: true, data })
+  vi.mocked(saveYieldGroup).mockResolvedValue({ ok: true, data: { ...data, push_time: after } })
+  try {
+    await act(async () => root.render(<ConfigProvider theme={{ algorithm }}>
+      <App><YieldGroupSettings product="FA" name="L-苯丙氨酸" /></App>
+    </ConfigProvider>))
+    await click('产量填报群')
+    expect(document.body.textContent).toContain('填报卡推送时间')
+    expect(document.body.textContent).toContain('最近修改')
+    expect(document.body.textContent).toContain('甲班')
+    expect(document.body.textContent).toContain('2026-12-21 09:15')
+    expect(document.querySelector<HTMLInputElement>('input[placeholder="cli_…"]')?.value).toBe('cli_demo')
+    expect(document.querySelector<HTMLInputElement>('input[placeholder="oc_…"]')?.value).toBe('oc_demo')
+    const password = document.querySelector<HTMLInputElement>('input[type="password"]')
+    expect(password?.value).toBe('')
+    expect(password?.placeholder).toContain('已配置')
+    const picker = document.querySelector<HTMLInputElement>('input[placeholder="跟随计划放罐时间"]')
+    expect(picker?.value).toBe(before ?? '')
+    if (after) {
+      await act(async () => { picker?.click() })
+      for (const [index, unit] of after.split(':').entries()) {
+        const column = document.querySelectorAll('.ant-picker-time-panel-column')[index]
+        const option = [...column.querySelectorAll<HTMLElement>('li')].find(item => item.textContent === unit)
+        expect(option).toBeTruthy()
+        await act(async () => { option?.click() })
+      }
+      await act(async () => { picker?.blur() })
+    } else {
+      const clear = picker?.closest('.ant-picker')?.querySelector<HTMLElement>('.ant-picker-clear')
+      expect(clear).toBeTruthy()
+      await act(async () => { clear?.click() })
+    }
+    expect(picker?.value).toBe(after ?? '')
+    await click('保存')
+    expect(document.body.textContent).toContain('已发出的正式卡仍可提交')
+    await click('确认保存')
+    expect(saveYieldGroup).toHaveBeenCalledWith('FA', {
+      chat_id: 'oc_demo', default_time: null, push_time: after, revision: null, app_id: 'cli_demo',
+    })
   } finally {
     await act(async () => root.unmount())
     el.remove()

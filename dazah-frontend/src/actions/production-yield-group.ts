@@ -9,6 +9,10 @@ import type { components } from '@/types/generated/schema'
 type Config = components['schemas']['YieldGroupUpdate']
 type View = components['schemas']['YieldGroupView']
 
+function validTime(value: unknown): value is string {
+  return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value)
+}
+
 async function requestGroup(product: string, body?: Config): Promise<View> {
   if (!['FA', 'MC', 'DR', 'LV', 'MV', 'TY'].includes(product)) throw new UserFacingError('不支持此产品')
   const headers = await getAuthHeaders()
@@ -24,10 +28,13 @@ async function requestGroup(product: string, body?: Config): Promise<View> {
   })
   const { data }: components['schemas']['ApiResponseEnvelope_YieldGroupView_'] = await response.json()
   if (!data || typeof data.chat_id !== 'string' || typeof data.app_ready !== 'boolean' || typeof data.app_id !== 'string'
-    || (data.default_time !== null && typeof data.default_time !== 'string')
+    || (data.default_time !== null && !validTime(data.default_time))
+    || (data.push_time != null && !validTime(data.push_time))
+    || (data.updated_by_name != null && typeof data.updated_by_name !== 'string')
+    || (data.updated_at != null && (typeof data.updated_at !== 'string' || !Number.isFinite(Date.parse(data.updated_at))))
     || (data.revision !== null && typeof data.revision !== 'string')) throw new Error('Invalid configuration')
-  const { app_id, app_ready, chat_id, default_time, revision } = data
-  return { app_id, app_ready, chat_id, default_time, revision }
+  const { app_id, app_ready, chat_id, default_time, push_time, revision, updated_by_name, updated_at } = data
+  return { app_id, app_ready, chat_id, default_time, push_time, revision, updated_by_name, updated_at }
 }
 
 export async function getYieldGroup(product: string) {
@@ -47,14 +54,16 @@ export async function saveYieldGroup(product: string, input: Config) {
     }
     if (secret.length > 256) throw new UserFacingError('请核对 App Secret')
     const time = input.default_time
-    if ((product === 'DR' && chatId && !time)
-      || (time !== null && (typeof time !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)))) {
+    if ((product === 'DR' && chatId && !time) || (time !== null && !validTime(time))) {
       throw new UserFacingError('请设置有效的默认放罐时刻')
+    }
+    if (input.push_time != null && !validTime(input.push_time)) {
+      throw new UserFacingError('请设置有效的填报卡推送时间')
     }
     if (input.revision !== null && (typeof input.revision !== 'string'
         || !/^[a-f\d-]{36}$/i.test(input.revision))) throw new UserFacingError('请重新打开设置')
     return requestGroup(product, {
-      chat_id: chatId, default_time: time, revision: input.revision,
+      chat_id: chatId, default_time: time, push_time: input.push_time, revision: input.revision,
       app_id: appId, ...(secret && { app_secret: secret }),
     })
   })
