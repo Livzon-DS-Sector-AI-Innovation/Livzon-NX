@@ -1,6 +1,7 @@
 'use client'
 // 201二车间（DR）多拉菌素— 首页（仪表盘 + 6宫格工段选择）— 按文档规格
 
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, Row, Col, Typography, Statistic, Button, Tag, Space, Spin, Progress, DatePicker } from 'antd'
@@ -32,10 +33,10 @@ export default function Workshop2013Page() {
   const { values: drLineValues, save: saveDrLine } = useChartThresholds('workshop-201-2-dr')
   const passLine = drLineValues['pass_rate'] ?? 80
   const router = useRouter()
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'workshop'>('dashboard')
+  const [activeTab, setActiveTab] = useViewState<'dashboard' | 'workshop'>('tab', 'dashboard', view.choice(['dashboard','workshop']))
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<any>(null)
-  const [selectedMonth, setSelectedMonth] = useState<Dayjs>(dayjs())
+  const [selectedMonth, setSelectedMonth] = useViewState<Dayjs>('month', dayjs(), view.calendar)
 
   const fetchData = useCallback(async (monthStr: string) => {
     setLoading(true)

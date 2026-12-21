@@ -9,10 +9,10 @@ const assetsKey = 'equipment:assets'
 
 const workshops = [
   { code: '201-1', name: '201一车间', is_enabled: true },
-  { code: '201-2', name: '201二车间（MC）', is_enabled: true },
+  { code: '201-2-mc', name: '201二车间（MC）', is_enabled: true },
   { code: '203', name: '203车间', is_enabled: true },
 ]
-const equipmentNames = { '201-1': '一车间测试真空泵', '201-2': '二车间测试反应釜' }
+const equipmentNames = { '201-1': '一车间测试真空泵', '201-2-mc': '二车间测试反应釜' }
 const emptyEquipmentStats = { total: 0, by_status: {}, by_category: {}, by_location: {} }
 
 const permitSteps = [
@@ -88,7 +88,7 @@ export async function handleCriticalBusiness(request, response, token, baseUser)
     return reply({ ...baseUser, id: token, role: 'user', roles: [], module_codes: [moduleCode],
       page_permission_rollouts: { [moduleCode]: 'enforced' },
       page_permissions: equipment
-        ? [grant(moduleCode, assetsKey, read, { visible_sections: ['201-1', '201-2'] })]
+        ? [grant(moduleCode, assetsKey, read, { visible_sections: ['201-1', '201-2-mc'] })]
         : [grant(moduleCode, permitsKey, read), grant(moduleCode, certificatesKey, read)],
     })
   }

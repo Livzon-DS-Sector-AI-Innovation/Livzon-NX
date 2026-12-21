@@ -14,6 +14,8 @@ from app.core.exceptions import AppException
 from app.main import app
 from app.modules.environment.hazard_ledger import (
     attachment_at,
+    build_record_fields,
+    describe_fields,
     display_cell,
     hazard_error,
     join_capped,
@@ -152,6 +154,51 @@ def test_oversized_attachment_is_rejected_before_it_is_joined() -> None:
         join_capped([b"a" * 8, b"b"], limit=8)
     assert caught.value.status_code == 413
     assert caught.value.detail_msg["error_code"] == "ENVIRONMENT_HAZARD_ATTACHMENT"
+
+
+def test_create_leaves_the_auto_number_to_feishu() -> None:
+    schema = describe_fields(
+        [
+            {"field_name": "编号", "type": 1005, "ui_type": "AutoNumber"},
+            {"field_name": "日期", "type": 5},
+            {
+                "field_name": "整改进度",
+                "type": 3,
+                "property": {"options": [{"name": "未整改"}, {"name": "已整改"}]},
+            },
+            {"field_name": "隐患内容", "type": 1},
+            {"field_name": "责任人", "type": 11},
+            {"field_name": "父记录", "type": 18},
+            {"field_name": "整改前照片", "type": 17},
+        ]
+    )
+    assert [item["kind"] for item in schema] == [
+        "auto",
+        "date",
+        "select",
+        "text",
+        "person",
+        "attachment",
+    ]
+    payload = build_record_fields(
+        schema,
+        {
+            "编号": "HZ-2026120001",
+            "日期": "2026-12-18",
+            "整改进度": "未整改",
+            "隐患内容": "孔洞未封堵",
+        },
+        {"责任人": ["ou_person_1"]},
+        {"整改前照片": ["boxcnPhoto"]},
+    )
+    assert "编号" not in payload
+    assert payload["隐患内容"] == "孔洞未封堵"
+    assert payload["整改进度"] == "未整改"
+    assert payload["责任人"] == [{"id": "ou_person_1"}]
+    assert payload["整改前照片"] == [{"file_token": "boxcnPhoto"}]
+    assert isinstance(payload["日期"], int)
+    with pytest.raises(AppException):
+        build_record_fields(schema, {"整改进度": "不存在"}, {}, {})
 
 
 def test_upstream_failure_does_not_echo_the_secret() -> None:
@@ -615,3 +662,594 @@ async def test_scheduled_snapshot_swallows_binding_and_rolls_back_other_errors(
     monkeypatch.setattr(hazard_ledger, "sync_ledger", broken)
     await hazard_ledger.run_hazard_snapshot_sync()
     assert session.rolled_back is True
+
+
+def test_describe_fields_skips_blank_unknown_and_non_numeric_types() -> None:
+    described = describe_fields(
+        [
+            "skip",
+            {"type": True, "field_name": "开关"},
+            {"type": None, "field_name": "空"},
+            {"type": "nope", "field_name": "坏类型"},
+            {"type": 999, "field_name": "未知"},
+            {"type": 1},
+            {
+                "type": "3",
+                "field_name": "整改进度",
+                "property": {"options": ["bad", {"name": ""}, {"name": "未整改"}]},
+            },
+        ]
+    )
+    assert described == [
+        {"name": "整改进度", "kind": "select", "options": ["未整改"]},
+    ]
+    assert (
+        describe_fields([{"type": 3, "field_name": "车间", "property": "x"}])[0][
+            "options"
+        ]
+        == []
+    )
+
+
+def test_record_payload_checks_numbers_dates_choices_and_people() -> None:
+    schema: list[object] = [
+        "skip",
+        {"name": "", "kind": "text"},
+        {"name": "编号", "kind": "auto"},
+        {"name": "数量", "kind": "number"},
+        {"name": "确认", "kind": "check"},
+        {"name": "标签", "kind": "multi", "options": ["甲", "乙"]},
+        {"name": "日期", "kind": "date"},
+        {"name": "备注", "kind": "text"},
+        {"name": "责任人", "kind": "person"},
+        {"name": "照片", "kind": "attachment"},
+    ]
+    payload = build_record_fields(
+        schema,
+        {
+            "数量": "2",
+            "确认": "是",
+            "标签": "甲,乙",
+            "日期": "2026-12-18",
+            "备注": "已看过",
+        },
+        {"责任人": ["", "not-an-id", "ou_person_1", "on_union_1"]},
+        {"照片": ["", "boxcnPhoto"]},
+    )
+    assert payload["数量"] == 2
+    assert payload["确认"] is True
+    assert payload["标签"] == ["甲", "乙"]
+    assert payload["责任人"] == [{"id": "ou_person_1"}, {"id": "on_union_1"}]
+    assert payload["照片"] == [{"file_token": "boxcnPhoto"}]
+    unchecked = build_record_fields(schema, {"确认": "否"}, {}, {})
+    assert unchecked == {"确认": False}
+    with pytest.raises(AppException) as bad_date:
+        build_record_fields(schema, {"日期": "昨天"}, {}, {})
+    assert bad_date.value.status_code == 422
+    with pytest.raises(AppException) as bad_number:
+        build_record_fields(schema, {"数量": "两"}, {}, {})
+    assert bad_number.value.status_code == 422
+    with pytest.raises(AppException) as bad_multi:
+        build_record_fields(schema, {"标签": "丙"}, {}, {})
+    assert bad_multi.value.status_code == 422
+    with pytest.raises(AppException) as empty:
+        build_record_fields(schema, {"标签": " , "}, {"责任人": ["x"]}, {"照片": [""]})
+    assert empty.value.detail_msg["error_code"] == "ENVIRONMENT_HAZARD_RECORD"
+
+
+def test_people_payload_keeps_named_open_ids() -> None:
+    from app.modules.environment.hazard_ledger import _people_from_payload
+
+    assert _people_from_payload({"code": 1}) == []
+    assert _people_from_payload("nope") == []
+    assert _people_from_payload({"code": 0, "data": {"users": "x"}}) == []
+    people = _people_from_payload(
+        {
+            "code": 0,
+            "data": {
+                "items": [
+                    "skip",
+                    {"open_id": "", "name": "无名"},
+                    {"open_id": "ou_person_1", "name": "施阳"},
+                ]
+            },
+        }
+    )
+    assert people == [{"feishu_open_id": "ou_person_1", "display_name": "施阳"}]
+
+
+class _JsonResponse:
+    def __init__(self, payload: object, *, broken: bool = False) -> None:
+        self._payload = payload
+        self._broken = broken
+
+    def json(self) -> object:
+        if self._broken:
+            raise ValueError("not json")
+        return self._payload
+
+
+class _Http:
+    def __init__(self, response: _JsonResponse) -> None:
+        self.response = response
+        self.calls: list[str] = []
+
+    async def get(
+        self, url: str, params: object = None, headers: object = None
+    ) -> _JsonResponse:
+        del params, headers
+        self.calls.append(url)
+        return self.response
+
+    async def post(
+        self,
+        url: str,
+        headers: object = None,
+        data: object = None,
+        files: object = None,
+    ) -> _JsonResponse:
+        del headers, data, files
+        self.calls.append(url)
+        return self.response
+
+
+class _HttpContext:
+    def __init__(self, http: _Http) -> None:
+        self._http = http
+
+    async def __aenter__(self) -> _Http:
+        return self._http
+
+    async def __aexit__(self, *_args: object) -> bool:
+        return False
+
+
+def _patch_feishu_http(monkeypatch: pytest.MonkeyPatch, http: _Http) -> None:
+    monkeypatch.setattr(
+        "app.platform.integrations.feishu.auth.open_feishu_client",
+        lambda timeout=20: _HttpContext(http),
+    )
+
+    async def token(*_args: object, **_kwargs: object) -> str:
+        return "tenant-token"
+
+    monkeypatch.setattr(
+        "app.platform.integrations.feishu.auth.FeishuAuth.get_tenant_access_token",
+        token,
+    )
+
+
+@pytest.mark.asyncio
+async def test_search_people_falls_back_to_names_already_on_the_ledger(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.modules.environment import hazard_ledger
+
+    hazard_ledger._people_cache.clear()
+
+    async def credentials(_session: object) -> tuple[str, str]:
+        return "cli_app", "secret"
+
+    async def on_ledger(_session: object) -> list[dict[str, str]]:
+        return [
+            {"feishu_open_id": "ou_person_1", "display_name": "施阳"},
+            {"feishu_open_id": "ou_person_2", "display_name": "李杪澄"},
+        ]
+
+    monkeypatch.setattr(hazard_ledger, "_credentials", credentials)
+    monkeypatch.setattr(hazard_ledger, "_people_on_ledger", on_ledger)
+    denied = _Http(_JsonResponse({"code": 99991672}))
+    _patch_feishu_http(monkeypatch, denied)
+    matched = await hazard_ledger.search_people(None, "施")  # type: ignore[arg-type]
+    assert matched == [{"feishu_open_id": "ou_person_1", "display_name": "施阳"}]
+    assert "search/v1/user" in denied.calls[0]
+
+    found = _Http(
+        _JsonResponse(
+            {"code": 0, "data": {"users": [{"open_id": "ou_live", "name": "张翔"}]}}
+        )
+    )
+    _patch_feishu_http(monkeypatch, found)
+    hazard_ledger._people_cache.clear()
+    live = await hazard_ledger.search_people(None, "")  # type: ignore[arg-type]
+    assert live[0]["display_name"] == "张翔"
+    assert "find_by_department" in found.calls[0]
+
+    broken = _Http(_JsonResponse(None, broken=True))
+    _patch_feishu_http(monkeypatch, broken)
+    with pytest.raises(AppException) as caught:
+        await hazard_ledger.search_people(None, "施")  # type: ignore[arg-type]
+    assert caught.value.status_code == 502
+
+    class _Users:
+        async def execute(self, *_args: object, **_kwargs: object) -> object:
+            return SimpleNamespace(all=lambda: [("李楠", "ou_li")])
+
+    kept = await hazard_ledger.search_people(_Users(), "李")  # type: ignore[arg-type]
+    assert kept == [{"feishu_open_id": "ou_li", "display_name": "李楠"}]
+
+
+@pytest.mark.asyncio
+async def test_people_on_the_ledger_are_read_from_saved_tables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.modules.environment import hazard_ledger
+
+    async def binding(_session: object) -> tuple[object, list[dict[str, str]]]:
+        return SimpleNamespace(app_token="app"), [
+            {"table_id": "tblDaily", "tab_name": "每日"}
+        ]
+
+    async def credentials(_session: object) -> tuple[str, str]:
+        return "cli_app", "secret"
+
+    class Client:
+        def __init__(self) -> None:
+            self._pages = [
+                {
+                    "items": [
+                        "skip",
+                        {"fields": "nope"},
+                        {
+                            "fields": {
+                                "备注": "文字",
+                                "责任人": [
+                                    "skip",
+                                    {"name": "缺标识"},
+                                    {"id": "ou_b", "name": "李杪澄"},
+                                    {"id": "ou_a", "name": "施阳"},
+                                ],
+                            }
+                        },
+                    ],
+                    "has_more": True,
+                    "page_token": "next",
+                },
+                {"items": [], "has_more": False, "page_token": None},
+            ]
+
+        async def search_records_page(
+            self, *_args: object, **_kwargs: object
+        ) -> dict[str, object]:
+            return self._pages.pop(0)
+
+    monkeypatch.setattr(hazard_ledger, "_require_binding", binding)
+    monkeypatch.setattr(hazard_ledger, "_credentials", credentials)
+    monkeypatch.setattr(hazard_ledger, "_client", lambda *_args, **_kwargs: Client())
+    people = await hazard_ledger._people_on_ledger(None)  # type: ignore[arg-type]
+    assert [item["display_name"] for item in people] == ["施阳", "李杪澄"]
+
+
+@pytest.mark.asyncio
+async def test_form_fields_reads_only_a_saved_table(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.modules.environment import hazard_ledger
+
+    async def binding(_session: object) -> tuple[object, list[dict[str, str]]]:
+        return SimpleNamespace(app_token="app"), [
+            {"table_id": "tblDaily", "tab_name": "每日"}
+        ]
+
+    async def credentials(_session: object) -> tuple[str, str]:
+        return "cli_app", "secret"
+
+    class Client:
+        async def list_fields(self, table_id: str) -> object:
+            assert table_id == "tblDaily"
+            return None
+
+    monkeypatch.setattr(hazard_ledger, "_require_binding", binding)
+    monkeypatch.setattr(hazard_ledger, "_credentials", credentials)
+    monkeypatch.setattr(hazard_ledger, "_client", lambda *_args, **_kwargs: Client())
+    empty = await hazard_ledger.form_fields(None, "tblDaily")  # type: ignore[arg-type]
+    assert empty == {"fields": []}
+    with pytest.raises(AppException) as caught:
+        await hazard_ledger.form_fields(None, "tblMissing")  # type: ignore[arg-type]
+    assert caught.value.detail_msg["error_code"] == "ENVIRONMENT_HAZARD_TABLE"
+
+
+def test_photo_bytes_must_be_a_small_image(monkeypatch: pytest.MonkeyPatch) -> None:
+    import base64
+
+    from app.modules.environment import hazard_ledger
+
+    jpeg = base64.b64encode(b"\xff\xd8\xff\x00").decode()
+    name, content = hazard_ledger._decode_upload("a/b\\c.jpg", jpeg)
+    assert "/" not in name and "\\" not in name
+    assert content.startswith(b"\xff\xd8\xff")
+    with pytest.raises(AppException):
+        hazard_ledger._decode_upload("a.jpg", "!!!!")
+    with pytest.raises(AppException):
+        hazard_ledger._decode_upload("a.jpg", base64.b64encode(b"").decode())
+    monkeypatch.setattr(hazard_ledger, "_MAX_UPLOAD_BYTES", 3)
+    with pytest.raises(AppException):
+        hazard_ledger._decode_upload("a.jpg", jpeg)
+    monkeypatch.setattr(hazard_ledger, "_MAX_UPLOAD_BYTES", 2 * 1024 * 1024)
+    with pytest.raises(AppException):
+        hazard_ledger._decode_upload(
+            "a.jpg", base64.b64encode(b"not-an-image").decode()
+        )
+
+
+@pytest.mark.asyncio
+async def test_photo_upload_returns_the_file_token_or_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.modules.environment import hazard_ledger
+
+    ok = _Http(_JsonResponse({"code": 0, "data": {"file_token": "boxcnPhoto"}}))
+    _patch_feishu_http(monkeypatch, ok)
+    token = await hazard_ledger._upload_photo(
+        "cli_app", "secret", "app", "a.jpg", b"\xff\xd8\xff\x00"
+    )
+    assert token == "boxcnPhoto"
+    assert ok.calls[0].endswith("/upload_all")
+
+    for response in (
+        _JsonResponse(None, broken=True),
+        _JsonResponse({"code": 1}),
+        _JsonResponse({"code": 0, "data": {}}),
+        _JsonResponse({"code": 0, "data": "nope"}),
+    ):
+        _patch_feishu_http(monkeypatch, _Http(response))
+        with pytest.raises(AppException) as caught:
+            await hazard_ledger._upload_photo(
+                "cli_app", "secret", "app", "a.jpg", b"\xff\xd8\xff\x00"
+            )
+        assert caught.value.status_code == 502
+
+
+class _SnapshotResult:
+    def __init__(self, row: object) -> None:
+        self._row = row
+
+    def scalars(self) -> _SnapshotResult:
+        return self
+
+    def first(self) -> object:
+        return self._row
+
+
+class _SnapshotSession:
+    def __init__(self, row: object) -> None:
+        self.row = row
+        self.added: list[object] = []
+        self.committed = False
+
+    async def execute(self, *_args: object, **_kwargs: object) -> _SnapshotResult:
+        return _SnapshotResult(self.row)
+
+    def add(self, item: object) -> None:
+        self.added.append(item)
+
+    async def commit(self) -> None:
+        self.committed = True
+
+
+@pytest.mark.asyncio
+async def test_snapshot_inserts_a_missing_copy_then_updates_it() -> None:
+    from app.modules.environment import hazard_ledger
+
+    fresh = _SnapshotSession(None)
+    await hazard_ledger._save_snapshot(
+        fresh,  # type: ignore[arg-type]
+        table_id="tblDaily",
+        tab_name="每日",
+        payload={"columns": ["隐患内容"], "rows": [{"record_id": "rec1"}]},
+    )
+    assert fresh.committed is True
+    assert len(fresh.added) == 1
+    stored = SimpleNamespace(tab_name="", columns=[], rows=[], synced_at=None)
+    updated = _SnapshotSession(stored)
+    await hazard_ledger._save_snapshot(
+        updated,  # type: ignore[arg-type]
+        table_id="tblDaily",
+        tab_name="每日",
+        payload={"columns": "bad", "rows": "bad"},
+    )
+    assert stored.tab_name == "每日"
+    assert stored.columns == []
+    assert stored.rows == []
+    assert updated.committed is True
+
+
+@pytest.mark.asyncio
+async def test_create_record_writes_the_table_and_refreshes_the_copy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import base64
+
+    from app.modules.environment import hazard_ledger
+
+    async def binding(_session: object) -> tuple[object, list[dict[str, str]]]:
+        return SimpleNamespace(app_token="app"), [
+            {"table_id": "tblDaily", "tab_name": "每日"}
+        ]
+
+    async def credentials(_session: object) -> tuple[str, str]:
+        return "cli_app", "secret"
+
+    class Client:
+        def __init__(self) -> None:
+            self.fields: object = [
+                {"field_name": "隐患内容", "type": 1},
+                {"field_name": "责任人", "type": 11},
+                {"field_name": "整改前照片", "type": 17},
+            ]
+            self.fail: Exception | None = None
+            self.created: dict[str, object] | str = {
+                "record_id": "rec1",
+                "fields": {"编号": "HZ-1"},
+            }
+            self.user_id_type = ""
+
+        async def list_fields(self, _table_id: str) -> object:
+            return self.fields
+
+        async def create_record(
+            self, _table_id: str, _payload: object, user_id_type: str = "open_id"
+        ) -> object:
+            self.user_id_type = user_id_type
+            if self.fail is not None:
+                raise self.fail
+            return self.created
+
+    client = Client()
+    saved: list[str] = []
+
+    async def upload(*_args: object, **_kwargs: object) -> str:
+        return "boxcnPhoto"
+
+    async def refreshed(_session: object, _table_id: str) -> dict[str, object]:
+        return {"columns": ["编号"], "rows": []}
+
+    async def save(_session: object, **kwargs: object) -> None:
+        saved.append(str(kwargs["table_id"]))
+
+    monkeypatch.setattr(hazard_ledger, "_require_binding", binding)
+    monkeypatch.setattr(hazard_ledger, "_credentials", credentials)
+    monkeypatch.setattr(hazard_ledger, "_client", lambda *_args, **_kwargs: client)
+    monkeypatch.setattr(hazard_ledger, "_upload_photo", upload)
+    monkeypatch.setattr(hazard_ledger, "fetch_records", refreshed)
+    monkeypatch.setattr(hazard_ledger, "_save_snapshot", save)
+    jpeg = base64.b64encode(b"\xff\xd8\xff\x00").decode()
+    created = await hazard_ledger.create_record(
+        None,  # type: ignore[arg-type]
+        table_id="tblDaily",
+        values={"隐患内容": "孔洞未封堵"},
+        people={"责任人": ["ou_person_1"]},
+        files={"整改前照片": [{"name": "a.jpg", "content_base64": jpeg}]},
+    )
+    assert created == {"record_id": "rec1", "number": "HZ-1"}
+    assert saved == ["tblDaily"]
+    assert client.user_id_type == "open_id"
+
+    client.created = {"record_id": "rec2", "fields": {"编号": ""}}
+    union = await hazard_ledger.create_record(
+        None,  # type: ignore[arg-type]
+        table_id=" tblDaily ",
+        values={"隐患内容": "再记一条"},
+        people={"责任人": ["on_union_1"]},
+        files={},
+    )
+    assert union["number"] == ""
+    assert client.user_id_type == "union_id"
+
+    client.fields = None
+    with pytest.raises(AppException):
+        await hazard_ledger.create_record(
+            None,  # type: ignore[arg-type]
+            table_id="tblDaily",
+            values={},
+            people={},
+            files={},
+        )
+    client.fields = [{"field_name": "隐患内容", "type": 1}]
+    client.fail = RuntimeError("upstream")
+    with pytest.raises(AppException) as upstream:
+        await hazard_ledger.create_record(
+            None,  # type: ignore[arg-type]
+            table_id="tblDaily",
+            values={"隐患内容": "孔洞"},
+            people={},
+            files={},
+        )
+    assert upstream.value.status_code == 502
+    client.fail = hazard_error(422, "表不存在", "ENVIRONMENT_HAZARD_TABLE")
+    with pytest.raises(AppException) as rejected:
+        await hazard_ledger.create_record(
+            None,  # type: ignore[arg-type]
+            table_id="tblDaily",
+            values={"隐患内容": "孔洞"},
+            people={},
+            files={},
+        )
+    assert rejected.value.detail_msg["error_code"] == "ENVIRONMENT_HAZARD_TABLE"
+
+    async def refresh_fails(_session: object, _table_id: str) -> dict[str, object]:
+        raise hazard_error(502, "飞书多维表格读取失败", "ENVIRONMENT_HAZARD_UPSTREAM")
+
+    client.fail = None
+    client.created = "not-a-record"
+    monkeypatch.setattr(hazard_ledger, "fetch_records", refresh_fails)
+    bare = await hazard_ledger.create_record(
+        None,  # type: ignore[arg-type]
+        table_id="tblDaily",
+        values={"隐患内容": "孔洞"},
+        people={},
+        files={},
+    )
+    assert bare == {"record_id": "", "number": ""}
+    with pytest.raises(AppException) as missing:
+        await hazard_ledger.create_record(
+            None,  # type: ignore[arg-type]
+            table_id="tblOther",
+            values={"隐患内容": "孔洞"},
+            people={},
+            files={},
+        )
+    assert missing.value.detail_msg["error_code"] == "ENVIRONMENT_HAZARD_TABLE"
+
+
+@pytest.mark.asyncio
+async def test_create_routes_return_fields_people_and_the_new_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def fields(_db: object, table_id: str) -> dict[str, object]:
+        assert table_id == "tblDaily"
+        return {"fields": [{"name": "隐患内容", "kind": "text", "options": []}]}
+
+    async def people(_db: object, keyword: str) -> list[dict[str, str]]:
+        assert keyword == "施"
+        return [{"feishu_open_id": "ou_person_1", "display_name": "施阳"}]
+
+    async def created(_db: object, **kwargs: object) -> dict[str, str]:
+        files = kwargs["files"]
+        assert isinstance(files, dict)
+        assert files["整改前照片"][0]["name"] == "a.jpg"
+        return {"record_id": "rec1", "number": "HZ-1"}
+
+    monkeypatch.setattr("app.modules.environment.hazard_api.form_fields", fields)
+    monkeypatch.setattr("app.modules.environment.hazard_api.search_people", people)
+    monkeypatch.setattr("app.modules.environment.hazard_api.create_record", created)
+
+    async def database() -> AsyncIterator[None]:
+        yield None
+
+    from app.core.database import get_db
+
+    app.dependency_overrides[get_current_user] = lambda: SimpleNamespace(
+        id=uuid4(), role="admin", name="管理员"
+    )
+    app.dependency_overrides[get_db] = database
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://test",
+            headers={"X-Dazah-Page-Key": "environment:hazards"},
+        ) as client:
+            field_response = await client.get(
+                "/api/v1/environment/hazards/fields", params={"table_id": "tblDaily"}
+            )
+            people_response = await client.get(
+                "/api/v1/environment/hazards/people", params={"keyword": "施"}
+            )
+            create_response = await client.post(
+                "/api/v1/environment/hazards/records",
+                json={
+                    "table_id": "tblDaily",
+                    "values": {"隐患内容": "孔洞未封堵"},
+                    "people": {"责任人": ["ou_person_1"]},
+                    "files": {
+                        "整改前照片": [{"name": "a.jpg", "content_base64": "abc"}]
+                    },
+                },
+            )
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+        app.dependency_overrides.pop(get_db, None)
+
+    assert field_response.status_code == 200, field_response.text
+    assert people_response.json()["data"][0]["display_name"] == "施阳"
+    assert create_response.json()["data"]["number"] == "HZ-1"

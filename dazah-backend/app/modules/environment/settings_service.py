@@ -191,9 +191,7 @@ async def test_settings(session: AsyncSession) -> dict[str, object]:
 
 
 async def search_users(session: AsyncSession, keyword: str) -> list[dict[str, str]]:
-    """按姓名搜索已绑定飞书的在职用户，和安全模块选人用的是同一张用户表。"""
-    from app.platform.identity.models import User
-
+    """和安全通知选人同一批：系统里已绑定飞书的在职员工，按姓名搜索。"""
     stmt = (
         select(User.name, User.department, User.feishu_open_id)
         .where(User.is_deleted.is_(False))
@@ -201,7 +199,7 @@ async def search_users(session: AsyncSession, keyword: str) -> list[dict[str, st
         .where(User.feishu_open_id.is_not(None))
         .where(User.feishu_open_id != "")
         .order_by(User.name.asc())
-        .limit(50)
+        .limit(5000)
     )
     needle = keyword.strip()
     if needle:
@@ -217,6 +215,60 @@ async def search_users(session: AsyncSession, keyword: str) -> list[dict[str, st
         display = f"{name}（{department}）" if department else name
         listed.append({"feishu_open_id": open_id, "display_name": display})
     return listed
+
+
+async def _bound_system_users(
+    session: AsyncSession, keyword: str
+) -> list[dict[str, str]]:
+    stmt = (
+        select(User.name, User.feishu_open_id)
+        .where(User.is_deleted.is_(False))
+        .where(User.status == "active")
+        .where(User.feishu_open_id.is_not(None))
+        .where(User.feishu_open_id != "")
+        .order_by(User.name.asc())
+        .limit(5000)
+    )
+    needle = keyword.strip()
+    if needle:
+        stmt = stmt.where(User.name.ilike(f"%{needle}%"))
+    rows = (await session.execute(stmt)).all()
+    people = []
+    for name, open_id in rows:
+        shown = str(name or "").strip()
+        identity = str(open_id or "").strip()
+        if shown and identity:
+            people.append({"feishu_open_id": identity, "display_name": shown})
+    return people
+
+
+def _filter_directory(
+    people: list[dict[str, str]], keyword: str
+) -> list[dict[str, str]]:
+    needle = keyword.strip()
+    listed = []
+    for person in people:
+        open_id = str(
+            person.get("open_id") or person.get("feishu_open_id") or ""
+        ).strip()
+        name = str(person.get("name") or person.get("display_name") or "").strip()
+        if not open_id or not name:
+            continue
+        if needle and needle not in name:
+            continue
+        listed.append({"feishu_open_id": open_id, "display_name": name})
+    return listed
+
+
+def _merge_people(*groups: list[dict[str, str]]) -> list[dict[str, str]]:
+    merged: dict[str, str] = {}
+    for group in groups:
+        for person in group:
+            merged.setdefault(person["feishu_open_id"], person["display_name"])
+    return [
+        {"feishu_open_id": open_id, "display_name": name}
+        for open_id, name in sorted(merged.items(), key=lambda item: item[1])
+    ]
 
 
 async def _replace_recipients(

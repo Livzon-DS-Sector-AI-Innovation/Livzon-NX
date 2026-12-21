@@ -185,6 +185,24 @@ describe('SchedulingPage archive flow', () => {
     expect(text).toContain('不设行数上限')
   })
 
+  it('keeps all four FA archive actions on one line with the longer Feishu download label', async () => {
+    useProductContextStore.getState().setProductCode('FA')
+    actions.getScheduleConstraints.mockResolvedValue({ code: 200, data: {} })
+    actions.getScheduleExcelArchives.mockResolvedValue({
+      code: 200,
+      data: [{ ...ARCHIVE_SUMMARY[0], file_name: '飞书排产导出_20261210.xlsx', created_by_name: null }],
+    })
+    await render()
+    const cell = container.querySelector('a[href$="/file"]')?.closest('td')
+    expect(cell?.querySelectorAll('button, a')).toHaveLength(4)
+    expect(cell?.textContent).toContain('下载飞书 Excel')
+    expect(cell?.querySelector('[aria-label="删除排产存档"]')).not.toBeNull()
+    // 按钮和间距实测 311px，另需两侧各 8px 的单元格内边距。
+    const column = cell?.closest('table')?.querySelector<HTMLTableColElement>('colgroup col:last-child')
+    expect(parseFloat(column?.style.width ?? '')).toBeGreaterThanOrEqual(327)
+    expect((cell?.firstElementChild as HTMLElement).style.flexWrap).not.toBe('wrap')
+  })
+
   it('identifies Feishu workbook exports, snapshots, and uploaded originals on the download links', async () => {
     useProductContextStore.getState().setProductCode('DR')
     actions.getScheduleExcelArchives.mockResolvedValue({

@@ -12,6 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.response import success_response
+from app.modules.equipment.api.workshop_params import (
+    DowntimeWorkshopQuery,
+    OptionalDowntimeWorkshopQuery,
+)
 from app.modules.equipment.downtime_public import downtime_workshops
 from app.modules.equipment.models.downtime import DowntimeEvent, DowntimeImpact
 from app.modules.equipment.models.equipment import Equipment
@@ -64,7 +68,7 @@ async def _require_downtime_operator(
     summary="按车间查找可登记停机的设备",
 )
 async def downtime_equipment(
-    workshop: str = Query(min_length=1, max_length=10),
+    workshop: DowntimeWorkshopQuery,
     keyword: str = Query("", max_length=64),
     db: AsyncSession = Depends(get_db),
     actor: User = Depends(require_current_user),
@@ -94,7 +98,7 @@ async def downtime_equipment(
 )
 async def list_downtime(
     month: date,
-    workshop: str | None = Query(None, max_length=10),
+    workshop: OptionalDowntimeWorkshopQuery = None,
     equipment_id: UUID | None = None,
     state: Literal["open", "closed"] | None = None,
     event_id: UUID | None = None,

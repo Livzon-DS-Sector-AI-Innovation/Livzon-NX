@@ -1,10 +1,11 @@
 'use client'
 
+import { useViewFields } from '@/components/shared/PageViewState'
 import { useEffect } from 'react'
 import Link from 'next/link'
 import { useRouter, usePathname, useSearchParams } from 'next/navigation'
 import { ApartmentOutlined } from '@ant-design/icons'
-import type { WorkshopSummary } from '@/types/equipment-workshops'
+import { equipmentWorkshopCode, type WorkshopSummary } from '@/types/equipment-workshops'
 
 // 车间专属色（与生产产线块同一套调色板；未列出的新车间用默认色）
 const WORKSHOP_COLORS: Record<string, string> = {
@@ -14,7 +15,7 @@ const WORKSHOP_COLORS: Record<string, string> = {
   '102-2': '#389e0d',
   '103': '#c41d7f',
   '201-1': '#5645d4',
-  '201-2': '#08979c',
+  '201-2-mc': '#08979c',
   '201-3': '#cf1322',
   '203': '#d4b106',
 }
@@ -36,6 +37,13 @@ interface WorkshopNavBlocksProps {
 
 function workshopHref(pathname: string, query: string, code: string): string {
   const params = new URLSearchParams(query)
+  // Normalizing an old code retains its filters. A different workshop has its own view.
+  const previous = params.get('workshop')
+  if (!previous || equipmentWorkshopCode(previous) !== code) {
+    for (const key of [...params.keys()]) {
+      if (!['module', 'workshop', 'tab'].includes(key)) params.delete(key)
+    }
+  }
   params.set('workshop', code)
   return `${pathname}?${params}`
 }
@@ -44,19 +52,33 @@ export function WorkshopNavBlocks({ workshops, selectedCode, restoreSelection }:
   const router = useRouter()
   const pathname = usePathname()
   const query = useSearchParams().toString()
+  const fields = useViewFields()
+  const moduleName = new URLSearchParams(query).get('module') ?? ''
+  const memoryKey = fields ? WORKSHOP_STORAGE_KEY + ':' + fields.account + ':' + moduleName : WORKSHOP_STORAGE_KEY
 
   // A saved choice is only applied when it is present in the authorized snapshot.
   useEffect(() => {
-    if (!restoreSelection) return
+    const requested = new URLSearchParams(query).get('workshop')
+    if (requested && requested !== selectedCode && equipmentWorkshopCode(requested) === selectedCode) {
+      router.replace(workshopHref(pathname, query, selectedCode), { scroll: false })
+      return
+    }
     try {
-      const saved = window.localStorage.getItem(WORKSHOP_STORAGE_KEY)
-      if (saved && saved !== selectedCode && workshops.some(({ code }) => code === saved)) {
-        router.replace(workshopHref(pathname, query, saved), { scroll: false })
+      const storage = fields ? window.sessionStorage : window.localStorage
+      if (!restoreSelection) {
+        if (selectedCode && requested === selectedCode) storage.setItem(memoryKey, selectedCode)
+        return
       }
+      const saved = storage.getItem(memoryKey)
+      if (!saved) return
+      const code = equipmentWorkshopCode(saved)
+      if (!workshops.some((workshop) => workshop.code === code)) return
+      if (code !== selectedCode) router.replace(workshopHref(pathname, query, code), { scroll: false })
+      if (code !== saved) storage.setItem(memoryKey, code)
     } catch {
       // Use the server selection when browser storage is unavailable.
     }
-  }, [pathname, query, restoreSelection, router, selectedCode, workshops])
+  }, [pathname, query, restoreSelection, router, selectedCode, workshops, fields, memoryKey])
 
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 6 }}>
@@ -74,7 +96,8 @@ export function WorkshopNavBlocks({ workshops, selectedCode, restoreSelection }:
               aria-current={isActive ? 'location' : undefined}
               onNavigate={() => {
                 try {
-                  window.localStorage.setItem(WORKSHOP_STORAGE_KEY, ws.code)
+                  const storage = fields ? window.sessionStorage : window.localStorage
+                  storage.setItem(memoryKey, ws.code)
                 } catch {
                   // The URL still carries the current choice.
                 }

@@ -757,6 +757,7 @@ export interface BoardMaintenance {
 }
 
 export interface FermentationBatchActual {
+  version?: string
   id: string
   batch_no: string
   /** 放罐罐号（由排产存档解析，缺失为 null） */
@@ -773,6 +774,7 @@ export interface FermentationBatchActual {
 }
 
 export interface FermentationBatchActualFormData {
+  expected_version?: string
   batch_no: string
   dump_date?: string | null
   inoculated_at?: string | null

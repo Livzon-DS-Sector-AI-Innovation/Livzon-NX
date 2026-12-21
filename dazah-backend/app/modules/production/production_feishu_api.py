@@ -13,7 +13,7 @@ from app.core.database import get_db  # noqa: E402
 from app.core.response import success_response  # noqa: E402
 from app.core.secrets import decrypt_secret, encrypt_secret  # noqa: E402
 from app.modules.production import feishu_links as links  # noqa: E402
-from app.modules.production import yield_group
+from app.modules.production import yield_group, yield_operations
 from app.modules.production.feishu_sheet_source import read_text_sheet  # noqa: E402
 from app.modules.production.production_feishu_client import (  # noqa: E402
     ProductionFeishuClient,  # noqa: E402
@@ -24,6 +24,7 @@ from app.modules.production.production_feishu_models import (  # noqa: E402
 from app.modules.production.production_plan_service import (  # noqa: E402
     sync_config_by_target,
 )
+from app.modules.production.production_stage_access import overview_product_stages
 from app.modules.production.schedule_feishu_sync import (  # noqa: E402
     PRODUCT_CODES,
     SCHEDULE_SYNC_TARGET,
@@ -34,6 +35,7 @@ from app.platform.identity.data_scope import (  # noqa: E402
     current_page_visible_sections,
 )
 from app.platform.identity.deps import CurrentUser
+from app.platform.identity.page_permissions import PagePermissionService
 from app.platform.integrations.feishu.client import FeishuClient  # noqa: E402
 from app.shared.module_api import create_module_router  # noqa: E402
 from app.shared.module_registry import MODULES_BY_CODE  # noqa: E402
@@ -169,6 +171,53 @@ async def put_yield_group(
         raise HTTPException(401, "请先登录")
     return success_response(
         await yield_group.save_config(session, product, body, current_user.id)
+    )
+
+
+@router.get(
+    "/feishu/schedule/yield-group/{product}/records",
+    response_model=ApiResponseEnvelope[yield_operations.YieldRecords],
+    summary="查看产量填报和发送记录",
+)
+async def get_yield_records(
+    product: yield_group.Product,
+    current_user: CurrentUser,
+    batch: str = Query("", max_length=64),
+    session: AsyncSession = Depends(get_db),
+) -> Any:
+    _require_yield_group_product(product)
+    if current_user is None:
+        raise HTTPException(401, "请先登录")
+    show = (
+        current_user.role == "admin"
+        or overview_product_stages(
+            await PagePermissionService().effective_grants(session, user=current_user),
+            product,
+        )[0]
+    )
+    return success_response(
+        await yield_operations.records(session, product, batch, show)
+    )
+
+
+@router.post(
+    "/feishu/schedule/yield-group/{product}/command",
+    response_model=ApiResponseEnvelope[yield_operations.YieldResult],
+    summary="检测产量填报连接、模拟试发、补发、提醒或撤销",
+)
+async def execute_yield_command(
+    product: yield_group.Product,
+    body: yield_operations.YieldCommand,
+    current_user: CurrentUser,
+    session: AsyncSession = Depends(get_db),
+) -> Any:
+    _require_yield_group_product(product)
+    if current_user is None:
+        raise HTTPException(401, "请先登录")
+    return success_response(
+        await yield_operations.execute(
+            session, product, body, current_user.name or "未设置姓名", current_user.id
+        )
     )
 
 

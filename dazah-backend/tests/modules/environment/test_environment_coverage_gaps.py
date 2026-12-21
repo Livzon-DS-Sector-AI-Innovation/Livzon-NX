@@ -1219,9 +1219,7 @@ async def test_settings_search_test_and_create(monkeypatch: pytest.MonkeyPatch) 
                         SimpleNamespace(
                             name="施阳", department="安全科", feishu_open_id="ou_1"
                         ),
-                        SimpleNamespace(
-                            name="空", department="", feishu_open_id=""
-                        ),
+                        SimpleNamespace(name="空", department="", feishu_open_id=""),
                     ]
                 )
             ]
@@ -1229,6 +1227,22 @@ async def test_settings_search_test_and_create(monkeypatch: pytest.MonkeyPatch) 
         "施",
     )
     assert listed == [{"feishu_open_id": "ou_1", "display_name": "施阳（安全科）"}]
+
+
+@pytest.mark.asyncio
+async def test_bound_system_users_skip_blank_names() -> None:
+    from app.modules.environment import settings_service
+
+    session = _Queue(
+        [
+            _Result(rows=[("李楠", "ou_li"), ("", "ou_blank"), ("无名", "  ")]),
+            _Result(rows=[("施阳", "ou_shi")]),
+        ]
+    )
+    matched = await settings_service._bound_system_users(session, "李")  # type: ignore[arg-type]
+    assert matched == [{"feishu_open_id": "ou_li", "display_name": "李楠"}]
+    everyone = await settings_service._bound_system_users(session, "")  # type: ignore[arg-type]
+    assert everyone == [{"feishu_open_id": "ou_shi", "display_name": "施阳"}]
 
 
 @pytest.mark.asyncio

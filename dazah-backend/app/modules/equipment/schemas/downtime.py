@@ -4,6 +4,8 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
+from app.modules.equipment.workshop_codes import WorkshopCode
+
 Reason = Annotated[
     str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)
 ]
@@ -57,7 +59,7 @@ class DowntimeOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: UUID
-    workshop_code: str
+    workshop_code: WorkshopCode
     equipment_id: UUID
     equipment_name: str
     repair_id: UUID | None

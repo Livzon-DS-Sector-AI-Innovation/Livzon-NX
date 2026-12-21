@@ -3,6 +3,7 @@
 // 数据源：102 发酵车间排产 Excel 的放罐计划（后端解析），即提炼车间接罐计划
 // 接罐执行确认：待接罐 → 确认接罐 / 填报延期 →（无资质）待班组长审批
 
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { App, Button, Card, Col, Descriptions, Form, Input, Modal, Row, Select, Space, Spin, Statistic, Table, Tag, Typography, Upload } from 'antd'
@@ -59,9 +60,12 @@ export default function Scheduling2013Page() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   // 默认显示当前月份（如数据里无当前月份则回退为全部）
-  const [month, setMonth] = useState(dayjs().format('YYYY-MM'))
-  const [tank, setTank] = useState('')
-  const [status, setStatus] = useState('')
+  const [month, setMonth] = useViewState<string>('month', dayjs().format('YYYY-MM'), {
+    read: raw => raw === 'all' ? '' : view.month.read(raw),
+    write: value => value || 'all',
+  })
+  const [tank, setTank] = useViewState<string>('tank', '', view.text)
+  const [status, setStatus] = useViewState<string>('status', '', view.text)
 
   // 三个操作弹窗的目标行 + 表单
   const [confirmTarget, setConfirmTarget] = useState<DumpPlan | null>(null)
@@ -203,9 +207,9 @@ export default function Scheduling2013Page() {
   // 数据加载后：若当前月份不在可选项（当月无排产），回退显示全部
   useEffect(() => {
     if (month && monthOptions.length > 0 && !monthOptions.includes(month)) {
-      setMonth('') // eslint-disable-line react-hooks/set-state-in-effect
+      setMonth('')
     }
-  }, [month, monthOptions])
+  }, [month, monthOptions, setMonth])
   const tankOptions = useMemo(() => [...new Set(items.map((i) => i.tank_no))].sort(), [items])
 
   const filtered = useMemo(() => items.filter((i) => {

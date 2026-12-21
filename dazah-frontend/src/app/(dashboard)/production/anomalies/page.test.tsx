@@ -1,5 +1,6 @@
 /* @vitest-environment happy-dom */
 
+import { PageViewState } from '@/components/shared/PageViewState'
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { App } from 'antd'
@@ -462,6 +463,31 @@ describe('生产历史记录页 · 批次和日期', () => {
         { scroll: false },
       )
     } finally { vi.unstubAllGlobals() }
+  })
+
+  it('按地址恢复日期、种子罐和发酵罐，二次站内跳转不会沿用前一个批号', async () => {
+    container = document.createElement('div')
+    root = createRoot(container)
+    const visit = async (query: string) => {
+      navigation.query = query
+      history.replaceState(null, '', '/production/anomalies?' + query)
+      await act(async () => root.render(<PageViewState><App><ProductionAnomaliesPage /></App></PageViewState>))
+      await act(async () => wait(50))
+    }
+    try {
+      await visit('product=MC&batch=MC-26350&seed=A201&tank=A303&dates=2026-12-01,2026-12-31&view=daily&pending=1')
+      expect(actions.getScheduleDailySummary).toHaveBeenLastCalledWith({
+        product: 'MC', batch_no: 'MC-26350', seed_tank_no: 'A201', ferment_tank_no: 'A303',
+        date_from: '2026-12-01', date_to: '2026-12-31', only_pending: true,
+      })
+      expect(container.querySelector('.ant-tabs-tab-active')?.textContent).toContain('按日期汇总')
+      await visit('product=MC&all=1')
+      expect(actions.getScheduleDailySummary).toHaveBeenLastCalledWith({ product: 'MC' })
+      expect(container.querySelector<HTMLInputElement>('input[placeholder="批号"]')?.value).toBe('')
+    } finally {
+      sessionStorage.clear()
+      history.replaceState(null, '', '/')
+    }
   })
 
   it('设备履历和发酵批次链接能直接查询不限日期的苯丙氨酸趋势', async () => {

@@ -1,5 +1,6 @@
 'use client'
 
+import { useSaveField, useViewFields, view } from '@/components/shared/PageViewState'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   App,
@@ -96,15 +97,44 @@ export default function ScheduleDailyTable({
   const { message } = App.useApp()
   const [ledgerRevision, setLedgerRevision] = useState(0)
   const [initialRange] = useState<Range>(defaultRange)
-  const [chosenRange, setChosenRange] = useState<Range | null | undefined>(allDates ? null : undefined)
-  const [filters, setFilters] = useState({ ...emptyFilters, batch: initialBatch, ferment: initialTank })
+  const fields = useViewFields()
+  const [start] = useState(() => {
+    const sameProduct = !fields?.get('product') || fields.get('product') === productCode
+    const read = (name: string) => sameProduct ? fields?.get(name) : undefined
+    const filters = {
+      batch: (read('batch') ?? initialBatch).slice(0, 64),
+      seed: (read('seed') ?? '').slice(0, 64),
+      ferment: (read('tank') ?? initialTank).slice(0, 64),
+    }
+    const dates = view.dates(read('dates') ?? '')
+    const valid = dates && (hasTankNumber(filters) || dates[1].diff(dates[0], 'day') < 92)
+    const chosen = valid ? dates : allDates || read('all') === '1' ? null : undefined
+    const range = resolveRange(chosen, filters, initialRange)
+    const status = ['已关联', '仅有实绩', '待录入', '产量缺失', '待核对'].find(v => v === read('status'))
+    const query: ScheduleDailyQueryParams = {
+      product: productCode,
+      ...(filters.batch ? { batch_no: filters.batch } : {}),
+      ...(filters.ferment ? { ferment_tank_no: filters.ferment } : {}),
+      ...(filters.seed ? { seed_tank_no: filters.seed } : {}),
+      ...(range ? asDates(range) : {}),
+      ...(status ? { data_status: status } : {}),
+      ...(read('pending') === '1' ? { only_pending: true } : {}),
+      ...(read('hideBlank') === '1' ? { hide_blank: true } : {}),
+    }
+    return { filters, chosen, query }
+  })
+  const [chosenRange, setChosenRange] = useState<Range | null | undefined>(start.chosen)
+  const [filters, setFilters] = useState(start.filters)
   const range = resolveRange(chosenRange, filters, initialRange)
-  const [query, setQuery] = useState<ScheduleDailyQueryParams>(() => ({
-    product: productCode,
-    ...(initialBatch ? { batch_no: initialBatch } : {}),
-    ...(initialTank ? { ferment_tank_no: initialTank } : {}),
-    ...(!initialBatch && !initialTank && !allDates ? asDates(initialRange) : {}),
-  }))
+  const [query, setQuery] = useState(start.query)
+  useSaveField('batch', query.batch_no)
+  useSaveField('tank', query.ferment_tank_no)
+  useSaveField('seed', query.seed_tank_no)
+  useSaveField('dates', view.range.write(chosenRange))
+  useSaveField('all', chosenRange === null ? '1' : undefined)
+  useSaveField('status', query.data_status)
+  useSaveField('pending', query.only_pending ? '1' : undefined)
+  useSaveField('hideBlank', query.hide_blank ? '1' : undefined)
   const [result, setResult] = useState<{
     data: ScheduleDailyOverview
     query: ScheduleDailyQueryParams
@@ -410,7 +440,7 @@ export default function ScheduleDailyTable({
             key: 'ledger',
             label: '异常台账',
             children: (
-              <ScheduleAnomalyLedger
+              <ScheduleAnomalyLedger currentProduct={productCode}
                 visibleProducts={visibleProducts}
                 canOperate={canOperate}
                 canExport={canExport}

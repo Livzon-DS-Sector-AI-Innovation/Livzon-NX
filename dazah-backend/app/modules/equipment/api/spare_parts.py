@@ -10,6 +10,7 @@ from app.core.database import get_db
 from app.core.deps import CurrentUser
 from app.core.response import paginated_response, success_response
 from app.modules.equipment import service
+from app.modules.equipment.api.workshop_params import OptionalWorkshopQuery
 from app.modules.equipment.schemas import (
     SparePartCreate,
     SparePartResponse,
@@ -40,11 +41,7 @@ async def list_spare_parts(
     category: str | None = Query(None, description="备件分类"),
     keyword: str | None = Query(None, description="关键词搜索"),
     is_active: bool | None = Query(None, description="是否启用"),
-    workshop: str | None = Query(
-        None,
-            pattern=r"^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$",
-            description="车间代码（如 101-1 / dlz）"
-    ),
+    workshop: OptionalWorkshopQuery = None,
     page: int = Query(1, ge=1, description="页码"),
     page_size: int = Query(20, ge=1, le=200, description="每页数量"),
     db: AsyncSession = Depends(get_db),

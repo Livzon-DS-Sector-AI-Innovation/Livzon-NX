@@ -28,6 +28,8 @@ def test_hazard_reads_and_settings_writes_use_separate_pages() -> None:
     for method, path in (
         ("GET", "/api/v1/environment/hazards/tabs"),
         ("GET", "/api/v1/environment/hazards/records"),
+        ("GET", "/api/v1/environment/hazards/fields"),
+        ("GET", "/api/v1/environment/hazards/people"),
         (
             "GET",
             "/api/v1/environment/hazards/records/{record_id}/attachments/content",
@@ -41,6 +43,10 @@ def test_hazard_reads_and_settings_writes_use_separate_pages() -> None:
         assert binding is not None
         assert binding.page_keys == ("environment:hazards",)
         assert binding.permission == "query"
+    created = api_binding_for_route("POST", "/api/v1/environment/hazards/records")
+    assert created is not None
+    assert created.page_keys == ("environment:hazards",)
+    assert created.permission == "operate"
     for method, path in (
         ("PUT", "/api/v1/environment/hazards/config"),
         ("POST", "/api/v1/environment/hazards/resolve"),

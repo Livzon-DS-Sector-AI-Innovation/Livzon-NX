@@ -1,5 +1,6 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useViewState, view } from '@/components/shared/PageViewState'
+import { useEffect, useState, useCallback } from 'react'
 import { Table, Select, Card, Typography, Button, Space, Pagination } from 'antd'
 import { ArrowLeftOutlined, ReloadOutlined } from '@ant-design/icons'
 import { useRouter } from 'next/navigation'
@@ -26,12 +27,12 @@ export default function PlateRecoveryPage() {
   const [data, setData] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
   const [total, setTotal] = useState(0)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
-  const [month, setMonth] = useState<number>(0)
+  const [page, setPage] = useViewState<number>('page', 1, view.page)
+  const [pageSize, setPageSize] = useViewState<number>('size', 20, view.size)
+  const [month, setMonth] = useViewState<number>('month', 0, view.integer(0, 12))
   const [avgData, setAvgData] = useState<any[]>([])
   const [avgCols, setAvgCols] = useState<string[]>([])
-  const load = async (p = 1, ps = 20) => {
+  const load = useCallback(async (p: number, ps: number) => {
     setLoading(true)
     try {
       const r = await fetch(`/api/v1/production/fa/plate-recovery/list?page=${p}&page_size=${ps}${month > 0 ? `&month=${month}` : ''}`)
@@ -39,8 +40,8 @@ export default function PlateRecoveryPage() {
       if (json.code === 200) { setData(json.data.items || []); setTotal(json.data.total || 0) }
     } catch (e) { console.error(e) }
     finally { setLoading(false) }
-  }
-  useEffect(() => { load() }, [month])
+  }, [month])
+  useEffect(() => { void Promise.resolve().then(() => load(page, pageSize)) }, [load, page, pageSize])
 useEffect(() => {    fetch(`/api/v1/production/fa/monthly-averages?table=plate_recovery_records`)      .then(r => r.json()).then(j => { if(j.code===200){setAvgData(j.data.data||[]);setAvgCols(j.data.columns||[])} }).catch(()=>{})  }, [])
   return (
     <div className="p-6">
@@ -93,7 +94,7 @@ useEffect(() => {    fetch(`/api/v1/production/fa/monthly-averages?table=plate_r
         <div style={{ marginTop: 12, textAlign: 'right' }}>
           <Pagination total={total} current={page} pageSize={pageSize} showTotal={(t)=>`共 ${t} 条`}
             showSizeChanger pageSizeOptions={['10','20','50','100']}
-            onChange={(p,ps)=>{if(ps!==pageSize)p=1;setPage(p);setPageSize(ps);load(p,ps)}} />
+            onChange={(p,ps)=>{if(ps!==pageSize)p=1;setPage(p);setPageSize(ps)}} />
         </div>
       </Card>
     </div>

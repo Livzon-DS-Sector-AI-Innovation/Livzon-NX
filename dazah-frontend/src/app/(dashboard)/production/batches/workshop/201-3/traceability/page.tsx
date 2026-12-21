@@ -1,4 +1,5 @@
 'use client'
+import { useViewFields } from '@/components/shared/PageViewState'
 import PlatformNotice from '@/components/shared/PlatformNotice'
 // 全链路追溯页面 — DR 多拉菌素批次血链横向流程图 + 收率递推 + 断链标注 + 分析面板
 // 数据源：/api/v1/production/dr（六工段表隐式关联，无 batch_lineage 血链表）
@@ -532,9 +533,21 @@ function TraceabilityPage() {
   const { message } = App.useApp()
 
   // URL 参数自动追溯
-  const urlStage = searchParams.get('stage') || ''
-  const urlBatch = searchParams.get('batch_no') || ''
+  // DR 工段下拉（追溯目标工段；DR-xxx 同名歧义时用于消歧）
+  const STAGE_OPTIONS = [
+    { value: 'fermentation', label: '发酵批' },
+    { value: 'extraction', label: '萃取批' },
+    { value: 'chromatography', label: '层析及一次结晶' },
+    { value: 'first_refinement', label: '一次精制' },
+    { value: 'second_refinement', label: '二次精制' },
+    { value: 'third_refinement', label: '三次精制' },
+    { value: 'fourth_refinement', label: '四次精制' },
+  ]
 
+  const fields = useViewFields()
+  const requested = fields?.get('stage') ?? searchParams.get('stage')
+  const urlStage = STAGE_OPTIONS.find(item => item.value === requested)?.value
+  const urlBatch = (fields?.get('batch_no') ?? searchParams.get('batch_no') ?? '').slice(0, 128)
   const [stage, setStage] = useState<string>(urlStage || 'second_refinement')
   const [batchNo, setBatchNo] = useState(urlBatch)
   const [loading, setLoading] = useState(false)
@@ -547,20 +560,11 @@ function TraceabilityPage() {
 
   const flowRef = useRef<HTMLDivElement>(null)
 
-  // DR 工段下拉（追溯目标工段；DR-xxx 同名歧义时用于消歧）
-  const STAGE_OPTIONS = [
-    { value: 'fermentation', label: '发酵批' },
-    { value: 'extraction', label: '萃取批' },
-    { value: 'chromatography', label: '层析及一次结晶' },
-    { value: 'first_refinement', label: '一次精制' },
-    { value: 'second_refinement', label: '二次精制' },
-    { value: 'third_refinement', label: '三次精制' },
-    { value: 'fourth_refinement', label: '四次精制' },
-  ]
-
   // ── 全链路追溯 ──
   const doTrace = useCallback(async () => {
     if (!batchNo.trim()) return
+    fields?.save('stage', stage, false)
+    fields?.save('batch_no', batchNo.trim(), false)
     setLoading(true)
     try {
       const [traceR, funnelR] = await Promise.all([
@@ -579,7 +583,7 @@ function TraceabilityPage() {
     } finally {
       setLoading(false)
     }
-  }, [batchNo, stage, message])
+  }, [fields, batchNo, stage, message])
 
   const exportFlow = useCallback(async () => {
     if (!flowRef.current) return

@@ -32,7 +32,7 @@ import BoardNavBlocks from '@/components/production/board-nav-blocks'
 import ScheduleBatchNumberCheck from '@/components/production/ScheduleBatchNumberCheck'
 import SyncSettingsButton from '@/components/production/SyncSettingsButton'
 import YieldGroupSettings from '@/components/production/YieldGroupSettings'
-import { useProductContextStore } from '@/stores/product-context'
+import { useBoardProduct } from '@/components/production/useBoardProduct'
 import { useAuthStore } from '@/stores/auth'
 import { PRODUCTION_SCHEDULING_SECTIONS } from '@/lib/production-overview-sections'
 import {
@@ -238,7 +238,6 @@ function describeFeishuSync(
 
 export default function SchedulingPage() {
   const user = useAuthStore((state) => state.user)
-  const selectedProduct = useProductContextStore((state) => state.productCode)
   const { authorizationKey } = useProductionPermissions(PRODUCTION_PAGE_KEYS.scheduling)
   const visibleProducts = PRODUCTION_SCHEDULING_SECTIONS.filter(
     (item) => hasProductionSchedulingProduct(user, item.key),
@@ -249,6 +248,7 @@ export default function SchedulingPage() {
       (item) => !hasProductionSchedulingProduct(user, item.key),
     ).map((item) => item.key),
   ], [user])
+  const { product: selectedProduct, select } = useBoardProduct(visibleProducts.map(item => item.key))
   const product = visibleProducts.find((item) => item.key === selectedProduct)
     ?? visibleProducts[0]
   if (!product) return (
@@ -261,12 +261,14 @@ export default function SchedulingPage() {
       key={`${product.key}:${authorizationKey}`}
       productCode={product.key}
       productName={product.key === 'LN' ? '盐酸林可霉素' : product.label}
+      onProduct={select}
       hideCodes={hideCodes}
     />
   )
 }
 
-function SchedulingContent({ productCode, productName, hideCodes }: {
+function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
+  onProduct: (code: string) => void
   productCode: string
   productName: string
   hideCodes: readonly string[]
@@ -692,6 +694,8 @@ function SchedulingContent({ productCode, productName, hideCodes }: {
     )
   }, [active, loadingActive, canExport])
 
+  // 查看及单元格内边距，另按可见按钮预留间距。下载以「下载飞书 Excel」为准。
+  const archiveActionsWidth = 96 + (isFa ? 72 : 0) + (canExport ? 144 : 0) + (canDelete ? 40 : 0)
   const listColumns = [
     {
       // 弹性列：吸收剩余宽度，其余固定宽列贴表格右侧
@@ -732,11 +736,9 @@ function SchedulingContent({ productCode, productName, hideCodes }: {
         value ? new Date(value).toLocaleString() : '',
     },
     {
-      // 「查看+校验+下载原件+删除」四按钮合计约 270px，
-      // 列宽不足会把删除按钮顶出单元格，留足余量
-      title: '操作', key: 'actions', width: 310,
+      title: '操作', key: 'actions', width: archiveActionsWidth,
       render: (_: unknown, record: ScheduleExcelArchive) => (
-        <Space size={4} wrap onClick={(e) => e.stopPropagation()}>
+        <Space size={4} onClick={(e) => e.stopPropagation()}>
           <Button size="small" icon={<EyeOutlined />} onClick={() => openArchive(record.id)}>
             查看
           </Button>
@@ -771,7 +773,7 @@ function SchedulingContent({ productCode, productName, hideCodes }: {
 
   return (
     <div className="p-6">
-      <BoardNavBlocks hideCodes={hideCodes} />
+      <BoardNavBlocks hideCodes={hideCodes} product={productCode} onProduct={onProduct} />
       <style>{`
         .scheduling-table .ant-table-cell {
           padding: 6px 8px !important;
@@ -911,6 +913,7 @@ function SchedulingContent({ productCode, productName, hideCodes }: {
           loading={listStatus === 'loading'}
           columns={listColumns}
           dataSource={archives}
+          scroll={{ x: 760 + archiveActionsWidth }}
           pagination={{ pageSize: 8, showSizeChanger: false }}
           onRow={(record) => ({
             onClick: () => openArchive(record.id),

@@ -4603,10 +4603,15 @@ def _production_api_bindings() -> tuple[PageApiBinding, ...]:
         "production.handover",
     )
 
-    for method in ("GET", "PUT"):
+    for method, suffix in (
+        ("GET", ""),
+        ("PUT", ""),
+        ("GET", "/records"),
+        ("POST", "/command"),
+    ):
         add(
             method,
-            "/feishu/schedule/yield-group/{product}",
+            "/feishu/schedule/yield-group/{product}" + suffix,
             scheduling_page,
             "operate",
             "sync_config",
@@ -8670,6 +8675,9 @@ def _environment_monitoring_bindings() -> tuple[PageApiBinding, ...]:
             ),
             ("GET", "/hazards/tabs", hazards, "query", None, "not_applicable"),
             ("GET", "/hazards/records", hazards, "query", None, "not_applicable"),
+            ("GET", "/hazards/fields", hazards, "query", None, "not_applicable"),
+            ("GET", "/hazards/people", hazards, "query", None, "not_applicable"),
+            ("POST", "/hazards/records", hazards, "operate", None, "not_applicable"),
             (
                 "GET",
                 "/hazards/records/{record_id}/attachments/content",
