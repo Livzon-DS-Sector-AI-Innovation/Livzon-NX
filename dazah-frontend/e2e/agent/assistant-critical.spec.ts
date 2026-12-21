@@ -266,6 +266,7 @@ test.describe('Livzon 助手关键交互', () => {
     await openAssistant(page)
     const panel = page.getByRole('region', { name: 'Livzon助手' })
     await expectCenteredWelcome(panel)
+    await expect.poll(() => panel.locator('.agent-conversation-body').evaluate((body) => body.scrollTop)).toBe(0)
     const suggestions = panel.getByRole('group', { name: '快捷提问' }).getByRole('button')
     await expect(suggestions).toHaveCount(4)
     await suggestions.first().click()

@@ -680,14 +680,19 @@ export function AgentFloatingAssistant({ page, sharePage = true, onSharePageChan
   useLayoutEffect(() => {
     const body = scrollRef.current
     if (!open || minimized || historyOpen || !body) return
+    if (conversationEmpty) {
+      body.scrollTop = 0
+      return
+    }
     const position = scrollPositionRef.current
     body.scrollTop = position.followsLatest ? body.scrollHeight : position.top
-  }, [open, minimized, historyOpen])
+  }, [open, minimized, historyOpen, conversationEmpty])
 
   useLayoutEffect(() => {
     const body = scrollRef.current
-    if (body && scrollPositionRef.current.followsLatest) body.scrollTop = body.scrollHeight
-  }, [messages, progressLabel, runProgress, interruptedMessage, error, attachments, expanded])
+    if (!body || conversationEmpty) return
+    if (scrollPositionRef.current.followsLatest) body.scrollTop = body.scrollHeight
+  }, [messages, progressLabel, runProgress, interruptedMessage, error, attachments, expanded, conversationEmpty])
 
   useEffect(() => {
     const body = scrollRef.current

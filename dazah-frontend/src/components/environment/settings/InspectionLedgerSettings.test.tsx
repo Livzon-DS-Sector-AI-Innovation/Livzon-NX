@@ -77,7 +77,7 @@ it('loads a bound ledger, then resolves, saves, and tests it', async () => {
   })
   vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
     const url = String(input)
-    if (url.endsWith('/settings/users')) {
+    if (url.includes('/settings/users')) {
       return json({ data: [
         { table_id: '', feishu_open_id: 'ou_2', display_name: '乙' },
         { table_id: '', feishu_open_id: '', display_name: '' },
@@ -103,6 +103,7 @@ it('loads a bound ledger, then resolves, saves, and tests it', async () => {
   expect(host.textContent).toContain('绑定失败')
   expect(host.textContent).toContain('上次失败')
   expect(host.textContent).toContain('201二车间通知接收人')
+  expect(host.textContent).toContain('输入姓名搜索，可多选')
 
   await act(async () => { button('解析')?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
   await flush()
@@ -127,7 +128,7 @@ it('shows load, resolve, save, and test failures', async () => {
   })
   vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
     const url = String(input)
-    if (url.endsWith('/settings/users')) return json({ message: '通讯录不可用' }, 503)
+    if (url.includes('/settings/users')) return json({ message: '通讯录不可用' }, 503)
     return Promise.reject(new Error('config down'))
   }))
 
@@ -170,10 +171,10 @@ it('shows load, resolve, save, and test failures', async () => {
 it('reports a directory outage when the address book cannot be read', async () => {
   vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
     const url = String(input)
-    if (url.endsWith('/settings/users')) return Promise.reject(new Error('offline'))
+    if (url.includes('/settings/users')) return Promise.reject(new Error('offline'))
     return json({ data: { app_token: '', tables: [], last_test_status: '', last_test_error: '' } })
   }))
   await act(async () => { root.render(<InspectionLedgerSettings />) })
   await flush()
-  expect(host.textContent).toContain('飞书通讯录读取失败')
+  expect(host.textContent).toContain('人员搜索失败')
 })

@@ -191,25 +191,30 @@ async def test_settings(session: AsyncSession) -> dict[str, object]:
 
 
 async def search_users(session: AsyncSession, keyword: str) -> list[dict[str, str]]:
-    """和安全模块同一批人：系统里已绑定飞书的在职员工。
-
-    飞书「列出全部用户」权限很窄，容器里也经常拉失败。失败时不再把下拉清空，
-    仍返回这批已绑定人员；拉成功时再并进去。
-    """
-    from app.platform.integrations.feishu.contact import get_all_users
-
-    bound = await _bound_system_users(session, keyword)
-    credentials = await feishu_app_credentials(session)
-    remote: list[dict[str, str]] = []
-    if credentials is not None:
-        app_id, app_secret = credentials
-        try:
-            people = await get_all_users(app_id=app_id, app_secret=app_secret)
-            await _cache_directory(session, people)
-            remote = _filter_directory(people, keyword)
-        except Exception:
-            remote = _filter_directory(await _cached_directory(session), keyword)
-    return _merge_people(bound, remote)
+    """和安全通知选人同一批：系统里已绑定飞书的在职员工，按姓名搜索。"""
+    stmt = (
+        select(User.name, User.department, User.feishu_open_id)
+        .where(User.is_deleted.is_(False))
+        .where(User.status == "active")
+        .where(User.feishu_open_id.is_not(None))
+        .where(User.feishu_open_id != "")
+        .order_by(User.name.asc())
+        .limit(5000)
+    )
+    needle = keyword.strip()
+    if needle:
+        stmt = stmt.where(User.name.ilike(f"%{needle}%"))
+    rows = (await session.execute(stmt)).all()
+    listed: list[dict[str, str]] = []
+    for row in rows:
+        open_id = str(row.feishu_open_id or "").strip()
+        name = str(row.name or "").strip()
+        if not open_id or not name:
+            continue
+        department = str(row.department or "").strip()
+        display = f"{name}（{department}）" if department else name
+        listed.append({"feishu_open_id": open_id, "display_name": display})
+    return listed
 
 
 async def _bound_system_users(

@@ -911,6 +911,8 @@ html[data-appearance-transition="fade"]::view-transition-new(root) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   place-items: center;
+  align-content: center;
+  padding-block: 12px;
   background-image:
     radial-gradient(ellipse at 32% 25%, color-mix(in srgb, var(--color-primary) 9%, transparent), transparent 52%),
     radial-gradient(ellipse at 78% 55%, color-mix(in srgb, var(--color-info) 7%, transparent), transparent 52%);
