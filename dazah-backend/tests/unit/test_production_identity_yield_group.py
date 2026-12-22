@@ -10,6 +10,7 @@ from httpx import ASGITransport, AsyncClient
 from app.modules.production import (
     production_feishu_api,
     schedule_excel_service,
+    yield_cards,
     yield_group,
     yield_operations,
 )
@@ -194,7 +195,7 @@ async def test_yield_group_route(monkeypatch, allowed):
     ) as client:
         result = await client.get(PATH + "DR")
         command = {
-            "action": "check",
+            "action": "trial",
             "revision": str(uuid4()),
             "request_id": str(uuid4()),
         }
@@ -250,7 +251,7 @@ async def test_yield_group_route(monkeypatch, allowed):
                 "get_feishu_bot_info",
                 AsyncMock(return_value=SimpleNamespace(ok=True, app_name="测试机器人")),
             )
-            check = command | {"revision": view["revision"]}
+            check = command | {"revision": view["revision"], "action": "check"}
             response = await client.post(PATH + "DR/command", json=check)
             assert response.status_code == 200
             result = response.json()["data"]
@@ -258,13 +259,41 @@ async def test_yield_group_route(monkeypatch, allowed):
             assert "mock" not in response.text
             listener.assert_awaited_once()
             for change, status in [
-                ({"action": "trial"}, 403),
+                ({"action": "trial", "revision": str(uuid4())}, 409),
                 ({"action": "delete"}, 422),
                 ({"request_id": "invalid"}, 422),
             ]:
                 rejected = await client.post(PATH + "DR/command", json=check | change)
                 assert rejected.status_code == status
             listener.assert_awaited_once()
+            trial = check | {"action": "trial", "request_id": str(uuid4())}
+            patch.setattr(yield_cards, "decrypt_secret", lambda _: "mock")
+            settings = SimpleNamespace(APP_ENV="production", is_production=True)
+            for module in (yield_operations, yield_cards):
+                patch.setattr(module, "get_settings", lambda: settings)
+            cache = SimpleNamespace(get=AsyncMock(return_value=None), set=AsyncMock())
+            patch.setattr(yield_cards, "redis_client", cache)
+            send = AsyncMock(
+                return_value=SimpleNamespace(ok=True, message_id="om_test")
+            )
+            patch.setattr(yield_cards, "send_feishu_message", send)
+            pending = AsyncMock(return_value={})
+            patch.setattr(yield_cards, "_trial_batches", pending)
+            path = PATH + "DR/command"
+            empty = await client.post(path, json=trial)
+            assert empty.status_code == 200 and not empty.json()["data"]["ok"]
+            assert "批次" in empty.json()["data"]["message"]
+            send.assert_not_awaited()
+            pending.return_value = {"DR-2617": yield_group.beijing_now()}
+            sent = await client.post(path, json=trial)
+            assert sent.status_code == 200 and sent.json()["data"]["ok"]
+            assert "DR-2617" in sent.json()["data"]["message"]
+            assert send.await_args.kwargs["receive_id"] == data["chat_id"]
+            assert "【模拟测试】" in send.await_args.kwargs["content"]
+            assert rows[-1].kind == "模拟试发"
+            assert not yield_group.GroupState.model_validate_json(
+                rows[0].value
+            ).deliveries
         assert (await client.put(PATH + "DR", json=data)).status_code == 409
         edit = {**data, "revision": view["revision"], "app_secret": None}
         assert (
