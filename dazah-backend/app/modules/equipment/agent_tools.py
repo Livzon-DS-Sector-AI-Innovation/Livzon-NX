@@ -5,7 +5,14 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    model_validator,
+)
 
 from app.modules.agent.tools import ToolContext, agent_tool
 from app.modules.equipment.page_scope import require_workshop
@@ -14,9 +21,14 @@ from app.modules.equipment.service import (
     inspection_feishu_mirror,
     repair_ledger,
 )
+from app.modules.equipment.workshop_codes import canonical_workshop
 from app.shared.schemas import PageParams
 
-Workshop = Annotated[str, Field(pattern=r"^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$")]
+Workshop = Annotated[
+    str,
+    Field(pattern=r"^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$"),
+    AfterValidator(canonical_workshop),
+]
 
 
 class EquipmentPage[Row: BaseModel](BaseModel):

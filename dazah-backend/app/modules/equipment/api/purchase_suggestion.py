@@ -12,6 +12,7 @@ from app.core.database import get_db
 from app.core.deps import CurrentUser
 from app.core.exceptions import AppException
 from app.core.response import paginated_response, success_response
+from app.modules.equipment.api.workshop_params import CostWorkshopQuery
 from app.modules.equipment.schemas.purchase_suggestion import (
     LaborRateCreate,
     LaborRateUpdate,
@@ -46,11 +47,7 @@ async def get_suggestions(
         pattern="^(suggested|submitted|partial|done|cancelled)$",
         description="状态",
     ),
-    workshop: str | None = Query(
-        None,
-        pattern=r"^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$",
-        description="车间代码",
-    ),
+    workshop: CostWorkshopQuery = None,
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),

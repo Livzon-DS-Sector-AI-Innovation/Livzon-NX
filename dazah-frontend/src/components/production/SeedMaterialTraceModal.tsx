@@ -1,7 +1,8 @@
 'use client'
 
+import { useViewFields, useSaveField, view } from '@/components/shared/PageViewState'
 import PlatformNotice from '@/components/shared/PlatformNotice'
-import { useRef, useState } from 'react'
+import { useRef, useState, useEffect, useCallback } from 'react'
 import { Button, Empty, Input, Modal, Space, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import Link from 'next/link'
@@ -46,13 +47,18 @@ const columns: ColumnsType<TraceItem> = [
 ]
 
 export default function SeedMaterialTraceModal({ onClose }: { onClose: () => void }) {
-  const [lotNo, setLotNo] = useState('')
+  const fields = useViewFields()
+  const [initial] = useState(() => ({
+    lot: fields?.get('lot')?.slice(0, 128) ?? '',
+    page: view.page.read(fields?.get('lotPage') ?? '') ?? 1,
+  }))
+  const [lotNo, setLotNo] = useState(initial.lot)
   const [result, setResult] = useState<{ lotNo: string; items: TraceItem[]; total: number; page: number }>()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const request = useRef(0)
 
-  const search = async (value: string, page = 1) => {
+  const search = useCallback(async (value: string, page = 1) => {
     const input = value.trim()
     if (!input) return
     const id = ++request.current
@@ -75,7 +81,12 @@ export default function SeedMaterialTraceModal({ onClose }: { onClose: () => voi
     } finally {
       if (request.current === id) setLoading(false)
     }
-  }
+  }, [])
+  useSaveField('lot', result?.lotNo || initial.lot || undefined)
+  useSaveField('lotPage', String(result?.page ?? initial.page))
+  useEffect(() => {
+    if (initial.lot) void Promise.resolve().then(() => search(initial.lot, initial.page))
+  }, [initial, search])
 
   return (
     <Modal title="多拉菌素 · 原料批号追溯" open onCancel={onClose} footer={null} width={1040}>

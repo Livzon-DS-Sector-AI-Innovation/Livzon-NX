@@ -5,10 +5,11 @@ import json
 import logging
 import re
 from dataclasses import dataclass
-from datetime import datetime, time, timedelta
+from datetime import datetime, timedelta
 from typing import Any, get_args
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+import httpx
 from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -19,10 +20,11 @@ from app.core.database import async_session_factory
 from app.core.redis import redis_client
 from app.core.secrets import decrypt_secret
 from app.modules.production import fermentation_board_service as board
-from app.modules.production import schedule_planned_events as plan
+from app.modules.production import yield_plans as plans
 from app.modules.production.fermentation_batch_actual_models import (
     FermentationBatchActual,
 )
+from app.modules.production.models import YieldCardEvent
 from app.modules.production.overview_visibility import PRODUCT_NAMES
 from app.modules.production.production_stage_access import (
     OVERVIEW,
@@ -33,6 +35,7 @@ from app.modules.production.yield_group import (
     Delivery,
     GroupState,
     Product,
+    allowed,
     beijing_now,
     group_row,
 )
@@ -48,7 +51,7 @@ from app.platform.integrations.feishu.im import (
 )
 
 logger = logging.getLogger(__name__)
-VALIDITY = timedelta(days=7)
+VALIDITY = plans.VALIDITY
 PRODUCTS: tuple[Product, ...] = get_args(Product)
 FORMAT = "%Y-%m-%d %H:%M"
 TRIAL_TTL = 24 * 3600
@@ -63,7 +66,14 @@ async def _trial_batches(
     db: AsyncSession, product: Product, state: GroupState, now: datetime
 ) -> dict[str, datetime]:
     # 试填允许选择启用前已到放罐时间的批次，保留停产、弃种、产量校验。
-    window = state.model_copy(update={"enabled_at": now - VALIDITY})
+    window = state.model_copy(
+        update={
+            "enabled_at": now - VALIDITY,
+            "auto_send": True,
+            "push_time": None,
+            "deliveries": {},
+        }
+    )
     return await pending_batches(db, product, window, now)
 
 
@@ -74,31 +84,47 @@ def due_batches(
     now: datetime,
     abandoned: list[str],
 ) -> dict[str, datetime]:
-    """北京时间。一次配置仅发送启用之后到期的任务，保留七天的可填报窗口。"""
-    default = (
-        time.fromisoformat(state.config.default_time)
-        if state.config.default_time
-        else None
-    )
-    result: dict[str, datetime] = {}
-    skipped: set[str] = set()
-    for event in plan.planned_dumps(product, rows):
-        at = event.planned_time or default
-        if at is None or not event.batch_no or len(event.batch_no) > 64:
-            continue
-        if product in ("LV", "MV") and not event.batch_no.startswith(product + "-"):
-            continue
-        planned = datetime.combine(event.planned_date, at)
-        if not max(state.enabled_at, now - VALIDITY) <= planned <= now:
-            continue
-        batch = (
-            board.composite_batch_no_required(rows, product, event.batch_no)
-            or event.batch_no
+    return plans.eligible(state, now, plans.collect(product, rows, state, abandoned))
+
+
+async def load_plans(
+    db: AsyncSession, product: Product, state: GroupState, now: datetime
+) -> plans.Plans:
+    archive = await board.load_latest_archive(db, product)
+    # 没有可用排产时禁止发卡，但历史发卡批次仍需按台账判定是否已填报。
+    info = plans.Plans(blocked=True)
+    if archive:
+        halted = (await board.get_line_halted_map(db)).get(product, False)
+        anomaly = ScheduleAnomalyRecord
+        abandoned = await db.scalars(
+            select(anomaly.batch_no).where(
+                anomaly.product_code == product,
+                anomaly.is_deleted.is_(False),
+                anomaly.voided_at.is_(None),
+                anomaly.anomaly_type == "abandoned",
+                anomaly.event_date >= now.date() - timedelta(days=100),
+            )
         )
-        if any(plan.batch_matches(p, event.batch_no) for p in abandoned):
-            skipped.add(batch)
-        result[batch] = planned
-    return {batch: at for batch, at in result.items() if batch not in skipped}
+        info = plans.collect(product, archive.rows, state, [b for b in abandoned if b])
+        info.blocked = halted
+    actual = FermentationBatchActual
+    numbers = {b for b, t in info.dates.items() if abs((now - t).days) <= 90} | {
+        d.batch for d in state.deliveries.values()
+    }
+    if numbers:
+        actuals = await db.scalars(
+            select(actual).where(
+                actual.product_code == product,
+                actual.batch_no.in_(numbers),
+                actual.is_deleted.is_(False),
+            )
+        )
+        for row in actuals:
+            if row.yield_kg is not None:
+                info.recorded[row.batch_no] = row.yield_kg
+            if dumped := getattr(row, "dumped_at", None):
+                info.actual_times[row.batch_no] = dumped
+    return info
 
 
 async def pending_batches(
@@ -108,50 +134,46 @@ async def pending_batches(
     now: datetime,
     *,
     reminders: dict[str, int] | None = None,
+    source: plans.Plans | None = None,
 ) -> dict[str, datetime]:
-    archive = await board.load_latest_archive(db, product)
-    if not archive or (await board.get_line_halted_map(db)).get(product):
-        return {}
-    anomaly = ScheduleAnomalyRecord
-    abandoned = await db.scalars(
-        select(anomaly.batch_no).where(
-            anomaly.product_code == product,
-            anomaly.is_deleted.is_(False),
-            anomaly.voided_at.is_(None),
-            anomaly.anomaly_type == "abandoned",
-            anomaly.event_date >= now.date() - timedelta(days=67),
+    info = source or await load_plans(db, product, state, now)
+    due = plans.eligible(state, now, info)
+    if reminders is not None and state.auto_send:
+        for item in state.deliveries.values():
+            if (
+                item.message_id
+                and not item.closed
+                and due.get(item.batch) == item.planned_at
+            ):
+                level = plans.reminder_level(product, item.batch, info, now)
+                if level > item.reminded_hours:
+                    reminders[item.batch] = level
+    return due
+
+
+def record(
+    db: AsyncSession,
+    product: Product,
+    item: Delivery,
+    kind: str,
+    note: str = "",
+    actor: str = "系统",
+    user_id: UUID | None = None,
+) -> None:
+    db.add(
+        YieldCardEvent(
+            product=product,
+            batch=item.batch,
+            planned_at=item.planned_at,
+            occurred_at=beijing_now(),
+            kind=kind,
+            environment=get_settings().APP_ENV,
+            note=note[:500],
+            actor=actor[:255],
+            created_by=user_id,
+            tank=item.tank[:128],
         )
     )
-    due = due_batches(product, archive.rows, state, now, [n for n in abandoned if n])
-    if due:
-        actual = FermentationBatchActual
-        actuals = await db.scalars(
-            select(actual).where(
-                actual.product_code == product,
-                actual.batch_no.in_(due),
-                actual.is_deleted.is_(False),
-            )
-        )
-        dumped_at = {}
-        for row in actuals:
-            if row.yield_kg is not None:
-                due.pop(row.batch_no, None)
-            else:
-                dumped_at[row.batch_no] = row.dumped_at
-        if reminders is not None:
-            waiting = {
-                item.batch: dumped_at.get(item.batch)
-                for item in state.deliveries.values()
-                if item.message_id
-                and not item.closed
-                and item.reminded_hours < board.YIELD_ENTRY_WARN_HOURS
-                and due.get(item.batch) == item.planned_at
-            }
-            if waiting:
-                reminders.update(
-                    board.current_yield_alerts(archive.rows, product, now, waiting)
-                )
-    return due
 
 
 def _plain(text: str) -> dict[str, str]:
@@ -162,6 +184,7 @@ def _plain(text: str) -> dict[str, str]:
 class YieldReceipt:
     yield_kg: float
     submitter: str
+    remark: str = ""
 
 
 def card(
@@ -175,10 +198,18 @@ def card(
     trial = key.startswith("trial_")
     planned = delivery.planned_at.strftime(FORMAT)
     details = f"批号  {delivery.batch}\n计划放罐  {planned}"
+    if delivery.tank:
+        details += f"\n发酵罐  {delivery.tank}"
+    if not status and not trial and not receipt:
+        details += f"\n填报截止  {plans.deadline(delivery).strftime(FORMAT)}"
     if receipt is not None and not trial:
         status = "产量已录入"
         name = " ".join(receipt.submitter.split()) or "未设置姓名"
         details += f"\n放罐产量  {receipt.yield_kg:,.2f} kg\n提交人  {name}"
+        if delivery.reported_at:
+            details += f"\n提交时间  {delivery.reported_at.strftime(FORMAT)}"
+        if receipt.remark:
+            details += f"\n备注  {receipt.remark}"
     elements: list[dict[str, Any]] = [{"tag": "div", "text": _plain(details)}]
     if not status:
         elements.append(
@@ -191,7 +222,9 @@ def card(
                         "name": "dumped_at",
                         "required": True,
                         "label": _plain("实际放罐时间（北京时间）"),
-                        "default_value": planned,
+                        "default_value": ""
+                        if delivery.sent_at and delivery.sent_at < delivery.planned_at
+                        else planned,
                         "placeholder": _plain("YYYY-MM-DD HH:mm"),
                     },
                     {
@@ -221,7 +254,7 @@ def card(
                             "title": _plain("确认录入产量？"),
                             "text": _plain(
                                 f"请核对 {delivery.batch} 的时间和产量。"
-                                "提交后群内无法修改。"
+                                "填写的备注将在群内显示。提交后群内无法修改。"
                             ),
                         },
                         "behaviors": [
@@ -235,6 +268,8 @@ def card(
             }
         )
     title = f"{PRODUCT_NAMES[product]} · {status or '放罐产量填报'}"
+    if not trial and get_settings().APP_ENV == "development":
+        title = "【开发测试】" + title
     if trial:
         title = "【模拟测试】" + title
         elements[0]["text"]["content"] += (
@@ -261,7 +296,12 @@ def card(
 
 
 async def send_trial(
-    db: AsyncSession, product: Product, *, revision: UUID, request_id: UUID
+    db: AsyncSession,
+    product: Product,
+    *,
+    revision: UUID,
+    request_id: UUID,
+    batch_no: str | None = None,
 ) -> Delivery:
     """仅供开发环境显式试发一条。消息绑定独立缓存，绝不进入正式调度队列。"""
     if get_settings().APP_ENV != "development":
@@ -275,6 +315,8 @@ async def send_trial(
         raise ValueError("缺少产量填报应用")
     if state.config.revision != revision or not state.config.chat_id:
         raise ValueError("填报群配置已变更")
+    if not allowed(state):
+        raise ValueError("未获授权的测试群")
     key = "trial_" + request_id.hex
     cache = _trial_key(product, state, key)
     async with asyncio.timeout(3):
@@ -285,7 +327,13 @@ async def send_trial(
     if not batches:
         raise ValueError("近期无可试填的放罐批次")
     batch, planned = max(batches.items(), key=lambda pair: (pair[1], pair[0]))
-    item = Delivery(batch=batch, planned_at=planned, app_id=app.app_id)
+    if batch_no:
+        if batch_no not in batches:
+            raise ValueError("当前批次不可试填")
+        batch, planned = batch_no, batches[batch_no]
+    item = Delivery(
+        batch=batch, planned_at=planned, app_id=app.app_id, sent_at=beijing_now()
+    )
     async with asyncio.timeout(20):
         token = await FeishuAuth(
             app.app_id, decrypt_secret(app.encrypted_app_secret)
@@ -341,6 +389,124 @@ async def _remind(
         )
 
 
+def failure(code: int | None) -> str:
+    hint = {
+        230002: "机器人不在群内，请检查群绑定",
+        230001: "消息参数错误",
+        99991672: "飞书应用缺少权限",
+        230020: "发送频率过高",
+    }.get(code or 0, "飞书调用失败")
+    return f"{hint}（{code}）" if code else hint
+
+
+async def sync_closed(item: Delivery, product: Product, key: str, secret: str) -> bool:
+    if not item.message_id:
+        return True
+    try:
+        async with asyncio.timeout(8):
+            token = await FeishuAuth(item.app_id, secret).get_token()
+            result = await update_feishu_message(
+                tenant_access_token=token,
+                message_id=item.message_id,
+                content=json.dumps(
+                    card(product, key, item, item.status), ensure_ascii=False
+                ),
+            )
+            return bool(result.ok)
+    except (TimeoutError, RuntimeError, ValueError, httpx.HTTPError):
+        logger.warning("飞书更新产量卡片失败 product=%s", product)
+        return False
+
+
+async def close_delivery(
+    item: Delivery,
+    status: str,
+    product: Product,
+    key: str,
+    secret: str,
+    db: AsyncSession | None,
+    actor: str = "系统",
+    actor_id: UUID | None = None,
+) -> None:
+    item.status = status
+    item.closed = True
+    item.attempts = 0
+    item.retry_at = None
+    item.reason = ""
+    if db is not None:
+        record(db, product, item, status, actor=actor, user_id=actor_id)
+    item.needs_update = not await sync_closed(item, product, key, secret)
+    if item.needs_update:
+        item.reason = "原消息更新失败，已禁止提交"
+        if db is not None:
+            record(db, product, item, "更新失败", item.reason)
+
+
+async def retire_binding(db: AsyncSession, product: Product, state: GroupState) -> None:
+    for key, item in state.deliveries.items():
+        if not item.closed:
+            if state.app and allowed(state):
+                try:
+                    secret = decrypt_secret(state.app.encrypted_app_secret)
+                except RuntimeError:
+                    secret = ""
+                if secret:
+                    await close_delivery(
+                        item, "群或应用已更换", product, key, secret, db
+                    )
+                    continue
+            record(db, product, item, "绑定已解除", "未更新原消息")
+
+
+def create_delivery(
+    batch: str, planned: datetime, app_id: str, info: plans.Plans | None
+) -> Delivery:
+    item = Delivery(batch=batch, planned_at=planned, app_id=app_id)
+    if info:
+        item.tank = info.tanks.get(batch, "")
+        item.use_default = batch in info.defaults
+    return item
+
+
+async def send_one(
+    product: Product,
+    state: GroupState,
+    key: str,
+    item: Delivery,
+    secret: str,
+    now: datetime,
+) -> bool:
+    item.attempts += 1
+    item.sent_at = now
+    try:
+        async with asyncio.timeout(8):
+            token = await FeishuAuth(item.app_id, secret).get_token()
+            result = await send_feishu_message(
+                tenant_access_token=token,
+                receive_id_type="chat_id",
+                receive_id=state.config.chat_id,
+                msg_type="interactive",
+                content=json.dumps(card(product, key, item), ensure_ascii=False),
+                uuid=key,
+            )
+        if result.ok and result.message_id:
+            item.message_id = result.message_id
+            item.attempts = 0
+            item.retry_at = None
+            item.reason = ""
+            item.status = "待填报"
+            return True
+        item.reason = failure(result.code)
+    except (TimeoutError, RuntimeError, ValueError, httpx.HTTPError) as exc:
+        item.reason = f"发送未确认（{type(exc).__name__}），请核对群消息"
+    item.sent_at = None
+    item.status = "发送失败"
+    if item.attempts >= 3:
+        item.retry_at = now + timedelta(minutes=30)
+    logger.warning("产量群卡片投递失败 product=%s reason=%s", product, item.reason)
+    return False
+
+
 async def deliver(
     state: GroupState,
     product: Product,
@@ -350,66 +516,119 @@ async def deliver(
     pending: dict[str, datetime],
     *,
     reminders: dict[str, int] | None = None,
+    info: plans.Plans | None = None,
+    db: AsyncSession | None = None,
 ) -> None:
-    """配置行持锁期间按确定性 UUID 去重。失败仅在后续轮次重试，限制尝试次数。"""
+    """同一产品配置行锁内先关闭失效卡，再生成新一代卡片。"""
     deliveries = state.deliveries
-    active = set()
-    for batch, planned in pending.items():
-        key = uuid5(
-            NAMESPACE_URL,
-            f"production:{product}:{state.config.revision}:{app_id}:{batch}:{planned}",
-        ).hex
-        active.add(key)
-        deliveries.setdefault(
-            key, Delivery(batch=batch, planned_at=planned, app_id=app_id)
-        )
-    for key, item in list(deliveries.items()):
-        if item.planned_at < now - VALIDITY:
-            del deliveries[key]
-            continue
-        if item.app_id != app_id or item.closed or item.attempts >= 3:
-            continue
-        closing = key not in active
-        if closing and not item.message_id:
-            continue
-        try:
-            if not closing and item.message_id:
-                if reminders and item.batch in reminders:
-                    await _remind(item, product, secret, key, reminders[item.batch])
+    if info:
+        for b in info.conflicts.difference(info.recorded):
+            if b not in info.times or abs(now - info.times[b]) > VALIDITY:
                 continue
-            item.attempts += 1
-            async with asyncio.timeout(8):
-                token = await FeishuAuth(app_id, secret).get_token()
-                if closing:
-                    result = await update_feishu_message(
-                        tenant_access_token=token,
-                        message_id=item.message_id,
-                        content=json.dumps(
-                            card(product, key, item, "已录入或排产已变更")
-                        ),
-                    )
-                    item.closed = result.ok
+            if db is not None and not any(
+                d.batch == b
+                and (
+                    not d.closed
+                    or d.status == "排产冲突"
+                    or (d.status == "已撤销" and d.planned_at == info.times[b])
+                )
+                for d in deliveries.values()
+            ):
+                conflict = create_delivery(b, info.times[b], app_id, info)
+                conflict.closed = True
+                conflict.status = "排产冲突"
+                deliveries[
+                    uuid5(NAMESPACE_URL, f"conflict:{product}:{b}:{info.times[b]}").hex
+                ] = conflict
+                record(db, product, conflict, "排产冲突", "同批号有多个放罐时间")
+    for key, item in list(deliveries.items()):
+        expired = now > plans.deadline(item)
+        if not item.closed:
+            status = ""
+            if info and item.batch in info.recorded:
+                status = "平台已录入"
+                item.quantity = info.recorded[item.batch]
+            elif expired:
+                status = "已过期"
+            elif pending.get(item.batch) != item.planned_at:
+                if info and info.blocked:
+                    status = "生产暂停或排产缺失"
+                elif info and item.batch in info.conflicts:
+                    status = "排产冲突"
+                elif info and item.batch in info.abandoned:
+                    status = "已弃种"
+                elif not state.auto_send and not item.message_id:
+                    continue
                 else:
-                    result = await send_feishu_message(
-                        tenant_access_token=token,
-                        receive_id_type="chat_id",
-                        receive_id=state.config.chat_id,
-                        msg_type="interactive",
-                        content=json.dumps(
-                            card(product, key, item), ensure_ascii=False
-                        ),
-                        uuid=key,
-                    )
-                    if result.ok and result.message_id:
-                        item.message_id = result.message_id
-                        item.attempts = 0
-                if not result.ok or not item.message_id:
+                    status = "排产已变更"
+            if status:
+                await close_delivery(item, status, product, key, secret, db)
+        elif item.needs_update and item.attempts < 3:
+            item.attempts += 1
+            item.needs_update = not await sync_closed(item, product, key, secret)
+            if not item.needs_update:
+                item.reason = ""
+                if db is not None:
+                    record(db, product, item, "原卡更新成功")
+        if expired and (not item.needs_update or item.attempts >= 3):
+            del deliveries[key]
+    for batch, planned in pending.items():
+        history = [
+            (k, d)
+            for k, d in deliveries.items()
+            if d.batch == batch and d.planned_at == planned and d.app_id == app_id
+        ]
+        current = next(((k, d) for k, d in reversed(history) if not d.closed), None)
+        if current:
+            key, item = current
+        else:
+            if any(d.status == "已撤销" for _, d in history):
+                continue
+            if not state.auto_send or (
+                history
+                and history[-1][1].status
+                not in {"排产已变更", "生产暂停或排产缺失", "排产冲突", "已弃种"}
+            ):
+                continue
+            identity = (
+                f"production:{product}:{state.config.revision}:"
+                f"{app_id}:{batch}:{planned}"
+            )
+            key = uuid5(
+                NAMESPACE_URL, identity + (f":{len(history)}" if history else "")
+            ).hex
+            item = create_delivery(batch, planned, app_id, info)
+            deliveries[key] = item
+        if not state.auto_send:
+            continue
+        if item.message_id:
+            if reminders and batch in reminders:
+                before = item.reminded_hours
+                previous_attempts = (item.reminder_target_hours, item.reminder_attempts)
+                try:
+                    await _remind(item, product, secret, key, reminders[batch])
+                except (TimeoutError, RuntimeError, ValueError, httpx.HTTPError) as exc:
                     logger.warning(
-                        "产量群卡片投递失败 product=%s code=%s", product, result.code
+                        "群提醒失败 product=%s error=%s", product, type(exc).__name__
                     )
-        except Exception as exc:
-            logger.warning(
-                "产量群卡片调用失败 product=%s error=%s", product, type(exc).__name__
+                if item.reminded_hours > before:
+                    item.last_reminder = now
+                    if db is not None:
+                        record(
+                            db, product, item, "自动提醒", f"{item.reminded_hours} 小时"
+                        )
+                elif db is not None and previous_attempts != (
+                    item.reminder_target_hours,
+                    item.reminder_attempts,
+                ):
+                    record(db, product, item, "提醒失败")
+            continue
+        if item.attempts >= 6 or (item.retry_at and now < item.retry_at):
+            continue
+        success = await send_one(product, state, key, item, secret, now)
+        if db is not None:
+            record(
+                db, product, item, "自动发送" if success else "发送失败", item.reason
             )
 
 
@@ -422,7 +641,7 @@ async def process_product(
     if not row:
         return
     state = GroupState.model_validate_json(row.value)
-    if not state.config.chat_id:
+    if not allowed(state):
         return
     app = state.app
     if not app:
@@ -432,8 +651,21 @@ async def process_product(
     if not secret or not await ensure_yield_listener(app.app_id, secret):
         return
     reminders: dict[str, int] = {}
-    pending = await pending_batches(db, product, state, now, reminders=reminders)
-    await deliver(state, product, app.app_id, secret, now, pending, reminders=reminders)
+    info = await load_plans(db, product, state, now)
+    pending = await pending_batches(
+        db, product, state, now, reminders=reminders, source=info
+    )
+    await deliver(
+        state,
+        product,
+        app.app_id,
+        secret,
+        now,
+        pending,
+        reminders=reminders,
+        info=info,
+        db=db,
+    )
     row.value = state.model_dump_json()
     await db.commit()
 
@@ -486,11 +718,13 @@ def _error(message: str) -> dict[str, Any]:
 async def submit(db: AsyncSession, app_id: str, event: _Event) -> dict[str, Any]:
     value = event.action.value
     product, key = value.product, value.yield_card
-    expired = _error("该卡片已失效或产量已录入，请核对最新记录")
+    expired = _error("该卡片已失效，未匹配到当前应用和群的发送记录，请核对最新卡片")
     row = await group_row(db, product, lock=True)
     if not row:
         return expired
     state = GroupState.model_validate_json(row.value)
+    if not allowed(state):
+        return expired
     trial = key.startswith("trial_")
     if trial:
         if get_settings().APP_ENV != "development":
@@ -501,7 +735,6 @@ async def submit(db: AsyncSession, app_id: str, event: _Event) -> dict[str, Any]
         item = state.deliveries.get(key)
     if (
         not item
-        or item.closed
         or not item.message_id
         or item.app_id != app_id
         or item.message_id != event.context.open_message_id
@@ -512,6 +745,10 @@ async def submit(db: AsyncSession, app_id: str, event: _Event) -> dict[str, Any]
     app = state.app
     if not app or app.app_id != app_id:
         return expired
+    if item.closed:
+        return _error(f"该卡片已失效（{item.status or '已关闭'}），请核对最新记录")
+    if not trial and beijing_now() > plans.deadline(item):
+        return _error("该卡片已失效，超过填报截止时间，请在平台补录或补发")
     user = await active_feishu_user_with_page_permission(
         db,
         union_id=event.operator.union_id,
@@ -529,13 +766,22 @@ async def submit(db: AsyncSession, app_id: str, event: _Event) -> dict[str, Any]
     ):
         return _error("请绑定平台账号并确认该产品的发酵产量录入权限")
     now = beijing_now()
-    pending = (
-        await _trial_batches(db, product, state, now)
-        if trial
-        else await pending_batches(db, product, state, now)
-    )
-    if pending.get(item.batch) != item.planned_at:
-        return expired
+    if trial:
+        pending = await _trial_batches(db, product, state, now)
+        if pending.get(item.batch) != item.planned_at:
+            return _error("测试卡已失效，请核对排产或重新试发")
+    else:
+        info = await load_plans(db, product, state, now)
+        if item.batch in info.recorded:
+            return _error("该卡片已失效，平台已录入产量，请核对批次产量")
+        if info.blocked:
+            return _error("该卡片已失效，生产暂停或没有可用排产")
+        if item.batch in info.abandoned:
+            return _error("该卡片已失效，该批已登记弃种")
+        if item.batch in info.conflicts:
+            return _error("该卡片已失效，同一批号存在多个放罐时间，请核对排产")
+        if plans.eligible(state, now, info).get(item.batch) != item.planned_at:
+            return _error("该卡片已失效，排产安排已变更，请核对最新记录")
     form = event.action.form_value
     amount = (form.get("yield_kg") or "").strip()
     if not re.fullmatch(r"[0-9]{1,9}(?:\.[0-9]{1,2})?", amount):
@@ -562,12 +808,16 @@ async def submit(db: AsyncSession, app_id: str, event: _Event) -> dict[str, Any]
         .with_for_update()
     )
     if actual and actual.yield_kg is not None:
-        return expired
+        return _error("该批次已录入产量，卡片已失效")
     if actual and actual.dumped_at and actual.dumped_at != dumped_at:
-        return _error("已有实际放罐时刻，请在平台核对后录入")
+        return _error(
+            f"已有实际放罐时刻 {actual.dumped_at.strftime(FORMAT)}，请在平台核对后录入"
+        )
     if actual and actual.inoculated_at and dumped_at < actual.inoculated_at:
         return _error("放罐时间不得早于移种时间")
     item.closed = True
+    item.status = "已填报"
+    item.reported_at = now
     if trial:
         # 与正式提交共用配置行锁。只更新临时回执，不持久化填报内容。
         if not await redis_client.set(
@@ -581,6 +831,17 @@ async def submit(db: AsyncSession, app_id: str, event: _Event) -> dict[str, Any]
             "toast": {"type": "success", "content": "测试提交成功，未写入正式产量"},
             "card": {"type": "raw", "data": card(product, key, item, "测试提交成功")},
         }
+    item.submitter = user.name or "未设置姓名"
+    item.quantity = float(amount)
+    record(
+        db,
+        product,
+        item,
+        "飞书已填报",
+        f"{amount} kg，实际放罐 {dumped_at.strftime(FORMAT)}",
+        item.submitter,
+        user.id,
+    )
     row.value = state.model_dump_json()
     await record_audit_log(
         db,
@@ -589,7 +850,9 @@ async def submit(db: AsyncSession, app_id: str, event: _Event) -> dict[str, Any]
         resource_type="production.fermentation_batch_actual",
         extra={"product": product, "batch_no": item.batch, "delivery": key},
     )
-    receipt = YieldReceipt(yield_kg=float(amount), submitter=user.name)
+    receipt = YieldReceipt(
+        yield_kg=float(amount), submitter=item.submitter, remark=remark
+    )
     # 旧卡没有备注字段，留空也保留平台上已有的批次备注。
     provided_fields = {"yield_kg", "dumped_at", "dump_date"}
     if remark:

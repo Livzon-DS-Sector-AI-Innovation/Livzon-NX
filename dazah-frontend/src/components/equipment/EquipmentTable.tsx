@@ -1,5 +1,6 @@
 'use client'
 
+import { useViewState, useViewFields, view } from '@/components/shared/PageViewState'
 import { useState } from 'react'
 import { Table, Space, Input, Select, Button, Descriptions, Tag } from 'antd'
 import { EditOutlined, SearchOutlined, ToolOutlined, PlusOutlined, ImportOutlined, HistoryOutlined } from '@ant-design/icons'
@@ -24,6 +25,9 @@ const STATUS_TAG_COLOR: Record<string, string> = {
 }
 
 interface EquipmentTableProps {
+  controls?: Pick<ReturnType<typeof useEquipmentStore.getState>,
+    'statusFilter' | 'keyword' | 'departmentFilter' | 'selectedCategory' | 'selectedLocation' |
+    'setStatusFilter' | 'setKeyword' | 'setDepartmentFilter' | 'setSelectedCategory' | 'setSelectedLocation'>
   loading?: boolean
   equipments: Equipment[]
   total: number
@@ -40,22 +44,22 @@ function renderTechParams(params: Record<string, unknown> | null | undefined) {
   return Object.entries(params).map(([k, v]) => `${k}：${String(v)}`).join('；')
 }
 
-export function EquipmentTable({ loading = false, equipments, total, page, pageSize, onPageChange, onRefresh, workshopCode }: EquipmentTableProps) {
+export function EquipmentTable({ controls, loading = false, equipments, total, page, pageSize, onPageChange, onRefresh, workshopCode }: EquipmentTableProps) {
+  const store = useEquipmentStore()
+  const { departments, categories, locations, openRepairDrawer, openEquipmentDrawer } = store
   const {
-    statusFilter, keyword,
-    departments, departmentFilter,
-    categories, locations,
+    statusFilter, keyword, departmentFilter,
     selectedCategory, selectedLocation,
     setStatusFilter, setKeyword,
     setDepartmentFilter,
     setSelectedCategory, setSelectedLocation,
-    openRepairDrawer,
-    openEquipmentDrawer,
-  } = useEquipmentStore()
+  } = controls ?? store
 
   const [importOpen, setImportOpen] = useState(false)
   const [archiveOpen, setArchiveOpen] = useState(false)
-  const [history, setHistory] = useState<Equipment>()
+  const fields = useViewFields()
+  const [historyId, setHistoryId] = useViewState<string | undefined>('history', undefined, view.text, true)
+  const history = historyId ? equipments.find(item => item.id === historyId) : undefined
   const { canImport, canOperate, canQuery } = usePagePermissions('equipment:assets')
   const canViewHistory = canQuery && workshopCode === '103'
 
@@ -96,7 +100,7 @@ export function EquipmentTable({ loading = false, equipments, total, page, pageS
       render: (_: unknown, record: Equipment) => (
         <Space size={8} wrap>
           {canViewHistory && <Button size="small" type="link" style={{ paddingInline: 0 }}
-            onClick={() => setHistory(record)}>生产履历</Button>}
+            onClick={() => setHistoryId(record.id)}>生产履历</Button>}
           {canOperate && <span role="button" style={linkWarning} onClick={() => openRepairDrawer(record.id)}>
             <ToolOutlined />报修
           </span>}
@@ -115,7 +119,10 @@ export function EquipmentTable({ loading = false, equipments, total, page, pageS
   return (
     <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', gap: 12 }}>
       {canViewHistory && history && <EquipmentProductionHistory key={history.id} equipmentName={history.name} equipmentId={history.id}
-        onClose={() => setHistory(undefined)} />}
+        onClose={() => {
+          for (const key of ['historyProduct', 'historyDates', 'historyPage', 'historyTab', 'usage']) fields?.save(key, undefined, true)
+          setHistoryId(undefined)
+        }} />}
       {/* 筛选行 */}
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', flexShrink: 0 }}>
         <Input

@@ -1,6 +1,7 @@
 'use client'
 // 203车间 FA（L-苯丙氨酸）— 首页（仪表盘 + 8宫格工段选择）
 
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { useEffect, useState, useCallback, Suspense } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Card, Row, Col, Typography, Statistic, Button, Space, Spin, DatePicker, Select, Input, Tag } from 'antd'
@@ -43,13 +44,13 @@ function Workshop203Content() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const canViewDashboard = useAuthStore((state) => canViewProductTrace(state.user, 'FA'))
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'workshop'>(
-    searchParams.get('tab') === 'workshop' ? 'workshop' : 'dashboard'
+  const [activeTab, setActiveTab] = useViewState<'dashboard' | 'workshop'>(
+    'tab', searchParams.get('tab') === 'workshop' ? 'workshop' : 'dashboard', view.choice(['dashboard', 'workshop']),
   )
   const visibleTab = canViewDashboard ? activeTab : 'workshop'
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<any>(null)
-  const [selectedMonth, setSelectedMonth] = useState<Dayjs>(dayjs('2026-07'))
+  const [selectedMonth, setSelectedMonth] = useViewState<Dayjs>('month', dayjs(), view.calendar)
 
   const fetchData = useCallback(async (monthStr: string) => {
     setLoading(true)

@@ -1,6 +1,7 @@
 'use client'
 
 import { authorizePageExport } from '@/actions/page-export'
+import { useViewState, view, useSaveField } from '@/components/shared/PageViewState'
 import { Suspense, useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
@@ -70,14 +71,15 @@ export default function PhenylalaninePage() {
 
 function BatchPage() {
   const batch = useSearchParams()?.get('batch')?.trim().slice(0, 64) ?? ''
-  return <BatchList key={batch} initialBatch={batch} />
+  return <BatchList initialBatch={batch} />
 }
 
 function BatchList({ initialBatch }: { initialBatch: string }) {
   const { token } = theme.useToken()
   const canHistory = hasProductionAnomalyProduct(useAuthStore(state => state.user), 'FA')
-  const [reviewOnly, setReviewOnly] = useState(false)
+  const [reviewOnly, setReviewOnly] = useViewState<boolean>('review', false, view.flag)
   const [deepLink, setDeepLink] = useState(initialBatch)
+  useSaveField('batch', deepLink || undefined, true)
   const { message, modal } = App.useApp()
   const { canOperate, canDelete, canExport, canSync } = useProductionPermissions(PRODUCTION_PAGE_KEYS.workshop103Phenylalanine)
   const [form] = Form.useForm()
@@ -91,11 +93,11 @@ function BatchList({ initialBatch }: { initialBatch: string }) {
   const [sourceFailed, setSourceFailed] = useState(false)
   const [modalVisible, setModalVisible] = useState(false)
   const [editing, setEditing] = useState<FermentationRecord | null>(null)
-  const [searchText, setSearchText] = useState(initialBatch)
-  const [statusFilter, setStatusFilter] = useState<string | undefined>()
-  const [fermenterFilter, setFermenterFilter] = useState<string | undefined>()
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [searchText, setSearchText] = useViewState<string>('search', initialBatch, view.text)
+  const [statusFilter, setStatusFilter] = useViewState<string | undefined>('status', undefined, view.text)
+  const [fermenterFilter, setFermenterFilter] = useViewState<string | undefined>('fermenter', undefined, view.text)
+  const [page, setPage] = useViewState<number>('page', 1, view.page)
+  const [pageSize, setPageSize] = useViewState<number>('size', 20, view.size)
   const [editingStatusId, setEditingStatusId] = useState<string | null>(null)
 
   // 月度计划值（页面手动设置，localStorage 持久化）

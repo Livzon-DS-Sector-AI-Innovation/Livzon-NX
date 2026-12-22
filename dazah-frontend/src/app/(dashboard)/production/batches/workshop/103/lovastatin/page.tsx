@@ -1,6 +1,7 @@
 'use client'
 
 import { authorizePageExport } from '@/actions/page-export'
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { useSearchParams } from 'next/navigation'
 import { Suspense, useEffect, useState, useCallback } from 'react'
 import {
@@ -71,6 +72,7 @@ export default function Workshop103LovastatinPage() {
 }
 
 function WorkshopEntry() {
+  const [tab, setTab] = useViewState<string>('tab', 'batches', view.choice(['batches', 'records']))
   const requested = useSearchParams()?.get('product')
   const user = useAuthStore((state) => state.user)
   const allowed = PRODUCTS.filter(({ code }) => canViewWorkshopFermentation(user, PRODUCTION_PAGE_KEYS.workshop103Lovastatin, code))
@@ -79,7 +81,7 @@ function WorkshopEntry() {
     return <Empty description="未获得该产品发酵记录的查看权限" />
   }
   const product = allowed.find(({ code }) => code === requested) ?? allowed[0]
-  return <Tabs key={product.code} defaultActiveKey="batches" tabBarStyle={{ paddingInline: 24, marginBottom: 0 }}
+  return <Tabs key={product.code} activeKey={tab} onChange={setTab} tabBarStyle={{ paddingInline: 24, marginBottom: 0 }}
     items={[
       { key: 'batches', label: '发酵批次', children: <StatinBatchViewFromUrl product={product.code} /> },
       { key: 'records', label: '发酵记录', children: <WorkshopRecords product={product} /> },
@@ -98,11 +100,11 @@ function WorkshopRecords({ product: currentProduct }: {
   const [records, setRecords] = useState<FermentationRecord[]>([])
   const [modalVisible, setModalVisible] = useState(false)
   const [editing, setEditing] = useState<FermentationRecord | null>(null)
-  const [searchText, setSearchText] = useState('')
-  const [statusFilter, setStatusFilter] = useState<string | undefined>()
-  const [fermenterFilter, setFermenterFilter] = useState<string | undefined>()
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [searchText, setSearchText] = useViewState<string>('search', '', view.text)
+  const [statusFilter, setStatusFilter] = useViewState<string | undefined>('status', undefined, view.text)
+  const [fermenterFilter, setFermenterFilter] = useViewState<string | undefined>('fermenter', undefined, view.text)
+  const [page, setPage] = useViewState<number>('page', 1, view.page)
+  const [pageSize, setPageSize] = useViewState<number>('size', 20, view.size)
   const [editingStatusId, setEditingStatusId] = useState<string | null>(null)
 
   // 月度计划值 — 按产品分别存储

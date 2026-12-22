@@ -2363,6 +2363,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/environment/hazards/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 环保隐患新建表单字段 */
+        get: operations["get_hazard_fields_api_v1_environment_hazards_fields_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/environment/hazards/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 搜索可写入隐患台账的人员 */
+        get: operations["get_hazard_people_api_v1_environment_hazards_people_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/environment/hazards/records": {
         parameters: {
             query?: never;
@@ -2373,7 +2407,8 @@ export interface paths {
         /** 环保隐患台账记录 */
         get: operations["get_hazard_records_api_v1_environment_hazards_records_get"];
         put?: never;
-        post?: never;
+        /** 新建环保隐患并写入飞书 */
+        post: operations["post_hazard_record_api_v1_environment_hazards_records_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12599,6 +12634,40 @@ export interface paths {
         get: operations["get_yield_group_api_v1_production_feishu_schedule_yield_group__product__get"];
         /** 设置产量填报群 */
         put: operations["put_yield_group_api_v1_production_feishu_schedule_yield_group__product__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/feishu/schedule/yield-group/{product}/command": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 检测产量填报连接、模拟试发、补发、提醒或撤销 */
+        post: operations["execute_yield_command_api_v1_production_feishu_schedule_yield_group__product__command_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/production/feishu/schedule/yield-group/{product}/records": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查看产量填报和发送记录 */
+        get: operations["get_yield_records_api_v1_production_feishu_schedule_yield_group__product__records_get"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -36665,6 +36734,42 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** ApiResponseEnvelope[YieldRecords] */
+        ApiResponseEnvelope_YieldRecords_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["YieldRecords"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ApiResponseEnvelope[YieldResult] */
+        ApiResponseEnvelope_YieldResult_: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            data: components["schemas"]["YieldResult"];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** ApiResponseEnvelope[bool] */
         ApiResponseEnvelope_bool_: {
             /**
@@ -39017,6 +39122,8 @@ export interface components {
              * @description 实际放罐时刻（分钟精度）
              */
             dumped_at?: string | null;
+            /** Expected Version */
+            expected_version?: string | null;
             /**
              * Extract Kg
              * @description 提炼成品产量(kg)
@@ -40535,6 +40642,12 @@ export interface components {
              * @default false
              */
             allow_history_fix: boolean;
+            /**
+             * Disable Auto Sync
+             * @description 存档成功时关闭该产品的飞书排产自动同步（需同步配置权限）
+             * @default false
+             */
+            disable_auto_sync: boolean;
             /**
              * File
              * @description 排产计划 .xlsx / .xls 文件
@@ -54949,6 +55062,36 @@ export interface components {
             app_token: string;
             /** Tables */
             tables?: components["schemas"]["HazardTabIn"][];
+        };
+        /** HazardCreateIn */
+        HazardCreateIn: {
+            /** Files */
+            files?: {
+                [key: string]: components["schemas"]["HazardFileIn"][];
+            };
+            /** People */
+            people?: {
+                [key: string]: string[];
+            };
+            /** Table Id */
+            table_id: string;
+            /** Values */
+            values?: {
+                [key: string]: string;
+            };
+        };
+        /** HazardFileIn */
+        HazardFileIn: {
+            /**
+             * Content Base64
+             * @default
+             */
+            content_base64: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
         };
         /**
          * HazardIdentificationCreate
@@ -80162,31 +80305,192 @@ export interface components {
              */
             year: number;
         };
+        /** YieldCommand */
+        YieldCommand: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "check" | "trial" | "resend" | "remind" | "cancel";
+            /**
+             * Batch
+             * @default
+             */
+            batch: string;
+            /**
+             * Expected Key
+             * @default
+             */
+            expected_key: string;
+            /** Planned At */
+            planned_at?: string | null;
+            /**
+             * Reason
+             * @default
+             */
+            reason: string;
+            /**
+             * Request Id
+             * Format: uuid
+             */
+            request_id: string;
+            /**
+             * Revision
+             * Format: uuid
+             */
+            revision: string;
+        };
+        /** YieldEventView */
+        YieldEventView: {
+            /** Actor */
+            actor: string;
+            /** Batch */
+            batch: string;
+            /** Environment */
+            environment: string;
+            /** Kind */
+            kind: string;
+            /** Note */
+            note: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Tank */
+            tank: string;
+        };
         /** YieldGroupUpdate */
         YieldGroupUpdate: {
             /** App Id */
             app_id: string;
             /** App Secret */
             app_secret?: string | null;
+            /** Auto Send */
+            auto_send?: boolean | null;
             /** Chat Id */
             chat_id: string;
             /** Default Time */
             default_time: string | null;
+            /** Push Time */
+            push_time?: string | null;
             /** Revision */
             revision: string | null;
         };
         /** YieldGroupView */
         YieldGroupView: {
+            /** Active Batches */
+            active_batches?: string[];
+            /**
+             * Active Count
+             * @default 0
+             */
+            active_count: number;
+            /**
+             * Allowed
+             * @default false
+             */
+            allowed: boolean;
             /** App Id */
             app_id: string;
             /** App Ready */
             app_ready: boolean;
+            /**
+             * Auto Send
+             * @default true
+             */
+            auto_send: boolean;
             /** Chat Id */
             chat_id: string;
+            /**
+             * Connected
+             * @default false
+             */
+            connected: boolean;
+            /** Default Batches */
+            default_batches?: string[];
             /** Default Time */
             default_time: string | null;
+            /**
+             * Development
+             * @default false
+             */
+            development: boolean;
+            /** Push Time */
+            push_time?: string | null;
             /** Revision */
             revision: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Updated By Name */
+            updated_by_name?: string | null;
+        };
+        /** YieldRecords */
+        YieldRecords: {
+            /** Allowed */
+            allowed: boolean;
+            /** Auto Send */
+            auto_send: boolean;
+            /** Connected */
+            connected: boolean;
+            /** Development */
+            development: boolean;
+            /** Events */
+            events: components["schemas"]["YieldEventView"][];
+            /** Group Suffix */
+            group_suffix: string;
+            /** More */
+            more: boolean;
+            /** Revision */
+            revision: string | null;
+            /** Rows */
+            rows: components["schemas"]["YieldRow"][];
+        };
+        /** YieldResult */
+        YieldResult: {
+            /** Message */
+            message: string;
+            /** Ok */
+            ok: boolean;
+        };
+        /** YieldRow */
+        YieldRow: {
+            /** Active */
+            active: boolean;
+            /** Batch */
+            batch: string;
+            /** Can Send */
+            can_send: boolean;
+            /** Expires At */
+            expires_at: string | null;
+            /** Key */
+            key: string;
+            /** Last Reminder */
+            last_reminder: string | null;
+            /** Planned At */
+            planned_at: string | null;
+            /** Push At */
+            push_at: string | null;
+            /** Quantity */
+            quantity: number | null;
+            /** Reason */
+            reason: string;
+            /** Reported */
+            reported: boolean;
+            /** Resend Block Reason */
+            resend_block_reason: string;
+            /** Retry At */
+            retry_at: string | null;
+            /** Sent At */
+            sent_at: string | null;
+            /** Status */
+            status: string;
+            /** Submitted At */
+            submitted_at: string | null;
+            /** Submitter */
+            submitter: string;
+            /** Tank */
+            tank: string;
         };
         /** CD */
         app__modules__production__centrifuge1_api__CD: {
@@ -86236,6 +86540,72 @@ export interface operations {
             };
         };
     };
+    get_hazard_fields_api_v1_environment_hazards_fields_get: {
+        parameters: {
+            query: {
+                table_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_hazard_people_api_v1_environment_hazards_people_get: {
+        parameters: {
+            query?: {
+                keyword?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_hazard_records_api_v1_environment_hazards_records_get: {
         parameters: {
             query: {
@@ -86248,6 +86618,41 @@ export interface operations {
             };
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_hazard_record_api_v1_environment_hazards_records_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HazardCreateIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -110757,6 +111162,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseEnvelope_YieldGroupView_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    execute_yield_command_api_v1_production_feishu_schedule_yield_group__product__command_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                product: "FA" | "MC" | "LV" | "MV" | "DR" | "TY";
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["YieldCommand"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_YieldResult_"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_yield_records_api_v1_production_feishu_schedule_yield_group__product__records_get: {
+        parameters: {
+            query?: {
+                batch?: string;
+            };
+            header?: never;
+            path: {
+                product: "FA" | "MC" | "LV" | "MV" | "DR" | "TY";
+            };
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseEnvelope_YieldRecords_"];
                 };
             };
             /** @description Validation Error */

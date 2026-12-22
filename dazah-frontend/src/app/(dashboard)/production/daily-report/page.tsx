@@ -1,5 +1,6 @@
 'use client'
 
+import { useViewFields, useSaveField, view } from '@/components/shared/PageViewState'
 import { Suspense, useEffect, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -159,21 +160,23 @@ function ReportRoute() {
   const target = useSearchParams()
   const day = target.get('day') ?? ''
   const product = target.get('product') ?? ''
-  return <DailyPage key={day + ':' + product} initialDay={day} initialProduct={product} />
+  return <DailyPage initialDay={day} initialProduct={product} />
 }
 
 function DailyPage({ initialDay, initialProduct }: { initialDay: string; initialProduct: string }) {
   const user = useAuthStore(s => s.user)
   const { canQuery } = useProductionPermissions(PRODUCTION_PAGE_KEYS.anomalies)
-  const [day, setDay] = useState(() => {
-    const date = initialDay
-    return date && dayjs(date).format('YYYY-MM-DD') === date ? date : dayjs().format('YYYY-MM-DD')
-  })
-  const [workshop, setWorkshop] = useState('')
-  const [selection, setProduct] = useState(initialProduct)
+  const fields = useViewFields()
+  const [day, setDay] = useState(() => view.date.read(fields?.get('day') ?? initialDay) ?? dayjs().format('YYYY-MM-DD'))
+  const [selectedWorkshop, setWorkshop] = useState(fields?.get('workshop') ?? '')
+  const [selection, setProduct] = useState(fields?.get('product') ?? initialProduct)
   const allowed = PRODUCTION_SCHEDULING_SECTIONS.filter(p => hasProductionAnomalyProduct(user, p.key) && getOverviewProductStages(user, p.key).fermentation)
+  const workshop = allowed.some(p => workshops[p.key] === selectedWorkshop) ? selectedWorkshop : ''
   const choices = allowed.filter(p => !workshop || workshops[p.key] === workshop)
   const product = choices.some(p => p.key === selection) ? selection : ''
+  useSaveField('day', day)
+  useSaveField('workshop', workshop || undefined)
+  useSaveField('product', product || undefined)
   const products = choices.filter(p => !product || p.key === product).map(p => p.key).sort().join(',')
   if (!canQuery || !allowed.length) return <Empty description="暂无可查看的生产日报，请核对历史记录及产品发酵权限" />
   return <div className="p-6"><Card title="生产日报">

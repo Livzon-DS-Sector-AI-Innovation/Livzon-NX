@@ -1,9 +1,10 @@
 'use client'
 
+import { useViewFields } from '@/components/shared/PageViewState'
 import overlayStyles from '@/components/production/production-overlays.module.css'
 // FA 苯丙氨酸 — 全链路追溯页面（血缘流程图 + AI 分析 + 对话）
 
-import { useState, useCallback, Suspense } from 'react'
+import { useState, useCallback, useEffect, useRef, Suspense } from 'react'
 import {Button, Input, Space, Card, Typography, App, Tag, Spin, Empty, Popover, Select} from 'antd'
 import {
   ArrowLeftOutlined, SearchOutlined, NodeIndexOutlined,
@@ -43,8 +44,12 @@ function FATraceabilityContent() {
   const { message } = App.useApp()
 
   // ── 搜索状态 ──
-  const [stage, setStage] = useState(searchParams.get('stage') || 'fermentation')
-  const [batchNo, setBatchNo] = useState(searchParams.get('batchNo') || '')
+  const fields = useViewFields()
+  const requested = fields?.get('stage') ?? searchParams.get('stage')
+  const urlStage = FA_BATCH_TYPES.find(item => item.value === requested)?.value
+  const urlBatch = (fields?.get('batchNo') ?? searchParams.get('batchNo') ?? '').slice(0, 128)
+  const [stage, setStage] = useState<string>(urlStage || 'fermentation')
+  const [batchNo, setBatchNo] = useState(urlBatch)
   const [loading, setLoading] = useState(false)
   const [flowData, setFlowData] = useState<FlowData | null>(null)
 
@@ -61,6 +66,8 @@ function FATraceabilityContent() {
   // ═══════════════ 搜索追溯 ═══════════════
   const handleSearch = useCallback(async () => {
     if (!batchNo.trim()) { message.warning('请输入批号'); return }
+    fields?.save('stage', stage, false)
+    fields?.save('batchNo', batchNo.trim(), false)
     setLoading(true); setAiResult(null); setChatMessages([]); setFlowData(null)
     try {
       const r = await fetch(`${BASE}/lineage/trace?stage=${encodeURIComponent(stage)}&batch_no=${encodeURIComponent(batchNo.trim())}`)
@@ -70,7 +77,14 @@ function FATraceabilityContent() {
     } catch {
       message.error('网络错误，请检查服务是否正常运行')
     } finally { setLoading(false) }
-  }, [batchNo, stage, message, setAiResult, setChatMessages])
+  }, [fields, batchNo, stage, message, setAiResult, setChatMessages])
+
+  const restored = useRef(false)
+  useEffect(() => {
+    if (restored.current) return
+    restored.current = true
+    if (urlStage && urlBatch) void Promise.resolve().then(handleSearch)
+  }, [urlStage, urlBatch, handleSearch])
 
   // ── 血缘流程渲染 ──
   const renderFlow = () => {

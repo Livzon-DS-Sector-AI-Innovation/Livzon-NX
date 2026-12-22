@@ -976,6 +976,7 @@ export async function upsertFermentationBatchActual(
       // 仅透传调用方显式给出的字段：后端按显式字段做部分更新与工段权限校验
       body: JSON.stringify({
         batch_no: data.batch_no,
+        expected_version: data.expected_version,
         ...(data.dump_date !== undefined
           ? { dump_date: data.dump_date || null }
           : {}),
@@ -993,6 +994,7 @@ export async function upsertFermentationBatchActual(
       }),
     },
   )
+  if (response.status === 409) return { ...(await response.json()), code: 409, message: '批次已更新，请重新打开批次产量核对' }
   return response.json()
 }
 

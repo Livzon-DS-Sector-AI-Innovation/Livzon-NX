@@ -1,5 +1,6 @@
 'use client'
 
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import {
   App, Button, Card, Checkbox, DatePicker, Input, Popover, Progress, Table, Tabs, Tag, Tooltip,
@@ -258,14 +259,16 @@ function RecordsTable({
   const { message } = App.useApp()
   const [items, setItems] = useState<InspectionFeishuRecord[]>([])
   const [total, setTotal] = useState(0)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [page, setPage] = useViewState<number>(source + 'Page', 1, view.page)
+  const [pageSize, setPageSize] = useViewState<number>(source + 'Size', 20, view.size)
   const [loading, setLoading] = useState(false)
-  const [keyword, setKeyword] = useState('')
-  const [range, setRange] = useState<[Dayjs | null, Dayjs | null] | null>(
+  const [keyword, setKeyword] = useViewState<string>(source + 'Keyword', '', view.text)
+  const [range, setRange] = useViewState<[Dayjs | null, Dayjs | null] | null>(
+    source + 'Dates',
     defaultDays ? [dayjs().subtract(defaultDays - 1, 'day'), dayjs()] : null,
+    { read: raw => raw === 'all' ? null : view.dates(raw), write: value => view.range.write(value) ?? 'all' },
   )
-  const [abnormalOnly, setAbnormalOnly] = useState(false)
+  const [abnormalOnly, setAbnormalOnly] = useViewState<boolean>(source + 'Abnormal', false, view.flag)
   const [refreshKey, setRefreshKey] = useState(0)
 
   const load = useCallback(async () => {
@@ -306,7 +309,7 @@ function RecordsTable({
           />
         )}
         <Input.Search
-          placeholder="搜索设备名称 / 编号" style={{ width: 220 }} allowClear
+          defaultValue={keyword} placeholder="搜索设备名称 / 编号" style={{ width: 220 }} allowClear
           onSearch={(v) => { setKeyword(v); setPage(1) }}
         />
         <Checkbox checked={abnormalOnly} onChange={(e) => { setAbnormalOnly(e.target.checked); setPage(1) }}>
@@ -398,7 +401,7 @@ function DevicesTab({
   const [devices, setDevices] = useState<InspectionFeishuDevice[]>([])
   const [todayDate, setTodayDate] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [keyword, setKeyword] = useState('')
+  const [keyword, setKeyword] = useViewState<string>('deviceKeyword', '', view.text)
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -444,7 +447,7 @@ function DevicesTab({
     <div>
       <div style={{ marginBottom: 12 }}>
         <Input.Search
-          placeholder="搜索设备名称 / 编号" style={{ width: 260 }} allowClear
+          defaultValue={keyword} placeholder="搜索设备名称 / 编号" style={{ width: 260 }} allowClear
           onSearch={setKeyword}
         />
       </div>
@@ -463,7 +466,7 @@ export function FeishuInspectionPage({
   workshopCode, workshopLabel,
 }: { workshopCode: string; workshopLabel: string }) {
   const { message } = App.useApp()
-  const [activeTab, setActiveTab] = useState('today')
+  const [activeTab, setActiveTab] = useViewState<string>('tab', 'today', view.choice(['today', 'history', 'devices']))
   const [status, setStatus] = useState<InspectionFeishuSyncStatus | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)

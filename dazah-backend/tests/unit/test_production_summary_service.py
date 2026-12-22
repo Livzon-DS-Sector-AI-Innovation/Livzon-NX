@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, datetime
 from types import SimpleNamespace
 from typing import Any
@@ -18,6 +19,7 @@ EXPECTED_PRODUCTS = ["MC", "LN", "DR", "FA", "LV", "MV", "TY", "FL"]
 def _empty_db() -> MagicMock:
     result = MagicMock()
     result.scalars.return_value.all.return_value = []
+    result.scalar_one_or_none.return_value = None
     db = MagicMock()
     db.execute = AsyncMock(return_value=result)
     return db
@@ -224,6 +226,41 @@ async def test_summary_fills_metrics_for_dr_archive(monkeypatch: Any) -> None:
     dr = next(r for r in payload["rows"] if r["product_code"] == "DR")
     assert dr["ferment"]["planned_batches"] is not None
     assert dr["ferment"]["planned_capacity_kg"] is None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("clock", "hour", "should_alert"),
+    [(None, 12, True), ("14:00", 14, False), ("14:00", 15, True), ("25:00", 12, True)],
+)
+async def test_dr_summary_uses_configured_dump_time_for_missing_yield(
+    monkeypatch: Any, clock: str | None, hour: int, should_alert: bool
+) -> None:
+    """DR-2617 计划 9 月 3 日放罐，超过配置时刻 24 小时才提醒。"""
+    _patch_board_io(monkeypatch)
+    archive = SimpleNamespace(rows=_dr_rows(), product_code="DR")
+    monkeypatch.setattr(board, "load_archive_covering", AsyncMock(return_value=archive))
+    db = _empty_db()
+    if clock:
+        db.execute.return_value.scalar_one_or_none.return_value = SimpleNamespace(
+            value=json.dumps(
+                {
+                    "config": {"chat_id": "", "default_time": clock, "revision": None},
+                    "enabled_at": "2026-09-01T00:00:00",
+                }
+            )
+        )
+    payload = await board.build_production_summary(
+        db,
+        ref_date=date(2026, 9, 4),
+        has_ferm=True,
+        has_extract=False,
+        product_stages={"DR": (True, False)},
+        alert_now=datetime(2026, 9, 4, hour),
+    )
+    dr = next(r for r in payload["rows"] if r["product_code"] == "DR")
+    assert dr["ferment"]["planned_batches"] is not None
+    assert any("DR-2617" in a["text"] for a in dr["alerts"]) is should_alert
 
 
 _FA_TITLE = "2026年08月27日～2026年09月26日103车间FA450T罐排产"

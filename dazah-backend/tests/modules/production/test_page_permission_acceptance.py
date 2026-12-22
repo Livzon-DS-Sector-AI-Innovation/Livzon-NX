@@ -112,6 +112,35 @@ async def test_schedule_history_fix_requires_separate_page_grant(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("actions", "product"),
+    [(["bulk_import"], "MC"), (["bulk_import", "sync_config"], "DR")],
+)
+async def test_upload_cannot_pause_without_sync_or_product_access(
+    monkeypatch, actions, product
+):
+    from app.modules.production import schedule_excel_api as schedule
+
+    page = "production:plan:scheduling"
+    app, _ = acceptance_app(
+        schedule.router, monkeypatch, page, actions=actions, visible_sections=["MC"]
+    )
+    create = AsyncMock()
+    monkeypatch.setattr(schedule.schedule_excel_service, "create_archive", create)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            f"/api/v1/production/schedule-excel?product={product}",
+            headers={"X-Dazah-Page-Key": page},
+            files={"file": ("plan.xls", b"test", "application/vnd.ms-excel")},
+            data={"disable_auto_sync": "true"},
+        )
+    assert response.status_code == 403
+    create.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("product", ["MC", "LN", "DR", "FA", "LV", "MV", "TY"])
 @pytest.mark.parametrize("restricted", [False, True])
 async def test_scheduling_visible_product_list(monkeypatch, product, restricted):

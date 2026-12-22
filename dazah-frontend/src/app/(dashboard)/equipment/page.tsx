@@ -12,7 +12,7 @@ import {
   visibleEquipmentWorkshops,
 } from '@/lib/equipment-page-permissions'
 import { readEnabledEquipmentWorkshops } from '@/lib/equipment-workshop-registry'
-import { isEquipmentWorkshopCode } from '@/types/equipment-workshops'
+import { equipmentWorkshopCode, isEquipmentWorkshopCode } from '@/types/equipment-workshops'
 import AssetsView from './_modules/assets-view'
 import InspectionView from './_modules/inspection-view'
 import RepairView from './_modules/repair-view'
@@ -34,7 +34,7 @@ export default async function EquipmentConsolePage({
   const eventId = typeof downtime === 'string' && /^[0-9a-f-]{36}$/i.test(downtime) ? downtime : undefined
   const eventMonth = typeof month === 'string' && /^\d{4}-(0[1-9]|1[0-2])-01$/.test(month) ? month : undefined
   const selectedModule = typeof moduleParam === 'string' ? moduleParam : undefined
-  const requestedCode = isEquipmentWorkshopCode(workshop) ? workshop : undefined
+  const requestedCode = isEquipmentWorkshopCode(workshop) ? equipmentWorkshopCode(workshop) : undefined
   const { user, status } = await getCurrentSession()
   if (status === 'unavailable') return <IdentityUnavailable />
   if (!isEquipmentModule(selectedModule)) {

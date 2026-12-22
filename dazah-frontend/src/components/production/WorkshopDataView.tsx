@@ -1,5 +1,6 @@
 'use client'
 
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { BatchWorkshopField } from './BatchWorkshopField'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -120,11 +121,11 @@ export default function WorkshopDataView({ workshopName, pageKey, readOnly }: Wo
   const loading = permissions.canQuery && result?.scopeKey !== scopeKey
   const [modalVisible, setModalVisible] = useState(false)
   const [editingBatch, setEditingBatch] = useState<Batch | null>(null)
-  const [searchText, setSearchText] = useState('')
-  const [statusFilter, setStatusFilter] = useState<BatchStatus | undefined>()
+  const [searchText, setSearchText] = useViewState<string>('search', '', view.text)
+  const [statusFilter, setStatusFilter] = useViewState<BatchStatus | undefined>('status', undefined, view.choice(BATCH_STATUS_OPTIONS.map(item => item.value)))
   const [exportLoading, setExportLoading] = useState(false)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [page, setPage] = useViewState<number>('page', 1, view.page)
+  const [pageSize, setPageSize] = useViewState<number>('size', 20, view.size)
 
   const stats = {
     total: batches.length,

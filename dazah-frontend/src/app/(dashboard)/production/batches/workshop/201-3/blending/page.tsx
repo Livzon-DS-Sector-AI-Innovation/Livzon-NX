@@ -1,6 +1,7 @@
 'use client'
 // 201二车间（DR） — 二次精制岗位台账
 
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, Button, Space, Spin, Typography, App, Select } from 'antd'
@@ -56,8 +57,8 @@ export default function DrSecondRefinementPage() {
   const { message } = App.useApp()
   const [data, setData] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
-  const [year, setYear] = useState<number>(0)
-  const [month, setMonth] = useState<number>(0)
+  const [year, setYear] = useViewState<number>('year', 0, view.integer(0, 2100))
+  const [month, setMonth] = useViewState<number>('month', 0, view.integer(0, 12))
   const [years, setYears] = useState<number[]>([])
 
   const loadData = useCallback(async () => {

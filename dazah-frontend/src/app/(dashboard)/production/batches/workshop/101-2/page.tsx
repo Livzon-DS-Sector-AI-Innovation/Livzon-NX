@@ -1,6 +1,7 @@
 'use client'
 
 import { authorizePageExport } from '@/actions/page-export'
+import { useViewState, view, useSaveField, useViewFields } from '@/components/shared/PageViewState'
 import { useSearchParams } from 'next/navigation'
 import { Suspense, useEffect, useState, useCallback } from 'react'
 import {
@@ -107,11 +108,14 @@ function WorkshopRecords({ allowed, requested }: {
   // 可见产品列表
   const visibleProducts = allowed.filter((product) => activeProducts.has(product.key) || product.code === requested)
 
+  const fields = useViewFields()
   const [activeKey, setActiveKey] = useState(() => {
-    const first = visibleProducts.find(({ code }) => code === requested) ?? visibleProducts[0] ?? allowed[0]
+    const first = visibleProducts.find(({ code }) => code === (fields?.get('product') ?? requested)) ?? visibleProducts[0] ?? allowed[0]
     return first.key
   })
   const currentProduct = allowed.find(p => p.key === activeKey) ?? allowed[0]
+
+  useSaveField('product', currentProduct.code)
 
   // 当前产品被关掉时自动切换
   useEffect(() => {
@@ -125,11 +129,11 @@ function WorkshopRecords({ allowed, requested }: {
   const [records, setRecords] = useState<FermentationRecord[]>([])
   const [modalVisible, setModalVisible] = useState(false)
   const [editing, setEditing] = useState<FermentationRecord | null>(null)
-  const [searchText, setSearchText] = useState('')
-  const [statusFilter, setStatusFilter] = useState<string | undefined>()
-  const [fermenterFilter, setFermenterFilter] = useState<string | undefined>()
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [searchText, setSearchText] = useViewState<string>('search', '', view.text)
+  const [statusFilter, setStatusFilter] = useViewState<string | undefined>('status', undefined, view.text)
+  const [fermenterFilter, setFermenterFilter] = useViewState<string | undefined>('fermenter', undefined, view.text)
+  const [page, setPage] = useViewState<number>('page', 1, view.page)
+  const [pageSize, setPageSize] = useViewState<number>('size', 20, view.size)
   const [editingStatusId, setEditingStatusId] = useState<string | null>(null)
 
   // 月度计划值 — 按产品分别存储

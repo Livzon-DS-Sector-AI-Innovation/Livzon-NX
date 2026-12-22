@@ -1211,42 +1211,38 @@ async def test_settings_search_test_and_create(monkeypatch: pytest.MonkeyPatch) 
             _Queue([_Result(rows=[])])  # type: ignore[arg-type]
         )
 
-    async def credentials(_session: object) -> None:
-        return None
-
-    monkeypatch.setattr(settings_service, "feishu_app_credentials", credentials)
-    with pytest.raises(AppException):
-        await settings_service.search_users(None, "施")  # type: ignore[arg-type]
-
-    async def present(_session: object) -> tuple[str, str]:
-        return "cli", "secret"
-
-    async def people(**_kwargs: object) -> list[dict[str, str]]:
-        return [
-            {"open_id": "ou_1", "name": "施阳"},
-            {"open_id": "", "name": "空"},
-            {"open_id": "ou_2", "name": "李四"},
-        ]
-
-    monkeypatch.setattr(settings_service, "feishu_app_credentials", present)
-    monkeypatch.setattr(
-        "app.platform.integrations.feishu.contact.get_all_users", people
-    )
     listed = await settings_service.search_users(
-        _Mem(),  # type: ignore[arg-type]
+        _Queue(
+            [
+                _Result(
+                    rows=[
+                        SimpleNamespace(
+                            name="施阳", department="安全科", feishu_open_id="ou_1"
+                        ),
+                        SimpleNamespace(name="空", department="", feishu_open_id=""),
+                    ]
+                )
+            ]
+        ),  # type: ignore[arg-type]
         "施",
     )
-    assert listed == [{"feishu_open_id": "ou_1", "display_name": "施阳"}]
+    assert listed == [{"feishu_open_id": "ou_1", "display_name": "施阳（安全科）"}]
 
-    async def down(**_kwargs: object) -> list[dict[str, str]]:
-        raise RuntimeError("directory")
 
-    monkeypatch.setattr("app.platform.integrations.feishu.contact.get_all_users", down)
-    cached = await settings_service.search_users(
-        _Queue([_Result(rows=[("ou_9", "施阳"), ("", "空")])]),  # type: ignore[arg-type]
-        "",
+@pytest.mark.asyncio
+async def test_bound_system_users_skip_blank_names() -> None:
+    from app.modules.environment import settings_service
+
+    session = _Queue(
+        [
+            _Result(rows=[("李楠", "ou_li"), ("", "ou_blank"), ("无名", "  ")]),
+            _Result(rows=[("施阳", "ou_shi")]),
+        ]
     )
-    assert cached == [{"feishu_open_id": "ou_9", "display_name": "施阳"}]
+    matched = await settings_service._bound_system_users(session, "李")  # type: ignore[arg-type]
+    assert matched == [{"feishu_open_id": "ou_li", "display_name": "李楠"}]
+    everyone = await settings_service._bound_system_users(session, "")  # type: ignore[arg-type]
+    assert everyone == [{"feishu_open_id": "ou_shi", "display_name": "施阳"}]
 
 
 @pytest.mark.asyncio

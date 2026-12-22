@@ -87,6 +87,23 @@ beforeEach(() => {
 })
 
 describe('EquipmentConsolePage（设备工作台入口）', () => {
+  it('resolves old MC links before applying the authorized workshop scope', async () => {
+    const mc = '201-2-mc'
+    registry.readEnabledEquipmentWorkshops.mockResolvedValue({
+      status: 'ready',
+      workshops: [{ code: mc, name: '201二车间（MC）', is_enabled: true }],
+    })
+    auth.getCurrentSession.mockResolvedValue({
+      status: 'authenticated',
+      user: { id: 'mc-user', role: 'user', page_permissions: [{
+        page_key: 'equipment:assets', module_code: 'equipment', permissions: ['access', 'query'], visible_sections: [mc],
+      }] },
+    })
+    const html = await renderPage({ module: 'assets', workshop: '201-2' })
+    expect(html).toContain('data-testid="assets-view" data-workshop="201-2-mc"')
+    expect(await renderPage({ module: 'assets', workshop: '201-2-dr' })).toContain('data-denied="403"')
+  })
+
   it('renders the ledger and navigation from the same authorized workshop snapshot', async () => {
     const html = await renderPage({ workshop: '101-1', module: 'assets' })
 

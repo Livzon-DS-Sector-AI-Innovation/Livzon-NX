@@ -1,5 +1,6 @@
 'use client'
 
+import { useViewState, view } from '@/components/shared/PageViewState'
 import { getUserErrorMessage } from '@/lib/user-error'
 import { useEffect, useState } from 'react'
 import {
@@ -88,11 +89,11 @@ export default function FermentationPage() {
   const [editingRecord, setEditingRecord] = useState<FermentationRecord | null>(null)
   const [records, setRecords] = useState<FermentationRecord[]>([])
   const [total, setTotal] = useState(0)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
-  const [searchBatchNo, setSearchBatchNo] = useState('')
-  const [searchFermenter, setSearchFermenter] = useState('')
-  const [statusFilter, setStatusFilter] = useState<string | undefined>()
+  const [page, setPage] = useViewState<number>('page', 1, view.page)
+  const [pageSize, setPageSize] = useViewState<number>('size', 20, view.size)
+  const [searchBatchNo, setSearchBatchNo] = useViewState<string>('batch', '', view.text)
+  const [searchFermenter, setSearchFermenter] = useViewState<string>('tank', '', view.text)
+  const [statusFilter, setStatusFilter] = useViewState<string | undefined>('status', undefined, view.text)
   const [exportLoading, setExportLoading] = useState(false)
 
   const loadRecords = async () => {

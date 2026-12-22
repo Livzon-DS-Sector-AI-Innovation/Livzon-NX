@@ -3,6 +3,7 @@
 // 设备检修汇总（跨车间）：领导视角一屏看全厂，可下钻到单个车间。
 // 只读聚合；设备按「车间+设备名称原文」分组，不跨车间合并。
 
+import { useViewState, view, useViewFields, useSaveField } from '@/components/shared/PageViewState'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import {
   App,
@@ -304,19 +305,26 @@ export function RepairSummaryPage({ workshops: registry, initialDowntime, initia
 }) {
   const { message } = App.useApp()
   const workshops = registry ?? EMPTY_WORKSHOPS
+  const fields = useViewFields()
   const [downtimeId, setDowntimeId] = useState(initialDowntime)
-  const [downtime, setDowntime] = useState<true | RepairSeed | null>(null)
+  const [downtime, setDowntime] = useState<true | RepairSeed | null>(fields?.get('loss') === '1' ? true : null)
+  useSaveField('loss', downtime || downtimeId ? '1' : undefined, true)
+  useSaveField('downtime', downtimeId, true)
+  useSaveField('month', downtimeId ? initialMonth : undefined, true)
   const canOpenWorkshop = (code: string) => workshops.some((workshop) => workshop.code === code)
 
-  const [range, setRange] = useState<RangeValue>('30d')
-  const [customRange, setCustomRange] = useState<[Dayjs | null, Dayjs | null] | null>(null)
-  const [workshopFilter, setWorkshopFilter] = useState<string[]>([])
-  const [personFilter, setPersonFilter] = useState<string | undefined>()
-  const [faultFilter, setFaultFilter] = useState<string | undefined>()
-  const [equipmentFilter, setEquipmentFilter] = useState<string | undefined>()
-  const [resultFilter, setResultFilter] = useState<string | undefined>()
-  const [keywordInput, setKeywordInput] = useState('')
-  const [keyword, setKeyword] = useState('')
+  const [range, setRange] = useViewState<RangeValue>('range', '30d', view.choice(['30d', '90d', 'year', 'last-year', 'all']))
+  const [customRange, setCustomRange] = useViewState<[Dayjs | null, Dayjs | null] | null>('dates', null, view.range)
+  const [workshopFilter, setWorkshopFilter] = useViewState<string[]>('shops', [], {
+    read: raw => raw === 'all' ? [] : view.list().read(raw)?.filter(canOpenWorkshop),
+    write: value => view.list().write(value) ?? 'all',
+  })
+  const [personFilter, setPersonFilter] = useViewState<string | undefined>('person', undefined, view.text)
+  const [faultFilter, setFaultFilter] = useViewState<string | undefined>('fault', undefined, view.text)
+  const [equipmentFilter, setEquipmentFilter] = useViewState<string | undefined>('equipment', undefined, view.text)
+  const [resultFilter, setResultFilter] = useViewState<string | undefined>('result', undefined, view.text)
+  const [keyword, setKeyword] = useViewState<string>('keyword', '', view.text)
+  const [keywordInput, setKeywordInput] = useState(keyword)
   const [drillWorkshop, setDrillWorkshop] = useState<string | null>(null)
   const [detail, setDetail] = useState<RepairRecord | null>(null)
   const [summary, setSummary] = useState<RepairSummary | null>(null)
@@ -324,8 +332,8 @@ export function RepairSummaryPage({ workshops: registry, initialDowntime, initia
   const [records, setRecords] = useState<RepairRecord[]>([])
   const [recordTotal, setRecordTotal] = useState(0)
   const [loadedRecordsKey, setLoadedRecordsKey] = useState('')
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [page, setPage] = useViewState<number>('page', 1, view.page)
+  const [pageSize, setPageSize] = useViewState<number>('size', 20, view.size)
   const [options, setOptions] = useState<RepairFilterOptions>({
     persons: [],
     faults: [],
@@ -334,8 +342,8 @@ export function RepairSummaryPage({ workshops: registry, initialDowntime, initia
   const [results, setResults] = useState<string[]>([])
   const [exporting, setExporting] = useState(false)
   const [refreshKey, setRefreshKey] = useState(0)
-  const [sortField, setSortField] = useState<WorkshopSortField>('workshop')
-  const [sortOrder, setSortOrder] = useState<'ascend' | 'descend'>('ascend')
+  const [sortField, setSortField] = useViewState<WorkshopSortField>('sort', 'workshop', view.choice(WORKSHOP_SORT_OPTIONS.map(option => option.value)))
+  const [sortOrder, setSortOrder] = useViewState<'ascend' | 'descend'>('order', 'ascend', view.choice(['ascend', 'descend']))
   const [showUnconfigured, setShowUnconfigured] = useState(false)
   const [summarySettings, setSummarySettings] =
     useState<RepairSummarySettings | null>(null)
@@ -371,6 +379,7 @@ export function RepairSummaryPage({ workshops: registry, initialDowntime, initia
   const recordsKey = JSON.stringify([summaryKey, page, pageSize])
   const recordsLoading = loadedRecordsKey !== recordsKey
 
+  const [customView] = useState(() => Boolean(fields?.get('range') || fields?.get('shops') || fields?.get('sort')))
   // 先加载全厂默认设置，再按设置初始化筛选/排序，避免用默认值先请求一次
   useEffect(() => {
     let cancelled = false
@@ -378,6 +387,7 @@ export function RepairSummaryPage({ workshops: registry, initialDowntime, initia
       .then((settings) => {
         if (cancelled) return
         setSummarySettings(settings)
+        if (customView) return
         setSortField(settings.sort_field)
         setSortOrder(settings.sort_order)
         setRange(settings.range_key)
@@ -392,7 +402,7 @@ export function RepairSummaryPage({ workshops: registry, initialDowntime, initia
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [customView, setSortField, setSortOrder, setRange, setWorkshopFilter])
 
   useEffect(() => {
     if (!settingsReady) return

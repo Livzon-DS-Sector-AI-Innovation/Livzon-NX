@@ -12,6 +12,7 @@ from app.core.database import get_db
 from app.core.deps import CurrentUser
 from app.core.exceptions import AppException
 from app.core.response import success_response
+from app.modules.equipment.api.workshop_params import CostWorkshopQuery
 from app.modules.equipment.schemas.purchase_suggestion import (
     WorkOrderExternalCostUpdate,
 )
@@ -25,11 +26,7 @@ router = APIRouter()
 
 @router.get("/work-orders/cost-report", summary="维修成本报表")
 async def cost_report(
-    workshop: str | None = Query(
-        None,
-        pattern=r"^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$",
-        description="车间代码",
-    ),
+    workshop: CostWorkshopQuery = None,
     month: str | None = Query(
         None, pattern=r"^[0-9]{4}-[0-9]{2}$", description="月份 YYYY-MM"
     ),

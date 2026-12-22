@@ -1,5 +1,6 @@
 'use client'
 
+import { useSaveField, useViewFields, useViewState, view } from '@/components/shared/PageViewState'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   App,
@@ -69,7 +70,7 @@ const EMPTY_LIST_FILTER: AnomalyListFilter = {
  * showHeader=false 时隐藏标题行，供概览页悬浮卡片等嵌入场景复用。
  */
 export default function ScheduleAnomalyLedger({
-  visibleProducts,
+  visibleProducts, currentProduct,
   canOperate,
   canExport,
   showHeader = true,
@@ -78,6 +79,7 @@ export default function ScheduleAnomalyLedger({
   onChanged,
 }: {
   /** 当前用户可见的产品（页面已按权限过滤） */
+  currentProduct?: string
   visibleProducts: ReadonlyArray<{ key: string; label: string }>
   canOperate: boolean
   canExport: boolean
@@ -90,24 +92,34 @@ export default function ScheduleAnomalyLedger({
   const { message } = App.useApp()
   const selectedProduct = useProductContextStore((state) => state.productCode)
   const productCode =
-    visibleProducts.find((item) => item.key === selectedProduct)?.key ??
+    visibleProducts.find((item) => item.key === (currentProduct ?? selectedProduct))?.key ??
     visibleProducts[0]?.key ??
     ''
 
   const [rows, setRows] = useState<TableRow[]>([])
   const requestId = useRef(0)
-  const [applied, setApplied] = useState<AnomalyListFilter>(EMPTY_LIST_FILTER)
+  const fields = useViewFields()
+  const [applied, setApplied] = useState<AnomalyListFilter>(() => ({
+    batchNo: fields?.get('ledgerBatch')?.slice(0, 64) ?? '',
+    type: ANOMALY_TYPE_OPTIONS.find(item => item.value === fields?.get('anomaly'))?.value,
+    range: view.dates(fields?.get('ledgerDates') ?? '') ?? null,
+    includeVoided: fields?.get('voided') === '1',
+  }))
+  useSaveField('ledgerBatch', applied.batchNo || undefined)
+  useSaveField('anomaly', applied.type)
+  useSaveField('ledgerDates', view.range.write(applied.range))
+  useSaveField('voided', applied.includeVoided ? '1' : undefined)
   const [total, setTotal] = useState(0)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(20)
+  const [page, setPage] = useViewState<number>('ledgerPage', 1, view.page)
+  const [pageSize, setPageSize] = useViewState<number>('ledgerSize', 20, view.size)
   const [loading, setLoading] = useState(false)
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
 
-  const [filterBatchNo, setFilterBatchNo] = useState('')
-  const [filterType, setFilterType] = useState<ScheduleAnomalyType | undefined>()
-  const [filterRange, setFilterRange] = useState<[Dayjs | null, Dayjs | null] | null>(null)
-  const [includeVoided, setIncludeVoided] = useState(false)
+  const [filterBatchNo, setFilterBatchNo] = useState(applied.batchNo)
+  const [filterType, setFilterType] = useState<ScheduleAnomalyType | undefined>(applied.type)
+  const [filterRange, setFilterRange] = useState<[Dayjs | null, Dayjs | null] | null>(applied.range)
+  const [includeVoided, setIncludeVoided] = useState(applied.includeVoided)
 
   const [registerOpen, setRegisterOpen] = useState(false)
   const [editing, setEditing] = useState<TableRow | null>(null)
@@ -161,13 +173,13 @@ export default function ScheduleAnomalyLedger({
         if (id === requestId.current) setLoading(false)
       }
     },
-    [filterBatchNo, filterRange, filterType, includeVoided],
+    [filterBatchNo, filterRange, filterType, includeVoided, setPage, setPageSize],
   )
 
   useEffect(() => {
     if (!productCode) return
     // 推迟到微任务，避免 effect 内同步 setState 触发级联渲染
-    void Promise.resolve().then(() => loadRows(1, pageSize, productCode, applied))
+    void Promise.resolve().then(() => loadRows(page, pageSize, productCode, applied))
     // 初始加载与产品切换时拉取；筛选条件只在点击查询时生效
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [productCode, refreshVersion])

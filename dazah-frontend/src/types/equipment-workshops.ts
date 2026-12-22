@@ -2,6 +2,11 @@
 
 const WORKSHOP_CODE_PATTERN = /^[a-z0-9][a-z0-9-]{0,8}[a-z0-9]$/
 
+/** 只处理设备车间旧入口，不改变生产车间路由。 */
+export function equipmentWorkshopCode(code: string): string {
+  return code === '201-2' ? '201-2-mc' : code
+}
+
 export function isEquipmentWorkshopCode(value: unknown): value is string {
   return typeof value === 'string' && WORKSHOP_CODE_PATTERN.test(value)
 }
