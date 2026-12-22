@@ -379,6 +379,12 @@ async def test_http_ratio_missing_zero_and_period_totals_are_distinct(db_session
         )
         assert exported.status_code == 200
         sheet = openpyxl.load_workbook(BytesIO(exported.content), data_only=True).active
-        assert sheet["C2"].value == "待补数"
-        assert sheet["B3"].value == 0
-        assert sheet["C5"].value == "不适用"
+        # 前三项未配置的指标仍保留各自的数值列和状态列。
+        assert sheet["C2"].value == "待确认配置"
+        assert sheet["H1"].value == "日总量·占比"
+        assert sheet["I1"].value == "日总量·占比·状态"
+        assert sheet["H2"].value is None
+        assert sheet["I2"].value == "待补数"
+        assert sheet["H3"].value == 0
+        assert sheet["H4"].value == 0.5
+        assert sheet["I5"].value == "不适用"
