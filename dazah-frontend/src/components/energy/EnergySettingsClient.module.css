@@ -432,7 +432,8 @@
 .dateLine > span, .dayStatus { font-size: 12px; }
 .dateLine > span { color: var(--color-text-secondary); }
 
-.calendar [data-period="past"] {
+.calendar button[data-period="past"]:disabled {
+  border: 1px dashed var(--color-hairline-strong);
   background: repeating-linear-gradient(135deg, var(--color-surface) 0 6px, var(--color-surface-soft) 6px 8px);
   color: var(--color-text-secondary);
 }

@@ -1,13 +1,16 @@
 """Admission, receipts and task drain against an explicitly isolated Redis."""
 
 import asyncio
+from collections.abc import Awaitable
 from types import SimpleNamespace
+from typing import cast
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI, HTTPException, Request
 from httpx import ASGITransport, AsyncClient
+from redis.asyncio import Redis
 
 from app.core import database, jobs, maintenance, maintenance_middleware
 from app.platform.scheduler.engine import SchedulerEngine
@@ -103,6 +106,67 @@ async def test_known_task_failure_finishes_drain_entry(isolated_redis):
         async with maintenance.business_activity("job"):
             raise ValueError("fixture failure")
     assert await maintenance.active_work() == {}
+
+
+@pytest.mark.parametrize("lost_reply", [False, True])
+async def test_redis_restart_during_database_close(
+    isolated_redis: Redis, monkeypatch: pytest.MonkeyPatch, lost_reply: bool
+) -> None:
+    from redis.exceptions import ConnectionError
+
+    delete = isolated_redis.hdel
+    attempts: list[str] = []
+
+    async def interrupted(key: str, identifier: str) -> int:
+        attempts.append(identifier)
+        if len(attempts) == 1:
+            if lost_reply:
+                await cast(Awaitable[int], delete(key, identifier))
+                raise TimeoutError
+            raise ConnectionError
+        return await cast(Awaitable[int], delete(key, identifier))
+
+    async with maintenance.business_activity("job"):
+        with monkeypatch.context() as patch:
+            patch.setattr(isolated_redis, "hdel", interrupted)
+            async with database.async_session_factory():
+                await maintenance.set_release_phase("draining")
+                assert await maintenance.active_work() == {"job": 1, "database-task": 1}
+        assert len(attempts) == 2 and attempts[0] == attempts[1]
+        assert await maintenance.active_work() == {"job": 1}
+    assert await maintenance.active_work() == {}
+
+
+async def test_lost_admission_reply_never_starts_work(
+    isolated_redis: Redis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis.exceptions import TimeoutError as RedisTimeoutError
+
+    register = isolated_redis.eval
+
+    async def lose_reply(script: str, count: int, *args: str) -> int:
+        assert await cast(Awaitable[int], register(script, count, *args)) == 1
+        raise RedisTimeoutError
+
+    monkeypatch.setattr(isolated_redis, "eval", lose_reply)
+    with pytest.raises(RedisTimeoutError):
+        async with database.async_session_factory():
+            pytest.fail("unconfirmed admission must not execute")
+    assert await maintenance.active_work() == {}
+
+
+async def test_cleanup_timeout_preserves_unconfirmed_activity(
+    isolated_redis: Redis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from redis.exceptions import ConnectionError
+
+    identifier = await maintenance.admit_activity("database-task")
+    monkeypatch.setattr(maintenance, "_FINISH_TIMEOUT", 0.05)
+    failure = AsyncMock(side_effect=ConnectionError())
+    monkeypatch.setattr(isolated_redis, "hdel", failure)
+    with pytest.raises(TimeoutError):
+        await maintenance.finish_activity(identifier)
+    assert await maintenance.active_work() == {"database-task": 1}
 
 
 async def test_database_session_is_counted_until_close(isolated_redis, monkeypatch):
@@ -482,6 +546,7 @@ async def test_redis_failure_refuses_execution_and_lookup_returns_503(
 
     unavailable = SimpleNamespace(
         eval=AsyncMock(side_effect=ConnectionError()),
+        hdel=AsyncMock(return_value=0),
         hvals=AsyncMock(side_effect=ConnectionError()),
     )
     monkeypatch.setattr(maintenance, "redis_client", unavailable)
