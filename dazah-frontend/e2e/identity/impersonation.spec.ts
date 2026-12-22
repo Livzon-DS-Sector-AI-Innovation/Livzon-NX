@@ -38,6 +38,13 @@ test('模拟身份提示默认隐藏，悬停展开不移动导航', async ({ pa
       await page.setViewportSize({ width, height: 720 })
       const nav = header.getByRole('navigation', { name: '业务模块' })
       await expect(nav.getByRole('link', { name: '采购管理' })).toHaveCSS('flex-direction', 'column')
+      // Ant Design transitions button padding during hydration and breakpoint changes.
+      // Measure the resting toolbar before triggering the identity popover.
+      await expect.poll(() => header.evaluate(element =>
+        element.getAnimations({ subtree: true }).filter(animation =>
+          animation instanceof CSSTransition && animation.playState === 'running'
+        ).length
+      )).toBe(0)
       const toolbar = await header.boundingBox()
       const modules = await nav.boundingBox()
       // Enter near the outside edge of the invisible target, away from the 56px marker.
