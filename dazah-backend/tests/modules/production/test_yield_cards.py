@@ -530,8 +530,9 @@ async def test_scheduler_and_verified_callback(
     write.assert_awaited_once()
 
 
+@pytest.mark.parametrize("environment", ["development", "production"])
 async def test_trial_uses_latest_schedule_and_never_saves_production(
-    monkeypatch, gateway
+    monkeypatch, gateway, environment
 ):
     send, _ = gateway
     state = group()
@@ -542,8 +543,11 @@ async def test_trial_uses_latest_schedule_and_never_saves_production(
     db.add = Mock()
     db.scalar.return_value = None
     db.scalars.return_value = []
-    env = SimpleNamespace(APP_ENV="development")
+    env = SimpleNamespace(
+        APP_ENV=environment, YIELD_TEST_APP_ID="app", YIELD_TEST_CHAT_ID="oc_test"
+    )
     monkeypatch.setattr(cards, "get_settings", lambda: env)
+    monkeypatch.setattr("app.modules.production.yield_group.get_settings", lambda: env)
     monkeypatch.setattr(cards, "group_row", AsyncMock(return_value=row))
     monkeypatch.setattr(cards, "decrypt_secret", lambda value: value)
     monkeypatch.setattr(cards, "beijing_now", lambda: NOW + timedelta(days=2))
@@ -574,10 +578,6 @@ async def test_trial_uses_latest_schedule_and_never_saves_production(
     monkeypatch.setattr(cards.board, "upsert_batch_actual", save)
     req = uuid4()
     kwargs = {"revision": state.config.revision, "request_id": req}
-    env.APP_ENV = "production"
-    with pytest.raises(RuntimeError):
-        await cards.send_trial(db, "DR", **kwargs)
-    env.APP_ENV = "development"
     with pytest.raises(ValueError):
         await cards.send_trial(db, "DR", revision=uuid4(), request_id=req)
     send.assert_not_awaited()
@@ -587,6 +587,9 @@ async def test_trial_uses_latest_schedule_and_never_saves_production(
     send.assert_awaited_once()
     payload = json.loads(send.await_args.kwargs["content"])
     assert "模拟测试" in payload["header"]["title"]["content"]
+    assert payload["header"]["template"] == "orange"
+    assert send.await_args.kwargs["receive_id"] == "oc_test"
+    assert "群内" in str(payload) and "24 小时" in str(payload)
     button = payload["body"]["elements"][1]["elements"][-1]
     assert button["text"]["content"] == "提交测试" and "confirm" in button
     value = button["behaviors"][0]["value"]
@@ -604,7 +607,12 @@ async def test_trial_uses_latest_schedule_and_never_saves_production(
     mock_user.assert_not_awaited()
     event.context.open_message_id = delivery.message_id
     assert "权限" in (await cards.submit(db, "app", event))["toast"]["content"]
-    mock_user.return_value = SimpleNamespace(role="admin")
+    actor = SimpleNamespace(id=uuid4(), name="测试操作员", role="admin")
+    mock_user.return_value = actor
+    event.context.open_chat_id = "oc_wrong"
+    assert (await cards.submit(db, "app", event))["toast"]["type"] == "error"
+    event.context.open_chat_id = "oc_test"
+    assert (await cards.submit(db, "other", event))["toast"]["type"] == "error"
     event.action.value.yield_card = req.hex
     assert (await cards.submit(db, "app", event))["toast"]["type"] == "error"
     event.action.value.yield_card = value["yield_card"]
@@ -612,16 +620,83 @@ async def test_trial_uses_latest_schedule_and_never_saves_production(
     assert "非负产量" in (await cards.submit(db, "app", event))["toast"]["content"]
     event.action.form_value["yield_kg"] = "123.45"
     event.action.form_value["remark"] = "试填备注"
+    event.action.form_value["submitter"] = "伪造姓名"
+    newer = state.model_copy(deep=True)
+    newer.config.revision = uuid4()
+    row.value = newer.model_dump_json()
+    assert "失效" in (await cards.submit(db, "app", event))["toast"]["content"]
+    row.value = state.model_dump_json()
+    monkeypatch.setattr(cards, "beijing_now", lambda: NOW + timedelta(days=3))
+    assert "失效" in (await cards.submit(db, "app", event))["toast"]["content"]
+    monkeypatch.setattr(cards, "beijing_now", lambda: NOW + timedelta(days=2))
     result = await cards.submit(db, "app", event)
     assert "测试提交成功" in result["toast"]["content"]
-    assert "未写入正式产量" in str(result["card"])
-    assert "提交人" not in str(result["card"])
-    assert "123.45" not in str(result) + str(cache)
-    assert "试填备注" not in str(result) + str(cache)
+    receipt = result["card"]["data"]
+    assert receipt["header"]["template"] == "orange"
+    assert "【模拟测试】" in receipt["header"]["title"]["content"]
+    assert len(receipt["body"]["elements"]) == 1
+    details = receipt["body"]["elements"][0]["text"]["content"]
+    assert "未写入正式产量" in details and "伪造姓名" not in details
+    assert "提交人  测试操作员" in details and "测试产量  123.45 kg" in details
+    assert "提交时间  2026-09-05 23:42" in details and "备注  试填备注" in details
+    assert "123.45" not in str(cache) and "试填备注" not in str(cache)
     assert (await cards.submit(db, "app", event))["toast"]["type"] == "error"
     assert row.value == state.model_dump_json()
+    events = [call.args[0] for call in db.add.call_args_list]
+    assert [event.kind for event in events] == ["模拟试发", "模拟提交"]
+    assert events[-1].actor == actor.name and events[-1].created_by == actor.id
+    assert all(e.environment == environment for e in events)
     save.assert_not_awaited()
+    db.commit.assert_awaited_once()
+
+
+async def test_trial_expiring_during_submission_rolls_back_event(monkeypatch):
+    state = group()
+    row = SimpleNamespace(value=state.model_dump_json())
+    db = AsyncMock()
+    db.add = Mock()
+    db.scalar.return_value = None
+    monkeypatch.setattr(cards, "beijing_now", lambda: NOW)
+    monkeypatch.setattr(cards, "group_row", AsyncMock(return_value=row))
+    monkeypatch.setattr(
+        cards, "get_settings", lambda: SimpleNamespace(APP_ENV="production")
+    )
+    monkeypatch.setattr(
+        cards,
+        "active_feishu_user_with_page_permission",
+        AsyncMock(return_value=SimpleNamespace(id=uuid4(), name="甲班", role="admin")),
+    )
+    item = cards.Delivery(
+        batch="DR-2617", planned_at=DUMP, sent_at=DUMP, app_id="app", message_id="om"
+    )
+    cache = SimpleNamespace(
+        get=AsyncMock(return_value=item.model_dump_json()),
+        set=AsyncMock(return_value=False),
+    )
+    monkeypatch.setattr(cards, "redis_client", cache)
+    pending = AsyncMock(return_value={})
+    monkeypatch.setattr(cards, "_trial_batches", pending)
+    event = cards._Event.model_validate(
+        {
+            "context": {"open_chat_id": "oc_test", "open_message_id": "om"},
+            "operator": {"union_id": "test"},
+            "action": {
+                "value": {"yield_card": "trial_" + uuid4().hex, "product": "DR"},
+                "form_value": {
+                    "yield_kg": "0",
+                    "dumped_at": DUMP.strftime(cards.FORMAT),
+                },
+            },
+        }
+    )
+    assert "失效" in (await cards.submit(db, "app", event))["toast"]["content"]
+    cache.set.assert_not_awaited()
+    pending.return_value = {item.batch: DUMP}
+    assert "失效" in (await cards.submit(db, "app", event))["toast"]["content"]
+    cache.set.assert_awaited_once()
+    db.rollback.assert_awaited_once()
     db.commit.assert_not_awaited()
+    assert row.value == state.model_dump_json()
 
 
 async def test_listener_reuse_and_shutdown(monkeypatch):

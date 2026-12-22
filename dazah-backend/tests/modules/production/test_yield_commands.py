@@ -258,7 +258,7 @@ async def test_reject_unsafe(local, case):
     cards.send_feishu_message.assert_not_awaited()
 
 
-async def test_check_trial_and_unauthorized_production(local, monkeypatch):
+async def test_check_trial_production_and_development_isolation(local, monkeypatch):
     monkeypatch.setattr(
         ops,
         "get_feishu_bot_info",
@@ -269,9 +269,47 @@ async def test_check_trial_and_unauthorized_production(local, monkeypatch):
     monkeypatch.setattr(cards, "send_trial", AsyncMock(return_value=delivery))
     assert (await run(local, local.cmd("trial"))).ok
     local.env.APP_ENV = "production"
-    with pytest.raises(AppException):
+    local.env.YIELD_TEST_CHAT_ID = "oc_another"
+    assert (await run(local, local.cmd("trial"))).ok
+    local.env.APP_ENV = "development"
+    with pytest.raises(AppException) as exc:
         await run(local, local.cmd("trial"))
-    cards.send_trial.assert_awaited_once()
+    assert exc.value.status_code == 403
+    assert cards.send_trial.await_count == 2
+
+
+@pytest.mark.parametrize("case", ["offline", "cache", "rejected", "timeout", "lost"])
+async def test_failed_trial_never_reports_success_or_touches_live_cards(
+    local, monkeypatch, case
+):
+    from redis.exceptions import RedisError
+
+    local.env.APP_ENV = "production"
+    local.env.is_production = True
+    monkeypatch.setattr(cards, "beijing_now", lambda: NOW)
+    monkeypatch.setattr(cards, "group_row", settings.group_row)
+    monkeypatch.setattr(cards, "decrypt_secret", lambda _: "mock")
+    cache = SimpleNamespace(
+        get=AsyncMock(return_value=None), set=AsyncMock(return_value=False)
+    )
+    monkeypatch.setattr(cards, "redis_client", cache)
+    if case == "offline":
+        ops.ensure_yield_listener.return_value = False
+    elif case == "cache":
+        cache.get.side_effect = RedisError("unavailable")
+    elif case == "rejected":
+        cards.send_feishu_message.return_value = SimpleNamespace(ok=False, code=403)
+    elif case == "timeout":
+        cards.send_feishu_message.side_effect = TimeoutError()
+    result = await run(local, local.cmd("trial"))
+    assert not result.ok
+    assert "未就绪" in result.message or "未确认" in result.message
+    assert cards.send_feishu_message.await_count == int(
+        case not in ("offline", "cache")
+    )
+    assert cache.set.await_count == int(case == "lost")
+    assert local.row.value == local.cfg.model_dump_json()
+    local.db.add.assert_not_called()
 
 
 async def test_already_recorded_conflict_is_not_an_action_item(local):
@@ -300,6 +338,102 @@ async def test_event_db_and_visibility(db_session, local):
     )
     await db_session.rollback()
     assert not (await ops.records(db_session, "DR", B, False)).events
+
+
+async def test_production_trial_preserves_report_and_live_card(
+    db_session, local, monkeypatch
+):
+    import json
+
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.core.models import ModuleSetting
+    from app.modules.production import daily_report_service
+
+    local.env.APP_ENV = "production"
+    local.env.is_production = True
+    local.env.YIELD_TEST_CHAT_ID = "oc_development"
+    key = "qa." + uuid4().hex
+    monkeypatch.setattr(settings, "PREFIX", key)
+    monkeypatch.setattr(settings, "group_row", cards.group_row)
+    monkeypatch.setattr(cards, "beijing_now", lambda: NOW)
+    monkeypatch.setattr(cards, "decrypt_secret", lambda _: "mock")
+    monkeypatch.setattr(
+        cards,
+        "active_feishu_user_with_page_permission",
+        AsyncMock(return_value=SimpleNamespace(id=None, role="admin", name="测试员")),
+    )
+    monkeypatch.setattr(cards, "record_audit_log", AsyncMock())
+    cache = {}
+    monkeypatch.setattr(
+        cards,
+        "redis_client",
+        SimpleNamespace(
+            get=AsyncMock(side_effect=cache.get),
+            set=AsyncMock(side_effect=lambda k, v, **kw: cache.update({k: v}) or True),
+        ),
+    )
+    number = "DR-" + uuid4().hex[:10]
+    local.info.times = local.info.dates = {number: DUMP}
+    local.cfg.auto_send = False
+    original = uuid4().hex
+    local.cfg.deliveries[original] = settings.Delivery(
+        app_id="app", batch=number, planned_at=DUMP, sent_at=DUMP, message_id="om_live"
+    )
+    saved = local.cfg.model_dump_json()
+    row = ModuleSetting(key=key + "DR", module="production", value=saved)
+    db_session.add(row)
+    await db_session.flush()
+    day = DUMP.date()
+    async with AsyncSession(
+        bind=await db_session.connection(),
+        join_transaction_mode="create_savepoint",
+        expire_on_commit=False,
+    ) as db:
+        before = await daily_report_service.read_report(db, day, ["DR"], day)
+        cmd = local.cmd("trial")
+        cmd.batch = ""
+        for _ in range(2):
+            assert (await ops.execute(db, "DR", cmd, "试发人", None)).ok
+        send = cards.send_feishu_message
+        send.assert_awaited_once()
+        elements = json.loads(send.await_args.kwargs["content"])["body"]["elements"]
+        value = elements[1]["elements"][-1]["behaviors"][0]["value"]
+        event = cards._Event.model_validate(
+            {
+                "context": {"open_chat_id": "oc_test", "open_message_id": "om_ok"},
+                "operator": {"union_id": "mock"},
+                "action": {
+                    "value": value,
+                    "form_value": {
+                        "dumped_at": DUMP.strftime(cards.FORMAT),
+                        "yield_kg": "123.45",
+                        "remark": "仅在模拟卡显示",
+                    },
+                },
+            }
+        )
+        assert (await cards.submit(db, "app", event))["toast"]["type"] == "success"
+        assert (await cards.submit(db, "app", event))["toast"]["type"] == "error"
+        assert (await daily_report_service.read_report(db, day, ["DR"], day)) == before
+        assert row.value == saved
+        data = await ops.records(db, "DR", number, True)
+        assert data.rows[0].active and not data.rows[0].reported
+        assert sorted(e.kind for e in data.events) == ["模拟提交", "模拟试发"]
+        assert "123.45" not in str(data) and "仅在模拟卡显示" not in str(data)
+        limited = await ops.records(db, "DR", number, False)
+        assert not next(e for e in limited.events if e.kind == "模拟提交").actor
+        cards.record_audit_log.assert_not_awaited()
+        event.context.open_message_id = "om_live"
+        event.action.value.yield_card = original
+        event.action.form_value.update(yield_kg="42.50", remark="正式记录")
+        assert (await cards.submit(db, "app", event))["toast"]["type"] == "success"
+        assert (await cards.submit(db, "app", event))["toast"]["type"] == "error"
+        cards.record_audit_log.assert_awaited_once()
+        model = cards.FermentationBatchActual
+        actual = (await db.scalars(select(model).where(model.batch_no == number))).one()
+        assert actual.yield_kg == 42.50 and actual.remark == "正式记录"
 
 
 async def test_db_revoke_then_reissue_and_submit_exactly_once(

@@ -74,7 +74,11 @@ export default function YieldGroupSettings({ product, name }: { product: string;
     if (action === 'check') void run()
     else modal.confirm({
       title: '确认发送测试卡片？',
-      content: '向尾号 ' + config.chat_id.slice(-4) + ' 的测试群发送最近一批未录产量的模拟卡，提交不写入产量。',
+      content: <>
+        <p>将向{config.development ? '测试群' : '正式填报群'}（尾号 {config.chat_id.slice(-4)}）发送 1 张{name}【模拟测试】卡。</p>
+        <p>选用近 7 天内最近一批符合条件的未填报批次。群成员可见测试产量、提交人、时间和备注，请只填模拟数据。</p>
+        <span>测试卡最长有效 24 小时，不计入产量或日报，原有填报卡仍可使用。</span>
+      </>,
       okText: '发送', cancelText: '取消', onOk: run,
     })
   }
@@ -145,8 +149,8 @@ export default function YieldGroupSettings({ product, name }: { product: string;
             <Tag color={config.connected && config.allowed ? 'success' : 'default'}>
               {config.development ? '开发测试' : '正式环境'} · {!config.chat_id ? '未绑定' : !config.allowed ? '已隔离' : config.connected ? '已连接' : '未连接'}
             </Tag>
-            <Button size="small" disabled={!config.allowed} onClick={() => check('check')}>检测连接</Button>
-            {config.development && <Button size="small" disabled={!config.allowed} onClick={() => check('trial')}>发送测试卡片</Button>}
+            <Button size="small" disabled={!config.allowed || saving} onClick={() => check('check')}>检测连接</Button>
+            <Button size="small" disabled={!config.allowed || !config.revision || saving} onClick={() => check('trial')}>发送测试卡片</Button>
           </Space>}
           <Form.Item label="产量填报应用 App ID" name="appId"
             rules={[
