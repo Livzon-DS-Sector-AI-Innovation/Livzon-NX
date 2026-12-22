@@ -145,6 +145,7 @@ def test_export_snapshot_xlsx_roundtrip(tmp_path) -> None:
         ("L-色氨酸", "TY", "official"),
         ("MC", "MC", "official"),
         ("美伐他汀", "MV", "fallback"),
+        ("洛伐他汀", "LV", "wrong_sheet"),
         ("霉酚酸", "MC", "rejected"),
         ("未知产品", None, "unsupported"),
         ("2%氟苯尼考预混剂", None, "unsupported"),
@@ -213,6 +214,17 @@ async def test_sync_schedule_excel_writes_archive_and_original(
         create_archive,
     )
 
+    if mode == "wrong_sheet":
+        snapshot["rows"] = [
+            ["说明"],
+            ["2025年11月27日～2025年12月26日 103车间FA450T罐排产"],
+        ]
+        with pytest.raises(ValueError, match="苯丙氨酸.*洛伐他汀"):
+            await schedule_feishu_sync.sync_schedule_excel(config, SimpleNamespace())
+        download.assert_not_awaited()
+        create_archive.assert_not_awaited()
+        assert not list(tmp_path.iterdir())
+        return
     if mode == "unsupported":
         with pytest.raises(ValueError, match="该产品不支持排产同步"):
             await schedule_feishu_sync.sync_schedule_excel(config, SimpleNamespace())

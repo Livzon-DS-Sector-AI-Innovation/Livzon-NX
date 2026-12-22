@@ -399,6 +399,89 @@ def _make_session() -> AsyncMock:
 
 
 @pytest.mark.anyio
+async def test_first_lv_archive_rejects_an_explicit_fa_header(monkeypatch: Any) -> None:
+    monkeypatch.setattr(
+        schedule_excel_service.fermentation_board_service,
+        "load_latest_archive",
+        AsyncMock(return_value=None),
+    )
+    session = _make_session()
+    with pytest.raises(ValueError, match="苯丙氨酸.*洛伐他汀"):
+        await schedule_excel_service.create_archive(
+            session,
+            product_code="LV",
+            file_name="schedule.xlsx",
+            sheet_name="计划",
+            original_path="schedule_excel/schedule.xlsx",
+            rows=[["2025年11月27日～2025年12月26日103车间FA450T罐排产"]],
+            merges=[],
+            col_widths=[],
+            row_count=1,
+            col_count=1,
+        )
+    session.add.assert_not_called()
+    session.commit.assert_not_awaited()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("actual_day", "raw_duplicate", "history_fix", "expected"),
+    [
+        (27, False, False, ["FA-A", "", "", "FA-B"]),
+        (None, False, False, ["FA-A", "", "FA-A", "FA-B"]),
+        (27, True, False, ["FA-A", "", "FA-A", "FA-B"]),
+        (27, False, True, ["", "", "FA-A", "FA-B"]),
+    ],
+)
+async def test_fa_archive_only_suppresses_confirmed_freeze_collision(
+    monkeypatch: Any,
+    actual_day: int | None,
+    raw_duplicate: bool,
+    history_fix: bool,
+    expected: list[str],
+) -> None:
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> datetime:
+            return datetime(2026, 8, 29, 9, tzinfo=tz)
+
+    monkeypatch.setattr(schedule_excel_service, "datetime", FixedDateTime)
+    old = _schedule_rows(["", "FA-A", "", "", "FA-B"], [], [])
+    _patch_latest_archive(monkeypatch, old)
+    new = _schedule_rows(
+        ["", "FA-A" if raw_duplicate else "", "", "FA-A", "FA-B"], [], []
+    )
+    new[10][4], new[11][4] = "303A", "11:00"
+    session = _make_session()
+    actuals = [("FA-A", date(2026, 8, actual_day))] if actual_day else []
+    session.execute.return_value = Mock()
+    session.execute.return_value.all.return_value = actuals
+    archive, report = await schedule_excel_service.create_archive(
+        session,
+        product_code="FA",
+        file_name="FA.xlsx",
+        sheet_name="FA",
+        original_path="schedule_excel/FA.xlsx",
+        rows=new,
+        merges=[],
+        col_widths=[],
+        row_count=len(new),
+        col_count=6,
+        history_fix=history_fix,
+        history_fix_reason="核对原表",
+    )
+    assert archive.rows[9][2:] == expected
+    assert new[9][4] == "FA-A" and old[9][2] == "FA-A"
+    assert archive.rows[6][4] == "FA-M2"
+    if not expected[2]:
+        assert archive.rows[10][4] == archive.rows[11][4] == ""
+        assert "FA-A" in report["warning"]
+    else:
+        assert archive.rows[10][4] == "303A" and archive.rows[11][4] == "11:00"
+    assert report["corrected"] == history_fix
+
+
+@pytest.mark.anyio
 async def test_create_archive_merges_with_latest_and_reports(
     monkeypatch: Any,
 ) -> None:

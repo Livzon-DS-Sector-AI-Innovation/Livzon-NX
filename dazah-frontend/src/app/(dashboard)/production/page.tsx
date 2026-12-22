@@ -189,15 +189,8 @@ export default function ProductionDashboardPage() {
   return <Suspense><ProductionDashboard /></Suspense>
 }
 
-function ProductionDashboard() {
-  const { message } = App.useApp()
+function useOverviewSettings() {
   const productionUser = useAuthStore((state) => state.user)
-  const { canOperate, canDelete, canExport } = useProductionPermissions(PRODUCTION_PAGE_KEYS.overview)
-  const { canSync: canManageYield } = useProductionPermissions(PRODUCTION_PAGE_KEYS.scheduling)
-  const visibleAnomalyProducts = useMemo(
-    () => PRODUCTION_SCHEDULING_SECTIONS.filter(({ key }) => hasProductionOverviewSection(productionUser, key)),
-    [productionUser],
-  )
   // 工段数据权限：发酵模块挂发酵权限，提炼汇总挂提炼权限，收率需双权限；
   // 概览页授权用户按页面数据范围（production_fermentation/extraction/all）解析
   const requestedProduct = useSearchParams()?.get('product')
@@ -212,22 +205,6 @@ function ProductionDashboard() {
     ['SUMMARY', ...PRODUCTION_OVERVIEW_PRODUCT_CODES.filter(code => !hiddenOverviewCodes.includes(code))],
     isProductionProductCode(requestedProduct) ? requestedProduct : undefined,
   )
-  const { fermentation: canFerm, extraction: canExtract } = getOverviewProductStages(productionUser, productCode)
-  const statinProduct = canFerm && isStatinProduct(productCode) ? productCode : undefined
-  const batchHref = statinProduct ? (batchNo: string) => statinBatchHref(statinProduct, batchNo) : undefined
-  const displayBatch = (batchNo: string | null | undefined) => batchNo && batchHref
-    ? <Link href={batchHref(batchNo)}>{batchNo}</Link> : batchNo || '-'
-  const canViewSalesPlan = hasProductionOverviewSection(productionUser, 'sales_plan')
-  const [board, setBoard] = useState<FermentationBoard | null>(null)
-  const [boardMessage, setBoardMessage] = useState<string>('')
-  const [loading, setLoading] = useState(true)
-  // 产线停产状态：停产产品代码集合（全平台共享，人工切换，不自动恢复）
-  const [haltedLines, setHaltedLines] = useState<string[]>([])
-  // 停产切换确认：pendingHalted 为目标状态（null=关闭）；倒计时在确认框组件内
-  const [haltPending, setHaltPending] = useState<boolean | null>(null)
-  const [haltHistoryOpen, setHaltHistoryOpen] = useState(false)
-  // 产线异常悬浮卡：屏幕居中弹出、浮于页面之上就地查看/登记（切产线自动关闭）
-  const [anomalyOpen, setAnomalyOpen] = useState(false)
   // 周期回看：空串 = 今天所在周期；否则为所选周期内任意日期
   // 当前产品上下文（导航块切换），看板按此产品取数；
   // SUMMARY 为汇总视图（五产线聚合），非单一产品
@@ -241,20 +218,25 @@ function ProductionDashboard() {
   useSaveField('month', viewDate.slice(0, 7) || undefined)
   const setViewDate = (value: string) =>
     setViewDateMap((prev) => ({ ...prev, [productCode]: value }))
-  // 本地保存的旧产品选择可能已被管理员撤销；恢复期间只展示允许的汇总视图。
-  const isSummaryView = productCode === 'SUMMARY' || hiddenOverviewCodes.includes(productCode)
-  // 切换产线时关闭异常悬浮卡，避免把上一车间的台账带进新车间
-  // 推迟到微任务，避免 effect 内同步 setState 触发级联渲染
+
+  // 产线停产状态：停产产品代码集合（全平台共享，人工切换，不自动恢复）
+  const [haltedLines, setHaltedLines] = useState<string[]>([])
+  // 产线停产状态：进入页面拉一次，切换确认后本地即时更新
+  const loadHaltedLines = useCallback(async () => {
+    try {
+      const res = await getProductionLineStatus()
+      if (res.code === 200 && res.data) {
+        setHaltedLines(res.data.halted ?? [])
+      }
+    } catch {
+      // 状态拉取失败不阻塞看板，仅无法显示停产标记
+    }
+  }, [])
+
   useEffect(() => {
-    void Promise.resolve().then(() => setAnomalyOpen(false))
-  }, [productCode])
-  // FL 氟苯尼考为合成预混工艺：无发酵工段，概览渲染独立批次工序看板
-  const isFlView = productCode === 'FL'
-  // 含中试口径切换只对 DR（多拉菌素，中试线 B30x 产量进平均分子）有意义；
-  // 其余产线无中试概念，不渲染切换入口，恒用默认平均口径
-  const isDrView = productCode === 'DR'
-  // FL 视图刷新信号：页面「立即刷新」按钮驱动（发酵视图走 loadBoard）
-  const [flRefreshKey, setFlRefreshKey] = useState(0)
+    void loadHaltedLines() // eslint-disable-line react-hooks/set-state-in-effect -- 页面初始加载
+  }, [loadHaltedLines])
+
   // 单批产量图：平均单产口径切换（含中试=总产量÷大罐批数 ↔ 不含中试=
   // 大罐批均值）与含中试模式下的标签后缀（默认「含中试」，可改可清空）；
   // 仅 DR（多拉菌素）有中试口径，切换入口只在 DR 视图渲染；
@@ -295,6 +277,62 @@ function ProductionDashboard() {
     }, 600)
     return () => clearTimeout(timer)
   }, [avgPilotIncl, avgNote])
+
+  return {
+    productionUser, hiddenOverviewCodes, productCode, select, viewDate, setViewDate,
+    haltedLines, setHaltedLines, avgPilotIncl, setAvgPilotIncl, avgNote, setAvgNote,
+  }
+}
+
+function ProductionDashboard() {
+  const settings = useOverviewSettings()
+  const { hiddenOverviewCodes, productCode, select, viewDate } = settings
+  return (
+    <div className="p-4 flex flex-col gap-3">
+      {/* 顶部导航块：第 4 位为当前产品 L-苯丙氨酸，第 5/6 位洛伐他汀/美伐他汀
+          （复用 MP 管线），首位为汇总 Tab（原地切换五产线聚合视图） */}
+      <BoardNavBlocks hideCodes={hiddenOverviewCodes} product={productCode} onProduct={select} />
+      {/* 产品或月份改变时，旧看板、弹窗和未完成的请求与新视图隔离。 */}
+      <ProductionBoardView key={`${productCode}:${viewDate}`} settings={settings} />
+    </div>
+  )
+}
+
+function ProductionBoardView({ settings }: { settings: ReturnType<typeof useOverviewSettings> }) {
+  const {
+    productionUser, hiddenOverviewCodes, productCode, viewDate, setViewDate,
+    haltedLines, setHaltedLines, avgPilotIncl, setAvgPilotIncl, avgNote, setAvgNote,
+  } = settings
+  const { message } = App.useApp()
+  const { canOperate, canDelete, canExport } = useProductionPermissions(PRODUCTION_PAGE_KEYS.overview)
+  const { canSync: canManageYield } = useProductionPermissions(PRODUCTION_PAGE_KEYS.scheduling)
+  const visibleAnomalyProducts = useMemo(
+    () => PRODUCTION_SCHEDULING_SECTIONS.filter(({ key }) => hasProductionOverviewSection(productionUser, key)),
+    [productionUser],
+  )
+  const { fermentation: canFerm, extraction: canExtract } = getOverviewProductStages(productionUser, productCode)
+  const statinProduct = canFerm && isStatinProduct(productCode) ? productCode : undefined
+  const batchHref = statinProduct ? (batchNo: string) => statinBatchHref(statinProduct, batchNo) : undefined
+  const displayBatch = (batchNo: string | null | undefined) => batchNo && batchHref
+    ? <Link href={batchHref(batchNo)}>{batchNo}</Link> : batchNo || '-'
+  const canViewSalesPlan = hasProductionOverviewSection(productionUser, 'sales_plan')
+  const [board, setBoard] = useState<FermentationBoard | null>(null)
+  const [boardMessage, setBoardMessage] = useState<string>('')
+  const [loading, setLoading] = useState(true)
+  // 停产切换确认：pendingHalted 为目标状态（null=关闭）；倒计时在确认框组件内
+  const [haltPending, setHaltPending] = useState<boolean | null>(null)
+  const [haltHistoryOpen, setHaltHistoryOpen] = useState(false)
+  // 产线异常悬浮卡：屏幕居中弹出、浮于页面之上就地查看/登记（切产线自动关闭）
+  const [anomalyOpen, setAnomalyOpen] = useState(false)
+  // 本地保存的旧产品选择可能已被管理员撤销；恢复期间只展示允许的汇总视图。
+  const isSummaryView = productCode === 'SUMMARY' || hiddenOverviewCodes.includes(productCode)
+  // FL 氟苯尼考为合成预混工艺：无发酵工段，概览渲染独立批次工序看板
+  const isFlView = productCode === 'FL'
+  // 含中试口径切换只对 DR（多拉菌素，中试线 B30x 产量进平均分子）有意义；
+  // 其余产线无中试概念，不渲染切换入口，恒用默认平均口径
+  const isDrView = productCode === 'DR'
+  // FL 视图刷新信号：页面「立即刷新」按钮驱动（发酵视图走 loadBoard）
+  const [flRefreshKey, setFlRefreshKey] = useState(0)
   const [maintModalOpen, setMaintModalOpen] = useState(false)
   // 标记检修对着的罐号（罐状态表与批次实时状态表共用）
   const [maintTankNo, setMaintTankNo] = useState('')
@@ -327,12 +365,15 @@ function ProductionDashboard() {
   const planKey = (row: ProductionPlan) =>
     `${row.workshop ?? ''}|${row.product_name}`
 
+  const boardRequest = useRef(0)
   const loadBoard = useCallback(async () => {
+    const request = ++boardRequest.current
     try {
       const res = await getFermentationBoard(
         viewDate || undefined,
         productCode,
       )
+      if (request !== boardRequest.current) return
       if (res.code === 200) {
         setBoard(res.data)
         // 未覆盖骨架（covered=false）时保留后端提示，卡片以空值兜底渲染
@@ -347,9 +388,9 @@ function ProductionDashboard() {
         setBoardMessage(res.message || '看板数据加载失败')
       }
     } catch {
-      setBoardMessage('看板数据加载失败')
+      if (request === boardRequest.current) setBoardMessage('看板数据加载失败')
     } finally {
-      setLoading(false)
+      if (request === boardRequest.current) setLoading(false)
     }
   }, [viewDate, productCode])
 
@@ -359,22 +400,6 @@ function ProductionDashboard() {
     const timer = setInterval(() => void loadBoard(), REFRESH_INTERVAL_MS)
     return () => clearInterval(timer)
   }, [loadBoard, isSummaryView, isFlView, hiddenOverviewCodes, productCode])
-
-  // 产线停产状态：进入页面拉一次，切换确认后本地即时更新
-  const loadHaltedLines = useCallback(async () => {
-    try {
-      const res = await getProductionLineStatus()
-      if (res.code === 200 && res.data) {
-        setHaltedLines(res.data.halted ?? [])
-      }
-    } catch {
-      // 状态拉取失败不阻塞看板，仅无法显示停产标记
-    }
-  }, [])
-
-  useEffect(() => {
-    void loadHaltedLines() // eslint-disable-line react-hooks/set-state-in-effect -- 页面初始加载
-  }, [loadHaltedLines])
 
   // 当前产品是否停产中
   const isHalted = !isSummaryView && haltedLines.includes(productCode)
@@ -1256,6 +1281,7 @@ function ProductionDashboard() {
 
   const hasWarn = (board?.alerts || []).some((a) => a.level === 'warn')
   const alertText = (board?.alerts || []).map((a) => a.text).join('　　｜　　')
+    || (board && board.covered !== false && !boardMessage ? '车间运行正常，无待处理播报' : '')
 
   // 告警跑马灯恒速：按内容实测宽度换算动画时长（速度 130px/s，最短 8s）。
   // 轨迹为 100% → -100%（两倍内容宽），故时长 = 2 × 宽度 ÷ 速度
@@ -1276,11 +1302,7 @@ function ProductionDashboard() {
   }, [alertText])
 
   return (
-    <div className="p-4 flex flex-col gap-3">
-      {/* 顶部导航块：第 4 位为当前产品 L-苯丙氨酸，第 5/6 位洛伐他汀/美伐他汀
-          （复用 MP 管线），首位为汇总 Tab（原地切换五产线聚合视图） */}
-      <BoardNavBlocks hideCodes={hiddenOverviewCodes} product={productCode} onProduct={select} />
-
+    <>
       {/* 顶部标题卡：汇总态标题切换、单产品操作按钮隐藏 */}
       <Card
         variant="borderless"
@@ -1404,6 +1426,7 @@ function ProductionDashboard() {
                   <Button
                     size="small"
                     icon={<DatabaseOutlined />}
+                    disabled={loading && !board}
                     onClick={() => void openActuals()}
                   >
                     批次产量
@@ -1462,7 +1485,7 @@ function ProductionDashboard() {
       {!isSummaryView && !isHalted && !isFlView && (
       <>
       {/* 告警跑马灯 */}
-      <Card
+      {alertText && <Card
         variant="borderless"
         className="shadow-sm"
         styles={{ body: { padding: '6px 20px', overflow: 'hidden' } }}
@@ -1481,11 +1504,11 @@ function ProductionDashboard() {
                 color: hasWarn ? '#d46b08' : '#389e0d',
               }}
             >
-              {alertText || '车间运行正常，无待处理播报'}
+              {alertText}
             </div>
           </div>
         </div>
-      </Card>
+      </Card>}
       <style>{`
         @keyframes board-marquee {
           0% { transform: translateX(100%); }
@@ -1959,7 +1982,7 @@ function ProductionDashboard() {
         okText="保存"
         cancelText="取消"
       >
-        <Space direction="vertical" style={{ width: '100%' }} size={12}>
+        <Space orientation="vertical" style={{ width: '100%' }} size={12}>
           <Text>批次号：{inoculateTarget ? inoculateTarget.batchNo || '-' : '-'}</Text>
           <Text type="secondary">排产移种时间：{fmtShort(inoculateTarget?.planAt)}</Text>
           <DatePicker
@@ -2142,6 +2165,6 @@ function ProductionDashboard() {
         open={haltHistoryOpen}
         onClose={() => setHaltHistoryOpen(false)}
       />
-    </div>
+    </>
   )
 }

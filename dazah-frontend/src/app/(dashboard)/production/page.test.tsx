@@ -584,6 +584,58 @@ describe('ProductionHomePage (fermentation board)', () => {
     expect(text).toContain('待接种批次 FA26235')
   })
 
+  function pendingBoard() {
+    let finish: (value: unknown) => void = () => {}
+    const request = new Promise((resolve) => { finish = resolve })
+    actions.getFermentationBoard.mockReturnValueOnce(request)
+    return finish
+  }
+
+  it('isolates the board while switching products and ignores a late response', async () => {
+    await render()
+    expect(container.textContent).toContain('待接种批次 FA26235')
+    const finishLv = pendingBoard()
+    await act(async () => useProductContextStore.setState({ productCode: 'LV' }))
+    expect(actions.getFermentationBoard).toHaveBeenLastCalledWith(undefined, 'LV')
+    expect(container.textContent).toContain('看板加载中')
+    expect(container.textContent).not.toMatch(/FA2623|8月27日～9月26日|车间运行正常/)
+
+    actions.getFermentationBoard.mockResolvedValueOnce({
+      code: 200, data: null, message: '霉酚酸排产尚未上传',
+    })
+    await act(async () => useProductContextStore.setState({ productCode: 'MC' }))
+    await act(async () => finishLv({ code: 200, data: null, message: '洛伐他汀排产尚未上传' }))
+    expect(container.textContent).toContain('霉酚酸排产尚未上传')
+    expect(container.textContent).not.toContain('洛伐他汀排产尚未上传')
+  })
+
+  it('isolates the board on a failed product switch and allows retry', async () => {
+    await render()
+    actions.getFermentationBoard.mockRejectedValueOnce(new Error('network down'))
+    await act(async () => useProductContextStore.setState({ productCode: 'LV' }))
+    expect(container.textContent).toContain('看板数据加载失败')
+    expect(container.textContent).not.toMatch(/FA2623|8月27日～9月26日|车间运行正常/)
+    actions.getFermentationBoard.mockResolvedValueOnce({
+      code: 200, data: { ...BOARD, alerts: [{ level: 'info', text: '洛伐他汀最新播报' }] },
+    })
+    await act(async () => {
+      Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '立即刷新')?.click()
+    })
+    expect(container.textContent).toContain('洛伐他汀最新播报')
+    expect(container.textContent).not.toContain('看板数据加载失败')
+  })
+
+  it('isolates the board from slower overlapping refreshes', async () => {
+    const finish = pendingBoard()
+    await render()
+    await act(async () => {
+      Array.from(container.querySelectorAll('button')).find((b) => b.textContent === '立即刷新')?.click()
+    })
+    expect(container.textContent).toContain('待接种批次 FA26235')
+    await act(async () => finish({ code: 500, data: null, message: '旧请求失败' }))
+    expect(container.textContent).not.toContain('旧请求失败')
+  })
+
   function tankTableBatchCells(): string[] {
     const table = Array.from(document.body.querySelectorAll('table')).find((t) =>
       t.textContent?.includes('当前批次号'),
@@ -986,6 +1038,7 @@ describe('ProductionHomePage (fermentation board)', () => {
     const text = (container.textContent || '') + (document.body.textContent || '')
     expect(text).toContain('尚未上传覆盖 2026-10-15 所在扎帐周期的排产 Excel')
     expect(text).toContain('如该产线实际已停产，可将产线状态标记为停产')
+    expect(text).not.toContain('车间运行正常')
   })
 
   it('states the line is halted instead of asking for upload', async () => {
@@ -2559,6 +2612,23 @@ describe('ProductionHomePage (fermentation board)', () => {
     expect(text).toContain('790,000')
     expect(text).toContain('203车间 L-苯丙氨酸')
     expect(text).not.toContain('45,200')
+  })
+
+  it('closes the inoculation form on product change without deprecated layout props', async () => {
+    await render()
+    const errors = vi.spyOn(console, 'error')
+    try {
+      await act(async () => {
+        Array.from(container.querySelectorAll('button')).find((b) => b.textContent?.includes('确认移种'))?.click()
+      })
+      expect(document.body.textContent).toContain('确认移种：302A')
+      await act(async () => useProductContextStore.setState({ productCode: 'LV' }))
+      expect(document.body.textContent).not.toContain('确认移种：302A')
+      expect(actions.upsertFermentationBatchActual).not.toHaveBeenCalled()
+      expect(errors.mock.calls.flat().join(' ')).not.toContain('[antd: Space] `direction` is deprecated')
+    } finally {
+      errors.mockRestore()
+    }
   })
 
   it('confirms inoculate time from a running tank and refreshes', async () => {

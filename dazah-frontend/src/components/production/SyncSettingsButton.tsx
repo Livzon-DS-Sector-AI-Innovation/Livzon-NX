@@ -258,10 +258,12 @@ export default function SyncSettingsButton({ productName, syncTarget, onSync, on
             <Input placeholder={isSchedule ? '输入飞书应用 App ID' : '选应用自动填入，或手动输入'} />
           </Form.Item>
           <Form.Item name="app_secret" label="App Secret" dependencies={['app_id', 'feishu_url']} rules={[{
-            validator: (_, value) => value?.trim() || (savedApp && savedApp === form.getFieldValue('app_id') && parsedUrl)
+            validator: (_, value) => value?.trim() || (savedApp && savedApp === form.getFieldValue('app_id') && (isSchedule || parsedUrl))
               ? Promise.resolve() : Promise.reject(new Error('首次配置或更换应用时，请填写 App Secret')),
           }]}>
-            <Input.Password placeholder={savedApp ? '同一应用直接粘贴链接即可复用密钥' : '输入飞书应用 App Secret'} />
+            <Input.Password placeholder={savedApp
+              ? isSchedule ? '已配置，同一应用留空即可复用' : '同一应用直接粘贴链接即可复用密钥'
+              : '输入飞书应用 App Secret'} />
           </Form.Item>
           <Form.Item hidden={!!parsedUrl} name="bitable_app_token" label={isSchedule ? '电子表格 Token' : '多维表格 Token'}
             rules={parsedUrl ? [] : [{ required: true, message: '请粘贴链接或填写 Token' }]}>
