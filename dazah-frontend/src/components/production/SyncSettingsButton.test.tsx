@@ -135,6 +135,44 @@ describe('SyncSettingsButton', () => {
     },
   )
 
+  it('tests a saved schedule without retyping its secret and blocks a different app', async () => {
+    const config = {
+      id: 'cfg-lv', product_name: '洛伐他汀', sync_target: 'schedule_excel',
+      app_id: 'fixture-app', app_secret_configured: true, bitable_app_token: 'workbook', table_id: 'sheet',
+    }
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('/feishu-configs')
+      ? jsonResponse({ code: 200, data: [config] }) : plainFetchConfigs(url)))
+    scheduleActions.testScheduleFeishuConnection.mockResolvedValueOnce({
+      code: 422, message: '工作表标题显示为L-苯丙氨酸排产，当前选择的是洛伐他汀',
+    })
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+    await act(async () => {
+      root.render(<App><SyncSettingsButton productName="洛伐他汀" syncTarget="schedule_excel" /></App>)
+    })
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[title="同步设置"]')?.click() })
+    const probe = Array.from(document.body.querySelectorAll('button')).find(
+      (button) => button.textContent?.includes('测试连接'),
+    )
+    await act(async () => { probe?.click() })
+    expect(scheduleActions.testScheduleFeishuConnection).toHaveBeenCalledWith({
+      app_id: 'fixture-app', app_secret: '', source_url: '', product_name: '洛伐他汀',
+      bitable_app_token: 'workbook', table_id: 'sheet',
+    })
+    expect(document.body.textContent).toContain('工作表标题显示为L-苯丙氨酸排产')
+    const input = document.body.querySelector<HTMLInputElement>('input#app_id')
+    if (!input) throw new Error('未找到应用 ID 输入框')
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, 'other')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => { probe?.click() })
+    expect(scheduleActions.testScheduleFeishuConnection).toHaveBeenCalledTimes(1)
+    expect(document.body.textContent).toContain('首次配置或更换应用时，请填写 App Secret')
+    expect(scheduleActions.saveScheduleFeishuConnection).not.toHaveBeenCalled()
+  })
+
   it('opens settings modal and renders config form', async () => {
     vi.stubGlobal('fetch', vi.fn(plainFetchConfigs))
 

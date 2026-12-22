@@ -21,10 +21,10 @@ import re
 from collections.abc import Callable, Sequence
 from datetime import date, datetime, time, timedelta
 from functools import partial
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
 from pydantic import ValidationError
-from sqlalchemy import or_, select
+from sqlalchemy import Date, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,6 +40,7 @@ from app.modules.production.models import (
     ProductionLineStatus,
     ProductionPlan,
 )
+from app.modules.production.overview_visibility import PRODUCT_NAMES
 from app.modules.production.schedule_excel_models import ScheduleExcelArchive
 from app.modules.production.tank_maintenance_models import TankMaintenance
 
@@ -238,30 +239,129 @@ def parse_block(
     return {"block": block, "days": parsed, "block_note": block_note}
 
 
+class _FaDumpSlot(NamedTuple):
+    day: date
+    start_row: int
+    column: int
+
+    def clear_dump(self, rows: list[list[Any]]) -> None:
+        """仅清除工作副本上的放罐三格，同列接种、移种和备注保持原样。"""
+        for offset in (_ROW_DUMP_BATCH, _ROW_DUMP_TANK, _ROW_DUMP_TIME):
+            _set_cell(rows, self.start_row + offset, self.column, "")
+
+
+def _fa_dump_slots(rows: list[list[Any]]) -> dict[str, list[_FaDumpSlot]]:
+    """按完整批号收集日期有效的放罐列，跨扎帐周期匹配。"""
+    slots: dict[str, list[_FaDumpSlot]] = {}
+    for block in _index_blocks(rows).values():
+        start = block["start_row"]
+        for offset, day in _block_day_columns(rows, block):
+            col = offset + 2
+            batch = _merge_cell_text(_cell_at(rows, start + _ROW_DUMP_BATCH, col))
+            if batch:
+                slots.setdefault(batch, []).append(_FaDumpSlot(day, start, col))
+    return slots
+
+
+def _actual_dump_day(actual: dict[str, Any]) -> date | None:
+    return _parse_board_date(actual.get("dumped_at")) or _parse_board_date(
+        actual.get("dump_date")
+    )
+
+
+def _preferred_fa_dump(slots: list[_FaDumpSlot], actual: date | None) -> _FaDumpSlot:
+    """优先匹配实际放罐日，否则沿用排产留痕的最早日。"""
+    return min(slots, key=lambda slot: (slot.day != actual, slot))
+
+
+async def _fa_recorded_days(
+    session: AsyncSession, batches: set[str]
+) -> dict[str, date]:
+    """只查冲突批号的实际放罐日，不能拿仅确认移种的记录当成已放罐。"""
+    if not batches:
+        return {}
+    model = FermentationBatchActual
+    day = func.coalesce(model.dumped_at.cast(Date), model.dump_date)
+    result = await session.execute(
+        select(model.batch_no, day).where(
+            model.product_code == "FA",
+            model.is_deleted.is_(False),
+            model.batch_no.in_(batches),
+            day.is_not(None),
+        )
+    )
+    return {batch: value for batch, value in result.all()}
+
+
+async def fa_period_rows(
+    session: AsyncSession, rows: list[list[Any]], actuals: list[dict[str, Any]]
+) -> list[list[Any]]:
+    """周期查询拿不到另一周期的实绩。仅对跨块重复批号补查日期，不带出产量。"""
+    duplicates = {
+        batch: slots for batch, slots in _fa_dump_slots(rows).items() if len(slots) > 1
+    }
+    if not duplicates:
+        return rows
+    days = {a["batch_no"]: _actual_dump_day(a) for a in actuals}
+    missing = {
+        batch
+        for batch, entries in duplicates.items()
+        if batch not in days and len({s.start_row for s in entries}) > 1
+    }
+    days.update(await _fa_recorded_days(session, missing))
+    # 概览、实时状态和汇总共用只读视图。原存档仍供排产校验与填报冲突检测。
+    result = [list(row) for row in rows]
+    for batch, slots in duplicates.items():
+        keep = _preferred_fa_dump(slots, days.get(batch))
+        for slot in slots:
+            if slot != keep:
+                slot.clear_dump(result)
+    return result
+
+
+async def resolve_fa_freeze_collisions(
+    session: AsyncSession,
+    incoming: list[list[Any]],
+    merged: list[list[Any]],
+    today: date,
+) -> list[str]:
+    """仅消除冻结引入、且已在历史日实际放罐的重复计划。
+
+    原表本就冲突或无实绩佐证时保留两处，供填报冲突校验和人工核对。
+    """
+    slots = _fa_dump_slots(merged)
+    candidates = {
+        batch
+        for batch, entries in slots.items()
+        if len(entries) > 1 and min(entries).day < today <= max(entries).day
+    }
+    if not candidates:
+        return []
+    source = _fa_dump_slots(incoming)
+    moved = {
+        batch
+        for batch in candidates
+        if len(source.get(batch, [])) == 1 and source[batch][0].day >= today
+    }
+    resolved = []
+    for batch, actual_day in (await _fa_recorded_days(session, moved)).items():
+        if actual_day < today and any(s.day == actual_day for s in slots[batch]):
+            source[batch][0].clear_dump(merged)
+            resolved.append(batch)
+    return sorted(resolved)
+
+
 def collect_dump_dates(
     rows: list[list[Any]],
 ) -> dict[str, date]:
     """全表所有放罐批号 → 放罐日期（跨块连续，批号唯一）。"""
-    mapping: dict[str, date] = {}
-    for index, row in enumerate(rows):
-        if not row:
-            continue
-        span = parse_period_title(str(row[0]))
-        if not span:
-            continue
-        days_row = rows[index + _ROW_DATE]
-        col_dates = _col_dates(days_row, span[0])
-        batches = _row_values(rows, index + _ROW_DUMP_BATCH)
-        for ci, batch in enumerate(batches):
-            batch_no = str(batch).strip()
-            if batch_no and ci < len(col_dates):
-                mapping[batch_no] = col_dates[ci]
-    return mapping
+    return {batch: min(slots).day for batch, slots in _fa_dump_slots(rows).items()}
 
 
 def collect_dump_tanks(
     rows: list[list[Any]],
     product_code: str = "FA",
+    actuals: Sequence[FermentationBatchActual] = (),
 ) -> dict[str, str]:
     """全表所有放罐批号 → 放罐罐号（跨块连续，批号唯一）。
 
@@ -303,21 +403,18 @@ def collect_dump_tanks(
                     )
         return dump_tank_map
     mapping: dict[str, str] = {}
-    for index, row in enumerate(rows):
-        if not row:
-            continue
-        span = parse_period_title(str(row[0]))
-        if not span:
-            continue
-        days_row = rows[index + _ROW_DATE]
-        col_dates = _col_dates(days_row, span[0])
-        batches = _row_values(rows, index + _ROW_DUMP_BATCH)
-        tanks = _row_values(rows, index + _ROW_DUMP_TANK)
-        for ci, batch in enumerate(batches):
-            batch_no = str(batch).strip()
-            if batch_no and ci < len(col_dates):
-                tank = str(tanks[ci]).strip() if ci < len(tanks) else ""
-                mapping[batch_no] = tank
+    by_batch = {item.batch_no: item for item in actuals}
+    for batch, slots in _fa_dump_slots(rows).items():
+        recorded = by_batch.get(batch)
+        slot = min(slots)
+        if recorded and len(slots) > 1:
+            day = (
+                recorded.dumped_at.date() if recorded.dumped_at else recorded.dump_date
+            )
+            slot = _preferred_fa_dump(slots, day)
+        mapping[batch] = _merge_cell_text(
+            _cell_at(rows, slot.start_row + _ROW_DUMP_TANK, slot.column)
+        )
     return mapping
 
 
@@ -2814,6 +2911,43 @@ SHEET_FORMAT_EXAMPLES: dict[str, str] = {
     "MV": "2026年08月27日～2026年09月26日 103发酵美伐计划",
 }
 
+
+class ScheduleProductMismatchError(ValueError):
+    """只包含平台产品名称，可直接作为选表错误提示。"""
+
+    message = "排产表头与所选产品不一致"
+
+
+def validate_schedule_product(rows: list[list[Any]], product_code: str) -> None:
+    """只按明确的周期标题判错。日期、文件名和备注里的批号不代表产品。"""
+    if product_code not in PRODUCT_NAMES:
+        return
+    # 他汀转产时同一工作表可以同时保存两种产品的周期，首块不能决定整表。
+    products: set[str] = set()
+    for row in rows:
+        if not row:
+            continue
+        title = str(row[0]).strip()
+        if _STATIN_TITLE_RE.search(title):
+            products.update(_STATIN_KEYWORD)
+        elif _MP_TITLE_RE.search(title):
+            products.add("MC")
+        elif _dr_title_match(row):
+            products.add("DR")
+        elif _TITLE_RE.match(title) and re.search(
+            r"(?<![a-zA-Z])FA(?![a-zA-Z])|苯丙氨酸", title, re.IGNORECASE
+        ):
+            products.add("FA")
+        if product_code in products:
+            return
+    if products:
+        found = "、".join(PRODUCT_NAMES[code] for code in sorted(products))
+        raise ScheduleProductMismatchError(
+            f"工作表标题显示为{found}排产，当前选择的是{PRODUCT_NAMES[product_code]}，"
+            "请核对产品和工作表。"
+        )
+
+
 # 历史改动清单上限：超出只记数不展开，避免整表重排撑爆响应与审计
 MERGE_DIFF_LIMIT = 200
 
@@ -3155,15 +3289,27 @@ def build_board(
         block = find_period_block(rows, now)
     if block is None:
         return None
-    parsed = parse_block(rows, block)
-    days = parsed["days"]
-    block_note = parsed.get("block_note", "")
-    dump_map = collect_dump_dates(rows)
-
-    maint_by_tank = {m["tank_no"]: m for m in maintenance}
     actual_by_batch = {
         a["batch_no"]: a for a in (actuals or []) if a.get("batch_no")
     }
+    parsed = parse_block(rows, block)
+    days = parsed["days"]
+    block_note = parsed.get("block_note", "")
+    # 只筛选放罐列，保留同日的接种、移种和备注。日期占位列不参与统计。
+    dumps = {
+        batch: _preferred_fa_dump(
+            slots, _actual_dump_day(actual_by_batch.get(batch, {}))
+        )
+        for batch, slots in _fa_dump_slots(rows).items()
+    }
+    dump_map = {batch: slot.day for batch, slot in dumps.items()}
+    dump_days = [
+        days[slot.column - 2]
+        for slot in sorted(dumps.values())
+        if slot.start_row == block["start_row"]
+    ]
+
+    maint_by_tank = {m["tank_no"]: m for m in maintenance}
 
     # ── 罐状态 ──
     # 移种事件取全表（含上一周期块）：周期末移种、次周期放罐的在制批次
@@ -3316,16 +3462,14 @@ def build_board(
                 )
 
     # ── KPI（扎帐月 = 当前块）──
-    month_dump_count = sum(1 for item in days if item["dump_batch"])
+    month_dump_count = len(dump_days)
     # 已放罐（窗口结束）的批次按是否已录入产量拆分，供进度条分段；
     # 已录入产量合计为"已完成产能"
     month_done_with_yield = 0
     month_yield_pending = 0
     month_done_yield_kg: float | None = None
     missing_dumps: list[tuple[str, datetime]] = []
-    for item in days:
-        if not item["dump_batch"]:
-            continue
+    for item in dump_days:
         dump_at = datetime.combine(item["date"], item["dump_time"] or time(10, 0))
         if dump_at + DUMP_WINDOW > now:
             continue
@@ -3356,9 +3500,7 @@ def build_board(
     ferm_starts = {ev["batch_no"]: ev["start"] for ev in ferm_events}
     running_count = 0
     pending_count = 0
-    for item in days:
-        if not item["dump_batch"]:
-            continue
+    for item in dump_days:
         dump_at = datetime.combine(item["date"], item["dump_time"] or time(10, 0))
         if dump_at + DUMP_WINDOW > now:
             start = ferm_starts.get(item["dump_batch"])
@@ -3374,9 +3516,7 @@ def build_board(
     # ── 最近放罐（按计划，取放罐窗口已结束的批次，最多整个周期 31 批；
     #     前端表格内部滚动展示）──
     recent: list[dict[str, Any]] = []
-    for item in reversed(days):
-        if not item["dump_batch"]:
-            continue
+    for item in reversed(dump_days):
         dump_at = datetime.combine(item["date"], item["dump_time"] or time(10, 0))
         if dump_at + DUMP_WINDOW <= now:
             batch_actual = actual_by_batch.get(item["dump_batch"]) or {}
@@ -3386,7 +3526,9 @@ def build_board(
             recent.append(
                 {
                     "batch_no": item["dump_batch"],
-                    "dump_date": item["date"].isoformat(),
+                    "dump_date": (
+                        _actual_dump_day(batch_actual) or item["date"]
+                    ).isoformat(),
                     "tank_no": item["dump_tank"] or "",
                     "yield_kg": batch_yield,
                     "extract_kg": batch_extract,
@@ -3409,10 +3551,8 @@ def build_board(
                     ),
                 }
             )
-        if len(recent) >= 31:
-            break
-    if not recent:
-        recent = []
+    recent.sort(key=lambda entry: entry["dump_date"], reverse=True)
+    recent = recent[:31]
 
     # ── 单批产量（本周期内已录入实际产量的批次，按批次顺序升序，最多 31 批）──
     # 批次归属周期：排产表有放罐日期的按排产判断，否则按录入的放罐日期判断
@@ -3453,14 +3593,10 @@ def build_board(
 
     # ── 已放罐批次清单（供产量录入下拉；完成口径与 recent 一致）──
     dumped_batches: list[dict[str, Any]] = []
-    seen_batches: set[str] = set()
-    for item in days:
-        if not item["dump_batch"] or item["dump_batch"] in seen_batches:
-            continue
+    for item in dump_days:
         dump_at = datetime.combine(item["date"], item["dump_time"] or time(10, 0))
         # 放罐窗口已结束，或排产放罐日已到（提前放罐当天即可录产量）
         if dump_at + DUMP_WINDOW <= now or item["date"] <= now.date():
-            seen_batches.add(item["dump_batch"])
             dumped_batches.append(
                 {
                     "batch_no": item["dump_batch"],
@@ -4304,13 +4440,15 @@ async def build_production_summary(
                         build_board_fn = partial(
                             build_board_fn, default_time=await dr_dump_time(db)
                         )
+                    actual_rows = [serialize_batch_actual(item) for item in actuals]
+                    schedule = archive.rows
+                    if code == "FA":
+                        schedule = await fa_period_rows(db, schedule, actual_rows)
                     payload = build_board_fn(
-                        archive.rows,
+                        schedule,
                         [],
                         kpi_now,
-                        actuals=[
-                            serialize_batch_actual(item) for item in actuals
-                        ],
+                        actuals=actual_rows,
                         block=block,
                         today=kpi_today,
                         alert_now=kpi_now,

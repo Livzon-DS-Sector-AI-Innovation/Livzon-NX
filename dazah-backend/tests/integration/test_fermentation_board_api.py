@@ -18,9 +18,11 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.modules.production.fermentation_board_api as board_api
 import app.platform.identity.rbac as identity_rbac
+from app.core.database import get_db
 from app.main import app
 from app.modules.production import fermentation_board_service as board
 from app.modules.production import schedule_anomaly_service, schedule_todo_service
@@ -1493,6 +1495,85 @@ class _FixedClock(datetime):
     @classmethod
     def now(cls, tz: Any = None) -> _FixedClock:
         return cls(2026, 8, 28, 12, 0, tzinfo=tz)
+
+
+@pytest.mark.anyio
+async def test_board_counts_frozen_and_rescheduled_dump_once(
+    auth_client: AsyncClient, mock_db_service: None, monkeypatch: Any
+) -> None:
+    monkeypatch.setattr(board_api, "datetime", _FixedClock)
+    rows = _mini_rows()
+    rows[9][3], rows[10][3], rows[11][3] = "FA-PREV", "303A", "10:00"
+    monkeypatch.setattr(
+        board,
+        "load_archive_covering",
+        AsyncMock(return_value=SimpleNamespace(rows=rows)),
+    )
+    actual = SimpleNamespace(
+        id=uuid.uuid4(),
+        batch_no="FA-PREV",
+        dump_date=date(2026, 8, 27),
+        dumped_at=datetime(2026, 8, 27, 10),
+        inoculated_at=None,
+        yield_kg=36526.32,
+        extract_kg=None,
+        remark=None,
+    )
+    monkeypatch.setattr(board, "list_batch_actuals", AsyncMock(return_value=[actual]))
+    response = await auth_client.get(f"{API}/fermentation-board?product=FA")
+    assert response.status_code == 200
+    data = response.json()["data"]
+    assert data["kpis"]["month_planned"] == 2
+    assert data["kpis"]["month_done_planned"] == 1
+    assert data["kpis"]["month_done_yield_kg"] == 36526.32
+    assert [(r["batch_no"], r["dump_date"], r["tank_no"]) for r in data["recent"]] == [
+        ("FA-PREV", "2026-08-27", "302A")
+    ]
+    assert data["batch_timeline"] is True
+
+
+@pytest.mark.anyio
+async def test_rescheduled_fa_across_periods_uses_recorded_period_and_tank(
+    auth_client: AsyncClient,
+    db_session: AsyncSession,
+    mock_db_service: None,
+    monkeypatch: Any,
+) -> None:
+    class OctoberClock(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> OctoberClock:
+            return cls(2026, 10, 15, 12, tzinfo=tz)
+
+    monkeypatch.setattr(board_api, "datetime", OctoberClock)
+    batch = f"FA-{uuid.uuid4().hex[:10]}"
+    first, second = _mini_rows(), _mini_rows()
+    first[9][2:] = [batch, "", "", ""]
+    second[0][0] = "2026年09月27日～2026年10月26日"
+    second[9][2:] = [batch, "", "", ""]
+    second[10][2] = "303A"
+    archive = SimpleNamespace(rows=first + second)
+    actual = board.FermentationBatchActual(
+        product_code="FA", batch_no=batch, dump_date=date(2026, 9, 27), yield_kg=12.5
+    )
+    db_session.add(actual)
+    await db_session.flush()
+    monkeypatch.setitem(app.dependency_overrides, get_db, lambda: db_session)
+    monkeypatch.setattr(board, "load_archive_covering", AsyncMock(return_value=archive))
+    monkeypatch.setattr(board, "load_latest_archive", AsyncMock(return_value=archive))
+    # 上期接口只读取上期实绩，仍须识别已经挪到下期的同一批。
+    before = await auth_client.get(f"{API}/fermentation-board?date=2026-09-15")
+    assert before.status_code == 200
+    assert before.json()["data"]["kpis"]["month_planned"] == 0
+    assert before.json()["data"]["recent"] == []
+    monkeypatch.setattr(board, "list_batch_actuals", AsyncMock(return_value=[actual]))
+    after = await auth_client.get(f"{API}/fermentation-board?date=2026-10-15")
+    assert after.status_code == 200
+    assert after.json()["data"]["kpis"]["month_planned"] == 1
+    assert after.json()["data"]["kpis"]["month_done_yield_kg"] == 12.5
+    assert after.json()["data"]["recent"][0]["tank_no"] == "303A"
+    records = await auth_client.get(f"{API}/fermentation-batch-actuals?product=FA")
+    assert records.status_code == 200
+    assert records.json()["data"][0]["tank_no"] == "303A"
 
 
 @pytest.mark.anyio

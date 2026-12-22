@@ -270,7 +270,10 @@ async def sync_schedule_excel(
     延迟导入 schedule_excel_service 避免模块级互引；
     走 create_archive 同一管道，块识别/历史冻结逻辑与 Excel 上传一致。
     """
-    from app.modules.production import schedule_excel_service
+    from app.modules.production import (
+        fermentation_board_service,
+        schedule_excel_service,
+    )
 
     product_code = PRODUCT_CODES.get(config.product_name)
     if product_code is None:
@@ -281,6 +284,8 @@ async def sync_schedule_excel(
     snapshot = await _fetch_schedule_snapshot(
         config.bitable_app_token, config.table_id, headers
     )
+    # 旧配置和后续被替换的工作表也要核对，避免发起无效导出、写入文件。
+    fermentation_board_service.validate_schedule_product(snapshot["rows"], product_code)
 
     stamp = datetime.now(BEIJING_TZ).strftime("%Y%m%d")
     try:

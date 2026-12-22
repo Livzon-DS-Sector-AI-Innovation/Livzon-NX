@@ -356,8 +356,11 @@ async def get_fermentation_board(
     actual_rows = [board.serialize_batch_actual(item) for item in actuals]
     for row in actual_rows:
         _filter_actual_payload(row, has_ferm, has_extract)
+    schedule = archive.rows
+    if product == "FA" and has_ferm:
+        schedule = await board.fa_period_rows(db, schedule, actual_rows)
     payload = build_board_fn(
-        archive.rows,
+        schedule,
         maintenance,
         as_of,
         actuals=actual_rows,
@@ -374,7 +377,7 @@ async def get_fermentation_board(
             await _batch_timeline_block(
                 db,
                 product=product,
-                rows=archive.rows,
+                rows=schedule,
                 block=block,
                 maintenance=maintenance,
                 tanks=payload.get("tanks") or [],
@@ -691,8 +694,8 @@ async def list_fa_450_batch_actuals(
     db: AsyncSession = Depends(get_db),
 ) -> ApiResponseEnvelope[list[Fa450BatchActual]]:
     archive = await board.load_latest_archive(db, "FA")
-    tanks = board.collect_dump_tanks(archive.rows, "FA") if archive else {}
     actuals = await board.list_batch_actuals(db, product_code="FA")
+    tanks = board.collect_dump_tanks(archive.rows, "FA", actuals) if archive else {}
     return ApiResponseEnvelope(
         data=[
             Fa450BatchActual(
@@ -737,7 +740,7 @@ async def list_fermentation_batch_actuals(
         product_code=product,
     )
     archive = await board.load_latest_archive(db, product)
-    tank_map = board.collect_dump_tanks(archive.rows, product) if archive else {}
+    tank_map = board.collect_dump_tanks(archive.rows, product, items) if archive else {}
     data = [
         _filter_actual_payload(
             {

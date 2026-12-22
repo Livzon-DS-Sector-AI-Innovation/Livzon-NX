@@ -12,6 +12,34 @@ from app.modules.production import fermentation_board_service as board
 _TITLE = "2026年08月27日～2026年09月26日103车间FA450T罐排产"
 
 
+@pytest.mark.parametrize(
+    ("header", "product"),
+    [
+        ([_TITLE], "FA"),
+        (["", "102车间2026年09月份多拉计划"], "DR"),
+        (["2026年09月MC放罐计划"], "MC"),
+        (["2026年08月27日～2026年09月26日 103发酵洛伐/美伐计划"], "MV"),
+    ],
+)
+def test_schedule_product_requires_a_positive_title(
+    header: list[str], product: str
+) -> None:
+    rows = [[], ["备注", "FA26330"], header]
+    board.validate_schedule_product(rows, product)
+    with pytest.raises(board.ScheduleProductMismatchError, match="核对产品和工作表"):
+        board.validate_schedule_product(rows, "DR" if product == "FA" else "FA")
+
+
+def test_schedule_product_tolerates_shared_statin_and_unknown_titles() -> None:
+    dates = "2026年08月27日～2026年09月26日"
+    for code in ("LV", "MV"):
+        board.validate_schedule_product(
+            [[dates + " 103发酵美伐计划"], [dates + " 103发酵洛伐计划"]], code
+        )
+        board.validate_schedule_product([[dates], ["备注", "FA26330"]], code)
+        board.validate_schedule_product([], code)
+
+
 def _mini_rows() -> list[list]:
     return [
         [_TITLE, "", "", "", ""],
@@ -322,6 +350,97 @@ async def test_maintenance_overrides_tank_state() -> None:
     assert payload["maintenance"][0]["tank_no"] == "302A"
     # 检修与移种计划冲突告警
     assert any("302A罐检修中" in a["text"] for a in payload["alerts"])
+
+
+def _duplicate_dump_rows() -> list[list]:
+    rows = _mini_rows()
+    rows[0][0] = "2026年11月27日～2026年12月26日"
+    rows[1][2:] = [17, 18, 19, 20]
+    rows[9][2:] = ["FA26330", " FA26330 ", "FA26331", ""]
+    rows[10][2:] = ["303A", "304A", "303A", ""]
+    rows[11][2:] = ["10:00", "11:00", "10:00", ""]
+    return rows
+
+
+@pytest.mark.parametrize(
+    ("record", "day", "tank"),
+    [
+        ({"dumped_at": "2026-12-17T09:58:00", "dump_date": "2026-12-18"}, 17, "303A"),
+        ({"dump_date": "2026-12-18"}, 18, "304A"),
+        ({"dumped_at": "invalid", "dump_date": "2026-12-18"}, 18, "304A"),
+        ({"dump_date": "2026-12-16"}, 16, "303A"),
+    ],
+)
+def test_fa_duplicate_dump_uses_one_actual_and_matching_tank(
+    record: dict[str, str], day: int, tank: str
+) -> None:
+    rows = _duplicate_dump_rows()
+    actuals = [
+        dict(record, batch_no="FA26330", yield_kg=36526.32, extract_kg=200),
+        {"batch_no": "FA26331", "yield_kg": 0},
+    ]
+    result = board.build_board(rows, [], datetime(2026, 12, 22), actuals=actuals)
+    assert result is not None
+    kpi = result["kpis"]
+    assert kpi["month_planned"] == kpi["month_done_planned"] == 2
+    assert kpi["done_with_yield"] == 2
+    assert kpi["month_done_yield_kg"] == 36526.32
+    assert kpi["yield_pending"] == kpi["pending"] == kpi["running"] == 0
+    assert [row["batch_no"] for row in result["recent"]] == ["FA26331", "FA26330"]
+    entry = result["recent"][1]
+    assert entry["dump_date"] == f"2026-12-{day}"
+    assert entry["tank_no"] == tank and entry["extract_kg"] == 200
+    assert result["trend"]["outputs"] == [36526.32, 0]
+    assert result["dumped_batches"][0]["dump_plan_at"] == (
+        "2026-12-18T11:00:00" if day == 18 else "2026-12-17T10:00:00"
+    )
+    assert len(result["extraction_ledger"]) == 2
+    assert rows == _duplicate_dump_rows()
+
+
+def test_fa_duplicate_pending_dump_keeps_one_window_and_other_stages() -> None:
+    rows = _duplicate_dump_rows()
+    result = board.build_board(rows, [], datetime(2026, 12, 18, 9))
+    assert result is not None
+    kpi = result["kpis"]
+    assert (kpi["month_planned"], kpi["yield_pending"], kpi["pending"]) == (2, 1, 1)
+    assert kpi["done_with_yield"] == 0 and kpi["month_done_yield_kg"] is None
+    assert [item["batch_no"] for item in result["recent"]] == ["FA26330"]
+    assert any("FA-S1" in item["text"] for item in result["alerts"])
+    assert board.collect_dump_dates(rows)["FA26330"] == date(2026, 12, 17)
+    assert board.collect_dump_tanks(rows)["FA26330"] == "303A"
+    later = board.build_board(rows, [], datetime(2026, 12, 20, 14))
+    assert later is not None
+    assert later["kpis"]["yield_pending"] == 2
+    assert len(later["recent"]) == 2
+
+
+def test_fa_duplicate_dump_across_periods_only_counts_in_one_period() -> None:
+    first, second = _mini_rows(), _mini_rows()
+    first[1][5] = 26
+    second[0][0] = "2026年09月27日～2026年10月26日"
+    second[9][2:] = ["FA-M0", "", "", ""]
+    rows = second + first
+    now = datetime(2026, 10, 10)
+    previous = board.build_board(
+        rows, [], now, block=board.find_period_block(rows, datetime(2026, 9, 26))
+    )
+    current = board.build_board(rows, [], now)
+    assert previous and current
+    assert previous["kpis"]["month_planned"] == 2
+    assert current["kpis"]["month_planned"] == 0
+    assert current["recent"] == current["dumped_batches"] == []
+
+
+def test_fa_empty_dates_and_blank_cells_are_not_completed_batches() -> None:
+    rows = _mini_rows()
+    rows[1][2:] = [27, "", 29, 30]
+    rows[9][2:] = ["FA-PREV", "FA-PREV", None, None]
+    result = board.build_board(rows, [], datetime(2026, 9, 1))
+    assert result is not None
+    assert result["kpis"]["month_planned"] == 1
+    assert [row["batch_no"] for row in result["recent"]] == ["FA-PREV"]
+    assert [row["batch_no"] for row in result["dumped_batches"]] == ["FA-PREV"]
 
 
 def test_collect_dump_tanks_maps_batches_across_rows() -> None:
