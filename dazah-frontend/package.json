@@ -30,7 +30,7 @@
     "exceljs": "^4.4.0",
     "html-to-image": "^1.11.13",
     "jszip": "^3.10.1",
-    "mammoth": "^1.12.0",
+    "mammoth": "~1.12.3",
     "next": "16.4.6",
     "pdfjs-dist": "6.2.108",
     "pinyin-pro": "^3.28.2",
@@ -52,6 +52,7 @@
   },
   "pnpm": {
     "overrides": {
+      "hast-util-raw@<9.2.2": "9.2.2",
       "nanoid@<3.3.18": "3.3.18",
       "postcss": "8.5.23",
       "sharp": "0.35.5",

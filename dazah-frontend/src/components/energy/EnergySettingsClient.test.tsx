@@ -1128,11 +1128,13 @@ it.each([false, true])('shows actual scheduled card progress separately from rel
     const day = (n: number) => document.querySelector<HTMLButtonElement>(`button[aria-label^="2027-02-${String(n).padStart(2, '0')} "]`)
     await act(async () => { await tick() })
     expect(day(1)?.textContent).toContain('进度未知')
+    expect(document.querySelector('[data-platform-notice="error"]')?.textContent).toContain('本月填报进度加载失败')
     expect(day(8)?.disabled).toBe(true)
     unavailable = false
     await click('重新加载进度')
     expect(ledgerRequest).toHaveBeenCalledWith('/entry-card-calendar?dataset=' + encodeURIComponent('饮用水码') + '&year=2027&month=2')
     expect(day(1)?.textContent).toContain('已完成')
+    expect(document.body.textContent).not.toContain('本月填报进度加载失败')
     expect(day(1)?.disabled).toBe(true)
     expect(day(2)?.textContent).toContain('已填 1/3')
     expect(day(3)?.textContent).toContain('填报异常')

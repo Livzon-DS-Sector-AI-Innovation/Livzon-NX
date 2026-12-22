@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, DatePicker, Drawer, Input, Radio, Select, TimePicker, Typography } from 'antd'
 import dayjs from 'dayjs'
+import PlatformNotice from '@/components/shared/PlatformNotice'
 import type { EntryCardSchedule, EntryCardSend, EntryCardSettings } from '@/lib/api/energy-ledger'
 import { formatSendDates, type TemplateDraft } from './EnergyEntryCalendar'
 import { workbookColumnLetter } from './workbook-view'
@@ -169,7 +170,7 @@ export function EnergyEntryCardAssignments({
     closable={!saving}
     onClose={() => { if (!saving) onClose() }}
     footer={<div className={styles.planField}>
-      {!once && saveError && <Typography.Text type="danger" role="alert">{saveError}</Typography.Text>}
+      {!once && saveError && <PlatformNotice type="error" title={saveError} showRulesLink={false} />}
       <div className={styles.drawerActions}>
         {once && <Typography.Text type="secondary" className={styles.drawerStatus}>仅发送一次，不更改日常计划</Typography.Text>}
         {canClear && <Button danger disabled={!open || saving} onClick={onClear}>清空填报计划</Button>}
@@ -183,8 +184,9 @@ export function EnergyEntryCardAssignments({
       {template ? <div className={styles.planField}>
         <label htmlFor="energy-template-name">模板名称（必填） · 字段月份 {template.month.slice(0, 7)}</label>
         <Input id="energy-template-name" value={name} maxLength={40} placeholder="例如：早班" disabled={Boolean(template.name)}
+          aria-describedby={showErrors && !name.trim() ? 'energy-template-name-error' : undefined}
           status={showErrors && !name.trim() ? 'error' : undefined} onChange={event => setName(event.target.value)} />
-        {showErrors && !name.trim() && <Typography.Text type="danger" role="alert">请填写模板名称</Typography.Text>}
+        {showErrors && !name.trim() && <Typography.Text type="danger" id="energy-template-name-error" role="status">请填写模板名称</Typography.Text>}
         <Typography.Text type="secondary">保存模板不会更改日常计划或已排日期。返回日历后，选好模板和日期，再点击“应用模板”。</Typography.Text>
       </div> : sendDates ? <div className={styles.actions}>
         <Typography.Text strong>发送日期 · {formatSendDates(sendDates)}</Typography.Text>
@@ -211,10 +213,11 @@ export function EnergyEntryCardAssignments({
           <div className={styles.planField}>
             <label htmlFor="energy-plan-time">发送时间（北京时间）</label>
             <TimePicker id="energy-plan-time" format="HH:mm" placeholder="选择时间" needConfirm={false}
+              aria-describedby={showErrors && !time ? 'energy-plan-time-error' : undefined}
               status={showErrors && !time ? 'error' : undefined}
               value={time ? dayjs(`2000-01-01T${time}:00`) : null}
               onChange={value => setTime(value?.format('HH:mm') ?? null)} />
-            {showErrors && !time && <Typography.Text type="danger" role="alert">{fixedTiming ? '请选择发送时间' : '请选择每日发送时间'}</Typography.Text>}
+            {showErrors && !time && <Typography.Text type="danger" id="energy-plan-time-error" role="status">{fixedTiming ? '请选择发送时间' : '请选择每日发送时间'}</Typography.Text>}
           </div>
           <div className={styles.planField}>
             <label htmlFor="energy-plan-date">填报哪一天的数据</label>

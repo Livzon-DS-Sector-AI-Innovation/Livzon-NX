@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { LeftOutlined, RightOutlined } from '@ant-design/icons'
 import { App, Button, DatePicker, Select, Space, Typography } from 'antd'
 import dayjs from 'dayjs'
+import PlatformNotice from '@/components/shared/PlatformNotice'
 import { ledgerRequest, reportQuery, type EntryCardDayProgress, type EntryCardSchedule, type EntryCardSettings, type EntryCardSettingsWrite } from '@/lib/api/energy-ledger'
 import { shanghaiDate } from './useEntryCardFields'
 import styles from './EnergySettingsClient.module.css'
@@ -237,10 +238,8 @@ export function EnergyEntryCalendar({ rows, settings, canConfigure, saving, onEd
         </div>
       </>}
     </div>
-    {history.isError && <div className={styles.actions}>
-      <Typography.Text type="danger" role="alert">本月填报进度加载失败</Typography.Text>
-      <Button size="small" loading={history.isFetching} onClick={() => void history.refetch()}>重新加载进度</Button>
-    </div>}
+    {history.isError && <PlatformNotice type="error" title="本月填报进度加载失败" showRulesLink={false}
+      action={<Button size="small" loading={history.isFetching} onClick={() => void history.refetch()}>重新加载进度</Button>} />}
     <div className={styles.calendar} role="group" aria-label="发送日期（北京时间）">
       {Array.from('一二三四五六日', weekday => <Typography.Text type="secondary" key={weekday}>周{weekday}</Typography.Text>)}
       {days.map(day => {
@@ -267,7 +266,7 @@ export function EnergyEntryCalendar({ rows, settings, canConfigure, saving, onEd
           (!past || overridden) && describe(plan), origin && '复制来源'].filter(Boolean).join(' · ')
         const summary = overridden && !stopped && !past && !record ? describe(plan, true) : ''
         const selectable = canConfigure && available.includes(date)
-        return <button type="button" key={date} aria-pressed={picked} aria-label={label}
+        return <Button type="text" key={date} aria-pressed={picked} aria-label={label}
           title={selectable ? label + ' · Ctrl 点击多选，Shift 点击连选' : label}
           aria-current={isToday ? 'date' : undefined}
           data-period={past ? 'past' : isToday ? 'today' : 'future'}
@@ -289,7 +288,7 @@ export function EnergyEntryCalendar({ rows, settings, canConfigure, saving, onEd
             </span>
             {summary && <span className={styles.daySummary}>{summary}</span>}
           </span>
-        </button>
+        </Button>
       })}
     </div>
   </div>
