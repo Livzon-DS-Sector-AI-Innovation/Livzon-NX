@@ -28,6 +28,8 @@ it.each([false, true])('highlights the target identity and keeps the restore act
     expect(notice?.querySelector('strong')?.textContent).toBe('验收用户')
     const restore = notice?.querySelector('button')
     expect(restore?.getAttribute('aria-label')).toBe('返回管理员身份')
+    await act(async () => restore?.focus())
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
     expect(restore?.textContent).toBe(inToolbar ? '返回管理员身份返回' : '返回管理员身份')
     const bounds = DOMRect.fromRect({ x: 240, y: 12, width: 200, height: 38 })
     if (notice?.parentElement) vi.spyOn(notice.parentElement, 'getBoundingClientRect').mockReturnValue(bounds)
@@ -43,20 +45,22 @@ it.each([false, true])('highlights the target identity and keeps the restore act
 })
 
 it.each([
-  ['暂时无法恢复', '暂时无法恢复'],
-  ['TypeError: internal restore failure', '暂时无法退出模拟'],
-])('announces a safe restore error for %s', async (error, expected) => {
+  ['暂时无法恢复', '暂时无法恢复', false],
+  ['TypeError: internal restore failure', '暂时无法退出模拟', true],
+  ['TypeError: internal restore failure', '暂时无法退出模拟', false],
+])('announces a safe restore error for %s (expected: %s, toolbar: %s)', async (error, expected, inToolbar) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   mocks.exit.mockRejectedValueOnce(new Error(error))
   const host = document.createElement('div')
   document.body.append(host)
   const root = createRoot(host)
   try {
-    await act(async () => root.render(<ImpersonationBanner />))
+    await act(async () => root.render(<ImpersonationBanner inToolbar={inToolbar} />))
     const status = host.querySelector('[aria-live="assertive"]')
     expect(status?.textContent).toBe('')
     await act(async () => host.querySelector('button')?.click())
     expect(status?.textContent).toBe(expected)
+    expect(status?.classList.contains('sr-only')).toBe(false)
     expect(host.querySelector('button')?.disabled).toBe(false)
   } finally {
     await act(async () => root.unmount())

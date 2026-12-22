@@ -1,6 +1,6 @@
 "use client"
 
-import { Suspense, useEffect, useState } from "react"
+import { Suspense, use, useEffect, useState } from "react"
 import { Button, Drawer } from 'antd'
 import { MenuOutlined } from '@ant-design/icons'
 import Link from "next/link"
@@ -50,6 +50,11 @@ function MobileModuleMenu({ label, user, modules, noticeOnly }: { label: string;
 }
 
 export function AppShell({ children, user }: AppShellProps) {
+  // Keep the server-rendered workspace visible while the simulated view folds away.
+  if (typeof document !== 'undefined' && document.workspaceRestoreFinished) {
+    use(document.workspaceRestoreFinished)
+  }
+
   const setUser = useAuthStore((state) => state.setUser)
 
   useEffect(() => {

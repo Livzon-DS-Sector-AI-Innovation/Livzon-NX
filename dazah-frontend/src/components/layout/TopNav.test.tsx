@@ -120,19 +120,25 @@ it('keeps all module links in order as the available width changes', async () =>
     expect(nav?.classList.contains('overflow-x-auto')).toBe(false)
     for (const [width, columns] of [[1000, 12], [900, 6], [320, 3]]) {
       await act(async () => resize(width))
-      expect(nav?.style.gridTemplateColumns).toBe(`repeat(${columns}, minmax(0, 1fr))`)
+      expect(nav?.style.gridTemplateColumns).toBe(`repeat(${columns}, minmax(0, 144px))`)
       expect(nav?.hasAttribute('data-stacked')).toBe(columns === 12)
       expect(Array.from(host.querySelectorAll('nav a'), link => link.textContent))
         .toEqual(items.map(item => item.label))
     }
+    await act(async () => resize(1280))
+    await act(async () => root.render(createElement(TopNav, { user, modules: items.slice(0, 5) })))
+    expect(nav?.style.gridTemplateColumns).toBe('repeat(5, minmax(0, 144px))')
     await act(async () => root.render(createElement(TopNav, { user, modules })))
     expect(nav?.hasAttribute('data-stacked')).toBe(true)
     expect(nav?.querySelectorAll('a')).toHaveLength(2)
     await act(async () => root.render(createElement(TopNav, {
       user, modules, impersonationNotice: createElement('span', null, '模拟视角'),
     })))
+    expect(nav?.hasAttribute('data-stacked')).toBe(true)
+    expect(nav?.style.gridTemplateColumns).toBe('repeat(2, minmax(0, 144px))')
+    await act(async () => resize(150))
     expect(nav?.hasAttribute('data-stacked')).toBe(false)
-    expect(nav?.style.gridTemplateColumns).toBe('repeat(2, minmax(0, 1fr))')
+    expect(nav?.style.gridTemplateColumns).toBe('repeat(1, minmax(0, 144px))')
   } finally {
     await act(async () => root.unmount())
   }
@@ -140,7 +146,7 @@ it('keeps all module links in order as the available width changes', async () =>
 })
 
 describe('TopNav module feedback', () => {
-  it('places the notice inside the existing header during an identity switch', async () => {
+  it('keeps the simulation notice collapsed until requested and restores focus on Escape', async () => {
     const host = document.createElement('div')
     document.body.append(host)
     const root = createRoot(host)
@@ -152,7 +158,20 @@ describe('TopNav module feedback', () => {
       expect(host.querySelector('form[action="/auth/logout/session"]')).toBeNull()
       expect(host.querySelector('header [data-simulation-notice]')?.textContent).toContain('测试用户')
       expect(host.querySelectorAll('header nav a')).toHaveLength(modules.length)
-      expect([...host.querySelectorAll('header button')].map((button) => button.textContent)).toEqual(['反馈', '智能助手'])
+      const trigger = host.querySelector<HTMLButtonElement>('button[aria-label="模拟身份信息"]')
+      const panel = host.querySelector('[data-simulation-notice]')?.parentElement
+      expect(trigger?.getAttribute('aria-expanded')).toBe('false')
+      expect(panel?.hasAttribute('inert')).toBe(true)
+      trigger?.focus()
+      await act(async () => trigger?.click())
+      expect(panel?.hasAttribute('inert')).toBe(false)
+      await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })))
+      expect(panel?.hasAttribute('inert')).toBe(true)
+      expect(document.activeElement).toBe(trigger)
+      await act(async () => trigger?.click())
+      await act(async () => document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })))
+      expect(panel?.hasAttribute('inert')).toBe(true)
+      expect([...host.querySelectorAll('header button:not([aria-expanded])')].map((button) => button.textContent)).toEqual(['反馈', '智能助手'])
     } finally {
       await act(async () => root.unmount())
     }

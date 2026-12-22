@@ -9,9 +9,9 @@ import { WORKSPACE_IDENTITY_TRANSITION_KEY, workspaceIdentityTransitionInitScrip
 const root = document.documentElement
 const runInitScript = new Function('window', 'document', 'sessionStorage', workspaceIdentityTransitionInitScript)
 
-function listenForViewTransition() {
+function listenForViewTransition(finished = Promise.resolve()) {
   const listeners = new Map<string, (event: { viewTransition?: typeof transition }) => void>()
-  const transition = { skipTransition: vi.fn(), finished: Promise.resolve() }
+  const transition = { skipTransition: vi.fn(), finished }
   runInitScript({
     matchMedia: window.matchMedia,
     addEventListener: (name: string, listener: () => void) => listeners.set(name, listener),
@@ -38,6 +38,7 @@ afterEach(() => {
   document.body.replaceChildren()
   delete root.dataset.workspaceIdentityTransition
   delete root.dataset.workspaceIdentityDeparting
+  delete document.workspaceRestoreFinished
   root.removeAttribute('style')
   sessionStorage.clear()
   localStorage.clear()
@@ -59,6 +60,7 @@ it('locks the old page and navigates directly with the opening animation armed',
   expect(snapshot.skipTransition).not.toHaveBeenCalled()
   reveal()
   expect(root.dataset.workspaceIdentityTransition).toBe('opening')
+  expect(document.workspaceRestoreFinished).toBeUndefined()
   expect(sessionStorage.getItem(WORKSPACE_IDENTITY_TRANSITION_KEY)).toBeNull()
   await snapshot.finished
   expect(root.dataset.workspaceIdentityTransition).toBeUndefined()
@@ -132,11 +134,22 @@ it('restores the measured banner origin on the next document', async () => {
   const { reveal, transition } = listenForViewTransition()
   reveal()
   expect(root.dataset.workspaceIdentityTransition).toBe('restored')
+  expect(document.workspaceRestoreFinished).toBeDefined()
   expect(root.style.getPropertyValue('--workspace-identity-origin-x')).toBe('62.5%')
   expect(root.style.getPropertyValue('--workspace-identity-origin-y')).toBe('5%')
   expect(sessionStorage.getItem(WORKSPACE_IDENTITY_TRANSITION_KEY)).toBeNull()
   await transition.finished
+  expect(document.workspaceRestoreFinished).toBeUndefined()
   expect(root.style.getPropertyValue('--workspace-identity-origin-x')).toBe('')
+})
+
+it('releases workspace hydration even if the restore transition aborts', async () => {
+  sessionStorage.setItem(WORKSPACE_IDENTITY_TRANSITION_KEY, '{"arrival":"restored"}')
+  const finished = Promise.reject(new Error('aborted'))
+  listenForViewTransition(finished).reveal()
+  await expect(document.workspaceRestoreFinished).resolves.toBeUndefined()
+  expect(document.workspaceRestoreFinished).toBeUndefined()
+  expect(root.dataset.workspaceIdentityTransition).toBeUndefined()
 })
 
 it('uses the default origin for an out-of-viewport stored anchor', () => {

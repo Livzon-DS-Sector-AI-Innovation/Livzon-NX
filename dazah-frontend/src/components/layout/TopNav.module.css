@@ -1,7 +1,105 @@
+.identityPopover {
+  --trigger-height: 10px;
+  --motion-duration: 240ms;
+  --motion-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  position: fixed;
+  inset-block-start: 0;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 100;
+  inline-size: max-content;
+  max-inline-size: 100vw;
+}
+
+.identityPopover:has(.identityPanel[inert]) {
+  pointer-events: none;
+}
+
+.identityTrigger {
+  position: relative;
+  z-index: 1;
+  display: block;
+  inline-size: clamp(144px, 25vw, 200px);
+  block-size: var(--trigger-height);
+  margin-inline: auto;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* Extend the hit area without moving the marker or covering the open notice. */
+.identityTrigger[aria-expanded="false"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 -10px;
+}
+
+.identityTrigger:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+
+.identityPanel {
+  position: relative;
+  background: var(--color-canvas);
+  border-radius: var(--rounded-xl);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--color-ink) 15%, transparent);
+  clip-path: inset(-16px round var(--rounded-xl));
+  transition: clip-path var(--motion-duration) var(--motion-ease),
+    transform var(--motion-duration) var(--motion-ease);
+}
+
+/* The collapsed marker is the same surface as the open notice. */
+.identityPanel[inert] {
+  transform: translateY(calc(-1 * var(--trigger-height)));
+  clip-path: inset(0 calc(50% - 28px) calc(100% - 4px) round 0 0 4px 4px);
+}
+
+.identityPanel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, var(--color-warning), var(--color-primary)) center / 100% 100% no-repeat;
+  opacity: 0;
+  transition: opacity var(--motion-duration) var(--motion-ease),
+    background-size var(--motion-duration) var(--motion-ease);
+}
+
+.identityPanel[inert]::after {
+  background-size: 56px 100%;
+  opacity: 1;
+}
+
+.identityPanel[inert] > * {
+  visibility: hidden;
+  transition: visibility 0s var(--motion-duration);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .identityPopover {
+    --motion-duration: 0s;
+  }
+
+  .identityPanel {
+    transition: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .identityPopover {
+    --trigger-height: 24px;
+  }
+
+  .identityTrigger {
+    inline-size: 96px;
+  }
+}
+
 .modules {
   display: grid;
   min-inline-size: 0;
-  grid-template-columns: repeat(auto-fit, minmax(min(96px, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(96px, 100%), 144px));
+  justify-content: start;
   gap: 4px;
   margin-inline-end: 16px;
 }
@@ -9,8 +107,6 @@
 .modules > a {
   justify-content: center;
   min-inline-size: 0;
-  justify-self: center;
-  inline-size: min(100%, 144px);
   height: auto;
   min-height: 40px;
   padding: 3px 4px;
@@ -38,22 +134,6 @@
 
 .modules[data-stacked] > a > :global(.anticon) {
   font-size: 18px;
-}
-
-.modules.separateRow {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  margin-inline-end: 0;
-}
-
-.modules.separateRow > a {
-  min-height: 36px;
-}
-
-@media (width >= 80rem) {
-  .impersonationHeader {
-    grid-template-columns: 1fr minmax(0, 34rem) 1fr;
-  }
 }
 
 @media (width < 64rem) {

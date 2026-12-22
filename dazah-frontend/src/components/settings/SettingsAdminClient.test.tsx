@@ -1,4 +1,4 @@
-import { renderToStaticMarkup } from 'react-dom/server'
+import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('./UserManagementClient', () => ({ default: () => <div>用户列表内容</div> }))
@@ -12,6 +12,20 @@ vi.mock('./LivzonTaskClient', () => ({ default: () => <div>Task 内容</div> }))
 import SettingsAdminClient from './SettingsAdminClient'
 
 describe('SettingsAdminClient navigation', () => {
+  it.each([
+    ['audit', '审计内容'],
+    ['llm', '模型内容'],
+    ['feishu', 'Agent 内容'],
+    ['agent-skills', 'Skill 内容'],
+    ['livzon-task', 'Task 内容'],
+  ])('renders the requested secondary settings tab %s on the server', async (activeTab, content) => {
+    const stream = await renderToReadableStream(<SettingsAdminClient activeTab={activeTab} systemPermissions={null} />)
+    await stream.allReady
+    const html = await new Response(stream).text()
+    expect(html).toContain(content)
+    expect(html).not.toContain('权限配置内容')
+  })
+
   it('groups settings entries and marks the direct URL as current', () => {
     const html = renderToStaticMarkup(<SettingsAdminClient
       activeTab="permissions"
