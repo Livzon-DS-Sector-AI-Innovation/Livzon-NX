@@ -577,7 +577,7 @@ test.describe('页面最小授权', () => {
     expect(response?.status()).toBe(403)
   })
 
-  test('已配置但暂未开放的菜单在平台内显示提示', async ({ context, page }) => {
+  test('102二车间在平台内打开批次数据并保留导航', async ({ context, page }) => {
     await context.addCookies([{ name: 'auth_token', value: 'e2e-admin', url: 'http://127.0.0.1:3200' }])
     await page.goto('/production/label-verification')
     const sidebar = page.getByRole('complementary', { name: '生产管理侧边栏' })
@@ -585,25 +585,34 @@ test.describe('页面最小授权', () => {
     const root = page.locator('html')
     await root.evaluate((element) => element.setAttribute('data-test-navigation', 'same-document'))
     await sidebar.getByText('车间管理', { exact: true }).hover()
-    await page.getByRole('menuitem', { name: '102二车间（开发中）', exact: true }).click()
+    await page.getByRole('menuitem', { name: '102二车间', exact: true }).click()
 
     const content = page.getByRole('main')
-    const heading = content.getByRole('heading', { name: '页面暂未开放' })
-    const missingMenu = '/production/batches/workshop/102-2'
-    await expect(page).toHaveURL(new RegExp(`${missingMenu}$`))
-    await expect(heading).toBeVisible()
+    await expect(page).toHaveURL(url => url.pathname === '/production/batches/workshop/102-2')
+    await expect(content.getByRole('heading', { name: '102二车间 - 批次数据' })).toBeVisible()
     await expect(root).toHaveAttribute('data-test-navigation', 'same-document')
     await expect(sidebar).toBeVisible()
     await expect(page.getByRole('navigation', { name: '业务模块' })).toBeVisible()
-    await expect(page.getByRole('navigation', { name: '页面层级' }).getByText('102二车间（开发中）', { exact: true })).toBeVisible()
+    await expect(page.getByRole('navigation', { name: '页面层级' }).getByText('102二车间', { exact: true })).toBeVisible()
+    await sidebar.getByRole('menuitem', { name: '标签复核（开发中）', exact: true }).click()
+    await expect(page).toHaveURL(/\/production\/label-verification$/)
+  })
 
+  test('已配置但暂未开放的菜单在平台内显示提示', async ({ context, page }) => {
+    await context.addCookies([{ name: 'auth_token', value: 'e2e-admin', url: 'http://127.0.0.1:3200' }])
+    const missingMenu = '/admin/meeting'
+    const heading = page.getByRole('main').getByRole('heading', { name: '页面暂未开放' })
+    const sidebar = page.getByRole('complementary', { name: '行政管理侧边栏' })
     const response = await page.goto(`${missingMenu}?page=2`)
     expect(response?.status()).toBe(200)
     expect(response?.headers()['cache-control']).toContain('no-store')
     await expect(page).toHaveURL(new RegExp(`${missingMenu}\\?page=2$`))
     await expect(heading).toBeVisible()
-    await sidebar.getByRole('menuitem', { name: '标签复核（开发中）', exact: true }).click()
-    await expect(page).toHaveURL(/\/production\/label-verification$/)
+    await expect(sidebar).toBeVisible()
+    await expect(page.getByRole('navigation', { name: '业务模块' })).toBeVisible()
+    await expect(sidebar.getByRole('menuitem', { name: '会议管理（开发中）', exact: true })).toBeDisabled()
+    await sidebar.getByRole('menuitem', { name: '公告通知', exact: true }).click()
+    await expect(page).toHaveURL(/\/admin\/notice$/)
     await expect(heading).toHaveCount(0)
   })
 
