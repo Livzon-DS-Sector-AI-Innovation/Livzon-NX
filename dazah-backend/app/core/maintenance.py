@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import time
 from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager
@@ -15,7 +16,14 @@ from contextvars import ContextVar
 from typing import TypedDict, cast
 from uuid import uuid4
 
+from redis.exceptions import ConnectionError as RedisConnectionError
+from redis.exceptions import TimeoutError as RedisTimeoutError
+
 from app.core.redis import redis_client
+
+logger = logging.getLogger(__name__)
+_REDIS_INTERRUPTED = (RedisConnectionError, RedisTimeoutError, TimeoutError)
+_FINISH_TIMEOUT = 30
 
 STATE_KEY = "dazah:maintenance:phase"
 ACTIVE_KEY = "dazah:maintenance:active"
@@ -78,14 +86,20 @@ async def admit_activity(kind: str, *, reference: str | None = None) -> str:
             "reference": reference,
         }
     )
-    async with asyncio.timeout(3):
-        admitted = await cast(
-            Awaitable[int],
-            redis_client.eval(
-                ADMIT, 3, STATE_KEY, ACTIVE_KEY, BACKGROUND_PAUSE_KEY,
-                identifier, kind, parent, metadata,
-            ),
-        )
+    try:
+        async with asyncio.timeout(3):
+            admitted = await cast(
+                Awaitable[int],
+                redis_client.eval(
+                    ADMIT, 3, STATE_KEY, ACTIVE_KEY, BACKGROUND_PAUSE_KEY,
+                    identifier, kind, parent, metadata,
+                ),
+            )
+    except _REDIS_INTERRUPTED:
+        # EVAL may have committed without a reply. No caller has received
+        # this new identifier, so its work cannot have started.
+        await finish_activity(identifier)
+        raise
     if admitted == -1:
         raise BackgroundPausedError("发布准备期间暂缓同步，请稍后重试")
     if not admitted:
@@ -94,8 +108,25 @@ async def admit_activity(kind: str, *, reference: str | None = None) -> str:
 
 
 async def finish_activity(identifier: str) -> None:
-    async with asyncio.timeout(3):
-        await cast(Awaitable[int], redis_client.hdel(ACTIVE_KEY, identifier))
+    """Retry only the idempotent acknowledgement, never the work itself."""
+    delay = 0.25
+    try:
+        async with asyncio.timeout(_FINISH_TIMEOUT):
+            while True:
+                try:
+                    async with asyncio.timeout(3):
+                        await cast(
+                            Awaitable[int], redis_client.hdel(ACTIVE_KEY, identifier)
+                        )
+                    return
+                except _REDIS_INTERRUPTED:
+                    if delay == 0.25:
+                        logger.warning("Redis interrupted activity cleanup; retrying")
+                    await asyncio.sleep(delay)
+                    delay = min(delay * 2, 2.0)
+    except TimeoutError:
+        logger.error("Activity cleanup unconfirmed; check the maintenance barrier")
+        raise
 
 
 @asynccontextmanager

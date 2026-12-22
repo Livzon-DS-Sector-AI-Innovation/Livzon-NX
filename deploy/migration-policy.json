@@ -49,6 +49,13 @@
       "backward_compatible": false,
       "forward_only": true,
       "review_reference": "docs/runbooks/production-offline-deployment.md#2026-12-17-前向迁移"
+    },
+    {
+      "from_revision": "3db04b72c161",
+      "to_revision": "9c4e7a2d61bf",
+      "backward_compatible": false,
+      "forward_only": true,
+      "review_reference": "docs/runbooks/production-offline-deployment.md#2026-12-22-前向迁移"
     }
   ]
 }
