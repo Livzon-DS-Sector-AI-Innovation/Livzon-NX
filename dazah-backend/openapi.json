@@ -20259,6 +20259,12 @@
             "title": "Allow History Fix",
             "type": "boolean"
           },
+          "disable_auto_sync": {
+            "default": false,
+            "description": "存档成功时关闭该产品的飞书排产自动同步（需同步配置权限）",
+            "title": "Disable Auto Sync",
+            "type": "boolean"
+          },
           "file": {
             "contentMediaType": "application/octet-stream",
             "description": "排产计划 .xlsx / .xls 文件",

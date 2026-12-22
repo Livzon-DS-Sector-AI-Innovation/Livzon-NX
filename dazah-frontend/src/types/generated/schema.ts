@@ -40626,6 +40626,12 @@ export interface components {
              */
             allow_history_fix: boolean;
             /**
+             * Disable Auto Sync
+             * @description 存档成功时关闭该产品的飞书排产自动同步（需同步配置权限）
+             * @default false
+             */
+            disable_auto_sync: boolean;
+            /**
              * File
              * @description 排产计划 .xlsx / .xls 文件
              */

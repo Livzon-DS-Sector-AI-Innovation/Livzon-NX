@@ -2,9 +2,9 @@
 
 import ProductionConfirmButton from '@/components/production/ProductionConfirmButton'
 
-import { memo, useCallback, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, TdHTMLAttributes } from 'react'
-import { Card, Typography, Upload, Table, App, Row, Col, Button, Space, Modal, Input, InputNumber, Tag } from 'antd'
+import { Card, Typography, Upload, Table, App, Row, Col, Button, Space, Modal, Input, InputNumber, Tag, Checkbox } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
 import type { ColumnsType } from 'antd/es/table'
 import { ScheduleOutlined, InboxOutlined, ReloadOutlined, DownloadOutlined, DeleteOutlined, EyeOutlined, HistoryOutlined, FileSearchOutlined, EditOutlined } from '@ant-design/icons'
@@ -31,6 +31,8 @@ import type {
 import BoardNavBlocks from '@/components/production/board-nav-blocks'
 import ScheduleBatchNumberCheck from '@/components/production/ScheduleBatchNumberCheck'
 import SyncSettingsButton from '@/components/production/SyncSettingsButton'
+import { announceSyncChange } from '@/components/shared/SourceSchedule'
+import { readSources } from '@/lib/feishu-sync-dashboard'
 import YieldGroupSettings from '@/components/production/YieldGroupSettings'
 import { useBoardProduct } from '@/components/production/useBoardProduct'
 import { useAuthStore } from '@/stores/auth'
@@ -278,6 +280,13 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
   const [listStatus, setListStatus] = useState<'loading' | 'ready' | 'failed'>('loading')
   const [feishuConnection, setFeishuConnection] = useState<ScheduleFeishuConnectionStatus | null>(null)
   const [uploading, setUploading] = useState(false)
+  const syncCheck = useRef<AbortController | null>(null)
+  const [uploadPrompt, setUploadPrompt] = useState<{
+    file: File
+    unknown: boolean
+    pause: boolean
+  } | null>(null)
+  useEffect(() => () => syncCheck.current?.abort(), [])
   const [active, setActive] = useState<ScheduleExcelArchive | null>(null)
   const [loadingActive, setLoadingActive] = useState(false)
   // 历史改动确认：默认冻结保留原存档；有权限者填原因后以新文件修正
@@ -431,7 +440,7 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
   }
 
   const handleUpload = async (file: File) => {
-    if (!canBulkImport) return false
+    if (!canBulkImport || uploading || uploadPrompt || syncCheck.current) return false
     if (file.size > SCHEDULE_UPLOAD_MAX_BYTES) {
       message.error(
         `文件大小不能超过 1MB（当前 ${(file.size / 1024 / 1024).toFixed(1)}MB）`,
@@ -439,13 +448,47 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
       )
       return false
     }
+    // 重新读取以包含其他用户或同步管理页刚保存的策略。切换产品时取消检查。
+    const request = new AbortController()
+    syncCheck.current = request
+    setUploading(true)
+    try {
+      const sources = await readSources(PRODUCTION_PAGE_KEYS.scheduling, request.signal)
+      if (request.signal.aborted) return false
+      if (sources.some(source => source.code === productCode && source.automatic)) {
+        setUploadPrompt({ file, unknown: false, pause: canSync })
+        return false
+      }
+    } catch {
+      if (!request.signal.aborted) setUploadPrompt({ file, unknown: true, pause: false })
+      return false
+    } finally {
+      syncCheck.current = null
+      setUploading(false)
+    }
+    await submitUpload(file, false)
+    return false
+  }
+
+  const submitUpload = async (file: File, pause: boolean) => {
+    if (uploading) return
     setUploading(true)
     try {
       const formData = new FormData()
       formData.append('file', file)
+      if (pause) formData.set('disable_auto_sync', 'true')
       const res = await uploadScheduleExcel(formData, productCode)
       if (res.code === 200 && res.data?.id) {
-        message.success(`已存档：${res.data.file_name}`)
+        setUploadPrompt(null)
+        const archived = `已存档：${res.data.file_name}`
+        if (!pause) {
+          message.success(archived)
+        } else if (res.data.auto_sync_disabled === true) {
+          message.success(`${archived}，已关闭${productName}的飞书自动同步`)
+          announceSyncChange(PRODUCTION_PAGE_KEYS.scheduling)
+        } else {
+          message.warning(`${archived}，未能确认自动同步已关闭，请在「飞书同步」中核对开关。`, TIP_SECONDS)
+        }
         setActive(res.data)
         await reloadList()
         // 上传后自动排产校验（仅 FA）：有问题才弹报告，干净则不打扰
@@ -477,11 +520,10 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
         message.error(res.message || '上传失败', TIP_SECONDS)
       }
     } catch {
-      message.error('上传失败', TIP_SECONDS)
+      message.error('暂时无法确认上传结果，请先刷新核对历史存档和同步设置。', TIP_SECONDS)
     } finally {
       setUploading(false)
     }
-    return false
   }
 
   const confirmHistoryFix = async () => {
@@ -800,6 +842,33 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
       </div>
 
       {/* 上传 */}
+      {uploadPrompt && (
+        <Modal
+          title={uploadPrompt.unknown ? '暂时无法确认飞书自动同步状态' : `${productName}已开启飞书自动同步`}
+          open
+          okText="确认上传"
+          cancelText="取消"
+          confirmLoading={uploading}
+          cancelButtonProps={{ disabled: uploading }}
+          onCancel={() => { if (!uploading) setUploadPrompt(null) }}
+          onOk={() => void submitUpload(uploadPrompt.file, uploadPrompt.pause)}
+        >
+          <Space orientation="vertical" size="middle" className="w-full">
+            <Text className="break-all">{productName} · {uploadPrompt.file.name}</Text>
+            <Text>继续上传后，下一次飞书自动同步可能覆盖本次上传的排产计划。</Text>
+            {uploadPrompt.unknown ? (
+              <Text type="secondary">本次上传将保留原同步设置。也可取消后重试。</Text>
+            ) : canSync ? (
+              <Checkbox checked={uploadPrompt.pause} disabled={uploading}
+                onChange={event => setUploadPrompt({ ...uploadPrompt, pause: event.target.checked })}>
+                上传成功后关闭该产品的飞书自动同步
+              </Checkbox>
+            ) : (
+              <Text type="secondary">你没有修改同步方式的权限。如需关闭自动同步，请联系有权限的人员。</Text>
+            )}
+          </Space>
+        </Modal>
+      )}
       <Row gutter={[16, 16]} className="mb-6">
         <Col xs={24} lg={12} style={{ display: 'flex' }}>
           <Dragger
@@ -807,7 +876,7 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
             accept=".xlsx,.xls"
             multiple={false}
             showUploadList={false}
-            disabled={!canBulkImport || uploading}
+            disabled={!canBulkImport || uploading || !!uploadPrompt}
             beforeUpload={handleUpload}
           >
             <p className="text-4xl mb-2"><InboxOutlined /></p>

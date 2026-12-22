@@ -157,17 +157,24 @@ def summarize(value: Any) -> tuple[int | None, str | None]:
     return (sum(counts) if counts else None), None
 
 
-@asynccontextmanager
-async def executing(key: str, trigger: str) -> AsyncIterator[Log | None]:
-    # A separate transaction keeps the advisory lock across worksheet commits.
-    async with async_session_factory() as guard:
-        if not await guard.scalar(
+async def try_lock_source(db: AsyncSession, key: str) -> bool:
+    """Exclude overlapping writes to one source until this transaction ends."""
+    return bool(
+        await db.scalar(
             select(
                 func.pg_try_advisory_xact_lock(
                     func.hashtextextended("source:" + key, 0)
                 )
             )
-        ):
+        )
+    )
+
+
+@asynccontextmanager
+async def executing(key: str, trigger: str) -> AsyncIterator[Log | None]:
+    # A separate transaction keeps the advisory lock across worksheet commits.
+    async with async_session_factory() as guard:
+        if not await try_lock_source(guard, key):
             if trigger in (MANUAL, EVENT):
                 raise AppException(409, "该数据源正在同步，请稍后再试")
             yield None

@@ -20,13 +20,20 @@ from unittest.mock import AsyncMock
 import openpyxl  # type: ignore[import-untyped]
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 import app.modules.production.schedule_excel_api as schedule_api
+from app.core.database import get_db
+from app.core.models import SourceSyncLog, SourceSyncPolicy
 from app.main import app
 from app.modules.production import schedule_excel_service
+from app.modules.production.production_feishu_models import ProductionFeishuConfig
 from app.modules.production.schedule_excel_models import ScheduleExcelArchive
 from app.platform.identity.deps import get_current_user
 from app.platform.identity.models import User
+from app.platform.identity.schemas import EffectivePageGrantOut, PageDataScopeInput
+from app.shared import sync_control
 
 API_PREFIX = "/api/v1/production/schedule-excel"
 
@@ -331,6 +338,145 @@ def _upload_files() -> dict[str, tuple[str, bytes, str]]:
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
     }
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ("default", 200),
+        ("daily", 200),
+        ("already_paused", 200),
+        ("keep", 200),
+        ("invalid", 400),
+        ("busy", 409),
+        ("missing", 409),
+    ],
+)
+async def test_upload_and_pause_only_this_schedule(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    isolated_uploads: None,
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+    expected: int,
+) -> None:
+    # The archive service commits. Keep all HTTP writes inside an outer rollback.
+    sessions = async_sessionmaker(
+        bind=await db_session.connection(),
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+
+    async def request_db() -> AsyncIterator[AsyncSession]:
+        async with sessions() as request:
+            yield request
+            await request.commit()
+
+    actor = User(
+        id=uuid.uuid4(),
+        name="排产测试员",
+        username=f"plan-{uuid.uuid4().hex}",
+        role="admin",
+        status="active",
+        auth_source="local",
+        grant_version=0,
+    )
+    key = "production:schedule:MC"
+    other = "production:schedule:DR"
+    db_session.add(actor)
+    if case != "missing":
+        db_session.add(
+            ProductionFeishuConfig(
+                product_name="霉酚酸" if case == "daily" else "MC",
+                sync_target="schedule_excel",
+                app_id="test",
+                encrypted_app_secret="mock",
+                bitable_app_token="mock",
+                table_id="mock",
+            )
+        )
+    for source in [other, key] if case in ("daily", "already_paused") else [other]:
+        enabled = source == other or case == "daily"
+        db_session.add(
+            SourceSyncPolicy(
+                source=source,
+                enabled=enabled,
+                daily_at="07:30",
+                changed_at=datetime.now(UTC),
+                next_due=datetime.now(UTC) if enabled else None,
+            )
+        )
+    if case == "invalid":
+        db_session.add(_fake_archive(product_code="MC"))
+    await db_session.flush()
+    with monkeypatch.context() as patch:
+        patch.setitem(app.dependency_overrides, get_db, request_db)
+        patch.setitem(app.dependency_overrides, get_current_user, lambda: actor)
+        if case == "daily":
+            actor.role = "user"
+            grant = EffectivePageGrantOut(
+                page_key="production:plan:scheduling",
+                module_code="production",
+                permissions=["access", "query", "operate"],
+                sensitive_actions=["bulk_import", "sync_config"],
+                visible_sections=["MC"],
+                data_scope=PageDataScopeInput(scope_type="all"),
+                source="user",
+            )
+            patch.setattr(
+                schedule_api.PagePermissionService,
+                "effective_grants",
+                AsyncMock(return_value=[grant]),
+            )
+        async with sync_control.async_session_factory() as guard:
+            if case == "busy":
+                assert await sync_control.try_lock_source(guard, key)
+            response = await client.post(
+                f"{API_PREFIX}?product=MC",
+                headers={"X-Dazah-Page-Key": "production:plan:scheduling"},
+                files=_upload_files(),
+                data={"disable_auto_sync": "false" if case == "keep" else "true"},
+            )
+    assert response.status_code == expected, response.json()["message"]
+    if expected == 200:
+        assert response.json()["data"].get("auto_sync_disabled") is (
+            None if case == "keep" else True
+        )
+    if case == "busy":
+        assert "正在同步" in response.json()["message"]
+    created = await db_session.scalar(
+        select(ScheduleExcelArchive).where(ScheduleExcelArchive.created_by == actor.id)
+    )
+    assert (created is not None) == (expected == 200)
+    policy = await db_session.get(SourceSyncPolicy, key, populate_existing=True)
+    logs = list(
+        await db_session.scalars(
+            select(SourceSyncLog).where(SourceSyncLog.source == key)
+        )
+    )
+    if case in ("daily", "default"):
+        assert policy and not policy.enabled and policy.next_due is None
+        assert (policy.daily_at, policy.minutes) == (
+            ("07:30", None) if case == "daily" else (None, 10)
+        )
+        assert len(logs) == 1 and logs[0].trigger == sync_control.EDIT
+        assert logs[0].actor == actor.name
+        # The next scheduled run is skipped but an explicit sync remains available.
+        with monkeypatch.context() as patch:
+            patch.setattr(sync_control, "async_session_factory", sessions)
+            for mode in (sync_control.DEFAULT, sync_control.CUSTOM, sync_control.EVENT):
+                async with sync_control.executing(key, mode) as log:
+                    assert log is None
+            async with sync_control.executing(key, sync_control.MANUAL) as log:
+                assert log is not None
+    elif case == "already_paused":
+        assert policy and not policy.enabled and policy.daily_at == "07:30"
+        assert not logs
+    else:
+        assert policy is None and not logs
+    untouched = await db_session.get(SourceSyncPolicy, other, populate_existing=True)
+    assert untouched and untouched.enabled and untouched.daily_at == "07:30"
 
 
 @pytest.mark.anyio
