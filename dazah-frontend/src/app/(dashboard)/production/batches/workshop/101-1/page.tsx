@@ -1,5 +1,6 @@
 'use client'
 
+import { authorizePageExport } from '@/actions/page-export'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Avatar, Table, Button, Space, Input, Modal, Form, InputNumber,
@@ -225,9 +226,9 @@ function CardTabs({ items, value, onChange, itemClassName }: {
               padding: '5px 14px',
               borderRadius: 8,
               cursor: dis ? 'default' : 'pointer',
-              background: on ? '#e6f4ff' : dis ? '#fafafa' : '#fff',
-              border: `1px solid ${on ? '#1677ff' : dis ? '#f0f0f0' : '#d9d9d9'}`,
-              color: on ? '#1677ff' : dis ? '#c0c0c0' : 'rgba(0,0,0,.65)',
+              background: on ? 'var(--color-info-soft)' : dis ? 'var(--color-surface-soft)' : 'var(--color-canvas)',
+              border: `1px solid ${on ? 'var(--color-info)' : dis ? 'var(--color-hairline-soft)' : 'var(--color-hairline)'}`,
+              color: on ? 'var(--color-info)' : dis ? 'var(--color-stone)' : 'var(--color-slate)',
               fontWeight: on ? 600 : 400,
               whiteSpace: 'nowrap',
             }}
@@ -241,6 +242,7 @@ function CardTabs({ items, value, onChange, itemClassName }: {
 }
 
 function PersonMonthlyStats({ productName }: { productName: string }) {
+  const { canExport } = useProductionPermissions(PRODUCTION_PAGE_KEYS.workshop1011)
   const { message } = App.useApp()
   const [month, setMonth] = useState<string>(dayjs().format('YYYY-MM'))
   const [rows, setRows] = useState<PersonMonthlyRow[]>([])
@@ -296,8 +298,9 @@ function PersonMonthlyStats({ productName }: { productName: string }) {
           />
           <Button
             icon={<DownloadOutlined />}
-            disabled={!rows.length}
+            disabled={!canExport || !rows.length}
             onClick={async () => {
+              if (!canExport || !await authorizePageExport(PRODUCTION_PAGE_KEYS.workshop1011)) return
               // xlsx 体积大，点击时动态加载，避免顶层引入影响页面加载
               const XLSX = await import('xlsx')
               const headers = ['人员', '参与批次', ...roleLabels.map((r) => r.label)]
@@ -679,7 +682,7 @@ function SeedCulturePageInner() {
       <div className="flex items-center gap-2 shrink-0">
         <span style={{ fontSize: 20, fontWeight: 600 }}>101一车间 — 菌种</span>
         <Tooltip title="台账字段与飞书位表「数据表」一致">
-          <InfoCircleOutlined style={{ color: '#8c8c8c', fontSize: 12 }} />
+          <InfoCircleOutlined style={{ color: 'var(--color-steel)', fontSize: 12 }} />
         </Tooltip>
       </div>
       {/* 行2：产品卡片 */}

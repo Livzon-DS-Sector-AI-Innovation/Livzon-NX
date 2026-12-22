@@ -2499,17 +2499,33 @@ async def reject_position_transfer_node(
     )
 
 
-@router.get("/position-transfers/{record_id}/export", summary="导出内调申请表PDF")
+_TRANSFER_DOCX_TYPE = (
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+)
+
+
+@router.get(
+    "/position-transfers/{record_id}/export",
+    summary="导出内调申请表 Word 文档",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "content": {
+                _TRANSFER_DOCX_TYPE: {"schema": {"type": "string", "format": "binary"}}
+            }
+        }
+    },
+)
 async def export_position_transfer_pdf(
     record_id: UUID,
     service: PositionTransferRecordService = Depends(get_position_transfer_service),
     current_user: CurrentUser = None,
 ) -> Any:
     _require_user(current_user)
-    pdf_bytes, filename = await service.export_approval_pdf(record_id)
+    docx_bytes, filename = await service.export_approval_pdf(record_id)
     return StreamingResponse(
-        BytesIO(pdf_bytes),
-        media_type="application/pdf",
+        BytesIO(docx_bytes),
+        media_type=_TRANSFER_DOCX_TYPE,
         headers={
             "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}",
         },

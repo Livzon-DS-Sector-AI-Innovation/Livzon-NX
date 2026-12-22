@@ -149,17 +149,17 @@ export default function BlendingPage() {
     { title: '包装\n重量(kg)', dataIndex: 'total_weight', width: 68, render: (_, r) => M(<CellInput value={r.total_weight} onSave={v => saveRecord(r.id, 'total_weight', v)} />, r), onCell },
     { title: '规格', dataIndex: 'pack_spec', width: 80, render: (_, r) => M(<TextCellInput value={r.pack_spec} onSave={v => saveRecord(r.id, 'pack_spec', v)} />, r), onCell },
     ...IMPURITY_FIELDS.map(({ key, title, limit }): TableColumnType<BlendRow> => ({
-      title: <><Text style={{ fontSize: 9 }}>{title}</Text><br /><Text style={{ fontSize: 8, color: '#999' }}>{key === 'content' ? `>${limit}` : `<${limit}`}</Text></>,
+      title: <><Text style={{ fontSize: 9 }}>{title}</Text><br /><Text style={{ fontSize: 8, color: 'var(--color-steel)' }}>{key === 'content' ? `>${limit}` : `<${limit}`}</Text></>,
       key: `inp_${key}`, width: 60,
       render: (_, r) => <CellInput value={r.input?.[key]} color={impurityColor(key, r.input?.[key])} onSave={v => saveInput(r.input, key, v)} />,
     })),
     ...IMPURITY_FIELDS.map(({ key, title, limit }): TableColumnType<BlendRow> => ({
-      title: <><Text strong style={{ fontSize: 9, color: '#1677ff' }}>{title}</Text><br /><Text style={{ fontSize: 8, color: '#1677ff' }}>{key === 'content' ? `>${limit}` : `<${limit}`}</Text></>,
+      title: <><Text strong style={{ fontSize: 9, color: 'var(--color-info)' }}>{title}</Text><br /><Text style={{ fontSize: 8, color: 'var(--color-info)' }}>{key === 'content' ? `>${limit}` : `<${limit}`}</Text></>,
       key: `calc_${key}`, width: 62,
       render: (_, r) => M(<Text style={{ fontSize: 11, fontWeight: 'bold', color: r[key] != null ? impurityColor(key, r[key]) : '#ccc' }}>{r[key] != null ? (typeof r[key] === 'number' ? r[key].toFixed(key === 'content' ? 1 : 3) : String(r[key])) : '-'}</Text>, r),
       onCell,
     })),
-    { title: <Text strong style={{ fontSize: 10, color: '#1677ff' }}>操作</Text>, key: 'calc', width: 68, fixed: 'right',
+    { title: <Text strong style={{ fontSize: 10, color: 'var(--color-info)' }}>操作</Text>, key: 'calc', width: 68, fixed: 'right',
       render: (_, r) => M(<Space orientation="vertical" size={0}>
         {canOperate && <Button type="primary" size="small" icon={<CalculatorOutlined />} loading={calculating[r.batch_no ?? '']} onClick={() => handleCalculate(r.batch_no ?? '')} style={{ fontSize: 10 }}>计算</Button>}
         {canDelete && <Button type="link" size="small" danger onClick={() => modal.confirm({ title: `删除 ${r.batch_no}?`, onOk: async () => { await deleteBlendingRecord(r.id); load() } })} style={{ fontSize: 10 }}>删除</Button>}

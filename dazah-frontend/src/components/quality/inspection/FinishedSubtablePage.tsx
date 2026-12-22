@@ -78,7 +78,7 @@ export function FinishedSubtablePage({
 
   const toolbarContent = (
     <Space wrap>
-      <span style={{ fontSize: 13, color: 'rgba(0, 0, 0, 0.65)' }}>子表</span>
+      <span style={{ fontSize: 13, color: 'var(--color-slate)' }}>子表</span>
       <Select
         value={selectedEntityCode}
         placeholder="请选择子表"

@@ -1391,12 +1391,13 @@ _LEGACY_SEED_MENUS: list[dict[str, Any]] = [
     ),
 ]
 
-# The first batch follows the live frontend menu through a reproducible export.
-# Existing database menu records are still preserved by seed_menus().
+# All permission pages come from the reviewed export. Preserve the established
+# tab order without requiring new modules to be duplicated in the legacy seed.
 _PAGE_MENU_CATALOG: list[dict[str, Any]] = json.loads(
     Path(__file__).with_name("page_menu_catalog.json").read_text(encoding="utf-8")
 )
-_PAGE_MENU_BY_KEY = {node["key"]: node for node in _PAGE_MENU_CATALOG}
-SEED_MENUS: list[dict[str, Any]] = [
-    _PAGE_MENU_BY_KEY.get(node["key"], node) for node in _LEGACY_SEED_MENUS
-]
+_MODULE_ORDER = {node["key"]: index for index, node in enumerate(_LEGACY_SEED_MENUS)}
+SEED_MENUS = sorted(
+    _PAGE_MENU_CATALOG,
+    key=lambda node: _MODULE_ORDER.get(node["key"], len(_MODULE_ORDER)),
+)

@@ -25,7 +25,7 @@ export default async function EmergencyPlanWorkbenchPage({
   return (
     <div style={{ padding: 24, height: 'calc(100vh - 120px)' }}>
       {response.code !== 200 && (
-        <div style={{ marginBottom: 16, color: 'rgba(0,0,0,0.65)' }}>
+        <div style={{ marginBottom: 16, color: 'var(--color-slate)' }}>
           预案加载失败：{response.message || '不存在或无权限'}
           <Link href="/safety/emergency-mgmt" style={{ marginLeft: 12 }}>
             <Button size="small">返回应急管理</Button>

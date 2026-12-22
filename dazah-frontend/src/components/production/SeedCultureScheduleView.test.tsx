@@ -6,12 +6,15 @@ import { App } from 'antd'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import SeedCultureScheduleView from './SeedCultureScheduleView'
+import { useAuthStore } from '@/stores/auth'
+import { clearProductionAuthForTest, setProductionAdminForTest } from '@/test/production-auth'
 
 const actions = vi.hoisted(() => ({
   getSeedSchedule: vi.fn(),
   generateSeedSchedule: vi.fn(),
 }))
 
+vi.mock('@/actions/page-export', () => ({ authorizePageExport: vi.fn().mockResolvedValue(true) }))
 vi.mock('@/actions/seed-culture', () => actions)
 
 // 2026-12：105/106 批 → 配 12-01、传 12-02、接种 12-14（440）
@@ -73,12 +76,14 @@ describe('SeedCultureScheduleView', () => {
   let container: HTMLElement
 
   beforeEach(() => {
+    setProductionAdminForTest()
     // 固定系统时间：视图默认显示"当月"，避免测试随运行日期漂移
     vi.useFakeTimers({ now: new Date('2026-12-15T10:00:00'), toFake: ['Date'] })
   })
 
   afterEach(() => {
     act(() => root.unmount())
+    clearProductionAuthForTest()
     container?.remove()
     vi.restoreAllMocks()
     vi.clearAllMocks()
@@ -142,6 +147,27 @@ describe('SeedCultureScheduleView', () => {
     expect(text).not.toContain('传斜面 = 接种日期前 13 天')
   })
 
+  it('checks export separately from generation when the grant changes', async () => {
+    actions.getSeedSchedule.mockResolvedValue({ code: 200, data: TASKS })
+    const mounted = mount()
+    root = mounted.root
+    container = mounted.container
+    await settle()
+    for (const allowed of [false, true, false]) {
+      act(() => useAuthStore.getState().setUser({
+        id: 'operator', name: '操作员', role: 'user',
+        page_permissions: [{
+          page_key: 'production:batches:workshop-101-1', module_code: 'production',
+          permissions: ['access', 'query', 'operate'], sensitive_actions: allowed ? ['sensitive_export'] : [],
+          data_scope: { scope_type: 'all', department_ids: [] }, source: 'role', source_role_names: [],
+        }],
+      }))
+      const buttons = Array.from(container.querySelectorAll('button'))
+      expect(buttons.find(b => b.textContent?.includes('导出Excel'))?.disabled).toBe(!allowed)
+      expect(buttons.find(b => b.textContent?.includes('从排产生成'))?.disabled).toBe(false)
+    }
+  })
+
   it('exports the current month as a styled Excel workbook matching the template', async () => {
     actions.getSeedSchedule.mockResolvedValue({ code: 200, data: EXPORT_TASKS })
     const blobs: Blob[] = []
@@ -165,10 +191,10 @@ describe('SeedCultureScheduleView', () => {
       (b) => b.textContent?.includes('导出Excel'),
     )
     expect(btn).toBeTruthy()
+    expect(btn?.disabled).toBe(false)
     await act(async () => {
       btn?.click()
-      // 动态加载 exceljs + 生成工作簿
-      await new Promise((r) => setTimeout(r, 800))
+      await vi.waitFor(() => expect(blobs).toHaveLength(1), { timeout: 4000 })
     })
 
     // 触发了一次下载，文件名 = 模板标题_月份

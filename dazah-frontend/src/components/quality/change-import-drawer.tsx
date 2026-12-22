@@ -153,7 +153,7 @@ export function ChangeImportDrawer({ isOpen, onClose, onSuccess }: ChangeImportD
           </div>
 
           <div className="flex-1 overflow-y-auto px-6 py-5 space-y-5">
-            <PlatformNotice type="info" title="导入前请核对文档表头与模板" description={<><div className="text-sm font-medium text-blue-800 mb-2">Word 文档表头字段</div><div className="text-xs text-blue-600 mb-3">{changeHeaders.join("、")}</div></>} action={<><button onClick={handleDownloadTemplate} className="text-xs text-blue-700 underline hover:text-blue-900">
+            <PlatformNotice type="info" title="导入前请核对文档表头与模板" description={<><div className="text-sm font-medium text-[var(--color-charcoal)] mb-2">Word 文档表头字段</div><div className="text-xs text-[var(--color-info)] mb-3">{changeHeaders.join("、")}</div></>} action={<><button onClick={handleDownloadTemplate} className="text-xs text-[var(--color-info)] underline hover:text-[var(--color-ink)]">
                 下载导入模板（从系统导出）
               </button></>} />
 
@@ -183,7 +183,7 @@ export function ChangeImportDrawer({ isOpen, onClose, onSuccess }: ChangeImportD
                 <h3 className="text-sm font-semibold text-gray-900">导入预览</h3>
                 <div className="bg-gray-50 rounded-lg p-4 space-y-2 text-sm">
                   <div className="flex justify-between"><span className="text-gray-500">总行数</span><span className="font-medium">{preview.total_rows}</span></div>
-                  <div className="flex justify-between"><span className="text-gray-500">可导入</span><span className="font-bold text-green-700">{preview.valid_rows}</span></div>
+                  <div className="flex justify-between"><span className="text-gray-500">可导入</span><span className="font-bold text-[var(--color-success)]">{preview.valid_rows}</span></div>
                   {preview.error_rows?.length > 0 && (
                     <div className="flex justify-between"><span className="text-gray-500">错误/重复行</span><span className="font-bold text-red-600">{preview.error_rows.length}</span></div>
                   )}

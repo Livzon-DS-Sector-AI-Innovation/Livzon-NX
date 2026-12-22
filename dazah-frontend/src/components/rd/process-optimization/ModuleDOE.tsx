@@ -25,7 +25,7 @@ const DEFAULT_RESPONSES: DOEResponse[] = [
 function LabeledInput({ label, ...props }: { label: string } & React.ComponentProps<typeof Input>) {
   return (
     <Space.Compact style={{ width: '100%' }}>
-      <div style={{ padding: '0 8px', background: '#fafafa', border: '1px solid #d9d9d9', borderRadius: '6px 0 0 6px', display: 'flex', alignItems: 'center', fontSize: 12, color: '#666', whiteSpace: 'nowrap' }}>{label}</div>
+      <div style={{ padding: '0 8px', background: 'var(--color-surface-soft)', border: '1px solid var(--color-hairline)', borderRadius: '6px 0 0 6px', display: 'flex', alignItems: 'center', fontSize: 12, color: 'var(--color-slate)', whiteSpace: 'nowrap' }}>{label}</div>
       <Input {...props} style={{ ...((props.style as any) || {}), borderRadius: '0 6px 6px 0' }} />
     </Space.Compact>
   )
@@ -34,7 +34,7 @@ function LabeledInput({ label, ...props }: { label: string } & React.ComponentPr
 function LabeledInputNumber({ label, ...props }: { label: string } & React.ComponentProps<typeof InputNumber>) {
   return (
     <Space.Compact style={{ width: '100%' }}>
-      <div style={{ padding: '0 8px', background: '#fafafa', border: '1px solid #d9d9d9', borderRadius: '6px 0 0 6px', display: 'flex', alignItems: 'center', fontSize: 12, color: '#666', whiteSpace: 'nowrap' }}>{label}</div>
+      <div style={{ padding: '0 8px', background: 'var(--color-surface-soft)', border: '1px solid var(--color-hairline)', borderRadius: '6px 0 0 6px', display: 'flex', alignItems: 'center', fontSize: 12, color: 'var(--color-slate)', whiteSpace: 'nowrap' }}>{label}</div>
       <InputNumber {...props} style={{ ...((props.style as any) || {}), borderRadius: '0 6px 6px 0' }} />
     </Space.Compact>
   )
@@ -348,7 +348,7 @@ export function ModuleDOE({ optimizationId, initialData, reactionSteps, currentS
             }))}
           />
           {currentStep?.description && (
-            <div style={{ marginTop: 8, color: '#666', fontSize: '13px' }}>
+            <div style={{ marginTop: 8, color: 'var(--color-slate)', fontSize: '13px' }}>
               {currentStep.description}
             </div>
           )}
@@ -426,9 +426,9 @@ export function ModuleDOE({ optimizationId, initialData, reactionSteps, currentS
                           max={100}
                           step={1}
                         />
-                        <div style={{ padding: '0 12px', background: '#fafafa', border: '1px solid #d9d9d9', borderRadius: '0 6px 6px 0', display: 'flex', alignItems: 'center', fontSize: 14, color: '#666' }}>次</div>
+                        <div style={{ padding: '0 12px', background: 'var(--color-surface-soft)', border: '1px solid var(--color-hairline)', borderRadius: '0 6px 6px 0', display: 'flex', alignItems: 'center', fontSize: 14, color: 'var(--color-slate)' }}>次</div>
                       </Space.Compact>
-                      <div style={{ fontSize: 12, color: '#999', marginTop: 4 }}>
+                      <div style={{ fontSize: 12, color: 'var(--color-steel)', marginTop: 4 }}>
                         建议：3因素9-27次，4因素16-32次
                       </div>
                     </div>
@@ -440,11 +440,11 @@ export function ModuleDOE({ optimizationId, initialData, reactionSteps, currentS
                       <ExperimentOutlined /> 因素设置
                       <Button type="link" icon={<PlusOutlined />} onClick={addFactor} size="small">添加因素</Button>
                     </div>
-                    <div style={{ fontSize: 12, color: '#666', marginBottom: 8, padding: '4px 8px', background: '#f0f0f0', borderRadius: 4 }}>
+                    <div style={{ fontSize: 12, color: 'var(--color-slate)', marginBottom: 8, padding: '4px 8px', background: 'var(--color-surface-soft)', borderRadius: 4 }}>
                       调试：{factors.map((f, i) => `${f.name}(${f.symbol}): ${JSON.stringify(f.levels)}`).join(' | ')}
                     </div>
                     {factors.map((factor, idx) => (
-                      <Card key={idx} size="small" style={{ marginBottom: 8, backgroundColor: '#fafafa' }}>
+                      <Card key={idx} size="small" style={{ marginBottom: 8, backgroundColor: 'var(--color-surface-soft)' }}>
                         <Row gutter={16} align="middle">
                           <Col span={4}>
                             <LabeledInput label="名称"
@@ -503,7 +503,7 @@ export function ModuleDOE({ optimizationId, initialData, reactionSteps, currentS
                       <Button type="link" icon={<PlusOutlined />} onClick={addResponse} size="small">添加响应</Button>
                     </div>
                     {responses.map((resp, idx) => (
-                      <Card key={idx} size="small" style={{ marginBottom: 8, backgroundColor: '#fafafa' }}>
+                      <Card key={idx} size="small" style={{ marginBottom: 8, backgroundColor: 'var(--color-surface-soft)' }}>
                         <Row gutter={16} align="middle">
                           <Col span={5}>
                             <LabeledInput label="名称"
@@ -553,7 +553,7 @@ export function ModuleDOE({ optimizationId, initialData, reactionSteps, currentS
                         </Row>
                       </Card>
                     ))}
-                    <div style={{ fontSize: 12, color: '#999' }}>
+                    <div style={{ fontSize: 12, color: 'var(--color-steel)' }}>
                       权重合计：{responses.reduce((s, r) => s + r.weight, 0)}%
                       {responses.reduce((s, r) => s + r.weight, 0) !== 100 && <Tag color="warning">建议调整为100%</Tag>}
                     </div>

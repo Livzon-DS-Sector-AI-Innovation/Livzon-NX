@@ -97,7 +97,7 @@ function StageDot({ num, active }: { num: number; active: boolean }) {
         width: 28,
         height: 28,
         borderRadius: '50%',
-        background: active ? '#5645d4' : '#c8c4be',
+        background: active ? 'var(--color-primary-fill)' : 'var(--color-hairline-strong)',
         color: '#ffffff',
         display: 'flex',
         alignItems: 'center',
@@ -117,7 +117,7 @@ function StageDot({ num, active }: { num: number; active: boolean }) {
 function StageConnector() {
   return (
     <div style={{ display: 'flex', justifyContent: 'center', padding: '4px 0' }}>
-      <div style={{ width: 2, height: 20, background: '#ede9e4', borderRadius: 1 }} />
+      <div style={{ width: 2, height: 20, background: 'var(--color-hairline-soft)', borderRadius: 1 }} />
     </div>
   )
 }
@@ -134,19 +134,19 @@ function StageCard({
     <div
       style={{
         position: 'relative',
-        background: '#ffffff',
+        background: 'var(--color-canvas)',
         borderRadius: 12,
-        border: '1px solid #e5e3df',
+        border: '1px solid var(--color-hairline)',
         borderLeft: `4px solid ${accentColor}`,
         overflow: 'hidden',
         transition: 'all 0.2s ease',
       }}
       onMouseEnter={(e) => {
-        e.currentTarget.style.borderColor = '#c8c4be'
+        e.currentTarget.style.borderColor = 'var(--color-hairline-strong)'
         e.currentTarget.style.boxShadow = 'rgba(15,15,15,0.06) 0px 2px 8px 0px'
       }}
       onMouseLeave={(e) => {
-        e.currentTarget.style.borderColor = '#e5e3df'
+        e.currentTarget.style.borderColor = 'var(--color-hairline)'
         e.currentTarget.style.boxShadow = 'none'
       }}
     >
@@ -497,7 +497,7 @@ export default function HazardInspectionFlow({ variant = 'page', onDone }: Props
   const content = (
     <>
       {/* ── 步骤条 ── */}
-      <Card style={{ borderRadius: 12, border: '1px solid #e5e3df', marginBottom: 24 }}>
+      <Card style={{ borderRadius: 12, border: '1px solid var(--color-hairline)', marginBottom: 24 }}>
         <Steps
           current={currentStepIndex}
           size="small"
@@ -533,19 +533,19 @@ export default function HazardInspectionFlow({ variant = 'page', onDone }: Props
             <Spin size="large" />
             <div style={{ marginTop: 24 }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, marginBottom: 16 }}>
-                <RobotOutlined style={{ color: '#5645d4', fontSize: 20 }} />
-                <Title level={4} style={{ margin: 0, color: '#1a1a1a' }}>
+                <RobotOutlined style={{ color: 'var(--color-primary)', fontSize: 20 }} />
+                <Title level={4} style={{ margin: 0, color: 'var(--color-ink)' }}>
                   AI 正在分析中
                 </Title>
               </div>
               <Space orientation="vertical" size="middle" style={{ marginTop: 8 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   {aiProgress === 'script1' ? (
-                    <LoadingOutlined style={{ color: '#5645d4' }} />
+                    <LoadingOutlined style={{ color: 'var(--color-primary)' }} />
                   ) : aiProgress === 'script2' || aiProgress === 'done' ? (
-                    <CheckCircleOutlined style={{ color: '#1aae39' }} />
+                    <CheckCircleOutlined style={{ color: 'var(--color-success)' }} />
                   ) : aiProgress === 'error' ? (
-                    <ExclamationCircleOutlined style={{ color: '#dd5b00' }} />
+                    <ExclamationCircleOutlined style={{ color: 'var(--color-warning)' }} />
                   ) : null}
                   <Text style={{ fontSize: 14 }}>
                     {aiProgress === 'script1'
@@ -610,7 +610,7 @@ export default function HazardInspectionFlow({ variant = 'page', onDone }: Props
             <InboxOutlined />
             <span>草稿箱</span>
             {drafts.length > 0 && (
-              <StatusPill color="#0075de" bg="#dcecfa">{String(drafts.length)}</StatusPill>
+              <StatusPill color="var(--color-info)" bg="var(--color-info-soft)">{String(drafts.length)}</StatusPill>
             )}
           </Space>
         }
@@ -644,7 +644,7 @@ export default function HazardInspectionFlow({ variant = 'page', onDone }: Props
                         {draft.hazard_no || '未编号'}
                       </Text>
                       {draft.inspection_category && (
-                        <StatusPill color="#5d5b54" bg="#f0eeec">{draft.inspection_category}</StatusPill>
+                        <StatusPill color="var(--color-slate)" bg="var(--color-surface-soft)">{draft.inspection_category}</StatusPill>
                       )}
                     </Space>
                     <div style={{ fontSize: 12 }}>
@@ -695,16 +695,16 @@ export default function HazardInspectionFlow({ variant = 'page', onDone }: Props
         <div style={{ marginBottom: 24 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <div>
-              <h1 style={{ fontSize: 18, fontWeight: 600, margin: 0, color: '#1a1a1a' }}>
+              <h1 style={{ fontSize: 18, fontWeight: 600, margin: 0, color: 'var(--color-ink)' }}>
                 隐患登记
               </h1>
-              <Text style={{ color: '#5d5b54' }}>登记隐患信息并智能分析</Text>
+              <Text style={{ color: 'var(--color-slate)' }}>登记隐患信息并智能分析</Text>
             </div>
             <Space>
               <Button icon={<InboxOutlined />} onClick={() => { loadDrafts(); setDraftDrawerOpen(true) }}>
                 草稿箱
                 {drafts.length > 0 && (
-                  <StatusPill color="#0075de" bg="#dcecfa">{String(drafts.length)}</StatusPill>
+                  <StatusPill color="var(--color-info)" bg="var(--color-info-soft)">{String(drafts.length)}</StatusPill>
                 )}
               </Button>
             </Space>
@@ -720,13 +720,13 @@ export default function HazardInspectionFlow({ variant = 'page', onDone }: Props
     <div>
       <div style={{ marginBottom: 20, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <SearchOutlined style={{ color: '#5645d4', fontSize: 18 }} />
-          <span style={{ fontSize: 16, fontWeight: 600, color: '#1a1a1a' }}>隐患登记</span>
+          <SearchOutlined style={{ color: 'var(--color-primary)', fontSize: 18 }} />
+          <span style={{ fontSize: 16, fontWeight: 600, color: 'var(--color-ink)' }}>隐患登记</span>
         </div>
         <Button icon={<InboxOutlined />} onClick={() => { loadDrafts(); setDraftDrawerOpen(true) }}>
           草稿箱
           {drafts.length > 0 && (
-            <StatusPill color="#0075de" bg="#dcecfa">{String(drafts.length)}</StatusPill>
+            <StatusPill color="var(--color-info)" bg="var(--color-info-soft)">{String(drafts.length)}</StatusPill>
           )}
         </Button>
       </div>

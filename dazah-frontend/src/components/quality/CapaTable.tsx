@@ -296,7 +296,7 @@ export function CapaTable({ capas, total, loading = false }: CapaTableProps) {
           title={text ? <div style={{ whiteSpace: 'pre-line', maxWidth: 360 }}>{text}</div> : text}
           placement="topLeft"
         >
-          <Link href={`/quality/capas/${record.id}`} className="text-blue-600 hover:text-blue-800">
+          <Link href={`/quality/capas/${record.id}`} className="text-[var(--color-info)] hover:underline">
             <div
               style={{
                 whiteSpace: 'pre-line',
@@ -347,7 +347,7 @@ export function CapaTable({ capas, total, loading = false }: CapaTableProps) {
         />
         <Input
           placeholder="涉及产品"
-          prefix={<SearchOutlined style={{ color: '#a4a097' }} />}
+          prefix={<SearchOutlined style={{ color: 'var(--color-steel)' }} />}
           style={{ width: 180 }}
           value={affectedProductFilter}
           onChange={(e) => setAffectedProductFilter(e.target.value)}
@@ -390,7 +390,7 @@ export function CapaTable({ capas, total, loading = false }: CapaTableProps) {
           style={{
             marginBottom: 16,
             padding: 16,
-            border: '1px solid #f0f0f0',
+            border: '1px solid var(--color-hairline-soft)',
             borderRadius: 8,
             background: qualityTokens.bgSoft,
             display: 'grid',

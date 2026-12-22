@@ -92,7 +92,7 @@ export default function ButylAcetatePage() {
             <Text type="secondary" style={{ fontWeight: 400 }}>{now}</Text>
           </div>
         }>
-          <Text strong style={{ fontSize: 24, color: '#1677ff' }}>{last[1]} 吨</Text>
+          <Text strong style={{ fontSize: 24, color: 'var(--color-info)' }}>{last[1]} 吨</Text>
           <div style={{ marginTop: 8, display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             {checkEntries.slice(0, -1).map(([d, v]) => (
               <Text key={d} type="secondary">{d.slice(5)}: {v} 吨</Text>
@@ -107,9 +107,9 @@ export default function ButylAcetatePage() {
       <Card size="small" className="mb-4" title="入库记录">
         <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
           {Object.entries(data.inbound).map(([d, v]) => (
-            <div key={d} style={{ background: '#f6ffed', padding: '8px 16px', borderRadius: 6, border: '1px solid #b7eb8f' }}>
+            <div key={d} style={{ background: 'var(--color-success-soft)', padding: '8px 16px', borderRadius: 6, border: '1px solid var(--color-success)' }}>
               <Text type="secondary">{d.slice(5)}</Text>
-              <div><Text strong style={{ fontSize: 18, color: '#52c41a' }}>{v} m³</Text></div>
+              <div><Text strong style={{ fontSize: 18, color: 'var(--color-success)' }}>{v} m³</Text></div>
             </div>
           ))}
         </div>

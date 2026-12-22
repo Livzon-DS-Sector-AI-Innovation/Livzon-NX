@@ -41,19 +41,87 @@ service has a separate profile and defaults to a read-only check. The launcher
 removes stopped migration containers left by older configurations, without
 removing database volumes. After migration, start the stack normally.
 
-The Docker frontend uses Turbopack and Compose Watch with `initial_sync`.
-CI validates this configuration with Docker Compose 5.3.0. Keep `dev.ps1`
-running to sync `src`, `public`, `next.config.ts`, `postcss.config.mjs` and
-`tsconfig.json` into the container for hot reload. Press `Ctrl+C` to end the
-watch session. The containers keep running. Use `-NoWatch` for a detached stack
-that serves the container's source snapshot. The frontend image contains the
-locked dependencies, and the compiler cache lives in a Docker volume. Rebuild
-the development image on first use of this setup, after package or lockfile
-changes, or after deleting source files while the watcher was stopped.
+The development frontend mounts `src`, `public`, `next.config.ts`,
+`postcss.config.mjs` and `tsconfig.json` read-only. Inside the container,
+`scripts/dev-frontend.mjs` reconciles `/workspace/src` with the private Linux
+copy at `/app/src` before startup and after edits. Turbopack uses native file
+events there. Watchpack polls mounted configuration files. You can close the
+terminal after startup. The legacy `-NoWatch` switch is accepted for compatibility.
+Edit the host files only. Changes made in the container copy are disposable.
+Dependencies stay in the image and the compiler cache uses a Docker volume.
+Rebuild after package or lockfile changes.
 
-Backend reload uses Watchfiles polling on `dazah-backend/app`. The Agent package
-source is mounted for development. Restart `agent-worker` after editing its
-workflow or worker code.
+When upgrading from Compose Watch, stop the old watch session with Ctrl+C
+and recreate just the development frontend once from the repository root.
+
+```powershell
+docker compose --env-file .env.local -f compose.dev.yml up -d --no-deps --no-build --force-recreate frontend
+```
+
+The development API, Agent worker and optional quality mirror worker monitor
+Python and JSON files in `dazah-backend/app` and `dazah-agent-runtime/src`.
+Keep `WATCHFILES_FORCE_POLLING=true` for Windows mounts. The Linux development
+API and workers poll mounted sources in batches using metadata-only handles.
+The API spreads idle scans across the polling interval. It yields to the
+worker's source reads for up to 250 ms at a time during an update.
+During bursts the API checks recently edited files and their parent directories
+while a background scan rotates through the entire tree. It rechecks background
+differences before applying them and checks neighboring files when grouping
+saves. A full check still
+precedes a fallback to process replacement.
+It checks directories in the background and reopens replaced files after
+atomic saves. If handles are unavailable it falls back to path scans.
+No host watcher is required.
+The API groups adjacent saves and validates all affected business functions and
+methods before updating them together. It supports multiple loaded modules
+and multiple bodies per file. A syntax error holds the batch until the next
+save. If files change during validation, the API retries with the latest
+contents. Before falling back to a fresh process, the poller checks for
+additional changes to include in the batch. Already running calls keep
+their current frame.
+
+For structural edits in loaded business modules the API can stage new imports,
+function signatures, Pydantic models and leaf HTTP routers. It follows direct
+Python imports, refreshes their consumers and replays the affected router
+mounts with the original prefixes and dependencies. Import candidates and
+parsed syntax trees are cached by source bytes. Staged bytecode also keys on
+the filename, preserved declarations and imports rebound to this batch.
+Every update executes it with fresh bindings. Repeated mounts of the same
+response type share serialization analysis only within one update. Once all
+module declarations have run, repeated mounts reuse dependency analysis for
+matching callables, path parameter names, scopes and cache settings. Each mount
+receives its own dependency graph and fields, including its prefix and guards.
+The templates are discarded before publication. A successful batch logs
+`Development module update applied` and invalidates the cached OpenAPI document.
+This path does not reinitialize the application lifespan. Dynamic imports,
+existing instances and arbitrary references stored in application state cannot
+always be tracked. Use a fresh process when changing such state.
+
+Untracked files, ORM mappings, cyclic imports, router composition and unsupported
+registration code fall back to a full process handover. A newer save cancels
+an obsolete import before startup. The API
+reads mounted Python sources in parallel and reuses compiled code only when
+the source digest matches in the supervisor's private temporary directory.
+Each replacement rebuilds its models and dependency graphs. The development API
+freezes the initial import graph once before lifespan startup. Initial cycles
+can remain until worker exit. Later updates and requests use normal garbage
+collection. FastAPI signature
+and parameter caches last only for that import. Alembic scans run alongside
+the import and are rechecked against the mounted files before the database
+version check completes. For incremental updates compare `Development detected`
+(scan and batch timing), `Development round trip` (socket request to reply)
+and `Development API processing` (worker time within that round trip).
+For process replacements look for `Development API import took` and
+`Application startup complete` in the app logs to distinguish import time
+from startup and scheduler drain time.
+
+Background workers finish running jobs before restarting. A single change
+restarts the worker immediately after draining. If another save interrupts a
+restart within ten seconds, the next launch waits for three seconds without
+a change, capped at ten seconds. This does not delay API publication.
+Dependencies, container settings,
+the reload supervisor itself and schema migrations still need their normal
+development update steps.
 
 For faster source reloads on Windows, use the hybrid native-development
 launcher. It keeps PostgreSQL, Redis, and MinIO in Docker, while running

@@ -355,7 +355,7 @@ export default function LLMConfigClient({ embedded = false }: LLMConfigClientPro
             <SettingOutlined style={{ marginRight: 12 }} />
             {embedded ? '连接配置' : 'LLM 模型配置'}
           </Title>
-          <Text style={{ fontSize: 14, color: '#666', marginTop: 8, display: 'block' }}>
+          <Text style={{ fontSize: 14, color: 'var(--color-slate)', marginTop: 8, display: 'block' }}>
             保存连接参数后，可单独测试连接或检测模型能力；同一时间仅一个配置生效。
           </Text>
         </div>

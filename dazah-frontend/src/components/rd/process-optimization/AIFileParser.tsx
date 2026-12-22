@@ -97,11 +97,11 @@ export function AIFileParser({
       size="small" 
       title={
         <Space>
-          <RobotOutlined style={{ color: '#1890ff' }} />
+          <RobotOutlined style={{ color: 'var(--color-info)' }} />
           <span>AI智能识别</span>
         </Space>
       }
-      style={{ marginBottom: 16, background: '#f6ffed', border: '1px solid #b7eb8f' }}
+      style={{ marginBottom: 16, background: 'var(--color-success-soft)', border: '1px solid var(--color-success)' }}
     >
       <Alert
         type="info"
@@ -158,7 +158,7 @@ export function AIFileParser({
                     width: '100%',
                     minHeight: 120,
                     padding: 8,
-                    border: '1px solid #d9d9d9',
+                    border: '1px solid var(--color-hairline)',
                     borderRadius: 6,
                     fontFamily: 'monospace',
                     fontSize: 13,

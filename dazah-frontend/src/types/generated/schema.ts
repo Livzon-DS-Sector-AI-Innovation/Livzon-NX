@@ -2034,6 +2034,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/energy/entry-card-calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Entry Card Calendar */
+        get: operations["get_entry_card_calendar_api_v1_energy_entry_card_calendar_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/energy/entry-card-receipts": {
         parameters: {
             query?: never;
@@ -7290,7 +7307,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 导出内调申请表PDF */
+        /** 导出内调申请表 Word 文档 */
         get: operations["export_position_transfer_pdf_api_v1_hr_position_transfers__record_id__export_get"];
         put?: never;
         post?: never;
@@ -46778,6 +46795,30 @@ export interface components {
              */
             label: string;
         };
+        /** DatedEntryCardSchedule */
+        DatedEntryCardSchedule: {
+            /** Assignments */
+            assignments?: components["schemas"]["EntryCardAssignment"][];
+            /**
+             * Dataset
+             * @enum {string}
+             */
+            dataset: "饮用水码" | "冰水码" | "蒸汽码" | "循环水码" | "空气码" | "电量";
+            /**
+             * Previous Day
+             * @default false
+             */
+            previous_day: boolean;
+            /** Recipient Id */
+            recipient_id?: string | null;
+            /**
+             * Send Date
+             * Format: date
+             */
+            send_date: string;
+            /** Send Time */
+            send_time?: string | null;
+        };
         /** DecisionIn */
         DecisionIn: {
             /**
@@ -51556,6 +51597,25 @@ export interface components {
                 [key: string]: unknown;
             } | null;
         };
+        /** EnergyApiResponse[list[EntryCardDayProgress]] */
+        EnergyApiResponse_list_EntryCardDayProgress__: {
+            /**
+             * Code
+             * @default 200
+             */
+            code: number;
+            /** Data */
+            data: components["schemas"]["EntryCardDayProgress"][];
+            /**
+             * Message
+             * @default success
+             */
+            message: string;
+            /** Meta */
+            meta?: {
+                [key: string]: unknown;
+            } | null;
+        };
         /** EnergyApiResponse[list[MeterResponse]] */
         EnergyApiResponse_list_MeterResponse__: {
             /**
@@ -51641,6 +51701,22 @@ export interface components {
              * Format: uuid
              */
             recipient_id: string;
+        };
+        /** EntryCardDayProgress */
+        EntryCardDayProgress: {
+            /** Completed */
+            completed: number;
+            /** Failed */
+            failed: number;
+            /** Pending */
+            pending: number;
+            /**
+             * Send Date
+             * Format: date
+             */
+            send_date: string;
+            /** Total */
+            total: number;
         };
         /** EntryCardFieldOption */
         EntryCardFieldOption: {
@@ -51747,6 +51823,8 @@ export interface components {
         };
         /** EntryCardSettings */
         EntryCardSettings: {
+            /** Dated Schedules */
+            dated_schedules?: components["schemas"]["DatedEntryCardSchedule"][];
             /** Field Options */
             field_options?: {
                 [key: string]: components["schemas"]["EntryCardFieldOption"][];
@@ -51755,15 +51833,43 @@ export interface components {
             people: components["schemas"]["EntryCardPerson"][];
             /** Schedules */
             schedules: components["schemas"]["EntryCardSchedule"][];
+            /** Templates */
+            templates?: components["schemas"]["EntryCardTemplate"][];
             /** Version */
             version: number;
         };
         /** EntryCardSettingsWrite */
         EntryCardSettingsWrite: {
+            /** Restore Default */
+            restore_default?: boolean;
             /** Schedules */
             schedules: components["schemas"]["EntryCardSchedule"][];
+            /** Send Dates */
+            send_dates?: string[];
+            template?: components["schemas"]["EntryCardTemplateChange"] | null;
             /** Version */
             version: number;
+        };
+        /** EntryCardTemplate */
+        EntryCardTemplate: {
+            /** Name */
+            name: string;
+            schedule: components["schemas"]["EntryCardSchedule"];
+        };
+        /** EntryCardTemplateChange */
+        EntryCardTemplateChange: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "save" | "delete";
+            /**
+             * Field Month
+             * Format: date
+             */
+            field_month: string;
+            /** Name */
+            name: string;
         };
         /**
          * EquipmentCreate
@@ -85243,6 +85349,41 @@ export interface operations {
             };
         };
     };
+    get_entry_card_calendar_api_v1_energy_entry_card_calendar_get: {
+        parameters: {
+            query: {
+                dataset: "饮用水码" | "冰水码" | "蒸汽码" | "循环水码" | "空气码" | "电量";
+                year: number;
+                month: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: {
+                auth_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnergyApiResponse_list_EntryCardDayProgress__"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     own_entry_card_receipts_api_v1_energy_entry_card_receipts_get: {
         parameters: {
             query: {
@@ -85359,7 +85500,9 @@ export interface operations {
     };
     get_entry_cards_api_v1_energy_entry_card_settings_get: {
         parameters: {
-            query?: never;
+            query?: {
+                reading_date?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: {
@@ -85412,14 +85555,14 @@ export interface operations {
                     "application/json": components["schemas"]["EnergyApiResponse_EntryCardSettings_"];
                 };
             };
-            /** @description ENERGY_ENTRY_CARD_SETTINGS_CHANGED – 计划版本已变更 */
+            /** @description ENERGY_ENTRY_CARD_SETTINGS_CHANGED – 计划版本已变更、ENERGY_ENTRY_CARD_ALREADY_QUEUED – 今日卡片已入队 */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID 或 ENERGY_ENTRY_CARD_FIELDS_INVALID */
+            /** @description 输入不合法、ENERGY_ENTRY_CARD_RECIPIENT_INVALID 或 ENERGY_ENTRY_CARD_FIELDS_INVALID、ENERGY_ENTRY_CARD_TIME_PAST */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -97543,7 +97686,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": string;
                 };
             };
             /** @description Validation Error */

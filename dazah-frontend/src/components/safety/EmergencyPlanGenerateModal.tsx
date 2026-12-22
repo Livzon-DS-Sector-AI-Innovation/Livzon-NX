@@ -462,7 +462,7 @@ export default function EmergencyPlanGenerateModal({
       )}
       {step === 2 && mode === 'generate' && (
         <div>
-          <p style={{ color: 'rgba(0,0,0,0.55)', marginTop: 0 }}>
+          <p style={{ color: 'var(--color-steel)', marginTop: 0 }}>
             人员姓名可通过下方填写，也可留空生成后在工作台对话中补充（正文以
             “（待定）”占位）。已按同级别最近一份预案预填。
           </p>
@@ -579,7 +579,7 @@ export default function EmergencyPlanGenerateModal({
                   组织机构：总指挥 {organization.commander || '（待定）'}
                   ，{organization.groups.length} 个小组
                 </div>
-                <div style={{ color: 'rgba(0,0,0,0.55)' }}>
+                <div style={{ color: 'var(--color-steel)' }}>
                   点击“创建并开始 AI 生成”后，将创建预案记录并后台生成初稿
                   （约 2-4 分钟），完成后自动进入工作台。
                 </div>

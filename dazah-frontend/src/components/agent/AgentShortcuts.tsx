@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react"
+import { useEffect, useEffectEvent, useId, useRef, useState, type KeyboardEvent, type RefObject } from "react"
 import { Button, Modal, Tooltip } from "antd"
 import type { TextAreaRef } from "antd/es/input/TextArea"
 import { DownOutlined, FileOutlined, ReadOutlined, TableOutlined } from "@ant-design/icons"
@@ -6,14 +6,47 @@ import type { AgentAttachmentInput } from "@/lib/api/agent"
 import { suggestionList } from "./AgentWelcome"
 import type { AgentPageSource } from "./AgentFloatingAssistant"
 import { currentPageHint } from "./pageContext"
+import { agentChartChanged } from "@/lib/agent-chart-data"
 
 const filterLabels: Record<string, string> = {
   keyword: "关键词", status: "状态", page: "页码", page_size: "每页条数", date_from: "开始日期",
   date_to: "结束日期", department_id: "部门", product_id: "产品", year: "年份", month: "月份", dataset: "数据集",
 }
 
+function usePageUpdates(path: string | undefined, update: (hint: ReturnType<typeof currentPageHint>) => void) {
+  const receive = useEffectEvent(update)
+  useEffect(() => {
+    if (!path) return
+    const root = document.querySelector<HTMLElement>("main[data-agent-page]")
+    if (!root || root.dataset.agentPage !== path) return
+    let timer: number | undefined
+    const schedule = () => {
+      if (timer !== undefined) return
+      timer = window.setTimeout(() => {
+        timer = undefined
+        receive(currentPageHint(path))
+      }, 120)
+    }
+    const observer = new MutationObserver(schedule)
+    observer.observe(root, {
+      subtree: true, childList: true, characterData: true, attributes: true,
+      attributeFilter: ["hidden", "aria-hidden", "class", "style", "open", "inert", "data-agent-private",
+        "data-agent-page", "data-agent-chart-loading", "data-agent-record"],
+    })
+    root.addEventListener(agentChartChanged, schedule)
+    window.addEventListener("popstate", schedule)
+    return () => {
+      observer.disconnect()
+      root.removeEventListener(agentChartChanged, schedule)
+      window.removeEventListener("popstate", schedule)
+      window.clearTimeout(timer)
+    }
+  }, [path])
+}
+
 export function AgentSharingScope({ page }: { page: AgentPageSource }) {
   const [preview, setPreview] = useState<{ hint: ReturnType<typeof currentPageHint> }>()
+  usePageUpdates(preview && page.path, hint => setPreview({ hint }))
   const snapshot = preview?.hint?.snapshot
   return <>
     <button type="button" className="agent-page-sharing-copy" aria-label={"查看共享范围 " + page.name}
@@ -54,6 +87,9 @@ export function useAgentShortcuts({ composer, draft, setDraft, page, attachments
   const [menu, setMenu] = useState<Menu>()
   const [active, setActive] = useState(0)
   const current = !disabled && menu?.value === draft && menu.path === page?.path ? menu : undefined
+  usePageUpdates(current?.marker === "@" ? current.path : undefined, hint => {
+    setMenu(previous => previous?.marker === "@" ? { ...previous, hint } : previous)
+  })
   const references = Boolean(page || attachments.length)
   const query = current ? draft.slice(current.start, current.end).replace(/^[@/]/, "").toLowerCase() : ""
   const choices: Choice[] = []

@@ -14,6 +14,7 @@ import * as agentApi from "@/lib/api/agent"
 import type { AgentRunDetail } from "@/lib/api/agentRuntime"
 import { useAgentStore } from "@/stores/agent"
 import { findTranscriptRanges } from "./AgentConversationFind"
+import { registerAgentChart } from "@/lib/agent-chart-data"
 
 const mocks = vi.hoisted(() => ({
   streamAgentMessage: vi.fn(),
@@ -687,6 +688,58 @@ describe("agent session history", () => {
     expect(mocks.fetchAgentSessions).toHaveBeenLastCalledWith(2, 1)
     expect(host.textContent).toContain("上月培训")
     expect(loadMore()).toBeUndefined()
+  })
+
+  it("updates open page references and sharing preview when data arrives", async () => {
+    const previousUrl = window.location.pathname + window.location.search
+    window.history.replaceState(null, "", "/energy")
+    const main = document.createElement("main")
+    main.dataset.agentPage = "/energy"
+    document.body.append(main)
+    try {
+      await act(async () => root.render(createElement(App, null, createElement(AgentFloatingAssistant, {
+        page: { path: "/energy", name: "能源管理" },
+      }))))
+      const click = async (label: string) => {
+        await act(async () => host.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)?.click())
+      }
+      await click("引用上下文")
+      await act(async () => {
+        main.innerHTML = "<table><tr><td>蒸汽</td><td>42</td></tr></table>"
+        await new Promise(resolve => setTimeout(resolve, 250))
+      })
+      expect(host.querySelector('[role="listbox"]')?.textContent).toContain("蒸汽 | 42")
+      await click("引用上下文")
+      await click("查看共享范围 能源管理")
+      await act(async () => {
+        main.querySelector("tr")!.lastElementChild!.textContent = "76"
+        await new Promise(resolve => setTimeout(resolve, 250))
+      })
+      expect(document.querySelector(".agent-local-preview")?.textContent).toContain("蒸汽 | 76")
+      const chart = document.createElement("div")
+      main.append(chart)
+      let value = 45
+      let finished: (() => void) | undefined
+      await act(async () => {
+        registerAgentChart({
+          getDom: () => chart,
+          isDisposed: () => false,
+          getOption: () => ({ series: [{ name: "电量", data: [value] }] }),
+          on: (event, callback) => { if (event === "finished") finished = callback },
+        })
+        await new Promise(resolve => setTimeout(resolve, 250))
+      })
+      expect(document.querySelector(".agent-local-preview")?.textContent).toContain("电量：1=45")
+      await act(async () => {
+        value = 68
+        finished?.()
+        await new Promise(resolve => setTimeout(resolve, 250))
+      })
+      expect(document.querySelector(".agent-local-preview")?.textContent).toContain("电量：1=68")
+    } finally {
+      main.remove()
+      window.history.replaceState(null, "", previousUrl)
+    }
   })
 
   it("keeps a clarification in read-only page sharing and captures the current display", async () => {

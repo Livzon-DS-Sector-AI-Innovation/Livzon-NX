@@ -8,6 +8,7 @@ import { clearProductionAuthForTest, setProductionAdminForTest } from '@/test/pr
 
 const { routerPushMock } = vi.hoisted(() => ({ routerPushMock: vi.fn() }))
 
+vi.mock('@/actions/page-export', () => ({ authorizePageExport: vi.fn().mockResolvedValue(true) }))
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: routerPushMock }),
   useSearchParams: () => new URLSearchParams('stage=fermentation&batch_no=MC-F1'),

@@ -712,9 +712,9 @@ export default function AnnualTrainingStatsClient({ department, dateFrom, dateTo
 
       <style jsx global>{`
         /* 多部门培训待二级确认：淡黄底色 */
-        .ledger-pending-row > td { background: #fffbe6 !important; }
+        .ledger-pending-row > td { background: var(--color-warning-soft) !important; }
         /* 主办方已删除（其他部门副本）：淡红底色 */
-        .ledger-owner-deleted-row > td { background: #fff1f0 !important; }
+        .ledger-owner-deleted-row > td { background: var(--color-error-soft) !important; }
       `}</style>
     </>
   )

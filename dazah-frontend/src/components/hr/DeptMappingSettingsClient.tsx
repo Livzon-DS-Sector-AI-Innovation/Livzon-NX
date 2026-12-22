@@ -146,12 +146,12 @@ export default function DeptMappingSettingsClient() {
       const rule = mappings.find(
         (m) => m.source_name === source && (m.mapping_type === 'special' || m.mapping_type === 'alias'),
       )
-      let color = '#f5f5f5' // 直通灰
+      let color = 'var(--color-surface-soft)' // 直通灰
       if (rule) {
-        if (rule.mapping_type === 'special' && rule.match_level === 'both') color = '#f6ffed' // 201归一绿
-        else if (rule.mapping_type === 'special') color = '#fff2e8' // 特殊橙
-        else if (source.startsWith('仓储部')) color = '#e6f4ff' // 仓储蓝
-        else color = '#fffbe6' // 别名黄
+        if (rule.mapping_type === 'special' && rule.match_level === 'both') color = 'var(--color-success-soft)' // 201归一绿
+        else if (rule.mapping_type === 'special') color = 'var(--color-warning-soft)' // 特殊橙
+        else if (source.startsWith('仓储部')) color = 'var(--color-info-soft)' // 仓储蓝
+        else color = 'var(--color-warning-soft)' // 别名黄
       }
       return { source, resolved, printName, modalStatus, color, hasRule: !!rule }
     })

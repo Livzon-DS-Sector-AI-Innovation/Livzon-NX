@@ -398,7 +398,7 @@ export default function Scheduling2013Page() {
           </Card>
 
           <style>{`
-            .soon-row > td { background: #fff1f0 !important; }
+            .soon-row > td { background: var(--color-error-soft) !important; }
           `}</style>
         </>
       ) : (

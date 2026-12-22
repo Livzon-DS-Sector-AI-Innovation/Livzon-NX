@@ -77,7 +77,7 @@ export function ModuleAssessment({ routeId, selectedRouteName, experiments = [],
       ],
       shape: 'circle',
       splitNumber: 5,
-      axisName: { color: '#666', fontSize: 13 },
+      axisName: { color: 'var(--color-slate)', fontSize: 13 },
       splitLine: { lineStyle: { color: '#e8e8e8' } },
       splitArea: { areaStyle: { color: ['#fff', '#f5f5f5'] } },
     },
@@ -229,7 +229,7 @@ export function ModuleAssessment({ routeId, selectedRouteName, experiments = [],
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
                   <span>
                     {dim.icon} <b>{dim.label}</b>
-                    <span style={{ color: '#999', fontSize: 12, marginLeft: 8 }}>{dim.desc}</span>
+                    <span style={{ color: 'var(--color-steel)', fontSize: 12, marginLeft: 8 }}>{dim.desc}</span>
                   </span>
                   <span style={{ fontWeight: 600, color: dim.color }}>{weights[dim.key]}%</span>
                 </div>
@@ -257,15 +257,15 @@ export function ModuleAssessment({ routeId, selectedRouteName, experiments = [],
         </Row>
 
         <Card size="small" style={{ marginTop: 16, textAlign: 'center', background: 'linear-gradient(135deg, var(--color-info-soft) 0%, var(--color-surface-soft) 100%)' }}>
-          <div style={{ fontSize: 56, fontWeight: 700, color: weightedTotal >= 70 ? '#52c41a' : weightedTotal >= 50 ? '#faad14' : '#ff4d4f' }}>
+          <div style={{ fontSize: 56, fontWeight: 700, color: weightedTotal >= 70 ? 'var(--color-success)' : weightedTotal >= 50 ? 'var(--color-warning)' : 'var(--color-error)' }}>
             {weightedTotal}
           </div>
-          <div style={{ fontSize: 14, color: '#666' }}>加权综合评分 / 100</div>
+          <div style={{ fontSize: 14, color: 'var(--color-slate)' }}>加权综合评分 / 100</div>
           <div style={{ marginTop: 16, display: 'flex', justifyContent: 'center', gap: 40 }}>
             {dimensionConfig.map((dim) => (
               <div key={dim.key}>
                 <div style={{ fontSize: 28, fontWeight: 600, color: dim.color }}>{scores[dim.key]}</div>
-                <div style={{ fontSize: 12, color: '#999' }}>{dim.label} ({weights[dim.key]}%)</div>
+                <div style={{ fontSize: 12, color: 'var(--color-steel)' }}>{dim.label} ({weights[dim.key]}%)</div>
               </div>
             ))}
           </div>
@@ -278,7 +278,7 @@ export function ModuleAssessment({ routeId, selectedRouteName, experiments = [],
               <div style={{ fontWeight: 600, marginBottom: 8 }}>
                 {dim.icon} {dim.label}（{scores[dim.key]}分，权重{weights[dim.key]}%）
               </div>
-              <div style={{ fontSize: 13, color: '#555', lineHeight: 1.8, whiteSpace: 'pre-line' }}>
+              <div style={{ fontSize: 13, color: 'var(--color-slate)', lineHeight: 1.8, whiteSpace: 'pre-line' }}>
                 {getDimensionNote(dim.key, scores, experiments)}
               </div>
             </Card>

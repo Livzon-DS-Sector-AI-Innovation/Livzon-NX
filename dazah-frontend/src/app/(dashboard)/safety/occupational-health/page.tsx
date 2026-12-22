@@ -563,7 +563,7 @@ export default function OccupationalHealthPage() {
           <Space>
             <Tag color={color}>{label}</Tag>
             {['suspected_od', 'od_diagnosed', 'contraindicated'].includes(v) && (
-              <ExclamationCircleOutlined style={{ color: '#e03131' }} />
+              <ExclamationCircleOutlined style={{ color: 'var(--color-error)' }} />
             )}
           </Space>
         )
@@ -725,7 +725,7 @@ export default function OccupationalHealthPage() {
                   scroll={{ x: 1300 }}
                   onRow={(record) => ({
                     style: ['suspected_od', 'od_diagnosed', 'contraindicated'].includes(record.overall_conclusion || '')
-                      ? { backgroundColor: '#fff2f0' }
+                      ? { backgroundColor: 'var(--color-error-soft)' }
                       : {},
                   })}
                 />

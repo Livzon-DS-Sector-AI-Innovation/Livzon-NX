@@ -410,6 +410,13 @@ describe('procurement menu structure', () => {
     })
   })
 
+  it('lands on delegated purchasing imports with an explicit grant', () => {
+    expect(getFirstAuthorizedModulePath({
+      role: 'user', module_codes: ['procurement'],
+      page_permissions: [{ page_key: 'purchasing:settings', module_code: 'procurement', permissions: ['access', 'query', 'operate'], sensitive_actions: ['sync_config'] }],
+    })).toBe('/purchasing/settings')
+  })
+
   it('exposes the material code library to procurement users', () => {
     const materialLibrary = moduleMenus
       .find((menu) => menu.key === 'purchasing')

@@ -102,7 +102,7 @@ export default function HazardSelectModal({ open, onSelect, onClose }: HazardSel
         </Space>
       </div>
 
-      <div style={{ color: '#787671', fontSize: 13, marginBottom: 12 }}>
+      <div style={{ color: 'var(--color-steel)', fontSize: 13, marginBottom: 12 }}>
         仅列出风险等级为"重大风险(level_1)"和"较大风险(level_2)"的已完成危险源辨识项
       </div>
 

@@ -1,5 +1,6 @@
 'use client'
 
+import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { getActionErrorMessage, unwrapServerActionResult } from '@/lib/server-action-result'
 
 import { useMemo, useState } from 'react'
@@ -652,7 +653,8 @@ export function UrgentPurchaseRequestFormClient({
       </Form>
 
       <section className="rounded-[12px] border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-6">
-        <div className="mb-4 flex items-center justify-between gap-4"><h2 className="text-[18px] font-semibold text-[var(--color-charcoal)]">申请记录</h2><Button loading={loading} onClick={() => loadRecords(page)}>刷新</Button></div>
+        <div className="mb-4 flex items-center justify-between gap-4"><h2 className="text-[18px] font-semibold text-[var(--color-charcoal)]">申请记录</h2><PageCsvExport rows={records} name="申购记录" fields={{ request_date: "申请日期", request_department: "申购部门", total_amount: "总金额", status: "状态" }} />
+        <Button loading={loading} onClick={() => loadRecords(page)}>刷新</Button></div>
         {loadError && <Alert
           className="mb-4"
           type="error"

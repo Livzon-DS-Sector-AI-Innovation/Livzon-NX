@@ -69,26 +69,26 @@ interface TodayRiskRow {
 // ── DESIGN.md Token Colors ──
 
 const T = {
-  primary: '#5645d4',
-  error: '#E03131',
-  warning: '#DD5B00',
-  success: '#1AAE39',
-  ink: '#1a1a1a',
-  charcoal: '#37352f',
-  slate: '#5d5b54',
-  steel: '#787671',
-  muted: '#bbb8b1',
-  hairline: '#e5e3df',
-  surface: '#f6f5f4',
-  canvas: '#ffffff',
-  peach: '#ffe8d4',
-  rose: '#fde0ec',
-  mint: '#d9f3e1',
-  lavender: '#e6e0f5',
-  sky: '#dcecfa',
-  yellow: '#fef7d6',
-  yellowBold: '#f9e79f',
-  gray: '#f0eeec',
+  primary: 'var(--color-primary)',
+  error: 'var(--color-error)',
+  warning: 'var(--color-warning)',
+  success: 'var(--color-success)',
+  ink: 'var(--color-ink)',
+  charcoal: 'var(--color-charcoal)',
+  slate: 'var(--color-slate)',
+  steel: 'var(--color-steel)',
+  muted: 'var(--color-stone)',
+  hairline: 'var(--color-hairline)',
+  surface: 'var(--color-surface-soft)',
+  canvas: 'var(--color-canvas)',
+  peach: 'var(--color-warning-soft)',
+  rose: 'var(--color-error-soft)',
+  mint: 'var(--color-success-soft)',
+  lavender: 'var(--color-primary-soft)',
+  sky: 'var(--color-info-soft)',
+  yellow: 'var(--color-warning-soft)',
+  yellowBold: 'color-mix(in srgb, var(--color-warning-soft) 90%, var(--color-warning))',
+  gray: 'var(--color-surface-soft)',
 }
 
 // ── Operation type labels ──
@@ -113,16 +113,16 @@ function opTypeLabel(type: string): string {
 function riskLevelConfig(level?: string): { color: string; bg: string; label: string } {
   const l = level ?? ''
   if (l.includes('一') || l.includes('重大') || l.includes('1')) {
-    return { color: '#DC2626', bg: '#fef2f2', label: l || '一级' }
+    return { color: 'var(--color-error)', bg: 'var(--color-error-soft)', label: l || '一级' }
   }
   if (l.includes('二') || l.includes('较大') || l.includes('2')) {
-    return { color: '#F97316', bg: '#fff7ed', label: l || '二级' }
+    return { color: 'var(--color-warning)', bg: 'var(--color-warning-soft)', label: l || '二级' }
   }
   if (l.includes('三') || l.includes('一般') || l.includes('3')) {
-    return { color: '#CA8A04', bg: '#fefce8', label: l || '三级' }
+    return { color: '#CA8A04', bg: 'var(--color-warning-soft)', label: l || '三级' }
   }
   if (l.includes('四') || l.includes('低') || l.includes('4')) {
-    return { color: '#16A34A', bg: '#f0fdf4', label: l || '四级' }
+    return { color: 'var(--color-success)', bg: 'var(--color-success-soft)', label: l || '四级' }
   }
   return { color: T.steel, bg: T.surface, label: l || '-' }
 }
@@ -132,9 +132,9 @@ function riskLevelConfig(level?: string): { color: string; bg: string; label: st
 function certExpiryTag(expiry?: string): { color: string; bg: string; text: string } {
   if (!expiry) return { color: T.steel, bg: T.surface, text: '未知' }
   const days = Math.ceil((new Date(expiry).getTime() - Date.now()) / 86400000)
-  if (days < 0) return { color: '#DC2626', bg: '#fef2f2', text: '已过期' }
-  if (days <= 7) return { color: '#F97316', bg: '#fff7ed', text: `${days}天后到期` }
-  return { color: '#CA8A04', bg: '#fefce8', text: `${days}天后到期` }
+  if (days < 0) return { color: 'var(--color-error)', bg: 'var(--color-error-soft)', text: '已过期' }
+  if (days <= 7) return { color: 'var(--color-warning)', bg: 'var(--color-warning-soft)', text: `${days}天后到期` }
+  return { color: '#CA8A04', bg: 'var(--color-warning-soft)', text: `${days}天后到期` }
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -796,7 +796,7 @@ export default function SafetyDashboard({ data }: { data: DashboardData }) {
                         <div className="flex items-center">
                           <Tag
                             style={{
-                              color: isSpecialOp ? '#1677ff' : '#722ed1',
+                              color: isSpecialOp ? 'var(--color-info)' : 'var(--color-primary)',
                               backgroundColor: isSpecialOp ? T.sky : T.lavender,
                               border: 'none',
                               borderRadius: 6,

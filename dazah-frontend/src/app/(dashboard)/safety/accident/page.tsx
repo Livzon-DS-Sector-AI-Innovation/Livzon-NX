@@ -4,6 +4,7 @@
 
 'use client'
 
+import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { useEffect, useState } from 'react'
 import {
   Table,
@@ -466,9 +467,12 @@ export default function AccidentPage() {
       <Card
         title="事故管理"
         extra={
-          <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>
+          <Space>
+            <PageCsvExport rows={accidents} name="事故台账" fields={{ accident_no: "事故编号", accident_type: "事故类型", accident_level: "事故等级", happened_at: "发生时间", department: "部门", status: "状态" }} />
+            <Button type="primary" icon={<PlusOutlined />} onClick={handleAdd}>
             新建事故
-          </Button>
+            </Button>
+          </Space>
         }
       >
         <Row gutter={16} className="mb-4">

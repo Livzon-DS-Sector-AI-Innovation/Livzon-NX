@@ -26,8 +26,8 @@ interface Props {
 
 const CARD_STYLE: React.CSSProperties = {
   borderRadius: 12,
-  border: '1px solid #e5e3df',
-  background: '#ffffff',
+  border: '1px solid var(--color-hairline)',
+  background: 'var(--color-canvas)',
   padding: '20px 20px 16px',
   marginBottom: 12,
 }
@@ -77,7 +77,7 @@ export default function AIWorkflowCard({
       style={{
         ...CARD_STYLE,
         opacity: workflow.is_enabled ? 1 : 0.65,
-        background: workflow.is_enabled ? '#ffffff' : '#f6f5f4',
+        background: workflow.is_enabled ? 'var(--color-canvas)' : 'var(--color-surface-soft)',
       }}
       styles={{ body: { padding: 0 } }}
     >
@@ -89,7 +89,7 @@ export default function AIWorkflowCard({
             width: 44,
             height: 44,
             borderRadius: 10,
-            background: '#f0eeec',
+            background: 'var(--color-surface-soft)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -105,7 +105,7 @@ export default function AIWorkflowCard({
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Text
               strong
-              style={{ fontSize: 16, fontWeight: 500, color: '#37352f', lineHeight: 1.55 }}
+              style={{ fontSize: 16, fontWeight: 500, color: 'var(--color-charcoal)', lineHeight: 1.55 }}
             >
               {workflow.workflow_name}
             </Text>
@@ -121,7 +121,7 @@ export default function AIWorkflowCard({
               style={{
                 fontSize: 14,
                 fontWeight: 400,
-                color: '#787671',
+                color: 'var(--color-steel)',
                 margin: '4px 0 0',
                 lineHeight: 1.5,
               }}
@@ -183,7 +183,7 @@ export default function AIWorkflowCard({
             size="small"
             icon={<EditOutlined />}
             onClick={() => onEdit(workflow)}
-            style={{ borderRadius: 8, borderColor: '#e5e3df', color: '#37352f' }}
+            style={{ borderRadius: 8, borderColor: 'var(--color-hairline)', color: 'var(--color-charcoal)' }}
           >
             编辑
           </Button>
@@ -193,7 +193,7 @@ export default function AIWorkflowCard({
               type="text"
               size="small"
               icon={<MoreOutlined />}
-              style={{ borderRadius: 8, color: '#bbb8b1' }}
+              style={{ borderRadius: 8, color: 'var(--color-stone)' }}
             />
           </Dropdown>
         </div>

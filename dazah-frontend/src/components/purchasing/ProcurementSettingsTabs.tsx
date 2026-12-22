@@ -1,6 +1,5 @@
 'use client'
 
-import { useState } from 'react'
 import { Tabs } from 'antd'
 import { ProcurementContractLedgerSettings } from './ProcurementContractLedgerSettings'
 import { ProcurementContractTemplateSettings } from './ProcurementContractTemplateSettings'
@@ -12,25 +11,25 @@ import type {
   MaterialSourceConfigResponse,
 } from '@/types/purchasing'
 
-type ProcurementSettingsTabsProps = {
+type ProcurementSettingsTabsProps = { importsOnly: true } | {
+  importsOnly?: false
   initialConfig: MaterialSourceConfigResponse | null
   initialLoadFailed: boolean
   initialLedgerConfig: ContractLedgerConfigResponse | null
   initialLedgerLoadFailed: boolean
 }
 
-export function ProcurementSettingsTabs({
-  initialConfig,
-  initialLoadFailed,
-  initialLedgerConfig,
-  initialLedgerLoadFailed,
-}: ProcurementSettingsTabsProps) {
-  const [activeKey, setActiveKey] = useState('source')
+export function ProcurementSettingsTabs(props: ProcurementSettingsTabsProps) {
+  const imports = [
+    { key: 'suppliers', label: '供应商资料', children: <ProcurementSupplierImportSettings /> },
+    { key: 'templates', label: '合同模板', children: <ProcurementContractTemplateSettings /> },
+  ]
+  if (props.importsOnly) return <Tabs items={imports} />
+  const { initialConfig, initialLoadFailed, initialLedgerConfig, initialLedgerLoadFailed } = props
 
   return (
     <Tabs
-      activeKey={activeKey}
-      onChange={setActiveKey}
+      defaultActiveKey="source"
       items={[
         {
           key: 'source',
@@ -57,16 +56,7 @@ export function ProcurementSettingsTabs({
             />
           ),
         },
-        {
-          key: 'suppliers',
-          label: '供应商资料',
-          children: <ProcurementSupplierImportSettings />,
-        },
-        {
-          key: 'templates',
-          label: '合同模板',
-          children: <ProcurementContractTemplateSettings />,
-        },
+        ...imports,
       ]}
     />
   )

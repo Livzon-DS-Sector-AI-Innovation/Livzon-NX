@@ -134,6 +134,25 @@ describe('ProcurementMaterialSourceSettingsClient', () => {
     container.remove()
   })
 
+  it('marks both connection and sync errors with the theme error color', () => {
+    act(() => {
+      root.render(
+        <ProcurementMaterialSourceSettingsClient
+          initialConfig={{
+            ...initialConfig,
+            last_test_status: 'error',
+            last_test_error: '连接测试超时',
+            sync_status: 'error',
+            sync_error: '物料同步超时',
+          }}
+        />,
+      )
+    })
+    const errors = [...container.querySelectorAll('span')]
+      .filter((node) => node.classList.contains('text-[var(--color-error)]'))
+    expect(errors.map((node) => node.textContent)).toEqual(['连接测试超时', '物料同步超时'])
+  })
+
   it('shows parsed configuration and tests the current link', async () => {
     actions.testProcurementMaterialSource.mockResolvedValue({
       code: 200,

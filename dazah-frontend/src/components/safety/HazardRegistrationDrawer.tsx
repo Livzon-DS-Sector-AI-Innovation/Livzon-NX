@@ -15,7 +15,7 @@ export default function HazardRegistrationDrawer({ open, onClose, onDone }: Prop
     <Drawer
       title={
         <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <SearchOutlined style={{ color: '#5645d4' }} />
+          <SearchOutlined style={{ color: 'var(--color-primary)' }} />
           <span style={{ fontSize: 16, fontWeight: 600 }}>隐患登记</span>
         </span>
       }

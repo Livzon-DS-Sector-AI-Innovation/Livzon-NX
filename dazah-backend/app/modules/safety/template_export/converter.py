@@ -8,10 +8,10 @@ a custom soffice path.
 
 from __future__ import annotations
 
-import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 # ── Known LibreOffice install locations ────────────────────────────────────
@@ -96,22 +96,23 @@ class ExcelToPdfConverter:
             return False
 
         try:
-            subprocess.run(
-                [
-                    str(soffice),
-                    "--headless",
-                    "--convert-to",
-                    "pdf",
-                    "--outdir",
-                    str(dst.parent),
-                    str(src),
-                ],
-                capture_output=True,
-                text=True,
-                timeout=120,
-                # Prevent LibreOffice from inheriting a lock on the input
-                env={**os.environ, "SAL_USE_VCLPLUGIN": "gen"},
-            )
+            with tempfile.TemporaryDirectory() as profile:
+                subprocess.run(
+                    [
+                        str(soffice),
+                        f"-env:UserInstallation={Path(profile).as_uri()}",
+                        "--headless",
+                        "--convert-to",
+                        "pdf",
+                        "--outdir",
+                        str(dst.parent),
+                        str(src),
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    check=True,
+                )
         except (subprocess.TimeoutExpired, FileNotFoundError):
             return False
         except Exception:

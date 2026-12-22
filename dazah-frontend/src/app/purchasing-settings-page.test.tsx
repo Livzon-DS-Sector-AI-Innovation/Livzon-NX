@@ -61,6 +61,16 @@ describe('procurement settings page permissions', () => {
     })
   })
 
+  it('isolates delegated imports from administrator source configuration and revokes access', async () => {
+    const grant = { page_key: 'purchasing:settings', module_code: 'procurement', permissions: ['access', 'query', 'operate'], sensitive_actions: ['sync_config'] }
+    mocks.getCurrentSession.mockResolvedValue({ status: 'authenticated', user: { role: 'user', page_permissions: [grant] } })
+    expect((await ProcurementSettingsPage()).props).toEqual({ importsOnly: true })
+    expect(mocks.fetchMaterialSourceConfig).not.toHaveBeenCalled()
+    expect(mocks.fetchContractLedgerConfig).not.toHaveBeenCalled()
+    grant.sensitive_actions = []
+    await expect(ProcurementSettingsPage()).rejects.toThrow('NOT_FOUND')
+  })
+
   it('preserves the page with a visible load failure state', async () => {
     mocks.getCurrentSession.mockResolvedValue({ status: 'authenticated', user: { role: 'admin' } })
     mocks.fetchMaterialSourceConfig.mockRejectedValue(new Error('network'))

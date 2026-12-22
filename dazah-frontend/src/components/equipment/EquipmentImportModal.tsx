@@ -220,12 +220,12 @@ export function EquipmentImportModal({ open, onClose, onImported, workshopCode }
               {result.locations_created ? `、新建位置 ${result.locations_created} 处` : ''}
             </div>
             {result.flagged ? (
-              <div style={{ marginTop: 4, color: '#c0392b' }}>
+              <div style={{ marginTop: 4, color: 'var(--color-error)' }}>
                 待修正的设备在台账列表中对问题字段标红（鼠标悬停行可看原因），编辑保存后标记自动清除。
               </div>
             ) : null}
             {result.failures.length > 0 && (
-              <ul style={{ margin: '8px 0 0', paddingLeft: 18, color: '#c0392b' }}>
+              <ul style={{ margin: '8px 0 0', paddingLeft: 18, color: 'var(--color-error)' }}>
                 {result.failures.map((failure) => (
                   <li key={`${failure.row}-${failure.equipment_no ?? ''}`}>
                     第 {failure.row} 行

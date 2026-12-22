@@ -52,6 +52,44 @@ describe("agent page hints", () => {
     })
   })
 
+  it("reads newly populated interactive records without leaking private fields or actions", () => {
+    const main = document.createElement("main")
+    main.dataset.agentPage = "/reports"
+    document.body.append(main)
+    const capture = () => buildAgentPageHint({ pathname: "/reports", search: "" }, main).snapshot
+    expect(capture()).toBeUndefined()
+    main.innerHTML = `<button data-agent-record><span>用量</span><span>0</span><span hidden>旧数据</span>
+      <span data-agent-private>内部</span><span>当月</span></button>
+      <button>提交</button><button data-agent-record><span>密码</span><span>私密</span></button>`
+    expect(capture()?.text).toBe("用量 | 0 | 当月")
+    main.querySelectorAll("span")[1].textContent = "18.5"
+    expect(capture()?.text).toBe("用量 | 18.5 | 当月")
+  })
+
+  it("does not spend the page budget traversing excluded drafts", () => {
+    const main = document.createElement("main")
+    main.dataset.agentPage = "/reports"
+    main.innerHTML = `<form><span>草稿</span></form><p>库存 18</p>`
+    main.querySelector("form")!.append(...Array.from({ length: 15000 }, () => document.createTextNode("x")))
+    document.body.append(main)
+    expect(buildAgentPageHint({ pathname: "/reports", search: "" }, main).snapshot)
+      .toEqual({ text: "库存 18", truncated: false })
+  })
+
+  it("keeps other records when a chart fails during refresh", () => {
+    const main = document.createElement("main")
+    main.dataset.agentPage = "/reports"
+    main.innerHTML = "<div></div><p>已入库 16</p>"
+    document.body.append(main)
+    registerAgentChart({
+      getDom: () => main.querySelector("div")!,
+      isDisposed: () => false,
+      getOption: () => { throw new Error("disposed") },
+    })
+    expect(buildAgentPageHint({ pathname: "/reports", search: "" }, main).snapshot)
+      .toEqual({ text: "已入库 16", truncated: true })
+  })
+
   it("bounds captured content and skips a stale or management page root", () => {
     const main = document.createElement("main")
     main.dataset.agentPage = "/production/batches"

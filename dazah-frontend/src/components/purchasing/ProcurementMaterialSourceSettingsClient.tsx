@@ -287,7 +287,7 @@ export function ProcurementMaterialSourceSettingsClient({
             </Descriptions.Item>
             <Descriptions.Item label="最近测试">
               {statusTag(latestStatus)}
-              {latestError && <span className="ml-2 text-[12px] text-[var(--color-danger)]">{latestError}</span>}
+              {latestError && <span className="ml-2 text-[12px] text-[var(--color-error)]">{latestError}</span>}
             </Descriptions.Item>
             <Descriptions.Item label="物料编码字段">
               {displaySource?.material_code_field || '—'}
@@ -324,7 +324,7 @@ export function ProcurementMaterialSourceSettingsClient({
                 <Tag>未同步</Tag>
               )}
               {config?.sync_error && (
-                <span className="ml-2 text-[12px] text-[var(--color-danger)]">
+                <span className="ml-2 text-[12px] text-[var(--color-error)]">
                   {config.sync_error}
                 </span>
               )}

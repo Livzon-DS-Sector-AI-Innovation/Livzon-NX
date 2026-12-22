@@ -12,7 +12,7 @@ import styles from './EnergyWorkspace.module.css'
 export function EnergyImportClient({ onChanged, initialYear }: { onChanged: () => Promise<unknown>; initialYear: number }) {
   const { message, modal } = App.useApp()
   const [file, setFile] = useState<File>()
-  const [year, setYear] = useState(initialYear)
+  const [year, setYear] = useState<number | null>(initialYear)
   const [preview, setPreview] = useState<ImportPreview>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -24,18 +24,20 @@ export function EnergyImportClient({ onChanged, initialYear }: { onChanged: () =
   const count = preview?.payload.number_count
   const importedCount = preview?.payload.imported_count
 
+  const validYear = year !== null && Number.isInteger(year) && year >= 2000 && year <= 2100
+
   function clearPreview() {
     setPreview(undefined); setError('')
   }
 
-  async function inspect() {
-    if (!file || busy) return
+  async function inspect(selected: File, importYear: number) {
+    if (busy) return
     setBusy(true)
     clearPreview()
     try {
       const data = new FormData()
-      data.set('file', file)
-      data.set('year', String(year))
+      data.set('file', selected)
+      data.set('year', String(importYear))
       setPreview(await resolveLedgerAction(previewLedgerImport(data)))
     } catch (cause) { setError(getUserErrorMessage(cause instanceof Error ? cause.message : '无法读取文件', '无法读取文件')) }
     finally { setBusy(false) }
@@ -57,9 +59,23 @@ export function EnergyImportClient({ onChanged, initialYear }: { onChanged: () =
 
   return <Space orientation="vertical" style={{ width: '100%' }}>
     <div className={styles.filters}>
-      <div className={`${styles.filterField} ${styles.filterFieldFile}`}><label htmlFor="energy-import-file">能源 Excel</label><Upload className={styles.importUpload} accept=".xlsx" maxCount={1} disabled={busy} showUploadList={false} fileList={file ? [{ uid: 'energy-import', name: file.name }] : []} beforeUpload={selected => { setFile(selected); clearPreview(); return false }}><Tooltip title={file?.name}><Button id="energy-import-file" className={styles.importUploadButton} icon={<UploadOutlined />} disabled={busy} aria-label="选择能源 Excel">{file?.name ?? '选择 Excel 文件'}</Button></Tooltip></Upload></div>
-      <label className={`${styles.filterField} ${styles.filterFieldCompact}`} htmlFor="energy-import-year">导入年份<InputNumber id="energy-import-year" aria-label="导入年份" value={year} disabled={busy} onChange={value => { setYear(value || new Date().getFullYear()); clearPreview() }} min={2000} max={2100} /></label>
-      <Button type="primary" disabled={!file} loading={busy} onClick={() => void inspect()}>预览文件</Button>
+      <div className={`${styles.filterField} ${styles.filterFieldFile}`}><label htmlFor="energy-import-file">能源 Excel</label><Upload className={styles.importUpload} accept=".xlsx" maxCount={1} disabled={busy || !validYear} showUploadList={false} fileList={file ? [{ uid: 'energy-import', name: file.name }] : []} beforeUpload={selected => {
+        setFile(selected)
+        if (validYear) void inspect(selected, year)
+        return false
+      }}><Tooltip title={file?.name}><Button id="energy-import-file" className={styles.importUploadButton} icon={<UploadOutlined />} disabled={busy || !validYear} aria-label="选择能源 Excel">{file?.name ?? '选择 Excel 文件'}</Button></Tooltip></Upload></div>
+      <label className={`${styles.filterField} ${styles.filterFieldCompact}`} htmlFor="energy-import-year">导入年份<InputNumber<number> id="energy-import-year" aria-label="导入年份" value={year} disabled={busy} onChange={value => {
+        setYear(value)
+        clearPreview()
+        if (file && value && Number.isInteger(value) && value >= 2000 && value <= 2100) void inspect(file, value)
+      }} min={2000} max={2100} /></label>
+      {busy && !preview && <Typography.Text role="status">正在读取文件…</Typography.Text>}
+      {preview?.status === 'preview' &&
+        <Button type="primary" disabled={!columns.length} loading={busy} onClick={() => modal.confirm({
+          title: '确认导入 Excel 数值',
+          content: `${file?.name ?? '当前文件'} · ${typeof count === 'number' ? count : 0} 个数值。${reportPeriod ? `仅导入 ${reportPeriod}，本月原表优先于旧批次的跨月数据。` : ''}相同数值只保留一份，遇到冲突时整批停止。`,
+          onOk: confirm,
+        })}>导入</Button>}
     </div>
     {error && <Typography.Text type="danger" aria-live="assertive">{error}</Typography.Text>}
     {preview && <>
@@ -76,12 +92,6 @@ export function EnergyImportClient({ onChanged, initialYear }: { onChanged: () =
         { title: '数值数', dataIndex: 'count', align: 'right' },
         { title: '首个数值', dataIndex: 'sample', align: 'right', render: formatAmount },
       ]} />
-      {preview.status === 'preview' &&
-        <Button type="primary" disabled={!columns.length} loading={busy} onClick={() => modal.confirm({
-          title: '确认导入 Excel 数值',
-          content: `${file?.name ?? '当前文件'} · ${typeof count === 'number' ? count : 0} 个数值。${reportPeriod ? `仅导入 ${reportPeriod}，本月原表优先于旧批次的跨月数据。` : ''}相同数值只保留一份，遇到冲突时整批停止。`,
-          onOk: confirm,
-        })}>确认导入</Button>}
     </>}
   </Space>
 }

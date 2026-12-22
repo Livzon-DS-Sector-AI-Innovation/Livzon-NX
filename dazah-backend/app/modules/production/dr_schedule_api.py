@@ -13,6 +13,7 @@ import re
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import openpyxl
 from fastapi import Depends, File, HTTPException, Query, UploadFile
@@ -105,10 +106,12 @@ async def _sync_receiving_tasks(session: AsyncSession, plans: Any) -> Any:
         if row is None:
             await session.execute(
                 text(
-                    "INSERT INTO production.receiving_task (batch_no, tank_no, plan_date, status) "  # noqa: E501
-                    "VALUES (:b, :t, :d, 'pending')"
+                    "INSERT INTO production.receiving_task "
+                    "(id, batch_no, tank_no, plan_date, status, "
+                    "created_at, updated_at) "
+                    "VALUES (:id, :b, :t, :d, 'pending', now(), now())"
                 ),
-                {"b": batch, "t": tank, "d": pd},
+                {"id": str(uuid4()), "b": batch, "t": tank, "d": pd},
             )
         elif row[1] == "pending":
             await session.execute(

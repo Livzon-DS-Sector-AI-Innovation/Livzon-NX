@@ -277,7 +277,7 @@ export default function CandidateDetailClient({ candidate }: CandidateDetailClie
                 onClick={() => setPreviewOpen(true)}
                 style={{ padding: 0, height: 'auto' }}
               >
-                <span className="text-blue-600 hover:text-blue-800">{candidate.resume_attachment.name}</span>
+                <span className="text-[var(--color-info)] hover:underline">{candidate.resume_attachment.name}</span>
                 <EyeOutlined className="ml-1 text-gray-400" />
               </Button>
             ) : '-'}

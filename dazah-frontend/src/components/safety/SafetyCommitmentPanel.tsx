@@ -1103,7 +1103,7 @@ export function SafetyCommitmentPanel({
                         style={{
                           maxHeight: 60,
                           marginTop: 4,
-                          background: '#fff',
+                          background: 'var(--color-canvas)',
                           padding: '2px 8px',
                           borderRadius: 4,
                         }}

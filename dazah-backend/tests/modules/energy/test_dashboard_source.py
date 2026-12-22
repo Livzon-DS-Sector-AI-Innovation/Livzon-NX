@@ -68,7 +68,10 @@ def source_book(electricity=False):
 
 
 @pytest.mark.asyncio
-async def test_archived_workshop_results_follow_confirmed_sources(db_session):
+@pytest.mark.parametrize("monthly_import", [False, True])
+async def test_archived_workshop_results_follow_confirmed_sources(
+    db_session, monthly_import
+):
     first, second = date(2096, 10, 1), date(2096, 10, 2)
     book = openpyxl.Workbook()
     power = book.active
@@ -128,6 +131,16 @@ async def test_archived_workshop_results_follow_confirmed_sources(db_session):
             ]
         ],
     }
+    if monthly_import:
+        numeric["sheets"].extend(
+            {
+                "name": name,
+                "headers": ["日期", ""],
+                "cells": [{"date": str(first), "column": 2, "value": 0}],
+            }
+            for name in (*SOURCE_CATEGORIES, "日用量")
+            if name != "电量"
+        )
     for batch in (payload, numeric):
         db_session.add(
             EnergyImportBatch(
@@ -154,15 +167,21 @@ async def test_archived_workshop_results_follow_confirmed_sources(db_session):
             )
             assert result.status_code == 200
             cells = result.json()["data"]["rows"][1]["cells"]
-            assert Decimal(cells["3"]["value"]) == 36
-            assert cells["3"]["provenance"]["sources"][0]["original_cell"] == "B2"
-            assert cells["3"]["provenance"]["sources"][0]["cell"] == "B3"
-            assert Decimal(cells["6"]["value"]) == expected
-            assert cells["6"]["provenance"]["formula"] == formula
-            assert cells["6"]["provenance"]["original_formula"] in {
-                "=冰水量!D3",
-                "=冰水量!E3",
-            }
+            if monthly_import:
+                assert Decimal(cells["3"]["value"]) == 15
+                assert Decimal(cells["6"]["value"]) == 900
+                assert cells["3"]["provenance"]["source_kind"] == "excel"
+                assert result.json()["data"]["rows"][0]["cells"]["3"]["value"] is None
+            else:
+                assert Decimal(cells["3"]["value"]) == 36
+                assert cells["3"]["provenance"]["sources"][0]["original_cell"] == "B2"
+                assert cells["3"]["provenance"]["sources"][0]["cell"] == "B3"
+                assert Decimal(cells["6"]["value"]) == expected
+                assert cells["6"]["provenance"]["formula"] == formula
+                assert cells["6"]["provenance"]["original_formula"] in {
+                    "=冰水量!D3",
+                    "=冰水量!E3",
+                }
             result = await client.put(
                 "/input-number",
                 json={
@@ -185,8 +204,12 @@ async def test_archived_workshop_results_follow_confirmed_sources(db_session):
             BytesIO(exported.content), read_only=True
         )
         try:
-            assert exported_book["201-1车间"]["C3"].value == 36
-            assert exported_book["201-1车间"]["F3"].value == 65
+            assert exported_book["201-1车间"]["C3"].value == (
+                15 if monthly_import else 36
+            )
+            assert exported_book["201-1车间"]["F3"].value == (
+                900 if monthly_import else 65
+            )
         finally:
             exported_book.close()
         assert numeric["sheets"][1]["cells"][1]["value"] == 900
@@ -359,11 +382,11 @@ async def test_daily_report_calculates_workbook_with_submitted_inputs(monkeypatc
         catalog = (
             await client.get("/reporting/datasets", params={"year": 2028, "month": 2})
         ).json()["data"]
-        assert {item["name"]: item["kind"] for item in catalog} == {
-            "饮用水码": "reading",
-            "电量": "mixed",
-            "饮用水量": "usage",
-        }
+        kinds = {item["name"]: item["kind"] for item in catalog}
+        assert len(kinds) == len(catalog) == 21
+        assert kinds["饮用水码"] == "reading"
+        assert kinds["电量"] == "mixed"
+        assert kinds["饮用水量"] == kinds["日用量"] == kinds["101车间"] == "usage"
 
         async def report(dataset):
             response = await client.get(

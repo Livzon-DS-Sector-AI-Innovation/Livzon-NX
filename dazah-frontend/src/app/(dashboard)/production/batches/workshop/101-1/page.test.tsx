@@ -15,6 +15,7 @@ const navigation = vi.hoisted(() => ({
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
 }))
 
+vi.mock('@/actions/page-export', () => ({ authorizePageExport: vi.fn().mockResolvedValue(true) }))
 vi.mock('next/navigation', () => navigation)
 
 const actions = vi.hoisted(() => ({
@@ -376,6 +377,11 @@ describe('SeedCulturePage (101-1) 林可台账', () => {
       (b) => (b.textContent || '').includes('导出Excel'),
     )
     expect(exportBtn).toBeTruthy()
+    act(() => clearProductionAuthForTest())
+    expect(exportBtn?.disabled).toBe(true)
+    exportBtn?.click()
+    expect(xlsxMocks.writeFile).not.toHaveBeenCalled()
+    act(() => setProductionAdminForTest())
     expect((exportBtn as HTMLButtonElement).disabled).toBe(false)
     await act(async () => {
       exportBtn!.click()

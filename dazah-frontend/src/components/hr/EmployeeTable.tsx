@@ -73,7 +73,7 @@ export default function EmployeeTable({
       width: 90,
       fixed: 'left' as const,
       render: (text: string, record: Employee) => (
-        <a onClick={() => onView(record)} className="text-blue-600 hover:text-blue-800 cursor-pointer">
+        <a onClick={() => onView(record)} className="text-[var(--color-info)] hover:underline cursor-pointer">
           {text}
         </a>
       ) },

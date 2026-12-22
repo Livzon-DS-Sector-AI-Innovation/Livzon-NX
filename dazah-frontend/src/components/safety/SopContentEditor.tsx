@@ -32,8 +32,8 @@ const TOKENS = {
   hairline: T.hairline,
   hairlineSoft: T.hairlineSoft,
   cardTintLavender: T.cardTintLavender,
-  brandPurple800: '#391c57',
-  semanticSuccess: '#1aae39',
+  brandPurple800: 'var(--color-primary)',
+  semanticSuccess: 'var(--color-success)',
   error: '#e03131'
 } as const
 
@@ -587,7 +587,7 @@ function serializeEmergencyBlocks(blocks: EmergencyBlock[], preamble: string): s
 
 const PREVIEW_CSS = `
   .sop-paper h1 {
-    font-size: 22px; font-weight: 700; line-height: 1.35; color: #000000;
+    font-size: 22px; font-weight: 700; line-height: 1.35; color: var(--color-ink);
     border-bottom: 2px solid ${TOKENS.primary}; padding-bottom: 8px; margin: 0 0 20px 0;
   }
   .sop-paper h2 {
@@ -617,7 +617,7 @@ const PREVIEW_CSS = `
     padding: 6px 8px; border: 1px solid ${TOKENS.hairline}; font-size: 13px;
     color: ${TOKENS.ink}; line-height: 1.5;
   }
-  .sop-paper tbody tr:nth-child(even) { background: #fafaf9; }
+  .sop-paper tbody tr:nth-child(even) { background: var(--color-surface-soft); }
   .sop-paper tbody tr:nth-child(odd)  { background: ${TOKENS.canvas}; }
   .sop-paper ul, .sop-paper ol { margin: 8px 0; padding-left: 28px; }
   .sop-paper li { margin: 4px 0; line-height: 1.7; color: ${TOKENS.ink}; font-size: 15px; }
@@ -662,7 +662,7 @@ const PREVIEW_CSS = `
     color: ${TOKENS.ink}; background: transparent; padding: 2px 4px; font-family: inherit;
   }
   .sop-paper .sig-table .sig-cell input:focus, .sop-paper .sig-table .ver-cell input:focus {
-    background: #fafaf9;
+    background: var(--color-surface-soft);
   }
   .sop-paper .sig-table .ver-changes input { text-align: left; }
 
@@ -691,7 +691,7 @@ const PREVIEW_CSS = `
   }
   .sop-paper .content-table td input:focus,
   .sop-paper .content-table td textarea:focus {
-    background: #f8f7ff; box-shadow: inset 0 0 0 1px ${TOKENS.primary};
+    background: var(--color-primary-soft); box-shadow: inset 0 0 0 1px ${TOKENS.primary};
   }
   .sop-paper .content-table .col-del {
     width: 32px; text-align: center; vertical-align: middle; padding: 0;
@@ -711,7 +711,7 @@ const PREVIEW_CSS = `
   .sop-paper .structured-block .block-input {
     width: 100%; border: none; outline: none; resize: vertical;
     font-size: 14px; line-height: 1.7; color: ${TOKENS.ink};
-    background: #fcfcfb; padding: 8px 10px; border-radius: 4px;
+    background: var(--color-surface-soft); padding: 8px 10px; border-radius: 4px;
     font-family: inherit;
     box-shadow: 0 0 0 1px ${TOKENS.hairlineSoft};
     transition: box-shadow 0.15s;
@@ -787,7 +787,7 @@ const PREVIEW_CSS = `
 
   .sop-paper .chapter-preamble-text {
     font-size: 14px; line-height: 1.8; color: ${TOKENS.ink}; margin-bottom: 12px;
-    padding: 8px 10px; background: #fcfcfb; border-radius: 4px;
+    padding: 8px 10px; background: var(--color-surface-soft); border-radius: 4px;
     box-shadow: 0 0 0 1px ${TOKENS.hairlineSoft};
   }
   .sop-paper .chapter-preamble-text textarea {
@@ -1147,7 +1147,7 @@ export default function SopContentEditor({
         {table ? (
           <EditableContentTable table={table} onChange={handleTableChange} />
         ) : (
-          <div style={{ padding: '12px 14px', color: TOKENS.muted, fontSize: 13, background: '#fafaf9', borderRadius: RADIUS.sm, textAlign: 'center' }}>
+          <div style={{ padding: '12px 14px', color: TOKENS.muted, fontSize: 13, background: 'var(--color-surface-soft)', borderRadius: RADIUS.sm, textAlign: 'center' }}>
             未能识别表格，请检查 Markdown 格式
           </div>
         )}
@@ -1806,7 +1806,7 @@ export default function SopContentEditor({
             size="small"
             style={{
               height: 32, paddingLeft: 14, paddingRight: 14, fontSize: 13, fontWeight: 500,
-              borderRadius: RADIUS.sm, background: TOKENS.primary, borderColor: TOKENS.primary,
+              borderRadius: RADIUS.sm, background: 'var(--color-primary-fill)', borderColor: TOKENS.primary,
               boxShadow: 'none'
             }}
           >
@@ -1914,7 +1914,7 @@ export default function SopContentEditor({
       <style dangerouslySetInnerHTML={{ __html: `
         .sop-paper-scroll::-webkit-scrollbar { width: 8px; }
         .sop-paper-scroll::-webkit-scrollbar-track { background: transparent; }
-        .sop-paper-scroll::-webkit-scrollbar-thumb { background: #c8c4be; border-radius: 9999px; }
+        .sop-paper-scroll::-webkit-scrollbar-thumb { background: var(--color-hairline-strong); border-radius: 9999px; }
         .sop-paper-scroll::-webkit-scrollbar-thumb:hover { background: #a4a097; }
       `}} />
     </div>

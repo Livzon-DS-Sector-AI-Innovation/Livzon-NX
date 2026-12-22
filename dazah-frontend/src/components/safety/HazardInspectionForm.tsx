@@ -195,8 +195,8 @@ export default function HazardInspectionForm({
     <Card
       style={{
         borderRadius: 12,
-        border: '1px solid #e5e3df',
-        borderLeft: '4px solid #5645d4',
+        border: '1px solid var(--color-hairline)',
+        borderLeft: '4px solid var(--color-primary)',
       }}
       styles={{ body: { padding: '20px 24px' } }}
     >
@@ -207,13 +207,13 @@ export default function HazardInspectionForm({
           gap: 10,
           marginBottom: 24,
           paddingBottom: 16,
-          borderBottom: '1px solid #ede9e4',
+          borderBottom: '1px solid var(--color-hairline-soft)',
         }}
       >
-        <SearchOutlined style={{ color: '#5645d4', fontSize: 18 }} />
+        <SearchOutlined style={{ color: 'var(--color-primary)', fontSize: 18 }} />
         <div>
-          <span style={{ fontSize: 15, fontWeight: 600, color: '#1a1a1a' }}>登记隐患信息</span>
-          <Text type="secondary" style={{ display: 'block', fontSize: 13, color: '#5d5b54' }}>
+          <span style={{ fontSize: 15, fontWeight: 600, color: 'var(--color-ink)' }}>登记隐患信息</span>
+          <Text type="secondary" style={{ display: 'block', fontSize: 13, color: 'var(--color-slate)' }}>
             填写隐患基本信息并上传图片，AI 将自动识别并回填分类信息
           </Text>
         </div>
@@ -270,11 +270,11 @@ export default function HazardInspectionForm({
                   const dept = parts.slice(1).join(' - ')
                   return (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '4px 0' }}>
-                      <Avatar size={28} style={{ backgroundColor: '#5645d4', flexShrink: 0, fontSize: 12, fontWeight: 600 }}>
+                      <Avatar size={28} style={{ backgroundColor: 'var(--color-primary-fill)', flexShrink: 0, fontSize: 12, fontWeight: 600 }}>
                         {name.charAt(0)}
                       </Avatar>
                       <div style={{ lineHeight: 1.3 }}>
-                        <Text style={{ fontSize: 14, fontWeight: 500, color: '#1a1a1a', display: 'block' }}>
+                        <Text style={{ fontSize: 14, fontWeight: 500, color: 'var(--color-ink)', display: 'block' }}>
                           {name}
                         </Text>
                         {dept && (
@@ -343,7 +343,7 @@ export default function HazardInspectionForm({
 
         <div style={{ marginBottom: 8 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <CameraOutlined style={{ color: '#5645d4', fontSize: 14 }} />
+            <CameraOutlined style={{ color: 'var(--color-primary)', fontSize: 14 }} />
             <Text strong style={{ fontSize: 14 }}>隐患图片上传</Text>
           </div>
           <Text type="secondary" style={{ display: 'block', fontSize: 12, marginTop: 4 }}>

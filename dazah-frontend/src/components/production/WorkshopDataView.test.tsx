@@ -15,6 +15,7 @@ const prodActions = vi.hoisted(() => ({
 }))
 
 vi.mock('@/actions/production', () => prodActions)
+vi.mock('@/actions/page-export', () => ({ authorizePageExport: vi.fn().mockResolvedValue(false) }))
 
 import WorkshopDataView from './WorkshopDataView'
 
@@ -65,6 +66,22 @@ describe('WorkshopDataView', () => {
     clearProductionAuthForTest()
     container?.remove()
     vi.clearAllMocks()
+  })
+
+  it.each(['102-2', '201-1', '203-3'] as const)('loads only batches owned by %s across pages', async code => {
+    prodActions.getBatches
+      .mockResolvedValueOnce({ code: 200, data: BATCHES, meta: { total: 3 } })
+      .mockResolvedValueOnce({ code: 200, data: [{ ...BATCHES[0], workshop_code: code, batch_no: 'LOCAL' }], meta: { total: 3 } })
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+    await act(async () => root.render(
+      <App><WorkshopDataView workshopName={code} pageKey={`production:batches:workshop-${code}`} /></App>,
+    ))
+    expect(prodActions.getBatches).toHaveBeenLastCalledWith({ page: 2, page_size: 200 })
+    expect(container.textContent).toContain('LOCAL')
+    expect(container.textContent).not.toContain('B-001')
+    expect(container.textContent).not.toContain('B-002')
   })
 
   it('renders stats and batch table from getBatches', async () => {

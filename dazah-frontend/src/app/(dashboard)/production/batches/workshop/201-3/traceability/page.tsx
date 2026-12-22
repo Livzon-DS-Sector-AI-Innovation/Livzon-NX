@@ -1,4 +1,5 @@
 'use client'
+import { authorizePageExport } from '@/actions/page-export'
 import PlatformNotice from '@/components/shared/PlatformNotice'
 // 全链路追溯页面 — DR 多拉菌素批次血链横向流程图 + 收率递推 + 断链标注 + 分析面板
 // 数据源：/api/v1/production/dr（六工段表隐式关联，无 batch_lineage 血链表）
@@ -33,14 +34,14 @@ const STAGES = [
 
 // ── DR 工段颜色/图标映射 ──
 const STAGE_CONFIG: Record<string, { color: string; icon: React.ReactNode; bg: string; label: string }> = {
-  fermentation: { color: '#52c41a', bg: '#f6ffed', icon: <ExperimentOutlined />, label: '发酵批' },
-  extraction: { color: '#1890ff', bg: '#e6f7ff', icon: <FilterOutlined />, label: '萃取批' },
-  chromatography: { color: '#722ed1', bg: '#f9f0ff', icon: <FilterOutlined />, label: '层析及一次结晶' },
-  first_refinement: { color: '#fa8c16', bg: '#fff7e6', icon: <BulbOutlined />, label: '一次精制' },
-  second_refinement: { color: '#eb2f96', bg: '#fff0f6', icon: <CalculatorOutlined />, label: '二次精制' },
-  third_refinement: { color: '#fa541c', bg: '#fff2e8', icon: <CheckCircleOutlined />, label: '三次精制' },
-  fourth_refinement: { color: '#13c2c2', bg: '#e6fffb', icon: <TrophyOutlined />, label: '四次精制' },
-  recovery: { color: '#999', bg: '#f5f5f5', icon: <ReloadOutlined />, label: '回收粉/母液' },
+  fermentation: { color: '#52c41a', bg: 'var(--color-success-soft)', icon: <ExperimentOutlined />, label: '发酵批' },
+  extraction: { color: '#1890ff', bg: 'var(--color-info-soft)', icon: <FilterOutlined />, label: '萃取批' },
+  chromatography: { color: '#722ed1', bg: 'var(--color-primary-soft)', icon: <FilterOutlined />, label: '层析及一次结晶' },
+  first_refinement: { color: '#fa8c16', bg: 'var(--color-warning-soft)', icon: <BulbOutlined />, label: '一次精制' },
+  second_refinement: { color: '#eb2f96', bg: 'var(--color-error-soft)', icon: <CalculatorOutlined />, label: '二次精制' },
+  third_refinement: { color: '#fa541c', bg: 'var(--color-warning-soft)', icon: <CheckCircleOutlined />, label: '三次精制' },
+  fourth_refinement: { color: '#13c2c2', bg: 'var(--color-success-soft)', icon: <TrophyOutlined />, label: '四次精制' },
+  recovery: { color: '#999', bg: 'var(--color-surface-soft)', icon: <ReloadOutlined />, label: '回收粉/母液' },
 }
 
 // ── 流程图节点组件 ──
@@ -76,7 +77,7 @@ interface TraceStage {
 
 function FlowNode({ node, isTarget }: { node: TraceNode; isTarget: boolean }) {
   const { token } = theme.useToken()
-  const cfg = STAGE_CONFIG[node.stage] || { color: '#999', bg: '#f5f5f5', icon: null }
+  const cfg = STAGE_CONFIG[node.stage] || { color: '#999', bg: 'var(--color-surface-soft)', icon: null }
   const isSib = node.is_sibling
   // 投入明细（混批展开式）：全部兄弟批 + 投入合计 + 收率对账
   const feeds = node.feeds || []
@@ -104,7 +105,7 @@ function FlowNode({ node, isTarget }: { node: TraceNode; isTarget: boolean }) {
         bodyStyle={{ padding: '10px 12px' }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-          <span style={{ color: node.broken ? '#ff4d4f' : cfg.color, fontSize: 16 }}>{cfg.icon}</span>
+          <span style={{ color: node.broken ? 'var(--color-error)' : cfg.color, fontSize: 16 }}>{cfg.icon}</span>
           <Text strong style={{ fontSize: 12, color: node.broken ? token.colorError : token.colorText }}>
             {node.broken ? '⚠ ' : ''}{node.label}
           </Text>
@@ -114,15 +115,15 @@ function FlowNode({ node, isTarget }: { node: TraceNode; isTarget: boolean }) {
           <Tag color="blue" style={{ marginBottom: 4, fontSize: 10 }}>同源</Tag>
         )}
         {node.detail && (
-          <div style={{ fontSize: 11, color: '#666', lineHeight: '16px' }}>{node.detail}</div>
+          <div style={{ fontSize: 11, color: 'var(--color-slate)', lineHeight: '16px' }}>{node.detail}</div>
         )}
         {/* 本段损耗（精制/干燥段：投入折纯 − 产出折纯/干粉） */}
         {node.loss_kg != null && node.loss_rate != null && (
           <div style={{
             marginTop: 6, padding: '4px 6px', borderRadius: 4, fontSize: 11, lineHeight: '16px',
-            background: node.loss_level === 'red' ? '#fff1f0' : node.loss_level === 'yellow' ? '#fffbe6' : '#f6ffed',
-            border: node.loss_level === 'red' ? '1px solid #ffccc7' : node.loss_level === 'yellow' ? '1px solid #ffe58f' : '1px solid #b7eb8f',
-            color: node.loss_level === 'red' ? '#cf1322' : node.loss_level === 'yellow' ? '#d46b08' : '#389e0d',
+            background: node.loss_level === 'red' ? 'var(--color-error-soft)' : node.loss_level === 'yellow' ? 'var(--color-warning-soft)' : 'var(--color-success-soft)',
+            border: node.loss_level === 'red' ? '1px solid var(--color-error)' : node.loss_level === 'yellow' ? '1px solid var(--color-warning)' : '1px solid var(--color-success)',
+            color: node.loss_level === 'red' ? 'var(--color-error)' : node.loss_level === 'yellow' ? 'var(--color-warning)' : 'var(--color-success)',
           }}>
             <span style={{ fontWeight: 600 }}>本段损耗 {Number(node.loss_kg).toFixed(2)}kg</span>
             <span style={{ marginLeft: 6 }}>
@@ -138,11 +139,11 @@ function FlowNode({ node, isTarget }: { node: TraceNode; isTarget: boolean }) {
         {node.loss_breakdown && (node.loss_breakdown.recorded || node.loss_kg != null) && (
           <div style={{
             marginTop: 6, padding: '3px 6px', borderRadius: 4, fontSize: 10, lineHeight: '15px',
-            background: '#fafafa', border: '1px solid #f0f0f0', color: '#888',
+            background: 'var(--color-surface-soft)', border: '1px solid var(--color-hairline-soft)', color: 'var(--color-steel)',
           }}>
             {node.loss_breakdown.recorded ? (
               <div>
-                <span style={{ color: '#666' }}>损耗去向</span>
+                <span style={{ color: 'var(--color-slate)' }}>损耗去向</span>
                 {node.loss_breakdown.mother_liquor_kg != null && (
                   <span style={{ marginLeft: 6 }}>母液带走 {node.loss_breakdown.mother_liquor_kg}kg</span>
                 )}
@@ -160,7 +161,7 @@ function FlowNode({ node, isTarget }: { node: TraceNode; isTarget: boolean }) {
         )}
         {/* 投入明细（混批展开式）：全部兄弟批 + 投入合计 + 收率对账 */}
         {showFeeds && (
-          <div style={{ marginTop: 6, borderTop: '1px dashed #e8e8e8', paddingTop: 6, fontSize: 11, color: '#666' }}>
+          <div style={{ marginTop: 6, borderTop: '1px dashed var(--color-hairline)', paddingTop: 6, fontSize: 11, color: 'var(--color-slate)' }}>
             <div style={{ fontWeight: 500, marginBottom: 2 }}>投入 {feeds.length} 批</div>
             {feeds.map((f: { batch_no: string; label?: string; qty: number }) => (
               <div key={f.batch_no} style={{ display: 'flex', justifyContent: 'space-between', lineHeight: '18px' }}>
@@ -170,7 +171,7 @@ function FlowNode({ node, isTarget }: { node: TraceNode; isTarget: boolean }) {
             ))}
             {inputTotal > 0 && (
               <>
-                <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid #f0f0f0', marginTop: 2, paddingTop: 2, fontWeight: 600 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: '1px solid var(--color-hairline-soft)', marginTop: 2, paddingTop: 2, fontWeight: 600 }}>
                   <span>投入合计</span><span>{inputTotal.toFixed(2)}kg</span>
                 </div>
                 {outQty != null && (
@@ -178,7 +179,7 @@ function FlowNode({ node, isTarget }: { node: TraceNode; isTarget: boolean }) {
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2 }}>
                       <span>产出</span><span>{outQty.toFixed(2)}kg</span>
                     </div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2, color: yieldClosed ? '#52c41a' : '#fa8c16', fontWeight: 500 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2, color: yieldClosed ? 'var(--color-success)' : 'var(--color-warning)', fontWeight: 500 }}>
                       <span>对账收率</span>
                       <span>
                         {calcYr?.toFixed(1)}%
@@ -296,7 +297,7 @@ function StageFlowChart({ stages, targetBatch, targetStage }: { stages: any[]; t
         <svg style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 1, overflow: 'visible' }}>
           {sibLines.map((l, i) => (
             <line key={i} x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2}
-              stroke="#1890ff" strokeWidth={1.5} strokeDasharray="5 4" />
+              stroke="var(--color-info, #1890ff)" strokeWidth={1.5} strokeDasharray="5 4" />
           ))}
         </svg>
         {stages.map((sg: any, sgIdx: number) => (
@@ -316,7 +317,7 @@ function StageFlowChart({ stages, targetBatch, targetStage }: { stages: any[]; t
                 }}>
                   {g.group && (
                     <div style={{
-                      alignSelf: 'flex-start', background: '#e6f7ff', color: '#1890ff',
+                      alignSelf: 'flex-start', background: 'var(--color-info-soft)', color: 'var(--color-info)',
                       borderRadius: 3, padding: '1px 6px', fontSize: 10, fontWeight: 500,
                     }}>
                       同源 {g.group}
@@ -355,7 +356,7 @@ function CumulativeYieldBar({ stages }: { stages: any[] }) {
     <Card size="small" title="累计收率递推（主线）" style={{ marginTop: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 0, flexWrap: 'wrap' }}>
         <Tag color="blue" style={{ fontSize: 12 }}>100%</Tag>
-        <ArrowRightOutlined style={{ color: '#bbb', fontSize: 12 }} />
+        <ArrowRightOutlined style={{ color: 'var(--color-stone)', fontSize: 12 }} />
         {chain.map((c, i) => {
           cumulative *= c.yr / 100
           return (
@@ -363,9 +364,9 @@ function CumulativeYieldBar({ stages }: { stages: any[] }) {
               <Tag color={c.yr >= 90 ? 'green' : c.yr >= 80 ? 'orange' : 'red'} style={{ fontSize: 12 }}>
                 {c.label}: {c.yr.toFixed(1)}%
               </Tag>
-              <ArrowRightOutlined style={{ color: '#bbb', fontSize: 12 }} />
+              <ArrowRightOutlined style={{ color: 'var(--color-stone)', fontSize: 12 }} />
               <Tag color="blue" style={{ fontSize: 12 }}>{cumulative.toFixed(1)}%</Tag>
-              {i < chain.length - 1 && <ArrowRightOutlined style={{ color: '#bbb', fontSize: 12 }} />}
+              {i < chain.length - 1 && <ArrowRightOutlined style={{ color: 'var(--color-stone)', fontSize: 12 }} />}
             </span>
           )
         })}
@@ -390,7 +391,7 @@ function LossFunnelCard({ data }: { data: any }) {
   const maxOut = Math.max(...layers.map((l: { output_pure?: number }) => l.output_pure || 0))
   return (
     <Card size="small" title={`全程损耗漏斗 · ${data.target_batch}`} style={{ marginTop: 12 }}>
-      <div style={{ fontSize: 12, color: '#666', marginBottom: 8 }}>
+      <div style={{ fontSize: 12, color: 'var(--color-slate)', marginBottom: 8 }}>
         {data.overall_yield != null && (
           <Text strong style={{ color: LOSS_COLORS[data.overall_yield >= 95 ? 'green' : data.overall_yield >= 85 ? 'yellow' : 'red'] }}>
             全程收率 {data.overall_yield}%
@@ -400,7 +401,7 @@ function LossFunnelCard({ data }: { data: any }) {
           <Text style={{ marginLeft: 12 }}>全程损耗 {data.overall_loss}kg</Text>
         )}
         {data.notes?.map((n: string, i: number) => (
-          <div key={i} style={{ color: '#fa8c16', marginTop: 4 }}>⚠ {n}</div>
+          <div key={i} style={{ color: 'var(--color-warning)', marginTop: 4 }}>⚠ {n}</div>
         ))}
       </div>
       {layers.map((l: any, i: number) => {
@@ -422,8 +423,8 @@ function LossFunnelCard({ data }: { data: any }) {
               border: `1px solid ${token.colorBorder}`, borderRadius: 4, padding: '2px 8px', fontSize: 11, color: token.colorTextSecondary,
             }}>
               产出 {l.output_pure?.toFixed(2)}kg
-              {l.input_pure != null && <span style={{ color: '#999' }}>（投入 {l.input_pure.toFixed(2)}kg）</span>}
-              {l.note && <span style={{ marginLeft: 6, color: '#fa8c16' }}>· {l.note}</span>}
+              {l.input_pure != null && <span style={{ color: 'var(--color-steel)' }}>（投入 {l.input_pure.toFixed(2)}kg）</span>}
+              {l.note && <span style={{ marginLeft: 6, color: 'var(--color-warning)' }}>· {l.note}</span>}
             </div>
           </div>
         )
@@ -477,7 +478,7 @@ function LossStatsPanel({ data }: { data: any }) {
               { title: '批次', dataIndex: 'count', key: 'count', width: 60 },
               { title: '平均收率', dataIndex: 'avg_yield', key: 'avg_yield', width: 90,
                 render: (v: number) => (
-                  <Text strong style={{ color: v >= 90 ? '#52c41a' : v >= 80 ? '#faad14' : '#f5222d' }}>
+                  <Text strong style={{ color: v >= 90 ? 'var(--color-success)' : v >= 80 ? 'var(--color-warning)' : 'var(--color-error)' }}>
                     {v.toFixed(1)}%
                   </Text>
                 ) },
@@ -582,6 +583,7 @@ function TraceabilityPage() {
   }, [batchNo, stage, message])
 
   const exportFlow = useCallback(async () => {
+    if (!await authorizePageExport(PRODUCTION_PAGE_KEYS.workshop2013)) return
     if (!flowRef.current) return
     try {
       const dataUrl = await toPng(flowRef.current, { backgroundColor: token.colorBgContainer, pixelRatio: 2 })
@@ -672,7 +674,7 @@ function TraceabilityPage() {
       <style>{`
         .trace-flow-wrap { display: flex; align-items: flex-start; overflow-x: auto; padding: 16px 8px; gap: 0; }
         .trace-flow-wrap::-webkit-scrollbar { height: 6px; }
-        .trace-flow-wrap::-webkit-scrollbar-thumb { background: #d9d9d9; border-radius: 3px; }
+        .trace-flow-wrap::-webkit-scrollbar-thumb { background: var(--color-hairline-strong); border-radius: 3px; }
       `}</style>
 
       {/* ── 工段导航栏 ── */}
@@ -697,7 +699,7 @@ function TraceabilityPage() {
             onClick={() => router.push('/production/batches/workshop/201-3')}>
             返回车间
           </Button>
-          <NodeIndexOutlined style={{ color: '#13c2c2', marginRight: 8 }} />
+          <NodeIndexOutlined style={{ color: 'var(--color-success)', marginRight: 8 }} />
           全链路批次追溯 · DR 多拉菌素
           <Text type="secondary" style={{ fontSize: 14, marginLeft: 12 }}>六工段血链 · 断链标注 · 收率递推 · 分析面板</Text>
         </Title>
@@ -706,21 +708,21 @@ function TraceabilityPage() {
       {/* ── 搜索区 ── */}
       <Card size="small" style={{ marginBottom: 16 }}>
         <Space>
-          <span style={{ fontSize: 13, color: '#666' }}>工段:</span>
+          <span style={{ fontSize: 13, color: 'var(--color-slate)' }}>工段:</span>
           <Select
             value={stage}
             onChange={setStage}
             options={STAGE_OPTIONS}
             style={{ width: 150 }}
           />
-          <span style={{ fontSize: 13, color: '#666' }}>批号:</span>
+          <span style={{ fontSize: 13, color: 'var(--color-slate)' }}>批号:</span>
           <Input
             placeholder="如 DR-F2-24003-1/2"
             value={batchNo}
             onChange={e => setBatchNo(e.target.value)}
             onPressEnter={doTrace}
             style={{ width: 240 }}
-            prefix={<SearchOutlined style={{ color: '#bbb' }} />}
+            prefix={<SearchOutlined style={{ color: 'var(--color-stone)' }} />}
           />
           <Button type="primary" icon={<SearchOutlined />} onClick={doTrace} loading={loading}>
             追溯
@@ -811,7 +813,7 @@ function TraceabilityPage() {
                       ) : '-' },
                   ]}
                 />
-                <div style={{ marginTop: 8, fontSize: 12, color: '#666' }}>
+                <div style={{ marginTop: 8, fontSize: 12, color: 'var(--color-slate)' }}>
                   {(() => {
                     const rows = traceData.stages
                       .filter((sg: TraceStage) => sg.nodes.some((n: TraceNode) => n.yield_rate != null && !n.broken))
@@ -924,12 +926,12 @@ function TraceabilityPage() {
                   <Title level={5} style={{ marginTop: 16 }}>断链清单统计（投料无源头）</Title>
                   <Row gutter={12}>
                     <Col span={12}>
-                      <Card size="small" style={{ background: '#fff1f0', borderColor: '#ffccc7' }}>
-                        <Text strong style={{ color: '#cf1322' }}>层析投料萃取表查不到</Text>
-                        <div style={{ fontSize: 22, fontWeight: 700, color: '#cf1322' }}>
+                      <Card size="small" style={{ background: 'var(--color-error-soft)', borderColor: 'var(--color-error)' }}>
+                        <Text strong style={{ color: 'var(--color-error)' }}>层析投料萃取表查不到</Text>
+                        <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--color-error)' }}>
                           {covBroken.extraction_feeds_not_in_extraction?.count ?? 0}
                         </div>
-                        <div style={{ fontSize: 11, color: '#999', marginTop: 4 }}>
+                        <div style={{ fontSize: 11, color: 'var(--color-steel)', marginTop: 4 }}>
                           {(covBroken.extraction_feeds_not_in_extraction?.batches || []).slice(0, 6).map((b: string) => (
                             <Tag key={b} color="red" style={{ fontSize: 10, marginBottom: 2 }}>{b}</Tag>
                           ))}
@@ -937,12 +939,12 @@ function TraceabilityPage() {
                       </Card>
                     </Col>
                     <Col span={12}>
-                      <Card size="small" style={{ background: '#fff1f0', borderColor: '#ffccc7' }}>
-                        <Text strong style={{ color: '#cf1322' }}>三次投料二次表查不到（DR-F2）</Text>
-                        <div style={{ fontSize: 22, fontWeight: 700, color: '#cf1322' }}>
+                      <Card size="small" style={{ background: 'var(--color-error-soft)', borderColor: 'var(--color-error)' }}>
+                        <Text strong style={{ color: 'var(--color-error)' }}>三次投料二次表查不到（DR-F2）</Text>
+                        <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--color-error)' }}>
                           {covBroken.third_feeds_not_in_second?.count ?? 0}
                         </div>
-                        <div style={{ fontSize: 11, color: '#999', marginTop: 4 }}>
+                        <div style={{ fontSize: 11, color: 'var(--color-steel)', marginTop: 4 }}>
                           {(covBroken.third_feeds_not_in_second?.batches || []).slice(0, 6).map((b: string) => (
                             <Tag key={b} color="red" style={{ fontSize: 10, marginBottom: 2 }}>{b}</Tag>
                           ))}
@@ -950,12 +952,12 @@ function TraceabilityPage() {
                       </Card>
                     </Col>
                     <Col span={12}>
-                      <Card size="small" style={{ marginTop: 12, background: '#fff1f0', borderColor: '#ffccc7' }}>
-                        <Text strong style={{ color: '#cf1322' }}>四次投料三次表查不到（DR-F3）</Text>
-                        <div style={{ fontSize: 22, fontWeight: 700, color: '#cf1322' }}>
+                      <Card size="small" style={{ marginTop: 12, background: 'var(--color-error-soft)', borderColor: 'var(--color-error)' }}>
+                        <Text strong style={{ color: 'var(--color-error)' }}>四次投料三次表查不到（DR-F3）</Text>
+                        <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--color-error)' }}>
                           {covBroken.fourth_feeds_not_in_third?.count ?? 0}
                         </div>
-                        <div style={{ fontSize: 11, color: '#999', marginTop: 4 }}>
+                        <div style={{ fontSize: 11, color: 'var(--color-steel)', marginTop: 4 }}>
                           {(covBroken.fourth_feeds_not_in_third?.batches || []).slice(0, 6).map((b: string) => (
                             <Tag key={b} color="red" style={{ fontSize: 10, marginBottom: 2 }}>{b}</Tag>
                           ))}
@@ -963,12 +965,12 @@ function TraceabilityPage() {
                       </Card>
                     </Col>
                     <Col span={12}>
-                      <Card size="small" style={{ marginTop: 12, background: '#fffbe6', borderColor: '#ffe58f' }}>
-                        <Text strong style={{ color: '#d46b08' }}>特殊投料标签（回收粉/母液/重结晶粉）</Text>
-                        <div style={{ fontSize: 22, fontWeight: 700, color: '#d46b08' }}>
+                      <Card size="small" style={{ marginTop: 12, background: 'var(--color-warning-soft)', borderColor: 'var(--color-warning)' }}>
+                        <Text strong style={{ color: 'var(--color-warning)' }}>特殊投料标签（回收粉/母液/重结晶粉）</Text>
+                        <div style={{ fontSize: 22, fontWeight: 700, color: 'var(--color-warning)' }}>
                           {covBroken.special_feeds?.count ?? 0}
                         </div>
-                        <div style={{ fontSize: 11, color: '#999', marginTop: 4 }}>
+                        <div style={{ fontSize: 11, color: 'var(--color-steel)', marginTop: 4 }}>
                           {(covBroken.special_feeds?.batches || []).slice(0, 6).map((b: string) => (
                             <Tag key={b} color="orange" style={{ fontSize: 10, marginBottom: 2 }}>{b}</Tag>
                           ))}

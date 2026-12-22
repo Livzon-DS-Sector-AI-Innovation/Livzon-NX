@@ -139,7 +139,9 @@ async def test_requested_modules_pass_full_integration_check(monkeypatch):
     modules = [
         "production", "energy", "safety", "registration", "quality",
         "administration", "hr", "warehouse", "procurement",
+        "equipment", "research", "environment",
     ]
+    assert set(modules) == set(page_policy.PAGES_BY_MODULE)
     result = await PagePermissionService().integration_gaps_for_modules(
         None, module_codes=modules
     )

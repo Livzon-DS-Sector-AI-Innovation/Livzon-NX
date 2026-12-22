@@ -343,6 +343,9 @@ verify
     ("4a78c37fb128", "5782405bdc8b", None, False, "", 1),
     ("4a78c37fb128", "5782405bdc8b", None, False, "5782405bdc8b:4a78c37fb128", 0),
     ("4a78c37fb128", "5782405bdc8b", None, False, "5782405bdc8b:other", 1),
+    ("3db04b72c161", "4a78c37fb128", None, False, "", 1),
+    ("3db04b72c161", "4a78c37fb128", None, False, "4a78c37fb128:3db04b72c161", 0),
+    ("3db04b72c161", "4a78c37fb128", None, False, "4a78c37fb128:other", 1),
     ("3b7f1a2c5e40", "c7e3a1b9d5f2", None, False, "c7e3a1b9d5f2:3b7f1a2c5e40", 1),
 ])
 def test_migration_preconditions_block_writers_before_unapproved_change(

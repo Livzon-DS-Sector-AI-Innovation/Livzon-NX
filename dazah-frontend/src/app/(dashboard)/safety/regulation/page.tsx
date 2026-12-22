@@ -101,10 +101,10 @@ import dayjs from 'dayjs'
 const { Text } = Typography
 
 // ── 操作链接预设 ──
-const $link = actionLink('#0075de')
-const $danger = actionLink('#e03131')
-const $purple = actionLink('#5645d4')
-const $muted = actionLink('#787671')
+const $link = actionLink('var(--color-info)')
+const $danger = actionLink('var(--color-error)')
+const $purple = actionLink('var(--color-primary)')
+const $muted = actionLink('var(--color-steel)')
 
 // ── 车间/部门预设（与各车间安全资料目录对应） ──
 const WORKSHOP_OPTIONS = [
@@ -115,9 +115,9 @@ const WORKSHOP_OPTIONS = [
 
 // 合规审核结论展示配置
 const REVIEW_RESULT_META: Record<string, { label: string; color: string; bg: string }> = {
-  pass: { label: '合规', color: '#52c41a', bg: '#d9f3e1' },
-  conditional_pass: { label: '基本合规', color: '#d46b08', bg: '#ffe8d4' },
-  fail: { label: '不合规', color: '#e03131', bg: '#fde0e0' },
+  pass: { label: '合规', color: 'var(--color-success)', bg: 'var(--color-success-soft)' },
+  conditional_pass: { label: '基本合规', color: 'var(--color-warning)', bg: 'var(--color-warning-soft)' },
+  fail: { label: '不合规', color: 'var(--color-error)', bg: 'var(--color-error-soft)' },
 }
 
 const SEVERITY_COLOR: Record<string, CSSProperties> = {
@@ -723,7 +723,7 @@ export default function RegulationPage() {
     if (status === 'reviewed') return <span style={pillPurple}>已审核</span>
     if (status === 'generated') return <span style={pillInfo}>已生成</span>
     if (status === 'exported') return <span style={pillSuccess}>已导出</span>
-    return <span style={statusPill('#0891b2', '#cffafe')}>草稿</span>
+    return <span style={statusPill('var(--color-info)', 'var(--color-info-soft)')}>草稿</span>
     }
 
   // ========== Table Columns ==========
@@ -931,13 +931,13 @@ export default function RegulationPage() {
       render: (opinion: string) => {
         const opt = REVIEW_OPINION_OPTIONS.find((o) => o.value === opinion)
         if (!opinion) return <span style={pillDefault}>待审核</span>
-        const color = opt?.color || '#787671'
+        const color = opt?.color || 'var(--color-steel)'
         const bgMap: Record<string, string> = {
-          '#52c41a': '#d9f3e1',
-          '#faad14': '#ffe8d4',
-          '#ff4d4f': '#fde0ec',
+          '#52c41a': 'var(--color-success-soft)',
+          '#faad14': 'var(--color-warning-soft)',
+          '#ff4d4f': 'var(--color-error-soft)',
         }
-        return <span style={statusPill(color, bgMap[color] || '#f0eeec')}>{opt?.label || opinion}</span>
+        return <span style={statusPill(color, bgMap[color] || 'var(--color-surface-soft)')}>{opt?.label || opinion}</span>
       },
     },
     {
@@ -1064,7 +1064,7 @@ export default function RegulationPage() {
             />
             <Input
               placeholder="搜索操规名称"
-              prefix={<SearchOutlined style={{ color: '#a4a097' }} />}
+              prefix={<SearchOutlined style={{ color: 'var(--color-steel)' }} />}
               style={{ width: 240 }}
               value={regSearchText}
               onChange={(e) => setRegSearchText(e.target.value)}
@@ -1081,8 +1081,8 @@ export default function RegulationPage() {
                 fontWeight: 600,
                 fontSize: 13,
                 boxShadow: 'none',
-                borderColor: '#5645d4',
-                color: '#5645d4',
+                borderColor: 'var(--color-primary)',
+                color: 'var(--color-primary)',
               }}
             >
               批量导入
@@ -1094,8 +1094,8 @@ export default function RegulationPage() {
               style={{
                 borderRadius: 8,
                 height: 36,
-                background: '#5645d4',
-                borderColor: '#5645d4',
+                background: 'var(--color-primary-fill)',
+                borderColor: 'var(--color-primary)',
                 fontWeight: 600,
                 fontSize: 13,
                 boxShadow: 'none',
@@ -1180,7 +1180,7 @@ export default function RegulationPage() {
             />
             <Input
               placeholder="搜索修订编号或操规名称"
-              prefix={<SearchOutlined style={{ color: '#a4a097' }} />}
+              prefix={<SearchOutlined style={{ color: 'var(--color-steel)' }} />}
               style={{ width: 240 }}
               value={revSearchText}
               onChange={(e) => setRevSearchText(e.target.value)}
@@ -1195,8 +1195,8 @@ export default function RegulationPage() {
               style={{
                 borderRadius: 8,
                 height: 36,
-                background: '#5645d4',
-                borderColor: '#5645d4',
+                background: 'var(--color-primary-fill)',
+                borderColor: 'var(--color-primary)',
                 fontWeight: 600,
                 fontSize: 13,
                 boxShadow: 'none',
@@ -1238,7 +1238,7 @@ export default function RegulationPage() {
           style={{
             fontSize: 22,
             fontWeight: 600,
-            color: '#1a1a1a',
+            color: 'var(--color-ink)',
             margin: 0,
             marginBottom: 4,
             lineHeight: 1.3,
@@ -1246,7 +1246,7 @@ export default function RegulationPage() {
         >
           安全操规管理
         </h2>
-        <p style={{ fontSize: 14, color: '#787671', margin: 0, lineHeight: 1.5 }}>
+        <p style={{ fontSize: 14, color: 'var(--color-steel)', margin: 0, lineHeight: 1.5 }}>
           管理已审核的安全操作规程 · 车间归类 · 批量导入自动识别 · AI法规合规审核 · 版本修订 · 标准化生成
         </p>
       </div>
@@ -1254,9 +1254,9 @@ export default function RegulationPage() {
       {/* Content Card */}
       <div
         style={{
-          background: '#ffffff',
+          background: 'var(--color-canvas)',
           borderRadius: 12,
-          border: '1px solid #e5e3df',
+          border: '1px solid var(--color-hairline)',
           padding: '4px 24px 24px',
         }}
       >
@@ -1279,8 +1279,8 @@ export default function RegulationPage() {
               onClick={handleRegSubmit}
               style={{
                 borderRadius: 8,
-                background: '#5645d4',
-                borderColor: '#5645d4',
+                background: 'var(--color-primary-fill)',
+                borderColor: 'var(--color-primary)',
                 fontWeight: 600,
                 boxShadow: 'none',
               }}
@@ -1341,8 +1341,8 @@ export default function RegulationPage() {
               onClick={handleRevSubmit}
               style={{
                 borderRadius: 8,
-                background: '#5645d4',
-                borderColor: '#5645d4',
+                background: 'var(--color-primary-fill)',
+                borderColor: 'var(--color-primary)',
                 fontWeight: 600,
                 boxShadow: 'none',
               }}
@@ -1421,22 +1421,22 @@ export default function RegulationPage() {
         {aiGenerating ? (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '48px 0' }}>
             <Spin size="large" />
-            <Text style={{ marginTop: 16, color: '#787671' }}>AI 正在生成修订稿...</Text>
+            <Text style={{ marginTop: 16, color: 'var(--color-steel)' }}>AI 正在生成修订稿...</Text>
           </div>
         ) : aiContent ? (
           <>
-            <div style={{ fontSize: 14, fontWeight: 500, marginBottom: 8, color: '#1a1a1a' }}>文档名称</div>
+            <div style={{ fontSize: 14, fontWeight: 500, marginBottom: 8, color: 'var(--color-ink)' }}>文档名称</div>
             <Input
               value={aiDocumentName}
               onChange={(e) => setAiDocumentName(e.target.value)}
               placeholder="修订稿文件名"
             />
             <Divider style={{ margin: '16px 0' }} />
-            <div style={{ fontSize: 14, fontWeight: 500, marginBottom: 8, color: '#1a1a1a' }}>生成内容预览</div>
+            <div style={{ fontSize: 14, fontWeight: 500, marginBottom: 8, color: 'var(--color-ink)' }}>生成内容预览</div>
             <div
               style={{
-                background: '#fafaf9',
-                border: '1px solid #e5e3df',
+                background: 'var(--color-surface-soft)',
+                border: '1px solid var(--color-hairline)',
                 borderRadius: 8,
                 padding: 16,
                 maxHeight: 400,
@@ -1444,7 +1444,7 @@ export default function RegulationPage() {
                 whiteSpace: 'pre-wrap',
                 fontSize: 13,
                 lineHeight: 1.6,
-                color: '#37352f',
+                color: 'var(--color-charcoal)',
               }}
             >
               {aiContent}
@@ -1464,7 +1464,7 @@ export default function RegulationPage() {
       <Modal
         title={
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <CloudUploadOutlined style={{ color: '#5645d4' }} />
+            <CloudUploadOutlined style={{ color: 'var(--color-primary)' }} />
             批量导入车间操规（自动识别）
           </span>
         }
@@ -1482,8 +1482,8 @@ export default function RegulationPage() {
             onClick={handleBatchUpload}
             style={{
               borderRadius: 8,
-              background: '#5645d4',
-              borderColor: '#5645d4',
+              background: 'var(--color-primary-fill)',
+              borderColor: 'var(--color-primary)',
               fontWeight: 600,
             }}
           >
@@ -1511,11 +1511,11 @@ export default function RegulationPage() {
             status: 'done' as const,
           }))}
         >
-          <p style={{ fontSize: 32, color: '#5645d4', margin: '12px 0 4px' }}>
+          <p style={{ fontSize: 32, color: 'var(--color-primary)', margin: '12px 0 4px' }}>
             <CloudUploadOutlined />
           </p>
           <p style={{ fontSize: 14, fontWeight: 500 }}>点击或拖拽操规文件到此处</p>
-          <p style={{ fontSize: 12, color: '#787671' }}>
+          <p style={{ fontSize: 12, color: 'var(--color-steel)' }}>
             支持 docx / doc / docm / pdf / txt / md，单次最多 50 个，单个 ≤ 20MB；
             系统自动识别车间、岗位并生成台账记录，同名文件重复导入自动跳过
           </p>
@@ -1541,7 +1541,7 @@ export default function RegulationPage() {
           />
           <span style={{ fontSize: 13, color: T.slate }}>AI 辅助识别：</span>
           <Switch checked={batchUseAi} onChange={setBatchUseAi} />
-          <span style={{ fontSize: 12, color: '#a4a097' }}>
+          <span style={{ fontSize: 12, color: 'var(--color-steel)' }}>
             关闭后仅按文件名规则识别（更快，不消耗模型额度）
           </span>
         </div>
@@ -1606,7 +1606,7 @@ export default function RegulationPage() {
       <Modal
         title={
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <SafetyCertificateOutlined style={{ color: '#5645d4' }} />
+            <SafetyCertificateOutlined style={{ color: 'var(--color-primary)' }} />
             AI 法规合规审核
             {reviewTarget && (
               <span style={{ fontSize: 13, fontWeight: 400, color: T.slate }}>
@@ -1637,8 +1637,8 @@ export default function RegulationPage() {
             onClick={handleRunReview}
             style={{
               borderRadius: 8,
-              background: '#5645d4',
-              borderColor: '#5645d4',
+              background: 'var(--color-primary-fill)',
+              borderColor: 'var(--color-primary)',
               fontWeight: 600,
             }}
           >
@@ -1658,7 +1658,7 @@ export default function RegulationPage() {
             }}
           >
             <Spin size="large" />
-            <Text style={{ marginTop: 16, color: '#787671' }}>
+            <Text style={{ marginTop: 16, color: 'var(--color-steel)' }}>
               AI 正在依据安全法规审核要点逐项核对操规内容（约需 1-2 分钟）...
             </Text>
           </div>
@@ -1675,26 +1675,26 @@ export default function RegulationPage() {
                 ) : null
               })()}
               <span style={{ fontSize: 14, color: T.slate }}>
-                合规评分 <b style={{ fontSize: 18, color: '#1a1a1a' }}>{reviewReport.score}</b> / 100
+                合规评分 <b style={{ fontSize: 18, color: 'var(--color-ink)' }}>{reviewReport.score}</b> / 100
               </span>
-              <span style={{ fontSize: 12, color: '#a4a097' }}>
+              <span style={{ fontSize: 12, color: 'var(--color-steel)' }}>
                 {dayjs(reviewReport.created_at).format('YYYY-MM-DD HH:mm')}
               </span>
             </div>
             <div
               style={{
-                background: '#fafaf9',
-                border: '1px solid #e5e3df',
+                background: 'var(--color-surface-soft)',
+                border: '1px solid var(--color-hairline)',
                 borderRadius: 8,
                 padding: 12,
                 fontSize: 13,
                 lineHeight: 1.7,
-                color: '#37352f',
+                color: 'var(--color-charcoal)',
                 marginBottom: 16,
               }}
             >
               {reviewReport.summary || '（AI 未给出总体评价）'}
-              <div style={{ marginTop: 6, fontSize: 12, color: '#a4a097' }}>
+              <div style={{ marginTop: 6, fontSize: 12, color: 'var(--color-steel)' }}>
                 AI 结论仅作辅助分析，整改与放行请由车间和安全管理员人工确认。
               </div>
             </div>
@@ -1727,7 +1727,7 @@ export default function RegulationPage() {
               </>
             )}
             {reviewReport.missing_items.length === 0 && reviewReport.non_compliant_items.length === 0 && (
-              <div style={{ fontSize: 13, color: '#52c41a', padding: '8px 0' }}>
+              <div style={{ fontSize: 13, color: 'var(--color-success)', padding: '8px 0' }}>
                 未发现缺失或不合规项。
               </div>
             )}
@@ -1755,7 +1755,7 @@ export default function RegulationPage() {
                         alignItems: 'center',
                         fontSize: 13,
                         padding: '4px 0',
-                        borderBottom: '1px dashed #e5e3df',
+                        borderBottom: '1px dashed var(--color-hairline)',
                       }}
                     >
                       {meta ? (
@@ -1764,7 +1764,7 @@ export default function RegulationPage() {
                         <span style={pillDefault}>{item.result}</span>
                       )}
                       <span style={{ color: T.slate }}>{item.score} 分</span>
-                      <span style={{ color: '#a4a097' }}>
+                      <span style={{ color: 'var(--color-steel)' }}>
                         {dayjs(item.created_at).format('YYYY-MM-DD HH:mm')}
                       </span>
                     </div>
@@ -1785,7 +1785,7 @@ export default function RegulationPage() {
               <li>个体防护用品、特殊作业管控（GB 30871）、应急处置措施</li>
               <li>职业健康与环保、安全警示禁止事项、培训考核记录</li>
             </ul>
-            <p style={{ margin: '8px 0 0', color: '#a4a097', fontSize: 12 }}>
+            <p style={{ margin: '8px 0 0', color: 'var(--color-steel)', fontSize: 12 }}>
               审核依据：《安全生产法》《危险化学品安全管理条例》、GB 30871-2022、
               GB/T 33000-2016、AQ/T 3034 等法规标准的要点拆解；无内容的操规请先上传文档或生成标准化内容。
             </p>
@@ -1797,7 +1797,7 @@ export default function RegulationPage() {
       <Modal
         title={
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, maxWidth: '80vw' }}>
-            <FileTextOutlined style={{ color: '#0075de' }} />
+            <FileTextOutlined style={{ color: 'var(--color-info)' }} />
             <Text ellipsis style={{ maxWidth: '72vw' }}>
               {previewData?.file_name || previewTarget?.regulation_name || '文档预览'}
             </Text>
@@ -1819,8 +1819,8 @@ export default function RegulationPage() {
           <Button key="close" type="primary" onClick={() => setPreviewOpen(false)}
             style={{
               borderRadius: 8,
-              background: '#5645d4',
-              borderColor: '#5645d4',
+              background: 'var(--color-primary-fill)',
+              borderColor: 'var(--color-primary)',
               fontWeight: 600,
             }}>
             关闭
@@ -1830,19 +1830,19 @@ export default function RegulationPage() {
         {previewLoading ? (
           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: '48px 0' }}>
             <Spin size="large" />
-            <Text style={{ marginTop: 16, color: '#787671' }}>正在提取文档正文...</Text>
+            <Text style={{ marginTop: 16, color: 'var(--color-steel)' }}>正在提取文档正文...</Text>
           </div>
         ) : (
           <>
             {previewData?.note && (
               <div
                 style={{
-                  background: '#fff7e8',
-                  border: '1px solid #ffd591',
+                  background: 'var(--color-warning-soft)',
+                  border: '1px solid var(--color-warning)',
                   borderRadius: 8,
                   padding: '8px 12px',
                   fontSize: 13,
-                  color: '#d46b08',
+                  color: 'var(--color-warning)',
                   marginBottom: 12,
                 }}
               >
@@ -1853,21 +1853,21 @@ export default function RegulationPage() {
               <div
                 className="sop-doc-preview"
                 style={{
-                  background: '#fafaf9',
-                  border: '1px solid #e5e3df',
+                  background: 'var(--color-surface-soft)',
+                  border: '1px solid var(--color-hairline)',
                   borderRadius: 8,
                   padding: '20px 28px',
                   maxHeight: '68vh',
                   overflow: 'auto',
                   fontSize: 13.5,
                   lineHeight: 1.9,
-                  color: '#37352f',
+                  color: 'var(--color-charcoal)',
                 }}
               >
                 <style>{`
                   .sop-doc-preview h1, .sop-doc-preview h2, .sop-doc-preview h3,
-                  .sop-doc-preview h4 { font-weight: 600; color: #1a1a1a; margin: 18px 0 8px; line-height: 1.5; }
-                  .sop-doc-preview h1 { font-size: 18px; border-bottom: 2px solid #e5e3df; padding-bottom: 6px; }
+                  .sop-doc-preview h4 { font-weight: 600; color: var(--color-ink); margin: 18px 0 8px; line-height: 1.5; }
+                  .sop-doc-preview h1 { font-size: 18px; border-bottom: 2px solid var(--color-hairline); padding-bottom: 6px; }
                   .sop-doc-preview h2 { font-size: 16px; }
                   .sop-doc-preview h3, .sop-doc-preview h4 { font-size: 14.5px; }
                   .sop-doc-preview h1:first-child, .sop-doc-preview h2:first-child { margin-top: 0; }
@@ -1875,16 +1875,16 @@ export default function RegulationPage() {
                   .sop-doc-preview ul, .sop-doc-preview ol { margin: 8px 0; padding-left: 24px; }
                   .sop-doc-preview li { margin: 4px 0; }
                   .sop-doc-preview table { border-collapse: collapse; width: 100%; margin: 12px 0; }
-                  .sop-doc-preview th, .sop-doc-preview td { border: 1px solid #d6d3cd; padding: 6px 10px; font-size: 12.5px; text-align: left; }
-                  .sop-doc-preview th { background: #efede9; font-weight: 600; }
-                  .sop-doc-preview strong { color: #1a1a1a; }
-                  .sop-doc-preview blockquote { border-left: 3px solid #d6d3cd; margin: 8px 0; padding: 2px 12px; color: #787671; }
+                  .sop-doc-preview th, .sop-doc-preview td { border: 1px solid var(--color-hairline-strong); padding: 6px 10px; font-size: 12.5px; text-align: left; }
+                  .sop-doc-preview th { background: var(--color-surface-soft); font-weight: 600; }
+                  .sop-doc-preview strong { color: var(--color-ink); }
+                  .sop-doc-preview blockquote { border-left: 3px solid var(--color-hairline-strong); margin: 8px 0; padding: 2px 12px; color: var(--color-steel); }
                 `}</style>
                 <ReactMarkdown>{previewData.content}</ReactMarkdown>
               </div>
             ) : (
               !previewData?.note && (
-                <div style={{ color: '#787671', fontSize: 13, padding: '24px 0', textAlign: 'center' }}>
+                <div style={{ color: 'var(--color-steel)', fontSize: 13, padding: '24px 0', textAlign: 'center' }}>
                   暂无可预览内容
                 </div>
               )

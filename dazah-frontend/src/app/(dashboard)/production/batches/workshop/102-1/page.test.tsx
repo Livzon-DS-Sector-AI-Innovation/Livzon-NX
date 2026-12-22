@@ -13,6 +13,7 @@ const actions = vi.hoisted(() => ({
   deleteFermentationRecord: vi.fn(),
 }))
 
+vi.mock('@/actions/page-export', () => ({ authorizePageExport: vi.fn().mockResolvedValue(true) }))
 vi.mock('@/actions/fermentation', () => actions)
 vi.mock('@/components/production/BatchProfileButton', () => ({
   default: () => <button>批次全貌</button>,

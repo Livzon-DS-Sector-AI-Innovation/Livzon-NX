@@ -1,5 +1,6 @@
 'use client'
 
+import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { useState, useCallback, useEffect } from 'react'
 import { App, Button, Table, Space, Popconfirm, Input, Tag, Tooltip, Select, AutoComplete, DatePicker } from 'antd'
 import { PlusOutlined, SearchOutlined, EditOutlined, DeleteOutlined, EyeOutlined, SyncOutlined, FileTextOutlined } from '@ant-design/icons'
@@ -228,7 +229,7 @@ export default function OffboardingClient({
       width: 90,
       fixed: 'left' as const,
       render: (_: unknown, record: OffboardingRecord) => (
-        <a onClick={() => handleView(record)} className="text-blue-600 hover:text-blue-800 cursor-pointer">
+        <a onClick={() => handleView(record)} className="text-[var(--color-info)] hover:underline cursor-pointer">
           {record.name || record.employee?.name || '-'}
         </a>
       ) },
@@ -440,6 +441,7 @@ export default function OffboardingClient({
         <h1 className="text-[22px] font-semibold text-[var(--color-charcoal)]">
           离职管理
         </h1>
+        <PageCsvExport rows={records} name="离职记录" fields={{ employee_number: "工号", name: "姓名", department: "部门", offboarding_date: "离职日期", offboarding_type: "离职类型", status: "状态" }} />
         <Button type="primary" icon={<PlusOutlined />} disabled={!canEditHr} onClick={handleAdd}>
           新增离职记录
         </Button>

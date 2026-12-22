@@ -32,9 +32,9 @@ const statusConfig: Record<DeviationStatus, { color: string; bgColor: string; la
 }
 
 const levelConfig: Record<DeviationLevel, { color: string; bgColor: string; label: string }> = {
-  minor: { color: qualityTokens.success, bgColor: '#e6f7e6', label: '次要偏差' },
-  moderate: { color: qualityTokens.orangeText, bgColor: qualityTokens.warningSoft, label: '中等偏差' },
-  major: { color: '#e03131', bgColor: '#fff1f0', label: '严重偏差' },
+  minor: { color: 'var(--color-success)', bgColor: 'var(--color-success-soft)', label: '次要偏差' },
+  moderate: { color: 'var(--color-warning)', bgColor: qualityTokens.warningSoft, label: '中等偏差' },
+  major: { color: 'var(--color-error)', bgColor: 'var(--color-error-soft)', label: '严重偏差' },
 }
 
 const statusOptions = Object.entries(statusConfig).map(([value, config]) => ({
@@ -255,7 +255,7 @@ export function DeviationTable({ loading = false }: DeviationTableProps) {
         return (
           <div>
             <div>{items}</div>
-            {batch !== '-' && <div style={{ color: '#999', fontSize: 12 }}>{batch}</div>}
+            {batch !== '-' && <div style={{ color: 'var(--color-steel)', fontSize: 12 }}>{batch}</div>}
           </div>
         )
       },
@@ -267,7 +267,7 @@ export function DeviationTable({ loading = false }: DeviationTableProps) {
       width: defaultColumnWidths.description,
       render: (text: string | null, record: DeviationListItem) => (
         <Tooltip title={text || record.title} placement="topLeft">
-          <Link href={`/quality/deviations/${record.id}`} className="text-blue-600 hover:text-blue-800">
+          <Link href={`/quality/deviations/${record.id}`} className="text-[var(--color-info)] hover:underline">
             <div style={{ whiteSpace: 'normal', wordBreak: 'break-all', lineHeight: 1.5 }}>
               {text || record.title || '-'}
             </div>
@@ -287,10 +287,10 @@ export function DeviationTable({ loading = false }: DeviationTableProps) {
         const codeText = record.previous_occurrence_code ?? ''
         return (
           <div style={{ whiteSpace: 'pre-line', lineHeight: 1.6 }}>
-            <div style={{ color: isTrue ? '#000' : '#999' }}>
+            <div style={{ color: isTrue ? 'var(--color-ink)' : 'var(--color-steel)' }}>
               {isTrue ? '☑' : '□'}是{isTrue && codeText ? ` 编号：${codeText}` : ' 编号：'}
             </div>
-            <div style={{ color: isTrue ? '#999' : '#000' }}>{isTrue ? '□否' : '☑否'}</div>
+            <div style={{ color: isTrue ? 'var(--color-steel)' : 'var(--color-ink)' }}>{isTrue ? '□否' : '☑否'}</div>
           </div>
         )
       },
@@ -316,7 +316,7 @@ export function DeviationTable({ loading = false }: DeviationTableProps) {
       width: defaultColumnWidths.level,
       render: (level: DeviationLevel | null) => {
         if (!level) return '-'
-        const config = levelConfig[level] || { color: qualityTokens.textMuted, bgColor: '#f0eeec', label: level }
+        const config = levelConfig[level] || { color: qualityTokens.textMuted, bgColor: 'var(--color-surface-soft)', label: level }
         return (
           <Tag style={{ color: config.color, background: config.bgColor, border: 'none', borderRadius: 4, fontWeight: 500 }}>
             {config.label}
@@ -367,7 +367,7 @@ export function DeviationTable({ loading = false }: DeviationTableProps) {
         />
         <Input
           placeholder="产品名称/批号"
-          prefix={<SearchOutlined style={{ color: '#a4a097' }} />}
+          prefix={<SearchOutlined style={{ color: 'var(--color-steel)' }} />}
           style={{ width: 220 }}
           value={productKeywordFilter}
           onChange={(e) => setProductKeywordFilter(e.target.value)}
@@ -421,7 +421,7 @@ export function DeviationTable({ loading = false }: DeviationTableProps) {
           style={{
             marginBottom: 16,
             padding: 16,
-            border: '1px solid #f0f0f0',
+            border: '1px solid var(--color-hairline-soft)',
             borderRadius: 8,
             background: qualityTokens.bgSoft,
             display: 'grid',

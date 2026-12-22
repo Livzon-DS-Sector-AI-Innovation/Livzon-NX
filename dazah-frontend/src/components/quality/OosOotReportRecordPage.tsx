@@ -1,5 +1,6 @@
 'use client'
 
+import { PageCsvExport } from '@/components/shared/PageCsvExport'
 import { personSelectValue } from './qualityPersonSelection'
 import { ConfirmFlag } from './ConfirmFlag'
 
@@ -290,6 +291,7 @@ export default function OosOotReportRecordPage() {
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, gap: 12, flexWrap: 'wrap' }}>
           <AntInput.Search placeholder="搜索内容、产品名称、批号..." allowClear style={{ width: 320 }} value={searchKeyword} onChange={(e) => setSearchKeyword(e.target.value)} />
           <Space>
+            <PageCsvExport rows={filteredItems} name="OOS-OOT报告记录" fields={{ report_time: "报告时间", content: "报告内容", product_name: "产品", batch_number: "批号", report_department: "报告部门" }} />
             <Button type="primary" onClick={handleCreateNew}>新增</Button>
             <Button loading={pulling} onClick={() => void handlePullFromFeishu()}>从飞书拉取</Button>
           </Space>

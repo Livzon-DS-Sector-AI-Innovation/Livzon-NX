@@ -70,6 +70,8 @@ describe('DRTraceModal', () => {
     const text = (container.textContent || '') + (document.body.textContent || '')
     expect(text).toContain('批次追溯')
     expect(text).toContain('DR-1')
+    expect(document.body.querySelector('svg rect[fill="var(--color-error-soft, #fff1f0)"]')).toBeTruthy()
+    expect(document.body.querySelector('svg rect[fill="var(--color-canvas, #fff)"]')).toBeTruthy()
     expect(text).toContain('发酵说明')
     // 回归：卡片坐标必须是有限数值，否则 y=NaN 导致 SVG 图错乱（同 TraceModal 缺陷）
     const rects = Array.from(document.body.querySelectorAll('rect'))

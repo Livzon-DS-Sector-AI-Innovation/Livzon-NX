@@ -35,7 +35,7 @@ export default function CardTemplateEditor({
         style={{ fontFamily: 'monospace' }}
       />
       <Space wrap size={[8, 4]}>
-        <span style={{ fontSize: 12, color: '#666' }}>插入变量：</span>
+        <span style={{ fontSize: 12, color: 'var(--color-slate)' }}>插入变量：</span>
         {enabledSources.map((ds) => (
           <Tag
             key={ds.key}

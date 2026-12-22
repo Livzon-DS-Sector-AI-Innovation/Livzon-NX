@@ -1,5 +1,6 @@
 'use client'
 
+import { authorizePageExport } from '@/actions/page-export'
 import overlayStyles from '@/components/production/production-overlays.module.css'
 // 全链路追溯页面 — 批次血链表横向流程图 + 收率递推 + 分析面板
 
@@ -32,13 +33,13 @@ const STAGES = [
 
 // ── 工段颜色/图标映射 ──
 const STAGE_CONFIG: Record<string, { color: string; icon: React.ReactNode; bg: string; label: string }> = {
-  fermentation: { color: '#52c41a', bg: '#f6ffed', icon: <ExperimentOutlined />, label: '发酵液' },
-  refining: { color: '#1890ff', bg: '#e6f7ff', icon: <FilterOutlined />, label: '提炼放罐' },
-  sub_tank: { color: '#13c2c2', bg: '#e6fffb', icon: <ExperimentOutlined />, label: '钠化批号' },
-  extraction: { color: '#fa8c16', bg: '#fff7e6', icon: <FilterOutlined />, label: '萃取批号' },
-  refinement: { color: '#722ed1', bg: '#f9f0ff', icon: <BulbOutlined />, label: '精制MC-F2' },
-  blending: { color: '#eb2f96', bg: '#fff0f6', icon: <CalculatorOutlined />, label: '混粉成品' },
-  qc: { color: '#fa541c', bg: '#fff2e8', icon: <CheckCircleOutlined />, label: '入库' },
+  fermentation: { color: '#52c41a', bg: 'var(--color-success-soft)', icon: <ExperimentOutlined />, label: '发酵液' },
+  refining: { color: '#1890ff', bg: 'var(--color-info-soft)', icon: <FilterOutlined />, label: '提炼放罐' },
+  sub_tank: { color: '#13c2c2', bg: 'var(--color-success-soft)', icon: <ExperimentOutlined />, label: '钠化批号' },
+  extraction: { color: '#fa8c16', bg: 'var(--color-warning-soft)', icon: <FilterOutlined />, label: '萃取批号' },
+  refinement: { color: '#722ed1', bg: 'var(--color-primary-soft)', icon: <BulbOutlined />, label: '精制MC-F2' },
+  blending: { color: '#eb2f96', bg: 'var(--color-error-soft)', icon: <CalculatorOutlined />, label: '混粉成品' },
+  qc: { color: '#fa541c', bg: 'var(--color-warning-soft)', icon: <CheckCircleOutlined />, label: '入库' },
 }
 
 interface TraceNode {
@@ -60,7 +61,7 @@ interface TraceStage {
 // ── 流程图节点组件 ──
 function FlowNode({ node, isTarget }: { node: TraceNode; isTarget: boolean }) {
   const { token } = theme.useToken()
-  const cfg = STAGE_CONFIG[node.stage] || { color: '#999', bg: '#f5f5f5', icon: null }
+  const cfg = STAGE_CONFIG[node.stage] || { color: '#999', bg: 'var(--color-surface-soft)', icon: null }
   const isSib = node.is_sibling
 
   return (
@@ -83,7 +84,7 @@ function FlowNode({ node, isTarget }: { node: TraceNode; isTarget: boolean }) {
         </div>
         <Tag color={cfg.color} style={{ marginBottom: 4, fontSize: 11 }}>{node.batch_no}</Tag>
         {node.detail && (
-          <div style={{ fontSize: 11, color: '#666', lineHeight: '16px' }}>{node.detail}</div>
+          <div style={{ fontSize: 11, color: 'var(--color-slate)', lineHeight: '16px' }}>{node.detail}</div>
         )}
         {node.yield_rate != null && (
           <div style={{ marginTop: 4 }}>
@@ -140,8 +141,8 @@ function StageFlowChart({ stages, targetBatch, targetStage }: { stages: TraceSta
             {/* 分割线 + 同级节点 */}
             {sibNodes.length > 0 && (
               <>
-                <div style={{ borderTop: '1px dashed #d9d9d9', margin: '2px 4px' }}>
-                  <span style={{ fontSize: 10, color: '#999', background: '#fff', padding: '0 4px', position: 'relative', top: -8 }}>同级</span>
+                <div style={{ borderTop: '1px dashed var(--color-hairline)', margin: '2px 4px' }}>
+                  <span style={{ fontSize: 10, color: 'var(--color-steel)', background: 'var(--color-canvas)', padding: '0 4px', position: 'relative', top: -8 }}>同级</span>
                 </div>
                 {sibNodes.map((node) => (
                   <FlowNode key={node.batch_no} node={node} isTarget={false} />
@@ -174,7 +175,7 @@ function CumulativeYieldBar({ stages }: { stages: any[] }) {
     <Card size="small" title="累计收率递推（主线）" style={{ marginTop: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 0, flexWrap: 'wrap' }}>
         <Tag color="blue" style={{ fontSize: 12 }}>100%</Tag>
-        <ArrowRightOutlined style={{ color: '#bbb', fontSize: 12 }} />
+        <ArrowRightOutlined style={{ color: 'var(--color-stone)', fontSize: 12 }} />
         {chain.map((c, i) => {
           cumulative *= c.yr / 100
           return (
@@ -182,9 +183,9 @@ function CumulativeYieldBar({ stages }: { stages: any[] }) {
               <Tag color={c.yr >= 90 ? 'green' : c.yr >= 80 ? 'orange' : 'red'} style={{ fontSize: 12 }}>
                 {c.label}: {c.yr.toFixed(1)}%
               </Tag>
-              <ArrowRightOutlined style={{ color: '#bbb', fontSize: 12 }} />
+              <ArrowRightOutlined style={{ color: 'var(--color-stone)', fontSize: 12 }} />
               <Tag color="blue" style={{ fontSize: 12 }}>{cumulative.toFixed(1)}%</Tag>
-              {i < chain.length - 1 && <ArrowRightOutlined style={{ color: '#bbb', fontSize: 12 }} />}
+              {i < chain.length - 1 && <ArrowRightOutlined style={{ color: 'var(--color-stone)', fontSize: 12 }} />}
             </span>
           )
         })}
@@ -390,6 +391,7 @@ function TraceabilityPage() {
   }, [canOperate, chatInput, aiResult, message])
 
   const exportFlow = useCallback(async () => {
+    if (!await authorizePageExport(PRODUCTION_PAGE_KEYS.workshop2012)) return
     if (!flowRef.current) return
     try {
       const dataUrl = await toPng(flowRef.current, { backgroundColor: token.colorBgContainer, pixelRatio: 2 })
@@ -470,7 +472,7 @@ function TraceabilityPage() {
       <style>{`
         .trace-flow-wrap { display: flex; align-items: flex-start; overflow-x: auto; padding: 16px 8px; gap: 0; }
         .trace-flow-wrap::-webkit-scrollbar { height: 6px; }
-        .trace-flow-wrap::-webkit-scrollbar-thumb { background: #d9d9d9; border-radius: 3px; }
+        .trace-flow-wrap::-webkit-scrollbar-thumb { background: var(--color-hairline-strong); border-radius: 3px; }
       `}</style>
 
       {/* ── 工段导航栏 ── */}
@@ -504,21 +506,21 @@ function TraceabilityPage() {
       {/* ── 搜索区 ── */}
       <Card size="small" style={{ marginBottom: 16 }}>
         <Space>
-          <span style={{ fontSize: 13, color: '#666' }}>工段:</span>
+          <span style={{ fontSize: 13, color: 'var(--color-slate)' }}>工段:</span>
           <Select
             value={stage}
             onChange={setStage}
             options={BATCH_TYPES}
             style={{ width: 130 }}
           />
-          <span style={{ fontSize: 13, color: '#666' }}>批号:</span>
+          <span style={{ fontSize: 13, color: 'var(--color-slate)' }}>批号:</span>
           <Input
             placeholder="输入批号"
             value={batchNo}
             onChange={e => setBatchNo(e.target.value)}
             onPressEnter={doTrace}
             style={{ width: 240 }}
-            prefix={<SearchOutlined style={{ color: '#bbb' }} />}
+            prefix={<SearchOutlined style={{ color: 'var(--color-stone)' }} />}
           />
           <Button type="primary" icon={<SearchOutlined />} onClick={doTrace} loading={loading}>
             追溯
@@ -593,7 +595,7 @@ function TraceabilityPage() {
                       ) : '-' },
                   ]}
                 />
-                <div style={{ marginTop: 8, fontSize: 12, color: '#666' }}>
+                <div style={{ marginTop: 8, fontSize: 12, color: 'var(--color-slate)' }}>
                   {(() => {
                     const stages = traceData.stages.filter((sg: TraceStage) => sg.nodes.some((n: TraceNode) => n.yield_rate != null))
                     const belowAvg = stages.filter((sg: TraceStage) => {
@@ -659,14 +661,14 @@ function TraceabilityPage() {
               {/* 思考过程 — Space 外面，独立块 */}
               {(thinkingSteps.length > 0 || aiLoading) && (
                 <div style={{
-                  marginTop: 12, padding: '10px 14px', background: '#f9fafb', borderRadius: 8,
-                  border: '1px solid #e5e7eb', fontSize: 13, maxWidth: 560,
+                  marginTop: 12, padding: '10px 14px', background: 'var(--color-surface-soft)', borderRadius: 8,
+                  border: '1px solid var(--color-hairline)', fontSize: 13, maxWidth: 560,
                 }}>
                   <Text strong style={{ fontSize: 12, color: '#6b7280' }}>🤔 思考过程</Text>
                   {thinkingSteps.map((s, i) => (
                     <div key={i} style={{ marginTop: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
                       <span>{s.done ? '✅' : '⏳'}</span>
-                      <Text style={{ color: s.done ? '#374151' : '#9ca3af', fontSize: 12 }}>{s.msg}</Text>
+                      <Text style={{ color: s.done ? 'var(--color-charcoal)' : 'var(--color-steel)', fontSize: 12 }}>{s.msg}</Text>
                     </div>
                   ))}
                   {thinkingText && (
@@ -703,7 +705,7 @@ function TraceabilityPage() {
                   </Row>
 
                   {(aiResult.anomalies || []).length > 0 && (
-                    <Card size="small" title="异常标记" style={{ marginTop: 8, background: '#fff7e6' }}>
+                    <Card size="small" title="异常标记" style={{ marginTop: 8, background: 'var(--color-warning-soft)' }}>
                       {aiResult.anomalies.map((a: any, i: number) => (
                         <Tag key={i} color="warning" style={{ marginBottom: 4 }}>
                           {a.stage} {a.batch_no}: {a.value}% ({a.detail})
@@ -717,7 +719,7 @@ function TraceabilityPage() {
                       <Text strong>可能原因：</Text>
                       <ul style={{ margin: '4px 0', paddingLeft: 20 }}>
                         {aiResult.causes.map((c: string, i: number) => (
-                          <li key={i} style={{ fontSize: 13, color: '#666' }}>{c}</li>
+                          <li key={i} style={{ fontSize: 13, color: 'var(--color-slate)' }}>{c}</li>
                         ))}
                       </ul>
                     </div>
@@ -728,7 +730,7 @@ function TraceabilityPage() {
                       <Text strong>优化建议：</Text>
                       <ul style={{ margin: '4px 0', paddingLeft: 20 }}>
                         {aiResult.suggestions.map((s: string, i: number) => (
-                          <li key={i} style={{ fontSize: 13, color: '#1677ff' }}>{s}</li>
+                          <li key={i} style={{ fontSize: 13, color: 'var(--color-info)' }}>{s}</li>
                         ))}
                       </ul>
                     </div>
@@ -736,26 +738,26 @@ function TraceabilityPage() {
 
                   {aiResult.analysis_text && (
                     <details style={{ marginTop: 8 }}>
-                      <summary style={{ cursor: 'pointer', color: '#999', fontSize: 12 }}>查看 LLM 原始输出</summary>
-                      <pre style={{ fontSize: 11, color: '#999', whiteSpace: 'pre-wrap', marginTop: 4 }}>
+                      <summary style={{ cursor: 'pointer', color: 'var(--color-steel)', fontSize: 12 }}>查看 LLM 原始输出</summary>
+                      <pre style={{ fontSize: 11, color: 'var(--color-steel)', whiteSpace: 'pre-wrap', marginTop: 4 }}>
                         {aiResult.analysis_text}
                       </pre>
                     </details>
                   )}
 
                   {/* ── 追问区域 ── */}
-                  <div style={{ marginTop: 16, borderTop: '1px dashed #e8e8e8', paddingTop: 12 }}>
-                    <Text strong style={{ fontSize: 12, color: '#999' }}>继续追问</Text>
+                  <div style={{ marginTop: 16, borderTop: '1px dashed var(--color-hairline)', paddingTop: 12 }}>
+                    <Text strong style={{ fontSize: 12, color: 'var(--color-steel)' }}>继续追问</Text>
                     <div style={{ marginTop: 8 }}>
                       {chatMessages.map((m, i) => (
                         <div key={i} style={{
                           marginBottom: 8, padding: '6px 10px', borderRadius: 8, fontSize: 13,
-                          background: m.role === 'user' ? '#e6f4ff' : '#f6f6f6',
+                          background: m.role === 'user' ? 'var(--color-info-soft)' : 'var(--color-surface-soft)',
                           maxWidth: '90%', marginLeft: m.role === 'user' ? 'auto' : 0,
                           marginRight: m.role === 'assistant' ? 'auto' : 0,
                         }}>
-                          <div style={{ color: m.role === 'user' ? '#1677ff' : '#333', whiteSpace: 'pre-wrap' }}>
-                            {m.content || (m.role === 'assistant' && chatSending ? <span style={{ color: '#999' }}>思考中...</span> : '')}
+                          <div style={{ color: m.role === 'user' ? 'var(--color-info)' : 'var(--color-charcoal)', whiteSpace: 'pre-wrap' }}>
+                            {m.content || (m.role === 'assistant' && chatSending ? <span style={{ color: 'var(--color-steel)' }}>思考中...</span> : '')}
                           </div>
                         </div>
                       ))}
@@ -870,9 +872,9 @@ function TraceabilityPage() {
                     </div>
                   ))}
                   {coverageData && (
-                    <Card size="small" style={{ marginTop: 16, backgroundColor: '#f6ffed' }}>
+                    <Card size="small" style={{ marginTop: 16, backgroundColor: 'var(--color-success-soft)' }}>
                       <Text>
-                        提取段覆盖率: <Text strong style={{ color: '#52c41a' }}>{coverageData.extraction_coverage_pct}%</Text>
+                        提取段覆盖率: <Text strong style={{ color: 'var(--color-success)' }}>{coverageData.extraction_coverage_pct}%</Text>
                         （{coverageData.extraction_total - coverageData.extraction_missing}/{coverageData.extraction_total} 条已覆盖，
                         <Text type="danger">{coverageData.extraction_missing} 条未覆盖</Text>，可能是旧批号/乱码）
                       </Text>

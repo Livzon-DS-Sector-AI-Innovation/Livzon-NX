@@ -214,6 +214,7 @@ class WorkbookEdits:
     def uses_card_cells(self, report: WorkbookReport) -> bool:
         return bool(
             report.custom
+            or report._template_headers
             or self.feishu_configured(sheet_key(report.dataset))
             or (report.numbers_only and report.dataset in SOURCE_CATEGORIES)
         )
@@ -221,19 +222,33 @@ class WorkbookEdits:
     def feishu_columns(self, report: WorkbookReport) -> list[WorkbookColumn]:
         if report.custom or self.feishu_configured(sheet_key(report.dataset)):
             return [column for column in report.columns if column.feishu_input]
+        if report._template_headers:
+            defaults: list[JsonValue] = list(report._template_headers)
+            return [
+                column
+                for column in report.columns
+                if input_column_allowed(
+                    report.dataset, defaults, int(column.key), set()
+                )
+            ]
         if not report.numbers_only:
             return []
-        computed = {
-            int(key)
-            for row in report.rows
-            for key, cell in row.cells.items()
-            if cell.provenance.get("source_kind") == "formula"
-        }
+        # Template-only columns are visible in the report but do not create
+        # implicit Feishu assignments.
+        imported: set[str] = set()
+        computed: set[int] = set()
+        for row in report.rows:
+            for key, cell in row.cells.items():
+                if cell.provenance.get("source_batch_id"):
+                    imported.add(key)
+                if cell.provenance.get("source_kind") == "formula":
+                    computed.add(int(key))
         headers: list[JsonValue] = list(report._source_headers)
         return [
             column
             for column in report.columns
-            if input_column_allowed(report.dataset, headers, int(column.key), computed)
+            if column.key in imported
+            and input_column_allowed(report.dataset, headers, int(column.key), computed)
         ]
 
     async def card_fields(

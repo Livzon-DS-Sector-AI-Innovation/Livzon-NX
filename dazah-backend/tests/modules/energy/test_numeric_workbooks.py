@@ -17,16 +17,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.exceptions import AppException
 from app.main import app_exception_handler
-from app.modules.energy import ledger_api
+from app.modules.energy import entry_card_schedule, ledger_api
 from app.modules.energy.ledger_imports import IMPORT_POLICY_VERSION
 from app.modules.energy.ledger_models import (
     EnergyImportBatch,
     EnergyLedgerRevision,
+    EnergyReading,
     EnergyWorkbookEdit,
 )
-from app.modules.energy.ledger_schemas import WorkbookReport
+from app.modules.energy.ledger_schemas import (
+    MeterDefinition,
+    MeterResponse,
+    WorkbookReport,
+)
 from app.modules.energy.ledger_service import EnergyLedgerService
 from app.modules.energy.ledger_source_policy import SOURCE_CATEGORIES
+from app.modules.energy.ledger_workbook import EnergyWorkbookService
 from app.platform.identity.page_permissions import PagePermissionService
 from app.platform.identity.schemas import EffectivePageGrantOut, PageDataScopeInput
 
@@ -85,7 +91,7 @@ def monthly_workbook_bytes(
     steam = workbook.active
     assert steam is not None
     steam.title = "蒸汽码"
-    steam.append(["日期", "表码"])
+    steam.append(["日期", "101车间"])
     start = date(2026, month - 1, 27)
     last = date(2026, month + 1, 1)
     for offset in range((last - start).days + 1):
@@ -95,7 +101,7 @@ def monthly_workbook_bytes(
     for name in (*SOURCE_CATEGORIES, "日用量"):
         if name != steam.title:
             sheet = workbook.create_sheet(name)
-            sheet.append(["日期", "数值"])
+            sheet.append(["日期"])
             sheet.append([date(2026, month, 1), first])
     output = BytesIO()
     workbook.save(output)
@@ -121,7 +127,10 @@ def api_state():
         return next((batch for batch in batches if batch.content_hash == digest), None)
 
     async def scalars(statement):
-        if statement.column_descriptions[0]["entity"] is EnergyWorkbookEdit:
+        if statement.column_descriptions[0]["entity"] in (
+            EnergyWorkbookEdit,
+            EnergyReading,
+        ):
             return Mock(all=Mock(return_value=[]))
         assert statement.column_descriptions[0]["entity"] is EnergyImportBatch
         params = statement.compile().params
@@ -144,6 +153,10 @@ def api_state():
     db.get.side_effect = get
     actor = Mock(id=UUID(int=1), role="admin")
     service = EnergyLedgerService(db, actor)
+    service.meters = AsyncMock(return_value=[])
+    service.rules = AsyncMock(return_value=[])
+    service.usage_reviews = AsyncMock(return_value=[])
+    service.monthly_source = AsyncMock(return_value=None)
     app = FastAPI()
     app.include_router(ledger_api.router, prefix=BASE)
     app.add_exception_handler(AppException, app_exception_handler)
@@ -157,6 +170,109 @@ async def preview(client: AsyncClient, content: bytes, **params):
         params={"year": 2026, **params},
         files={"file": ("energy.xlsx", content, XLSX)},
     )
+
+
+@pytest.mark.asyncio
+async def test_default_monthly_fields_and_data_only_import(api_state):
+    app, batches, revisions, _ = api_state
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        url = f"{BASE}/reporting/workbook"
+        params = {"year": 2026, "month": 11, "dataset": "日用量"}
+        response = await client.get(url, params=params)
+        assert response.status_code == 200
+        empty = WorkbookReport.model_validate(response.json()["data"])
+        assert [field.key for field in empty.columns] == [str(i) for i in range(2, 11)]
+        assert [field.label for field in empty.columns[1:5]] == [
+            "外供用量",
+            "合计",
+            "外供蒸汽占比",
+            "电日用量",
+        ]
+        assert empty.expected_count == 270 and empty.available_count == 0
+        assert all(
+            cell.value is None for row in empty.rows for cell in row.cells.values()
+        )
+        assert all(
+            cell.status == "source_blank"
+            for row in empty.rows
+            for cell in row.cells.values()
+        )
+        exported = await client.get(f"{url}/export", params=params)
+        assert exported.status_code == 200
+        template = load_workbook(BytesIO(exported.content))
+        assert [cell.value for cell in template.active[1]] == [
+            "日期",
+            *(column.label for column in empty.columns),
+        ]
+        assert template.active["A2"].value.date() == date(2026, 11, 1)
+        template.close()
+        assert not batches and not revisions
+
+        book = Workbook()
+        sheet = book.active
+        sheet.title = "日总量"
+        sheet.append(["11/2", None, 0, 42])
+        stream = BytesIO()
+        book.save(stream)
+        result = await preview(client, stream.getvalue())
+        assert result.status_code == 200
+        confirmed = await client.post(
+            f"{BASE}/imports/{batches[-1].id}/confirm", json={"reason": "补录"}
+        )
+        assert confirmed.status_code == 200
+        response = await client.get(url, params=params)
+        assert response.status_code == 200
+        filled = WorkbookReport.model_validate(response.json()["data"])
+        assert filled.columns == empty.columns
+        assert filled.available_count == 2 and filled.expected_count == 270
+        assert filled.rows[1].cells["3"].value == 0
+        assert filled.rows[1].cells["4"].value == 42
+        assert filled.rows[1].cells["5"].value is None
+        directory = await client.get(f"{BASE}/reporting/datasets", params=params)
+        assert len(directory.json()["data"]) == 21
+
+        sheet.insert_rows(1)
+        sheet["C1"] = "电日用量"
+        stream = BytesIO()
+        book.save(stream)
+        assert (await preview(client, stream.getvalue())).status_code == 200
+        rejected = await client.post(
+            f"{BASE}/imports/{batches[-1].id}/confirm", json={"reason": "错列"}
+        )
+        assert rejected.status_code == 409
+        assert "C 列" in rejected.json()["message"]
+        assert batches[-1].status == "preview" and len(revisions) == 1
+
+
+@pytest.mark.asyncio
+async def test_all_default_sheets_keep_original_coordinates(api_state):
+    app, _, _, _ = api_state
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        params = {"year": 2028, "month": 2}
+        directory = await client.get(f"{BASE}/reporting/datasets", params=params)
+        assert directory.status_code == 200
+        assert len(directory.json()["data"]) == 21
+        for dataset in directory.json()["data"]:
+            name = dataset["name"]
+            response = await client.get(
+                f"{BASE}/reporting/workbook", params={**params, "dataset": name}
+            )
+            assert response.status_code == 200
+            report = WorkbookReport.model_validate(response.json()["data"])
+            fields = {field.key: field.label for field in report.columns}
+            assert fields and len(report.rows) == 29
+            assert report.expected_count == len(fields) * 29
+            assert all(row.cells.keys() == fields.keys() for row in report.rows)
+            if name == "饮用水码":
+                assert fields["3"] == fields["4"] == "103-2车间"
+            if name == "饮用水量":
+                assert fields["6"] == "F列" and fields["7"] == "203-1车间"
+            if name == "电量":
+                assert len(fields) == 44 and fields["45"] == "东动力总"
 
 
 @pytest.mark.asyncio
@@ -189,10 +305,10 @@ async def test_import_numbers_and_export_without_configuring_fields(api_state):
 
         periods = {"year": 2026, "month": 10}
         directory = await client.get(f"{BASE}/reporting/datasets", params=periods)
-        assert [sheet["name"] for sheet in directory.json()["data"]] == [
-            "车间原始数据",
-            "日用量",
-        ]
+        names = [sheet["name"] for sheet in directory.json()["data"]]
+        assert len(names) == 22
+        assert names.count("日用量") == 1
+        assert "车间原始数据" in names and "蒸汽码" in names
         params = {**periods, "dataset": "车间原始数据"}
         response = await client.get(f"{BASE}/reporting/workbook", params=params)
         assert response.status_code == 200
@@ -493,6 +609,11 @@ async def test_incomplete_month_imports_present_days_without_warnings(api_state,
             params={"year": 2026, "month": 9, "dataset": "蒸汽码"},
         )
         assert report.status_code == 200
+        service = app.dependency_overrides[ledger_api.ledger_service]()
+        edits = await EnergyWorkbookService(service).edits(2026, 9)
+        steam = await edits.report("蒸汽码")
+        assert len(steam.columns) == 33
+        assert [column.key for column in edits.feishu_columns(steam)] == ["2"]
         rows = report.json()["data"]["rows"]
         assert rows[1]["cells"]["2"]["value"] is None
         assert rows[2]["cells"]["2"]["value"] == str(value)
@@ -546,6 +667,239 @@ async def test_reupload_restores_negatives_skipped_by_older_import(api_state):
 
 
 @pytest.mark.asyncio
+async def test_missing_next_meter_skips_only_dependent_negatives(api_state):
+    app, batches, _, _ = api_state
+    book = Workbook()
+    readings = book.active
+    readings.title = "蒸汽码"
+    readings.append(["日期", "101车间", "101采暖", "102-1车间"])
+    readings.append([date(2026, 9, 29), 10, 8, 12])
+    readings.append([date(2026, 9, 30), None, 0, 9])
+    usage = book.create_sheet("蒸汽量")
+    usage.append(["日期"])
+    usage.append(
+        [
+            date(2026, 9, 29),
+            "=('蒸汽码'!$B$3-'蒸汽码'!$B$2)*2",
+            "=蒸汽码!C3-蒸汽码!C2",
+            "=蒸汽码!D3-蒸汽码!D2",
+            -7,
+        ]
+    )
+    summary = book.create_sheet("日用量")
+    summary.append(["日期"])
+    summary.append([date(2026, 9, 29), "=蒸汽量!B2", "=蒸汽量!D2", "=B2+C2"])
+    stream = BytesIO()
+    book.save(stream)
+    cached = BytesIO()
+    with ZipFile(stream) as source, ZipFile(cached, "w") as target:
+        for part in source.infolist():
+            body = source.read(part)
+            for value in {
+                "xl/worksheets/sheet2.xml": [-20, -8, -3],
+                "xl/worksheets/sheet3.xml": [-20, -3, -23],
+            }.get(part.filename, []):
+                body = body.replace(b"</f><v></v>", f"</f><v>{value}</v>".encode(), 1)
+            target.writestr(part, body)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        result = await preview(client, cached.getvalue())
+        assert result.status_code == 200
+        payload = result.json()["data"]["payload"]
+        assert payload["number_count"] == 9
+        assert any("次日" in warning for warning in payload["warnings"])
+        batch = batches[-1]
+        confirmed = await client.post(
+            f"{BASE}/imports/{batch.id}/confirm", json={"reason": "核对次日抄表"}
+        )
+        assert confirmed.status_code == 200
+        assert confirmed.json()["data"]["payload"]["imported_count"] == 9
+        # Older batches stored the cached results even when readings were blank.
+        for sheet, column, value, formula in [
+            ("蒸汽量", 2, -20, "=(蒸汽码!B3-蒸汽码!B2)*2"),
+            ("日用量", 2, -20, "=蒸汽量!B2"),
+            ("日用量", 4, -23, "=B2+C2"),
+        ]:
+            original = next(s for s in batch.payload["sheets"] if s["name"] == sheet)
+            original["cells"].append(
+                {
+                    "column": column,
+                    "cell": "D2" if column == 4 else "B2",
+                    "date": "2026-09-29",
+                    "value": str(value),
+                    "formula": formula,
+                }
+            )
+        stored = deepcopy(batch.payload)
+        url = f"{BASE}/reporting/workbook"
+        params = {"year": 2026, "month": 9, "dataset": "蒸汽量"}
+        result = await client.get(url, params=params)
+        assert result.status_code == 200
+        report = WorkbookReport.model_validate(result.json()["data"])
+        cells = report.rows[28].cells
+        assert report.available_count == 3
+        assert cells["2"].status == "source_blank" and cells["2"].value is None
+        assert [cells[k].value for k in ("3", "4", "5")] == [-8, -3, -7]
+        params["dataset"] = "日用量"
+        result = await client.get(url, params=params)
+        assert result.status_code == 200
+        summary_cells = result.json()["data"]["rows"][28]["cells"]
+        assert [summary_cells[k]["value"] for k in ("2", "3", "4")] == [
+            None,
+            "-3",
+            None,
+        ]
+        exported = await client.get(f"{url}/export", params=params)
+        assert exported.status_code == 200
+        output = load_workbook(BytesIO(exported.content))
+        assert [output.active[f"{col}30"].value for col in "BCD"] == [None, -3, None]
+        output.close()
+        assert batch.payload == stored
+
+        # A prior import of the same workbook saved only cached values.
+        legacy = EnergyImportBatch(
+            id=UUID(int=500), status="imported", payload=deepcopy(stored)
+        )
+        for source_sheet in legacy.payload["sheets"]:
+            for entry in source_sheet["cells"]:
+                entry.pop("formula", None)
+        batches.insert(0, legacy)
+        legacy_snapshot = deepcopy(legacy.payload)
+        result = await client.get(url, params=params)
+        assert result.status_code == 200
+        row = result.json()["data"]["rows"][28]["cells"]
+        assert [row[k]["value"] for k in ("2", "3", "4")] == [None, "-3", None]
+        assert row["3"]["provenance"]["source_batch_id"] == str(legacy.id)
+        assert legacy.payload == legacy_snapshot
+        # An explicit next-day zero makes this a different source, even if
+        # both files happen to contain the same negative delta.
+        legacy.payload["sheets"][0]["cells"].append(
+            {"date": "2026-09-30", "column": 2, "cell": "B3", "value": "0"}
+        )
+        different = await client.get(url, params=params)
+        assert different.status_code == 200
+        assert different.json()["data"]["rows"][28]["cells"]["2"]["value"] == "-20"
+
+
+@pytest.mark.asyncio
+async def test_negative_backfill_requires_same_month_and_historical_headers(api_state):
+    app, batches, revisions, _ = api_state
+
+    def source(month: int, label: str = "压缩空气", existing: int = 12) -> bytes:
+        book = Workbook()
+        sheet = book.active
+        sheet.title = "102-1车间"
+        sheet.append(["日期", "饮用水", "电", "蒸汽", label])
+        sheet.append([date(2026, month, 28), None, None, None, existing])
+        sheet.append([date(2026, month, 29), None, None, None, -5.75])
+        stream = BytesIO()
+        book.save(stream)
+        return stream.getvalue()
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        content = source(9)
+        assert (await preview(client, content)).status_code == 200
+        legacy = batches[-1]
+        prefix = f"numbers:3:{IMPORT_POLICY_VERSION}:2026:None:None:"
+        legacy.content_hash = sha256(prefix.encode() + content).hexdigest()
+        legacy.status = "imported"
+        legacy.payload["sheets"][0]["cells"].pop()
+
+        async def confirm(data: bytes):
+            result = await preview(client, data)
+            assert result.status_code == 200
+            return await client.post(
+                f"{BASE}/imports/{result.json()['data']['id']}/confirm",
+                json={"reason": "核对历史负数"},
+            )
+
+        for invalid in (source(8), source(9, "其他"), source(9, existing=13)):
+            assert (await confirm(invalid)).status_code == 409
+        result = await confirm(content)
+        assert result.status_code == 200
+        assert result.json()["data"]["payload"]["imported_count"] == 1
+        assert (await confirm(content)).json() == result.json()
+        assert len(revisions) == 1
+        report = await client.get(
+            f"{BASE}/reporting/workbook",
+            params={"year": 2026, "month": 9, "dataset": "102-1车间"},
+        )
+        assert report.status_code == 200
+        data = report.json()["data"]
+        assert data["columns"][0]["label"] == "压缩空气"
+        assert data["rows"][27]["cells"]["5"]["value"] == "12"
+        assert data["rows"][28]["cells"]["5"]["value"] == "-5.75"
+
+
+@pytest.mark.asyncio
+async def test_legacy_october_rows_do_not_populate_november(api_state):
+    app, batches, _, _ = api_state
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        result = await preview(
+            client, monthly_workbook_bytes(10, 0), start_date="2026-09-27"
+        )
+        assert result.status_code == 200
+        october = batches[-1]
+        october.payload.pop("report_period")
+        october.payload["start_date"] = None
+        october.status = "imported"
+        service = app.dependency_overrides[ledger_api.ledger_service]()
+        service.meters.return_value = [
+            MeterResponse(
+                id=UUID(int=2),
+                version=1,
+                definition=MeterDefinition(
+                    code="steam",
+                    name="蒸汽码·101车间",
+                    category="steam",
+                    area="101",
+                    unit="t",
+                    active_from=date(2026, 1, 1),
+                    enabled=True,
+                    source_sheet="蒸汽码",
+                    source_column=2,
+                ),
+            )
+        ]
+        params = {"year": 2026, "month": 11, "dataset": "蒸汽码"}
+        url = f"{BASE}/reporting/workbook"
+        response = await client.get(url, params=params)
+        assert response.status_code == 200
+        report = WorkbookReport.model_validate(response.json()["data"])
+        assert len(report.columns) == 33 and len(report.rows) == 30
+        assert report.columns[0].label == "101车间"
+        assert report.available_count == 0
+        assert all(
+            cell.value is None and cell.status == "source_blank"
+            for row in report.rows
+            for cell in row.cells.values()
+        )
+        exported = await client.get(f"{url}/export", params=params)
+        assert exported.status_code == 200
+        book = load_workbook(BytesIO(exported.content))
+        assert book.active["B2"].value is None
+        book.close()
+        current = await client.get(url, params={**params, "month": 10})
+        assert current.json()["data"]["rows"][0]["cells"]["2"]["value"] == "0"
+
+        partial = await preview(client, monthly_workbook_bytes(11, 5, absent_days=(1,)))
+        assert partial.status_code == 200
+        confirmed = await client.post(
+            f"{BASE}/imports/{batches[-1].id}/confirm", json={"reason": "十一月补录"}
+        )
+        assert confirmed.status_code == 200
+        rows = (await client.get(url, params=params)).json()["data"]["rows"]
+        assert rows[0]["cells"]["2"]["value"] is None
+        assert rows[1]["cells"]["2"]["value"] == "5"
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("manual_correction", [False, True])
 async def test_monthly_import_prefers_own_month_over_legacy_overlap(
     api_state, manual_correction
@@ -571,6 +925,8 @@ async def test_monthly_import_prefers_own_month_over_legacy_overlap(
         august.status = "imported"
         params = {"dataset": "蒸汽码", "reading_date": "2026-07-29"}
         if manual_correction:
+            # The manual correction predates the monthly ownership filter.
+            august.payload["start_date"] = "2026-07-27"
             corrected = await client.put(
                 f"{BASE}/input-number",
                 json={
@@ -583,6 +939,7 @@ async def test_monthly_import_prefers_own_month_over_legacy_overlap(
                 },
             )
             assert corrected.status_code == 200
+            august.payload["start_date"] = None
         result = await preview(client, monthly_workbook_bytes(7, 7))
         assert result.status_code == 200
         july = result.json()["data"]
@@ -609,7 +966,6 @@ async def test_monthly_import_prefers_own_month_over_legacy_overlap(
 async def test_confirmed_numbers_round_trip_with_postgres(db_session):
     from app.modules.energy.ledger_imports import confirm_import, preview_import
     from app.modules.energy.ledger_schemas import NumberImportConfirm
-    from app.modules.energy.ledger_workbook import EnergyWorkbookService
 
     service = EnergyLedgerService(db_session, Mock(id=None, role="admin"))
     previewed = await preview_import(service, workbook_bytes(), 2087, numbers_only=True)
@@ -624,3 +980,105 @@ async def test_confirmed_numbers_round_trip_with_postgres(db_session):
     assert report.rows[0].cells["7"].value == Decimal("-2.75")
     assert report.rows[0].cells["4"].value == Decimal("3.75")
     assert report.rows[1].cells["2"].value is None
+
+
+@pytest.mark.asyncio
+async def test_card_fields_for_empty_month_and_date_validation(api_state, monkeypatch):
+    app, _, _, _ = api_state
+    monkeypatch.setattr(
+        entry_card_schedule, "_settings_row", AsyncMock(return_value=None)
+    )
+    monkeypatch.setattr(
+        entry_card_schedule, "list_active_user_options", AsyncMock(return_value=[])
+    )
+    url = f"{BASE}/entry-card-settings"
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        invalid = await client.get(url, params={"reading_date": "2024-02-30"})
+        assert invalid.status_code == 422
+        response = await client.get(url, params={"reading_date": "2024-02-29"})
+        assert response.status_code == 200
+        fields = response.json()["data"]["field_options"]
+        assert all(fields[name] for name in SOURCE_CATEGORIES)
+        assert fields["饮用水码"][0]["name"] == "103-1车间"
+        assert not any(item["name"] in {"合计", "总计"} for item in fields["电量"])
+        service = app.dependency_overrides[ledger_api.ledger_service]()
+        edits = await EnergyWorkbookService(service).edits(2024, 2)
+        targets = await edits.card_fields("饮用水码", date(2024, 2, 29))
+        assert targets and {col for col, _ in targets.values()} == {
+            item["column"] for item in fields["饮用水码"]
+        }
+        result = await preview(client, monthly_workbook_bytes(9, 4))
+        confirmed = await client.post(
+            f"{BASE}/imports/{result.json()['data']['id']}/confirm",
+            json={"reason": "月报数据"},
+        )
+        assert confirmed.status_code == 200
+        imported = await client.get(url, params={"reading_date": "2026-09-02"})
+        assert imported.status_code == 200
+        assert [
+            item["column"]
+            for item in imported.json()["data"]["field_options"]["蒸汽码"]
+        ] == [2]
+
+
+def test_cached_daily_zero_requires_actual_inputs_and_preserves_manual_zero():
+    from app.modules.energy.ledger_numbers import NumberMonth
+
+    def batch(index, formulas):
+        sheets = []
+        for name, entries in [
+            (
+                "电量",
+                [
+                    ("C2", 3, 28, 12, None),
+                    ("D2", 4, 28, 21, None),
+                    ("B3", 2, 29, 0, "=C3+D3"),
+                    ("B4", 2, 30, 0, "=C4+D4"),
+                    ("C4", 3, 30, 0, None),
+                    ("D4", 4, 30, 0, None),
+                ],
+            ),
+            (
+                "日用量",
+                [
+                    ("F5", 6, 29, 0, "=电量!B3"),
+                    ("F6", 6, 30, 0, "=电量!B4"),
+                    ("G5", 7, 29, 0, None),
+                ],
+            ),
+        ]:
+            sheets.append(
+                {
+                    "name": name,
+                    "headers": list("ABCDEFG"),
+                    "cells": [
+                        dict(
+                            cell=address,
+                            column=col,
+                            date=f"2026-09-{day}",
+                            value=value,
+                            formula=formula if formulas else None,
+                        )
+                        for address, col, day, value, formula in entries
+                    ],
+                }
+            )
+        return EnergyImportBatch(
+            id=UUID(int=index), payload={"sheets": sheets, "report_period": "2026-09"}
+        )
+
+    legacy, original = batch(1, False), batch(2, True)
+    assert NumberMonth(2026, 9, [legacy]).report("日用量").available_count == 3
+    report = NumberMonth(2026, 9, [legacy, original]).report("日用量")
+    assert report.available_count == 2
+    assert report.rows[28].cells["6"].status == "missing_dependency"
+    assert report.rows[28].cells["6"].value is None
+    assert report.rows[28].cells["7"].value == report.rows[29].cells["6"].value == 0
+    original.payload["number_edits"] = [
+        dict(sheet="日用量", date="2026-09-29", column=6, value=0, version=1)
+    ]
+    assert (
+        NumberMonth(2026, 9, [legacy, original]).report("日用量").available_count == 3
+    )

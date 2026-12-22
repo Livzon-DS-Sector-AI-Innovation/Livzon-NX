@@ -16,23 +16,23 @@ import {
 
 // ── DESIGN.md Token Colors ──
 export const T = {
-  primary: '#5645d4', error: '#E03131', warning: '#DD5B00', success: '#1AAE39',
-  ink: '#1a1a1a', charcoal: '#37352f', slate: '#5d5b54', steel: '#787671',
-  muted: '#bbb8b1', hairline: '#e5e3df', surface: '#f6f5f4', canvas: '#ffffff',
-  sky: '#dcecfa', lavender: '#e6e0f5', peach: '#ffe8d4', rose: '#fde0ec',
-  mint: '#d9f3e1', yellow: '#fef7d6',
+  primary: 'var(--color-primary)', error: '#E03131', warning: 'var(--color-warning)', success: 'var(--color-success)',
+  ink: 'var(--color-ink)', charcoal: 'var(--color-charcoal)', slate: 'var(--color-slate)', steel: 'var(--color-steel)',
+  muted: 'var(--color-stone)', hairline: 'var(--color-hairline)', surface: 'var(--color-surface-soft)', canvas: 'var(--color-canvas)',
+  sky: 'var(--color-info-soft)', lavender: 'var(--color-primary-soft)', peach: 'var(--color-warning-soft)', rose: 'var(--color-error-soft)',
+  mint: 'var(--color-success-soft)', yellow: 'var(--color-warning-soft)',
 }
 
 // ── Operation type labels, colors & icons ──
 export const OP_TYPE_CONFIG: Record<string, { label: string; color: string; bg: string; icon: React.ReactNode }> = {
-  hot_work: { label: '动火作业', color: '#DC2626', bg: '#fef2f2', icon: <FireOutlined /> },
-  confined_space: { label: '受限空间', color: '#7C3AED', bg: '#f5f3ff', icon: <DropboxOutlined /> },
-  height_work: { label: '高处作业', color: '#2563EB', bg: '#eff6ff', icon: <ExpandOutlined /> },
-  temporary_electricity: { label: '临时用电', color: '#D97706', bg: '#fffbeb', icon: <ThunderboltOutlined /> },
-  blind_plate: { label: '盲板抽堵', color: '#059669', bg: '#ecfdf5', icon: <AimOutlined /> },
-  excavation: { label: '动土作业', color: '#9333EA', bg: '#faf5ff', icon: <ToolOutlined /> },
-  lifting: { label: '起重吊装', color: '#0891B2', bg: '#ecfeff', icon: <CarryOutOutlined /> },
-  road_breaking: { label: '断路作业', color: '#4F46E5', bg: '#eef2ff', icon: <AlertOutlined /> },
+  hot_work: { label: '动火作业', color: 'var(--color-error)', bg: 'var(--color-error-soft)', icon: <FireOutlined /> },
+  confined_space: { label: '受限空间', color: 'var(--color-primary)', bg: 'var(--color-primary-soft)', icon: <DropboxOutlined /> },
+  height_work: { label: '高处作业', color: 'var(--color-info)', bg: 'var(--color-info-soft)', icon: <ExpandOutlined /> },
+  temporary_electricity: { label: '临时用电', color: 'var(--color-warning)', bg: 'var(--color-warning-soft)', icon: <ThunderboltOutlined /> },
+  blind_plate: { label: '盲板抽堵', color: 'var(--color-success)', bg: 'var(--color-success-soft)', icon: <AimOutlined /> },
+  excavation: { label: '动土作业', color: 'var(--color-primary)', bg: 'var(--color-primary-soft)', icon: <ToolOutlined /> },
+  lifting: { label: '起重吊装', color: 'var(--color-info)', bg: 'var(--color-info-soft)', icon: <CarryOutOutlined /> },
+  road_breaking: { label: '断路作业', color: 'var(--color-primary)', bg: 'var(--color-primary-soft)', icon: <AlertOutlined /> },
 }
 
 export const OP_LEVEL_LABELS: Record<string, string> = {
@@ -47,10 +47,10 @@ export const OP_LEVEL_OPTIONS = [
 ]
 
 export const STATUS_CONFIG: Record<string, { color: string; bg: string; label: string }> = {
-  draft: { color: '#787671', bg: '#f6f5f4', label: '草稿' },
-  submitted: { color: '#D97706', bg: '#fffbeb', label: '审批中' },
-  approved: { color: '#059669', bg: '#ecfdf5', label: '已审批' },
-  rejected: { color: '#DC2626', bg: '#fef2f2', label: '已驳回' },
+  draft: { color: 'var(--color-steel)', bg: 'var(--color-surface-soft)', label: '草稿' },
+  submitted: { color: 'var(--color-warning)', bg: 'var(--color-warning-soft)', label: '审批中' },
+  approved: { color: 'var(--color-success)', bg: 'var(--color-success-soft)', label: '已审批' },
+  rejected: { color: 'var(--color-error)', bg: 'var(--color-error-soft)', label: '已驳回' },
 }
 
 export const STATUS_OPTIONS = [

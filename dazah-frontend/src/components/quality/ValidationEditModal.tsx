@@ -142,7 +142,7 @@ export function ValidationEditModal({
         style={{
           marginBottom: 16,
           padding: '8px 12px',
-          background: 'var(--color-bg-soft, #f5f7fa)',
+          background: 'var(--color-surface-soft)',
           borderRadius: 6,
           fontSize: 13,
           color: 'var(--color-steel, #555)',

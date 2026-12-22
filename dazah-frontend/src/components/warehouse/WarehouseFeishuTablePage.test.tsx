@@ -331,9 +331,7 @@ describe('WarehouseFeishuTablePage', () => {
     expect(Boolean(button('编辑'))).toBe(level === 'operate')
     expect(button('删除记录')).toBeUndefined()
     expect(button('同步最新数据')).toBeUndefined()
-    const callsBeforeRefresh = mocks.fetchWarehouseMaterialPage.mock.calls.length
-    await act(async () => button('刷新')?.click())
-    expect(mocks.fetchWarehouseMaterialPage).toHaveBeenCalledTimes(callsBeforeRefresh)
+    expect(button('刷新')).toBeUndefined()
   })
 
   it('shows read-only inspection cycle block in record detail when available', async () => {
@@ -382,6 +380,8 @@ describe('WarehouseFeishuTablePage', () => {
     authorize('operate', ['sync_config', 'delete'])
     await mount()
     const button = (label: string) => Array.from(container.querySelectorAll('button')).find((item) => item.textContent === label)
+    await act(async () => button('刷新')?.click())
+    expect(mocks.fetchWarehouseMaterialPage).toHaveBeenCalledWith('raw-summary', expect.objectContaining({ incremental: true }), 60000)
     mocks.fetchWarehouseMaterialPage.mockClear()
     await act(async () => button('同步最新数据')?.click())
     expect(mocks.fetchWarehouseMaterialPage).not.toHaveBeenCalled()

@@ -96,19 +96,19 @@ function FATraceabilityContent() {
               <div key={sk} style={{ display: 'flex', alignItems: 'center' }}>
                 {si > 0 && (
                   <div style={{ width: 40, display: 'flex', justifyContent: 'center', alignItems: 'center' }}>
-                    <div style={{ width: 2, height: 20, background: '#d9d9d9' }} />
-                    <div style={{ width: 0, height: 0, borderLeft: '8px solid #d9d9d9', borderTop: '6px solid transparent', borderBottom: '6px solid transparent', marginLeft: -2 }} />
+                    <div style={{ width: 2, height: 20, background: 'var(--color-hairline-strong)' }} />
+                    <div style={{ width: 0, height: 0, borderLeft: '8px solid var(--color-hairline)', borderTop: '6px solid transparent', borderBottom: '6px solid transparent', marginLeft: -2 }} />
                   </div>
                 )}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                  <div style={{ fontSize: 11, color: '#999', textAlign: 'center', marginBottom: 4, fontWeight: 500 }}>
+                  <div style={{ fontSize: 11, color: 'var(--color-steel)', textAlign: 'center', marginBottom: 4, fontWeight: 500 }}>
                     {STAGE_LABELS[sk] || sk}
                   </div>
                   {nodes.map((n, ni) => (
                     <div key={ni} style={{
                       border: `2px solid ${STAGE_COLORS[sk] || '#999'}`,
                       borderRadius: 8, padding: '8px 12px',
-                      minWidth: 160, background: '#fff',
+                      minWidth: 160, background: 'var(--color-canvas)',
                       boxShadow: n.batch_no === batchNo.trim() ? `0 0 0 2px ${STAGE_COLORS[sk]}40` : undefined,
                     }}>
                       <div style={{ fontSize: 12, fontWeight: 600, color: STAGE_COLORS[sk] }}>
@@ -116,7 +116,7 @@ function FATraceabilityContent() {
                         {n.batch_no === batchNo.trim() && <Tag color={STAGE_COLORS[sk]} style={{ fontSize: 10, marginLeft: 4 }}>当前</Tag>}
                       </div>
                       {n.detail && (
-                        <div style={{ fontSize: 11, color: '#666', marginTop: 4 }}>{n.detail}</div>
+                        <div style={{ fontSize: 11, color: 'var(--color-slate)', marginTop: 4 }}>{n.detail}</div>
                       )}
                     </div>
                   ))}
@@ -238,16 +238,16 @@ function FATraceabilityContent() {
 
               {/* 思考过程 */}
               {(thinkingSteps.length > 0 || aiLoading) && (
-                <div style={{ marginTop: 12, padding: '8px 12px', background: '#fafafa', borderRadius: 6 }}>
+                <div style={{ marginTop: 12, padding: '8px 12px', background: 'var(--color-surface-soft)', borderRadius: 6 }}>
                   {thinkingSteps.map((s: any, i: number) => (
-                    <div key={i} style={{ fontSize: 12, color: s.done ? '#52c41a' : '#1677ff', marginBottom: 4 }}>
+                    <div key={i} style={{ fontSize: 12, color: s.done ? 'var(--color-success)' : 'var(--color-info)', marginBottom: 4 }}>
                       {s.done ? '✓' : '⏳'} {s.msg}
                     </div>
                   ))}
                   {thinkingText && (
                     <details style={{ marginTop: 8 }}>
-                      <summary style={{ cursor: 'pointer', color: '#999', fontSize: 12 }}>查看 LLM 原始输出</summary>
-                      <pre style={{ fontSize: 11, color: '#999', whiteSpace: 'pre-wrap', marginTop: 4 }}>{thinkingText}</pre>
+                      <summary style={{ cursor: 'pointer', color: 'var(--color-steel)', fontSize: 12 }}>查看 LLM 原始输出</summary>
+                      <pre style={{ fontSize: 11, color: 'var(--color-steel)', whiteSpace: 'pre-wrap', marginTop: 4 }}>{thinkingText}</pre>
                     </details>
                   )}
                 </div>
@@ -271,7 +271,7 @@ function FATraceabilityContent() {
                 {/* 异常列表 */}
                 {(aiResult.anomalies || []).length > 0 && (
                   <div style={{ marginBottom: 12 }}>
-                    <Text strong style={{ fontSize: 12, color: '#999' }}>异常检测</Text>
+                    <Text strong style={{ fontSize: 12, color: 'var(--color-steel)' }}>异常检测</Text>
                     <div style={{ marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
                       {aiResult.anomalies.map((a: any, i: number) => (
                         <Tag key={i} color={a.severity === 'high' ? 'red' : a.severity === 'medium' ? 'orange' : 'blue'}>
@@ -285,7 +285,7 @@ function FATraceabilityContent() {
                 {/* 原因 */}
                 {(aiResult.causes || []).length > 0 && (
                   <div style={{ marginBottom: 12 }}>
-                    <Text strong style={{ fontSize: 12, color: '#999' }}>原因分析</Text>
+                    <Text strong style={{ fontSize: 12, color: 'var(--color-steel)' }}>原因分析</Text>
                     <ol style={{ margin: '4px 0', paddingLeft: 20 }}>
                       {aiResult.causes.map((c: string, i: number) => (
                         <li key={i} style={{ fontSize: 13, marginBottom: 2 }}>{c}</li>
@@ -297,7 +297,7 @@ function FATraceabilityContent() {
                 {/* 建议 */}
                 {(aiResult.suggestions || []).length > 0 && (
                   <div style={{ marginBottom: 12 }}>
-                    <Text strong style={{ fontSize: 12, color: '#999' }}>改进建议</Text>
+                    <Text strong style={{ fontSize: 12, color: 'var(--color-steel)' }}>改进建议</Text>
                     <ol style={{ margin: '4px 0', paddingLeft: 20 }}>
                       {aiResult.suggestions.map((s: string, i: number) => (
                         <li key={i} style={{ fontSize: 13, marginBottom: 2 }}>{s}</li>
@@ -307,18 +307,18 @@ function FATraceabilityContent() {
                 )}
 
                 {/* ── 追问区域 ── */}
-                <div style={{ marginTop: 16, borderTop: '1px dashed #e8e8e8', paddingTop: 12 }}>
-                  <Text strong style={{ fontSize: 12, color: '#999' }}>继续追问</Text>
+                <div style={{ marginTop: 16, borderTop: '1px dashed var(--color-hairline)', paddingTop: 12 }}>
+                  <Text strong style={{ fontSize: 12, color: 'var(--color-steel)' }}>继续追问</Text>
                   <div style={{ marginTop: 8 }}>
                     {chatMessages.map((m, i) => (
                       <div key={i} style={{
                         marginBottom: 8, padding: '6px 10px', borderRadius: 8, fontSize: 13,
-                        background: m.role === 'user' ? '#e6f4ff' : '#f6f6f6',
+                        background: m.role === 'user' ? 'var(--color-info-soft)' : 'var(--color-surface-soft)',
                         maxWidth: '90%', marginLeft: m.role === 'user' ? 'auto' : 0,
                         marginRight: m.role === 'assistant' ? 'auto' : 0,
                       }}>
-                        <div style={{ color: m.role === 'user' ? '#1677ff' : '#333', whiteSpace: 'pre-wrap' }}>
-                          {m.content || (m.role === 'assistant' && chatSending ? <span style={{ color: '#999' }}>思考中...</span> : '')}
+                        <div style={{ color: m.role === 'user' ? 'var(--color-info)' : 'var(--color-charcoal)', whiteSpace: 'pre-wrap' }}>
+                          {m.content || (m.role === 'assistant' && chatSending ? <span style={{ color: 'var(--color-steel)' }}>思考中...</span> : '')}
                         </div>
                       </div>
                     ))}
@@ -343,7 +343,7 @@ function FATraceabilityContent() {
           !loading && (
             <Card style={{ textAlign: 'center', padding: 60 }}>
               <Empty description="选择工段并输入批号，点击「追溯」查看完整生产链路" />
-              <div style={{ marginTop: 16, fontSize: 13, color: '#999' }}>
+              <div style={{ marginTop: 16, fontSize: 13, color: 'var(--color-steel)' }}>
                 示例：工段选择「发酵液放罐」，批号输入「FA-EX25315」
               </div>
             </Card>

@@ -40,7 +40,7 @@ const ITEM_LABELS = ['清洁', '润滑', '紧固', '密封', '无震动', '无�
 function CheckCell({ value }: { value: string | null }) {
   if (value === '√') return <span style={{ color: C.green, fontWeight: 600 }}>√</span>
   if (value === '×') return <span style={{ color: C.red, fontWeight: 700 }}>×</span>
-  return <span style={{ color: '#c9c5bd' }}>—</span>
+  return <span style={{ color: 'var(--color-stone)' }}>—</span>
 }
 
 // ── 上午/下午会话徽章（14 个检查列收敛为两枚状态徽章，悬停看逐项明细） ──
@@ -85,7 +85,7 @@ function sessionSummary(
 const SESSION_TONES: Record<SessionTone, { bg: string; color: string }> = {
   ok: { bg: 'rgba(56,158,13,0.10)', color: C.green },
   bad: { bg: 'rgba(207,19,34,0.08)', color: C.red },
-  empty: { bg: '#f4f2ef', color: '#a8a49e' },
+  empty: { bg: 'var(--color-surface-soft)', color: 'var(--color-steel)' },
 }
 
 function SessionBadge({ summary }: { summary: SessionSummary }) {
@@ -107,7 +107,7 @@ function SessionBadge({ summary }: { summary: SessionSummary }) {
       {summary.values.map(({ label, value }) => (
         <div
           key={label}
-          style={{ display: 'flex', justifyContent: 'space-between', gap: 16, fontSize: 12, padding: '3px 0', color: '#595753' }}
+          style={{ display: 'flex', justifyContent: 'space-between', gap: 16, fontSize: 12, padding: '3px 0', color: 'var(--color-slate)' }}
         >
           <span>{label}</span>
           <CheckCell value={value} />
@@ -180,7 +180,7 @@ function SyncBar({
           配置
         </Button>}
       </div>
-      <p style={{ fontSize: 12, color: '#b5b1a8', margin: 0 }}>
+      <p style={{ fontSize: 12, color: 'var(--color-steel)', margin: 0 }}>
         巡检数据在飞书多维表格录入，平台按车间同步设置更新
       </p>
     </div>
@@ -325,7 +325,7 @@ function RecordsTable({
           onChange: (p, ps) => { setPage(p); setPageSize(ps) },
         }}
         onRow={(record) => ({
-          style: record.has_abnormal ? { background: '#fdf3f2' } : undefined,
+          style: record.has_abnormal ? { background: 'var(--color-error-soft)' } : undefined,
         })}
       />
     </div>
@@ -437,7 +437,7 @@ function DevicesTab({
       title: '最近巡检', dataIndex: 'last_inspected_date', width: 100,
       render: (v: string | null) => v
         ? <span style={{ fontFamily: 'monospace', fontSize: 12, color: C.slate }}>{fmtInspectDate(v)}</span>
-        : <span style={{ color: '#c9c5bd' }}>从未</span>,
+        : <span style={{ color: 'var(--color-stone)' }}>从未</span>,
     },
   ]
   return (

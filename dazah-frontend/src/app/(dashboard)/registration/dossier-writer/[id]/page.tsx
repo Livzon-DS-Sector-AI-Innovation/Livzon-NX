@@ -467,7 +467,7 @@ export default function DossierDetailPage() {
                         </div>
 
                         {uncategorizedCount > 0 && (
-                          <div className="mb-3 p-2 bg-orange-50 border border-orange-200 rounded text-xs text-orange-700">
+                          <div className="mb-3 p-2 bg-[var(--color-warning-soft)] border border-[var(--color-warning)] rounded text-xs text-[var(--color-warning)]">
                             <WarningOutlined /> 有 {uncategorizedCount} 个素材未分类，AI 填充时可能无法准确提取。请为每个素材指定正确的分类。
                           </div>
                         )}

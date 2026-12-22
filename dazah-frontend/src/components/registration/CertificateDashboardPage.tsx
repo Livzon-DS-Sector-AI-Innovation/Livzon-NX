@@ -240,8 +240,8 @@ export default function CertificateDashboardPage({
 
       <style jsx global>{`
         .certificate-dashboard-table .ant-table-thead > tr > th {
-          background: #faf8ff;
-          border-bottom: 1px solid #e7dcff;
+          background: var(--color-surface-soft);
+          border-bottom: 1px solid var(--color-hairline);
           text-align: center;
           font-size: 14px;
           line-height: 1.6;
@@ -255,16 +255,16 @@ export default function CertificateDashboardPage({
           font-size: 14px;
           line-height: 1.7;
           padding: 12px 10px;
-          border-bottom: 1px solid #f0f0f0;
+          border-bottom: 1px solid var(--color-hairline-soft);
           word-break: break-word;
         }
 
-        .certificate-dashboard-table .ant-table-tbody > tr:nth-child(even) > td {
-          background: #fcfcff;
+        .certificate-dashboard-table .ant-table-tbody > tr.ant-table-row:nth-child(even) > td {
+          background: color-mix(in srgb, var(--color-canvas), var(--color-surface-soft));
         }
 
-        .certificate-dashboard-table .ant-table-tbody > tr:hover > td {
-          background: #f6f2ff;
+        .certificate-dashboard-table .ant-table-tbody > tr.ant-table-row:hover > td {
+          background: var(--color-primary-soft);
         }
       `}</style>
     </Space>

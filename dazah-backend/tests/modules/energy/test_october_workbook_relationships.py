@@ -307,6 +307,10 @@ async def test_october_fallback_layout_excludes_legacy_columns(db_session):
         assert {
             c["key"]: c["label"].rsplit("·", 1)[-1] for c in workbook["columns"]
         } == {
+            "2": "饮用水",
+            "3": "电",
+            "4": "蒸汽",
+            "5": "大罐数量",
             "6": "压缩空气",
             "7": "循环水",
         }
@@ -319,7 +323,7 @@ async def test_october_fallback_layout_excludes_legacy_columns(db_session):
     assert [item.name for item in readings.items] == ["201-2车间"]
     workbook_service = EnergyWorkbookService(service)
     report = await workbook_service.report(2096, 12, "循环水码")
-    assert [column.key for column in report.columns] == ["11"]
+    assert [column.key for column in report.columns] == [str(i) for i in range(2, 12)]
     air = [
         row for row in await service.rules() if row.definition.workshop == "102-1车间"
     ]

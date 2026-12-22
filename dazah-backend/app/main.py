@@ -91,6 +91,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     except Exception:
         logger.exception("RBAC menu seed failed (non-fatal)")
 
+    # A replacement may preflight while the old API serves. Reconciliation,
+    # long connections and job ownership must wait for the old lifespan to end.
+    if settings.APP_ENV == "development":
+        handover = getattr(app.state, "dev_wait_for_handover", None)
+        if handover is not None:
+            await handover()
+
     # 验证 AI 审核：重启会杀死后台审核 job，孤儿 processing 翻 failed
     from app.modules.quality.service.validation_review import (
         reconcile_orphaned_reviews,

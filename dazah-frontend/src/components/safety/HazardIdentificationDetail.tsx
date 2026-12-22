@@ -211,10 +211,10 @@ export default function HazardIdentificationDetail({ ledger = false }: { ledger?
         marginBottom: 24,
       }}>
         <div>
-          <h1 style={{ fontSize: 18, fontWeight: 600, color: '#1a1a1a', margin: 0 }}>
+          <h1 style={{ fontSize: 18, fontWeight: 600, color: 'var(--color-ink)', margin: 0 }}>
             危险源辨识详情
           </h1>
-          <Text style={{ color: '#5d5b54' }}>编号：{record.hazard_id_no}</Text>
+          <Text style={{ color: 'var(--color-slate)' }}>编号：{record.hazard_id_no}</Text>
         </div>
         <Space>
           {getStatusTag(record.overall_status)}
@@ -256,7 +256,7 @@ export default function HazardIdentificationDetail({ ledger = false }: { ledger?
       />
 
       {/* 流程进度 Steps */}
-      <Card style={{ marginBottom: 24, borderRadius: 12, border: '1px solid #e5e3df' }}>
+      <Card style={{ marginBottom: 24, borderRadius: 12, border: '1px solid var(--color-hairline)' }}>
         <Steps
           current={currentStepNum - 1}
           status={record.overall_status === 'completed' ? 'finish' : 'process'}
@@ -288,7 +288,7 @@ export default function HazardIdentificationDetail({ ledger = false }: { ledger?
                 <span>步骤{selectedStep}：{currentStep.title}</span>
               </Space>
             }
-            style={{ borderRadius: 12, border: '1px solid #e5e3df', flex: 1 }}
+            style={{ borderRadius: 12, border: '1px solid var(--color-hairline)', flex: 1 }}
             styles={{ body: { padding: 16 } }}
           >
             <Text type="secondary" style={{ display: 'block', marginBottom: 16, fontSize: 13 }}>
@@ -304,8 +304,8 @@ export default function HazardIdentificationDetail({ ledger = false }: { ledger?
                   padding: '8px 12px',
                   borderRadius: 8,
                   marginBottom: 4,
-                  background: selectedStep === step.num ? '#f0edff' : 'transparent',
-                  border: selectedStep === step.num ? '1px solid #5645d4' : '1px solid transparent',
+                  background: selectedStep === step.num ? 'var(--color-primary-soft)' : 'transparent',
+                  border: selectedStep === step.num ? '1px solid var(--color-primary)' : '1px solid transparent',
                   transition: 'all 0.2s',
                 }}
               >
@@ -315,7 +315,7 @@ export default function HazardIdentificationDetail({ ledger = false }: { ledger?
                     style={{
                       fontSize: 13,
                       fontWeight: selectedStep === step.num ? 600 : 400,
-                      color: selectedStep === step.num ? '#5645d4' : '#37352f',
+                      color: selectedStep === step.num ? 'var(--color-primary)' : 'var(--color-charcoal)',
                     }}
                   >
                     {step.num}. {step.title}
@@ -382,7 +382,7 @@ export default function HazardIdentificationDetail({ ledger = false }: { ledger?
                 )}
               </Space>
             }
-            style={{ borderRadius: 12, border: '1px solid #e5e3df', flex: 1 }}
+            style={{ borderRadius: 12, border: '1px solid var(--color-hairline)', flex: 1 }}
           >
             {reviewStatus === 'rejected' && record.ai_error_message && (
               <PlatformNotice type="error" style={{ marginBottom: 12 }} title="AI 结果已被驳回"
@@ -424,7 +424,7 @@ export default function HazardIdentificationDetail({ ledger = false }: { ledger?
           {record.control_level && (
             <Card size="small" style={{ marginTop: 16, borderRadius: 12 }}>
               <Space>
-                <SafetyOutlined style={{ color: '#5645d4' }} />
+                <SafetyOutlined style={{ color: 'var(--color-primary)' }} />
                 <Text strong>管控层级：{record.control_level}</Text>
                 <Text type="secondary">责任人：{record.responsible_person || '-'}</Text>
               </Space>
@@ -548,7 +548,7 @@ function renderRiskCard(label: string, levelKey?: string, levelLabel?: string, d
           title={label}
           value={dValue ?? '-'}
           suffix={dValue ? 'D值' : ''}
-          styles={{ content: { color: opt?.color || '#000' } }}
+          styles={{ content: { color: opt?.color || 'var(--color-ink)' } }}
         />
         <Tag color={opt?.color} style={{ marginTop: 8 }}>{levelLabel || levelKey}</Tag>
       </Card>

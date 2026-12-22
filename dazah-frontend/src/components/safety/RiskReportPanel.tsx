@@ -311,7 +311,7 @@ export default function RiskReportPanel() {
 
             <Card
               size="small"
-              style={{ marginBottom: 16, background: '#fafaf9', borderRadius: 8, border: '1px solid #e5e3df' }}
+              style={{ marginBottom: 16, background: 'var(--color-surface-soft)', borderRadius: 8, border: '1px solid var(--color-hairline)' }}
               styles={{ body: { padding: 12 } }}
             >
               {selectedHazard ? (
@@ -415,7 +415,7 @@ export default function RiskReportPanel() {
     <>
       {/* Filter Bar */}
       <Card
-        style={{ marginBottom: 16, borderRadius: 12, border: '1px solid #e5e3df', background: '#f6f5f4' }}
+        style={{ marginBottom: 16, borderRadius: 12, border: '1px solid var(--color-hairline)', background: 'var(--color-surface-soft)' }}
         styles={{ body: { padding: '16px 20px' } }}
       >
         <Row gutter={16} align="middle">
@@ -456,7 +456,7 @@ export default function RiskReportPanel() {
       </Card>
 
       {/* Table */}
-      <Card style={{ borderRadius: 12, border: '1px solid #e5e3df' }} styles={{ body: { padding: 16 } }}>
+      <Card style={{ borderRadius: 12, border: '1px solid var(--color-hairline)' }} styles={{ body: { padding: 16 } }}>
         <Table
           columns={columns}
           dataSource={dailyRiskReports}

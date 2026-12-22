@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { describe, expect, it, vi } from 'vitest'
 import type { AuthUser } from '@/stores/auth'
-import { pagePermissionFlags } from './usePagePermissions'
+import { pagePermissionFlags, usePagePermissions } from './usePagePermissions'
+
+vi.mock('next/navigation', () => ({ usePathname: () => null }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => user }))
 
 const user: AuthUser = {
   id: 'permission-test', name: '权限验收用户', role: 'user', permissions: ['hr:write'],
@@ -12,6 +17,13 @@ const user: AuthUser = {
 }
 
 describe('business page permission flags', () => {
+  it('denies implicit actions while navigation has no pathname', () => {
+    function Probe({ pageKey }: { pageKey?: string }) {
+      return String(usePagePermissions(pageKey).canDelete)
+    }
+    expect(renderToStaticMarkup(createElement(Probe))).toBe('false')
+    expect(renderToStaticMarkup(createElement(Probe, { pageKey: 'hr:contracts:contracts-ledger' }))).toBe('true')
+  })
   it('does not infer grants from legacy module write permission', () => {
     expect(pagePermissionFlags(user, 'warehouse:warehouse-settings').canOperate).toBe(false)
   })

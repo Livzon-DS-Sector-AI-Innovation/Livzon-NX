@@ -25,21 +25,21 @@ const AUDIT_MODE_CARDS: { value: AuditMode; icon: React.ReactNode; title: string
     icon: <FileTextOutlined style={{ fontSize: 28 }} />,
     title: '验证方案审核',
     desc: '审核方案完整性、科学性、可执行性',
-    tint: '#e6e0f5',
+    tint: 'var(--color-primary-soft)',
   },
   {
     value: 'report',
     icon: <AuditOutlined style={{ fontSize: 28 }} />,
     title: '验证报告审核',
     desc: '审核报告合规性、数据完整性、结论合理性',
-    tint: '#dcecfa',
+    tint: 'var(--color-info-soft)',
   },
   {
     value: 'protocol_report',
     icon: <SyncOutlined style={{ fontSize: 28 }} />,
     title: '方案 + 报告联合审核',
     desc: '审核方案与报告一致性、执行闭环性',
-    tint: '#d9f3e1',
+    tint: 'var(--color-success-soft)',
   },
 ]
 

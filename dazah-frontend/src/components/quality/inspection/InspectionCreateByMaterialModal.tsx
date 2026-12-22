@@ -222,7 +222,7 @@ export function InspectionCreateByMaterialModal({
           }}
         >
           {!selectedEntityCode && (
-            <div style={{ padding: 16, textAlign: 'center', color: 'rgba(0, 0, 0, 0.45)' }}>
+            <div style={{ padding: 16, textAlign: 'center', color: 'var(--color-steel)' }}>
               请先选择物料
             </div>
           )}

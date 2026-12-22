@@ -29,6 +29,12 @@ vi.mock('./ProcurementMaterialSourceSettingsClient', () => ({
 vi.mock('./ProcurementPriceImportSettings', () => ({
   ProcurementPriceImportSettings: () => mocks.priceImport(),
 }))
+vi.mock('./ProcurementSupplierImportSettings', () => ({
+  ProcurementSupplierImportSettings: () => <div>supplier-import</div>,
+}))
+vi.mock('./ProcurementContractTemplateSettings', () => ({
+  ProcurementContractTemplateSettings: () => <div>contract-template</div>,
+}))
 vi.mock('./ProcurementContractLedgerSettings', () => ({
   ProcurementContractLedgerSettings: (props: Record<string, unknown>) =>
     mocks.ledgerSettings(props),
@@ -96,6 +102,18 @@ afterEach(() => {
 })
 
 describe('ProcurementSettingsTabs', () => {
+  it('limits delegated users to supplier imports and contract templates', () => {
+    act(() => root.render(<App><ProcurementSettingsTabs importsOnly /></App>))
+    const tabs = Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]'))
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['供应商资料', '合同模板'])
+    expect(container.textContent).toContain('supplier-import')
+    act(() => tabs[1].click())
+    expect(container.textContent).toContain('contract-template')
+    expect(container.querySelector('[data-testid="source"]')).toBeNull()
+    expect(container.querySelector('[data-testid="ledger-settings"]')).toBeNull()
+    expect(container.querySelector('[data-testid="price-import"]')).toBeNull()
+  })
+
   it('renders the source tab by default with its props', () => {
     render()
     expect(mocks.sourceClient).toHaveBeenCalledWith({

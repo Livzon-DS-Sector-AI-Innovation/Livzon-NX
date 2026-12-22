@@ -113,7 +113,7 @@ export function InspectionMaterialPage({ module }: InspectionMaterialPageProps) 
 
   const toolbarContent = (
     <Space wrap>
-      <span style={{ fontSize: 13, color: 'rgba(0, 0, 0, 0.65)' }}>物料筛选</span>
+      <span style={{ fontSize: 13, color: 'var(--color-slate)' }}>物料筛选</span>
       <Select
         showSearch
         value={selectedEntityCode}

@@ -230,8 +230,8 @@ export function SupplierDashboardPage() {
             <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
               {/* 资质总数 */}
               <Col xs={12} sm={8} md={4}>
-                <div style={{ background: '#fff', borderRadius: 12, padding: '20px 18px', border: '1px solid #e2e8f0', position: 'relative', overflow: 'hidden' }}>
-                  <div style={{ position: 'absolute', right: -16, top: -16, width: 64, height: 64, borderRadius: '50%', background: '#eff6ff' }} />
+                <div style={{ background: 'var(--color-canvas)', borderRadius: 12, padding: '20px 18px', border: '1px solid var(--color-hairline)', position: 'relative', overflow: 'hidden' }}>
+                  <div style={{ position: 'absolute', right: -16, top: -16, width: 64, height: 64, borderRadius: '50%', background: 'var(--color-info-soft)' }} />
                   <div style={{ position: 'relative', zIndex: 1 }}>
                     <SafetyCertificateOutlined style={{ fontSize: 22, color: C.primary, marginBottom: 10 }} />
                     <div style={{ fontSize: 12, color: qualityTokens.textSecondary }}>资质总数</div>
@@ -241,8 +241,8 @@ export function SupplierDashboardPage() {
               </Col>
               {/* 合规率 */}
               <Col xs={12} sm={8} md={4}>
-                <div style={{ background: '#fff', borderRadius: 12, padding: '20px 18px', border: '1px solid #e2e8f0', position: 'relative', overflow: 'hidden' }}>
-                  <div style={{ position: 'absolute', right: -16, top: -16, width: 64, height: 64, borderRadius: '50%', background: '#ecfdf5' }} />
+                <div style={{ background: 'var(--color-canvas)', borderRadius: 12, padding: '20px 18px', border: '1px solid var(--color-hairline)', position: 'relative', overflow: 'hidden' }}>
+                  <div style={{ position: 'absolute', right: -16, top: -16, width: 64, height: 64, borderRadius: '50%', background: 'var(--color-success-soft)' }} />
                   <div style={{ position: 'relative', zIndex: 1 }}>
                     <CheckCircleOutlined style={{ fontSize: 22, color: C.success, marginBottom: 10 }} />
                     <div style={{ fontSize: 12, color: qualityTokens.textSecondary }}>合格率</div>
@@ -258,8 +258,8 @@ export function SupplierDashboardPage() {
                 <Tooltip title="资质已过截止日期，存在GMP合规风险，点击查看明细">
                   <div role="button" tabIndex={0} onClick={() => openBucketModal('已延期资质（已过截止日期）', 'expired')}
                     onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') openBucketModal('已延期资质（已过截止日期）', 'expired') }}
-                    style={{ background: '#fff', borderRadius: 12, padding: '20px 18px', border: `1px solid ${(stats?.expired_count ?? 0) > 0 ? '#fecaca' : qualityTokens.border}`, position: 'relative', overflow: 'hidden', cursor: 'pointer' }}>
-                    <div style={{ position: 'absolute', right: -16, top: -16, width: 64, height: 64, borderRadius: '50%', background: (stats?.expired_count ?? 0) > 0 ? '#fef2f2' : '#f8fafc' }} />
+                    style={{ background: 'var(--color-canvas)', borderRadius: 12, padding: '20px 18px', border: `1px solid ${(stats?.expired_count ?? 0) > 0 ? 'var(--color-error)' : qualityTokens.border}`, position: 'relative', overflow: 'hidden', cursor: 'pointer' }}>
+                    <div style={{ position: 'absolute', right: -16, top: -16, width: 64, height: 64, borderRadius: '50%', background: (stats?.expired_count ?? 0) > 0 ? 'var(--color-error-soft)' : 'var(--color-surface-soft)' }} />
                     <div style={{ position: 'relative', zIndex: 1 }}>
                       <ExclamationCircleOutlined style={{ fontSize: 22, color: (stats?.expired_count ?? 0) > 0 ? C.danger : qualityTokens.textTertiary, marginBottom: 10 }} />
                       <div style={{ fontSize: 12, color: qualityTokens.textSecondary }}>已延期</div>
@@ -273,8 +273,8 @@ export function SupplierDashboardPage() {
                 <Tooltip title={`30天: ${stats?.due_30_count ?? 0} | 60天: ${stats?.due_60_count ?? 0} | 90天: ${stats?.due_90_count ?? 0}，点击查看明细`}>
                   <div role="button" tabIndex={0} onClick={() => openBucketModal('即将到期资质', 'due_30', true)}
                     onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') openBucketModal('即将到期资质', 'due_30', true) }}
-                    style={{ background: '#fff', borderRadius: 12, padding: '20px 18px', border: '1px solid #e2e8f0', position: 'relative', overflow: 'hidden', cursor: 'pointer' }}>
-                    <div style={{ position: 'absolute', right: -16, top: -16, width: 64, height: 64, borderRadius: '50%', background: '#fffbeb' }} />
+                    style={{ background: 'var(--color-canvas)', borderRadius: 12, padding: '20px 18px', border: '1px solid var(--color-hairline)', position: 'relative', overflow: 'hidden', cursor: 'pointer' }}>
+                    <div style={{ position: 'absolute', right: -16, top: -16, width: 64, height: 64, borderRadius: '50%', background: 'var(--color-warning-soft)' }} />
                     <div style={{ position: 'relative', zIndex: 1 }}>
                       <ClockCircleOutlined style={{ fontSize: 22, color: C.warning, marginBottom: 10 }} />
                       <div style={{ fontSize: 12, color: qualityTokens.textSecondary }}>即将到期</div>
@@ -287,8 +287,8 @@ export function SupplierDashboardPage() {
               </Col>
               {/* 供应商数 */}
               <Col xs={12} sm={8} md={4}>
-                <div style={{ background: '#fff', borderRadius: 12, padding: '20px 18px', border: '1px solid #e2e8f0', position: 'relative', overflow: 'hidden' }}>
-                  <div style={{ position: 'absolute', right: -16, top: -16, width: 64, height: 64, borderRadius: '50%', background: '#f5f3ff' }} />
+                <div style={{ background: 'var(--color-canvas)', borderRadius: 12, padding: '20px 18px', border: '1px solid var(--color-hairline)', position: 'relative', overflow: 'hidden' }}>
+                  <div style={{ position: 'absolute', right: -16, top: -16, width: 64, height: 64, borderRadius: '50%', background: 'var(--color-primary-soft)' }} />
                   <div style={{ position: 'relative', zIndex: 1 }}>
                     <ShopOutlined style={{ fontSize: 22, color: C.info, marginBottom: 10 }} />
                     <div style={{ fontSize: 12, color: qualityTokens.textSecondary }}>供应商数</div>
@@ -298,8 +298,8 @@ export function SupplierDashboardPage() {
               </Col>
               {/* 未完成 */}
               <Col xs={12} sm={8} md={4}>
-                <div style={{ background: '#fff', borderRadius: 12, padding: '20px 18px', border: '1px solid #e2e8f0', position: 'relative', overflow: 'hidden' }}>
-                  <div style={{ position: 'absolute', right: -16, top: -16, width: 64, height: 64, borderRadius: '50%', background: '#fff7ed' }} />
+                <div style={{ background: 'var(--color-canvas)', borderRadius: 12, padding: '20px 18px', border: '1px solid var(--color-hairline)', position: 'relative', overflow: 'hidden' }}>
+                  <div style={{ position: 'absolute', right: -16, top: -16, width: 64, height: 64, borderRadius: '50%', background: 'var(--color-warning-soft)' }} />
                   <div style={{ position: 'relative', zIndex: 1 }}>
                     <AlertOutlined style={{ fontSize: 22, color: '#f97316', marginBottom: 10 }} />
                     <div style={{ fontSize: 12, color: qualityTokens.textSecondary }}>待完成</div>
@@ -313,7 +313,7 @@ export function SupplierDashboardPage() {
             <Row gutter={[16, 16]} style={{ marginBottom: 24 }}>
               <Col xs={24} sm={8}>
                 <Link href="/quality/suppliers/qualification" style={{ textDecoration: 'none' }}>
-                  <div style={{ background: '#fff', borderRadius: 12, padding: '18px 20px', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', transition: 'all .2s', cursor: 'pointer' }}
+                  <div style={{ background: 'var(--color-canvas)', borderRadius: 12, padding: '18px 20px', border: '1px solid var(--color-hairline)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', transition: 'all .2s', cursor: 'pointer' }}
                     onMouseEnter={e => { e.currentTarget.style.borderColor = '#93c5fd'; e.currentTarget.style.boxShadow = '0 4px 12px rgba(37,99,235,.08)' }}
                     onMouseLeave={e => { e.currentTarget.style.borderColor = qualityTokens.border; e.currentTarget.style.boxShadow = 'none' }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
@@ -334,14 +334,14 @@ export function SupplierDashboardPage() {
             {/* ── 图表 第1行 ── */}
             <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
               <Col xs={24} lg={14}>
-                <div style={{ background: '#fff', borderRadius: 12, border: '1px solid #e2e8f0', padding: 20 }}>
+                <div style={{ background: 'var(--color-canvas)', borderRadius: 12, border: '1px solid var(--color-hairline)', padding: 20 }}>
                   <h3 style={{ fontSize: 15, fontWeight: 600, color: qualityTokens.textPrimary, margin: '0 0 4px' }}>供应商风险排名 TOP10</h3>
                   <p style={{ fontSize: 12, color: qualityTokens.textTertiary, margin: '0 0 12px' }}>按逾期 + 待完成综合风险排序（红框 = 已延期项），点击柱查看该供应商全部资质</p>
                   <ReactECharts option={riskRankingOption()} onEvents={{ click: handleRiskClick }} style={{ height: 320 }} />
                 </div>
               </Col>
               <Col xs={24} lg={10}>
-                <div style={{ background: '#fff', borderRadius: 12, border: '1px solid #e2e8f0', padding: 20 }}>
+                <div style={{ background: 'var(--color-canvas)', borderRadius: 12, border: '1px solid var(--color-hairline)', padding: 20 }}>
                   <h3 style={{ fontSize: 15, fontWeight: 600, color: qualityTokens.textPrimary, margin: '0 0 4px' }}>到期状态分布</h3>
                   <p style={{ fontSize: 12, color: qualityTokens.textTertiary, margin: '0 0 12px' }}>截止日期与当前时间对比分析，点击扇区查看对应明细</p>
                   <ReactECharts option={expiryDonutOption()} onEvents={{ click: handleDonutClick }} style={{ height: 320 }} />
@@ -359,14 +359,14 @@ export function SupplierDashboardPage() {
             {/* ── 图表 第2行 ── */}
             <Row gutter={[16, 16]} style={{ marginBottom: 16 }}>
               <Col xs={24} lg={12}>
-                <div style={{ background: '#fff', borderRadius: 12, border: '1px solid #e2e8f0', padding: 20 }}>
+                <div style={{ background: 'var(--color-canvas)', borderRadius: 12, border: '1px solid var(--color-hairline)', padding: 20 }}>
                   <h3 style={{ fontSize: 15, fontWeight: 600, color: qualityTokens.textPrimary, margin: '0 0 4px' }}>物料类型合规分析</h3>
                   <p style={{ fontSize: 12, color: qualityTokens.textTertiary, margin: '0 0 12px' }}>固体 / 液体 / 包材 — 已完成 vs 未完成</p>
                   <ReactECharts option={materialComplianceOption()} style={{ height: 300 }} />
                 </div>
               </Col>
               <Col xs={24} lg={12}>
-                <div style={{ background: '#fff', borderRadius: 12, border: '1px solid #e2e8f0', padding: 20 }}>
+                <div style={{ background: 'var(--color-canvas)', borderRadius: 12, border: '1px solid var(--color-hairline)', padding: 20 }}>
                   <h3 style={{ fontSize: 15, fontWeight: 600, color: qualityTokens.textPrimary, margin: '0 0 4px' }}>到期时间趋势</h3>
                   <p style={{ fontSize: 12, color: qualityTokens.textTertiary, margin: '0 0 12px' }}>各月截止的资质数量分布</p>
                   <ReactECharts option={timelineOption()} style={{ height: 300 }} />
@@ -377,7 +377,7 @@ export function SupplierDashboardPage() {
             {/* ── 图表 第3行：资质类型完成率 ── */}
             <Row gutter={[16, 16]}>
               <Col xs={24}>
-                <div style={{ background: '#fff', borderRadius: 12, border: '1px solid #e2e8f0', padding: 20 }}>
+                <div style={{ background: 'var(--color-canvas)', borderRadius: 12, border: '1px solid var(--color-hairline)', padding: 20 }}>
                   <h3 style={{ fontSize: 15, fontWeight: 600, color: qualityTokens.textPrimary, margin: '0 0 4px' }}>资质类型完成率</h3>
                   <p style={{ fontSize: 12, color: qualityTokens.textTertiary, margin: '0 0 12px' }}>
                     各类资质的完成进度（绿≥80% / 黄≥50% / 红&lt;50%），未完成的需重点关注
