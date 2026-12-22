@@ -6,6 +6,7 @@ import { App, ConfigProvider, theme } from 'antd'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import SyncSettingsButton from './SyncSettingsButton'
+import SourceSchedule from '@/components/shared/SourceSchedule'
 import { useAuthStore } from '@/stores/auth'
 
 const scheduleActions = vi.hoisted(() => ({
@@ -66,7 +67,7 @@ describe('SyncSettingsButton', () => {
       scheduleActions.saveScheduleFeishuConnection.mockResolvedValue({
         code: 200, data: { id: configId, updated_at: '2026-12-10T00:00:00' },
       })
-      scheduleActions.syncScheduleFeishuConnection.mockResolvedValue({ code: 200 })
+      scheduleActions.syncScheduleFeishuConnection.mockResolvedValue({ code: 200, message: '排产内容无变化，未重复存档' })
       scheduleActions.testScheduleFeishuConnection.mockResolvedValue({
         code: 200, data: { ok: true, steps: [] },
       })
@@ -94,6 +95,7 @@ describe('SyncSettingsButton', () => {
       await act(async () => { container.querySelector('button[title="同步设置"]')?.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
       expect(document.body.textContent).toContain('盐酸林可霉素 · 飞书同步设置')
       expect(button('同步')?.disabled).toBe(true)
+      expect(document.querySelector('[aria-label="盐酸林可霉素自动同步"]')).toBeNull()
 
       const fill = (placeholder: string, value: string) => {
         const input = Array.from(document.body.querySelectorAll('input')).find(
@@ -131,9 +133,53 @@ describe('SyncSettingsButton', () => {
       expect(button('同步排产')).toBeDefined()
       await act(async () => { button('同步排产')?.click() })
       expect(scheduleActions.syncScheduleFeishuConnection).toHaveBeenCalledWith(configId)
+      expect(document.body.textContent).toContain('排产内容无变化，未重复存档')
+      expect(document.body.textContent).not.toContain('已生成存档')
       expect(onSync).toHaveBeenCalledOnce()
     },
   )
+
+  it('排产表首次绑定成功后通知其他已打开的入口重新读取同步方式', async () => {
+    const page = 'production:plan:scheduling'
+    const source = { name: 'L-苯丙氨酸', code: 'FA', state: 'missing', minutes: 10, automatic: false }
+    useAuthStore.getState().setUser({ id: 'admin', name: '测试', role: 'admin' })
+    vi.stubGlobal('fetch', async (url: string) => jsonResponse({
+      code: 200, data: url.endsWith('/sync-overview') ? [source] : [],
+    }))
+    scheduleActions.saveScheduleFeishuConnection.mockImplementationOnce(async () => {
+      source.state = 'configured'
+      return { code: 200, data: { id: 'saved-fa' } }
+    })
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+    await act(async () => {
+      root.render(<App>
+        <SourceSchedule page={page} code="FA" />
+        <SyncSettingsButton productName={source.name} syncTarget="schedule_excel" pageKey={page} />
+      </App>)
+    })
+    await act(async () => { container.querySelector<HTMLButtonElement>('button[title="同步设置"]')?.click() })
+    const switches = () => Array.from(document.querySelectorAll<HTMLButtonElement>('button[role="switch"]'))
+    expect(switches().map(item => item.disabled)).toEqual([true, true])
+    await act(async () => {
+      for (const [id, value] of [['feishu_url', 'https://fixture.feishu.cn/sheets/Book?sheet=FA'],
+        ['app_id', 'fixture-app'], ['app_secret', 'fixture-draft']]) {
+        const input = document.querySelector<HTMLInputElement>('.ant-modal input#' + id)
+        if (!input) throw new Error('缺少输入框 ' + id)
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+    })
+    expect(switches().map(item => item.disabled)).toEqual([true, true])
+    await act(async () => {
+      Array.from(document.querySelectorAll<HTMLButtonElement>('.ant-modal button'))
+        .find(button => button.textContent?.replace(/\s/g, '') === '保存')?.click()
+    })
+    expect(scheduleActions.saveScheduleFeishuConnection).toHaveBeenCalledOnce()
+    await vi.waitFor(() => expect(switches().map(item => item.disabled)).toEqual([false, false]))
+    expect(scheduleActions.syncScheduleFeishuConnection).not.toHaveBeenCalled()
+  })
 
   it('tests a saved schedule without retyping its secret and blocks a different app', async () => {
     const config = {

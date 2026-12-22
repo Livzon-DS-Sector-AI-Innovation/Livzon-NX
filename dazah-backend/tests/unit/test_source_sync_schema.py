@@ -11,6 +11,16 @@ from app.shared import sync_control as ctl
 from app.shared.feishu_sync_status import FeishuSyncSource, SyncChange
 
 
+def test_archive_outcome_is_a_safe_success_detail():
+    log = ctl.Log()
+    ctl.record_result(log, {"archive_status": "unchanged", "row_count": 12})
+    assert log.success and log.rows == 12 and log.detail == "排产内容无变化，未重复存档"
+    ctl.record_result(log, {"archive_status": "private"})
+    assert log.success and log.detail is None
+    ctl.record_result(log, {"error": "failed", "archive_status": "archived"})
+    assert not log.success and log.detail != "排产已更新，已生成新存档"
+
+
 def source(**values):
     return FeishuSyncSource(
         category="测试",
@@ -126,6 +136,26 @@ async def test_policy_history_disabled_manual_due_and_failure(db_session, monkey
     with pytest.raises(AppException) as untimed:
         await ctl.change(db, key, source(event_only=True), SyncChange(minutes=5))
     assert untimed.value.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_commit_failure_overrides_archive_success(db_session, monkeypatch):
+    key = f"production:test:{uuid4()}"
+    sessions = async_sessionmaker(
+        bind=await db_session.connection(),
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+    monkeypatch.setattr(ctl, "async_session_factory", sessions)
+    with pytest.raises(TimeoutError):
+        async with ctl.executing(key, ctl.MANUAL) as log:
+            assert log
+            ctl.record_result(log, {"archive_status": "recovered"})
+            raise TimeoutError()
+    row = source()
+    await ctl.enrich(db_session, {key: row})
+    assert row.state == "failed" and "超时" in row.issue
+    assert "已补齐" not in row.model_dump_json()
 
 
 @pytest.mark.asyncio

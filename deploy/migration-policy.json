@@ -56,6 +56,12 @@
       "backward_compatible": false,
       "forward_only": true,
       "review_reference": "docs/runbooks/production-offline-deployment.md#2026-12-22-前向迁移"
+    },
+    {
+      "from_revision": "9c4e7a2d61bf",
+      "to_revision": "d9ce37b640a1",
+      "backward_compatible": true,
+      "review_reference": "docs/runbooks/production-offline-deployment.md#飞书排产存档内容比对"
     }
   ]
 }

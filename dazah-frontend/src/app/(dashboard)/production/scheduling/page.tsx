@@ -2,7 +2,7 @@
 
 import ProductionConfirmButton from '@/components/production/ProductionConfirmButton'
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, TdHTMLAttributes } from 'react'
 import { Card, Typography, Upload, Table, App, Row, Col, Button, Space, Modal, Input, InputNumber, Tag, Checkbox } from 'antd'
 import Alert from '@/components/shared/PlatformNotice'
@@ -31,8 +31,8 @@ import type {
 import BoardNavBlocks from '@/components/production/board-nav-blocks'
 import ScheduleBatchNumberCheck from '@/components/production/ScheduleBatchNumberCheck'
 import SyncSettingsButton from '@/components/production/SyncSettingsButton'
-import { announceSyncChange } from '@/components/shared/SourceSchedule'
-import { readSources } from '@/lib/feishu-sync-dashboard'
+import { announceSyncChange, useSyncChanges } from '@/components/shared/SourceSchedule'
+import { readSources, type Source } from '@/lib/feishu-sync-dashboard'
 import YieldGroupSettings from '@/components/production/YieldGroupSettings'
 import { useBoardProduct } from '@/components/production/useBoardProduct'
 import { useAuthStore } from '@/stores/auth'
@@ -168,6 +168,8 @@ function fileDownloadUrl(archiveId: string) {
 }
 
 function scheduleFileOrigin(archive: ScheduleExcelArchive) {
+  if (archive.source === 'upload') return 'upload'
+  if (archive.source === 'feishu') return archive.file_name.startsWith('飞书排产导出_') ? 'workbook' : 'snapshot'
   if (archive.created_by_name) return 'upload'
   if (/^飞书排产导出_\d{8}\.xlsx$/.test(archive.file_name)) return 'workbook'
   if (/^飞书排产(?:同步|快照)_\d{8}\.xlsx$/.test(archive.file_name)) return 'snapshot'
@@ -236,6 +238,59 @@ function describeFeishuSync(
     label: '已同步，整本 Excel 已存档',
     detail: `最近存档 ${lastSync}。` + (canExport ? ' 可在历史存档下载飞书 Excel。' : ''),
   }
+}
+
+const syncTime = (iso: string) => new Date(iso).toLocaleString('zh-CN', {
+  timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+})
+
+function ScheduleSyncStatus({ code, connection, latest, reloadList, children }: {
+  code: string
+  connection: Extract<ScheduleFeishuConnectionStatus, { kind: 'configured' }>
+  latest?: ScheduleExcelArchive
+  reloadList: () => Promise<void>
+  children: React.ReactNode
+}) {
+  const [source, setSource] = useState<Source>()
+  const [revision, refresh] = useState(0)
+  const page = PRODUCTION_PAGE_KEYS.scheduling
+  useSyncChanges(key => { if (key === page) refresh(n => n + 1) })
+  const applySource = useEffectEvent((next: Source | undefined) => {
+    // 新版本会改变存档时间。补齐快照的整本 Excel 时存档时间保持不变。
+    if (source && next && (next.records?.[0]?.at !== source.records?.[0]?.at ||
+      (latest && scheduleFileOrigin(latest) === 'snapshot' && next.history?.[0]?.at !== source.history?.[0]?.at))) {
+      void reloadList()
+    }
+    setSource(next)
+  })
+  useEffect(() => {
+    const controller = new AbortController()
+    const read = async () => {
+      try {
+        const rows = await readSources(page, controller.signal)
+        if (!controller.signal.aborted) applySource(rows.find(row => row.code === code))
+      } catch {
+        if (!controller.signal.aborted) setSource(undefined)
+      }
+    }
+    void read()
+    const timer = window.setInterval(() => { if (!document.hidden) void read() }, 60_000)
+    return () => { controller.abort(); window.clearInterval(timer) }
+  }, [code, page, revision, connection])
+  if (!source || source.state === 'missing' || source.state === 'disabled') return children
+  const check = source.history?.find(item => item.label !== '策略修改' && item.label !== '连接设置'
+    && item.at && Date.parse(item.at) >= Date.parse(connection.updatedAt))
+  const archive = source.records?.[0]?.at ?? latest?.created_at
+  return <>
+    <Text strong>{source.automatic ? `自动同步中　${source.cadence}` : '自动同步已关闭'}</Text>
+    {check?.at ? <>
+      <Text type="secondary" className="text-xs">最近检查　{syncTime(check.at)}</Text>
+      <Text type="secondary" className="text-xs">最近存档　{archive ? syncTime(archive) : '—'}</Text>
+      <Text type={check.issue ? 'danger' : 'secondary'} className="text-xs">
+        {check.issue ?? check.detail ?? '检查成功'}
+      </Text>
+    </> : children}
+  </>
 }
 
 export default function SchedulingPage() {
@@ -314,6 +369,10 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
     PRODUCTION_PAGE_KEYS.scheduling,
   )
   const feishuSync = describeFeishuSync(feishuConnection, archives, listStatus, canBulkImport, canExport)
+  const syncSummary = <>
+    <Text strong>{feishuSync.label}</Text>
+    {feishuSync.detail && <Text type="secondary" className="text-xs">{feishuSync.detail}</Text>}
+  </>
 
   const reloadList = useCallback(async () => {
     setListStatus('loading')
@@ -764,6 +823,11 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
     },
     { title: '工作表', dataIndex: 'sheet_name', key: 'sheet_name', width: 130 },
     {
+      title: '存档来源', key: 'source', width: 100,
+      render: (_: unknown, record: ScheduleExcelArchive) =>
+        scheduleFileOrigin(record) === 'upload' ? '手动上传' : '飞书同步',
+    },
+    {
       title: '规模', key: 'size', width: 120,
       render: (_: unknown, record: ScheduleExcelArchive) =>
         `${record.row_count} 行 × ${record.col_count} 列`,
@@ -773,7 +837,7 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
       render: (value?: string | null) => value || '—',
     },
     {
-      title: '上传时间', dataIndex: 'created_at', key: 'created_at', width: 170,
+      title: '存档时间', dataIndex: 'created_at', key: 'created_at', width: 170,
       render: (value?: string) =>
         value ? new Date(value).toLocaleString() : '',
     },
@@ -855,7 +919,7 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
         >
           <Space orientation="vertical" size="middle" className="w-full">
             <Text className="break-all">{productName} · {uploadPrompt.file.name}</Text>
-            <Text>继续上传后，下一次飞书自动同步可能覆盖本次上传的排产计划。</Text>
+            <Text>飞书排产内容未变时保留本次上传。首次同步、换表或飞书排产有变化时，会生成新的排产存档。</Text>
             {uploadPrompt.unknown ? (
               <Text type="secondary">本次上传将保留原同步设置。也可取消后重试。</Text>
             ) : canSync ? (
@@ -896,8 +960,12 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
             <div className="flex flex-col items-start gap-2">
               <p className="text-sm font-bold">飞书排产同步</p>
               <div role="status" className="flex flex-col items-start gap-1">
-                <Text strong>{feishuSync.label}</Text>
-                {feishuSync.detail && <Text type="secondary" className="text-xs">{feishuSync.detail}</Text>}
+                {feishuConnection?.kind === 'configured' ? (
+                  <ScheduleSyncStatus code={productCode} connection={feishuConnection} reloadList={reloadList}
+                    latest={archives.find(item => scheduleFileOrigin(item) !== 'upload')}>
+                    {syncSummary}
+                  </ScheduleSyncStatus>
+                ) : syncSummary}
                 {(productCode === 'LN' || productCode === 'TY') && (
                   <Text type="secondary" className="text-xs">批次变动留痕待车间提供模板后适配。</Text>
                 )}
@@ -982,7 +1050,7 @@ function SchedulingContent({ productCode, productName, hideCodes, onProduct }: {
           loading={listStatus === 'loading'}
           columns={listColumns}
           dataSource={archives}
-          scroll={{ x: 760 + archiveActionsWidth }}
+          scroll={{ x: 860 + archiveActionsWidth }}
           pagination={{ pageSize: 8, showSizeChanger: false }}
           onRow={(record) => ({
             onClick: () => openArchive(record.id),
